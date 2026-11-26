@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
 
@@ -87,6 +89,11 @@ type AuthorizationRequest struct {
 
 	// INTERNAL: Full original URL for redirect to consent UI
 	OriginalURL string
+
+	// OPTIONAL: Parsed session_token parameter (absent, present or invalid). A present token is
+	// unauthenticated input until the sealed-session validator accepts it. It is consumed locally
+	// and never forwarded upstream or to the client.
+	Continuation model.ContinuationParameter
 }
 
 // AuthorizationDecision represents the broker's decision for an authorization request.
@@ -110,6 +117,10 @@ type AuthorizationDecision struct {
 
 	// ErrorDesc is the human-readable error description
 	ErrorDesc string
+
+	// ServiceScopeBindings pins each granted Virtual Service Scope to its service UUID
+	// (set on "proceed" actions only; local issuance stores them with the code).
+	ServiceScopeBindings map[string]id.ServiceID
 }
 
 // ProceedDecision returns a decision allowing the authorization request to proceed.
@@ -214,7 +225,8 @@ type AuthorizationCodeIssuer interface {
 	// IssueAuthorizationCode processes a validated authorization request and returns
 	// an authorization code. The handler is responsible for redirect_uri validation
 	// and PKCE enforcement before calling this method.
-	IssueAuthorizationCode(ctx context.Context, req *AuthorizationRequest, principal id.Principal) (code string, err error)
+	// bindings are the Service-Scope Bindings the authorization decision resolved, if any.
+	IssueAuthorizationCode(ctx context.Context, req *AuthorizationRequest, principal id.Principal, bindings map[string]id.ServiceID) (code string, err error)
 }
 
 // SessionCIMDMetadata carries CIMD-resolved client metadata from a validated session token.
@@ -239,10 +251,13 @@ func (m *SessionCIMDMetadata) Validate() error {
 
 // AuthorizationSession is the port-local DTO returned by SessionTokenValidator.
 type AuthorizationSession struct {
-	AgentID      id.AgentID
-	Principal    id.Principal
-	OriginalURL  string
-	CIMDMetadata *SessionCIMDMetadata
+	AgentID              id.AgentID
+	Principal            id.Principal
+	OriginalURL          string
+	CIMDMetadata         *SessionCIMDMetadata
+	RequestedServiceIDs  []id.ServiceID
+	ServiceScopeBindings map[string]id.ServiceID
+	ExpiresAt            time.Time
 }
 
 // SessionTokenValidator validates JWE authorization session tokens.
@@ -296,11 +311,14 @@ const (
 // ConsentStatus carries a credential-free reason and the affected service.
 // RequiredScopes and SessionScopes are set only for ConsentMandatoryScopeInsufficient.
 // A non-nil error always fails closed, regardless of the reason.
+// GrantedPermissionSets is the grant's selection, set only for ConsentReady; Virtual Service
+// Scope evaluation needs it.
 type ConsentStatus struct {
-	Reason         ConsentReason
-	ServiceID      id.ServiceID
-	RequiredScopes []string
-	SessionScopes  []string
+	Reason                ConsentReason
+	ServiceID             id.ServiceID
+	RequiredScopes        []string
+	SessionScopes         []string
+	GrantedPermissionSets []storage.GrantedPermissionSetEntry
 }
 
 // ConsentChecker checks whether a human needs the agent consent page after
