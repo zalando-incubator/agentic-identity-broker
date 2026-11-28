@@ -10,7 +10,7 @@
 
 Users can narrow what an agent may do on the consent screen. They can switch on one read-only switch or choose individual capabilities inside a permission set. They never see an OAuth2 service or scope.
 The grant stores the user's choice, and the accounts to connect follow from it.
-Feature 1's model then requests only the chosen capabilities' scopes and gives their canonical IDs to ExtProc policy, so tools behind withheld capabilities are denied at the gateway.
+Feature 1's model then requests only the chosen capabilities' scopes and gives ExtProc policy a reference to each of them, with its UUID and canonical ID, so tools behind withheld capabilities are denied at the gateway.
 After approval, users can review what they granted and withheld, and change it.
 
 ## Clarifications
@@ -79,7 +79,7 @@ The operator's policy maps tools to capabilities, as Feature 1 introduced. After
 
 **Acceptance Scenarios**:
 
-1. **US3.1 — Granted capability allows the tool**: **Given** Alice's grant from US2.2 and the sample policy, **When** the agent calls `calendar_create_event`, **Then** OPA receives the canonical IDs `google-calendar-edit`, `google-calendar-view`, `google-chat-read`, and `google-drive-view`. The call is forwarded to the MCP target server.
+1. **US3.1 — Granted capability allows the tool**: **Given** Alice's grant from US2.2 and the sample policy, **When** the agent calls `calendar_create_event`, **Then** OPA receives `granted_capabilities` as four `{id, canonical_id}` references, sorted by canonical ID: `google-calendar-edit`, `google-calendar-view`, `google-chat-read`, and `google-drive-view`. The call is forwarded to the MCP target server.
 2. **US3.2 — Withheld capability denies the tool**: **Given** the same grant, **When** the agent calls `drive_share_file`, **Then** ExtProc denies the call before it reaches the MCP target server. The response is the existing policy-denial response and carries the consent-page error URI.
 3. **US3.3 — Scopes follow the selection**: **Given** the same grant, **When** the broker performs the token exchange for Google, **Then** it requests the Calendar write scope together with only the read scopes for Drive and Chat. The agent's service-requirement scope ceiling still caps the requested scopes.
 
@@ -105,6 +105,7 @@ Alice reopens an agent from *My Agent Delegations*. She sees what the agent may 
 - **Every optional capability of a set is unchecked**: The set's entry still contains its mandatory capabilities. An optional set with no mandatory capabilities and nothing checked counts as switched off and has no entry.
 - **A capability needs two services**: Both services appear in Connect Your Accounts while the capability is checked.
 - **A grant from before this feature**: Its stored capabilities, from Feature 1, rebuild the screen like any other grant. If they match neither preset, the row shows **Custom**.
+- **A grant from the old screen where a mandatory capability forced an optional one on the same service**: Under Feature 1's FR-010, the old screen showed the service as required, so the optional capability was granted with it. On this feature's screen, the row shows **Full** or **Custom**, and Alice can uncheck the optional capability.
 - **A capability the agent entry does not list**: It is not shown and cannot be granted for this agent.
 
 ## Concrete Example Journeys *(mandatory)*
@@ -118,7 +119,7 @@ All IDs, tokens and accounts are synthetic. All times are 2026-11-27 UTC.
 - Agent *Ops Copilot* `550e8400-e29b-41d4-a716-446655440001`. It has entries for *GitHub Repositories* (mandatory), *Incident Timeline* (optional), and *Slack Notifications* (optional).
 - Service *Google* `880e8400-e29b-41d4-a716-446655440010` (canonical `google`).
 - Permission set *Google Workspace* `770e8400-e29b-41d4-a716-446655440001` (canonical `google-workspace`), with all eight entries optional.
-- The operator configured these capability groups and capabilities through Feature 1's Admin API:
+- The operator configured these capability groups and capabilities through Feature 1's Admin API 4.0.0 (`/api/capability-groups`):
 
 | Group (canonical) | Capability | UUID | Canonical ID | `read_only` | Google scopes |
 |---|---|---|---|---|---|
@@ -260,12 +261,16 @@ Content-Type: application/json
   "type": "mcp_tool_call",
   "mcp": { "tool_name": "drive_share_file" },
   "context": {
-    "granted_capabilities": ["google-calendar-view", "google-chat-read", "google-drive-view"]
+    "granted_capabilities": [
+      { "id": "9a7e0000-0000-4000-8000-000000000001", "canonical_id": "google-calendar-view" },
+      { "id": "9a7e0000-0000-4000-8000-000000000007", "canonical_id": "google-chat-read" },
+      { "id": "9a7e0000-0000-4000-8000-000000000004", "canonical_id": "google-drive-view" }
+    ]
   }
 }
 ```
 
-**Observable result**: `google-drive-share` is not in the list, so the agent receives the existing ExtProc policy-denial response, and the call never reaches the Google MCP server. A `calendar_list_events` call is forwarded.
+**Observable result**: No reference has the canonical ID `google-drive-share`, so the agent receives the existing ExtProc policy-denial response, and the call never reaches the Google MCP server. A `calendar_list_events` call is forwarded.
 
 ### Journey 2 — Alice adds one write capability to the read-only preset (User Story 2, Scenarios US2.1–US2.2; User Story 3, Scenarios US3.1, US3.3; User Story 4)
 
@@ -330,7 +335,16 @@ annotation "Unchecked optional capability.\nIts scopes are not requested and\nit
 
 </details>
 
-**Step 2 — 10:00:20: Alice approves**. The stored IDs end in `…0001`, `…0002`, `…0004`, and `…0007`. At exchange time the broker requests `calendar.readonly calendar.events drive.readonly chat.messages.readonly`, capped by the agent's Google service-requirement ceiling. Policy receives `["google-calendar-edit", "google-calendar-view", "google-chat-read", "google-drive-view"]`.
+**Step 2 — 10:00:20: Alice approves**. The stored IDs end in `…0001`, `…0002`, `…0004`, and `…0007`. At exchange time the broker requests `calendar.readonly calendar.events drive.readonly chat.messages.readonly`, capped by the agent's Google service-requirement ceiling. Policy receives, sorted by canonical ID:
+
+```json
+"granted_capabilities": [
+  { "id": "9a7e0000-0000-4000-8000-000000000002", "canonical_id": "google-calendar-edit" },
+  { "id": "9a7e0000-0000-4000-8000-000000000001", "canonical_id": "google-calendar-view" },
+  { "id": "9a7e0000-0000-4000-8000-000000000007", "canonical_id": "google-chat-read" },
+  { "id": "9a7e0000-0000-4000-8000-000000000004", "canonical_id": "google-drive-view" }
+]
+```
 
 **Step 3 — 10:05:00: the agent calls `calendar_create_event`**. The call is allowed (US3.1). A later `drive_share_file` call is denied.
 
@@ -379,7 +393,7 @@ annotation "Reopens the consent screen with pills and\ncheckboxes rebuilt from t
 
 ### Journey 3 — Read-only mode across several sets with a mandatory write (User Story 1, Scenarios US1.3–US1.4)
 
-**Cast additions**: In *Ops Copilot*, *GitHub Repositories* needs service *GitHub Production*, *Incident Timeline* needs *PagerDuty*, and *Slack Notifications* needs *Slack*. The only capability of *Slack Notifications*, *Post updates* (`slack-channels-post`, `read_only: false`), is mandatory in that set. Alice is connected to GitHub Production only.
+**Cast additions**: In *Ops Copilot*, *GitHub Repositories* needs service *GitHub Production*, *Incident Timeline* needs *PagerDuty*, and *Slack Notifications* needs *Slack*. The read-only capabilities *Read repositories* (`9a7e0000-0000-4000-8000-000000000011`, `github-repo-read`) and *View incidents* (`9a7e0000-0000-4000-8000-000000000012`, `pagerduty-incidents-view`) are the read-only capabilities of the first two sets. The only capability of *Slack Notifications*, *Post updates* (`9a7e0000-0000-4000-8000-000000000013`, `slack-channels-post`, `read_only: false`), is mandatory in that set. Alice is connected to GitHub Production only.
 
 **Step 1 — 12:00:00: Alice switches Read-only mode on and keeps all three sets included**
 
@@ -456,7 +470,7 @@ annotation "Disappears if Alice switches\nSlack Notifications off." target="slac
 
 **Step 2 — 12:00:30: Alice switches *Slack Notifications* off**. The Slack login slot disappears. She connects PagerDuty and approves.
 
-**Observable result**: The grant has entries for GitHub Repositories and Incident Timeline only. Policy receives `["github-repo-read", "pagerduty-incidents-view"]`. The broker never requests Slack scopes for this grant.
+**Observable result**: The grant has entries for GitHub Repositories and Incident Timeline only. Policy receives `"granted_capabilities": [{ "id": "9a7e0000-0000-4000-8000-000000000011", "canonical_id": "github-repo-read" }, { "id": "9a7e0000-0000-4000-8000-000000000012", "canonical_id": "pagerduty-incidents-view" }]`. The broker never requests Slack scopes for this grant.
 
 ## Requirements *(mandatory)*
 
@@ -464,7 +478,7 @@ annotation "Disappears if Alice switches\nSlack Notifications off." target="slac
 
 **Consent screen**
 
-- **FR-001**: The permissions card MUST NOT show OAuth2 service names or scopes. It shows permission sets and, in the expanded row, capability labels under group-name headings. It shows only the capabilities that the agent's entry lists.
+- **FR-001**: The permissions card MUST NOT show OAuth2 service names or scopes. It shows permission sets and, in the expanded row, capability names under group-name headings. It shows only the capabilities that the agent's entry lists.
 - **FR-002**: The consent screen MUST provide one global **Read-only mode** switch. Switching it on unchecks every optional capability that is not read-only in every included set. Switching it off restores each set's Full preset. Its displayed state is derived: on when every included set is exactly at its read-only preset, off when every included set is at its Full preset, and **Partly** otherwise.
 - **FR-003**: Each included set MUST show a **Read-only / Full** preset control. The read-only preset is the read-only capabilities plus the mandatory ones. The Full preset is every capability that the agent's entry lists. The control shows **Custom** when the selection matches neither preset. Optional sets keep today's include toggle, and switching a set off withholds all its capabilities, mandatory ones included.
 - **FR-004**: On first consent, the capabilities in the agent entry's list MUST start checked, and mandatory ones MUST be locked on. When an approved set's selection equals its Full preset, the grant MUST store that set's entry as Full intent, not as explicit capability IDs. This holds whether the request carries a Full marker or the explicit IDs, and however the user reached the selection. Any other selection, including Read-only, MUST be stored as explicit capability IDs.
@@ -475,8 +489,8 @@ annotation "Disappears if Alice switches\nSlack Notifications off." target="slac
 **Grant**
 
 - **FR-008**: The end-user grant request MUST carry the per-set capability selection, as explicit capability IDs or a Full marker. The broker MUST store it as Feature 1's granted capabilities, with Full intent where FR-004 requires it. The broker MUST reject, with `400` and no change, a grant that omits a capability mandatory for the agent, includes a capability outside the agent entry's list, or repeats a capability.
-- **FR-009**: Whether Feature 1's included-service request shape remains accepted next to the new shape MUST be decided with the end-user API version in `/speckit-plan`. If it remains, it keeps Feature 1's meaning.
-- **FR-010**: The agent detail returned to the consent screen MUST expose, for each set, the capability entries that the agent may request, with group name, label, description, effective requirement, read-only flag, and the services each capability needs.
+- **FR-009**: Whether Feature 1's included-service request shape remains accepted next to the new shape MUST be decided with the end-user API version in `/speckit-plan`. This is a question of API tidiness and versioning, not security: Feature 1's FR-010 never grants a capability that needs an excluded service. If the shape remains, it keeps Feature 1's FR-010 meaning, including both rules: a service counts as required when a capability mandatory for the agent needs it, and including a service grants every listed capability whose services are all included.
+- **FR-010**: The agent detail returned to the consent screen MUST expose, for each set, the capability entries that the agent may request, with group name, capability name, description, effective requirement, read-only flag, and the services each capability needs.
 - **FR-011**: Every reader of a Full intent entry MUST resolve it to the capabilities that the agent's entry lists at the time of reading. This covers token exchange, permit resolution, policy input, the delegation detail and the consent screen. An agent entry without a capability list resolves to every capability in the set, as Feature 1 specifies. Capabilities added later are therefore granted without new consent, and capabilities removed later drop out without failing closed.
 
 ### Domain Model
@@ -505,7 +519,7 @@ stateDiagram-v2
 ### API Requirements
 
 - **API-001**: The end-user API (`api/enduser/openapi.yaml`) grant request and response MUST carry each set's capability selection (FR-008, FR-009). Agent detail MUST carry the data in FR-010. Delegation detail MUST expose granted and withheld capabilities.
-- **API-002**: The Admin API, the token-exchange response and the permit are unchanged from Feature 1. They carry the resolved capabilities of a Full intent entry and do not expose the marker.
+- **API-002**: The Admin API 4.0.0, the token-exchange response and the permit are unchanged from Feature 1. The permit carries the resolved capabilities of a Full intent entry and does not expose the marker.
 - **API-003**: All API changes MUST follow the Zalando RESTful API Guidelines and receive stakeholder approval before implementation (Constitution IV, X).
 
 ### Security Requirements
@@ -536,8 +550,8 @@ stateDiagram-v2
 
 ## Assumptions
 
-- Feature 1 has shipped: capabilities exist, grants store them, token exchange derives scopes from them, and policy receives their canonical IDs.
-- Capability labels and descriptions are operator-supplied plain text and are not localised by the broker.
+- Feature 1 has shipped: capabilities exist, grants store them, token exchange derives scopes from them, and policy receives `{id, canonical_id}` references to them in grant-context mode.
+- Capability names and descriptions are operator-supplied plain text and are not localised by the broker.
 - A grant's validity period, revocation and the session-token resumption flow are unchanged.
 - "Writes" means `read_only: false`. The broker does not infer read-only status from scope names.
 - Migrated capabilities from Feature 1 have `read_only: false`. Until operators remodel a legacy set, its read-only preset is its mandatory capabilities.
