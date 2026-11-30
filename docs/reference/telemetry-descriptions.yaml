@@ -101,6 +101,7 @@ attributes:
   db.system: Database that the storage call uses.
   dry_run: Whether the sweep is a dry run.
   encryption.key_type: Always `aws_kms`, also with a raw AES key.
+  encryption.outcome: "`canceled` when the caller canceled the operation. Absent otherwise. The span status stays unset."
   error.type: Class of the error. Set when the operation fails.
   expiry: Access-token expiry class of the stored session.
   failure_detail: Detail code of the failed refresh, such as `refresh_rejected`. The `session.oauth2.refresh_failed` log has the same code.

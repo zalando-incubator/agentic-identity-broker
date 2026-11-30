@@ -1967,6 +1967,8 @@ These results are not failures. They leave the status unset and set `storage.out
 | `validation` | The repository rejected the input |
 | `canceled` | The caller canceled the operation |
 
+`encryption.*` spans have span kind `Client`. A failed operation sets the error status and `error.type`, with the encryption error kind, such as `kek_unavailable` or `context_mismatch`. If the caller cancels the operation, the status stays unset and `encryption.outcome` is `canceled`.
+
 ### Security notes
 
 - `telemetry.exporter.insecure` defaults to `false`. TLS is required by default. The broker

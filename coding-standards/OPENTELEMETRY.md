@@ -114,6 +114,7 @@ if err != nil {
 - Do not mark a client error (4xx) as an error on a `Server` span. `otelchi` derives the status from the response code. The ExtProc request span sets the error status only for the 5xx responses it sends.
 - Record caller cancellation as an outcome, for example `canceled`. Do not set `codes.Error`.
   - Exception: the `http.request` span sets no outcome. The OpenTelemetry HTTP conventions leave the status unset on cancellation and define no attribute for it.
+  - An `Internal` span without an outcome attribute, such as `tokenexchange.verify_agent_access`, only leaves its status unset. The `Client` span of the canceled call, where there is one, records the outcome.
 
 ### 3.5 Background Work
 
@@ -313,7 +314,7 @@ These data classes are prohibited in span names, span attributes, span events, s
 
 `forbidigo` also rejects the `otelhttp` client transports (section 1).
 
-A finding that the code cannot avoid carries `//nolint:<linter> // <reason>` at the call. `.golangci.yml` excludes existing violations by path and names the issue that fixes them (#349, #350, #352, #353). Remove the exclusion in the change that fixes the violations, so the rule then holds for the whole repository.
+A finding that the code cannot avoid carries `//nolint:<linter> // <reason>` at the call. `.golangci.yml` excludes existing violations by path and names the issue that fixes them (#349, #352, #353). Remove the exclusion in the change that fixes the violations, so the rule then holds for the whole repository.
 
 ## 10. Telemetry Reference
 

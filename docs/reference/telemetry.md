@@ -30,17 +30,17 @@ Error status: whether the span can end with status `Error`.
 
 | Span | Kind | Scope | Error status | Description |
 |---|---|---|---|---|
-| [`approval.approve`](#approvalapprove) | Internal | `approval` | No | Transitions a pending approval to approved. |
-| [`approval.consume`](#approvalconsume) | Internal | `approval` | No | Marks an approved approval with persistence `once` as consumed. |
-| [`approval.created`](#approvalcreated) | Internal | `approval` | No | Creates a pending approval, or returns the existing one. |
-| [`approval.deny`](#approvaldeny) | Internal | `approval` | No | Transitions a pending approval to denied. |
-| [`approval.list_pending`](#approvallist_pending) | Internal | `approval` | No | Lists the pending approvals of a principal. |
-| [`approval.list_permanent`](#approvallist_permanent) | Internal | `approval` | No | Lists the permanent approvals and denials of a principal. |
-| [`approval.review`](#approvalreview) | Internal | `approval` | No | Retrieves an approval by ID for the approval view. |
-| [`approval.revoke`](#approvalrevoke) | Internal | `approval` | No | Revokes a permanent approval or a permanent denial. It becomes denied, with no persistence. |
-| [`approval.sync`](#approvalsync) | Internal | `approval` | No | Returns the sync version and the active approvals, grouped by principal and agent. |
-| [`encryption.decrypt`](#encryptiondecrypt) | Internal | `encryption` | No | Decrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring. |
-| [`encryption.encrypt`](#encryptionencrypt) | Internal | `encryption` | No | Encrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring. |
+| [`approval.approve`](#approvalapprove) | Internal | `approval` | Yes | Transitions a pending approval to approved. |
+| [`approval.consume`](#approvalconsume) | Internal | `approval` | Yes | Marks an approved approval with persistence `once` as consumed. |
+| [`approval.created`](#approvalcreated) | Internal | `approval` | Yes | Creates a pending approval, or returns the existing one. |
+| [`approval.deny`](#approvaldeny) | Internal | `approval` | Yes | Transitions a pending approval to denied. |
+| [`approval.list_pending`](#approvallist_pending) | Internal | `approval` | Yes | Lists the pending approvals of a principal. |
+| [`approval.list_permanent`](#approvallist_permanent) | Internal | `approval` | Yes | Lists the permanent approvals and denials of a principal. |
+| [`approval.review`](#approvalreview) | Internal | `approval` | Yes | Retrieves an approval by ID for the approval view. |
+| [`approval.revoke`](#approvalrevoke) | Internal | `approval` | Yes | Revokes a permanent approval or a permanent denial. It becomes denied, with no persistence. |
+| [`approval.sync`](#approvalsync) | Internal | `approval` | Yes | Returns the sync version and the active approvals, grouped by principal and agent. |
+| [`encryption.decrypt`](#encryptiondecrypt) | Client | `encryption` | Yes | Decrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring. |
+| [`encryption.encrypt`](#encryptionencrypt) | Client | `encryption` | Yes | Encrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring. |
 | [`extproc.approval.gate`](#extprocapprovalgate) | Internal | `extproc` | No | Decides whether a tool call proceeds, needs the user's approval first, or is denied. It does not wait for the approval. |
 | [`extproc.client_assertion.refresh`](#extprocclient_assertionrefresh) | Internal | `extproc` | Yes | Obtains a new client assertion through the client credentials grant. |
 | [`extproc.grant_context.evaluate`](#extprocgrant_contextevaluate) | Client | `extproc` | Yes | Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. |
@@ -133,6 +133,7 @@ Started in `internal/domain/approval/service.go`.
 | `approval.principal` | any `string` |
 | `approval.tool_name` | any `string` |
 | `approval.tool_pattern` | any `string` |
+| `error.type` | [`internal/domain/approval.spanErrorType`](#internaldomainapprovalspanerrortype) |
 
 ### approval.consume
 
@@ -145,6 +146,7 @@ Started in `internal/domain/approval/service.go`.
 | `approval.agent_id` | any `string` |
 | `approval.id` | any `string` |
 | `approval.tool_name` | any `string` |
+| `error.type` | [`internal/domain/approval.spanErrorType`](#internaldomainapprovalspanerrortype) |
 
 ### approval.created
 
@@ -159,6 +161,7 @@ Started in `internal/domain/approval/service.go`.
 | `approval.is_new` | any `bool` |
 | `approval.principal` | any `string` |
 | `approval.tool_name` | any `string` |
+| `error.type` | [`internal/domain/approval.spanErrorType`](#internaldomainapprovalspanerrortype) |
 
 ### approval.deny
 
@@ -171,6 +174,7 @@ Started in `internal/domain/approval/service.go`.
 | `approval.id` | any `string` |
 | `approval.principal` | any `string` |
 | `approval.tool_name` | any `string` |
+| `error.type` | [`internal/domain/approval.spanErrorType`](#internaldomainapprovalspanerrortype) |
 
 ### approval.list_pending
 
@@ -182,6 +186,7 @@ Started in `internal/domain/approval/service.go`.
 |---|---|
 | `approval.count` | any `int` |
 | `approval.principal` | any `string` |
+| `error.type` | [`internal/domain/approval.spanErrorType`](#internaldomainapprovalspanerrortype) |
 
 ### approval.list_permanent
 
@@ -193,6 +198,7 @@ Started in `internal/domain/approval/service.go`.
 |---|---|
 | `approval.count` | any `int` |
 | `approval.principal` | any `string` |
+| `error.type` | [`internal/domain/approval.spanErrorType`](#internaldomainapprovalspanerrortype) |
 
 ### approval.review
 
@@ -206,6 +212,7 @@ Started in `internal/domain/approval/service.go`.
 | `approval.principal` | any `string` |
 | `approval.status` | [`internal/domain/storage.ApprovalStatus`](#internaldomainstorageapprovalstatus) |
 | `approval.tool_name` | any `string` |
+| `error.type` | [`internal/domain/approval.spanErrorType`](#internaldomainapprovalspanerrortype) |
 
 ### approval.revoke
 
@@ -218,6 +225,7 @@ Started in `internal/domain/approval/service.go`.
 | `approval.agent_id` | any `string` |
 | `approval.id` | any `string` |
 | `approval.tool_name` | any `string` |
+| `error.type` | [`internal/domain/approval.spanErrorType`](#internaldomainapprovalspanerrortype) |
 
 ### approval.sync
 
@@ -229,6 +237,7 @@ Started in `internal/domain/approval/service.go`.
 |---|---|
 | `approval.pair_count` | any `int` |
 | `approval.sync_version` | any `int64` |
+| `error.type` | [`internal/domain/approval.spanErrorType`](#internaldomainapprovalspanerrortype) |
 
 ### encryption.decrypt
 
@@ -239,6 +248,8 @@ Started in `internal/adapters/encryption/aws/adapter.go`.
 | Attribute | Values |
 |---|---|
 | `encryption.key_type` | `aws_kms` |
+| `encryption.outcome` | `canceled` |
+| `error.type` | [`internal/domain/encryption.ErrorKind`](#internaldomainencryptionerrorkind) |
 
 ### encryption.encrypt
 
@@ -249,6 +260,8 @@ Started in `internal/adapters/encryption/aws/adapter.go`.
 | Attribute | Values |
 |---|---|
 | `encryption.key_type` | `aws_kms` |
+| `encryption.outcome` | `canceled` |
+| `error.type` | [`internal/domain/encryption.ErrorKind`](#internaldomainencryptionerrorkind) |
 
 ### extproc.approval.gate
 
@@ -1186,6 +1199,7 @@ Created in `internal/domain/oauth2session/sweep.go`.
 | `db.system` | Database that the storage call uses. |
 | `dry_run` | Whether the sweep is a dry run. |
 | `encryption.key_type` | Always `aws_kms`, also with a raw AES key. |
+| `encryption.outcome` | `canceled` when the caller canceled the operation. Absent otherwise. The span status stays unset. |
 | `error.type` | Class of the error. Set when the operation fails. |
 | `expiry` | Access-token expiry class of the stored session. |
 | `failure_detail` | Detail code of the failed refresh, such as `refresh_rejected`. The `session.oauth2.refresh_failed` log has the same code. |
@@ -1223,6 +1237,31 @@ Created in `internal/domain/oauth2session/sweep.go`.
 | `triggered_by` | Source of the refresh: `background` when a token exchange found the access token close to expiry, `sweep` when the admin session sweep refreshed the session. |
 
 ## Attribute values
+
+### internal/domain/approval.spanErrorType
+
+| Value | Meaning |
+|---|---|
+| `forbidden` | The approval belongs to another principal. |
+| `gone` | The pending approval expired before the user decided. |
+| `internal` | Any other failure. |
+| `invalid_pattern` | The requested tool or argument pattern is malformed or does not cover the reviewed tool call. |
+| `not_consumable` | The approval is not an approved approval with `once` persistence, the only kind that can be consumed. |
+| `not_found` | The approval does not exist. |
+| `not_pending` | The user already approved or denied the approval. |
+| `not_revocable` | The approval is not permanent, the only kind that can be revoked. |
+| `rate_limited` | The principal and agent pair reached the creation rate or the limit of pending approvals. |
+| `storage` | A repository call failed. The storage span of the call records the cause. |
+
+### internal/domain/encryption.ErrorKind
+
+| Value | Meaning |
+|---|---|
+| `context_mismatch` | The encryption context provided for decryption does not match the context used during encryption. This prevents cross-service or cross-session token usage. |
+| `decryption_failed` | The decryption operation failed. This could be due to corrupted ciphertext, key unavailability, or internal crypto errors. |
+| `encryption_failed` | The encryption operation failed. This could be due to key unavailability, invalid plaintext, or internal crypto errors. |
+| `integrity_violation` | The ciphertext integrity check failed. This suggests tampering, corruption, or using wrong decryption context. |
+| `kek_unavailable` | The Key Encryption Key (KEK) cannot be used: its configuration or AWS KMS failed at startup, the adapter is not initialized, or an operation was canceled or ran past the DynamoDB timeout or the caller's deadline. |
 
 ### internal/domain/oauth2session.Dependency
 

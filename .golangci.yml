@@ -176,11 +176,6 @@ linters:
           - gocritic
           - telemetrylint
         text: (principal rendered as a string attribute|principal-key:)
-      # #350: manual spans without trace.WithSpanKind.
-      - path: ^internal/(domain/(approval|tokenexchange)/service|domain/oauth2session/background_refresh|adapters/encryption/aws/adapter|adapters/http/enduser/(oauth2_token|token_grant_strategy)|adapters/jwks/adapter|extproc/approval/gate|extproc/authorization/authorizer|extproc/server/exchanger)\.go$
-        linters:
-          - telemetrylint
-        text: "span-kind:"
       # OPENTELEMETRY.md section 3.2: a span rename is a breaking change for trace queries and
       # needs a changelog entry, so these names change in their own pull request.
       - path: ^internal/(telemetryhttp/transport|adapters/http/enduser/token_grant_strategy)\.go$
