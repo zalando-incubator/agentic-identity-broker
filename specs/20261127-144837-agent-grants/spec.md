@@ -162,12 +162,12 @@ Agent grants live in the same records as users' consents. A person on the consen
 - **Account status `failed`** (stored JWT expired, #471): binding it is accepted. Status is not an authorization input at write time; the exchange in #473 refuses a failed account.
 - **Same account bound by several agents' grants**: accepted (#478 Cases 2–3). Deleting it is refused while any of them binds it.
 - **Empty grant**: a write that lists no optional sets is valid when the agent declares mandatory sets, because they are always included. If the resulting grant would contain no permission set, it is refused. Revocation is the delete operation, not an empty write.
-- **Duplicate entries**: a permission set listed twice is refused.
+- **Duplicate entries**: a permission set listed twice is refused. A service named twice in `service_account_bindings`, or any repeated request member, is refused, because a JSON decoder would otherwise keep only one of the values silently.
 - **Round trip**: `permission_sets` from a `GET`, which includes the mandatory sets, can be sent back unchanged in a `PUT`.
 - **Permission set gains or loses a service later**: the stored coverage is unchanged until the grant is next written (copy on write). Request-time handling belongs to #473.
 - **Scope case and whitespace**: compared byte for byte; `Read` is not `read`.
 - **Agent with a user grant from a person whose principal text equals the agent's UUID**: both records coexist, because the principal kind is part of each record's identity. Neither is visible from or applied to the other's path, and deleting either leaves the other intact.
-- **Concurrent writes of one agent's grant**: each write is applied whole or not at all, and the agent never holds two agent grants. A writer that sends a stale `If-Match` is refused with `412`. Writers that send none overwrite each other, and the last writer wins. A writer holding an ETag from a grant that another administrator has since deleted gets `412`, so it cannot re-create the revoked grant.
+- **Concurrent writes of one agent's grant**: each write is applied whole or not at all, and the agent never holds two agent grants. A writer that sends a stale `If-Match` is refused with `412`. Writers that send none overwrite each other, and the last writer wins; a writer that loses three successive races gets `412` and changes nothing (FR-003). A writer holding an ETag from a grant that another administrator has since deleted gets `412`, so it cannot re-create the revoked grant.
 - **Agent's mandatory permission sets change later**: the agent update is accepted as it is for user consents. The stored agent grant is unchanged until it is next written, and that write includes the current mandatory sets (FR-004c). Editing an agent never widens its own access without a grant write and its audit record. Request-time handling belongs to #473.
 - **Expired agent grant**: absent for every decision path, but still the agent's grant for the admin API. `GET` returns it, its bindings still block deletion of the bound accounts, and a `PUT` renews it in place (`200`) (FR-006, FR-015).
 - **Permission set deleted while an expired agent grant contains it**: allowed, as for an expired consent. The admin `GET` still lists the deleted set's ID until the grant is next written, and that write cannot keep it because the set is no longer declared (FR-004, FR-015).
@@ -402,7 +402,7 @@ Content-Type: application/json
 
 **Service-account bindings**
 
-- **FR-007**: The grant MUST carry `service_account_bindings`, a map from service ID to service-account ID, at most one per service. There MUST be no default binding: a covered service without an entry has no account, also when the service holds exactly one account.
+- **FR-007**: The grant MUST carry `service_account_bindings`, a map from service ID to service-account ID, at most one per service. A request that names a service more than once MUST be refused with `400` and never resolved to one of its accounts. There MUST be no default binding: a covered service without an entry has no account, also when the service holds exactly one account.
 - **FR-008**: A binding for a service that no granted permission set covers MUST be refused.
 - **FR-009**: A binding MUST name, by its ID, an existing account of that same service. A binding naming an account of another service, or no account, MUST be refused. Renaming an account (#471) MUST NOT affect bindings.
 - **FR-010**: Adding, changing or removing other accounts of a service MUST NOT change any stored binding.

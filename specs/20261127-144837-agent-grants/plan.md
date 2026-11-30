@@ -139,7 +139,7 @@ Verified against [.specify/memory/constitution.md](../../.specify/memory/constit
 - [x] **Architecture Docs**: `ARCHITECTURE.md` gets the glossary entries, the consent-domain
   component entry for `AgentGrantService`, the data-store entry, the Admin API `3.1.0` note and the
   ADR index row.
-- [x] **ADRs**: New `adrs/20261127-183359-agent-grants-principal-kind.md`, introduced and accepted in
+- [x] **ADRs**: New `adrs/<YYYYMMDD-HHMMSS>-agent-grants-principal-kind.md`, named with its UTC creation time when T008 writes it, introduced and accepted in
   this PR ([R14](./research.md#r14--adr)). No accepted ADR is superseded.
 - [x] **Library-First Security**: No cryptographic or parsing code; standard library and sqlx only.
 - [x] **Zalando Guidelines**: The kebab-case singleton sub-resource is `self-grant`. Members are
@@ -190,7 +190,7 @@ separate approval.
 | DEC-MEMORY-CASCADE | Decision | Memory agent deletion removes all grants to the agent, as PostgreSQL's cascade does | [R13](./research.md#r13--memory-store-parity-for-agent-deletion) |
 | DEC-NO-METADATA | Decision | Agent grants carry no `metadata` (labels, annotations). `adrs/20261127-130441-object-labels-annotations.md` limits Object Metadata to Agents, Services, Permission Sets and Service Accounts. Adding it later is additive. | spec Assumptions |
 | DB-053 | Decision | Migration `053` as in the data model. DOWN erases every agent grant. | [data-model.md](./data-model.md#postgresql-schema--migration-053_agent_grants_principal_kind) |
-| ADR-AG | ADR | New ADR `20261127-183359-agent-grants-principal-kind` | [R14](./research.md#r14--adr) |
+| ADR-AG | ADR | New ADR `<YYYYMMDD-HHMMSS>-agent-grants-principal-kind`, named with its UTC creation time when T008 writes it | [R14](./research.md#r14--adr) |
 
 ## Deferred Findings
 
@@ -223,7 +223,7 @@ specs/20261127-144837-agent-grants/
 
 ```text
 api/admin/openapi.yaml                                  # merge contract delta; version stays 3.1.0
-adrs/20261127-183359-agent-grants-principal-kind.md     # new ADR
+adrs/<YYYYMMDD-HHMMSS>-agent-grants-principal-kind.md  # new ADR, UTC creation time
 ARCHITECTURE.md                                         # glossary, consent domain, data store, admin API, ADR index
 AGENTS.md                                               # glossary rows, ADR index row
 docs/guides/manage-agents-and-services.md               # "Grant an agent access for itself"
@@ -465,8 +465,10 @@ cannot be written yet. Each first writes the grant and asserts the `201`.
   - status `failed` accounts accepted; no session read (a session repository double that fails
     the test if called);
   - outcomes `created`, `replaced` and `unchanged`;
-  - every precondition row, the re-read after a concurrent commit, and the `412` after an
-    `If-Match` mismatch at save;
+  - every precondition row, the re-read after a concurrent commit, the `412` when the third
+    attempt also loses, and the `412` after an `If-Match` mismatch at save;
+  - a rule failure with a stale `If-Match`, or with `If-Match` on an absent grant, answered
+    as the rule's `400`;
   - `ErrAgentGrantReferenceMissing` mapped to `400`;
   - audit records per the observability contract;
   - no credential accessor called on the account double.
@@ -487,7 +489,8 @@ cannot be written yet. Each first writes the grant and asserts the `201`.
 - `internal/adapters/storage/postgres/agent_grant_repository_unit_test.go` (no database): error
   mapping (`23505`, `23503`, version mismatch) and record conversion.
 - `internal/adapters/http/handlers/admin/agent_grants_handler_test.go`: operator required before
-  any read; agent resolution; `If-Match` parsing; body limit, unknown members and `null`; status
+  any read; agent resolution; `If-Match` parsing; body limit, unknown and repeated members,
+  repeated `service_account_bindings` keys and `null`; status
   and `ETag`; error mapping.
 - `internal/adapters/http/handlers/admin/service_accounts_handler_test.go`: `bound_by_agents` in
   the `409`.

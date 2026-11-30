@@ -215,7 +215,8 @@ components:
           type: object
           description: |
             Service ID to service-account ID, at most one account per service. Each key must be a
-            covered service and each value an account of that service. Omitted means empty.
+            covered service and each value an account of that service. A service named twice is
+            refused. Omitted means empty.
           additionalProperties:
             type: string
             format: uuid
@@ -338,6 +339,11 @@ components:
               value:
                 error: validation failed
                 message: valid_until must be in the future
+            invalid_body:
+              summary: Unknown, repeated or null member, or a service named twice in service_account_bindings
+              value:
+                error: invalid request body
+                message: request body must be one JSON object of at most 64 KiB with known, unrepeated members and unrepeated service_account_bindings keys
             malformed_if_match:
               value:
                 error: invalid If-Match

@@ -285,7 +285,7 @@ See [contracts/admin-agent-grants-openapi.yaml](./contracts/admin-agent-grants-o
 | `agent_id` | — | Agent UUID |
 | `permission_sets` | Optional set IDs to add (may be empty or omitted) | All granted set IDs, ascending |
 | `granted_permission_sets` | — (refused if sent) | Map set ID → covered service IDs, both ascending |
-| `service_account_bindings` | Map service ID → account ID (may be empty or omitted) | The stored map |
+| `service_account_bindings` | Map service ID → account ID (may be empty or omitted); a repeated key is refused (`400 invalid request body`) | The stored map |
 | `valid_until` | Optional RFC 3339 instant | Instant or `null` |
 | `created_at`, `updated_at` | — | RFC 3339 UTC |
 

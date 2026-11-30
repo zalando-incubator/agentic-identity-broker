@@ -330,7 +330,11 @@ user-consent behaviour byte-identical while letting the agent path share the rul
 2. `{agent-id}` resolved with `agents.Service.ResolveID` (UUID or canonical ID, `404 agent not
    found`).
 3. `If-Match` syntax (`400`).
-4. Body: 64 KiB limit, `DisallowUnknownFields`, `null` members refused (`400`).
+4. Body: 64 KiB limit, decoded with `encoding/json/v2` and `RejectUnknownMembers`, so unknown
+   members, repeated members and repeated `service_account_bindings` keys are refused, as the
+   `metadata` decoding of `adrs/20261127-130441-object-labels-annotations.md` refuses them;
+   `null` members refused. Each failure answers `400 invalid request body` with a fixed message
+   (FR-007, Edge Cases).
 5. Domain rules (`400`).
 6. Precondition (`412`), then the write.
 
@@ -380,7 +384,7 @@ scenario of this feature depends on it, so it is reported to the maintainer inst
 
 ## R14 — ADR
 
-**Decision**: One new ADR, `adrs/20261127-183359-agent-grants-principal-kind.md`, introduced and
+**Decision**: One new ADR, `adrs/<YYYYMMDD-HHMMSS>-agent-grants-principal-kind.md`, named with its UTC creation time when T008 writes it, introduced and
 accepted in this PR. It records:
 
 - the agent grant persisted as a `UserGrant` with principal kind `agent`;
