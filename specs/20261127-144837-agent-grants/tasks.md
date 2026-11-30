@@ -198,14 +198,14 @@ replace it, delete it (spec User Story 1).
 
 ### Tests for User Story 1 [MANDATORY - Principle VIII] ⚠️
 
-- [ ] T049 [P] [US1] Write `internal/domain/consent/agent_grant_service_test.go` for `Get`, `Put` and `Delete`: agent missing → agent not found; rules 1–6 of `data-model.md` §Resolution and invariants in order with their messages and first-failure determinism; mandatory sets added and a listed mandatory set ignored; coverage limited by service requirements; copy on write (a later agent change leaves the stored grant); the shared consent structure check and `UserGrant.ValidateForCreate` called; outcomes `created`, `replaced` (keeping `id`, `created_at`), `unchanged` (no `Save`, same version); every precondition row of `data-model.md` §Write outcomes including absent grant with `If-Match`; a rule failure combined with a stale `If-Match`, and with `If-Match` on an absent grant, answered as the rule's `400`; up to three attempts on a concurrent commit and `412` when the third also loses; `412` on mismatch at save with `If-Match`; a `GET` representation sent back after the agent stopped declaring one of its sets refused by rule 3 (spec Edge Cases); `ErrAgentGrantReferenceMissing` as a `400`-class error; a session repository double that fails if called; audit records per `contracts/observability.md` §§1–2 and §6, with a test principal policy that changes the value (FR-001–FR-006, FR-019, SR-002; `data-model.md` `AgentGrant.Grant`, `AgentGrant.Version`).
-- [ ] T050 [P] [US1] Write `internal/adapters/http/handlers/admin/agent_grants_handler_test.go`: `401` before any read; `{agent-id}` by UUID and canonical ID and `404 agent not found`; `If-Match` weak or malformed → `400`; a body error with a stale `If-Match` → `400`, not `412`; 64 KiB body limit, unknown members, a repeated top-level member, a service named twice in `service_account_bindings`, `granted_permission_sets` in a request and `null` members → `400`, without any domain call; `201` without `Location`, `200` on replace and no-op, `ETag` on both; `GET`/`DELETE` without a grant → `404 agent grant not found`; `204` on delete; `412`; representation keys ordered by ascending UUID; error mapping (SR-001, API-002, API-003, FR-007; research R11; API-AG, API-AG-SHAPE).
+- [X] T049 [P] [US1] Write `internal/domain/consent/agent_grant_service_test.go` for `Get`, `Put` and `Delete`: agent missing → agent not found; rules 1–6 of `data-model.md` §Resolution and invariants in order with their messages and first-failure determinism; mandatory sets added and a listed mandatory set ignored; coverage limited by service requirements; copy on write (a later agent change leaves the stored grant); the shared consent structure check and `UserGrant.ValidateForCreate` called; outcomes `created`, `replaced` (keeping `id`, `created_at`), `unchanged` (no `Save`, same version); every precondition row of `data-model.md` §Write outcomes including absent grant with `If-Match`; a rule failure combined with a stale `If-Match`, and with `If-Match` on an absent grant, answered as the rule's `400`; up to three attempts on a concurrent commit and `412` when the third also loses; `412` on mismatch at save with `If-Match`; a `GET` representation sent back after the agent stopped declaring one of its sets refused by rule 3 (spec Edge Cases); `ErrAgentGrantReferenceMissing` as a `400`-class error; a session repository double that fails if called; audit records per `contracts/observability.md` §§1–2 and §6, with a test principal policy that changes the value (FR-001–FR-006, FR-019, SR-002; `data-model.md` `AgentGrant.Grant`, `AgentGrant.Version`).
+- [X] T050 [P] [US1] Write `internal/adapters/http/handlers/admin/agent_grants_handler_test.go`: `401` before any read; `{agent-id}` by UUID and canonical ID and `404 agent not found`; `If-Match` weak or malformed → `400`; a body error with a stale `If-Match` → `400`, not `412`; 64 KiB body limit, unknown members, a repeated top-level member, a service named twice in `service_account_bindings`, `granted_permission_sets` in a request and `null` members → `400`, without any domain call; `201` without `Location`, `200` on replace and no-op, `ETag` on both; `GET`/`DELETE` without a grant → `404 agent grant not found`; `204` on delete; `412`; representation keys ordered by ascending UUID; error mapping (SR-001, API-002, API-003, FR-007; research R11; API-AG, API-AG-SHAPE).
 
 ### Implementation for User Story 1
 
-- [ ] T051 [US1] Implement `Get`, `Put` (rules 1–6, binding persistence, no-op detection, preconditions, conditional `Save` with re-read, audit) and `Delete` (precondition, conditional `Delete`, audit, `write_failed` record) in `internal/domain/consent/agent_grant_service.go`, using the package-level consent structure functions of T003. Make T049 green (FR-001–FR-006, FR-019, SR-002, SR-004).
-- [ ] T052 [US1] Implement `Get`, `Put` and `Delete` in `internal/adapters/http/handlers/admin/agent_grants_handler.go` with `operatorPrincipalFromContext`, `agents.Service.ResolveID`, `parseStrongETag` and `strongETag`, decoding the body with `encoding/json/v2` and `RejectUnknownMembers` (research R11), and the check order of `plan.md` §Design Notes; the handler only parses input and maps errors. Make T050 green (API-001–API-003; Principle VI).
-- [ ] T053 [US1] Run the User Story 1 E2E tests (memory) and confirm Scenarios 1–14 pass; Scenarios 12 and 14 also on PostgreSQL where containers run (US1.1–US1.14; SC-001, SC-006).
+- [X] T051 [US1] Implement `Get`, `Put` (rules 1–6, binding persistence, no-op detection, preconditions, conditional `Save` with re-read, audit) and `Delete` (precondition, conditional `Delete`, audit, `write_failed` record) in `internal/domain/consent/agent_grant_service.go`, using the package-level consent structure functions of T003. Make T049 green (FR-001–FR-006, FR-019, SR-002, SR-004).
+- [X] T052 [US1] Implement `Get`, `Put` and `Delete` in `internal/adapters/http/handlers/admin/agent_grants_handler.go` with `operatorPrincipalFromContext`, `agents.Service.ResolveID`, `parseStrongETag` and `strongETag`, decoding the body with `encoding/json/v2` and `RejectUnknownMembers` (research R11), and the check order of `plan.md` §Design Notes; the handler only parses input and maps errors. Make T050 green (API-001–API-003; Principle VI).
+- [X] T053 [US1] Run the User Story 1 E2E tests (memory) and confirm Scenarios 1–14 pass; Scenarios 12 and 14 also on PostgreSQL where containers run (US1.1–US1.14; SC-001, SC-006).
 
 **Checkpoint**: User Story 1 works on its own.
 
@@ -221,12 +221,12 @@ non-existent account; check which are stored (spec User Story 2).
 
 ### Tests for User Story 2 [MANDATORY - Principle VIII] ⚠️
 
-- [ ] T054 [P] [US2] Add tests to `internal/domain/consent/agent_grant_service_test.go` for rules 7–9 of `data-model.md` §Resolution and invariants with their messages, iterating services in ascending UUID order: uncovered binding, account of another service and missing account answered alike, an effectively mandatory service (by service requirement, or by a granted set's `ServiceScope` within the requirements) left unbound, a non-mandatory service left unbound and stored without a binding; an account of status `failed` accepted; only the ceiling read, no credential accessor called on the account double; no audit on refusal (FR-004b, FR-007–FR-010, FR-014, SR-004; `data-model.md` `ServiceAccountBinding.ServiceID`, `ServiceAccountBinding.ServiceAccountID`).
+- [X] T054 [P] [US2] Add tests to `internal/domain/consent/agent_grant_service_test.go` for rules 7–9 of `data-model.md` §Resolution and invariants with their messages, iterating services in ascending UUID order: uncovered binding, account of another service and missing account answered alike, an effectively mandatory service (by service requirement, or by a granted set's `ServiceScope` within the requirements) left unbound, a non-mandatory service left unbound and stored without a binding; an account of status `failed` accepted; only the ceiling read, no credential accessor called on the account double; no audit on refusal (FR-004b, FR-007–FR-010, FR-014, SR-004; `data-model.md` `ServiceAccountBinding.ServiceID`, `ServiceAccountBinding.ServiceAccountID`).
 
 ### Implementation for User Story 2
 
-- [ ] T055 [US2] Implement rules 7–9 in `Put` in `internal/domain/consent/agent_grant_service.go` through `ServiceAccountReader.Get(ctx, serviceID, accountID)`, with the definition of an effectively mandatory service that user consent uses. Make T054 green (FR-004b, FR-007–FR-010, FR-014).
-- [ ] T056 [US2] Run the User Story 2 E2E tests and confirm Scenarios 1–7 pass (US2.1–US2.7; SC-002).
+- [X] T055 [US2] Implement rules 7–9 in `Put` in `internal/domain/consent/agent_grant_service.go` through `ServiceAccountReader.Get(ctx, serviceID, accountID)`, with the definition of an effectively mandatory service that user consent uses. Make T054 green (FR-004b, FR-007–FR-010, FR-014).
+- [X] T056 [US2] Run the User Story 2 E2E tests and confirm Scenarios 1–7 pass (US2.1–US2.7; SC-002).
 
 **Checkpoint**: User Stories 1 and 2 work.
 
@@ -242,13 +242,13 @@ last is refused, naming the excess (spec User Story 3).
 
 ### Tests for User Story 3 [MANDATORY - Principle VIII] ⚠️
 
-- [ ] T057 [P] [US3] Add tests to `internal/domain/consent/agent_grant_service_test.go` for rule 10 of `data-model.md` §Resolution and invariants: excess named sorted and space-separated with service and account; byte-for-byte comparison (`write` does not contain `read`, `Read` is not `read`); the union over granted sets is checked; service-requirement intersection applied before the check; unbound services and services with no effective scopes not checked; the computation is `storage.EffectiveScopes` (FR-011, FR-012).
-- [ ] T058 [P] [US3] Add tests to `internal/domain/thirdparty/service_account_service_test.go` and `internal/domain/permissionset/service_test.go` asserting that lowering a bound account's ceiling and widening a granted permission set are accepted and call no agent-grant repository method (FR-013; US3.5, US3.6).
+- [X] T057 [P] [US3] Add tests to `internal/domain/consent/agent_grant_service_test.go` for rule 10 of `data-model.md` §Resolution and invariants: excess named sorted and space-separated with service and account; byte-for-byte comparison (`write` does not contain `read`, `Read` is not `read`); the union over granted sets is checked; service-requirement intersection applied before the check; unbound services and services with no effective scopes not checked; the computation is `storage.EffectiveScopes` (FR-011, FR-012).
+- [X] T058 [P] [US3] Add tests to `internal/domain/thirdparty/service_account_service_test.go` and `internal/domain/permissionset/service_test.go` asserting that lowering a bound account's ceiling and widening a granted permission set are accepted and call no agent-grant repository method (FR-013; US3.5, US3.6).
 
 ### Implementation for User Story 3
 
-- [ ] T059 [US3] Implement rule 10 in `Put` in `internal/domain/consent/agent_grant_service.go` with `storage.EffectiveScopes` from T002. Make T057 and T058 green (FR-011–FR-013).
-- [ ] T060 [US3] Run the User Story 3 E2E tests and confirm Scenarios 1–6 pass (US3.1–US3.6; SC-002).
+- [X] T059 [US3] Implement rule 10 in `Put` in `internal/domain/consent/agent_grant_service.go` with `storage.EffectiveScopes` from T002. Make T057 and T058 green (FR-011–FR-013).
+- [X] T060 [US3] Run the User Story 3 E2E tests and confirm Scenarios 1–6 pass (US3.1–US3.6; SC-002).
 
 **Checkpoint**: All P1 stories work; MVP complete.
 
@@ -264,16 +264,16 @@ included; deleting the agent removes its grant on both stores.
 
 ### Tests for User Story 4 [MANDATORY - Principle VIII] ⚠️
 
-- [ ] T061 [P] [US4] Add tests to `internal/domain/thirdparty/service_account_service_test.go`: a non-empty `BindingAgents` result refuses the delete with `*ServiceAccountBoundError` carrying sorted agents and satisfying `errors.Is(err, ErrServiceAccountBound)`; a store `conflict` wrapping `ports.ErrServiceAccountReferenced` re-reads the agents; an empty result deletes as before (FR-015; research R9; API-SA-409).
-- [ ] T062 [P] [US4] Add tests to `internal/adapters/http/handlers/admin/service_accounts_handler_test.go`: the `409` keeps `error` and `message` of #471 and adds `bound_by_agents`, present only on this conflict (API-003, FR-015).
+- [X] T061 [P] [US4] Add tests to `internal/domain/thirdparty/service_account_service_test.go`: a non-empty `BindingAgents` result refuses the delete with `*ServiceAccountBoundError` carrying sorted agents and satisfying `errors.Is(err, ErrServiceAccountBound)`; a store `conflict` wrapping `ports.ErrServiceAccountReferenced` re-reads the agents; an empty result deletes as before (FR-015; research R9; API-SA-409).
+- [X] T062 [P] [US4] Add tests to `internal/adapters/http/handlers/admin/service_accounts_handler_test.go`: the `409` keeps `error` and `message` of #471 and adds `bound_by_agents`, present only on this conflict (API-003, FR-015).
 - [X] T063 [P] [US4] Add memory tests: in `internal/adapters/storage/memory/agent_repository_test.go`, agent deletion removes every grant to the agent and the agent grant's bindings; in `internal/adapters/storage/memory/service_account_repository_test.go`, a bound account delete returns `conflict` wrapping `ErrServiceAccountReferenced`, and a concurrent `Save` and account `Delete` under `-race` never leave a binding to a missing account and never deadlock (US4.5, FR-015; research R9, R13; DEC-MEMORY-CASCADE).
 - [X] T064 [P] [US4] Add a test to `internal/adapters/storage/postgres/service_account_repository_unit_test.go` mapping `23503` from `fk_agent_grant_bindings_account` to `conflict` wrapping `ErrServiceAccountReferenced` (FR-015, DB-002).
 
 ### Implementation for User Story 4
 
-- [ ] T065 [US4] Replace `IsBound` with `BindingAgents(ctx, accountID) ([]id.AgentID, error)` on `ServiceAccountBindingChecker`, add `ServiceAccountBoundError`, delete `NoServiceAccountBindings`, and refuse or re-read in `Delete` in `internal/domain/thirdparty/service_account_service.go`; wire a small `agentGrantBindings{b.storage.AgentGrants()}` adapter in `internal/app/builder.go`. Make T061 green (FR-015; research R9).
-- [ ] T066 [US4] Map `23503` to `ErrServiceAccountReferenced` in `internal/adapters/storage/postgres/service_account_repository.go`; add `WithBindingGuard` to `internal/adapters/storage/memory/service_account_repository.go` and run the delete inside the agent-grant store's guard; add the grant cascade to `Delete` in `internal/adapters/storage/memory/agent_repository.go`; wire both in `internal/adapters/storage/factory.go`. Make T063 and T064 green (FR-015, DB-001; research R9, R13).
-- [ ] T067 [US4] Add `bound_by_agents` from `ServiceAccountBoundError` to the `409` in `internal/adapters/http/handlers/admin/service_accounts_handler.go`. Make T062 green and run the User Story 4 E2E tests; Scenarios 1–2 on memory, 3–6 on both stores where containers run (US4.1–US4.6; SC-005).
+- [X] T065 [US4] Replace `IsBound` with `BindingAgents(ctx, accountID) ([]id.AgentID, error)` on `ServiceAccountBindingChecker`, add `ServiceAccountBoundError`, delete `NoServiceAccountBindings`, and refuse or re-read in `Delete` in `internal/domain/thirdparty/service_account_service.go`; wire a small `agentGrantBindings{b.storage.AgentGrants()}` adapter in `internal/app/builder.go`. Make T061 green (FR-015; research R9).
+- [X] T066 [US4] Map `23503` to `ErrServiceAccountReferenced` in `internal/adapters/storage/postgres/service_account_repository.go`; add `WithBindingGuard` to `internal/adapters/storage/memory/service_account_repository.go` and run the delete inside the agent-grant store's guard; add the grant cascade to `Delete` in `internal/adapters/storage/memory/agent_repository.go`; wire both in `internal/adapters/storage/factory.go`. Make T063 and T064 green (FR-015, DB-001; research R9, R13).
+- [X] T067 [US4] Add `bound_by_agents` from `ServiceAccountBoundError` to the `409` in `internal/adapters/http/handlers/admin/service_accounts_handler.go`. Make T062 green and run the User Story 4 E2E tests; Scenarios 1–2 on memory, 3–6 on both stores where containers run (US4.1–US4.6; SC-005).
 
 **Checkpoint**: User Stories 1–4 work.
 
@@ -293,13 +293,13 @@ the domain paths that read grants and sessions directly.
 
 ### Tests for User Story 5 [MANDATORY - Principle VIII] ⚠️
 
-- [ ] T068 [P] [US5] Add a test to `internal/domain/tokenexchange/grant_resolver_test.go` on the memory store: with an agent grant for agent A present, the resolver's decision for a human principal equal to A's UUID is the same "no grant" denial as without it, and an agent-subject token is still rejected under ADR 045 decision 6 (FR-018, SR-005; US5.3, US5.4).
-- [ ] T069 [P] [US5] Add tests on the memory store to `internal/domain/consent/service_test.go`, `internal/domain/consent/check_test.go` and `internal/domain/oauth2session/service_test.go`: `consent.CheckConsent` (used by `/oauth2/authorize` and OAuth2 user impersonation) answers `ConsentGrantMissing` for a human principal equal to the agent's UUID while an agent grant exists; delegation listings, grants for an agent, consent revocation and the agents affected by ending a session ignore agent grants, also for a human principal equal to the agent's UUID; revoking the human consent leaves the agent grant and deleting the agent grant leaves the human consent (FR-016–FR-018, SR-003; US5.1, US5.2, US5.6).
+- [X] T068 [P] [US5] Add a test to `internal/domain/tokenexchange/grant_resolver_test.go` on the memory store: with an agent grant for agent A present, the resolver's decision for a human principal equal to A's UUID is the same "no grant" denial as without it, and an agent-subject token is still rejected under ADR 045 decision 6 (FR-018, SR-005; US5.3, US5.4).
+- [X] T069 [P] [US5] Add tests on the memory store to `internal/domain/consent/service_test.go`, `internal/domain/consent/check_test.go` and `internal/domain/oauth2session/service_test.go`: `consent.CheckConsent` (used by `/oauth2/authorize` and OAuth2 user impersonation) answers `ConsentGrantMissing` for a human principal equal to the agent's UUID while an agent grant exists; delegation listings, grants for an agent, consent revocation and the agents affected by ending a session ignore agent grants, also for a human principal equal to the agent's UUID; revoking the human consent leaves the agent grant and deleting the agent grant leaves the human consent (FR-016–FR-018, SR-003; US5.1, US5.2, US5.6).
 
 ### Implementation for User Story 5
 
-- [ ] T070 [US5] List in `## Design notes` of `specs/20261127-144837-agent-grants/tasks.md` every caller of `UserGrantRepository` and `UserSessionRepository` in `internal/domain/` (including `consent.CheckConsent` with its callers `oauth2.AuthorizationService.HandleAuthorization` and the impersonation consent checker in `internal/app/impersonation_consent.go`, and `oauth2session.Service`) and confirm each reaches only human-scoped methods or a named kind-agnostic guard; correct a caller only if it bypasses the ports. Record that approval authentication (`internal/adapters/http/middleware/approval_auth.go`) reads no grant or session port, so FR-018 holds for it by construction, and that US5.3 covers its ADR 045 rejection path. Make T068 and T069 green (FR-017, FR-018; research R2).
-- [ ] T071 [US5] Run the User Story 5 E2E tests; Scenarios 1, 3 and 4 on memory, 2 and 6 on both stores and 5 on PostgreSQL where containers run (US5.1–US5.6; SC-003, SC-004).
+- [X] T070 [US5] List in `## Design notes` of `specs/20261127-144837-agent-grants/tasks.md` every caller of `UserGrantRepository` and `UserSessionRepository` in `internal/domain/` (including `consent.CheckConsent` with its callers `oauth2.AuthorizationService.HandleAuthorization` and the impersonation consent checker in `internal/app/impersonation_consent.go`, and `oauth2session.Service`) and confirm each reaches only human-scoped methods or a named kind-agnostic guard; correct a caller only if it bypasses the ports. Record that approval authentication (`internal/adapters/http/middleware/approval_auth.go`) reads no grant or session port, so FR-018 holds for it by construction, and that US5.3 covers its ADR 045 rejection path. Make T068 and T069 green (FR-017, FR-018; research R2).
+- [X] T071 [US5] Run the User Story 5 E2E tests; Scenarios 1, 3 and 4 on memory, 2 and 6 on both stores and 5 on PostgreSQL where containers run (US5.1–US5.6; SC-003, SC-004).
 
 **Checkpoint**: All user stories work independently.
 
@@ -524,6 +524,65 @@ and lets Scenarios 3 and 4 boot with the impersonation and token-exchange config
   and `TestFetcher_SSRF_BlocksLoopbackIPv6`; the non-docker E2E suite outside "Agent grants"
   passes except 13 CIMD redirect, private-use redirect and root SPA scenarios. All of these fail
   identically on `e78efb0` before this feature, in this sandbox (proxy, IPv6, no built SPA).
+
+### T049–T071 — User stories
+
+- `consent.AgentGrantService` evaluates rules 1–10 in the order of `data-model.md` and stops at
+  the first failure. Rules 7–10 each run over all bound services, in ascending UUID order, before
+  the next rule starts. `internal/domain/consent/agent_grant_service_test.go` asserts every
+  message. The service has no session or encryption dependency, so no session is read and no
+  credential can be decrypted (FR-005, SR-004).
+- The handler's agent-not-found body is `{"error":"agent not found","message":"agent not found"}`,
+  as `AgentsHandler` answers today. The contract example's message text is illustrative. A
+  bound-account delete whose store conflict persists through three re-reads with no binding agent
+  falls through to `500`; this needs a grant added and removed between the checks three times in a
+  row.
+- E2E corrections made during implementation (not fixture-only, so recorded here):
+  `tests/e2e/agent_grants_lifecycle_test.go` read the agents affected by ending a session from
+  `/api/third-party/{serviceId}/session/affected-agents`. That route is documented in
+  `api/enduser/openapi.yaml` but is not routed, before and after this feature. The scenarios now
+  read the same fact from `/api/third-party/sessions` (`dependent_agent_count`) and seed a session
+  for the person. User Story 4 Scenarios 3 and 6 compared whole responses, `Date` header included;
+  they now compare status, body and `ETag`.
+- All 39 scenarios pass: 30 on the memory store, and the 9 `docker` scenarios on PostgreSQL 16
+  through a local cluster substituted for the container fixture in an uncommitted change.
+
+### T070 — Callers of the human-scoped ports
+
+Human-scoped methods are the principal-keyed and ID-keyed methods of `UserGrantRepository` and
+`UserSessionRepository`, and `UserSessionRefreshRepository.WithLockedSession`. The kind-agnostic
+guards are `DeleteByAgent`, `CountGrantsReferencingPermissionSet`,
+`UserSessionRepository.CountByService` and the expiry and health readers.
+`ports.AgentGrantRepository` is used only by `consent.AgentGrantService` and the service-account
+binding checker.
+
+| Caller (`internal/domain/…` unless noted) | Port method(s) reached | Scope |
+|---|---|---|
+| `consent.CheckConsent` (`consent/check.go`) | `UserGrantRepository.FindByPrincipalAndAgent`; `UserSessionRepository.FindByPrincipalAndService` | Human |
+| ↳ `oauth2.AuthorizationService.HandleAuthorization` | `consent.CheckConsent` | Human |
+| ↳ `consent.Service.CheckConsent` ← `internal/app/impersonation_consent.go` ← `impersonation.Service` | `consent.CheckConsent` | Human |
+| `consent.Service.GetAgentConsentDetail` | `UserSessionRepository.ListActiveServiceIDsByPrincipal` | Human |
+| `consent.Service.GrantConsent` | `UserSessionRepository.ListActiveByPrincipal`; `UserGrantRepository.FindByPrincipalAndAgent`, `Update`, `Create` | Human (`Create` writes `human`) |
+| `consent.Service.RevokeConsentForPrincipal`, `RevokeConsent` | `UserGrantRepository.DeleteByPrincipalAndAgentID` | Human |
+| `consent.Service.GetActiveGrants`, `GetUserGrants` | `UserGrantRepository.ListByPrincipalAndAgent` | Human |
+| `consent.Service.VerifyAgentAccess` (← `tokenexchange.GrantResolver.Resolve`, after the ADR 045 decision 6 rejection) | `UserGrantRepository.FindByPrincipalAndAgent` | Human |
+| `consent.Service.GetAgentDelegations` | `UserGrantRepository.ListByPrincipal` | Human |
+| `oauth2session` initiate flow and callback | `UserSessionRepository.FindByPrincipalAndService`, `CreateIfAbsent`; `WithLockedSession` | Human |
+| `oauth2session` `ListUserSessions` | `UserSessionRepository.ListSummariesByPrincipal`; `UserGrantRepository.CountAgentsByPrincipalAndServiceID` | Human |
+| `oauth2session` `TerminateSession` | `UserSessionRepository.FindByPrincipalAndService`, `DeleteByPrincipalAndService` | Human |
+| `oauth2session` `GetSessionWithAgents` (agents affected by ending a session) | `UserSessionRepository.FindByPrincipalAndService`; `UserGrantRepository.ListByPrincipalAndServiceID` | Human |
+| `oauth2session` token and refresh paths, `ForceRefreshSession` | `UserSessionRepository.FindByPrincipalAndService`; `WithLockedSession`; `CountAgentsByPrincipalAndServiceID` | Human |
+| `oauth2session.SessionSweepService` | `UserSessionExpiryRepository.ListExpiringSessions`, then `WithLockedSession` | Guard (no agent session exists until #473) |
+| `oauth2session.SessionHealthMetrics` | `UserSessionHealthRepository.CountSessionsByExpiry` | Guard |
+| `permissionset.Service` delete | `UserGrantRepository.CountGrantsReferencingPermissionSet` | Guard (FR-015) |
+| `thirdparty.ThirdpartyOAuth2ProviderService` discovery issuer or resource change | `UserSessionRepository.CountByService` | Guard |
+| `UserGrantRepository.DeleteByAgent` | No domain caller; adapters' agent-deletion cascade only | Guard (FR-015) |
+
+No caller bypasses the ports, so no caller was changed. Approval authentication
+(`internal/adapters/http/middleware/approval_auth.go`) reads no grant or session port: it holds
+only a `tokenexchange.JWTValidator` and `CELEvaluator` and resolves the subject with
+`ResolveHumanSubject`, which rejects agent-subject tokens under ADR 045 decision 6. FR-018
+therefore holds for it by construction, and User Story 5 Scenario 3 covers its rejection path.
 
 ### T023 — Observability (Principle XV)
 

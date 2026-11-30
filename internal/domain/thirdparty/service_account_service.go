@@ -23,17 +23,26 @@ type ServiceAccountCounter interface {
 	CountByService(ctx context.Context, serviceID id.ServiceID) (int, error)
 }
 
-// ServiceAccountBindingChecker reports whether an agent grant binds a service account.
-type ServiceAccountBindingChecker interface {
-	IsBound(ctx context.Context, accountID id.ServiceAccountID) (bool, error)
+// ServiceAccountBoundError refuses the delete of an account that agent grants bind. It carries
+// the binding agents, expired grants included, sorted and without duplicates, and satisfies
+// errors.Is(err, ErrServiceAccountBound).
+type ServiceAccountBoundError struct {
+	AgentIDs []id.AgentID
 }
 
-// NoServiceAccountBindings is the binding checker until agent grants exist: nothing is bound.
-type NoServiceAccountBindings struct{}
+func (e *ServiceAccountBoundError) Error() string {
+	return ErrServiceAccountBound.Error()
+}
 
-// IsBound always reports false.
-func (NoServiceAccountBindings) IsBound(context.Context, id.ServiceAccountID) (bool, error) {
-	return false, nil
+// Is reports whether target is ErrServiceAccountBound.
+func (e *ServiceAccountBoundError) Is(target error) bool {
+	return target == ErrServiceAccountBound
+}
+
+// ServiceAccountBindingChecker lists the agents whose agent grants bind a service account,
+// expired grants included, sorted and without duplicates.
+type ServiceAccountBindingChecker interface {
+	BindingAgents(ctx context.Context, accountID id.ServiceAccountID) ([]id.AgentID, error)
 }
 
 // ServiceLookup reads a third-party service; a missing service is a not-found storage error.
@@ -311,7 +320,8 @@ func (s *ServiceAccountService) applyUpdate(ctx context.Context, operator id.Pri
 }
 
 // Delete erases the account and its credential. It is refused while an agent grant binds the
-// account.
+// account. A store that refuses the delete because a grant bound the account after the check
+// leads to a fresh read of the binding agents.
 func (s *ServiceAccountService) Delete(ctx context.Context, operator id.Principal, serviceID id.ServiceID, accountID id.ServiceAccountID, expectedVersion *int64) error {
 	for attempt := 1; ; attempt++ {
 		stored, err := s.repo.Get(ctx, serviceID, accountID)
@@ -322,12 +332,8 @@ func (s *ServiceAccountService) Delete(ctx context.Context, operator id.Principa
 		if expectedVersion != nil && *expectedVersion != stored.Version {
 			return storage.NewStorageError("DeleteServiceAccount", storage.ErrorKindConflict, ports.ErrServiceAccountVersionMismatch, "service account version mismatch")
 		}
-		bound, err := s.bindings.IsBound(ctx, accountID)
-		if err != nil {
-			return fmt.Errorf("check service account bindings: %w", err)
-		}
-		if bound {
-			return storage.NewStorageError("DeleteServiceAccount", storage.ErrorKindConflict, ErrServiceAccountBound, ErrServiceAccountBound.Error())
+		if err := s.refuseBound(ctx, accountID); err != nil {
+			return err
 		}
 		readVersion := stored.Version
 		err = s.repo.Delete(ctx, serviceID, accountID, &readVersion)
@@ -335,12 +341,33 @@ func (s *ServiceAccountService) Delete(ctx context.Context, operator id.Principa
 			s.logger.InfoContext(ctx, "service account deleted", s.auditArgs("service.service_account.deleted", operator, stored)...)
 			return nil
 		}
+		if errors.Is(err, ports.ErrServiceAccountReferenced) {
+			if boundErr := s.refuseBound(ctx, accountID); boundErr != nil {
+				return boundErr
+			}
+			if attempt < unconditionalWriteAttempts {
+				continue
+			}
+		}
 		if expectedVersion == nil && attempt < unconditionalWriteAttempts && errors.Is(err, ports.ErrServiceAccountVersionMismatch) {
 			continue
 		}
 		s.logWriteFailure(ctx, operator, serviceID, &accountID, operationDelete, err)
 		return err
 	}
+}
+
+// refuseBound returns a conflict carrying the binding agents while any agent grant binds the
+// account.
+func (s *ServiceAccountService) refuseBound(ctx context.Context, accountID id.ServiceAccountID) error {
+	agents, err := s.bindings.BindingAgents(ctx, accountID)
+	if err != nil {
+		return fmt.Errorf("check service account bindings: %w", err)
+	}
+	if len(agents) == 0 {
+		return nil
+	}
+	return storage.NewStorageError("DeleteServiceAccount", storage.ErrorKindConflict, &ServiceAccountBoundError{AgentIDs: agents}, ErrServiceAccountBound.Error())
 }
 
 const (

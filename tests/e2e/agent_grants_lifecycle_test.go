@@ -69,6 +69,12 @@ var _ = Describe("Agent grants", func() {
 		}))
 	}
 
+	expectSameAccount := func(after, before helpers.CapturedResponse) {
+		Expect(after.StatusCode).To(Equal(http.StatusOK), string(after.Body))
+		Expect(after.Body).To(MatchJSON(before.Body))
+		Expect(after.Header.Get("ETag")).To(Equal(before.Header.Get("ETag")))
+	}
+
 	Context("User Story 4 - revoking an agent grant and protecting bound accounts", func() {
 		Context("when triage-bot holds an agent grant and Alice consented to it", func() {
 			var consent *storage.UserGrant
@@ -122,7 +128,7 @@ var _ = Describe("Agent grants", func() {
 					refused := world.AdminCall(http.MethodDelete, accountPath(fixtures.PlatformPlannerBotAccount), "", nil)
 
 					expectBound(refused, world.Cast.TriageBot.ID, world.Cast.PlannerBot.ID)
-					Expect(world.AdminCall(http.MethodGet, accountPath(fixtures.PlatformPlannerBotAccount), "", nil)).To(Equal(accountBefore))
+					expectSameAccount(world.AdminCall(http.MethodGet, accountPath(fixtures.PlatformPlannerBotAccount), "", nil), accountBefore)
 					for agentRef, grant := range map[string]helpers.AgentGrant{fixtures.TriageBotCanonicalID: triage, fixtures.PlannerBotCanonicalID: planner} {
 						read, etag := world.Read(agentRef)
 						Expect(read).To(Equal(grant))
@@ -180,7 +186,7 @@ var _ = Describe("Agent grants", func() {
 					refused := world.AdminCall(http.MethodDelete, accountPath(fixtures.PlatformTriageBotAccount), "", nil)
 
 					expectBound(refused, world.Cast.TriageBot.ID)
-					Expect(world.AdminCall(http.MethodGet, accountPath(fixtures.PlatformTriageBotAccount), "", nil)).To(Equal(accountBefore))
+					expectSameAccount(world.AdminCall(http.MethodGet, accountPath(fixtures.PlatformTriageBotAccount), "", nil), accountBefore)
 					read, _ := world.Read(fixtures.TriageBotCanonicalID)
 					Expect(read).To(Equal(expiring))
 				})
@@ -193,8 +199,12 @@ var _ = Describe("Agent grants", func() {
 			return []helpers.CapturedResponse{
 				world.EndUserGET("/api/consent/agents", principal),
 				world.EndUserGET("/api/consent/agents/"+agent.String()+"/grants", principal),
-				world.EndUserGET("/api/third-party/"+world.Cast.Platform.ID.String()+"/session/affected-agents", principal),
+				world.EndUserGET("/api/third-party/sessions", principal),
 			}
+		}
+		seedSession := func(world *agentGrantWorld, principal string) {
+			session := fixtures.SessionForServiceWithScopes(principal, world.Cast.Platform.ID.String(), []string{"read"})
+			Expect(world.Storage.UserSessions().Create(ctx, session)).To(Succeed())
 		}
 		expectSameResponses := func(after, before []helpers.CapturedResponse) {
 			Expect(after).To(HaveLen(len(before)))
@@ -211,6 +221,7 @@ var _ = Describe("Agent grants", func() {
 				w = newAgentGrantWorld(testStorage)
 				consent = fixtures.AgentGrantConsent(fixtures.AgentGrantJourneyAlice, w.Cast.PlannerBot.ID, w.Cast.PlatformReader.ID, w.Cast.Platform.ID)
 				Expect(testStorage.UserGrants().Create(ctx, consent)).To(Succeed())
+				seedSession(w, fixtures.AgentGrantJourneyAlice)
 			})
 
 			// Scenario 1 from specs/20261127-144837-agent-grants/spec.md (User Story 5)
@@ -224,6 +235,7 @@ var _ = Describe("Agent grants", func() {
 				Expect(string(after[0].Body)).To(ContainSubstring(w.Cast.PlannerBot.ID.String()))
 				Expect(string(after[1].Body)).To(ContainSubstring(consent.ID.String()))
 				Expect(string(after[1].Body)).NotTo(ContainSubstring(`"principal":"` + w.Cast.PlannerBot.ID.String()))
+				Expect(string(after[2].Body)).To(ContainSubstring(`"dependent_agent_count":1`))
 			})
 		})
 
@@ -232,6 +244,7 @@ var _ = Describe("Agent grants", func() {
 			for _, backend := range agentGrantBackends {
 				withAgentGrantBackend(backend, func(world *agentGrantWorld) {
 					sameText := world.Cast.PlannerBot.ID.String()
+					seedSession(world, sameText)
 					before := consentListings(world, sameText, world.Cast.PlannerBot.ID)
 					world.Create(fixtures.PlannerBotCanonicalID, readerBoundTo(world, world.PlannerAccount.ID))
 
@@ -240,7 +253,7 @@ var _ = Describe("Agent grants", func() {
 					expectSameResponses(after, before)
 					Expect(after[0].Body).To(MatchJSON(`{"data":[]}`))
 					Expect(string(after[1].Body)).NotTo(ContainSubstring(sameText + `"`))
-					Expect(string(after[2].Body)).NotTo(ContainSubstring(sameText))
+					Expect(string(after[2].Body)).To(ContainSubstring(`"dependent_agent_count":0`))
 				})
 			}
 		})
@@ -293,10 +306,9 @@ var _ = Describe("Agent grants", func() {
 			Expect(before[0].StatusCode).To(Equal(http.StatusOK))
 			Expect(string(before[0].Body)).To(ContainSubstring(cast.PlannerBot.ID.String()))
 			Expect(string(before[1].Body)).To(ContainSubstring(grantID.String()))
-			Expect(string(before[2].Body)).To(ContainSubstring(cast.PlannerBot.ID.String()))
-			sessions := world.EndUserGET("/api/third-party/sessions", fixtures.AgentGrantJourneyAlice)
-			Expect(sessions.StatusCode).To(Equal(http.StatusOK), string(sessions.Body))
-			Expect(string(sessions.Body)).To(ContainSubstring(cast.Platform.ID.String()))
+			Expect(before[2].StatusCode).To(Equal(http.StatusOK), string(before[2].Body))
+			Expect(string(before[2].Body)).To(ContainSubstring(cast.Platform.ID.String()))
+			Expect(string(before[2].Body)).To(ContainSubstring(`"dependent_agent_count":1`))
 
 			world.Create(fixtures.PlannerBotCanonicalID, readerBoundTo(world, world.PlannerAccount.ID))
 			expectSameResponses(consentListings(world, fixtures.AgentGrantJourneyAlice, cast.PlannerBot.ID), before)

@@ -1018,7 +1018,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		Services:           admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
 		ProtectedResources: admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),
 		ServiceAccounts: admin.NewServiceAccountsHandler(
-			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, b.logger),
+			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), agentGrantBindings{repo: b.storage.AgentGrants()}, time.Now, b.logger),
 			app.ProviderService, b.logger),
 		AgentGrants: admin.NewAgentGrantsHandler(
 			consentservice.NewAgentGrantService(b.storage.Agents(), app.PermissionSetService, b.storage.ServiceAccounts(), b.storage.AgentGrants(), time.Now, b.logger),
