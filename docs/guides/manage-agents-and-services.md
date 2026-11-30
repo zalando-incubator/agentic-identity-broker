@@ -732,6 +732,137 @@ Set `enable_discovery: false` and provide an HTTPS `issuer_uri`, manual endpoint
 and provider credentials. Do not include `discovery.resource_url` in this separate
 request.
 
+## Add a service account
+
+A service account is a machine credential that a third-party service issued to software, for
+example a JWT that your identity provider signed for one agent. You attach it to an existing
+service, the same service that users already hold sessions with, and give it a scope ceiling:
+the most the account may ever obtain. A service can hold any number of service accounts.
+
+In this release, a service account is an inventory entry. No agent can use it yet, and it has no
+effect on user or agent requests.
+
+The first kind is `jwt_bearer` with the credential format `signed_jwt`: a ready-signed JWT that
+the broker stores and later hands out unchanged as an access token. The broker stores the JWT
+encrypted and never shows it again. It does not verify the signature, the issuer or the
+audience, and it does not contact the issuer. It checks only the form of the token:
+
+- The token is at most 16384 bytes (16 KiB).
+- The token is a signed compact JWS (three dot-separated parts) whose payload is a JWT claims
+  set. The broker parses it with its JOSE library and refuses what the library refuses.
+- The header states an `alg`, and it is not `none`.
+- When the token states an `exp`, that time lies in the future. A token without `exp` is
+  accepted.
+
+Leading or trailing spaces are not trimmed, and a token with them, or with a line break
+anywhere, is refused. The broker verifies no signature, so a token whose signature was cut short
+can still be accepted; it then fails at the downstream service. Every refusal names
+the failed rule and never repeats the token.
+
+### Register a service account
+
+```bash
+curl -X POST http://localhost:14000/api/services/company-platform/service-accounts \
+  -H "X-Remote-User: admin@example.com" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "canonical_id": "platform-triage-bot",
+    "kind": "jwt_bearer",
+    "scopes": ["read"],
+    "credential": { "format": "signed_jwt", "use": "access_token", "jwt": "eyJ..." }
+  }'
+```
+
+- `canonical_id` is your name for the account. It is unique within the service and follows the
+  rules of other canonical IDs: 1–128 letters, digits, `.`, `_` or `-`, and not UUID-shaped.
+- `scopes` is the ceiling: a non-empty list of unique scope values. The broker does not compare
+  it with the token's own claims.
+- `use` is optional and defaults to `access_token`, the only value offered.
+
+The broker answers `201` with a `Location` header, a strong `ETag` (`"1"`) and the account. The
+response has no `credential` member. Instead, `credential_summary` lets you recognise the token:
+`format`, `use`, the `iss`, `sub`, `kid` and `exp` read from the token (each omitted when the
+token does not state it), and a `fingerprint` such as `SHA256:fhbwk8g0…`. The fingerprint changes
+whenever the stored token changes; equal tokens have equal fingerprints. These values are for
+display and status only.
+
+`narrowing` is `none`: the broker can hand out only what the stored token grants.
+
+### List and read service accounts
+
+```bash
+curl http://localhost:14000/api/services/company-platform/service-accounts \
+  -H "X-Remote-User: admin@example.com"
+
+curl http://localhost:14000/api/services/company-platform/service-accounts/platform-triage-bot \
+  -H "X-Remote-User: admin@example.com"
+```
+
+The list is a JSON array ordered by `canonical_id`. A single read returns the same representation
+and the account's `ETag`. Address an account by its `id` or its `canonical_id` under its own
+service; an account of another service is not found.
+
+### Check whether an account is usable
+
+```bash
+curl http://localhost:14000/api/services/company-platform/service-accounts/platform-triage-bot/status \
+  -H "X-Remote-User: admin@example.com"
+```
+
+```json
+{ "status": "ready", "failure_reason": null, "credential_expires_at": "2026-12-31T00:00:00Z" }
+```
+
+Like the discovery-status read, the status read has no `ETag`: the status is worked out at the
+time of the request. Account representations in create, read, update and list responses do not
+include the status; read it here.
+
+From the instant the stored token's `exp` passes, every status read reports
+`"status": "failed"` with `"failure_reason": "credential_expired"`. The account stays failed until
+you replace the token. The broker does not renew tokens or send reminders, so whoever issues the
+token must replace it before it expires. An account whose token states no `exp` stays `ready`.
+
+### Rotate the token, change the ceiling or rename
+
+Use `PUT` on the account. `scopes` is required and replaces the ceiling. The other members are
+optional:
+
+- `credential` replaces the stored token in place. The account keeps its ID; the summary and
+  status are recomputed, and the previous token is no longer stored.
+- `canonical_id` renames the account. The old name stops working at once and becomes free.
+- `kind`, when sent, must be the account's kind. It cannot change.
+- `metadata` replaces the account's labels and annotations. When you omit it, they are kept. See
+  [Label and annotate agents, services, permission sets, and service accounts](#label-and-annotate-agents-services-permission-sets-and-service-accounts).
+- `null` is not accepted for any member.
+
+```bash
+curl -X PUT http://localhost:14000/api/services/company-platform/service-accounts/platform-triage-bot \
+  -H "X-Remote-User: admin@example.com" \
+  -H "Content-Type: application/json" \
+  -H 'If-Match: "1"' \
+  -d '{
+    "scopes": ["read", "write"],
+    "credential": { "format": "signed_jwt", "jwt": "eyJ..." }
+  }'
+```
+
+`If-Match` is optional. With it, the broker answers `412` and changes nothing when the account
+changed since you read it. Without it, the last writer wins. A request that changes nothing
+answers `200` with the same `ETag`. A refused token leaves the account unchanged.
+
+### Remove a service account
+
+```bash
+curl -X DELETE http://localhost:14000/api/services/company-platform/service-accounts/platform-triage-bot \
+  -H "X-Remote-User: admin@example.com"
+```
+
+The broker answers `204` and erases the stored token. `If-Match` works as for `PUT`.
+
+A service that still holds a service account cannot be deleted: `DELETE /api/services/{service-id}`
+answers `409` with `cannot delete service: N service account(s) are attached to it`. Remove the
+accounts first. The broker never erases a stored token as a side effect of deleting a service.
+
 ## Define permission sets
 
 A permission set is a business-readable group of scopes for one or more services. Users
@@ -881,6 +1012,8 @@ Collection PUT's replacement policy is not a general patch:
 | Three metadata URLs | Clear | Clear | Replace |
 | `service_requirements`, `redirect_uris`, `allowed_scopes`, `client_uris` | Empty | Empty | Replace whole collection |
 | `display_name`, `description`, `permission_sets` | Reject | Reject | Replace; references must be valid |
+| `metadata` | Empty | `400 validation failed` | Replace both maps |
+| `metadata.labels`, `metadata.annotations` | Empty | Empty | Replace that map |
 
 For example, sending only the three required fields preserves existing client/canonical IDs but
 clears metadata and optional collections; replaying it is then unchanged. Adding
@@ -929,6 +1062,96 @@ curl -X POST http://localhost:14000/api/agents \
 ```
 
 The fetched CIMD document must also list `github-app://oauth/callback`. Without the Agent entry, the broker rejects the whole document, including its web callbacks. The broker matches private-use callbacks character for character in both lists. Register the lowercase, unencoded URI shown in the document. Web callbacks for a CIMD client come from the document, not the Agent list.
+
+## Label and annotate agents, services, permission sets, and service accounts
+
+Admin API 3.1.0 adds an optional `metadata` member to agents, services, permission sets, and
+service accounts. Use
+labels to categorize an object, for example by deployment or owning team. Use annotations for
+notes that tools and people read, for example the GitOps revision that produced the object.
+
+```bash
+curl -X PUT 'http://localhost:14000/api/agents?external_id=urn%3Aexample%3Aai-registry%3Aagent%3Areview-bot' \
+  -H 'X-Remote-User: admin@example.com' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "display_name": "Review Bot",
+    "description": "Reviews pull requests",
+    "permission_sets": [{"permission_set_id":"github-read","requirement_type":"mandatory"}],
+    "metadata": {
+      "labels": {"deployment": "local", "team.example.com/owner": "platform"},
+      "annotations": {"gitops.example.com/revision": "4f2c9e1"}
+    }
+  }'
+```
+
+Responses return `metadata` with its keys in ascending byte order. They omit an empty `labels` or
+`annotations` map, and they omit `metadata` when both maps are empty.
+
+### Rules
+
+The broker checks keys and values exactly as you send them. It never trims, lowercases, or
+otherwise changes them, so `Exposure` and `exposure` are two different keys. As in Kubernetes,
+an annotation key may use uppercase letters in its prefix, such as `Example.com/owner`; the
+broker stores it exactly as sent. A label key's prefix must be lowercase.
+
+| Item | Rule |
+| --- | --- |
+| Key (labels and annotations) | `[prefix/]name`. The optional prefix is a lowercase DNS subdomain of at most 253 characters. The name has 1–63 letters, digits, `-`, `_`, or `.`, and starts and ends with a letter or digit |
+| Reserved keys | A prefix of `agenticidentitybroker.dev`, or one that ends with `.agenticidentitybroker.dev`, is reserved for the broker. `example.agenticidentitybroker.dev.evil.com` is not reserved |
+| Label value | Empty, or 1–63 characters with the same rules as a key name |
+| Label count | At most 64 per object |
+| Annotation value | Any text, including whitespace and line breaks, without the NUL character |
+| Annotation size | All annotation keys and values of one object together use at most 65,536 bytes of UTF-8 |
+
+`"metadata": null` is rejected. Send `{}` to clear metadata. A `null` `labels` or `annotations`
+member means that map is empty, which is what Go clients send for an empty map. A `null` value
+inside a map, a key repeated in one map, an unknown member inside `metadata`, a misspelled member
+such as `Metadata`, and invalid UTF-8 are rejected.
+
+Every rejection returns `400` with `error: validation failed` and a fixed message that names the
+map and the rule, for example `metadata.labels contains a reserved key`. The message never repeats
+your key or value. A rejected request changes nothing, even when it also carries other valid
+changes.
+
+### Writes per object
+
+| Request `metadata` | Agent writes | Permission set writes | Service and service account create | Service and service account update |
+| --- | --- | --- | --- | --- |
+| Omitted | Cleared | Cleared | Empty | Kept |
+| `{}` | Cleared | Cleared | Empty | Cleared |
+| Sent | Both maps replaced; a missing map is empty | Same | Stored | Both maps replaced |
+| `"metadata": null` | `400` | `400` | `400` | `400` |
+
+The broker never merges keys: a sent `metadata` replaces both maps. A collection `PUT` that sends
+the same labels and annotations in another key order is a no-op. It writes nothing and keeps
+`updated_at`. A changed label or annotation is an update. A service or service account update
+that changes metadata also changes its `ETag`. A service account update that sends the stored
+metadata again, in any key order, and changes nothing else keeps the `ETag`. A metadata change
+leaves a service account's stored token untouched.
+
+```bash
+curl -X PUT http://localhost:14000/api/services/company-platform/service-accounts/platform-triage-bot \
+  -H "X-Remote-User: admin@example.com" \
+  -H "Content-Type: application/json" \
+  -H 'If-Match: "2"' \
+  -d '{
+    "scopes": ["read", "write"],
+    "metadata": { "labels": { "environment": "staging" } }
+  }'
+```
+
+The service account status read does not include `metadata`.
+
+Agent `PUT` requests and service account requests accept bodies up to 512 KiB, so they can carry
+the largest allowed annotations.
+
+### What metadata does not do
+
+Labels and annotations are for administrators only. Only the admin API reads or writes them. They
+have no effect on authorization, consent, token exchange, issued tokens, policies, or tool approvals.
+End-user screens and APIs never show them, and the broker does not write them to logs, traces, or
+metrics. Do not put secrets in metadata: every admin API caller can read it.
 
 ## Issue broker client credentials
 
