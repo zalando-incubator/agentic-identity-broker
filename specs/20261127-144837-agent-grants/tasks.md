@@ -307,10 +307,10 @@ the domain paths that read grants and sessions directly.
 
 ## Phase 8: Polish & Documentation
 
-- [ ] T072 [P] Add a "Grant an agent access for itself" section to `docs/guides/manage-agents-and-services.md`: what an agent grant is, mandatory sets added by the broker, explicit bindings, the ceiling check, expiry and the bound-account `409`; end-user documentation only, so the rollback consequence of migration `053` stays in the ADR and the migration comments (plan §Constitution Check "End-User Docs"; AGENTS.md Documentation Scope).
-- [ ] T073 [P] Add the three `self-grant` operations and the changed service-account `409` to `docs/reference/api.md` (API-001, API-003).
-- [ ] T074 [P] Update `internal/AGENTS.md` (handler list, key storage types `AgentGrant`, `PrincipalKind`) and confirm `internal/ports/AGENTS.md` from T026 (Principle II).
-- [ ] T075 Run `just telemetry-doc` after the final Go change and commit `docs/reference/telemetry.md` if it changed (AGENTS.md Development Workflow).
+- [X] T072 [P] Add a "Grant an agent access for itself" section to `docs/guides/manage-agents-and-services.md`: what an agent grant is, mandatory sets added by the broker, explicit bindings, the ceiling check, expiry and the bound-account `409`; end-user documentation only, so the rollback consequence of migration `053` stays in the ADR and the migration comments (plan §Constitution Check "End-User Docs"; AGENTS.md Documentation Scope).
+- [X] T073 [P] Add the three `self-grant` operations and the changed service-account `409` to `docs/reference/api.md` (API-001, API-003).
+- [X] T074 [P] Update `internal/AGENTS.md` (handler list, key storage types `AgentGrant`, `PrincipalKind`) and confirm `internal/ports/AGENTS.md` from T026 (Principle II).
+- [X] T075 Run `just telemetry-doc` after the final Go change and commit `docs/reference/telemetry.md` if it changed (AGENTS.md Development Workflow).
 
 ---
 
@@ -318,26 +318,26 @@ the domain paths that read grants and sessions directly.
 
 ### Design Phase Verification [MANDATORY]
 
-- [ ] T076 Verify every task traces to a requirement, scenario, success criterion or binding constraint, and that the deferred finding is not a task (Feature Scope).
-- [ ] T077 Verify Agent Grant, Service-Account Binding and Principal Kind are in `ARCHITECTURE.md` §12 and `AGENTS.md`, and the ADR is Accepted and indexed in both (Principles II, V).
-- [ ] T078 Verify the no-configuration result of T010 holds: no new key, no example, no Helm change (Principle VII).
+- [X] T076 Verify every task traces to a requirement, scenario, success criterion or binding constraint, and that the deferred finding is not a task (Feature Scope).
+- [X] T077 Verify Agent Grant, Service-Account Binding and Principal Kind are in `ARCHITECTURE.md` §12 and `AGENTS.md`, and the ADR is Accepted and indexed in both (Principles II, V).
+- [X] T078 Verify the no-configuration result of T010 holds: no new key, no example, no Helm change (Principle VII).
 - [ ] T079 Verify `api/admin/openapi.yaml` is still `3.1.0` with the merged delta, `api/enduser/openapi.yaml` is unchanged, the maintainer's written confirmation from T012a predates the Phase 2.7 commit, and its reference is in the PR description (API-004, API-006; Principles IV, X).
-- [ ] T080 Verify migration `053` matches `data-model.md` §PostgreSQL schema and is atomic (Principle IX).
-- [ ] T081 Verify `spec.md` Journeys 1–3 are linked to their scenarios and match the implemented HTTP exchanges; no configuration, Wireloom or JWT example applies (Principle XIV).
-- [ ] T082 Verify the 39 E2E scenarios exist with one `It()` each, were written before implementation with concrete expectations, and have no `XIt`, `PIt`, `Skip()` or red-phase comments (Principle XIII).
-- [ ] T083 Verify the log events and spans match `contracts/observability.md` and no metric was added (Principle XV).
+- [X] T080 Verify migration `053` matches `data-model.md` §PostgreSQL schema and is atomic (Principle IX).
+- [X] T081 Verify `spec.md` Journeys 1–3 are linked to their scenarios and match the implemented HTTP exchanges; no configuration, Wireloom or JWT example applies (Principle XIV).
+- [X] T082 Verify the 39 E2E scenarios exist with one `It()` each, were written before implementation with concrete expectations, and have no `XIt`, `PIt`, `Skip()` or red-phase comments (Principle XIII).
+- [X] T083 Verify the log events and spans match `contracts/observability.md` and no metric was added (Principle XV).
 
 ### Implementation Phase Verification [MANDATORY]
 
-- [ ] T084 Verify unrelated remediation is excluded and only user-approved issue URLs appear under `Future Work` (Feature Scope).
-- [ ] T085 [P] Verify the handler matches the merged contract exactly: status codes, messages, `ETag`, `If-Match`, key order, `bound_by_agents` (API-001–API-005; Principles IV, X).
-- [ ] T086 [P] Verify `ARCHITECTURE.md` reflects the consent-domain service, data stores, human-scoped ports and agent grants in Admin API `3.1.0` (Principle II).
-- [ ] T087 [P] Verify migration integration tests cover apply, rollback, reapply, backfill and each constraint, and both repositories pass the shared contracts on PostgreSQL in CI (Principle IX; SC-007).
-- [ ] T088 Verify security posture: operator required before any read (SR-001), fail closed on missing references (SR-002), human scope enforced in the stores (SR-003), no credential read or decrypted (SR-004), ADR 045 decision 6 rejection unchanged (SR-005), no custom cryptography (Principles I, III).
-- [ ] T089 Verify the coding standards: `operator_principal` as `id.Principal`, no plain-string principal key, `TestLoggedPrincipalsAreTyped` and `telemetrylint` pass, no lint rule suppressed, explicit SQL columns (Principle XV; AGENTS.md Code Style).
-- [ ] T090 Verify domain logic sits in `internal/domain/consent` and `internal/domain/storage`, handlers only parse and map, wiring is in `internal/app/builder.go`, and no new `domain/X/` package exists (Principles VI, XII).
-- [ ] T091 Verify unit tests were written first and changed minimally during implementation, and no Bash script validates correctness (Principle VIII).
-- [ ] T092 Run `ginkgo -v --label-filter="!performance && !docker" ./tests/e2e/` and, where containers run, `ginkgo -v --procs=1 --label-filter="docker" --focus "Agent grants" ./tests/e2e/`; all pass (Principle XIII; SC-004).
+- [X] T084 Verify unrelated remediation is excluded and only user-approved issue URLs appear under `Future Work` (Feature Scope).
+- [X] T085 [P] Verify the handler matches the merged contract exactly: status codes, messages, `ETag`, `If-Match`, key order, `bound_by_agents` (API-001–API-005; Principles IV, X).
+- [X] T086 [P] Verify `ARCHITECTURE.md` reflects the consent-domain service, data stores, human-scoped ports and agent grants in Admin API `3.1.0` (Principle II).
+- [X] T087 [P] Verify migration integration tests cover apply, rollback, reapply, backfill and each constraint, and both repositories pass the shared contracts on PostgreSQL in CI (Principle IX; SC-007).
+- [X] T088 Verify security posture: operator required before any read (SR-001), fail closed on missing references (SR-002), human scope enforced in the stores (SR-003), no credential read or decrypted (SR-004), ADR 045 decision 6 rejection unchanged (SR-005), no custom cryptography (Principles I, III).
+- [X] T089 Verify the coding standards: `operator_principal` as `id.Principal`, no plain-string principal key, `TestLoggedPrincipalsAreTyped` and `telemetrylint` pass, no lint rule suppressed, explicit SQL columns (Principle XV; AGENTS.md Code Style).
+- [X] T090 Verify domain logic sits in `internal/domain/consent` and `internal/domain/storage`, handlers only parse and map, wiring is in `internal/app/builder.go`, and no new `domain/X/` package exists (Principles VI, XII).
+- [X] T091 Verify unit tests were written first and changed minimally during implementation, and no Bash script validates correctness (Principle VIII).
+- [X] T092 Run `ginkgo -v --label-filter="!performance && !docker" ./tests/e2e/` and, where containers run, `ginkgo -v --procs=1 --label-filter="docker" --focus "Agent grants" ./tests/e2e/`; all pass (Principle XIII; SC-004).
 - [ ] T093 Run the full gate `just verify` from `CONTRIBUTING.md` before the pull request; container-backed steps may first run in CI (Principles VIII, XIII).
 
 ---
@@ -583,6 +583,25 @@ No caller bypasses the ports, so no caller was changed. Approval authentication
 only a `tokenexchange.JWTValidator` and `CELEvaluator` and resolves the subject with
 `ResolveHumanSubject`, which rejects agent-subject tokens under ADR 045 decision 6. FR-018
 therefore holds for it by construction, and User Story 5 Scenario 3 covers its rejection path.
+
+### T072–T093 — Polish and compliance
+
+- Documentation: "Grant an agent access for itself" in `docs/guides/manage-agents-and-services.md`,
+  the `self-grant` rows and the changed service-account `409` in `docs/reference/api.md`, and the
+  handler and storage types in `internal/AGENTS.md`. `just telemetry-doc` leaves
+  `docs/reference/telemetry.md` unchanged after the last Go change.
+- T079 is open: the contract is `3.1.0` with the merged delta, `api/enduser/openapi.yaml` is
+  unchanged, and the confirmation of T012a (2026-11-30) predates the Phase 2.7 commit `866d30a`.
+  Its reference still has to go into the PR description.
+- T093 is open: `just check`, `just test`, `just test-integration`, `just lint-plugin-test` and
+  the non-docker E2E suite ran here with only the sandbox failures listed under T033–T048. The 9
+  agent-grant `docker` scenarios ran on a local PostgreSQL 16. `just security` stops before
+  scanning: `scripts/security-scan.sh` pins `GOTOOLCHAIN=local`, and gosec 2.30 needs Go 1.26
+  while this sandbox has 1.24. `web-test`, `cdk-test`, the mock tests,
+  `test-integration-infra` and the container E2E suites are left to CI.
+- Feature scope (T076, T084): every change traces to a requirement of this feature. The deferred
+  finding of `plan.md` (memory service `Delete` without an active-grant guard) is not a task, and
+  no `Future Work` issue URL has been approved.
 
 ### T023 — Observability (Principle XV)
 

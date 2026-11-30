@@ -1063,6 +1063,75 @@ curl -X POST http://localhost:14000/api/agents \
 
 The fetched CIMD document must also list `github-app://oauth/callback`. Without the Agent entry, the broker rejects the whole document, including its web callbacks. The broker matches private-use callbacks character for character in both lists. Register the lowercase, unencoded URI shown in the document. Web callbacks for a CIMD client come from the document, not the Agent list.
 
+## Grant an agent access for itself
+
+An agent grant is your delegation of permission sets to an agent for its own use, not on behalf
+of a person. Each agent has at most one. For every service the agent should reach, you choose
+which of that service's [service accounts](#add-a-service-account) it uses. People never see agent
+grants on their consent screens, and agent grants never decide anything about a person's
+requests.
+
+In this version the broker stores, checks and audits agent grants. Agents cannot yet obtain a
+token with one.
+
+### Write the grant
+
+```bash
+curl -X PUT http://localhost:14000/api/agents/triage-bot/self-grant \
+  -H "X-Remote-User: admin@example.com" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "permission_sets": ["770e8400-e29b-41d4-a716-446655440052"],
+    "service_account_bindings": {
+      "880e8400-e29b-41d4-a716-446655440020": "990e8400-e29b-41d4-a716-446655440031"
+    },
+    "valid_until": "2027-06-30T00:00:00Z"
+  }'
+```
+
+- `permission_sets` lists the optional sets to add. The broker always adds every set the agent
+  declares as mandatory, so you can leave the list empty. Every listed set must be one the agent
+  declares.
+- Each granted set covers every service it scopes, limited to the agent's service requirements
+  when the agent declares any. The response shows the result in `granted_permission_sets`.
+- `service_account_bindings` maps a covered service to one account of that service, by the
+  account's ID. There is no default: a covered service without a binding gets no account, even
+  when it holds only one. A service that is mandatory for the agent must be bound.
+- For each bound service, the scopes the grant gives there must all be in the account's ceiling.
+  Scopes are compared exactly: a ceiling that lists `write` does not contain `read`. A grant that
+  goes beyond the ceiling is refused with `400`, naming the service, the account and the extra
+  scopes.
+- `valid_until` is optional and must lie in the future.
+
+The first write answers `201`, and later writes replace the whole grant and answer `200`. Writing
+the same grant again changes nothing. The response carries a strong `ETag`; send it as `If-Match`
+on `PUT` or `DELETE` to make sure nobody changed the grant in between (`412` otherwise).
+
+The broker resolves the grant when you write it. Later changes to the agent, its permission sets,
+a set's scopes or an account's ceiling are always accepted and do not change a stored grant. The
+next write of the grant checks everything again.
+
+### Read and revoke the grant
+
+`GET /api/agents/{agent-id}/self-grant` returns the grant, also after its `valid_until` has
+passed. `DELETE` revokes it and answers `204`; `404` means the agent has no agent grant. Deleting
+the agent also deletes its agent grant.
+
+### Bound service accounts
+
+While any agent grant binds a service account, including an expired grant, the account cannot be
+removed. The delete answers `409`, and `bound_by_agents` lists the agents whose grants bind it:
+
+```json
+{
+  "error": "conflict",
+  "message": "service account is bound by an agent grant",
+  "bound_by_agents": ["550e8400-e29b-41d4-a716-446655440041"]
+}
+```
+
+Revoke those grants, or write them without the binding, and delete the account again.
+
 ## Label and annotate agents, services, permission sets, and service accounts
 
 Admin API 3.1.0 adds an optional `metadata` member to agents, services, permission sets, and
