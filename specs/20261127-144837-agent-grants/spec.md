@@ -422,7 +422,7 @@ Content-Type: application/json
 
 - **FR-016**: Every grant and every session record MUST state whether its principal is a `human` or an `agent`. Existing records MUST be recorded as `human`. The kind MUST be set by the operation that writes the record (consent and session writes: `human`; agent-grant writes: `agent`) and MUST NOT be inferred from the principal's text or from whether it matches an agent's UUID. The kind MUST be part of each record's identity: grants are unique per (principal kind, principal, agent) and sessions per (principal kind, principal, service), and every lookup, write and delete names the kind (maintainer answer). A human principal whose text equals an agent's UUID and that agent's own grant MUST therefore coexist, and revoking either MUST leave the other intact.
 - **FR-017**: Every end-user operation that lists, reads, counts, writes or deletes grants or sessions (the consent screens, delegation listings, the agents affected by ending a session, session listings and counts) MUST read and change only records whose principal kind is `human`.
-- **FR-018**: Every existing human decision path, token exchange, the gateway's delegation check (`POST /access/v1/evaluation`) and approval authentication, MUST read only `human` grants and sessions. The shared grant resolution MUST decide exactly as before this feature for every request: an agent-subject token is still rejected (ADR 045 decision 6) whether or not an agent grant exists.
+- **FR-018**: Every existing human decision path, token exchange, the gateway's delegation check (`POST /access/v1/evaluation`), the consent check of `/oauth2/authorize` and of OAuth2 user impersonation, and approval authentication, MUST read only `human` grants and sessions. The shared grant resolution MUST decide exactly as before this feature for every request: an agent-subject token is still rejected (ADR 045 decision 6) whether or not an agent grant exists.
 
 **Audit**
 
@@ -515,7 +515,7 @@ The terms Agent Grant, Service-Account Binding and Principal Kind are added to t
 ### Database Requirements
 
 - **DB-001**: Bindings and principal kind are persisted through repository ports with both an in-memory and a PostgreSQL implementation that behave identically for every acceptance scenario (Constitution Principle IX).
-- **DB-002**: The schema change is one atomic migration pair under the next free number (`051`), tested in both directions against PostgreSQL. It records principal kind on grants and sessions with existing rows `human`, makes it part of both uniqueness constraints, stores bindings beside the grant record, not in it, so that the database itself prevents deleting a bound service account and prevents a binding to an account of another service, and removes an agent's bindings with its grant.
+- **DB-002**: The schema change is one atomic migration pair under the next free number (`053`), tested in both directions against PostgreSQL. It records principal kind on grants and sessions with existing rows `human`, makes it part of both uniqueness constraints, stores bindings beside the grant record, not in it, so that the database itself prevents deleting a bound service account and prevents a binding to an account of another service, and removes an agent's bindings with its grant.
 - **DB-003**: Queries list explicit columns; no `SELECT *`.
 
 ### Security Requirements *(mandatory for security-critical features)*
@@ -553,6 +553,7 @@ The terms Agent Grant, Service-Account Binding and Principal Kind are added to t
 - No machine sessions exist yet; every session record is `human` until #473.
 - The admin UI for agent grants comes later (#478); this feature has no frontend change.
 - This feature adds no configuration parameter.
+- Agent grants carry no labels or annotations. `adrs/20261127-130441-object-labels-annotations.md` limits Object Metadata to Agents, Services, Permission Sets and Service Accounts; extending it is a separate decision.
 - Audit event names and fields follow the coding standards and are fixed in the observability contract at planning.
 - An ADR records the agent grant, the principal kind and the binding storage if planning finds that `ARCHITECTURE.md` or an accepted ADR needs to change; the ADR superseding ADR 045 decision 6 belongs to #473.
 

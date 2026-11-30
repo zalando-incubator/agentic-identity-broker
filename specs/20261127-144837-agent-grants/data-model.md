@@ -8,7 +8,7 @@ Location: `internal/domain/storage/principal_kind.go`.
 
 | Value | Written by | Meaning |
 |---|---|---|
-| `human` | Consent writes and session writes, through `UserGrantRepository` and `UserSessionRepository` | A person authenticated by the pre-authentication source. Every row from before migration `051`. |
+| `human` | Consent writes and session writes, through `UserGrantRepository` and `UserSessionRepository` | A person authenticated by the pre-authentication source. Every row from before migration `053`. |
 | `agent` | Agent-grant writes, through `AgentGrantRepository` only | The agent itself; the principal text is the agent's UUID. |
 
 `UserGrant` and `UserSession` gain a `PrincipalKind` field. The zero value is not a valid stored
@@ -201,12 +201,12 @@ func NewAgentGrantService(
 The request type is `AgentGrantRequest{PermissionSetIDs []id.PermissionSetID; Bindings map[id.ServiceID]id.ServiceAccountID; ValidUntil *time.Time}`.
 No method reads, decrypts or returns a credential (SR-004).
 
-## PostgreSQL schema — migration `051_agent_grants_principal_kind`
+## PostgreSQL schema — migration `053_agent_grants_principal_kind`
 
 One atomic pair, go-migrate naming, no `-- migrate:no-transaction`
-([research R3](./research.md#r3--migration-051-principal-kind-binding-storage-constraints)).
+([research R3](./research.md#r3--migration-053-principal-kind-binding-storage-constraints)).
 
-### `051_agent_grants_principal_kind.up.sql`
+### `053_agent_grants_principal_kind.up.sql`
 
 `user_grants`:
 
@@ -259,7 +259,7 @@ The existing `idx_grants_principal` and `idx_grants_active (principal, agent_id)
 Deleting an agent cascades: `agents` → `user_grants` (`003`) → `agent_grants` →
 `agent_grant_service_account_bindings`.
 
-### `051_agent_grants_principal_kind.down.sql`
+### `053_agent_grants_principal_kind.down.sql`
 
 1. `DELETE FROM user_grants WHERE principal_kind = 'agent'`. This cascades to the two new tables
    and erases every agent grant. The ADR and the migration's comments say so.

@@ -22,7 +22,8 @@ ceiling. No agent can obtain a token with it yet (#473).
   ([research R2](./research.md#r2--principal-kind-identity-in-storage-human-scope-on-the-existing-ports)).
 - **Human ports stay human.** The existing `UserGrantRepository` and `UserSessionRepository`
   become human-scoped by contract in both adapters. Every human path, including
-  `/oauth2/authorize`, which reads the grant port directly, therefore cannot see an agent grant.
+  `/oauth2/authorize` and OAuth2 user impersonation, whose shared `consent.CheckConsent` reads the
+  grant and session ports directly, therefore cannot see an agent grant.
   No call site changes.
 - **One aggregate, one new port.** `consent.AgentGrantService` in the consent bounded context and
   `ports.AgentGrantRepository` (four methods). They write the grant row, its version and its
@@ -36,10 +37,10 @@ ceiling. No agent can obtain a token with it yet (#473).
 - **One effective-scope definition.** The resolver's per-service scope computation moves into
   `storage.EffectiveScopes`. The ceiling check uses it, so "the same definition" holds by
   construction ([R8](./research.md#r8--ceiling-check-and-one-effective-scope-definition)).
-- **Database-enforced bindings.** Migration `051` adds a composite
+- **Database-enforced bindings.** Migration `053` adds a composite
   `(service_account_id, service_id) → service_accounts ON DELETE RESTRICT` key. With it, a
   bound account cannot be deleted and a cross-service binding cannot be stored
-  ([R3](./research.md#r3--migration-051-principal-kind-binding-storage-constraints)).
+  ([R3](./research.md#r3--migration-053-principal-kind-binding-storage-constraints)).
 - **#471's `409` becomes real.** The binding checker returns the binding agents, and the response
   adds `bound_by_agents` ([R9](./research.md#r9--service-account-delete-guard-and-bound_by_agents)).
 - **Admin API `3.2.0`.** `PUT`, `GET` and `DELETE /api/agents/{agent-id}/self-grant` take a strong
@@ -54,7 +55,7 @@ ceiling. No agent can obtain a token with it yet (#473).
 (migrations), `log/slog`, OpenTelemetry API. No new dependency.
 
 **Storage**: PostgreSQL (production) and in-memory (development, tests). Migration
-`051_agent_grants_principal_kind.{up,down}.sql` changes `user_grants`, `user_sessions` and
+`053_agent_grants_principal_kind.{up,down}.sql` changes `user_grants`, `user_sessions` and
 `service_accounts`, and adds `agent_grants` and `agent_grant_service_account_bindings`.
 
 **Testing**:
@@ -88,7 +89,7 @@ API, configuration, Helm or CDK change.
 - The migration is atomic (DB-002).
 
 **Scale/Scope**: At most one agent grant per agent, so hundreds in total. Grants and sessions
-are user-scale; the `051` constraint rebuild is one scan of each table inside the migration
+are user-scale; the `053` constraint rebuild is one scan of each table inside the migration
 transaction. All 39 acceptance scenarios are tested in this feature.
 
 ## Constitution Check
@@ -108,7 +109,7 @@ Verified against [.specify/memory/constitution.md](../../.specify/memory/constit
   addressed by `id.AgentID` ([R15](./research.md#r15--typed-ids)).
 - [x] **Configuration Design**: No configuration parameter (spec Assumptions).
 - [x] **Config Examples**: Not applicable; no new keys.
-- [x] **Helm Deployment Contract**: No parameter change. The existing migration Job applies `051`.
+- [x] **Helm Deployment Contract**: No parameter change. The existing migration Job applies `053`.
 - [x] **API Design First**:
   [contracts/admin-agent-grants-openapi.yaml](./contracts/admin-agent-grants-openapi.yaml) defines
   the change. It is merged into `api/admin/openapi.yaml` before any handler is implemented.
@@ -118,9 +119,9 @@ Verified against [.specify/memory/constitution.md](../../.specify/memory/constit
   in writing once the contract is merged into `api/admin/openapi.yaml`, before the Phase 2.7
   scaffold (Principle X, spec API-006). The confirmation's reference is recorded in `tasks.md`
   and the PR description.
-- [x] **Database Design**: `051_agent_grants_principal_kind.{up,down}.sql`, go-migrate naming,
+- [x] **Database Design**: `053_agent_grants_principal_kind.{up,down}.sql`, go-migrate naming,
   atomic. The schema is in
-  [data-model.md](./data-model.md#postgresql-schema--migration-051_agent_grants_principal_kind).
+  [data-model.md](./data-model.md#postgresql-schema--migration-053_agent_grants_principal_kind).
 - [x] **E2E Acceptance Tests**: Planned for all 39 scenarios before implementation
   ([Testing Strategy](#testing-strategy)).
 - [x] **E2E Test Mapping**: One `It()` per scenario ([Scenario Mapping](#scenario-mapping)).
@@ -187,7 +188,8 @@ separate approval.
 | DEC-SCOPES | Decision | Extract `storage.EffectiveScopes` from `GrantResolver`, behaviour-preserving, and use it for the ceiling check | [R8](./research.md#r8--ceiling-check-and-one-effective-scope-definition) |
 | DEC-MESSAGES | Decision | Rule order and message texts of the write-time checks | [data-model.md](./data-model.md#resolution-and-invariants-write-time) |
 | DEC-MEMORY-CASCADE | Decision | Memory agent deletion removes all grants to the agent, as PostgreSQL's cascade does | [R13](./research.md#r13--memory-store-parity-for-agent-deletion) |
-| DB-051 | Decision | Migration `051` as in the data model. DOWN erases every agent grant. | [data-model.md](./data-model.md#postgresql-schema--migration-051_agent_grants_principal_kind) |
+| DEC-NO-METADATA | Decision | Agent grants carry no `metadata` (labels, annotations). `adrs/20261127-130441-object-labels-annotations.md` limits Object Metadata to Agents, Services, Permission Sets and Service Accounts. Adding it later is additive. | spec Assumptions |
+| DB-053 | Decision | Migration `053` as in the data model. DOWN erases every agent grant. | [data-model.md](./data-model.md#postgresql-schema--migration-053_agent_grants_principal_kind) |
 | ADR-AG | ADR | New ADR `20261127-183359-agent-grants-principal-kind` | [R14](./research.md#r14--adr) |
 
 ## Deferred Findings
@@ -230,8 +232,8 @@ docs/reference/telemetry-descriptions.yaml              # four span descriptions
 docs/reference/telemetry.md                             # regenerated (just telemetry-doc)
 
 migrations/
-├── 051_agent_grants_principal_kind.up.sql
-└── 051_agent_grants_principal_kind.down.sql
+├── 053_agent_grants_principal_kind.up.sql
+└── 053_agent_grants_principal_kind.down.sql
 
 internal/
 ├── domain/storage/principal_kind.go                    # PrincipalKind
@@ -304,10 +306,10 @@ grant and without `If-Match`, → `404 agent grant not found`.
 | Phase | Purpose | Required? |
 |-------|---------|-----------|
 | **Phase 0** | Pre-implementation refactoring: extract `storage.EffectiveScopes`; consent structure rules as package functions | Included |
-| **Phase 1** | Setup: read area instructions, reserve migration `051` | Required |
+| **Phase 1** | Setup: read area instructions, reserve migration `053` | Required |
 | **Phase 2** | Design Preconditions: ADR, OpenAPI merge, glossary, E2E tests, migration and contract tests | **MANDATORY** |
 | **Phase 2.7** | Entity Boilerplate: types, port, empty adapters, `501` handlers, routes, wiring | Included |
-| **Phase 2.5** | Foundational Infrastructure: migration `051`, principal kind in both stores (human scope), agent-grant repositories | Required |
+| **Phase 2.5** | Foundational Infrastructure: migration `053`, principal kind in both stores (human scope), agent-grant repositories | Required |
 | **Phase 3+** | User Stories: US1, US2, US3 (P1); US4, US5 (P2) | Required |
 | **Phase N** | Constitution Compliance verification | **MANDATORY** |
 
@@ -326,7 +328,7 @@ Ordering constraints for tasks:
    written confirmation of the merged contract precedes step 3.
 3. Scaffold, then the E2E tests for all scenarios and the migration and contract tests, failing
    on concrete assertions.
-4. Migration `051`, then principal kind in both stores. Every existing test must stay green at
+4. Migration `053`, then principal kind in both stores. Every existing test must stay green at
    this point, which proves SC-004 and User Story 5 Scenario 5 early. Then the agent-grant
    repositories.
 5. Domain service and handler per user story: US1 → US2 → US3 → US4 (binding checker,
@@ -411,7 +413,7 @@ Notes:
 - US5.4 runs with an `agent_subject_expression` that never matches
   ([research R16](./research.md#r16--acceptance-tests-across-stores-and-kinds)).
 - US5.5 is about migrating PostgreSQL data, so it has no memory case. The `It()` starts from
-  `NewPostgresFixtureAtVersion(50)`.
+  `NewPostgresFixtureAtVersion(52)`.
 
 **Red Phase Requirements**: Tests compile against the Phase 2.7 scaffold (handlers answering
 `501`, an `AgentGrants()` accessor whose adapters return `not_found`). They fail on concrete
@@ -508,7 +510,7 @@ cannot be written yet. Each first writes the grant and asserts the `201`.
 **Test Coverage Goals**:
 
 - Unit: all branches of the resolution rules, the service and the handler's error mapping.
-- Integration: migration `051` in both directions; every `AgentGrantRepository` method and every
+- Integration: migration `053` in both directions; every `AgentGrantRepository` method and every
   human-scoped method on both stores.
 - E2E: 100% of the acceptance scenarios (39).
 - Frontend E2E: not applicable.

@@ -55,8 +55,9 @@ decisions:
 
 **Rationale**: The maintainer's answer makes the kind part of each record's identity (FR-016). The
 storage inventory shows that human paths reach the grant port outside `consent.Service`:
-`oauth2.AuthorizationService.HandleAuthorization` calls `grantRepo.FindByPrincipalAndAgent`
-directly, and `oauth2session.Service` reads sessions and grants for the agents affected by ending
+`consent.CheckConsent`, shared by `oauth2.AuthorizationService.HandleAuthorization` and OAuth2 user
+impersonation (#545), calls `FindByPrincipalAndAgent` and `FindByPrincipalAndService` with the
+repositories it is given, and `oauth2session.Service` reads sessions and grants for the agents affected by ending
 a session. Filtering in the adapter therefore covers every current human caller (FR-017, FR-018)
 and every future one, without changing about 30 call sites in five domain packages. A separate
 port for agent rows keeps "human" and "agent" from ever being one argument away from each other.
@@ -74,10 +75,10 @@ parameter.
 - A separate `agent_grants` table instead of `user_grants` rows: contradicts #472 ("stored as a
   `UserGrant` with principal = agent UUID, so the shared grant resolution … work[s] unchanged").
 
-## R3 — Migration `051`: principal kind, binding storage, constraints
+## R3 — Migration `053`: principal kind, binding storage, constraints
 
-**Decision**: One atomic pair `051_agent_grants_principal_kind.{up,down}.sql`. Details are in
-[data-model.md](./data-model.md#postgresql-schema--migration-051_agent_grants_principal_kind).
+**Decision**: One atomic pair `053_agent_grants_principal_kind.{up,down}.sql`. Details are in
+[data-model.md](./data-model.md#postgresql-schema--migration-053_agent_grants_principal_kind).
 In summary:
 
 1. `user_grants.principal_kind VARCHAR(16) NOT NULL DEFAULT 'human'` with
@@ -389,7 +390,7 @@ accepted in this PR. It records:
   key;
 - the shared effective-scope function;
 - the refined binding-checker port and `bound_by_agents`;
-- migration `051` and its rollback;
+- migration `053` and its rollback;
 - Admin API `3.2.0`.
 
 No accepted ADR is superseded. `adrs/004-storage-layer-architecture.md`,
@@ -423,7 +424,7 @@ equal to the agent's UUID. The default detector would classify such a token as a
 reject it earlier. The test therefore configures an `agent_subject_expression` that never matches
 (it still references `subject_token.sub`, as the compiler requires). The human branch then looks
 up `(human, <agent UUID>, agent)`. Without the kind filter it would find the agent grant. With the
-filter it is denied as "no grant". User Story 5 Scenario 5 starts from `NewPostgresFixtureAtVersion(50)`,
+filter it is denied as "no grant". User Story 5 Scenario 5 starts from `NewPostgresFixtureAtVersion(52)`,
 seeds a grant and a session with SQL, migrates to the latest version and exercises the end-user
 reads.
 

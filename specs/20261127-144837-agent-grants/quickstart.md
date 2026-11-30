@@ -64,7 +64,7 @@ ginkgo -v --procs=1 --label-filter="docker" --focus "Agent grants" ./tests/e2e/
 
 Expected:
 
-- Migration `051` applies, rolls back and reapplies twice, with existing grants and sessions
+- Migration `053` applies, rolls back and reapplies twice, with existing grants and sessions
   intact and recorded as `human`. Each new constraint holds: the kind check, the agent-principal
   check, both kind-scoped unique constraints, the composite `RESTRICT` key, and the cascade from
   agent to bindings.

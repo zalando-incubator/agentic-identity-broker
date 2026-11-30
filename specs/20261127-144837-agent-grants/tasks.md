@@ -54,7 +54,7 @@ same batch.
 
 ## Phase 1: Setup
 
-- [ ] T005 Read `internal/AGENTS.md`, `internal/domain/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md`, `tests/AGENTS.md`, `tests/e2e/AGENTS.md`, `tests/integration/AGENTS.md`, `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`; confirm `051` is the next free number in `migrations/` and that `api/admin/openapi.yaml` is at `3.1.0` (DB-002, API-006; Principles II, IX, XV).
+- [ ] T005 Read `internal/AGENTS.md`, `internal/domain/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md`, `tests/AGENTS.md`, `tests/e2e/AGENTS.md`, `tests/integration/AGENTS.md`, `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`; confirm `053` is the next free number in `migrations/` and that `api/admin/openapi.yaml` is at `3.1.0` (DB-002, API-006; Principles II, IX, XV).
 
 ---
 
@@ -71,7 +71,7 @@ production code.
 
 - [ ] T006 Verify `specs/20261127-144837-agent-grants/data-model.md` against `spec.md` §Domain Model and FR-001–FR-020: `PrincipalKind` values, `AgentGrant.Grant`, `AgentGrant.Bindings`, `AgentGrant.Version`, `ServiceAccountBinding.ServiceID`, `ServiceAccountBinding.ServiceAccountID`, rules 1–10 and their order, write outcomes, preconditions, state. Correct `data-model.md` only where it contradicts the spec (Principle V).
 - [ ] T007 [P] Add Agent Grant, Service-Account Binding and Principal Kind to `ARCHITECTURE.md` §12 and to the Domain Glossary table in `AGENTS.md` with the definitions of `data-model.md` §Glossary entries to add, including the note on the end-user route comment "Get agent grants" (spec Domain Model; Principle V).
-- [ ] T008 [P] Write `adrs/20261127-183359-agent-grants-principal-kind.md` (Context, Decision, Consequences, Status) covering every item of research R14: agent grant as a `UserGrant` of kind `agent`, kind in grant and session identity, human-scoped existing ports and the kind-agnostic guards of research R2, `ports.AgentGrantRepository`, bindings beside the grant with the composite `RESTRICT` key, `storage.EffectiveScopes`, `BindingAgents` and `bound_by_agents`, migration `051` and its rollback erasing agent grants, Admin API `3.2.0`. State that no accepted ADR is superseded and that ADR 045 decision 6 is unchanged. Note that the admin member `granted_permission_sets` follows the consent API's name and is unrelated to the `TokenExchangeResponse.granted_permission_sets` member that `adrs/048-authzen-delegation-pip.md` deprecates. Set Status to Accepted; add it to `ARCHITECTURE.md` §10 and the ADR Decision Index in `AGENTS.md` by full file stem (ADR-AG; Principle II).
+- [ ] T008 [P] Write `adrs/20261127-183359-agent-grants-principal-kind.md` (Context, Decision, Consequences, Status) covering every item of research R14: agent grant as a `UserGrant` of kind `agent`, kind in grant and session identity, human-scoped existing ports and the kind-agnostic guards of research R2, `ports.AgentGrantRepository`, bindings beside the grant with the composite `RESTRICT` key, `storage.EffectiveScopes`, `BindingAgents` and `bound_by_agents`, migration `053` and its rollback erasing agent grants, Admin API `3.2.0`. State that no accepted ADR is superseded and that ADR 045 decision 6 is unchanged. Note that the admin member `granted_permission_sets` follows the consent API's name and is unrelated to the `TokenExchangeResponse.granted_permission_sets` member that `adrs/048-authzen-delegation-pip.md` deprecates. Set Status to Accepted; add it to `ARCHITECTURE.md` §10 and the ADR Decision Index in `AGENTS.md` by full file stem (ADR-AG; Principle II).
 - [ ] T009 Add to `ARCHITECTURE.md`: the `AgentGrantService` entry in the consent-domain part of §3, the `agent_grants` and `agent_grant_service_account_bindings` tables and `principal_kind` in §4, and the human scope of the grant and session ports (plan §Constitution Check "Architecture Docs"; Principle II).
 
 **Checkpoint**: Domain model documented, glossary updated, ADR accepted in this PR.
@@ -80,7 +80,7 @@ production code.
 
 **Constitution Reference**: Principle VII
 
-- [ ] T010 Confirm that no configuration parameter is added: no change to `internal/ports/config.go`, `docs/configuration.md`, `examples/config/` or `charts/agentic-identity-broker/`; the chart's existing migration Job applies `051`. Record the result in a `## Design notes` section at the end of `specs/20261127-144837-agent-grants/tasks.md` (spec Assumptions; Principle VII).
+- [ ] T010 Confirm that no configuration parameter is added: no change to `internal/ports/config.go`, `docs/configuration.md`, `examples/config/` or `charts/agentic-identity-broker/`; the chart's existing migration Job applies `053`. Record the result in a `## Design notes` section at the end of `specs/20261127-144837-agent-grants/tasks.md` (spec Assumptions; Principle VII).
 
 **Checkpoint**: No configuration or Helm change, confirmed.
 
@@ -98,7 +98,7 @@ production code.
 
 **Constitution Reference**: Principle IX
 
-- [ ] T013 Verify `data-model.md` §PostgreSQL schema against DB-001–DB-003, FR-007, FR-009, FR-015 and FR-016: `user_grants.principal_kind` and `user_sessions.principal_kind` with their checks, `chk_user_grants_agent_principal`, both kind-scoped unique constraints and the dropped `idx_user_sessions_principal_service`, `uq_service_accounts_id_service`, `agent_grants.version`, the binding table's primary key, `fk_agent_grant_bindings_account` with `ON DELETE RESTRICT`, `idx_agent_grant_bindings_account`, the cascade chain, the DOWN order, explicit-column queries, one atomic pair without `-- migrate:no-transaction` (DB-051; Principle IX). The SQL files are written in T042 after their tests.
+- [ ] T013 Verify `data-model.md` §PostgreSQL schema against DB-001–DB-003, FR-007, FR-009, FR-015 and FR-016: `user_grants.principal_kind` and `user_sessions.principal_kind` with their checks, `chk_user_grants_agent_principal`, both kind-scoped unique constraints and the dropped `idx_user_sessions_principal_service`, `uq_service_accounts_id_service`, `agent_grants.version`, the binding table's primary key, `fk_agent_grant_bindings_account` with `ON DELETE RESTRICT`, `idx_agent_grant_bindings_account`, the cascade chain, the DOWN order, explicit-column queries, one atomic pair without `-- migrate:no-transaction` (DB-053; Principle IX). The SQL files are written in T042 after their tests.
 
 **Checkpoint**: Schema designed; migration number reserved.
 
@@ -122,7 +122,7 @@ fail on `404`, after Phase 2.7 on `501`.
 - [ ] T018 [US2] Write the seven User Story 2 `It()` blocks in `tests/e2e/agent_grants_test.go` (Scenarios 1–7), asserting `400`, the message naming the service, and an unchanged stored grant for each refusal; Scenario 5 renames the account through the #471 API and Scenario 6 adds a second account (US2.1–US2.7; FR-004b, FR-007–FR-010; SC-002).
 - [ ] T019 [US3] Write the six User Story 3 `It()` blocks in `tests/e2e/agent_grants_test.go` (Scenarios 1–6), asserting the message naming service, account and excess scopes for Scenarios 1–3, and the accepted ceiling and permission-set updates with the grant unchanged for Scenarios 5–6 (US3.1–US3.6; FR-011–FR-013; SC-002).
 - [ ] T020 [US4] Write the six User Story 4 `It()` blocks in `tests/e2e/agent_grants_lifecycle_test.go` (Scenarios 1–6). Scenarios 3–6 carry `Label("docker")` and run both stores. Assert `409` with `error`, `message` and the sorted `bound_by_agents`, the unchanged account and grant, then `204`; Scenario 6 waits for expiry with `Eventually` (US4.1–US4.6; FR-015; SC-005).
-- [ ] T021 [US5] Write the six User Story 5 `It()` blocks in `tests/e2e/agent_grants_lifecycle_test.go` (Scenarios 1–6) on the dual-server pattern. Scenario 2 and 6 carry `Label("docker")` and run both stores, using a human principal equal to the agent's UUID. Scenario 3 reuses the self-token issuance of `tests/e2e/agent_subject_impersonation_test.go` and compares status, error, description and absent `error_uri` with the same request before the grant. Scenario 4 configures an `agent_subject_expression` that never matches but references `subject_token.sub`. Scenario 5 carries `Label("docker")`, starts from `bootstrap.NewPostgresFixtureAtVersion(ctx, 50)`, seeds a grant and a session with SQL, migrates and exercises the end-user reads (US5.1–US5.6; FR-016–FR-018, SR-003, SR-005; SC-003, SC-004).
+- [ ] T021 [US5] Write the six User Story 5 `It()` blocks in `tests/e2e/agent_grants_lifecycle_test.go` (Scenarios 1–6) on the dual-server pattern. Scenario 2 and 6 carry `Label("docker")` and run both stores, using a human principal equal to the agent's UUID. Scenario 3 reuses the self-token issuance of `tests/e2e/agent_subject_impersonation_test.go` and compares status, error, description and absent `error_uri` with the same request before the grant. Scenario 4 configures an `agent_subject_expression` that never matches but references `subject_token.sub`. Scenario 5 carries `Label("docker")`, starts from `bootstrap.NewPostgresFixtureAtVersion(ctx, 52)`, seeds a grant and a session with SQL, migrates and exercises the end-user reads (US5.1–US5.6; FR-016–FR-018, SR-003, SR-005; SC-003, SC-004).
 - [ ] T022 Check both suites: `Describe` → `Context` → exactly one `It()` per scenario (39), scenario comments, fresh servers and storage per test, fixtures from T015, every `It()` that needs a grant first asserts the `201`, no `XIt`, `PIt`, `Skip()` or red-phase comments. Run `ginkgo -v --label-filter="!performance && !docker" --focus "Agent grants" ./tests/e2e/` and confirm each fails on a concrete assertion. Fill the `file:line` of each row of `plan.md` §Scenario Mapping (Principle XIII).
 
 **Checkpoint**: Journeys reviewed; 39 E2E scenarios written and failing semantically.
@@ -158,7 +158,7 @@ answer `501`; repositories answer not found; domain methods return zero values.
 
 ## Phase 2.5: Foundational Infrastructure
 
-**Purpose**: Migration `051`, principal kind as identity in both stores with the human scope of
+**Purpose**: Migration `053`, principal kind as identity in both stores with the human scope of
 the existing ports, and both agent-grant repositories. Tests first. Every existing test stays
 green at the end of this phase, which proves SC-004 and User Story 5 Scenario 5 early.
 
@@ -176,7 +176,7 @@ green at the end of this phase, which proves SC-004 and User Story 5 Scenario 5 
 
 - [ ] T040 Implement `internal/domain/storage/principal_kind.go`, the `UserGrant.Copy` change in `internal/domain/storage/user_grant.go` and `internal/domain/storage/agent_grant.go` per `data-model.md` §Value object: PrincipalKind and §Entity: AgentGrant (`AgentGrant.Grant`, `AgentGrant.Bindings`, `AgentGrant.Version`, `ServiceAccountBinding.ServiceID`, `ServiceAccountBinding.ServiceAccountID`). Make T033 green (FR-002, FR-007, FR-016).
 - [ ] T041 Document the human scope and the named kind-agnostic methods on `UserGrantRepository`, `UserSessionRepository`, `UserSessionRefreshRepository`, `UserSessionExpiryRepository` and `UserSessionHealthRepository` in `internal/ports/storage.go`, per `data-model.md` §Changed contracts on existing ports (DEC-HUMAN-SCOPE; research R2).
-- [ ] T042 Write `migrations/051_agent_grants_principal_kind.up.sql` and `migrations/051_agent_grants_principal_kind.down.sql` exactly as `data-model.md` §PostgreSQL schema, with table, column and constraint comments stating the kind's meaning and the `RESTRICT` rule. Make T034 green where containers run (DB-002, DB-003; `data-model.md` `UserGrant.PrincipalKind`, `UserSession.PrincipalKind`, `AgentGrant.Version`, `ServiceAccountBinding.ServiceID`, `ServiceAccountBinding.ServiceAccountID`; Principle IX).
+- [ ] T042 Write `migrations/053_agent_grants_principal_kind.up.sql` and `migrations/053_agent_grants_principal_kind.down.sql` exactly as `data-model.md` §PostgreSQL schema, with table, column and constraint comments stating the kind's meaning and the `RESTRICT` rule. Make T034 green where containers run (DB-002, DB-003; `data-model.md` `UserGrant.PrincipalKind`, `UserSession.PrincipalKind`, `AgentGrant.Version`, `ServiceAccountBinding.ServiceID`, `ServiceAccountBinding.ServiceAccountID`; Principle IX).
 - [ ] T043 Make `internal/adapters/storage/memory/user_grants.go` and `internal/adapters/storage/memory/user_session.go` human-scoped: key indexes by `kind + ":" + principal + ":" + agent` (and service for sessions), write `human` when the field is empty and refuse any other value, keep `DeleteByAgent`, `CountGrantsReferencingPermissionSet`, `CountByService` and the expiry and health readers kind-agnostic. Make T039 and the memory run of T035 green (FR-016, FR-017; research R2).
 - [ ] T044 Make `internal/adapters/storage/postgres/user_grants.go` and `internal/adapters/storage/postgres/user_session.go` human-scoped: `principal_kind = 'human'` in every human-scoped statement, `principal_kind` written on insert, `ON CONFLICT (principal_kind, principal, agent_id)` and `ON CONFLICT (principal_kind, principal, service_id)`, refusal of another kind; leave `permission_set_repository.go` and `thirdparty_provider.go` guard queries kind-agnostic. Span names unchanged; explicit columns. Make the PostgreSQL run of T035 green (FR-016–FR-018; DB-003; research R2).
 - [ ] T045 Implement the memory agent-grant store in `internal/adapters/storage/memory/user_grants.go` on the same mutex and indexes as the human grants, with version, bindings, permission-set existence and account lookup through injected interfaces wired in `internal/adapters/storage/factory.go`; lock order agent-grant store, then service-account store. Make the memory run of T036 green (DB-001; research R9; `data-model.md` `AgentGrant.Bindings`, `AgentGrant.Version`).
@@ -294,11 +294,11 @@ the domain paths that read grants and sessions directly.
 ### Tests for User Story 5 [MANDATORY - Principle VIII] ⚠️
 
 - [ ] T068 [P] [US5] Add a test to `internal/domain/tokenexchange/grant_resolver_test.go` on the memory store: with an agent grant for agent A present, the resolver's decision for a human principal equal to A's UUID is the same "no grant" denial as without it, and an agent-subject token is still rejected under ADR 045 decision 6 (FR-018, SR-005; US5.3, US5.4).
-- [ ] T069 [P] [US5] Add tests on the memory store to `internal/domain/consent/service_test.go` and `internal/domain/oauth2session/service_test.go`: delegation listings, grants for an agent, consent revocation and the agents affected by ending a session ignore agent grants, also for a human principal equal to the agent's UUID; revoking the human consent leaves the agent grant and deleting the agent grant leaves the human consent (FR-016, FR-017, SR-003; US5.1, US5.2, US5.6).
+- [ ] T069 [P] [US5] Add tests on the memory store to `internal/domain/consent/service_test.go`, `internal/domain/consent/check_test.go` and `internal/domain/oauth2session/service_test.go`: `consent.CheckConsent` (used by `/oauth2/authorize` and OAuth2 user impersonation) answers `ConsentGrantMissing` for a human principal equal to the agent's UUID while an agent grant exists; delegation listings, grants for an agent, consent revocation and the agents affected by ending a session ignore agent grants, also for a human principal equal to the agent's UUID; revoking the human consent leaves the agent grant and deleting the agent grant leaves the human consent (FR-016–FR-018, SR-003; US5.1, US5.2, US5.6).
 
 ### Implementation for User Story 5
 
-- [ ] T070 [US5] List in `## Design notes` of `specs/20261127-144837-agent-grants/tasks.md` every caller of `UserGrantRepository` and `UserSessionRepository` in `internal/domain/` (including `oauth2.AuthorizationService.HandleAuthorization` and `oauth2session.Service`) and confirm each reaches only human-scoped methods or a named kind-agnostic guard; correct a caller only if it bypasses the ports. Record that approval authentication (`internal/adapters/http/middleware/approval_auth.go`) reads no grant or session port, so FR-018 holds for it by construction, and that US5.3 covers its ADR 045 rejection path. Make T068 and T069 green (FR-017, FR-018; research R2).
+- [ ] T070 [US5] List in `## Design notes` of `specs/20261127-144837-agent-grants/tasks.md` every caller of `UserGrantRepository` and `UserSessionRepository` in `internal/domain/` (including `consent.CheckConsent` with its callers `oauth2.AuthorizationService.HandleAuthorization` and the impersonation consent checker in `internal/app/impersonation_consent.go`, and `oauth2session.Service`) and confirm each reaches only human-scoped methods or a named kind-agnostic guard; correct a caller only if it bypasses the ports. Record that approval authentication (`internal/adapters/http/middleware/approval_auth.go`) reads no grant or session port, so FR-018 holds for it by construction, and that US5.3 covers its ADR 045 rejection path. Make T068 and T069 green (FR-017, FR-018; research R2).
 - [ ] T071 [US5] Run the User Story 5 E2E tests; Scenarios 1, 3 and 4 on memory, 2 and 6 on both stores and 5 on PostgreSQL where containers run (US5.1–US5.6; SC-003, SC-004).
 
 **Checkpoint**: All user stories work independently.
@@ -307,7 +307,7 @@ the domain paths that read grants and sessions directly.
 
 ## Phase 8: Polish & Documentation
 
-- [ ] T072 [P] Add a "Grant an agent access for itself" section to `docs/guides/manage-agents-and-services.md`: what an agent grant is, mandatory sets added by the broker, explicit bindings, the ceiling check, expiry and the bound-account `409`; end-user documentation only, so the rollback consequence of migration `051` stays in the ADR and the migration comments (plan §Constitution Check "End-User Docs"; AGENTS.md Documentation Scope).
+- [ ] T072 [P] Add a "Grant an agent access for itself" section to `docs/guides/manage-agents-and-services.md`: what an agent grant is, mandatory sets added by the broker, explicit bindings, the ceiling check, expiry and the bound-account `409`; end-user documentation only, so the rollback consequence of migration `053` stays in the ADR and the migration comments (plan §Constitution Check "End-User Docs"; AGENTS.md Documentation Scope).
 - [ ] T073 [P] Add the three `self-grant` operations and the changed service-account `409` to `docs/reference/api.md` (API-001, API-003).
 - [ ] T074 [P] Update `internal/AGENTS.md` (handler list, key storage types `AgentGrant`, `PrincipalKind`) and confirm `internal/ports/AGENTS.md` from T026 (Principle II).
 - [ ] T075 Run `just telemetry-doc` after the final Go change and commit `docs/reference/telemetry.md` if it changed (AGENTS.md Development Workflow).
@@ -322,7 +322,7 @@ the domain paths that read grants and sessions directly.
 - [ ] T077 Verify Agent Grant, Service-Account Binding and Principal Kind are in `ARCHITECTURE.md` §12 and `AGENTS.md`, and the ADR is Accepted and indexed in both (Principles II, V).
 - [ ] T078 Verify the no-configuration result of T010 holds: no new key, no example, no Helm change (Principle VII).
 - [ ] T079 Verify `api/admin/openapi.yaml` is `3.2.0` with the merged delta, `api/enduser/openapi.yaml` is unchanged, the maintainer's written confirmation from T012a predates the Phase 2.7 commit, and its reference is in the PR description (API-004, API-006; Principles IV, X).
-- [ ] T080 Verify migration `051` matches `data-model.md` §PostgreSQL schema and is atomic (Principle IX).
+- [ ] T080 Verify migration `053` matches `data-model.md` §PostgreSQL schema and is atomic (Principle IX).
 - [ ] T081 Verify `spec.md` Journeys 1–3 are linked to their scenarios and match the implemented HTTP exchanges; no configuration, Wireloom or JWT example applies (Principle XIV).
 - [ ] T082 Verify the 39 E2E scenarios exist with one `It()` each, were written before implementation with concrete expectations, and have no `XIt`, `PIt`, `Skip()` or red-phase comments (Principle XIII).
 - [ ] T083 Verify the log events and spans match `contracts/observability.md` and no metric was added (Principle XV).
@@ -420,7 +420,7 @@ Agent C: Phase 7 (US5) tests in internal/domain/tokenexchange/, consent/service_
 2. Phase 1 and Phase 2: ADR, contract `3.2.0` confirmed in writing by the maintainer, glossary,
    39 failing E2E tests.
 3. Phase 2.7 scaffold in its own commit; E2E fails on `501`.
-4. Phase 2.5: migration `051`, human scope, repositories; every existing test green.
+4. Phase 2.5: migration `053`, human scope, repositories; every existing test green.
 5. US1 → validate independently; US2 → US3. The P1 set is the MVP: grants are written, bound and
    ceiling-checked.
 
