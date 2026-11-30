@@ -354,51 +354,51 @@ Ordering constraints for tasks:
 
 #### Scenario Mapping
 
-The `file:line` column is filled in when the tests are written (Phase 2f). `docker` marks one
+The `file:line` column was filled in when the tests were written (Phase 2f). `docker` marks one
 `It()` that runs the memory case and the PostgreSQL case
 ([research R16](./research.md#r16--acceptance-tests-across-stores-and-kinds)).
 
 | Spec Scenario | File | Test Description |
 |---|---|---|
-| US1.1 | `agent_grants_test.go` | `It("should create the grant with the mandatory set, its coverage, the binding and a strong ETag")` |
-| US1.2 | `agent_grants_test.go` | `It("should read the grant back with the same representation and ETag")` |
-| US1.3 | `agent_grants_test.go` | `It("should replace the grant whole and keep exactly one grant for the agent")` |
-| US1.4 | `agent_grants_test.go` | `It("should answer 404 for an agent without an agent grant")` |
-| US1.5 | `agent_grants_test.go` | `It("should answer 404 for write, read and delete under an unknown agent and store nothing")` |
-| US1.6 | `agent_grants_test.go` | `It("should refuse a permission set the agent does not declare")` |
-| US1.7 | `agent_grants_test.go` | `It("should cover only services within the agent's service requirements")` |
-| US1.8 | `agent_grants_test.go` | `It("should refuse a past valid_until and store a future one")` |
-| US1.9 | `agent_grants_test.go` | `It("should answer 200 with the same ETag and no audit record for an identical write")` |
-| US1.10 | `agent_grants_test.go` | `It("should always include the mandatory set whether or not it is listed")` |
-| US1.11 | `agent_grants_test.go` | `It("should keep the stored grant when mandatory sets change and apply them on the next write")` |
-| US1.12 | `agent_grants_test.go`, `docker` | `It("should answer 412 for a stale If-Match and carry out a current or absent one")` |
-| US1.13 | `agent_grants_test.go` | `It("should return an expired grant and renew it in place keeping id and created_at")` |
-| US1.14 | `agent_grants_test.go`, `docker` | `It("should answer 412 for any If-Match when no grant exists and create without one")` |
-| US2.1 | `agent_grants_test.go` | `It("should store a covered non-mandatory service without a binding and choose no account")` |
-| US2.2 | `agent_grants_test.go` | `It("should refuse a binding for a service the grant does not cover")` |
-| US2.3 | `agent_grants_test.go` | `It("should refuse a binding to an account of another service")` |
-| US2.4 | `agent_grants_test.go` | `It("should refuse a binding to a non-existent account")` |
-| US2.5 | `agent_grants_test.go` | `It("should keep the binding by ID when the account is renamed")` |
-| US2.6 | `agent_grants_test.go` | `It("should keep the binding when a second account is added to the service")` |
-| US2.7 | `agent_grants_test.go` | `It("should refuse leaving an effectively mandatory service unbound")` |
-| US3.1 | `agent_grants_test.go` | `It("should refuse effective scopes beyond the ceiling and name service, account and scopes")` |
-| US3.2 | `agent_grants_test.go` | `It("should compare scopes literally so write does not contain read")` |
-| US3.3 | `agent_grants_test.go` | `It("should check the union of granted sets, not each set alone")` |
-| US3.4 | `agent_grants_test.go` | `It("should apply no ceiling check to an unbound service")` |
-| US3.5 | `agent_grants_test.go` | `It("should accept a lowered ceiling, keep the grant and refuse its next write")` |
-| US3.6 | `agent_grants_test.go` | `It("should accept a widened permission set and keep the grant")` |
-| US4.1 | `agent_grants_lifecycle_test.go` | `It("should delete the grant and leave declared sets and user consents unchanged")` |
-| US4.2 | `agent_grants_lifecycle_test.go` | `It("should answer 404 when deleting an absent grant")` |
-| US4.3 | `agent_grants_lifecycle_test.go`, `docker` | `It("should refuse deleting a bound account with 409 and bound_by_agents")` |
-| US4.4 | `agent_grants_lifecycle_test.go`, `docker` | `It("should delete the account once no grant binds it")` |
-| US4.5 | `agent_grants_lifecycle_test.go`, `docker` | `It("should delete the agent grant with its agent and free its accounts")` |
-| US4.6 | `agent_grants_lifecycle_test.go`, `docker` | `It("should keep protecting the account while only an expired grant binds it")` |
-| US5.1 | `agent_grants_lifecycle_test.go` | `It("should show only the user's own consent in delegations and grants for the agent")` |
-| US5.2 | `agent_grants_lifecycle_test.go`, `docker` | `It("should hide the agent grant from a user whose principal equals the agent UUID")` |
-| US5.3 | `agent_grants_lifecycle_test.go` | `It("should give the agent's self token the same exchange and evaluation denial as without a grant")` |
-| US5.4 | `agent_grants_lifecycle_test.go` | `It("should never read the agent grant as a human's consent in exchange or evaluation")` |
-| US5.5 | `agent_grants_lifecycle_test.go`, `docker` (PostgreSQL case only) | `It("should record existing grants and sessions as human and keep their behaviour")` |
-| US5.6 | `agent_grants_lifecycle_test.go`, `docker` | `It("should keep a same-text human consent and the agent grant independent on revocation")` |
+| US1.1 | `agent_grants_test.go:62` | `It("should create the grant with the mandatory set, its coverage, the binding and a strong ETag")` |
+| US1.2 | `agent_grants_test.go:184` | `It("should read the grant back with the same representation and ETag")` |
+| US1.3 | `agent_grants_test.go:193` | `It("should replace the grant whole and keep exactly one grant for the agent")` |
+| US1.4 | `agent_grants_test.go:79` | `It("should answer 404 for an agent without an agent grant")` |
+| US1.5 | `agent_grants_test.go:85` | `It("should answer 404 for write, read and delete under an unknown agent and store nothing")` |
+| US1.6 | `agent_grants_test.go:98` | `It("should refuse a permission set the agent does not declare")` |
+| US1.7 | `agent_grants_test.go:163` | `It("should cover only services within the agent's service requirements")` |
+| US1.8 | `agent_grants_test.go:106` | `It("should refuse a past valid_until and store a future one")` |
+| US1.9 | `agent_grants_test.go:208` | `It("should answer 200 with the same ETag and no audit record for an identical write")` |
+| US1.10 | `agent_grants_test.go:123` | `It("should always include the mandatory set whether or not it is listed")` |
+| US1.11 | `agent_grants_test.go:217` | `It("should keep the stored grant when mandatory sets change and apply them on the next write")` |
+| US1.12 | `agent_grants_test.go:248`, `docker` | `It("should answer 412 for a stale If-Match and carry out a current or absent one")` |
+| US1.13 | `agent_grants_test.go:231` | `It("should return an expired grant and renew it in place keeping id and created_at")` |
+| US1.14 | `agent_grants_test.go:134`, `docker` | `It("should answer 412 for any If-Match when no grant exists and create without one")` |
+| US2.1 | `agent_grants_test.go:294` | `It("should store a covered non-mandatory service without a binding and choose no account")` |
+| US2.2 | `agent_grants_test.go:307` | `It("should refuse a binding for a service the grant does not cover")` |
+| US2.3 | `agent_grants_test.go:317` | `It("should refuse a binding to an account of another service")` |
+| US2.4 | `agent_grants_test.go:325` | `It("should refuse a binding to a non-existent account")` |
+| US2.5 | `agent_grants_test.go:346` | `It("should keep the binding by ID when the account is renamed")` |
+| US2.6 | `agent_grants_test.go:358` | `It("should keep the binding when a second account is added to the service")` |
+| US2.7 | `agent_grants_test.go:379` | `It("should refuse leaving an effectively mandatory service unbound")` |
+| US3.1 | `agent_grants_test.go:395` | `It("should refuse effective scopes beyond the ceiling and name service, account and scopes")` |
+| US3.2 | `agent_grants_test.go:420` | `It("should compare scopes literally so write does not contain read")` |
+| US3.3 | `agent_grants_test.go:436` | `It("should check the union of granted sets, not each set alone")` |
+| US3.4 | `agent_grants_test.go:404` | `It("should apply no ceiling check to an unbound service")` |
+| US3.5 | `agent_grants_test.go:463` | `It("should accept a lowered ceiling, keep the grant and refuse its next write")` |
+| US3.6 | `agent_grants_test.go:477` | `It("should accept a widened permission set and keep the grant")` |
+| US4.1 | `agent_grants_lifecycle_test.go:85` | `It("should delete the grant and leave declared sets and user consents unchanged")` |
+| US4.2 | `agent_grants_lifecycle_test.go:108` | `It("should answer 404 when deleting an absent grant")` |
+| US4.3 | `agent_grants_lifecycle_test.go:115`, `docker` | `It("should refuse deleting a bound account with 409 and bound_by_agents")` |
+| US4.4 | `agent_grants_lifecycle_test.go:136`, `docker` | `It("should delete the account once no grant binds it")` |
+| US4.5 | `agent_grants_lifecycle_test.go:156`, `docker` | `It("should delete the agent grant with its agent and free its accounts")` |
+| US4.6 | `agent_grants_lifecycle_test.go:172`, `docker` | `It("should keep protecting the account while only an expired grant binds it")` |
+| US5.1 | `agent_grants_lifecycle_test.go:217` | `It("should show only the user's own consent in delegations and grants for the agent")` |
+| US5.2 | `agent_grants_lifecycle_test.go:231`, `docker` | `It("should hide the agent grant from a user whose principal equals the agent UUID")` |
+| US5.3 | `agent_grants_lifecycle_test.go:414` | `It("should give the agent's self token the same exchange and evaluation denial as without a grant")` |
+| US5.4 | `agent_grants_lifecycle_test.go:428` | `It("should never read the agent grant as a human's consent in exchange or evaluation")` |
+| US5.5 | `agent_grants_lifecycle_test.go:249`, `docker` (PostgreSQL case only) | `It("should record existing grants and sessions as human and keep their behaviour")` |
+| US5.6 | `agent_grants_lifecycle_test.go:306`, `docker` | `It("should keep a same-text human consent and the agent grant independent on revocation")` |
 
 Notes:
 
