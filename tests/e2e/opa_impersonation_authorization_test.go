@@ -85,7 +85,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			form := j.request(j.agent)
 			form.Set("subject_token", j.signed("bob@example.com", nil))
 			status, body := j.exchange(form)
-			expectOAuthError(status, body, http.StatusForbidden, "access_denied", "User authorization is insufficient. Please re-consent.")
+			expectOAuthError(status, body, http.StatusBadRequest, "invalid_grant", "User authorization is insufficient. Please re-consent.")
 			Expect(body["error_uri"]).To(HaveSuffix("/agents/" + j.agent.ID.String()))
 		})
 

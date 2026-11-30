@@ -68,6 +68,7 @@ func newOPAImpersonation() *opaImpersonation {
 	DeferCleanup(j.bundles.Close)
 
 	j.agent = j.registerAgent("inventory-assistant", ptrExternalID("inventory-agent"))
+	Expect(fixtures.SeedPlaceholderGrantData(context.Background(), j.storage)).To(Succeed())
 	j.seedDelegation(opaHuman)
 	return j
 }
@@ -85,9 +86,14 @@ func (j *opaImpersonation) registerAgent(canonicalID string, externalID *id.Exte
 	return agent
 }
 
+// seedDelegation gives the principal an active grant and a usable session for the placeholder
+// service, so human consent is ready.
 func (j *opaImpersonation) seedDelegation(principal string) {
 	Expect(j.storage.UserGrants().Create(context.Background(), fixtures.ActiveGrant(
 		principal, j.agent.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"},
+	))).To(Succeed())
+	Expect(j.storage.UserSessions().Create(context.Background(), fixtures.SessionForServiceWithScopes(
+		principal, fixtures.PlaceholderServiceID.String(), []string{"read"},
 	))).To(Succeed())
 }
 
