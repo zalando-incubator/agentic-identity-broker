@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 
 	"go.opentelemetry.io/otel"
@@ -341,100 +340,38 @@ func (r *GrantResolver) resolveGrantCoverage(
 		psIndex[ps.ID] = ps
 	}
 
-	// Build included service IDs index from grant entries
-	grantIndex := make(map[id.PermissionSetID]map[id.ServiceID]bool, len(grant.GrantedPermissionSets))
-	for _, entry := range grant.GrantedPermissionSets {
-		included := make(map[id.ServiceID]bool, len(entry.IncludedServiceIDs))
-		for _, svcID := range entry.IncludedServiceIDs {
-			included[svcID] = true
-		}
-		grantIndex[entry.PermissionSetID] = included
-	}
-
-	// Compute per-service scope union across all permission sets,
-	// filtering to only included_service_ids per grant entry
-	perServiceScopes := make(map[id.ServiceID]map[string]bool)
+	// Fail closed: any PS referenced by a stored grant must still exist.
+	// Whether mandatory or optional, a missing PS means the grant is stale.
+	grantIndex := storage.IncludedServicesBySet(grant.GrantedPermissionSets)
 	requestedServiceIncluded, requestedServiceDefined := false, false
 	for _, entry := range grant.GrantedPermissionSets {
 		ps, ok := psIndex[entry.PermissionSetID]
 		if !ok {
-			// Fail closed: any PS referenced by a stored grant must still exist.
-			// Whether mandatory or optional, a missing PS means the grant is stale.
 			return nil, nil, DetailNone, NewAccessDeniedError("grant references a missing permission set; re-consent required").
 				WithErrorURI(r.agentConsentURL(agent.ID)).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantPermissionSetMissing))
 		}
 		included := grantIndex[entry.PermissionSetID]
-		if included[requestedServiceID] {
-			requestedServiceIncluded = true
+		if !included[requestedServiceID] {
+			continue
 		}
+		requestedServiceIncluded = true
 		for _, ss := range ps.ServiceScopes {
-			if !included[ss.ServiceID] {
-				continue // Service not included in this grant entry
-			}
 			if ss.ServiceID == requestedServiceID {
 				requestedServiceDefined = true
 			}
-			if perServiceScopes[ss.ServiceID] == nil {
-				perServiceScopes[ss.ServiceID] = make(map[string]bool)
-			}
-			for _, scope := range ss.Scopes {
-				perServiceScopes[ss.ServiceID][scope] = true
-			}
 		}
-	}
-
-	// Build per-service SR indexes: explicit-scope ceilings vs. all-scopes passthroughs.
-	hasSR := len(agent.ServiceRequirements) > 0
-	srCeiling := make(map[id.ServiceID]map[string]bool)
-	srAllScopes := make(map[id.ServiceID]bool)
-	for _, sr := range agent.ServiceRequirements {
-		if sr.RequireAllScopes {
-			srAllScopes[sr.ServiceID] = true
-			continue
-		}
-		ceiling := make(map[string]bool, len(sr.RequiredScopes))
-		for _, scope := range sr.RequiredScopes {
-			ceiling[scope] = true
-		}
-		srCeiling[sr.ServiceID] = ceiling
 	}
 
 	// FR-013: when the agent declares service_requirements, PS-covered services outside the
-	// SR set are ignored. A require_all_scopes service takes the full PS union; other SR
-	// services are intersected with their required_scopes ceiling. Agents with no SR use
-	// PS-derived scopes directly.
-	effectiveScopes := make(map[id.ServiceID][]string, len(perServiceScopes))
+	// SR set are ignored; storage.EffectiveScopes is the single definition.
+	coverage := storage.EffectiveScopes(agent, grant.GrantedPermissionSets, psIndex)
+	effectiveScopes := coverage.Scopes
 	coverageDetail := DetailNone
-	for svcID, scopeSet := range perServiceScopes {
-		_, hasCeiling := srCeiling[svcID]
-		allScopes := srAllScopes[svcID]
-		if hasSR && !hasCeiling && !allScopes {
-			if svcID == requestedServiceID {
-				coverageDetail = DetailGrantServiceRequirementExcluded
-			}
-			continue // service not declared in agent service_requirements
-		}
-		var scopes []string
-		if !hasSR || allScopes {
-			for scope := range scopeSet {
-				scopes = append(scopes, scope)
-			}
-		} else {
-			ceiling := srCeiling[svcID]
-			for scope := range scopeSet {
-				if ceiling[scope] {
-					scopes = append(scopes, scope)
-				}
-			}
-		}
-		sort.Strings(scopes)
-		if len(scopes) == 0 && len(scopeSet) > 0 {
-			if svcID == requestedServiceID {
-				coverageDetail = DetailGrantScopeIntersectionEmpty
-			}
-			continue // fully capped out — drop (fail-closed for a zero-scope ceiling)
-		}
-		effectiveScopes[svcID] = scopes
+	switch coverage.Excluded[requestedServiceID] {
+	case storage.ScopeExclusionServiceRequirementExcluded:
+		coverageDetail = DetailGrantServiceRequirementExcluded
+	case storage.ScopeExclusionIntersectionEmpty:
+		coverageDetail = DetailGrantScopeIntersectionEmpty
 	}
 
 	if !requestedServiceIncluded {
