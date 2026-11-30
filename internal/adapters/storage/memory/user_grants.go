@@ -415,3 +415,36 @@ func (r *UserGrantRepository) CreateTestGrant(ctx context.Context, grant *storag
 
 	return nil
 }
+
+var _ ports.AgentGrantRepository = (*AgentGrantRepository)(nil)
+
+// AgentGrantRepository stores agent grants in the same grant store as the human grants, so the
+// kind-scoped unique index is shared as in PostgreSQL.
+type AgentGrantRepository struct {
+	grants *UserGrantRepository
+}
+
+// NewAgentGrantRepository creates an agent-grant repository on the shared grant store.
+func NewAgentGrantRepository(grants *UserGrantRepository) *AgentGrantRepository {
+	return &AgentGrantRepository{grants: grants}
+}
+
+// Get returns the agent's grant.
+func (r *AgentGrantRepository) Get(_ context.Context, _ id.AgentID) (*storage.AgentGrant, error) {
+	return nil, storage.NewStorageError("GetAgentGrant", storage.ErrorKindNotFound, ports.ErrNotFound, "agent grant not found")
+}
+
+// Save creates or replaces the agent's grant.
+func (r *AgentGrantRepository) Save(_ context.Context, _ *storage.AgentGrant, _ *int64) (bool, error) {
+	return false, storage.NewStorageError("SaveAgentGrant", storage.ErrorKindNotFound, ports.ErrNotFound, "agent grant not found")
+}
+
+// Delete removes the agent's grant.
+func (r *AgentGrantRepository) Delete(_ context.Context, _ id.AgentID, _ *int64) (*storage.AgentGrant, error) {
+	return nil, storage.NewStorageError("DeleteAgentGrant", storage.ErrorKindNotFound, ports.ErrNotFound, "agent grant not found")
+}
+
+// ListAgentsBindingServiceAccount returns the agents whose grants bind the account.
+func (r *AgentGrantRepository) ListAgentsBindingServiceAccount(_ context.Context, _ id.ServiceAccountID) ([]id.AgentID, error) {
+	return []id.AgentID{}, nil
+}

@@ -45,11 +45,14 @@ type SessionExpiryGroup struct {
 // This is an aggregate root - it owns the encrypted tokens and manages session lifecycle.
 // One session per (principal, service_id) pair, enforced by database unique constraint.
 type UserSession struct {
-	ID               id.SessionID `json:"id" db:"id"`
-	Principal        id.Principal `json:"principal" db:"principal"`
-	ServiceID        id.ServiceID `json:"service_id" db:"service_id"`
-	CallbackID       string       `json:"-" db:"callback_id"`
-	UpstreamClientID *id.ClientID `json:"-" db:"upstream_client_id"`
+	ID        id.SessionID `json:"id" db:"id"`
+	Principal id.Principal `json:"principal" db:"principal"`
+	// PrincipalKind is part of the session's identity; the session ports read and write human
+	// sessions only.
+	PrincipalKind    PrincipalKind `json:"-" db:"principal_kind"`
+	ServiceID        id.ServiceID  `json:"service_id" db:"service_id"`
+	CallbackID       string        `json:"-" db:"callback_id"`
+	UpstreamClientID *id.ClientID  `json:"-" db:"upstream_client_id"`
 	// ExpectedIssuerURI binds a discovered callback to the issuer that initiated it.
 	// Repositories check this value before storage; they do not persist it.
 	ExpectedIssuerURI string `json:"-" db:"-"`

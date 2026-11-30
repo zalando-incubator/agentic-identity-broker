@@ -20,6 +20,7 @@ type GrantedPermissionSetEntry struct {
 type UserGrant struct {
 	ID                    id.GrantID                  `json:"id" db:"id"`
 	Principal             id.Principal                `json:"principal" db:"principal"`
+	PrincipalKind         PrincipalKind               `json:"-" db:"principal_kind"`
 	AgentID               id.AgentID                  `json:"agent_id" db:"agent_id"`
 	ValidUntil            *time.Time                  `json:"valid_until,omitempty" db:"valid_until"`
 	GrantedPermissionSets []GrantedPermissionSetEntry `json:"granted_permission_sets" db:"granted_permission_sets"`

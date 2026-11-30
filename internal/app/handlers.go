@@ -26,6 +26,9 @@ type AdminHandlers struct {
 	// ServiceAccounts manages the service accounts of a third-party service.
 	ServiceAccounts *admin.ServiceAccountsHandler
 
+	// AgentGrants manages the agent grant of an agent: delegation to the agent for its own use.
+	AgentGrants *admin.AgentGrantsHandler
+
 	// PermissionSets handler for admin API - manages permission set CRUD operations
 	PermissionSets *admin.PermissionSetsHandler
 

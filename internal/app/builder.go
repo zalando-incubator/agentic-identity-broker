@@ -1020,6 +1020,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		ServiceAccounts: admin.NewServiceAccountsHandler(
 			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, b.logger),
 			app.ProviderService, b.logger),
+		AgentGrants: admin.NewAgentGrantsHandler(
+			consentservice.NewAgentGrantService(b.storage.Agents(), app.PermissionSetService, b.storage.ServiceAccounts(), b.storage.AgentGrants(), time.Now, b.logger),
+			agentService, b.logger),
 		PermissionSets: admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger),
 		CIMDClientKeys: admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
 	}

@@ -23,6 +23,17 @@ var (
 	// ErrServiceAccountVersionMismatch identifies a write whose expected version is not the
 	// stored version. It is wrapped in a storage.StorageError of kind conflict.
 	ErrServiceAccountVersionMismatch = errors.New("service account version mismatch")
+	// ErrAgentGrantVersionMismatch identifies an agent-grant write whose expected version is not
+	// the stored version, or that lost a concurrent first insert. It is wrapped in a
+	// storage.StorageError of kind conflict.
+	ErrAgentGrantVersionMismatch = errors.New("agent grant version mismatch")
+	// ErrAgentGrantReferenceMissing identifies an agent-grant write that names a permission set
+	// or a service account that does not exist, or an account of another service. It is wrapped
+	// in a storage.StorageError of kind not_found, and nothing is written.
+	ErrAgentGrantReferenceMissing = errors.New("agent grant references a missing permission set or service account")
+	// ErrServiceAccountReferenced identifies a service-account delete refused because an agent
+	// grant binds the account. It is wrapped in a storage.StorageError of kind conflict.
+	ErrServiceAccountReferenced = errors.New("service account is referenced by an agent grant")
 )
 
 // IsNotFoundErr returns true if err represents a not-found condition from any
@@ -87,6 +98,34 @@ type ServiceAccountRepository interface {
 	Delete(ctx context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID, expectedVersion *int64) error
 	// CountByService returns how many accounts the service holds.
 	CountByService(ctx context.Context, serviceID id.ServiceID) (int, error)
+}
+
+// AgentGrantRepository stores the one agent grant of an agent: a user_grants row of principal
+// kind agent, its version and its service-account bindings, written together. It is the only
+// port that reads or writes agent-kind grant rows. All errors are storage.StorageError; reads
+// use the configured read timeout and writes the write timeout.
+type AgentGrantRepository interface {
+	// Get returns the agent's grant with its bindings sorted by service ID and its version.
+	// Expired grants are included. A missing grant is not_found.
+	Get(ctx context.Context, agentID id.AgentID) (*storage.AgentGrant, error)
+	// Save creates or replaces the agent's grant whole, in one transaction, and copies the
+	// persisted ID, CreatedAt, UpdatedAt and Version back to grant. Without expectedVersion it
+	// inserts when absent (created, Version 1) and otherwise replaces (Version + 1); a lost
+	// concurrent first insert is conflict wrapping ErrAgentGrantVersionMismatch. With
+	// expectedVersion it replaces only the stored grant of that version; an absent or different
+	// grant is conflict wrapping ErrAgentGrantVersionMismatch. A replacement keeps the grant's
+	// ID and CreatedAt and replaces the binding set. A missing permission set, a missing account
+	// or an account of another service is not_found wrapping ErrAgentGrantReferenceMissing with
+	// nothing written. A grant whose kind is not agent or whose principal is not the agent's UUID
+	// is a validation error.
+	Save(ctx context.Context, grant *storage.AgentGrant, expectedVersion *int64) (created bool, err error)
+	// Delete removes the grant, its version and its bindings and returns the deleted snapshot.
+	// A missing grant is not_found, or conflict wrapping ErrAgentGrantVersionMismatch when
+	// expectedVersion is set; a different stored version is the same conflict.
+	Delete(ctx context.Context, agentID id.AgentID, expectedVersion *int64) (*storage.AgentGrant, error)
+	// ListAgentsBindingServiceAccount returns the distinct agents whose grants, expired ones
+	// included, bind the account, in ascending order; an empty slice when none does.
+	ListAgentsBindingServiceAccount(ctx context.Context, accountID id.ServiceAccountID) ([]id.AgentID, error)
 }
 
 // User represents a user entity in the storage layer.
