@@ -391,7 +391,7 @@ accepted in this PR. It records:
 - the shared effective-scope function;
 - the refined binding-checker port and `bound_by_agents`;
 - migration `053` and its rollback;
-- Admin API `3.2.0`.
+- Admin API kept at the unreleased `3.1.0`.
 
 No accepted ADR is superseded. `adrs/004-storage-layer-architecture.md`,
 `adrs/013-strongly-typed-entity-ids.md` and `adrs/045-agent-subject-impersonation.md` decision 6

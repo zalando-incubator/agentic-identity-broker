@@ -510,7 +510,7 @@ The terms Agent Grant, Service-Account Binding and Principal Kind are added to t
 - **API-003**: Errors use the existing envelope and the existing meanings of `400`, `401`, `404`, `409`, `412` and `500`. Responses that return the grant carry its strong ETag, and `If-Match` is optional on `PUT` and `DELETE` (FR-003). The `409` of #471's service-account delete is now reachable. Its contract text is updated, and the response gains the optional `bound_by_agents` array of agent UUIDs (FR-015), which is present only on this conflict.
 - **API-004**: No end-user API path or schema changes. End-user responses only stop being able to contain agent grants, which they never did by design.
 - **API-005**: The contract includes examples matching the journeys of this specification, including the refusals of Journey 2.
-- **API-006**: The change is additive; the Admin API version is raised by a minor step. The contract change is confirmed by the maintainer before implementation begins (Constitution Principle X).
+- **API-006**: The change is additive and ships in Admin API `3.1.0`, which is unreleased on `release/v0.2` (`main` is at `3.0.0`); the version is not raised, as for the Service Account metadata of `adrs/20261127-130441-object-labels-annotations.md` (maintainer answer, 2026-11-30). The contract change is confirmed by the maintainer before implementation begins (Constitution Principle X).
 
 ### Database Requirements
 

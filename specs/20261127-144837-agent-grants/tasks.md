@@ -71,7 +71,7 @@ production code.
 
 - [ ] T006 Verify `specs/20261127-144837-agent-grants/data-model.md` against `spec.md` §Domain Model and FR-001–FR-020: `PrincipalKind` values, `AgentGrant.Grant`, `AgentGrant.Bindings`, `AgentGrant.Version`, `ServiceAccountBinding.ServiceID`, `ServiceAccountBinding.ServiceAccountID`, rules 1–10 and their order, write outcomes, preconditions, state. Correct `data-model.md` only where it contradicts the spec (Principle V).
 - [ ] T007 [P] Add Agent Grant, Service-Account Binding and Principal Kind to `ARCHITECTURE.md` §12 and to the Domain Glossary table in `AGENTS.md` with the definitions of `data-model.md` §Glossary entries to add, including the note on the end-user route comment "Get agent grants" (spec Domain Model; Principle V).
-- [ ] T008 [P] Write `adrs/20261127-183359-agent-grants-principal-kind.md` (Context, Decision, Consequences, Status) covering every item of research R14: agent grant as a `UserGrant` of kind `agent`, kind in grant and session identity, human-scoped existing ports and the kind-agnostic guards of research R2, `ports.AgentGrantRepository`, bindings beside the grant with the composite `RESTRICT` key, `storage.EffectiveScopes`, `BindingAgents` and `bound_by_agents`, migration `053` and its rollback erasing agent grants, Admin API `3.2.0`. State that no accepted ADR is superseded and that ADR 045 decision 6 is unchanged. Note that the admin member `granted_permission_sets` follows the consent API's name and is unrelated to the `TokenExchangeResponse.granted_permission_sets` member that `adrs/048-authzen-delegation-pip.md` deprecates. Set Status to Accepted; add it to `ARCHITECTURE.md` §10 and the ADR Decision Index in `AGENTS.md` by full file stem (ADR-AG; Principle II).
+- [ ] T008 [P] Write `adrs/20261127-183359-agent-grants-principal-kind.md` (Context, Decision, Consequences, Status) covering every item of research R14: agent grant as a `UserGrant` of kind `agent`, kind in grant and session identity, human-scoped existing ports and the kind-agnostic guards of research R2, `ports.AgentGrantRepository`, bindings beside the grant with the composite `RESTRICT` key, `storage.EffectiveScopes`, `BindingAgents` and `bound_by_agents`, migration `053` and its rollback erasing agent grants, Admin API kept at the unreleased `3.1.0`. State that no accepted ADR is superseded and that ADR 045 decision 6 is unchanged. Note that the admin member `granted_permission_sets` follows the consent API's name and is unrelated to the `TokenExchangeResponse.granted_permission_sets` member that `adrs/048-authzen-delegation-pip.md` deprecates. Set Status to Accepted; add it to `ARCHITECTURE.md` §10 and the ADR Decision Index in `AGENTS.md` by full file stem (ADR-AG; Principle II).
 - [ ] T009 Add to `ARCHITECTURE.md`: the `AgentGrantService` entry in the consent-domain part of §3, the `agent_grants` and `agent_grant_service_account_bindings` tables and `principal_kind` in §4, and the human scope of the grant and session ports (plan §Constitution Check "Architecture Docs"; Principle II).
 
 **Checkpoint**: Domain model documented, glossary updated, ADR accepted in this PR.
@@ -88,8 +88,8 @@ production code.
 
 **Constitution Reference**: Principles IV, X
 
-- [ ] T011 Merge `specs/20261127-144837-agent-grants/contracts/admin-agent-grants-openapi.yaml` into `api/admin/openapi.yaml` as its header comment instructs: `info.version` `3.2.0`, an `Agent Grants` tag, `/api/agents/{agent-id}/self-grant` with `GET`, `PUT`, `DELETE`, the new header, schemas and responses, and the replaced `409` response (`ServiceAccountBoundConflict` with `bound_by_agents`) and description of `deleteServiceAccount`. Reuse `AgentId`, `OperatorRequired`, `NotFoundError`, `InternalServerError`, `ErrorResponse`; leave every other operation unchanged (API-001–API-003, API-006; API-AG, API-AG-SHAPE, API-SA-409, API-VERSION).
-- [ ] T012 Verify the merged contract against Journeys 1–2 of `spec.md` (status codes, `ETag`, bodies, messages including the Journey 2 refusals), add the Admin API `3.2.0` note to `ARCHITECTURE.md` §5, and confirm `api/enduser/openapi.yaml` is unchanged (API-004, API-005; Principles II, IV).
+- [ ] T011 Merge `specs/20261127-144837-agent-grants/contracts/admin-agent-grants-openapi.yaml` into `api/admin/openapi.yaml` as its header comment instructs: `info.version` unchanged at `3.1.0`, an `Agent Grants` tag, `/api/agents/{agent-id}/self-grant` with `GET`, `PUT`, `DELETE`, the new header, schemas and responses, and the replaced `409` response (`ServiceAccountBoundConflict` with `bound_by_agents`) and description of `deleteServiceAccount`. Reuse `AgentId`, `OperatorRequired`, `NotFoundError`, `InternalServerError`, `ErrorResponse`; leave every other operation unchanged (API-001–API-003, API-006; API-AG, API-AG-SHAPE, API-SA-409, API-VERSION).
+- [ ] T012 Verify the merged contract against Journeys 1–2 of `spec.md` (status codes, `ETag`, bodies, messages including the Journey 2 refusals), add agent grants to the Admin API `3.1.0` note in `ARCHITECTURE.md` §5, and confirm `api/enduser/openapi.yaml` is unchanged (API-004, API-005; Principles II, IV).
 - [ ] T012a Get the maintainer's written confirmation of the merged admin contract (API-AG, API-AG-SHAPE, API-SA-409, API-VERSION), for example as a PR comment on the pushed contract commit, and record its URL in `## Design notes` of `specs/20261127-144837-agent-grants/tasks.md`. Phase 2.7 starts only after it is recorded; a requested change goes back through T011–T012 (API-006; Principle X).
 
 **Checkpoint**: Contract merged and confirmed in writing by the maintainer (T012a).
@@ -321,7 +321,7 @@ the domain paths that read grants and sessions directly.
 - [ ] T076 Verify every task traces to a requirement, scenario, success criterion or binding constraint, and that the deferred finding is not a task (Feature Scope).
 - [ ] T077 Verify Agent Grant, Service-Account Binding and Principal Kind are in `ARCHITECTURE.md` §12 and `AGENTS.md`, and the ADR is Accepted and indexed in both (Principles II, V).
 - [ ] T078 Verify the no-configuration result of T010 holds: no new key, no example, no Helm change (Principle VII).
-- [ ] T079 Verify `api/admin/openapi.yaml` is `3.2.0` with the merged delta, `api/enduser/openapi.yaml` is unchanged, the maintainer's written confirmation from T012a predates the Phase 2.7 commit, and its reference is in the PR description (API-004, API-006; Principles IV, X).
+- [ ] T079 Verify `api/admin/openapi.yaml` is still `3.1.0` with the merged delta, `api/enduser/openapi.yaml` is unchanged, the maintainer's written confirmation from T012a predates the Phase 2.7 commit, and its reference is in the PR description (API-004, API-006; Principles IV, X).
 - [ ] T080 Verify migration `053` matches `data-model.md` §PostgreSQL schema and is atomic (Principle IX).
 - [ ] T081 Verify `spec.md` Journeys 1–3 are linked to their scenarios and match the implemented HTTP exchanges; no configuration, Wireloom or JWT example applies (Principle XIV).
 - [ ] T082 Verify the 39 E2E scenarios exist with one `It()` each, were written before implementation with concrete expectations, and have no `XIt`, `PIt`, `Skip()` or red-phase comments (Principle XIII).
@@ -331,7 +331,7 @@ the domain paths that read grants and sessions directly.
 
 - [ ] T084 Verify unrelated remediation is excluded and only user-approved issue URLs appear under `Future Work` (Feature Scope).
 - [ ] T085 [P] Verify the handler matches the merged contract exactly: status codes, messages, `ETag`, `If-Match`, key order, `bound_by_agents` (API-001–API-005; Principles IV, X).
-- [ ] T086 [P] Verify `ARCHITECTURE.md` reflects the consent-domain service, data stores, human-scoped ports and Admin API `3.2.0` (Principle II).
+- [ ] T086 [P] Verify `ARCHITECTURE.md` reflects the consent-domain service, data stores, human-scoped ports and agent grants in Admin API `3.1.0` (Principle II).
 - [ ] T087 [P] Verify migration integration tests cover apply, rollback, reapply, backfill and each constraint, and both repositories pass the shared contracts on PostgreSQL in CI (Principle IX; SC-007).
 - [ ] T088 Verify security posture: operator required before any read (SR-001), fail closed on missing references (SR-002), human scope enforced in the stores (SR-003), no credential read or decrypted (SR-004), ADR 045 decision 6 rejection unchanged (SR-005), no custom cryptography (Principles I, III).
 - [ ] T089 Verify the coding standards: `operator_principal` as `id.Principal`, no plain-string principal key, `TestLoggedPrincipalsAreTyped` and `telemetrylint` pass, no lint rule suppressed, explicit SQL columns (Principle XV; AGENTS.md Code Style).
@@ -417,7 +417,7 @@ Agent C: Phase 7 (US5) tests in internal/domain/tokenexchange/, consent/service_
 ### MVP First (User Stories 1–3, all P1)
 
 1. Phase 0 refactors in their own commit, all tests green.
-2. Phase 1 and Phase 2: ADR, contract `3.2.0` confirmed in writing by the maintainer, glossary,
+2. Phase 1 and Phase 2: ADR, contract in `3.1.0` confirmed in writing by the maintainer, glossary,
    39 failing E2E tests.
 3. Phase 2.7 scaffold in its own commit; E2E fails on `501`.
 4. Phase 2.5: migration `053`, human scope, repositories; every existing test green.

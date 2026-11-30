@@ -1,7 +1,7 @@
-# Admin API 3.2.0 delta for agent grants (issue #472).
+# Admin API 3.1.0 delta for agent grants (issue #472).
 #
 # Merge into api/admin/openapi.yaml before any handler is implemented (Constitution IV, X):
-#   - info.version: 3.1.0 -> 3.2.0
+#   - info.version stays 3.1.0: it is unreleased on release/v0.2 (main is at 3.0.0)
 #   - add the path /api/agents/{agent-id}/self-grant
 #   - add the parameter, header, schemas and responses under components
 #   - replace the 409 response and the description of deleteServiceAccount as shown at the end
@@ -11,7 +11,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API (agent grants delta)
-  version: 3.2.0
+  version: 3.1.0
 
 paths:
   /api/agents/{agent-id}/self-grant:

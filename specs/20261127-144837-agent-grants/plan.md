@@ -43,7 +43,7 @@ ceiling. No agent can obtain a token with it yet (#473).
   ([R3](./research.md#r3--migration-053-principal-kind-binding-storage-constraints)).
 - **#471's `409` becomes real.** The binding checker returns the binding agents, and the response
   adds `bound_by_agents` ([R9](./research.md#r9--service-account-delete-guard-and-bound_by_agents)).
-- **Admin API `3.2.0`.** `PUT`, `GET` and `DELETE /api/agents/{agent-id}/self-grant` take a strong
+- **Admin API `3.1.0`, unreleased.** `PUT`, `GET` and `DELETE /api/agents/{agent-id}/self-grant` take a strong
   ETag and an optional `If-Match`
   ([contract delta](./contracts/admin-agent-grants-openapi.yaml)).
 
@@ -137,14 +137,14 @@ Verified against [.specify/memory/constitution.md](../../.specify/memory/constit
   (SR-003). No credential path (SR-004). The operator is required before any read (SR-001). The
   ADR 045 agent-subject rejection is untouched (SR-005).
 - [x] **Architecture Docs**: `ARCHITECTURE.md` gets the glossary entries, the consent-domain
-  component entry for `AgentGrantService`, the data-store entry, the Admin API `3.2.0` note and the
+  component entry for `AgentGrantService`, the data-store entry, the Admin API `3.1.0` note and the
   ADR index row.
 - [x] **ADRs**: New `adrs/20261127-183359-agent-grants-principal-kind.md`, introduced and accepted in
   this PR ([R14](./research.md#r14--adr)). No accepted ADR is superseded.
 - [x] **Library-First Security**: No cryptographic or parsing code; standard library and sqlx only.
 - [x] **Zalando Guidelines**: The kebab-case singleton sub-resource is `self-grant`. Members are
   snake_case. Status codes are standard, `PUT` creates or replaces, and `If-Match` is optional
-  with strong ETags. The change is additive, as a minor version.
+  with strong ETags. The change is additive and ships in the unreleased `3.1.0`.
 - [x] **End-User Docs**: Admin-only change; no `docs/api/` page.
   `docs/guides/manage-agents-and-services.md` gains a "Grant an agent access for itself" section,
   and `docs/reference/api.md` gets the admin API rows.
@@ -183,7 +183,7 @@ separate approval.
 | API-AG | API | `GET`, `PUT` and `DELETE /api/agents/{agent-id}/self-grant` with the representation, messages, strong ETag and optional `If-Match` of the contract. `PUT` answers `201` without `Location`. `404 agent grant not found`. Unknown members and `granted_permission_sets` in a request are refused. | [contract](./contracts/admin-agent-grants-openapi.yaml), [R11](./research.md#r11--http-adapter-and-request-shape) |
 | API-AG-SHAPE | API | The request lists optional sets only. `permission_sets` in the response holds all granted sets, and `granted_permission_sets` is a read-only map. Keys are ordered by ascending UUID. | [R6](./research.md#r6--permission-sets-mandatory-sets-and-coverage-copy-on-write) |
 | API-SA-409 | API | The service-account delete `409` uses `ServiceAccountBoundConflict` with `bound_by_agents`. `error` and `message` are unchanged. | [R9](./research.md#r9--service-account-delete-guard-and-bound_by_agents) |
-| API-VERSION | API | Raise the Admin API from `3.1.0` to `3.2.0` (additive) | spec API-006 |
+| API-VERSION | API | Keep the Admin API at `3.1.0`: it is unreleased on `release/v0.2`, so the additive change needs no new version (maintainer answer, 2026-11-30) | spec API-006 |
 | DEC-HUMAN-SCOPE | Decision | The existing grant and session ports are human-scoped by contract. The kind-agnostic guards are named in R2. There is no kind parameter on existing methods. | [R2](./research.md#r2--principal-kind-identity-in-storage-human-scope-on-the-existing-ports) |
 | DEC-SCOPES | Decision | Extract `storage.EffectiveScopes` from `GrantResolver`, behaviour-preserving, and use it for the ceiling check | [R8](./research.md#r8--ceiling-check-and-one-effective-scope-definition) |
 | DEC-MESSAGES | Decision | Rule order and message texts of the write-time checks | [data-model.md](./data-model.md#resolution-and-invariants-write-time) |
@@ -213,7 +213,7 @@ specs/20261127-144837-agent-grants/
 ├── data-model.md                         # Phase 1
 ├── quickstart.md                         # Phase 1
 ├── contracts/
-│   ├── admin-agent-grants-openapi.yaml   # Phase 1: Admin API 3.2.0 delta
+│   ├── admin-agent-grants-openapi.yaml   # Phase 1: Admin API 3.1.0 delta
 │   └── observability.md                  # Phase 1: log events, spans, required tests
 ├── checklists/requirements.md
 └── tasks.md                              # Phase 2 (/speckit-tasks)
@@ -222,7 +222,7 @@ specs/20261127-144837-agent-grants/
 ### Source Code (repository root)
 
 ```text
-api/admin/openapi.yaml                                  # merge contract delta; version 3.2.0
+api/admin/openapi.yaml                                  # merge contract delta; version stays 3.1.0
 adrs/20261127-183359-agent-grants-principal-kind.md     # new ADR
 ARCHITECTURE.md                                         # glossary, consent domain, data store, admin API, ADR index
 AGENTS.md                                               # glossary rows, ADR index row
@@ -324,7 +324,7 @@ grant and without `If-Match`, → `404 agent grant not found`.
 Ordering constraints for tasks:
 
 1. Phase 0 refactors with the existing tests green.
-2. ADR; OpenAPI delta merged with `3.2.0`; glossary and `ARCHITECTURE.md`. The maintainer's
+2. ADR; OpenAPI delta merged into `3.1.0`; glossary and `ARCHITECTURE.md`. The maintainer's
    written confirmation of the merged contract precedes step 3.
 3. Scaffold, then the E2E tests for all scenarios and the migration and contract tests, failing
    on concrete assertions.
