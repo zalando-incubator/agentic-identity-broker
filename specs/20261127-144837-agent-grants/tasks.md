@@ -90,7 +90,7 @@ production code.
 
 - [X] T011 Merge `specs/20261127-144837-agent-grants/contracts/admin-agent-grants-openapi.yaml` into `api/admin/openapi.yaml` as its header comment instructs: `info.version` unchanged at `3.1.0`, an `Agent Grants` tag, `/api/agents/{agent-id}/self-grant` with `GET`, `PUT`, `DELETE`, the new header, schemas and responses, and the replaced `409` response (`ServiceAccountBoundConflict` with `bound_by_agents`) and description of `deleteServiceAccount`. Reuse `AgentId`, `OperatorRequired`, `NotFoundError`, `InternalServerError`, `ErrorResponse`; leave every other operation unchanged (API-001–API-003, API-006; API-AG, API-AG-SHAPE, API-SA-409, API-VERSION).
 - [X] T012 Verify the merged contract against Journeys 1–2 of `spec.md` (status codes, `ETag`, bodies, messages including the Journey 2 refusals), add agent grants to the Admin API `3.1.0` note in `ARCHITECTURE.md` §5, and confirm `api/enduser/openapi.yaml` is unchanged (API-004, API-005; Principles II, IV).
-- [ ] T012a Get the maintainer's written confirmation of the merged admin contract (API-AG, API-AG-SHAPE, API-SA-409, API-VERSION), for example as a PR comment on the pushed contract commit, and record its URL in `## Design notes` of `specs/20261127-144837-agent-grants/tasks.md`. Phase 2.7 starts only after it is recorded; a requested change goes back through T011–T012 (API-006; Principle X).
+- [X] T012a Get the maintainer's written confirmation of the merged admin contract (API-AG, API-AG-SHAPE, API-SA-409, API-VERSION), for example as a PR comment on the pushed contract commit, and record its URL in `## Design notes` of `specs/20261127-144837-agent-grants/tasks.md`. Phase 2.7 starts only after it is recorded; a requested change goes back through T011–T012 (API-006; Principle X).
 
 **Checkpoint**: Contract merged and confirmed in writing by the maintainer (T012a).
 
@@ -451,10 +451,10 @@ values change.
 
 ### T012a — Maintainer confirmation of the admin contract (Principle X)
 
-Pending. The merged contract (`api/admin/openapi.yaml`, Admin API `3.1.0`, path
-`/api/agents/{agent-id}/self-grant`, `ServiceAccountBoundConflict`) is pushed to PR #584 for the
-maintainer's written confirmation of API-AG, API-AG-SHAPE, API-SA-409 and API-VERSION. Phase 2.7
-starts only after its URL is recorded here.
+Confirmed by the maintainer on 2026-11-30 for API-AG, API-AG-SHAPE, API-SA-409 and API-VERSION on
+the merged contract (commit `1312b3d`), recorded in
+https://github.com/zalando-incubator/agentic-identity-broker/pull/584#issuecomment-7291836308.
+Phase 2.7 starts after this record.
 
 ### T013 — Database design (Principle IX)
 
