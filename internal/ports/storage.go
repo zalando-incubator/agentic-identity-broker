@@ -212,6 +212,15 @@ type AgentCanonicalIDRepository interface {
 // UserGrantRepository defines storage operations for user grant entities.
 // Grants represent users delegating permissions to agents for third-party services.
 // One grant per user-agent pair (upsert semantics).
+//
+// Human scope: every method reads, writes and deletes only grants of principal kind human,
+// ID-keyed methods included, so no human path can see or change an agent grant, also for a
+// principal whose text equals an agent's UUID. Create writes human and refuses a grant whose
+// PrincipalKind is set to another kind with a validation error; the kind is implied by the port
+// and is never set on returned grants. Kind-agnostic on purpose: DeleteByAgent (agent deletion
+// removes every grant to the agent) and CountGrantsReferencingPermissionSet (permission-set
+// deletion is refused while any unexpired grant, agent grants included, contains the set).
+// Agent grants are read and written through AgentGrantRepository only.
 type UserGrantRepository interface {
 	// Create creates a new user grant or updates existing grant for same principal+agent (upsert).
 	// The grant ID should be generated before calling this method.
@@ -304,7 +313,12 @@ type UserGrantRepository interface {
 // - Contains {"service_id": "<oauth2-service-id>"}
 // - Used by OAuth2SessionService.Decrypt* methods as Additional Authenticated Data (AAD)
 //
-// One session per (principal, service_id) pair.
+// One session per (principal kind, principal, service_id).
+//
+// Human scope: every method reads, writes and deletes only sessions of principal kind human.
+// Create and CreateIfAbsent write human and refuse a session whose PrincipalKind is set to
+// another kind with a validation error; the kind is never set on returned sessions.
+// CountByService is kind-agnostic on purpose: it guards service deletion.
 type UserSessionRepository interface {
 	// Create creates a new user session.
 	// Uses upsert semantics: if session exists for (principal, service_id), replaces tokens.
@@ -364,13 +378,15 @@ type UserSessionRepository interface {
 // only when it has changed the session and the adapter must atomically persist the encrypted
 // tokens, access expiry, refresh rejection, token type, scope, encryption context and callback generation.
 // Only a new callback generation may replace the established upstream client identity.
-// A nil session means the principal has no session for that service.
+// A nil session means the principal has no session for that service. Human-scoped like
+// UserSessionRepository.
 type UserSessionRefreshRepository interface {
 	WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error)
 }
 
 // UserSessionExpiryRepository lists sessions due for a bounded admin sweep.
-// Sessions without a recorded access-token expiry are never returned.
+// Sessions without a recorded access-token expiry are never returned. Kind-agnostic: the sweep
+// serves every stored session.
 type UserSessionExpiryRepository interface {
 	// ListExpiringSessions returns at most limit ciphertext-only sessions with
 	// access_token_expires_at <= threshold, ordered by (expiry, ID).
@@ -383,7 +399,7 @@ type UserSessionExpiryRepository interface {
 }
 
 // UserSessionHealthRepository counts stored sessions for session-health metrics.
-// It reads metadata columns only and never returns or decrypts token material.
+// It reads metadata columns only and never returns or decrypts token material. Kind-agnostic.
 type UserSessionHealthRepository interface {
 	// CountSessionsByExpiry groups every stored session by service, by access-token expiry
 	// relative to now and threshold (after threshold; due when after now and at or before

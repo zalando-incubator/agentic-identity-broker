@@ -23,6 +23,20 @@ type AgentRepository struct {
 	byCanonicalID map[string]id.AgentID        // canonical ID -> AgentID
 	byClientID    map[id.ClientID][]id.AgentID // ClientID -> []ID (1:many for multi-agent support)
 	byClientURI   map[string]id.AgentID        // clientURI -> AgentID (global uniqueness)
+	grants        agentGrantCascade
+}
+
+// agentGrantCascade removes a deleted agent's agent grant with its bindings, as the PostgreSQL
+// foreign-key cascade does.
+type agentGrantCascade interface {
+	Delete(ctx context.Context, agentID id.AgentID, expectedVersion *int64) (*storage.AgentGrant, error)
+}
+
+// WithGrantCascade makes Delete remove the agent's agent grant and free the accounts it binds.
+// Human grants to the agent are left as before; the in-memory store has never removed them.
+func (r *AgentRepository) WithGrantCascade(grants agentGrantCascade) *AgentRepository {
+	r.grants = grants
+	return r
 }
 
 // NewAgentRepository creates a new in-memory agent repository.
@@ -260,6 +274,11 @@ func (r *AgentRepository) Delete(ctx context.Context, agentID id.AgentID) (bool,
 		delete(r.agents, agentID)
 		if agent.CanonicalID != nil {
 			delete(r.byCanonicalID, *agent.CanonicalID)
+		}
+		if r.grants != nil {
+			if _, err := r.grants.Delete(ctx, agentID, nil); err != nil && !ports.IsNotFoundErr(err) {
+				return true, err
+			}
 		}
 		return true, nil
 	}

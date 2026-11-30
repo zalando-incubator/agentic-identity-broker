@@ -764,7 +764,7 @@ func TestUserGrantRepository_DeleteByPrincipalAndAgentID_Concurrent(t *testing.T
 	}
 	assert.Equal(t, 1, deletedCount)
 	assert.NotContains(t, repo.grants, grant.ID)
-	assert.NotContains(t, repo.byPrincipalAndAgent, principalAgentKey(testPrincipal1, testAgentID1))
+	assert.NotContains(t, repo.byPrincipalAndAgent, principalAgentKey(storage.PrincipalKindHuman, testPrincipal1, testAgentID1))
 	assert.Equal(t, []id.GrantID{otherOwner.ID}, repo.grantIDsByAgent[testAgentID1])
 	assert.Equal(t, []id.GrantID{otherAgent.ID}, repo.grantIDsByAgent[testAgentID2])
 	for _, expected := range []*storage.UserGrant{otherOwner, otherAgent} {
@@ -958,4 +958,87 @@ func TestUserGrantRepository_CountAgentsByPrincipalAndServiceID(t *testing.T) {
 	count, err := repo.CountAgentsByPrincipalAndServiceID(ctx, principalA, targetServiceID)
 	require.NoError(t, err)
 	assert.Equal(t, 2, count)
+}
+
+func agentKindGrant(t *testing.T, repo *UserGrantRepository, agentID id.AgentID) *storage.AgentGrant {
+	t.Helper()
+	setID := id.NewPermissionSetID()
+	psRepo := NewPermissionSetRepository()
+	require.NoError(t, psRepo.Create(context.Background(), &storage.PermissionSet{
+		ID: setID, Name: "Agent kind " + setID.String(), Description: "set",
+		ServiceScopes: []storage.ServiceScope{{ServiceID: id.NewServiceID(), Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}},
+	}))
+	repo.WithPermissionSetRepository(psRepo)
+	grant := &storage.AgentGrant{Grant: storage.UserGrant{
+		AgentID:               agentID,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+	}}
+	_, err := NewAgentGrantRepository(repo, nil).Save(context.Background(), grant, nil)
+	require.NoError(t, err)
+	return grant
+}
+
+func TestUserGrantRepository_IndexesAreKindPrefixed(t *testing.T) {
+	repo := NewUserGrantRepository()
+	agentID := id.NewAgentID()
+	sameText := id.Principal(agentID.String())
+	agentGrant := agentKindGrant(t, repo, agentID)
+	human := createTestGrant(sameText, agentID)
+	require.NoError(t, repo.Create(context.Background(), human))
+
+	assert.Equal(t, human.ID, repo.byPrincipalAndAgent[principalAgentKey(storage.PrincipalKindHuman, sameText, agentID)])
+	assert.Equal(t, agentGrant.Grant.ID, repo.byPrincipalAndAgent[principalAgentKey(storage.PrincipalKindAgent, sameText, agentID)])
+	assert.NotEqual(t, human.ID, agentGrant.Grant.ID)
+}
+
+func TestUserGrantRepository_HumanMethodsNeverReturnTheAgentGrant(t *testing.T) {
+	ctx := context.Background()
+	repo := NewUserGrantRepository()
+	agentID := id.NewAgentID()
+	sameText := id.Principal(agentID.String())
+	agentGrant := agentKindGrant(t, repo, agentID)
+	serviceID := agentGrant.Grant.GrantedPermissionSets[0].IncludedServiceIDs[0]
+
+	_, err := repo.Get(ctx, agentGrant.Grant.ID)
+	assert.True(t, ports.IsNotFoundErr(err))
+	_, err = repo.FindByPrincipalAndAgent(ctx, sameText, agentID)
+	assert.True(t, ports.IsNotFoundErr(err))
+	listed, err := repo.ListByPrincipalAndAgent(ctx, sameText, agentID)
+	require.NoError(t, err)
+	assert.Empty(t, listed)
+	all, err := repo.ListByPrincipal(ctx, sameText)
+	require.NoError(t, err)
+	assert.Empty(t, all)
+	agents, err := repo.ListByPrincipalAndServiceID(ctx, sameText, serviceID)
+	require.NoError(t, err)
+	assert.Empty(t, agents)
+	require.NoError(t, repo.Delete(ctx, agentGrant.Grant.ID))
+	assert.Contains(t, repo.grants, agentGrant.Grant.ID)
+	update := agentGrant.Grant.Copy()
+	update.PrincipalKind = ""
+	assert.True(t, ports.IsNotFoundErr(repo.Update(ctx, update)))
+	assert.Equal(t, storage.PrincipalKindAgent, repo.grants[agentGrant.Grant.ID].PrincipalKind)
+}
+
+func TestUserGrantRepository_CreateRefusesAnotherKind(t *testing.T) {
+	repo := NewUserGrantRepository()
+	grant := createTestGrant(testPrincipal1, testAgentID1)
+	grant.PrincipalKind = storage.PrincipalKindAgent
+
+	err := repo.Create(context.Background(), grant)
+
+	var storageErr *storage.StorageError
+	require.ErrorAs(t, err, &storageErr)
+	assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
+	assert.Empty(t, repo.grants)
+}
+
+func createTestGrant(principal id.Principal, agentID id.AgentID) *storage.UserGrant {
+	return &storage.UserGrant{
+		Principal:             principal,
+		AgentID:               agentID,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		CreatedAt:             time.Now(),
+		UpdatedAt:             time.Now(),
+	}
 }

@@ -110,6 +110,9 @@ func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
 	providerRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository().WithUserSessionRepository(sessions)
 	serviceAccounts := memory.NewServiceAccountRepository().WithProviderRepository(providerRepo)
 	providerRepo.WithServiceAccountRepository(serviceAccounts)
+	agentGrants := memory.NewAgentGrantRepository(userGrants, serviceAccounts)
+	serviceAccounts.WithBindingGuard(agentGrants)
+	agentRepo.WithGrantCascade(agentGrants)
 	return &Adapter{
 		lifecycle:              memAdapter,
 		users:                  memAdapter,
@@ -134,7 +137,7 @@ func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
 		pkceSessions:           memory.NewPKCESessionStore(),
 		clientAssertionReplays: memory.NewClientAssertionReplayStore(),
 		serviceAccounts:        serviceAccounts,
-		agentGrants:            memory.NewAgentGrantRepository(userGrants),
+		agentGrants:            agentGrants,
 	}, nil
 }
 

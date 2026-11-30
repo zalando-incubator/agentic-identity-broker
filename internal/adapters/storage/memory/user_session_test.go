@@ -707,3 +707,23 @@ func TestUserSessionCountSessionsByExpiry(t *testing.T) {
 		assert.Equal(t, storage.ErrorKindTimeout, storageErr.Kind)
 	})
 }
+
+func TestUserSessionRepository_IndexIsKindPrefixedAndRefusesAnotherKind(t *testing.T) {
+	ctx := context.Background()
+	repo := NewInMemoryUserSessionRepository()
+	serviceID := id.NewServiceID()
+	agentKind := refreshTestSession("principal", serviceID)
+	agentKind.PrincipalKind = storage.PrincipalKindAgent
+
+	var storageErr *storage.StorageError
+	require.ErrorAs(t, repo.Create(ctx, agentKind), &storageErr)
+	assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
+	_, err := repo.CreateIfAbsent(ctx, agentKind)
+	require.ErrorAs(t, err, &storageErr)
+	assert.Empty(t, repo.sessions)
+
+	human := refreshTestSession("principal", serviceID)
+	require.NoError(t, repo.Create(ctx, human))
+	assert.Contains(t, repo.index, "human:principal#"+serviceID.String())
+	assert.Empty(t, human.PrincipalKind)
+}

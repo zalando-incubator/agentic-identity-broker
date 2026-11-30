@@ -13,3 +13,8 @@ const (
 	// agent-grant writes produce it.
 	PrincipalKindAgent PrincipalKind = "agent"
 )
+
+// Valid reports whether the kind is a stored kind.
+func (k PrincipalKind) Valid() bool {
+	return k == PrincipalKindHuman || k == PrincipalKindAgent
+}

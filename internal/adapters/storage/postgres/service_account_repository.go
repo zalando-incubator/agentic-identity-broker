@@ -104,7 +104,8 @@ func (r serviceAccountRecord) toEntity() (*model.ServiceAccount, error) {
 }
 
 // classifyServiceAccountError maps a driver error to a StorageError. A missing service on insert
-// is not found; a taken name wraps the canonical-ID sentinel.
+// is not found; a taken name wraps the canonical-ID sentinel; a delete refused by an agent-grant
+// binding wraps the referenced sentinel.
 func classifyServiceAccountError(operation string, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return storage.NewStorageError(operation, storage.ErrorKindTimeout, err, "operation exceeded timeout")
@@ -121,6 +122,9 @@ func classifyServiceAccountError(operation string, err error) error {
 			}
 			return storage.NewStorageError(operation, storage.ErrorKindConflict, err, "service account already exists")
 		case "23503":
+			if pgErr.ConstraintName == agentGrantBindingAccountConstraint {
+				return storage.NewStorageError(operation, storage.ErrorKindConflict, fmt.Errorf("%w: %w", ports.ErrServiceAccountReferenced, err), "service account is bound by an agent grant")
+			}
 			return storage.NewStorageError(operation, storage.ErrorKindNotFound, fmt.Errorf("%w: %w", ports.ErrNotFound, err), "service not found")
 		case "23514":
 			return storage.NewStorageError(operation, storage.ErrorKindValidation, err, "service account violates a table constraint")

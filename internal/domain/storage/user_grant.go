@@ -111,11 +111,12 @@ func (g *UserGrant) Copy() *UserGrant {
 	}
 
 	copy := &UserGrant{
-		ID:        g.ID,
-		Principal: g.Principal,
-		AgentID:   g.AgentID,
-		CreatedAt: g.CreatedAt,
-		UpdatedAt: g.UpdatedAt,
+		ID:            g.ID,
+		Principal:     g.Principal,
+		PrincipalKind: g.PrincipalKind,
+		AgentID:       g.AgentID,
+		CreatedAt:     g.CreatedAt,
+		UpdatedAt:     g.UpdatedAt,
 	}
 
 	if g.ValidUntil != nil {

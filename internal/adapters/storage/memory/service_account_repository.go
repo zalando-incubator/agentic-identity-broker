@@ -27,6 +27,20 @@ type ServiceAccountRepository struct {
 	accounts  map[id.ServiceAccountID]*model.ServiceAccount
 	names     map[serviceAccountName]id.ServiceAccountID
 	providers *InMemoryThirdpartyOAuth2ProviderRepository
+	bindings  bindingGuard
+}
+
+// bindingGuard runs an account deletion while no agent grant binds the account, under the
+// agent-grant store's lock, which is always taken before this repository's.
+type bindingGuard interface {
+	WithoutBindings(accountID id.ServiceAccountID, remove func() error) error
+}
+
+// WithBindingGuard makes Delete refuse an account that an agent grant binds, with a conflict
+// wrapping ports.ErrServiceAccountReferenced.
+func (r *ServiceAccountRepository) WithBindingGuard(guard bindingGuard) *ServiceAccountRepository {
+	r.bindings = guard
+	return r
 }
 
 // NewServiceAccountRepository creates an empty in-memory service-account repository.
@@ -195,7 +209,14 @@ func (r *ServiceAccountRepository) Update(_ context.Context, account *model.Serv
 	return nil
 }
 
-func (r *ServiceAccountRepository) Delete(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID, expectedVersion *int64) error {
+func (r *ServiceAccountRepository) Delete(ctx context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID, expectedVersion *int64) error {
+	if r.bindings != nil {
+		return r.bindings.WithoutBindings(accountID, func() error { return r.delete(ctx, serviceID, accountID, expectedVersion) })
+	}
+	return r.delete(ctx, serviceID, accountID, expectedVersion)
+}
+
+func (r *ServiceAccountRepository) delete(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID, expectedVersion *int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	stored, err := r.lockedAccount("DeleteServiceAccount", serviceID, accountID, expectedVersion)
