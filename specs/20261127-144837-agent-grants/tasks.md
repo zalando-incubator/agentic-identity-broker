@@ -43,10 +43,10 @@ same batch.
 **Purpose**: Two behaviour-preserving moves, committed separately ahead of feature commits
 (plan §Implementation Phase Overview). All existing tests pass unchanged.
 
-- [ ] T001 Write `internal/domain/storage/effective_scopes_test.go` with table tests copied from the coverage cases of `internal/domain/tokenexchange/grant_resolver_test.go`: no service requirements, `require_all_scopes`, intersection with `required_scopes`, empty intersection dropped with reason `scope_intersection_empty`, service outside the requirements dropped with reason `service_requirement_excluded`, union over several entries (FR-011; research R8; DEC-SCOPES).
-- [ ] T002 Move the per-service computation of `(*GrantResolver).resolveGrantCoverage` in `internal/domain/tokenexchange/grant_resolver.go` unchanged into `storage.EffectiveScopes(agent, entries, sets)` in `internal/domain/storage/effective_scopes.go`, returning effective scopes per service and the exclusion reason per dropped service; make the resolver call it and map the reasons to its existing `FailureDetail` values. Make T001 green with `internal/domain/tokenexchange` tests unchanged (FR-011, FR-018, SC-004; research R8).
-- [ ] T003 Turn `(*Service).validateGrantStructureWithResolved` and `(*Service).validateScopeInclusionWithResolved` in `internal/domain/consent/service.go` into package-level functions with the same bodies and messages; `GrantConsent` calls them as before. `internal/domain/consent/service_test.go` stays unchanged and green (spec Domain Model "reuses its validation"; research R10).
-- [ ] T004 Run `just check` and `just test`; confirm zero test changes outside T001 and commit Phase 0 on its own (Principle VIII; template Phase 0 review discipline).
+- [X] T001 Write `internal/domain/storage/effective_scopes_test.go` with table tests copied from the coverage cases of `internal/domain/tokenexchange/grant_resolver_test.go`: no service requirements, `require_all_scopes`, intersection with `required_scopes`, empty intersection dropped with reason `scope_intersection_empty`, service outside the requirements dropped with reason `service_requirement_excluded`, union over several entries (FR-011; research R8; DEC-SCOPES).
+- [X] T002 Move the per-service computation of `(*GrantResolver).resolveGrantCoverage` in `internal/domain/tokenexchange/grant_resolver.go` unchanged into `storage.EffectiveScopes(agent, entries, sets)` in `internal/domain/storage/effective_scopes.go`, returning effective scopes per service and the exclusion reason per dropped service; make the resolver call it and map the reasons to its existing `FailureDetail` values. Make T001 green with `internal/domain/tokenexchange` tests unchanged (FR-011, FR-018, SC-004; research R8).
+- [X] T003 Turn `(*Service).validateGrantStructureWithResolved` and `(*Service).validateScopeInclusionWithResolved` in `internal/domain/consent/service.go` into package-level functions with the same bodies and messages; `GrantConsent` calls them as before. `internal/domain/consent/service_test.go` stays unchanged and green (spec Domain Model "reuses its validation"; research R10).
+- [X] T004 Run `just check` and `just test`; confirm zero test changes outside T001 and commit Phase 0 on its own (Principle VIII; template Phase 0 review discipline).
 
 **Checkpoint**: Refactoring complete, all existing tests pass, no behaviour change.
 
@@ -54,7 +54,7 @@ same batch.
 
 ## Phase 1: Setup
 
-- [ ] T005 Read `internal/AGENTS.md`, `internal/domain/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md`, `tests/AGENTS.md`, `tests/e2e/AGENTS.md`, `tests/integration/AGENTS.md`, `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`; confirm `053` is the next free number in `migrations/` and that `api/admin/openapi.yaml` is at `3.1.0` (DB-002, API-006; Principles II, IX, XV).
+- [X] T005 Read `internal/AGENTS.md`, `internal/domain/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md`, `tests/AGENTS.md`, `tests/e2e/AGENTS.md`, `tests/integration/AGENTS.md`, `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`; confirm `053` is the next free number in `migrations/` and that `api/admin/openapi.yaml` is at `3.1.0` (DB-002, API-006; Principles II, IX, XV).
 
 ---
 
@@ -69,10 +69,10 @@ production code.
 
 **Constitution Reference**: Principles II, V
 
-- [ ] T006 Verify `specs/20261127-144837-agent-grants/data-model.md` against `spec.md` §Domain Model and FR-001–FR-020: `PrincipalKind` values, `AgentGrant.Grant`, `AgentGrant.Bindings`, `AgentGrant.Version`, `ServiceAccountBinding.ServiceID`, `ServiceAccountBinding.ServiceAccountID`, rules 1–10 and their order, write outcomes, preconditions, state. Correct `data-model.md` only where it contradicts the spec (Principle V).
-- [ ] T007 [P] Add Agent Grant, Service-Account Binding and Principal Kind to `ARCHITECTURE.md` §12 and to the Domain Glossary table in `AGENTS.md` with the definitions of `data-model.md` §Glossary entries to add, including the note on the end-user route comment "Get agent grants" (spec Domain Model; Principle V).
-- [ ] T008 [P] Write `adrs/<YYYYMMDD-HHMMSS>-agent-grants-principal-kind.md`, named with its UTC creation time (root `AGENTS.md` ADR naming) and referred to by that full file stem everywhere afterwards (Context, Decision, Consequences, Status) covering every item of research R14: agent grant as a `UserGrant` of kind `agent`, kind in grant and session identity, human-scoped existing ports and the kind-agnostic guards of research R2, `ports.AgentGrantRepository`, bindings beside the grant with the composite `RESTRICT` key, `storage.EffectiveScopes`, `BindingAgents` and `bound_by_agents`, migration `053` and its rollback erasing agent grants, Admin API kept at the unreleased `3.1.0`. State that no accepted ADR is superseded and that ADR 045 decision 6 is unchanged. Note that the admin member `granted_permission_sets` follows the consent API's name and is unrelated to the `TokenExchangeResponse.granted_permission_sets` member that `adrs/048-authzen-delegation-pip.md` deprecates. Set Status to Accepted; add it to `ARCHITECTURE.md` §10 and the ADR Decision Index in `AGENTS.md` by full file stem (ADR-AG; Principle II).
-- [ ] T009 Add to `ARCHITECTURE.md`: the `AgentGrantService` entry in the consent-domain part of §3, the `agent_grants` and `agent_grant_service_account_bindings` tables and `principal_kind` in §4, and the human scope of the grant and session ports (plan §Constitution Check "Architecture Docs"; Principle II).
+- [X] T006 Verify `specs/20261127-144837-agent-grants/data-model.md` against `spec.md` §Domain Model and FR-001–FR-020: `PrincipalKind` values, `AgentGrant.Grant`, `AgentGrant.Bindings`, `AgentGrant.Version`, `ServiceAccountBinding.ServiceID`, `ServiceAccountBinding.ServiceAccountID`, rules 1–10 and their order, write outcomes, preconditions, state. Correct `data-model.md` only where it contradicts the spec (Principle V).
+- [X] T007 [P] Add Agent Grant, Service-Account Binding and Principal Kind to `ARCHITECTURE.md` §12 and to the Domain Glossary table in `AGENTS.md` with the definitions of `data-model.md` §Glossary entries to add, including the note on the end-user route comment "Get agent grants" (spec Domain Model; Principle V).
+- [X] T008 [P] Write `adrs/<YYYYMMDD-HHMMSS>-agent-grants-principal-kind.md`, named with its UTC creation time (root `AGENTS.md` ADR naming) and referred to by that full file stem everywhere afterwards (Context, Decision, Consequences, Status) covering every item of research R14: agent grant as a `UserGrant` of kind `agent`, kind in grant and session identity, human-scoped existing ports and the kind-agnostic guards of research R2, `ports.AgentGrantRepository`, bindings beside the grant with the composite `RESTRICT` key, `storage.EffectiveScopes`, `BindingAgents` and `bound_by_agents`, migration `053` and its rollback erasing agent grants, Admin API kept at the unreleased `3.1.0`. State that no accepted ADR is superseded and that ADR 045 decision 6 is unchanged. Note that the admin member `granted_permission_sets` follows the consent API's name and is unrelated to the `TokenExchangeResponse.granted_permission_sets` member that `adrs/048-authzen-delegation-pip.md` deprecates. Set Status to Accepted; add it to `ARCHITECTURE.md` §10 and the ADR Decision Index in `AGENTS.md` by full file stem (ADR-AG; Principle II).
+- [X] T009 Add to `ARCHITECTURE.md`: the `AgentGrantService` entry in the consent-domain part of §3, the `agent_grants` and `agent_grant_service_account_bindings` tables and `principal_kind` in §4, and the human scope of the grant and session ports (plan §Constitution Check "Architecture Docs"; Principle II).
 
 **Checkpoint**: Domain model documented, glossary updated, ADR accepted in this PR.
 
@@ -80,7 +80,7 @@ production code.
 
 **Constitution Reference**: Principle VII
 
-- [ ] T010 Confirm that no configuration parameter is added: no change to `internal/ports/config.go`, `docs/configuration.md`, `examples/config/` or `charts/agentic-identity-broker/`; the chart's existing migration Job applies `053`. Record the result in a `## Design notes` section at the end of `specs/20261127-144837-agent-grants/tasks.md` (spec Assumptions; Principle VII).
+- [X] T010 Confirm that no configuration parameter is added: no change to `internal/ports/config.go`, `docs/configuration.md`, `examples/config/` or `charts/agentic-identity-broker/`; the chart's existing migration Job applies `053`. Record the result in a `## Design notes` section at the end of `specs/20261127-144837-agent-grants/tasks.md` (spec Assumptions; Principle VII).
 
 **Checkpoint**: No configuration or Helm change, confirmed.
 
@@ -88,8 +88,8 @@ production code.
 
 **Constitution Reference**: Principles IV, X
 
-- [ ] T011 Merge `specs/20261127-144837-agent-grants/contracts/admin-agent-grants-openapi.yaml` into `api/admin/openapi.yaml` as its header comment instructs: `info.version` unchanged at `3.1.0`, an `Agent Grants` tag, `/api/agents/{agent-id}/self-grant` with `GET`, `PUT`, `DELETE`, the new header, schemas and responses, and the replaced `409` response (`ServiceAccountBoundConflict` with `bound_by_agents`) and description of `deleteServiceAccount`. Reuse `AgentId`, `OperatorRequired`, `NotFoundError`, `InternalServerError`, `ErrorResponse`; leave every other operation unchanged (API-001–API-003, API-006; API-AG, API-AG-SHAPE, API-SA-409, API-VERSION).
-- [ ] T012 Verify the merged contract against Journeys 1–2 of `spec.md` (status codes, `ETag`, bodies, messages including the Journey 2 refusals), add agent grants to the Admin API `3.1.0` note in `ARCHITECTURE.md` §5, and confirm `api/enduser/openapi.yaml` is unchanged (API-004, API-005; Principles II, IV).
+- [X] T011 Merge `specs/20261127-144837-agent-grants/contracts/admin-agent-grants-openapi.yaml` into `api/admin/openapi.yaml` as its header comment instructs: `info.version` unchanged at `3.1.0`, an `Agent Grants` tag, `/api/agents/{agent-id}/self-grant` with `GET`, `PUT`, `DELETE`, the new header, schemas and responses, and the replaced `409` response (`ServiceAccountBoundConflict` with `bound_by_agents`) and description of `deleteServiceAccount`. Reuse `AgentId`, `OperatorRequired`, `NotFoundError`, `InternalServerError`, `ErrorResponse`; leave every other operation unchanged (API-001–API-003, API-006; API-AG, API-AG-SHAPE, API-SA-409, API-VERSION).
+- [X] T012 Verify the merged contract against Journeys 1–2 of `spec.md` (status codes, `ETag`, bodies, messages including the Journey 2 refusals), add agent grants to the Admin API `3.1.0` note in `ARCHITECTURE.md` §5, and confirm `api/enduser/openapi.yaml` is unchanged (API-004, API-005; Principles II, IV).
 - [ ] T012a Get the maintainer's written confirmation of the merged admin contract (API-AG, API-AG-SHAPE, API-SA-409, API-VERSION), for example as a PR comment on the pushed contract commit, and record its URL in `## Design notes` of `specs/20261127-144837-agent-grants/tasks.md`. Phase 2.7 starts only after it is recorded; a requested change goes back through T011–T012 (API-006; Principle X).
 
 **Checkpoint**: Contract merged and confirmed in writing by the maintainer (T012a).
@@ -98,7 +98,7 @@ production code.
 
 **Constitution Reference**: Principle IX
 
-- [ ] T013 Verify `data-model.md` §PostgreSQL schema against DB-001–DB-003, FR-007, FR-009, FR-015 and FR-016: `user_grants.principal_kind` and `user_sessions.principal_kind` with their checks, `chk_user_grants_agent_principal`, both kind-scoped unique constraints and the dropped `idx_user_sessions_principal_service`, `uq_service_accounts_id_service`, `agent_grants.version`, the binding table's primary key, `fk_agent_grant_bindings_account` with `ON DELETE RESTRICT`, `idx_agent_grant_bindings_account`, the cascade chain, the DOWN order, explicit-column queries, one atomic pair without `-- migrate:no-transaction` (DB-053; Principle IX). The SQL files are written in T042 after their tests.
+- [X] T013 Verify `data-model.md` §PostgreSQL schema against DB-001–DB-003, FR-007, FR-009, FR-015 and FR-016: `user_grants.principal_kind` and `user_sessions.principal_kind` with their checks, `chk_user_grants_agent_principal`, both kind-scoped unique constraints and the dropped `idx_user_sessions_principal_service`, `uq_service_accounts_id_service`, `agent_grants.version`, the binding table's primary key, `fk_agent_grant_bindings_account` with `ON DELETE RESTRICT`, `idx_agent_grant_bindings_account`, the cascade chain, the DOWN order, explicit-column queries, one atomic pair without `-- migrate:no-transaction` (DB-053; Principle IX). The SQL files are written in T042 after their tests.
 
 **Checkpoint**: Schema designed; migration number reserved.
 
@@ -115,7 +115,7 @@ so no design-system review, Wireloom sequence, Playwright test or screenshot app
 E2E tests reach the broker over HTTP, so they compile before the scaffold; without routes they
 fail on `404`, after Phase 2.7 on `501`.
 
-- [ ] T014 Review Journeys 1–3 of `spec.md` against their linked scenarios and the merged contract: requests addressed by canonical ID and by UUID, `ETag` on `201` and `200`, the mandatory set added without being listed, `granted_permission_sets` coverage, the `409` body with `bound_by_agents`, the Journey 2 messages against `data-model.md` §Resolution and invariants, the end-user listings of Journey 3, the absence of configuration and of JWT claims. Record findings in `## Design notes` of `specs/20261127-144837-agent-grants/tasks.md`; change `spec.md` only with the user's approval (Principle XIV).
+- [X] T014 Review Journeys 1–3 of `spec.md` against their linked scenarios and the merged contract: requests addressed by canonical ID and by UUID, `ETag` on `201` and `200`, the mandatory set added without being listed, `granted_permission_sets` coverage, the `409` body with `bound_by_agents`, the Journey 2 messages against `data-model.md` §Resolution and invariants, the end-user listings of Journey 3, the absence of configuration and of JWT claims. Record findings in `## Design notes` of `specs/20261127-144837-agent-grants/tasks.md`; change `spec.md` only with the user's approval (Principle XIV).
 - [ ] T015 [P] Create `tests/e2e/fixtures/agent_grant.go` with the spec cast and the journeys' IDs: *triage-bot* and *planner-bot* with their declared mandatory and optional sets, *Platform reader*, *Platform operator*, *Platform admin*, *Company Platform*, accounts `platform-triage-bot` and `platform-planner-bot` built on the #471 fixtures in `tests/e2e/fixtures/service_account.go`, plus builders for request bodies; all values synthetic (US1–US5; Principle XIII).
 - [ ] T016 [P] Create `tests/e2e/helpers/agent_grant.go` with `PUT`, `GET` and `DELETE` wrappers taking an optional `If-Match`, a decoder for the `AgentGrant` representation and a decoder for the service-account `409` body; create `tests/e2e/agent_grants_backend_test.go` with `withAgentGrantBackend(backend string, action func(*bootstrap.TestServer, *storageadapter.Adapter))` for `memory` and `postgres`, following `withServiceAccountBackend` in `tests/e2e/service_accounts_backend_test.go` (research R16; Principle XIII).
 - [ ] T017 [US1] Write the fourteen User Story 1 `It()` blocks in `tests/e2e/agent_grants_test.go` under `Describe("Agent grants")`, one `Context` per precondition, each preceded by `// Scenario N from specs/20261127-144837-agent-grants/spec.md (User Story 1)`, with the descriptions of `plan.md` §Scenario Mapping. Scenarios 12 and 14 carry `Label("docker")` and run both stores through `withAgentGrantBackend`. Scenario 9 asserts no audit record through the bootstrap's test logger. Scenario 13 writes a `valid_until` a few seconds ahead and waits with `Eventually`, no sleep. Assert status, `ETag`, every representation member and stored state after refusals (US1.1–US1.14; FR-001–FR-006, FR-019).
@@ -131,7 +131,7 @@ fail on `404`, after Phase 2.7 on `501`.
 
 **Constitution Reference**: Principle XV
 
-- [ ] T023 Verify `contracts/observability.md` against `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`: event names `consent.agent_grant.created|replaced|deleted|write_failed`, levels, canonical keys, `operator_principal` as `id.Principal`, the grant's principal not logged, the four `storage.*.agent_grant` spans through `startStorageSpan`, no new span attribute namespace (so no §4.1 registry change), no metric instrument (so no metric entry), and the test matrix of §6. Record in `## Design notes` that no standard is amended (FR-019, SR-004; Principle XV).
+- [X] T023 Verify `contracts/observability.md` against `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`: event names `consent.agent_grant.created|replaced|deleted|write_failed`, levels, canonical keys, `operator_principal` as `id.Principal`, the grant's principal not logged, the four `storage.*.agent_grant` spans through `startStorageSpan`, no new span attribute namespace (so no §4.1 registry change), no metric instrument (so no metric entry), and the test matrix of §6. Record in `## Design notes` that no standard is amended (FR-019, SR-004; Principle XV).
 
 **Checkpoint**: Observability design checked against the standards; no amendment needed.
 
@@ -441,3 +441,51 @@ Agent C: Phase 7 (US5) tests in internal/domain/tokenexchange/, consent/service_
 ## Design notes
 
 Filled by T010, T012a, T014, T023 and T070.
+
+### T010 — Configuration (Principle VII)
+
+No configuration parameter is added. `internal/ports/config.go`, `docs/configuration.md`,
+`examples/config/` and `charts/agentic-identity-broker/` are unchanged. The chart's existing
+migration Job applies every migration in `migrations/`, so it applies `053` without a template or
+values change.
+
+### T012a — Maintainer confirmation of the admin contract (Principle X)
+
+Pending. The merged contract (`api/admin/openapi.yaml`, Admin API `3.1.0`, path
+`/api/agents/{agent-id}/self-grant`, `ServiceAccountBoundConflict`) is pushed to PR #584 for the
+maintainer's written confirmation of API-AG, API-AG-SHAPE, API-SA-409 and API-VERSION. Phase 2.7
+starts only after its URL is recorded here.
+
+### T013 — Database design (Principle IX)
+
+`data-model.md` §PostgreSQL schema matches DB-001–DB-003, FR-007, FR-009, FR-015 and FR-016:
+both `principal_kind` columns with their checks, `chk_user_grants_agent_principal`, the two
+kind-scoped unique constraints replacing `uq_principal_agent` and
+`user_sessions_principal_service_unique`, the dropped `idx_user_sessions_principal_service`,
+`uq_service_accounts_id_service`, `agent_grants.version >= 1`, the binding table's
+`(grant_id, service_id)` primary key, `fk_agent_grant_bindings_account` with `ON DELETE
+RESTRICT`, `idx_agent_grant_bindings_account`, the cascade chain `agents` → `user_grants` →
+`agent_grants` → bindings, and a DOWN order that deletes agent rows before restoring the original
+constraints. One atomic pair, no `-- migrate:no-transaction`; `053` is the next free number.
+
+### T014 — Journey review (Principle XIV)
+
+Journeys 1–3 agree with their linked scenarios and the merged contract: requests by canonical ID
+(`triage-bot`, `planner-bot`, `company-platform`, `platform-triage-bot`) and by UUID, `ETag: "1"`
+on both `201`s and the `200` read, the mandatory *Platform reader* added without being listed,
+`granted_permission_sets` covering *Company Platform*, the `409` with `bound_by_agents`, and the
+Journey 2 messages, which equal rules 7 and 10 of `data-model.md` §Resolution and invariants
+(rule 7 is evaluated before any existence check, so the unknown service of Step 2 is reported as
+not covered). Journey 3 uses the existing end-user listing shape. No configuration block and no
+JWT claims apply. No change to `spec.md` is needed.
+
+### T023 — Observability (Principle XV)
+
+`contracts/observability.md` follows `coding-standards/LOGGING.md` and
+`coding-standards/OPENTELEMETRY.md`: the event names `consent.agent_grant.created|replaced|deleted|write_failed`
+follow `<bounded_context>.<subject>.<past_tense_verb>`; success records are `Info` after commit
+and the failure record is `Error`; the keys `operator_principal` (`id.Principal`), `agent_id`,
+`grant_id`, `operation`, `error_kind` and the `previous_observed_` prefix are canonical; the
+grant's principal (the agent UUID) is not logged; the four `storage.*.agent_grant` spans use
+`startStorageSpan` in the existing `storage` scope without a new attribute namespace, so the
+§4.1 registry is unchanged; no metric instrument is created. No standard is amended.
