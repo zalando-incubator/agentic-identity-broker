@@ -218,6 +218,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261125-155107 | `adrs/20261125-155107-compose-local-oauth-issuer.md` | Compose uses a loopback OAuth2 issuer while AuthZEN keeps its container-reachable PDP; partly supersedes `048-authzen-delegation-pip` §1. |
 | 20261125-154231 | `adrs/20261125-154231-service-accounts-stored-jwt.md` | Service accounts on third-party services: stored JWT checked for form only and never verified (not a Principle I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050` |
 | 20261127-130441 | `adrs/20261127-130441-object-labels-annotations.md` | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts; strict `jsontext` decoding, reserved `agenticidentitybroker.dev` prefix, per-resource write semantics, migrations `051` and `052`, no runtime effect; extends `047-unique-agent-external-id-reconcile` |
+| 048 | `adrs/048-client-identity-revisions.md` | Monotonic client identity revisions; token/refresh/callback/consent enforcement; guarded continuous rolling upgrade and revision-aware rollback |
 
 ## Domain Glossary
 
@@ -261,6 +262,8 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Ceiling** | Non-empty set of unique scopes bounding what a Service Account may ever obtain; never compared with the stored credential. |
 | **Narrowing** | Whether the broker can ask for less than the Ceiling; derived from Kind and Credential Format, never settable; `none` for `signed_jwt`. |
 | **Credential Summary** | Non-secret recognition data shown instead of a Service Account credential: format, use, unverified `iss`/`sub`/`kid`/`exp`, and a `SHA256:` fingerprint. Display and status only, never authorization. |
+| **Effective Client Identity** | Current provider-facing client ID: stored `client_id` or trimmed filesystem client-ID value. |
+| **Client Identity Revision** | Non-negative per-service counter incremented for each recorded differing identity; copied only by winning callbacks into session establishment evidence. Rollback never decreases it. |
 
 ## Development Workflow
 

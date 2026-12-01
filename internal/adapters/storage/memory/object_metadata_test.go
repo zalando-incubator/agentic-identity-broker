@@ -144,7 +144,10 @@ func TestMemoryServiceObjectMetadata(t *testing.T) {
 
 	before := stored.Version
 	stored.ObjectMetadata = memoryMetadata(t, "silver")
-	require.NoError(t, repo.Update(ctx, stored, &before))
+	{
+		_, err := repo.Update(ctx, stored, &before)
+		require.NoError(t, err)
+	}
 	updated, err := repo.Get(ctx, first.ID)
 	require.NoError(t, err)
 	check(updated, memoryMetadata(t, "silver"))

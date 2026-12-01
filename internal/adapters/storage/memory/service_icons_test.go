@@ -74,7 +74,10 @@ func TestServiceIconMemoryRoundTripAndIndependentCopies(t *testing.T) {
 	replacement := `<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>`
 	stored.IconSVG, stored.IconSVGProvided = &replacement, true
 	version := stored.Version
-	require.NoError(t, repo.Update(ctx, stored, &version))
+	{
+		_, err := repo.Update(ctx, stored, &version)
+		require.NoError(t, err)
+	}
 	replacement = "write mutation"
 	updated, err := repo.Get(ctx, first.ID)
 	require.NoError(t, err)
@@ -86,11 +89,17 @@ func TestServiceIconMemoryRoundTripAndIndependentCopies(t *testing.T) {
 	assert.Equal(t, first.ClientID, updated.ClientID)
 	beforeClear := updated.Copy()
 	updated.IconSVG, updated.IconSVGProvided = nil, true
-	require.Error(t, repo.Update(ctx, updated, &version), "stale CAS must not clear the source")
+	{
+		_, err := repo.Update(ctx, updated, &version)
+		require.Error(t, err, "stale CAS must not clear the source")
+	}
 	unchanged, err := repo.Get(ctx, first.ID)
 	require.NoError(t, err)
 	assert.Equal(t, beforeClear, unchanged)
-	require.NoError(t, repo.Update(ctx, updated, nil))
+	{
+		_, err := repo.Update(ctx, updated, nil)
+		require.NoError(t, err)
+	}
 	cleared, err := repo.Get(ctx, first.ID)
 	require.NoError(t, err)
 	assert.Nil(t, cleared.IconSVG)

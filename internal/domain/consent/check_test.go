@@ -102,7 +102,7 @@ func TestCheckConsent(t *testing.T) {
 				grant = nil
 			}
 			store := &consentSessionStore{sessions: map[id.ServiceID]*storage.UserSession{serviceID: tc.session}, calls: make(map[id.ServiceID]int), err: tc.sessionError}
-			got, err := CheckConsent(context.Background(), consentGrantStore{grant: grant, err: tc.grantError}, store, principal, agent)
+			got, err := CheckConsent(context.Background(), consentGrantStore{grant: grant, err: tc.grantError}, store, principal, agent, sessionUsabilityEvaluatorFunc(unchangedSessionUsability))
 			if tc.wantError == nil {
 				require.NoError(t, err)
 			} else {

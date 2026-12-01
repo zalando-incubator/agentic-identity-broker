@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -18,6 +19,7 @@ func CheckConsent(
 	sessions ports.UserSessionRepository,
 	principal id.Principal,
 	agent *storage.Agent,
+	evaluator ports.SessionUsabilityEvaluator,
 ) (ports.ConsentStatus, error) {
 	grant, err := grants.FindByPrincipalAndAgent(ctx, principal, agent.ID)
 	if err != nil && !ports.IsNotFoundErr(err) {
@@ -41,6 +43,7 @@ func CheckConsent(
 	// One lookup per service, even when multiple permission sets or mandatory requirements
 	// include the same service. Keep the first failing service in grant order.
 	var seen map[id.ServiceID]*storage.UserSession
+	var relevant []*storage.UserSession
 	for _, entry := range grant.GrantedPermissionSets {
 		for _, serviceID := range entry.IncludedServiceIDs {
 			if _, exists := seen[serviceID]; exists {
@@ -60,9 +63,11 @@ func CheckConsent(
 				seen = make(map[id.ServiceID]*storage.UserSession)
 			}
 			seen[serviceID] = session
+			relevant = append(relevant, session)
 		}
 	}
 
+	includedCount := len(relevant)
 	for _, requirement := range agent.ServiceRequirements {
 		if !requirement.IsMandatory() {
 			continue
@@ -79,6 +84,7 @@ func CheckConsent(
 					seen = make(map[id.ServiceID]*storage.UserSession)
 				}
 				seen[requirement.ServiceID] = session
+				relevant = append(relevant, session)
 			}
 		}
 		if session == nil {
@@ -98,10 +104,28 @@ func CheckConsent(
 			}
 		}
 	}
+	if len(relevant) != 0 {
+		if evaluator == nil {
+			return ports.ConsentStatus{Reason: ports.ConsentSessionLookupFailed, ServiceID: relevant[0].ServiceID}, &ports.SessionUsabilityError{ServiceID: relevant[0].ServiceID, Err: model.NewCredentialSourceError(model.CredentialSourceReasonReadFailed)}
+		}
+		unusable, err := evaluator.RequiresReauthentication(ctx, relevant, ports.UsabilityGate)
+		if err != nil {
+			return ports.ConsentStatus{Reason: ports.ConsentSessionLookupFailed}, err
+		}
+		for i, session := range relevant {
+			if unusable[session.ServiceID] {
+				reason := ports.ConsentMandatorySessionUnusable
+				if i < includedCount {
+					reason = ports.ConsentIncludedSessionUnusable
+				}
+				return ports.ConsentStatus{Reason: reason, ServiceID: session.ServiceID}, nil
+			}
+		}
+	}
 	return ports.ConsentStatus{}, nil
 }
 
 // CheckConsent uses the consent service's repositories and the resolved agent.
 func (s *Service) CheckConsent(ctx context.Context, principal id.Principal, agent *storage.Agent) (ports.ConsentStatus, error) {
-	return CheckConsent(ctx, s.grantRepo, s.sessionRepo, principal, agent)
+	return CheckConsent(ctx, s.grantRepo, s.sessionRepo, principal, agent, s.sessionUsability)
 }

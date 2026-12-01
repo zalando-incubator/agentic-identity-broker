@@ -48,7 +48,10 @@ func TestObjectMetadataRejectsBeforeSideEffects(t *testing.T) {
 					record()
 					return minimalValidEntity(id.NewServiceID(), model.NewEncryptedSecret([]byte("opaque"))), nil
 				},
-				updateFn: func(context.Context, *model.ThirdpartyOAuth2ProviderEntity, *int64) error { record(); return nil },
+				updateFn: func(context.Context, *model.ThirdpartyOAuth2ProviderEntity, *int64) (bool, error) {
+					record()
+					return false, nil
+				},
 			}
 			crypto := &functionFieldEncryption{encryptFn: func(context.Context, []byte, map[string]string) ([]byte, error) {
 				record()

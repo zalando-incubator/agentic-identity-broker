@@ -40,7 +40,10 @@ func TestServiceIconStorageParity(t *testing.T) {
 			require.NoError(t, err)
 			assert.Nil(t, absent.IconSVG)
 			first.IconSVG, first.IconSVGProvided = &icon, true
-			require.NoError(t, repo.Update(ctx, first, nil))
+			{
+				_, err := repo.Update(ctx, first, nil)
+				require.NoError(t, err)
+			}
 			second.IconSVG, second.IconSVGProvided = &icon, true
 			require.NoError(t, repo.Create(ctx, second))
 			icon = "caller mutation"
@@ -83,7 +86,10 @@ func TestServiceIconStorageParity(t *testing.T) {
 			candidate := before.Copy()
 			candidate.IconSVG, candidate.IconSVGProvided = &replacement, true
 			version := before.Version
-			require.NoError(t, repo.Update(ctx, candidate, &version))
+			{
+				_, err := repo.Update(ctx, candidate, &version)
+				require.NoError(t, err)
+			}
 			updated, err := repo.Get(ctx, first.ID)
 			require.NoError(t, err)
 			expected := before.Copy()
@@ -91,13 +97,19 @@ func TestServiceIconStorageParity(t *testing.T) {
 			assert.Equal(t, expected, updated, "icon replacement must preserve all other service state")
 			replacement = "write mutation"
 			updated.IconSVG, updated.IconSVGProvided = nil, true
-			require.Error(t, repo.Update(ctx, updated, &version))
+			{
+				_, err := repo.Update(ctx, updated, &version)
+				require.Error(t, err)
+			}
 			unchanged, err := repo.Get(ctx, first.ID)
 			require.NoError(t, err)
 			require.NotNil(t, unchanged.IconSVG)
 			assert.Contains(t, *unchanged.IconSVG, "新しい")
 			assert.Equal(t, version+1, unchanged.Version)
-			require.NoError(t, repo.Update(ctx, updated, nil))
+			{
+				_, err := repo.Update(ctx, updated, nil)
+				require.NoError(t, err)
+			}
 			cleared, err := repo.Get(ctx, first.ID)
 			require.NoError(t, err)
 			assert.Nil(t, cleared.IconSVG)
@@ -140,7 +152,8 @@ func TestServiceIconPostgresReconnectPersistence(t *testing.T) {
 	require.NotNil(t, after.IconSVG)
 	assert.Equal(t, []byte(source), []byte(*after.IconSVG))
 	after.IconSVG, after.IconSVGProvided = nil, true
-	require.NoError(t, freshRepo.Update(ctx, after, nil))
+	_, err = freshRepo.Update(ctx, after, nil)
+	require.NoError(t, err)
 	require.NoError(t, reconnected.Close(ctx))
 	require.NoError(t, reconnected.Initialize(ctx))
 	cleared, err := freshRepo.Get(ctx, entity.ID)

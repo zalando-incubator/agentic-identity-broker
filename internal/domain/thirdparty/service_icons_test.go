@@ -74,9 +74,9 @@ func TestServiceIconPrepareUpdatePresence(t *testing.T) {
 			candidate.IconSVG, candidate.IconSVGProvided = tc.source, tc.provided
 			keys := newNoopBranchKeyManager()
 			var written *model.ThirdpartyOAuth2ProviderEntity
-			repo.updateFn = func(_ context.Context, value *model.ThirdpartyOAuth2ProviderEntity, _ *int64) error {
+			repo.updateFn = func(_ context.Context, value *model.ThirdpartyOAuth2ProviderEntity, _ *int64) (bool, error) {
 				written = value
-				return nil
+				return false, nil
 			}
 			svc = NewThirdpartyOAuth2ProviderService(repo, &functionFieldEncryption{}, keys, nil, false, slog.New(slog.DiscardHandler))
 			require.NoError(t, svc.Update(context.Background(), candidate, nil))

@@ -282,7 +282,8 @@ func (h *objectMetadataHarness) annotatedService(t *testing.T, metadata model.Ob
 	canonicalID := "metadata-" + strings.ReplaceAll(id.NewServiceID().String(), "-", "")[:12]
 	stored.ObjectMetadata, stored.ObjectMetadataProvided = metadata, true
 	stored.CanonicalID = &canonicalID
-	require.NoError(t, h.services.Update(h.ctx, stored, &stored.Version))
+	_, err = h.services.Update(h.ctx, stored, &stored.Version)
+	require.NoError(t, err)
 	updated, err := h.services.Get(h.ctx, service.ID)
 	require.NoError(t, err)
 	updated.ProtectedResources = service.ProtectedResources
@@ -334,7 +335,8 @@ func TestPostgresServiceObjectMetadata(t *testing.T) {
 		current := h.annotatedService(t, metadata)
 		before := current.Version
 		current.ObjectMetadata = model.ObjectMetadata{}
-		require.NoError(t, h.services.Update(h.ctx, current, &before))
+		_, err := h.services.Update(h.ctx, current, &before)
+		require.NoError(t, err)
 		after, err := h.services.Get(h.ctx, current.ID)
 		require.NoError(t, err)
 		assert.Equal(t, before+1, after.Version)

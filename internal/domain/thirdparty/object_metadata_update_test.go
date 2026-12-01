@@ -41,9 +41,9 @@ func TestObjectMetadataPrepareUpdatePresence(t *testing.T) {
 			candidate.TokenEndpointAuthMethod = model.TokenEndpointAuthMethodNone
 			candidate.ObjectMetadata, candidate.ObjectMetadataProvided = tc.value, tc.provided
 			var written *model.ThirdpartyOAuth2ProviderEntity
-			repo.updateFn = func(_ context.Context, value *model.ThirdpartyOAuth2ProviderEntity, _ *int64) error {
+			repo.updateFn = func(_ context.Context, value *model.ThirdpartyOAuth2ProviderEntity, _ *int64) (bool, error) {
 				written = value.Copy()
-				return nil
+				return false, nil
 			}
 			svc := NewThirdpartyOAuth2ProviderService(repo, &functionFieldEncryption{}, newNoopBranchKeyManager(), nil, false, slog.New(slog.DiscardHandler))
 			require.NoError(t, svc.Update(context.Background(), candidate, nil))

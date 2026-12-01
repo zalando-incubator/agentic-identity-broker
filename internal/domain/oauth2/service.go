@@ -66,6 +66,7 @@ type OAuth2Config struct {
 type AuthorizationService struct {
 	grantRepo           ports.UserGrantRepository
 	sessionRepo         ports.UserSessionRepository
+	sessionUsability    ports.SessionUsabilityEvaluator
 	clientResolver      ports.ClientResolver
 	sessionTokenService *sessiontoken.Service
 	config              *OAuth2Config
@@ -99,6 +100,11 @@ func NewAuthorizationService(
 		logger:              logger,
 		sessionTokenService: sessionTokenService,
 	}
+}
+
+func (s *AuthorizationService) WithSessionUsabilityEvaluator(evaluator ports.SessionUsabilityEvaluator) *AuthorizationService {
+	s.sessionUsability = evaluator
+	return s
 }
 
 // ResolveForTokenGrant resolves the client_id, classifies the agent, and enforces
@@ -216,9 +222,12 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 		}
 	}
 
-	consentStatus, err := consent.CheckConsent(ctx, s.grantRepo, s.sessionRepo, principal, agent)
+	consentStatus, err := consent.CheckConsent(ctx, s.grantRepo, s.sessionRepo, principal, agent, s.sessionUsability)
 	if err != nil {
-		if s.logger != nil {
+		var failure *ports.SessionUsabilityError
+		if errors.As(err, &failure) || errors.Is(err, context.Canceled) || ctx.Err() != nil {
+			s.auditUsabilityFailure(ctx, principal, err)
+		} else if s.logger != nil {
 			if consentStatus.ServiceID.IsZero() {
 				s.logger.ErrorContext(ctx, "consent check failed", "agent_id", agent.ID, "reason", consentStatus.Reason)
 			} else {
@@ -472,4 +481,28 @@ func (s *AuthorizationService) GenerateMetadata(ctx context.Context) (*ports.Met
 	}
 
 	return metadata, nil
+}
+
+type usabilityOperation string
+type usabilityOutcome string
+
+const (
+	usabilityGateOperation usabilityOperation = "usability_gate"
+	usabilityFailedOutcome usabilityOutcome   = "failed"
+)
+
+func (s *AuthorizationService) auditUsabilityFailure(ctx context.Context, principal id.Principal, err error) {
+	var failure *ports.SessionUsabilityError
+	if s.logger == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) || !errors.As(err, &failure) {
+		return
+	}
+	reason, level := failure.ReasonAndLevel()
+	s.logger.Log(ctx, level, "oauth2 credential source unavailable",
+		"event", "session.oauth2.credential_source_failed",
+		"principal", principal,
+		"service_id", failure.ServiceID,
+		"operation", usabilityGateOperation,
+		"outcome", usabilityFailedOutcome,
+		"reason", reason,
+		"oauth2_session", failure)
 }
