@@ -162,9 +162,8 @@ reports that the cleanup returned an error after the committed delete; its absen
 emitting path completed cleanup successfully. Consumers must evaluate this attribute when
 describing cleanup status, but must not suppress a grant-revocation signal merely because cleanup
 failed. A future SSF consumer must define its own mapping and delivery guarantee (ADR 20261118-125900-domain-events-as-typed-log-records).
-Both committed-delete paths include `valid_until`, `updated_at`, `granted_permission_sets`, and
-`revoked_at` from the deletion audit. `occurred_at` is the canonical record time. The `revoked_at`
-attribute is not proof of the deletion's exact commit time.
+The event includes `valid_until`, `updated_at`, `granted_permission_sets`, and `revoked_at`.
+`occurred_at` is the canonical record time. `revoked_at` does not prove the exact commit time.
 
 ### Consumer cursor visibility
 

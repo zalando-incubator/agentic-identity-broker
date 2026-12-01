@@ -62,11 +62,13 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			grants.deleted.GrantedPermissionSets[0].PermissionSetID = id.NewPermissionSetID()
 			grants.deleted.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
 			var events []map[string]any
+			var audit slog.Record
 			for i, record := range capture.JSONRecords(t) {
-				if record["event"] != "consent.grant.revoked" {
+				if _, hasGrantID := record["grant_id"]; !hasGrantID {
 					continue
 				}
-				capture.records[i].Attrs(func(attr slog.Attr) bool {
+				audit = capture.records[i]
+				audit.Attrs(func(attr slog.Attr) bool {
 					if attr.Key == "event" {
 						assert.Equal(t, GrantRevoked, attr.Value.Any(), "the event must retain its typed definition")
 					}
@@ -77,6 +79,8 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			}
 			require.Len(t, events, 1)
 			attributes := events[0]
+			assert.Equal(t, "consent.grant.revoked", attributes["event"])
+			assert.Equal(t, slog.LevelInfo, audit.Level)
 			assert.Equal(t, grant.Principal.String(), attributes["principal"])
 			assert.Equal(t, grant.ID.String(), attributes["grant_id"])
 			assert.Equal(t, grant.AgentID.String(), attributes["agent_id"])
@@ -92,8 +96,10 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			assert.Equal(t, revokedAt.UTC().Format(time.RFC3339Nano), attributes["revoked_at"])
 			if tc.cleanupErr != nil {
 				assert.Equal(t, "failed", attributes["refresh_cleanup"])
+				assert.Equal(t, 9, audit.NumAttrs(), "cleanup failure adds only refresh_cleanup")
 			} else {
 				assert.NotContains(t, attributes, "refresh_cleanup")
+				assert.Equal(t, 8, audit.NumAttrs(), "successful cleanup adds no grant audit attributes")
 			}
 			recordCount := len(capture.records)
 			require.ErrorIs(t, service.RevokeConsentForPrincipal(ctx, grant.Principal, grant.AgentID), ErrGrantNotFound)

@@ -296,8 +296,8 @@ not required to pass yet: the consent definition is deliberately introduced in P
 Write consent tests in the internal `consent` package with local repository and log-handler doubles.
 Cover event emission, rejected deletion, unchanged retries, and the deleted grant snapshot.
 The integration test `TestGrantLifecycleAudit_RevocationDomainEventPipeline` proves deletion precedes append through the production handler chain.
-Declare `GrantRevoked` once in the consent package, then convert both committed-delete branches:
-normal completion and refresh-cleanup failure. Preserve the cleanup error, `refresh_cleanup`, resource attributes, and HTTP behavior.
+Declare `GrantRevoked` once in the consent package. Emit one audit record for a committed deletion, regardless of the refresh cleanup result.
+Preserve the cleanup error, `refresh_cleanup`, resource attributes, and HTTP behavior.
 A missing grant emits no event. Update affected log-contract assertions and documentation, and record both identifier renames.
 
 **Exit**: The five US1 acceptance scenarios pass, including cleanup failure, insert rejection, and disabled
@@ -512,7 +512,7 @@ The following changelog, amendment rationales, and onboarding review were publis
 ### Onboarding review: FR-012 and SC-001
 
 Onboarding changes two consent production files: `events.go` and `service.go`. One package-local declaration has explicit owner visibility.
-Both top-level emissions follow committed deletion, retain canonical resource attributes, and distinguish cleanup failure without changing the operation's return behavior.
+One audit record follows committed deletion. It retains the canonical resource attributes and records cleanup failure without changing the operation's result.
 Internal-package consent tests use local repository and log-handler doubles for snapshots, missing or failed deletion, unchanged retries, and cleanup failure.
 `TestGrantLifecycleAudit_RevocationDomainEventPipeline` in `tests/integration/grant_lifecycle_audit_test.go` proves deletion precedes append through the production handler chain.
 Revocation handles no credential. Onboarding adds no migration, API, or builder change. Those belong to the separate shared foundation.

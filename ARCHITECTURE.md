@@ -411,7 +411,7 @@ Successor persistence uses `RefreshTokenSessionRepository.CreateSuccessor`. Memo
 
 PostgreSQL rotation locks the agent `FOR KEY SHARE` before refresh rows. Targeted revocation locks the agent `FOR UPDATE` before one update of unused rows. Grant deletion, expired renewal, and credential deletion invoke targeted revocation. Grant and credential repositories do not join this transaction, so a revocation error cannot undo deletion. Old binaries retain their consent-check and lock-order deployment limits. Existing access tokens remain valid until `token_ttl` expires.
 
-Both committed grant-deletion branches emit `event=consent.grant.revoked` from the deleted snapshot. If refresh cleanup fails, the event retains `refresh_cleanup=failed` and the service returns the cleanup error. The failure event does not report successful refresh revocation. Successful refresh cleanup logs retain the request context. Migration 036 resets `lock_timeout` after both schema changes so later migrations do not inherit its five-second limit.
+After grant deletion commits, consent emits one `consent.grant.revoked` event from the deleted grant snapshot. If refresh cleanup fails, consent adds `refresh_cleanup=failed` to the same event and returns the cleanup error. Successful refresh cleanup logs retain the request context. Migration 036 resets `lock_timeout` after both schema changes so later migrations do not inherit its five-second limit.
 
 **Type Containment**: All [fosite](https://github.com/ory/fosite) OAuth2 server types are contained in `internal/domain/oauth2server/`. This package encapsulates the OAuth2 authorization server domain logic (authorization code storage, client authentication, token signing) and **never leaks fosite types** into ports, adapters/http, or app packages.
 
@@ -1235,7 +1235,7 @@ Purpose: Stores branch-key records for the KMS hierarchical keyring. The broker 
 The builder installs a ledger handler after the context and principal policy handlers when `domain_events.enabled` is true. It stores typed domain-event audit records after the mutation commits, outside the mutation transaction. Both PostgreSQL and memory adapters support append and retention deletion. The builder runs retention in each enabled broker replica. The ledger is disabled by default.
 Each retention run fixes its cutoff from the clock that assigns `recorded_at`. PostgreSQL retention uses the database clock.
 
-The consent package declares `GrantRevoked` for `consent.grant.revoked`, the first stored event. Both committed grant-deletion branches emit it, including refresh-cleanup failure. The scope is broker-only storage and retention, without a reader API, UI, or SSF delivery.
+The consent package declares `GrantRevoked` for `consent.grant.revoked`, the first stored event. Consent uses the same event whether refresh cleanup succeeds or fails. The scope is broker-only storage and retention, without a reader API, UI, or SSF delivery.
 
 A process stop between commit and logging can lose the event without a failure metric. A timed-out append has an unknown outcome and can still commit. These are accepted limits, not transactional delivery guarantees.
 
@@ -1696,7 +1696,7 @@ Every third-party authorization request uses PKCE with `code_challenge_method=S2
 
 **Grant and Definition Lifecycle Audit**: A domain-owned structured operational log emitted after a committed grant, agent, or permission-set mutation. Committed grant metadata and atomic deletion outcomes identify the actual mutation. Unchanged consent and absent deletes do not emit success. Typed purpose-limited snapshots exclude credentials and profile text. The request-security logger supplies actor/trace context, distinct from grant ownership. `previous_observed_*` fields describe state read before a write, not a transactionally guaranteed predecessor.
 
-As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires, the record stays outside the mutation transaction. Both committed grant-deletion branches use the typed definition `consent.GrantRevoked`. Failed refresh cleanup retains `refresh_cleanup=failed` and the returned error without changing the fact that grant deletion committed.
+As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires, the record stays outside the mutation transaction. Each committed grant deletion produces one record with the typed definition `consent.GrantRevoked`. Failed refresh cleanup adds `refresh_cleanup=failed` to the record and returns the cleanup error.
 
 **Domain Event**: A fact of domain significance, such as GrantRevoked, ApprovalApproved, or JWTValidationFailed. The term describes what happened, not how the broker reports or stores it. An audit record can report a domain event without adding it to the ledger.
 

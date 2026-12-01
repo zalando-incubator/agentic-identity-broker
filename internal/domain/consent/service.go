@@ -639,7 +639,7 @@ func (s *Service) revokeRefreshSessions(ctx context.Context, principal id.Princi
 //
 // Revocation behavior:
 // - Is NOT idempotent: absence of grant returns ErrGrantNotFound (handler maps to 404)
-// - Emits a structured audit log on success from the atomically deleted grant snapshot
+// - Emits one audit record from the committed deletion, even if refresh cleanup fails
 func (s *Service) RevokeConsentForPrincipal(ctx context.Context, principal id.Principal, agentID id.AgentID) error {
 	grant, err := s.grantRepo.DeleteByPrincipalAndAgentID(ctx, principal, agentID)
 	if err != nil {
@@ -648,31 +648,22 @@ func (s *Service) RevokeConsentForPrincipal(ctx context.Context, principal id.Pr
 		}
 		return fmt.Errorf("failed to revoke consent: %w", err)
 	}
-	if err := s.revokeRefreshSessions(ctx, principal, agentID, "consent_revoked"); err != nil {
-		s.logger.InfoContext(ctx, "grant deleted but refresh cleanup failed",
-			"event", GrantRevoked,
-			"principal", grant.Principal,
-			"agent_id", grant.AgentID,
-			"grant_id", grant.ID,
-			"valid_until", grantAuditValidUntil(grant.ValidUntil),
-			"updated_at", grant.UpdatedAt.UTC().Format(time.RFC3339Nano),
-			"granted_permission_sets", (&storage.UserGrant{GrantedPermissionSets: grant.GrantedPermissionSets}).Copy().GrantedPermissionSets,
-			"revoked_at", time.Now().UTC().Format(time.RFC3339Nano),
-			"refresh_cleanup", "failed")
-		return err
+	err = s.revokeRefreshSessions(ctx, principal, agentID, "consent_revoked")
+	attrs := []slog.Attr{
+		slog.Any("event", GrantRevoked),
+		slog.Any("principal", grant.Principal),
+		slog.Any("agent_id", grant.AgentID),
+		slog.Any("grant_id", grant.ID),
+		slog.Any("valid_until", grantAuditValidUntil(grant.ValidUntil)),
+		slog.String("updated_at", grant.UpdatedAt.UTC().Format(time.RFC3339Nano)),
+		slog.Any("granted_permission_sets", (&storage.UserGrant{GrantedPermissionSets: grant.GrantedPermissionSets}).Copy().GrantedPermissionSets),
+		slog.String("revoked_at", time.Now().UTC().Format(time.RFC3339Nano)),
 	}
-
-	s.logger.InfoContext(ctx, "grant revoked",
-		"event", GrantRevoked,
-		"principal", grant.Principal,
-		"agent_id", grant.AgentID,
-		"grant_id", grant.ID,
-		"valid_until", grantAuditValidUntil(grant.ValidUntil),
-		"updated_at", grant.UpdatedAt.UTC().Format(time.RFC3339Nano),
-		"granted_permission_sets", (&storage.UserGrant{GrantedPermissionSets: grant.GrantedPermissionSets}).Copy().GrantedPermissionSets,
-		"revoked_at", time.Now().UTC().Format(time.RFC3339Nano))
-
-	return nil
+	if err != nil {
+		attrs = append(attrs, slog.String("refresh_cleanup", "failed"))
+	}
+	s.logger.LogAttrs(ctx, slog.LevelInfo, "grant revoked", attrs...)
+	return err
 }
 
 // GetActiveGrants retrieves all active grants for a principal and agent.

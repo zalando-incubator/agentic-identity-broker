@@ -463,10 +463,10 @@ The uncleaned refresh session row remains, and the ledger still contains exactly
   failure logs remain unchanged.
 - **FR-010**: A stored ledger row MUST NOT be updated by any operation. A row is removed only by FR-009.
 - **FR-011**: Both storage adapters (memory and PostgreSQL) MUST implement the ledger repository.
-- **FR-012**: `consent.grant.revoked` MUST be declared once in the consent service package and logged as a top-level `event` only after committed grant deletion.
-  A rejected or unchanged operation MUST NOT log `consent.grant.revoked`. Both committed-delete branches MUST include the full
-  grant snapshot: `principal`, `agent_id`, `grant_id`, `valid_until`, `updated_at`, `granted_permission_sets`, and `revoked_at`.
-  The event MUST distinguish failed refresh-session cleanup from successful cleanup without changing the operation's result.
+- **FR-012**: The consent service package MUST declare `consent.grant.revoked` once. It MUST log it as a top-level `event` exactly once per committed grant deletion.
+  A rejected or unchanged operation MUST NOT log `consent.grant.revoked`. The event MUST include the full grant snapshot:
+  `principal`, `agent_id`, `grant_id`, `valid_until`, `updated_at`, `granted_permission_sets`, and `revoked_at`.
+  If refresh cleanup fails, the event MUST add `refresh_cleanup=failed` without changing the operation's result.
 
 ### Domain Model
 
