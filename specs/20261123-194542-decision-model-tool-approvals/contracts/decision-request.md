@@ -74,7 +74,7 @@ ExtProc accepts only the status 200 with a JSON body of a maximum of 256 KiB.
 | `answers[]` | ExtProc finds each answer by its `name`. The list sequence is not important. |
 | `answers[].type` | `predicate`, `score`, or `refusal`. A different type makes the answer invalid. |
 | `predicate.probability` | A number from 0 to 1. |
-| `score.probabilities[]` | One entry for each level, with `value` (the index), `label`, and `probability`. |
+| `score.probabilities[]` | One entry for each level, with `value` (the index), `label`, and `probability`. The total of the probabilities differs from 1 by a maximum of 0.01 (FR-030). |
 | `score.score`, `score.confidence` | Numbers. ExtProc gives them to the policy without a change. |
 | `usage` | ExtProc uses it only for metrics. |
 

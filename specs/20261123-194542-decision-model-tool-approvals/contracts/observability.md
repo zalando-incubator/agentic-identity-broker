@@ -57,8 +57,13 @@ outcome from the second record (FR-060).
 A call that waits for a person is denied if the broker cannot create the pending approval, as
 before this feature.
 
-One case has no row. In the last row, if a permanent denial applied at that time, the system
-denied the call, and the record does not show this. The span `extproc.assessment` and the counter
+If the permit deadline of `adrs/048-authzen-delegation-pip.md` passes before the second
+evaluation, no second record exists, and the call gets HTTP 503 (FR-046). The `assessment.outcome`
+of the span and the counter is then `denied`, because the call does not proceed.
+
+Two cases have no row. In the last row, if a permanent denial applied at that time, the system
+denied the call, and the record does not show this. Also in the last row, if the permit deadline
+of `adrs/048-authzen-delegation-pip.md` passed before the forward, the call got HTTP 503 (FR-046). The span `extproc.assessment` and the counter
 `extproc.assessment.requests` have the outcome of each assessed call in `assessment.outcome`.
 
 The record already goes through OpenTelemetry. The logger of ExtProc has a bridge to the
@@ -134,6 +139,17 @@ Attribute values:
 
 The number of attribute combinations is constant. A target server name and a tool name are not
 metric attributes.
+
+## Telemetry reference
+
+Section 10 of `coding-standards/OPENTELEMETRY.md` applies to the span `extproc.assessment` and
+to the keys `assessment.status`, `assessment.outcome`, and `assessment.listing_result`:
+
+- Each of them has a description in `docs/reference/telemetry-descriptions.yaml`.
+- Each value of the three keys is a typed string constant with a doc comment that says when ExtProc sets it.
+- `docs/reference/telemetry.md` is regenerated with `just telemetry-doc`. `TestReferenceIsCurrent` fails while the page is out of date.
+
+The namespace `assessment` in section 4.1 of that standard refers to this contract.
 
 Useful signals for an operator:
 

@@ -101,7 +101,11 @@ policy a second time and then uses the result of the first evaluation for each c
 | `allow`, and one condition of FR-041 is false | The system uses `approval_required`. The description and the risk level come from the `approval_context` of the `allow` result, or from the first evaluation if it has none. |
 | `ciba_required` or an unknown action | The system denies the call, as before this feature. |
 | An evaluation error or an evaluation timeout | The system uses the result of the first evaluation, with its description and its risk level. The call waits for a person (D-05). |
+| The grant context of `adrs/048-authzen-delegation-pip.md` is enabled, and the permit deadline passed before the second evaluation | The system returns HTTP 503 and does not evaluate the policy a second time. It creates no pending approval (ADR 048 §3, FR-046). |
+| `allow`, all conditions of FR-041 are true, and the permit deadline passed before the forward | The system returns HTTP 503 and does not forward the call (FR-046). |
 | An undefined result | The system denies the call, as before this feature. |
+
+The permit deadline rows apply in each mode apart from `disabled`, the `shadow` mode included, because each policy evaluation with delegation input needs a valid permit (ADR 048 §3). The fallback after an evaluation error does not apply to an expired permit.
 
 The authorizer reports the outcome of an evaluation apart from the action: a result, an
 undefined result, an error, or a timeout. Before this feature, an error and a timeout have the

@@ -20,22 +20,30 @@ them.
 ## D-01 — The assessment runs in the request-body phase of ExtProc
 
 **Decision**: ExtProc assesses a call in the `approval_required` branch of `processRequestBody`
-(`internal/extproc/server/server.go:589-607`). A new package `internal/extproc/assessment/`
+(`internal/extproc/server/server.go:637-661`). A new package `internal/extproc/assessment/`
 contains the context builder, the model client, and the answer validation. The
 sequence for one call is:
 
 1. ExtProc evaluates the policy without an assessment.
 2. If the result is `approval_required`, the gate looks for an existing human decision.
 3. If no decision applies, ExtProc builds the context and sends one model request.
-4. ExtProc evaluates the policy again with `input.assessment`.
-5. ExtProc applies the conditions for automatic approval.
-6. The call proceeds, or the gate creates a pending approval with the description and the risk level of the policy, or ExtProc denies the call.
+4. If the grant context of `adrs/048-authzen-delegation-pip.md` is enabled, ExtProc checks the permit deadline. If it has passed, ExtProc returns HTTP 503 and stops (FR-046).
+5. ExtProc evaluates the policy again with `input.assessment`.
+6. ExtProc applies the conditions for automatic approval.
+7. The call proceeds, or the gate creates a pending approval with the description and the risk level of the policy, or ExtProc denies the call. Before a call proceeds automatically, ExtProc checks the permit deadline again, as in step 4.
+
+The branch of today already checks the permit deadline before the first evaluation and before
+the gate (`server.go:625-629` and `:649-653`, ADR 048 §3). The sequence keeps these checks. ADR
+048 §3 requires a check immediately before each policy evaluation with delegation input, thus
+the second evaluation needs its own check. The fallback of FR-037 does not apply to an expired
+permit, because ADR 048 permits no policy evaluation after the deadline. HTTP 503 does not let
+the call proceed, thus SR-002 holds.
 
 **Rationale**: The branch has all necessary data in scope: the parsed tool call, the target
 server name, the principal, and the agent. The policy stays the only decision source. Calls that
 the policy allows or denies cause no model request (FR-002).
 
-**Consequence**: `Gate.Evaluate` (`internal/extproc/approval/gate.go:54-120`) does two tasks
+**Consequence**: `Gate.Evaluate` (`internal/extproc/approval/gate.go:57-123`) does two tasks
 today. It looks for an existing decision, and it creates the pending approval. The plan divides
 it into two steps. This change is a refactoring without a behavior change (Phase 0).
 
@@ -260,7 +268,7 @@ definition.
 ## D-07 — The broker state finds a second identical call
 
 **Decision**: The gate reads the approval state of the principal from the broker before an
-assessment, as it does today before it creates a pending approval (`gate.go:86-98`). After that
+assessment, as it does today before it creates a pending approval (`gate.go:89-98`). After that
 read, ExtProc looks for a pending approval of the same agent with the same tool name and the same
 `arguments_hash`. The sync response already contains `arguments_hash` (`sync_handler.go:46`), and
 the ExtProc `Record` type adds the field. If such an approval exists, ExtProc sends no model
@@ -277,7 +285,7 @@ of this feature records that the leaf package also owns the arguments hash.
 
 The function makes one canonical form before it calculates the hash: it encodes the arguments as
 JSON, decodes that JSON without `UseNumber`, and encodes the result. ExtProc decodes MCP bodies
-with `UseNumber` (`server.go:740`), and the broker decodes to `float64`
+with `UseNumber` (`decodeJSONBody`, `server.go:826`), and the broker decodes to `float64`
 (`create_handler.go:72`). Without the canonical form, the argument `1.0` gives two hashes. For
 the values that the broker has today, the canonical form does not change the hash, thus stored
 hashes stay valid.
@@ -302,7 +310,7 @@ instances and is fresh after the read.
 
 **Consequences**:
 
-- The ExtProc cache keeps pending records today, but `Record.matchable` (`cache.go:332-344`) accepts only `approved` records. The feature adds a separate lookup for `pending` records. The existing match for human decisions does not change.
+- The ExtProc cache keeps pending records today, but `Record.matchable` (`cache.go:337-349`) accepts only `approved` records. The feature adds a separate lookup for `pending` records. The existing match for human decisions does not change.
 - An idempotent create keeps the description and the risk level of the first create request. The broker needs no change.
 - The sync record has no expiry time. ExtProc thus cannot know that a pending approval is near its end. The create request with the result of the first evaluation covers this case.
 - Two instances can assess the same call at the same time. Each sends one model request, and the broker keeps the first create request.
@@ -400,11 +408,12 @@ They also keep the pagination defect of `v1.5.0` on the MCP path.
 | First policy evaluation | `authorization.evaluation_timeout` (default 100 ms) |
 | Read of the approval state from the broker (D-07) | `tool_approvals.request_timeout` (default 5 s), as today |
 | Model request | `authorization.assessment.request_timeout` (default 500 ms, maximum 2 s) |
+| Permit deadline of the grant context, if enabled | `requestStart + min(max-age, max_staleness)` of `adrs/048-authzen-delegation-pip.md` §3, checked before the second evaluation and before an automatic forward (FR-046) |
 | Second policy evaluation | `authorization.evaluation_timeout` (default 100 ms) |
 | Create request to the broker | `tool_approvals.request_timeout` (default 5 s), as today |
 
 Just before an automatic approval, ExtProc looks in its local approval cache for a permanent
-denial of the tool, with the rule of `Cache.Match` (`cache.go:297-301`). This lookup is a new
+denial of the tool, with the rule of `Cache.Match` (`cache.go:281`). This lookup is a new
 function that only reads, because `Match` reserves a `once` approval. The cache gets new
 decisions through the existing sync during the
 assessment. If a denial matches, ExtProc denies the call. This check reads no data from the broker. Thus, the assessment adds a

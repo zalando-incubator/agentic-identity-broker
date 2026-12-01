@@ -157,6 +157,7 @@ that the call waits for a person.
 - **A listing does not contain a description, an input schema, or annotations for a tool.** The feature requires only the tool name. The `tool` section does not contain an absent field, and the system adds no default value.
 - **Two target servers on different routes list a tool with the same name.** Approvals identify a call by the tool name without the target server, as before this feature. The second call can thus get the pending approval of the first call with its description (FR-008, SR-010).
 - **The second policy evaluation has an error or a timeout.** The system uses the first result, and the call waits for a person. A denial that the policy returns stays a denial.
+- **The delegation permit expires during the assessment.** This applies only if the grant context of `adrs/048-authzen-delegation-pip.md` is enabled. The system checks the permit deadline immediately before the second policy evaluation and again before it forwards a call that proceeds automatically. If the deadline has passed, the system returns HTTP 503 without the second evaluation, without a pending approval, and without a forward (FR-046). The agent can send the call again.
 - **A tool definition is larger than 16 KiB, or the full context is larger than `max_context_bytes`.** The system sends no model request. The status is `context_too_large`, and the call waits for a person.
 - **The agent sends many calls with different arguments.** Each call is a new assessment. Each call that does not satisfy a rule becomes a pending approval. The existing limits for pending approvals and for the creation rate apply.
 - **The arguments of a call are large.** If the full context is larger than the size limit, the system sends no model request, and the call waits for a person.
@@ -186,9 +187,9 @@ The decision request and its response use the Decisions shape that agentgateway 
 wire encoding of the context is in `contracts/decision-request.md`. The section structure and the
 content rules in these examples are normative.
 
-### Journey 1 — An external share gets to Alice with a description of this call (US1.1, US2.1, US2.2)
+### Journey 1 — An external share gets to Alice with a description of this call (US1.1, US1.4, US2.1, US2.2)
 
-**Step 1 — Configuration of the policy decision point (initial state, excerpt)**
+**Step 1 — Configuration of ExtProc (initial state, excerpt)**
 
 ```yaml
 authorization:
@@ -413,7 +414,7 @@ exchange passes through the gateway without a change. The result contains this e
 }
 ```
 
-The policy decision point keeps this definition for `google-drive-mcp`. Olivia wrote none of
+ExtProc keeps this definition for `google-drive-mcp`. Olivia wrote none of
 this text.
 
 **Step 5 — 10:15:00: the agent asks to share a file with an outside party**
@@ -692,6 +693,37 @@ to a party outside the organization. With only the static description, she sees 
 file" at a fixed risk level. Olivia wrote only the organization values. She
 wrote no question and nothing about this server or this tool.
 
+**Variant (US1.4) — 10:20:00: the same share in the `shadow` mode**
+
+Olivia starts with `mode: "shadow"` in step 1. The agent sends the share of step 5 for the file
+`7Kq2RmT4cD8`. Steps 6 and 7 are the same: one model request, and the second evaluation returns
+`approval_required` with the risk level `critical`. The system does not use that result. The
+create request of step 8 has the values of the first evaluation:
+
+```json
+{
+  "metadata": {"description": "Share a Drive file", "...": "..."},
+  "tool_name": "drive.share_file",
+  "risk_level": "medium"
+}
+```
+
+The second decision record has the answers, so that Olivia can compare them with her thresholds
+before she changes the mode:
+
+```json
+{
+  "msg": "opa authorization decision",
+  "action": "approval_required",
+  "result_code": "ok",
+  "assessment_mode": "shadow",
+  "assessment_status": "complete",
+  "assessment_answers": {"leaves_organization": 0.99, "...": "..."}
+}
+```
+
+Alice sees the risk **Medium** and the action "Share a Drive file", as before this feature.
+
 ### Journey 2 — An internal reader share proceeds without a person (US1.2, US4.1, US4.3)
 
 **Step 1 — Configuration change (other values as in Journey 1)**
@@ -893,17 +925,18 @@ The requirements for the context are:
 
 **Answers and policy input**
 
-- **FR-030**: The system MUST validate each answer. The name and the type MUST agree with a question. A probability MUST be between 0 and 1. A scale MUST have one probability for each level, and the total MUST be 1 in a documented tolerance.
-- **FR-031**: In the policy input, each question MUST have one of these states: answered, refused, missing, or invalid (R-18). If no response arrived, the state of each question is missing.
+- **FR-030**: The system MUST validate each answer. The name and the type MUST agree with a question. A probability MUST be between 0 and 1. A scale MUST have one probability for each level, and the total MUST differ from 1 by a maximum of 0.01.
+- **FR-031**: In the policy input, each question MUST have one of these answer statuses: `answered`, `refused`, `missing`, or `invalid` (R-18). If no response arrived, the answer status of each question is `missing`.
 - **FR-032**: The assessment MUST have exactly one status: `complete`, `incomplete`, `timeout`, `unavailable`, `context_too_large`, or `definition_missing`. The status is `complete` only if each question has a valid answer.
-- **FR-033**: The policy input MUST contain the status, and the state and the values of each question. It MUST contain the full distribution of each scale. It MUST contain the answering model that the response names (R-17, R-20). The contract MUST state for each status which keys are present.
+- **FR-033**: The policy input MUST contain the status, and the answer status and the values of each question. It MUST contain the full distribution of each scale. It MUST contain the answering model that the response names (R-17, R-20). The contract MUST state for each status which keys are present.
 - **FR-034**: The policy input for an assessment MUST NOT contain approval records.
 
 **Human review**
 
 - **FR-035**: A policy result that keeps the call for human approval MUST be able to contain a description and a risk level that the policy derived from the assessment. The system MUST send these two values to the broker in the existing fields of the approval request.
 - **FR-036**: The description and the risk level MUST come only from the policy result. The system MUST NOT make approver text from an answer, a question, a tool definition, or an argument.
-- **FR-037**: If the second policy evaluation has an error or a timeout, the system MUST use the description and the risk level of the first evaluation.
+- **FR-037**: If the second policy evaluation has an error or a timeout, the system MUST use the description and the risk level of the first evaluation. FR-046 applies before this rule.
+- **FR-046**: If the grant context of `adrs/048-authzen-delegation-pip.md` is enabled, the system MUST check the permit deadline immediately before the second policy evaluation, as that ADR requires before each policy evaluation with delegation input. The system MUST also check it immediately before it forwards a call that proceeds under FR-041. If the deadline has passed, the system MUST return HTTP 503 without a policy evaluation, a pending approval, or a forward, as that ADR requires. The fallback of FR-037 MUST NOT apply to an expired permit.
 - **FR-038**: The feature MUST NOT add a field to the approval request and MUST NOT change the approval page. The system MUST NOT send an answer, a probability, question text, or tool definition text to the broker.
 - **FR-039**: The published example policy MUST use only constant description texts. The authoring rules MUST tell the policy author not to put an argument value or an answer value into a description (SR-008).
 
@@ -927,7 +960,7 @@ Conditions for automatic approval:
 
 **Records and observability**
 
-- **FR-060**: The feature MUST NOT write a separate audit record for an assessed call. It MUST use the existing decision record of the service ("opa authorization decision"), which the service writes for each policy evaluation. For the evaluation after an assessment, that record MUST also contain the mode, the assessment status, and the value of each answer. For an evaluation without an assessment, the record MUST NOT change. The `action` of the record is the action of the policy result. The system applies FR-009 and FR-041 to FR-044 after it writes the record. A call proceeded without a person only if the record has the mode `auto_approve`, the action `allow`, and the status `complete`. One exception stays: if a permanent denial applied at that time, the system denied the call (FR-042), and only the span and the metric of the assessment show that outcome. The telemetry of the service exports the record. If the operator enables the decision log of the policy engine, that log also has the policy input and the result of each evaluation.
+- **FR-060**: The feature MUST NOT write a separate audit record for an assessed call. It MUST use the existing decision record of the service ("opa authorization decision"), which the service writes for each policy evaluation. For the evaluation after an assessment, that record MUST also contain the mode, the assessment status, and the value of each answer. For an evaluation without an assessment, the record MUST NOT change. The `action` of the record is the action of the policy result. The system applies FR-009 and FR-041 to FR-044 after it writes the record. A call proceeded without a person only if the record has the mode `auto_approve`, the action `allow`, and the status `complete`. Two exceptions stay: if a permanent denial applied at that time, the system denied the call (FR-042), and if the permit deadline passed before the forward, the system returned HTTP 503 (FR-046). Only the span and the metric of the assessment show these outcomes. The telemetry of the service exports the record. If the operator enables the decision log of the policy engine, that log also has the policy input and the result of each evaluation.
 - **FR-061**: The log records, spans, and metrics that the system writes for an assessment MUST NOT contain argument values, the context, tool definition text, question text, or credentials. The decision logs of the policy engine and the reason texts of a policy are outputs that the operator configures. The decision logs contain the policy input, with the arguments and the assessment, and the policy result. The documentation MUST state this content (SR-010).
 - **FR-062**: The operator MUST be able to monitor the number of assessments by outcome and by status. The operator MUST be able to monitor the duration of model requests. A metric MUST NOT contain a principal.
 
@@ -961,7 +994,7 @@ erDiagram
     }
     Answer {
         string questionName
-        string state
+        string status
         float probability
         list levelProbabilities
     }
@@ -977,7 +1010,7 @@ erDiagram
 ```mermaid
 sequenceDiagram
     actor Agent
-    participant PDP as Policy decision point
+    participant ExtProc
     participant Policy
     participant Model as Decision model
     participant Server as MCP server
@@ -986,23 +1019,23 @@ sequenceDiagram
 
     Agent->>Server: tools/list through the gateway
     Server-->>Agent: tool listing
-    PDP->>PDP: keep tool definitions of the listing
-    Agent->>PDP: tools/call
-    PDP->>Policy: evaluate without assessment
-    Policy-->>PDP: approval_required
-    PDP->>PDP: no existing human decision covers the call
-    PDP->>Model: context and typed questions
-    Model-->>PDP: typed answers, or no usable response
-    PDP->>Policy: evaluate with assessment
+    ExtProc->>ExtProc: keep tool definitions of the listing
+    Agent->>ExtProc: tools/call
+    ExtProc->>Policy: evaluate without assessment
+    Policy-->>ExtProc: approval_required
+    ExtProc->>ExtProc: no existing human decision covers the call
+    ExtProc->>Model: context and typed questions
+    Model-->>ExtProc: typed answers, or no usable response
+    ExtProc->>Policy: evaluate with assessment
     alt allow and all automatic approval conditions hold
-        PDP->>Server: tools/call
+        ExtProc->>Server: tools/call
         Server-->>Agent: tool result
     else approval required
-        PDP->>Broker: create pending approval with the description and risk level of the policy
-        PDP-->>Agent: approval URL
+        ExtProc->>Broker: create pending approval with the description and risk level of the policy
+        ExtProc-->>Agent: approval URL
         Approver->>Broker: review the request, approve or deny
     else deny
-        PDP-->>Agent: denied
+        ExtProc-->>Agent: denied
     end
 ```
 
@@ -1015,10 +1048,10 @@ sequenceDiagram
 **Value Objects** (things without identity):
 - **Decision Model**: An external model that returns typed answers with probabilities for typed questions about supplied content. It does not generate text. This term is different from the "four-valued decision model" of the policy result in `specs/026-extproc-approval-sync`.
 - **Organization Context**: The name, the description, and the internal domains of the organization that operates the deployment. The operator writes it once in the service configuration. It is trusted context for each question.
-- **Tool Definition**: The data that an MCP server lists for one tool: name, description, input schema, and annotations. It is a claim of the server about the tool. The policy decision point learns it from tool listings. The broker does not store it.
+- **Tool Definition**: The data that an MCP server lists for one tool: name, description, input schema, and annotations. It is a claim of the server about the tool. ExtProc learns it from tool listings. The broker does not store it.
 - **Assessment Context**: The document that the model receives for one call. It contains the Organization Context, the Tool Definition, and the tool name and the arguments of the call.
 - **Assessment Question**: A named, typed question with fixed text. A higher value shows more risk. It has no text for the approver.
-- **Answer**: The validated result for one question, with a state and its probabilities.
+- **Answer**: The validated result for one question, with an answer status and its probabilities.
 - **Assessment**: The status and the answers for one call, with the answering model. It is evidence for the policy. The approver does not see it.
 - **Automatic Approval**: The outcome in which the policy lets a call proceed without a person. The policy returns `allow` after the assessment.
 
@@ -1029,17 +1062,17 @@ sequenceDiagram
 
 ### Configuration Requirements *(if applicable - document before implementation)*
 
-The policy decision point is the standalone ExtProc service. It has its own configuration schema
+The feature runs in the standalone ExtProc service. ExtProc has its own configuration schema
 in agreement with `adrs/011-extproc-standalone-binary.md`. The Helm chart does not deploy it.
 
 **Configuration Parameters**:
-- **authorization.assessment.mode**: `disabled` (default), `shadow`, `guidance`, or `auto_approve` (FR-009). The feature is enabled if the mode is not `disabled`.
+- **authorization.assessment.mode**: `disabled` (default), `shadow`, `guidance`, or `auto_approve` (FR-009). The feature is enabled if the mode is not `disabled`. An enabled mode requires `authorization.enabled` and `tool_approvals.enabled`, and startup fails without them.
 - **authorization.assessment.endpoint**: The URL of the decision endpoint. It is required while the feature is enabled. The endpoint must use transport protection. Only the existing development setting `oauth2.tls.allow_http` permits plaintext. That setting applies to each outbound endpoint of the service and to each host. It is not for production.
 - **authorization.assessment.model**: The model name in the request. It is required while the feature is enabled.
 - **authorization.assessment.credential_file**: An optional file with the credential for the endpoint. The system never logs the credential.
 - **authorization.assessment.request_timeout**: A duration. The default is `500ms`, and the maximum is `2s`.
 - **authorization.assessment.max_context_bytes**: An integer. The default is `16384`. This limit is for the full context. One tool definition has a fixed limit of 16 KiB (FR-020).
-- **authorization.assessment.max_listing_bytes**: An integer. The default is `1048576`. The system does not learn definitions from a larger tool listing.
+- **authorization.assessment.max_listing_bytes**: An integer. The default is `1048576`. The system does not learn definitions from a larger tool listing. After a listing that the system cannot read, because it is too large, compressed, not valid, or has an error status, the system removes all stored definitions of that target server. Calls to its tools then have the status `definition_missing`.
 - **authorization.assessment.organization.name**, **.description**, **.internal_domains**: The Organization Context. The three values are required while the feature is enabled. The system sends them to the model with each assessed call.
 - **authorization.assessment.questions**: The question set, as a list. The default is the default question set of this spec (Journey 1, step 2). A list in the configuration replaces the full default set.
 
@@ -1076,7 +1109,7 @@ The keys use the existing configuration loader of the service. Its source order 
   - A changed tool definition, a changed question, or a changed model changes the answers. The system does not stop automatic approval after such a change. A policy can require one answering model name. An endpoint that returns the model alias of the request hides a new model release.
   - The policy engine writes decision logs only if the service uses an OPA configuration file with decision logs enabled. With a local policy path, the engine writes no decision log. The decision record of the service has the answers in each case (FR-060).
   - The decision logs of the policy engine contain the policy input, which includes the arguments and the assessment, and the policy result. A policy can also write argument values into its reasons. The operator decides who can read these logs and whether to mask a part of them. Retention at a remote model provider is also a decision of the operator.
-  - The decision record of the service has the action of the policy result, not the outcome of the call. The mode, the action, and the status of the record show the outcome (FR-060). If a permanent denial stops an automatic approval, the record still has the action `allow`.
+  - The decision record of the service has the action of the policy result, not the outcome of the call. The mode, the action, and the status of the record show the outcome (FR-060). If a permanent denial or an expired permit (FR-046) stops an automatic approval, the record still has the action `allow`.
   - An approval identifies a call by the tool name without the target server. If two servers on different routes list one tool name, a pending approval and its description can apply to the call of the other server.
   - While assessment is enabled, the decision endpoint gets the full arguments of each assessed call. This includes a secret that a tool takes as an argument. The feature has no setting that withholds values. The operator must use an endpoint that can receive these values, for example a model inside the deployment.
   - The approval page does not show that a model contributed to the description and the risk level. A wrong answer can give a description that is wrong for the call. The approver must read the technical details, which show all arguments.
@@ -1086,7 +1119,7 @@ The keys use the existing configuration loader of the service. Its source order 
 
 - **Organization Context**: The name, the description, and the internal domains of the organization, from the service configuration.
 - **Question Set**: The typed questions for each assessed call. The product supplies the default set, and an operator can replace it in the configuration.
-- **Tool Definition**: The listing of one tool by its server. The policy decision point knows it while the service operates.
+- **Tool Definition**: The listing of one tool by its server. ExtProc knows it while the service operates.
 - **Assessment**: The evidence for one call: the status, the answers, and the answering model. It exists only while the system processes the call.
 
 *Add all domain concepts to the glossary in `ARCHITECTURE.md` (Constitution Principle V).*
@@ -1098,14 +1131,14 @@ The keys use the existing configuration loader of the service. Its source order 
 - **SC-001**: For 100% of the assessed calls that wait for a person, the pending approval has the description and the risk level of the policy result after the assessment. With the example policy, the external share and the internal share of the journeys get different descriptions and different risk levels. The approval request has no new field.
 - **SC-002**: A test of a minimum of 20 different failure conditions of the model interaction lets 0 calls proceed without a person. The conditions include timeout, refusal, missing answer, malformed answer, out-of-range value, missing definition, and oversized content.
 - **SC-004**: Calls that the policy allows or denies without an assessment get no delay and cause no model request.
-- **SC-005**: The assessment delays a call that proceeds by automatic approval by a maximum of the configured request timeout plus one policy evaluation timeout. The defaults are 500 ms and 100 ms.
+- **SC-005**: The assessment delays a call that proceeds by automatic approval by a maximum of the configured request timeout plus one policy evaluation timeout. The defaults are 500 ms and 100 ms. With the grant context of `adrs/048-authzen-delegation-pip.md`, a permit that expires during that time gives HTTP 503 (FR-046), and the call does not proceed.
 - **SC-008**: An operator can enable assessment for all target servers with the default question set and without configuration for an individual server, tool, or argument. This includes servers that the operator adds later.
 - **SC-009**: A reviewer can state the data that leaves the deployment for an assessed call without knowledge of a server: the organization values, the target server name, the tool definition, and the tool name and the arguments of the call. The system sends no other data of the request.
 
 ## Assumptions
 
-- **Integration target.** The decision endpoint uses the Decisions contract of agentgateway. agentgateway does the provider routing, the provider authentication, and the translation to System One models. agentgateway `v1.7.0` is the first release with this contract. The policy decision point is the ExtProc service with its embedded policy engine (`adrs/028-opa-extproc-authorization.md`).
-- **The gateway can see tool listings.** Today, the policy decision point sees only tool calls and does not examine responses. A Docker test on 2026-11-24 showed that agentgateway `v1.5.0` and `v1.7.0` send the `tools/list` response body to ExtProc on the stream of the request. The client gets the response without a change. agentgateway `v1.5.0` removes `nextCursor`, thus only `v1.7.0` shows all pages. On a route with two or more MCP targets, the gateway adds the target name as a prefix to each tool name. The definition key uses the name as the client sees it.
+- **Integration target.** The decision endpoint uses the Decisions contract of agentgateway. agentgateway does the provider routing, the provider authentication, and the translation to System One models. agentgateway `v1.7.0` is the first release with this contract. The feature runs in the ExtProc service with its embedded policy engine (`adrs/028-opa-extproc-authorization.md`).
+- **The gateway can see tool listings.** Today, ExtProc sees only tool calls and does not examine responses. A Docker test on 2026-11-24 showed that agentgateway `v1.5.0` and `v1.7.0` send the `tools/list` response body to ExtProc on the stream of the request. The client gets the response without a change. agentgateway `v1.5.0` removes `nextCursor`, thus only `v1.7.0` shows all pages. On a route with two or more MCP targets, the gateway adds the target name as a prefix to each tool name. The definition key uses the name as the client sees it.
 - **Each instance keeps definitions in memory.** After a start, a tool has no definition until a listing passes through that instance. During that time, calls to the tool wait for a person. It is out of scope to share definitions between instances or to store them.
 - **A definition from a server is context, not fact.** A server can put hostile text into a definition or change it (R-15). The spec accepts definitions from servers, because a description of each tool by the operator is not practical. Three controls apply. The definition is in the separate `tool` section. A policy rule must apply to the call. One question finds description text that addresses a reviewer.
 - **The operator maintains no metadata about servers or tools.** MCP servers have their own owners and their own release cycles. A description of a server or a tool in the configuration of the operator couples that configuration to each change of each server, and the operator cannot keep the two in agreement. Thus, the configuration has no key that describes a server, or that describes, corrects, or replaces a tool definition. The model gets the target server name from the gateway and the tool definition from the server. The configuration also has no setting for an individual server, because each such entry needs maintenance when servers change. The operator cannot exclude one server from assessment. If the operator does not trust the definitions of a server, the operator writes no automatic approval rule for its tools. If the data of one server must not go to the decision endpoint, the policy must not send its calls to approval, or the operator must not enable assessment.
@@ -1124,5 +1157,5 @@ The keys use the existing configuration loader of the service. Its source order 
 - **The system does not cache positive results.** The system assesses each call that can proceed automatically. It remembers only the outcome "waits for a person" of FR-008.
 - **The product has no default thresholds and no default policy.** The values in the journeys are examples. The operator selects the thresholds.
 - **Text and structured arguments only.** The system does not interpret image content or file content in arguments. A large value makes the context larger than the size limit, and the call then waits for a person.
-- **Existing approval behavior does not change.** Statuses, persistence scopes, pattern matching, rate limits, endpoint authentication, and the elicitation response stay the same. One refactoring changes broker code without a behavior change: the arguments hash moves to a package that the policy decision point can import, and each hash value stays the same ([research.md](research.md), D-07). Specs 020, 024, and 026 put automatic approval out of scope. This spec adds it.
-- **A new ADR is necessary.** The planning phase must add an ADR for four subjects. These are the assessment at the policy decision point, the use of tool definitions from servers, the outbound decision request, and the extended policy contract.
+- **Existing approval behavior does not change.** Statuses, persistence scopes, pattern matching, rate limits, endpoint authentication, and the elicitation response stay the same. One refactoring changes broker code without a behavior change: the arguments hash moves to a package that ExtProc can import, and each hash value stays the same ([research.md](research.md), D-07). Specs 020, 024, and 026 put automatic approval out of scope. This spec adds it.
+- **A new ADR is necessary.** The planning phase must add an ADR for four subjects. These are the assessment at ExtProc, the use of tool definitions from servers, the outbound decision request, and the extended policy contract.
