@@ -674,7 +674,7 @@ func (b *metadataBroker) annotate() {
 	service, err := b.store.Services().Get(ctx, b.serviceID)
 	Expect(err).NotTo(HaveOccurred())
 	service.ObjectMetadata, service.ObjectMetadataProvided = metadata, true
-	Expect(b.store.Services().Update(ctx, service, nil)).To(Succeed())
+	Expect(providerUpdateError(b.store.Services().Update(ctx, service, nil))).To(Succeed())
 	set, err := b.store.PermissionSets().Get(ctx, b.setID)
 	Expect(err).NotTo(HaveOccurred())
 	set.ObjectMetadata = metadata

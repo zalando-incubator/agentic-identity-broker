@@ -127,7 +127,7 @@ func (j *grantContextJourney) narrowConsent() *storage.UserGrant {
 
 func (j *grantContextJourney) reauthorizeReader() {
 	j.broker.Repo.Scopes = []model.OAuthScope{{ScopeValue: "read:repo", Description: "Read repositories"}}
-	Expect(j.broker.Storage.Services().Update(context.Background(), j.broker.Repo, nil)).To(Succeed())
+	Expect(providerUpdateError(j.broker.Storage.Services().Update(context.Background(), j.broker.Repo, nil))).To(Succeed())
 	j.broker.Upstream.WithAccessToken("SYNTHETIC_PROVIDER_TOKEN_R")
 	start, err := j.broker.Enduser.AuthenticatedGET("/api/third-party/"+j.broker.Repo.ID.String()+
 		"/oauth2/authorize?redirect_uri="+url.QueryEscape(j.broker.Enduser.BaseURL()+"/sessions"), j.broker.Principal.String())
