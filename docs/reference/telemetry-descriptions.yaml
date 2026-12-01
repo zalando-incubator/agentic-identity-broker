@@ -27,51 +27,125 @@ spans:
   jwks.fetch: Returns the JSON Web Key Set that the URL or file adapter holds, and fails when the set is stale. The URL adapter fetches the set on the first call.
   oauth2.token_proxy: Forwards a token request to the upstream authorization server and returns its response.
   oauth2session.background_refresh: Third-party session refresh in the background. It is a new root span, with a link to the span of the request that triggered the refresh.
+  storage.add_protected_resource.thirdparty_provider: Adds a protected resource to a third-party service and increments the service version. A resource of another service is a `conflict`.
   storage.append.domain_event: Inserts a ledger row through the connection pool, outside the state-change transaction.
   storage.approve.tool_approval: Transitions a pending tool approval to approved in PostgreSQL.
+  storage.commit_bootstrap.signing_key: Commits the signing key bootstrap transaction, which releases the advisory lock.
+  storage.commit_locked.user_session: Writes the tokens of a locked session when the refresh changed them, and commits the transaction, which releases the row lock.
   storage.consume.client_assertion_replay: Records the `jti` of a client assertion, or reports a conflict when it is already recorded.
   storage.consume.tool_approval: Marks an approved tool approval with persistence `once` as consumed in PostgreSQL.
   storage.count.service_account: Counts the service accounts a third-party service holds.
+  storage.count_active.signing_key: Counts the signing keys of a domain that are not removed.
+  storage.count_agents_by_principal_and_service.user_grant: Counts the agents whose grants from a principal include a service, including expired grants.
+  storage.count_by_expiry.user_session: Counts the sessions by service, access token expiry and refresh token usability for the session health gauge. It runs at each metric export, in a new trace.
+  storage.count_by_service.permission_set: Counts the permission sets with a scope of a service.
+  storage.count_by_service.user_session: Counts the sessions of a service.
   storage.count_pending.tool_approval: Counts the pending approvals of a principal and agent pair that are not expired.
+  storage.count_referencing_agents.permission_set: Counts the agents that reference a permission set.
+  storage.count_referencing_permission_set.user_grant: Counts the user grants that include a permission set.
+  storage.create.agent: Inserts an agent with its client URIs, after it checks that its permission sets and required services exist.
   storage.create.authorization_code: Inserts an authorization code.
   storage.create.client_credential: Inserts the client credential of an agent.
+  storage.create.permission_set: Inserts a permission set with its service scopes.
   storage.create.pkce_session: Inserts a PKCE session.
   storage.create.refresh_token_session: Inserts a refresh token session.
   storage.create.service_account: Inserts a service account with its encrypted credential; a missing service is not found and a taken canonical ID is a conflict.
+  storage.create.signing_key: Inserts a signing key.
+  storage.create.thirdparty_provider: Inserts a third-party service with its protected resources.
   storage.create.tool_approval: Inserts a tool approval, or returns the existing pending duplicate.
   storage.create.user_grant: Creates a user grant, or updates the grant of the same principal and agent.
+  storage.create.user_session: Inserts the session of a principal and service, or replaces the existing one. A missing service is `not_found`, and a changed issuer or resource of the service is a `conflict`.
+  storage.create_current.signing_key: Inserts a signing key as the current key of its domain and demotes the previous current key, in one transaction.
+  storage.create_if_absent.user_session: Inserts the session of a principal and service unless one exists. It reads an existing session in a `storage.find_by_principal_and_service.user_session` child span.
+  storage.create_successor.refresh_token_session: Inserts the refresh token session that replaces a used one, in a `storage.create.refresh_token_session` child span. It requires the token rotation transaction.
   storage.current_time.domain_event: Reads the PostgreSQL clock to compute a fixed cutoff for a retention run.
+  storage.delete.agent: Deletes an agent with its grants and client URIs. Deleting a missing agent succeeds.
   storage.delete.client_credential: Deletes the client credential of an agent.
+  storage.delete.permission_set: Deletes a permission set that no agent and no active user grant references, in a serializable transaction that it tries up to three times. Deleting a missing permission set succeeds.
   storage.delete.pkce_session: Deletes a PKCE session by its signature.
   storage.delete.service_account: Deletes a service account and its credential, optionally only at an expected version.
+  storage.delete.signing_key: Removes a signing key of a domain. Removing the last active key, the current key or the key that signs now is a `conflict`.
+  storage.delete.thirdparty_provider: Deletes a third-party service that no agent service requirement and no active user grant references. Deleting a missing service succeeds.
+  storage.delete.user_grant: Deletes a user grant by ID. Deleting a missing grant succeeds.
+  storage.delete.user_session: Deletes a session by ID.
+  storage.delete_by_agent.user_grant: Deletes the grants of an agent.
+  storage.delete_by_principal_and_agent.user_grant: Deletes the grant of a principal and agent pair and returns it.
+  storage.delete_by_principal_and_service.user_session: Deletes the session of a principal and service.
   storage.delete_expired.authorization_code: Deletes the expired authorization codes.
   storage.delete_expired.client_assertion_replay: Deletes the expired client assertion replay records.
   storage.delete_expired.pkce_session: Deletes the expired PKCE sessions.
   storage.delete_expired.refresh_token_session: Deletes the expired refresh token sessions.
   storage.delete_recorded_before.domain_event: Deletes one batch of ledger rows older than the retention cutoff, oldest first.
   storage.deny.tool_approval: Transitions a pending tool approval to denied in PostgreSQL.
+  storage.exists_other_with_client_id.agent: Checks whether an agent other than the given one uses a `client_id`.
   storage.find.authorization_code: Retrieves an authorization code that is not expired by its code hash.
   storage.find.pkce_session: Retrieves a PKCE session by its signature.
   storage.find.refresh_token_session: Retrieves a refresh token session by its signature.
+  storage.find_by_principal_and_agent.user_grant: Retrieves the grant of a principal and agent pair.
+  storage.find_by_principal_and_service.user_session: Retrieves the session of a principal and service. A missing session is a success with no result.
+  storage.find_by_protected_resource.thirdparty_provider: Retrieves the third-party service that lists a protected resource. An unregistered resource is `not_found`.
+  storage.find_pending.tool_approval: Retrieves the pending approval that is not expired for a principal, agent, tool and arguments hash.
   storage.get.agent: Retrieves an agent by ID from PostgreSQL.
   storage.get.client_credential: Retrieves the client credential of an agent.
+  storage.get.permission_set: Retrieves a permission set by ID, with its service scopes.
   storage.get.service_account: Reads one service account of a service by its ID.
+  storage.get.signing_key: Retrieves a signing key of a domain by its key ID, unless the key is removed.
+  storage.get.thirdparty_provider: Retrieves a third-party service by ID.
   storage.get.tool_approval: Retrieves a tool approval by ID from PostgreSQL.
+  storage.get.user_grant: Retrieves a user grant by ID.
+  storage.get.user_session: Retrieves a session by ID.
+  storage.get_by_canonical_id.agent: Looks up the agent ID of a canonical ID, then retrieves the agent in a `storage.get.agent` child span.
+  storage.get_by_canonical_id.permission_set: Looks up the permission set ID of a canonical ID, then retrieves the permission set in a `storage.get.permission_set` child span.
   storage.get_by_canonical_id.service_account: Reads one service account of a service by its canonical ID.
+  storage.get_by_canonical_id.thirdparty_provider: Looks up the service ID of a canonical ID, then retrieves the third-party service in a `storage.get.thirdparty_provider` child span.
+  storage.get_by_client_id.agent: Retrieves the agent with a `client_id`.
+  storage.get_by_client_id.client_credential: Retrieves the client credential of the agent whose ID is the `client_id`, in a `storage.get.client_credential` child span.
+  storage.get_by_client_uri.agent: Retrieves the agent that registered a Client ID Metadata Document URL. When only a registered URL pattern matches, it retrieves that agent in a `storage.get.agent` child span.
+  storage.get_by_external_id.agent: Retrieves the agent with an external ID.
+  storage.get_by_ids.agent: Retrieves the agents with the given IDs, with their client URIs. A missing ID is left out.
+  storage.get_by_ids.permission_set: Retrieves the permission sets with the given IDs, with their service scopes. A missing ID is left out.
+  storage.get_by_ids.thirdparty_provider: Retrieves the third-party services with the given IDs. A missing ID is left out.
+  storage.get_canonical_ids.permission_set: Retrieves the canonical IDs of the given permission sets.
+  storage.get_canonical_ids.thirdparty_provider: Retrieves the canonical IDs of the given third-party services.
+  storage.get_current.signing_key: Retrieves the key of a domain to sign with. It is the current key once it activates, and the most recently activated key before that.
+  storage.get_key_set_version.signing_key: Reads the version of the signing key set, which changes with every committed key change.
   storage.get_version.approval_sync: Retrieves the current approval sync version.
   storage.increment_version.approval_sync: Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent.
+  storage.list.agent: Lists all agents with their client URIs.
+  storage.list.permission_set: Lists all permission sets, or those with a scope of one service.
   storage.list.service_account: Lists the service accounts of a service in canonical ID byte order.
+  storage.list.thirdparty_provider: Lists all third-party services.
   storage.list.user_grants_by_principal: Retrieves the active grants of a principal across all agents.
+  storage.list_active.signing_key: Lists the signing keys of a domain that are not removed.
   storage.list_active.tool_approval: Lists the approvals and denials that are not consumed. A pending approval must not be expired, and a session-scoped one must belong to an active agent session.
+  storage.list_active_by_principal.user_session: Lists the sessions of a principal that do not require reauthentication.
+  storage.list_active_services_by_principal.user_session: Lists the services of the sessions of a principal that do not require reauthentication.
+  storage.list_agents_by_principal_and_service.user_grant: Lists the agents whose grants from a principal include a service, including expired grants.
+  storage.list_by_principal.user_session: Lists the sessions of a principal, including those that require reauthentication.
+  storage.list_by_principal_and_agent.user_grant: Lists the grants of a principal and agent pair, including expired ones.
+  storage.list_expiring.user_session: Lists one page of sessions for the session sweep, whose access token expires by a threshold and whose refresh token the provider has not rejected.
   storage.list_permanent.tool_approval: Lists the permanent approvals and denials of a principal.
+  storage.list_protected_resources.thirdparty_provider: Lists the protected resources of a third-party service, with the service version.
+  storage.list_summaries_by_principal.user_session: Lists the sessions of a principal without their tokens.
+  storage.lock.user_session: Waits for a locked-session slot and a connection, begins a transaction and reads the session of a principal and service with a row lock. The token refresh runs after the span ends.
+  storage.lock_bootstrap.signing_key: Takes the advisory lock that serializes signing key bootstrap across replicas. The bootstrap runs after the span ends.
   storage.mark_used.authorization_code: Marks an unused authorization code as used.
   storage.mark_used.refresh_token_session: Marks an unused refresh token session as used.
+  storage.record_discovery_failure.thirdparty_provider: Records a failed metadata discovery of a third-party service at an expected version. A stale attempt is a `conflict`.
+  storage.remove_protected_resource.thirdparty_provider: Removes a protected resource from a third-party service and increments the service version.
+  storage.rename_protected_resource.thirdparty_provider: Renames a protected resource of a third-party service and increments the service version.
   storage.revoke_by_agent.refresh_token_session: Revokes the unused refresh token sessions of an agent.
   storage.revoke_by_principal_and_agent.refresh_token_session: Revokes the unused refresh token sessions of a principal and agent pair.
   storage.revoke_by_request.refresh_token_session: Revokes the unused refresh token sessions of a token request.
   storage.revoke_permanent.tool_approval: Revokes a permanent approval or a permanent denial in PostgreSQL. It becomes denied, with no persistence.
   storage.rotate.client_credential: Replaces the client credential of an agent in one transaction.
+  storage.set_current.signing_key: Makes a signing key the current key of its domain from an activation time, and demotes the previous current key.
+  storage.set_public_jwk.signing_key: Stores the public JWK of a signing key that has none.
+  storage.update.agent: Updates an agent and replaces its client URIs, after it checks that its permission sets and required services exist.
+  storage.update.permission_set: Updates a permission set and replaces its service scopes.
   storage.update.service_account: Updates a service account and increments its version, optionally only at an expected version.
+  storage.update.thirdparty_provider: Updates a third-party service, optionally only at an expected version. Changing the issuer or the resource of a service that has user sessions is a `conflict`.
+  storage.update.user_grant: Updates the validity and the granted permission sets of a user grant, after it checks that the permission sets exist.
   tokenexchange.access_evaluation: Answers an AuthZEN access evaluation request, such as one from ExtProc's grant context. It checks whether the user's grant lets the agent access the requested resource, and does not issue a token.
   tokenexchange.exchange: RFC 8693 token exchange request in the broker.
   tokenexchange.get_valid_access_token: Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead.

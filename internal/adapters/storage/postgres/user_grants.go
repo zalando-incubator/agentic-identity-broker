@@ -152,7 +152,10 @@ func (r *UserGrantRepository) Create(ctx context.Context, grant *storage.UserGra
 
 // Get retrieves a user grant by ID.
 // Returns StorageError with Kind=NotFound if grant not found.
-func (r *UserGrantRepository) Get(ctx context.Context, grantID id.GrantID) (*storage.UserGrant, error) {
+func (r *UserGrantRepository) Get(ctx context.Context, grantID id.GrantID) (_ *storage.UserGrant, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get.user_grant", "GetUserGrant")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError(
 			"GetUserGrant",
@@ -175,7 +178,7 @@ func (r *UserGrantRepository) Get(ctx context.Context, grantID id.GrantID) (*sto
 	var grant storage.UserGrant
 	var permissionSetsJSON []byte
 
-	err := r.adapter.db.QueryRowContext(ctxTimeout, query, grantID).Scan(
+	err = r.adapter.db.QueryRowContext(ctxTimeout, query, grantID).Scan(
 		&grant.ID,
 		&grant.Principal,
 		&grant.AgentID,
@@ -213,7 +216,10 @@ func (r *UserGrantRepository) Get(ctx context.Context, grantID id.GrantID) (*sto
 // Update updates an existing user grant.
 // Returns StorageError with Kind=NotFound if grant not found.
 // Successful writes copy committed creation/update timestamps and defensive nullable validity back to grant.
-func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGrant) error {
+func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGrant) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.update.user_grant", "UpdateUserGrant")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError(
 			"UpdateUserGrant",
@@ -311,7 +317,10 @@ func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGra
 
 // Delete deletes a user grant by ID.
 // Idempotent: returns nil if grant doesn't exist.
-func (r *UserGrantRepository) Delete(ctx context.Context, grantID id.GrantID) error {
+func (r *UserGrantRepository) Delete(ctx context.Context, grantID id.GrantID) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.delete.user_grant", "DeleteUserGrant")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError(
 			"DeleteUserGrant",
@@ -327,7 +336,7 @@ func (r *UserGrantRepository) Delete(ctx context.Context, grantID id.GrantID) er
 
 	query := `DELETE FROM user_grants WHERE id = $1`
 
-	_, err := r.adapter.db.ExecContext(ctxTimeout, query, grantID)
+	_, err = r.adapter.db.ExecContext(ctxTimeout, query, grantID)
 	if err != nil {
 		return r.handlePostgresError("DeleteUserGrant", err)
 	}
@@ -339,7 +348,10 @@ func (r *UserGrantRepository) Delete(ctx context.Context, grantID id.GrantID) er
 // ListByPrincipalAndAgent retrieves all grants for a principal and specific agent.
 // Includes expired grants (filtering happens in service layer).
 // Returns empty slice if no grants exist (not an error).
-func (r *UserGrantRepository) ListByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) ([]*storage.UserGrant, error) {
+func (r *UserGrantRepository) ListByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (_ []*storage.UserGrant, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list_by_principal_and_agent.user_grant", "ListUserGrants")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError(
 			"ListUserGrants",
@@ -416,7 +428,10 @@ func (r *UserGrantRepository) ListByPrincipalAndAgent(ctx context.Context, princ
 
 // FindByPrincipalAndAgent retrieves the grant for a principal and agent pair.
 // Returns StorageError with Kind=NotFound if grant not found.
-func (r *UserGrantRepository) FindByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
+func (r *UserGrantRepository) FindByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (_ *storage.UserGrant, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.find_by_principal_and_agent.user_grant", "FindUserGrant")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError(
 			"FindUserGrant",
@@ -440,7 +455,7 @@ func (r *UserGrantRepository) FindByPrincipalAndAgent(ctx context.Context, princ
 	var grant storage.UserGrant
 	var permissionSetsJSON []byte
 
-	err := r.adapter.db.QueryRowContext(ctxTimeout, query, principal, agentID).Scan(
+	err = r.adapter.db.QueryRowContext(ctxTimeout, query, principal, agentID).Scan(
 		&grant.ID,
 		&grant.Principal,
 		&grant.AgentID,
@@ -477,7 +492,10 @@ func (r *UserGrantRepository) FindByPrincipalAndAgent(ctx context.Context, princ
 // DeleteByAgent deletes all grants associated with an agent.
 // Used during cascade deletion when agent is deleted (FR-021).
 // Idempotent: returns nil if agent has no grants.
-func (r *UserGrantRepository) DeleteByAgent(ctx context.Context, agentID id.AgentID) error {
+func (r *UserGrantRepository) DeleteByAgent(ctx context.Context, agentID id.AgentID) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.delete_by_agent.user_grant", "DeleteGrantsByAgent")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError(
 			"DeleteGrantsByAgent",
@@ -493,7 +511,7 @@ func (r *UserGrantRepository) DeleteByAgent(ctx context.Context, agentID id.Agen
 
 	query := `DELETE FROM user_grants WHERE agent_id = $1`
 
-	_, err := r.adapter.db.ExecContext(ctxTimeout, query, agentID)
+	_, err = r.adapter.db.ExecContext(ctxTimeout, query, agentID)
 	if err != nil {
 		return r.handlePostgresError("DeleteGrantsByAgent", err)
 	}
@@ -586,7 +604,10 @@ func (r *UserGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 
 // CountAgentsByPrincipalAndServiceID counts distinct agents for the exact principal
 // whose GrantedPermissionSets include the given service. Expired grants are included for session dependency warnings.
-func (r *UserGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
+func (r *UserGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (_ int, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.count_agents_by_principal_and_service.user_grant", "CountAgentsByPrincipalAndServiceID")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return 0, storage.NewStorageError(
 			"CountAgentsByPrincipalAndServiceID",
@@ -608,7 +629,7 @@ func (r *UserGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Con
 	defer cancel()
 
 	var count int
-	err := r.adapter.db.QueryRowContext(ctxTimeout, query, principal, serviceID.String()).Scan(&count)
+	err = r.adapter.db.QueryRowContext(ctxTimeout, query, principal, serviceID.String()).Scan(&count)
 	if err != nil {
 		return 0, r.handlePostgresError("CountAgentsByPrincipalAndServiceID", err)
 	}
@@ -618,7 +639,10 @@ func (r *UserGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Con
 
 // ListByPrincipalAndServiceID returns distinct agent IDs for the exact principal
 // whose GrantedPermissionSets include the given service. Expired grants are included for session dependency warnings.
-func (r *UserGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
+func (r *UserGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (_ []id.AgentID, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list_agents_by_principal_and_service.user_grant", "ListByPrincipalAndServiceID")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError(
 			"ListByPrincipalAndServiceID",
@@ -677,7 +701,10 @@ func (r *UserGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, p
 
 // CountGrantsReferencingPermissionSet counts user grants whose granted_permission_sets JSONB
 // array contains an entry with the given permission set ID.
-func (r *UserGrantRepository) CountGrantsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (int, error) {
+func (r *UserGrantRepository) CountGrantsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (_ int, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.count_referencing_permission_set.user_grant", "CountGrantsReferencingPermissionSet")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return 0, storage.NewStorageError("CountGrantsReferencingPermissionSet", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -704,7 +731,10 @@ func (r *UserGrantRepository) CountGrantsReferencingPermissionSet(ctx context.Co
 
 // DeleteByPrincipalAndAgentID returns the grant atomically deleted for the principal-agent pair.
 // Absence returns StorageError wrapping ports.ErrNotFound (revocation semantics FR-014).
-func (r *UserGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
+func (r *UserGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, principal id.Principal, agentID id.AgentID) (_ *storage.UserGrant, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.delete_by_principal_and_agent.user_grant", "DeleteByPrincipalAndAgentID")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError(
 			"DeleteByPrincipalAndAgentID",
