@@ -60,9 +60,9 @@ ledger table. The test needs no consumer API.
 **Acceptance Scenarios**:
 
 1. **Given** the ledger is enabled and Alice has created a grant for an agent, **When** Alice
-   revokes the grant, **Then** the ledger has exactly one row. The row has event
-   `consent.grant.revoked`, Alice as principal and actor, the request's trace ID, and the agent
-   ID and grant ID as attributes. The grant creation audit record has no typed definition and adds no row.
+   revokes the grant, **Then** the ledger has exactly one row for `consent.grant.revoked`.
+   The row has Alice as principal and actor, the broker's trace ID for the request, and the agent ID and grant ID as attributes.
+   The grant creation audit record has no typed definition and adds no row.
 2. **Given** the ledger is enabled and Alice has revoked her grant for an agent, **When** Alice
    revokes the grant again and receives `404`, **Then** the ledger still has exactly one row.
 3. **Given** the ledger is disabled, **When** Alice revokes a grant, **Then** the revocation
@@ -130,6 +130,10 @@ retention run, and read the ledger.
   accepted limit of ADR 20261118-125900-domain-events-as-typed-log-records.
 
 ## Concrete Example Journeys *(mandatory)*
+
+The examples use trace IDs from valid `traceparent` headers. They assume that `telemetry.enabled`
+and `telemetry.traces.enabled` are `true` and that `telemetry.traces.propagators` includes `tracecontext`.
+When tracing is off, the broker generates a trace ID for the request instead.
 
 ### Journey 1 — Alice revokes a grant and the ledger records it (User Story 1, Scenarios 1 and 2)
 
@@ -219,7 +223,7 @@ No grant exists, so the consent service changes no state and logs no audit recor
 handler receives nothing to store.
 
 **Observable result**: The ledger has one row for the revocation. Its event and attributes match the decoded stdout JSON.
-The OpenTelemetry record has the same event identifier, resource identifiers, trace ID, and policy-rendered identities.
+When OTLP log export is enabled, the OpenTelemetry record has the same event identifier, resource identifiers, trace ID, and policy-rendered identities.
 The bridge exports `granted_permission_sets` as formatted strings rather than JSON objects. The second revocation adds no row.
 
 ### Journey 2 — An old event expires (User Story 2, Scenario 1)
