@@ -66,6 +66,8 @@ type Adapter struct {
 	pkceSessions           ports.PKCESessionRepository
 	clientAssertionReplays ports.ClientAssertionReplayRepository
 	serviceAccounts        ports.ServiceAccountRepository
+	domainEvents           ports.DomainEventAppender
+	domainEventRetention   ports.DomainEventRetention
 }
 
 // NewAdapter creates a storage adapter based on configuration.
@@ -133,6 +135,8 @@ func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
 		pkceSessions:           memory.NewPKCESessionStore(),
 		clientAssertionReplays: memory.NewClientAssertionReplayStore(),
 		serviceAccounts:        serviceAccounts,
+		domainEvents:           memAdapter,
+		domainEventRetention:   memAdapter,
 	}, nil
 }
 
@@ -175,6 +179,8 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		pkceSessions:           postgres.NewPKCESessionRepo(pgAdapter),
 		clientAssertionReplays: postgres.NewClientAssertionReplayRepo(pgAdapter),
 		serviceAccounts:        postgres.NewServiceAccountRepository(pgAdapter),
+		domainEvents:           pgAdapter,
+		domainEventRetention:   pgAdapter,
 	}, nil
 }
 
@@ -347,4 +353,12 @@ func (a *Adapter) PKCESessions() ports.PKCESessionRepository {
 // ClientAssertionReplays returns the client assertion replay repository.
 func (a *Adapter) ClientAssertionReplays() ports.ClientAssertionReplayRepository {
 	return a.clientAssertionReplays
+}
+
+func (a *Adapter) DomainEvents() ports.DomainEventAppender {
+	return a.domainEvents
+}
+
+func (a *Adapter) DomainEventRetention() ports.DomainEventRetention {
+	return a.domainEventRetention
 }

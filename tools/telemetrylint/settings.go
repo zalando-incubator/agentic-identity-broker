@@ -30,6 +30,7 @@ var DefaultScopes = []string{
 	"approval",
 	"oauth2session",
 	"tokenexchange",
+	"domain_events",
 	"extproc",
 }
 
