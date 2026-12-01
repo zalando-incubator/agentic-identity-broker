@@ -184,7 +184,7 @@ The builder composes one `App.Shutdown` function. It stops the local/hybrid `Ses
 
 Domain errors expose immutable, typed, credential-free diagnostics. Telemetry excludes wrapped causes and sensitive request data. Recovery URLs remain in direct protocol responses, not telemetry. ExtProc derives its own diagnostics without importing broker domain packages. The [token-exchange reference](docs/reference/token-exchange.md#diagnostic-attributes) defines attribute values and classification rules.
 
-**Service-specific session recovery ([ADR 044](adrs/044-service-specific-session-recovery-url.md))**: A resolved third-party service and configured `PublicURL` determine the RFC 8693 `error_uri`. For missing, expired, scope-deficient, provider-rejected, or identity-mismatched sessions, it is `<public URL>/api/third-party/{serviceId}/oauth2/authorize?redirect_uri=<url.QueryEscape(<public URL>/sessions)>`. The browser GET starts third-party OAuth with PKCE; the handler validates the fixed return URI against the configured public origin, and the callback returns to `/sessions`. The broker never constructs this link from a caller-provided origin or service ID. Grant errors still link to `/agents/{agent-id}`; non-recoverable errors have no link. `/oauth2/token` sends no `WWW-Authenticate`. ExtProc forwards a broker-provided URI unchanged in its existing 403 challenge and URL-elicitation body.
+**Service-specific session recovery ([044-service-specific-session-recovery-url](adrs/044-service-specific-session-recovery-url.md))**: A resolved third-party service and configured `PublicURL` determine the RFC 8693 `error_uri`. Missing, expired, scope-deficient, provider-rejected, or identity-mismatched sessions link to `<public URL>/api/third-party/{serviceId}/oauth2/authorize?redirect_uri=<url.QueryEscape(<public URL>/sessions)>`. The browser GET starts third-party OAuth with PKCE; the handler validates the fixed return URI against the configured public origin, and the callback returns to `/sessions`. The broker never constructs this link from caller input. Third-party grant errors still link to `/agents/{agent-id}`; non-recoverable errors have no link. The broker's `/oauth2/token` sends no `WWW-Authenticate` for any exchange; human-category local impersonation consent denials return `400 invalid_grant` with the consent `error_uri` ([20261120-145501-human-impersonation-consent-status](adrs/20261120-145501-human-impersonation-consent-status.md)). ExtProc forwards a broker-provided URI unchanged in its existing 403 challenge and URL-elicitation body.
 
 #### 3.1.4. End-to-End Testing Architecture
 
@@ -275,17 +275,17 @@ internal/adapters/storage/postgres/
 
 - **[api/enduser/openapi.yaml](api/enduser/openapi.yaml)** - End-user server (Port 8000)
   - Canonical OpenAPI documentation for all end-user facing APIs
-  - Endpoints: Health check, user info, consent management (agent delegations, service grants)
-  - Authentication: Reverse-proxy pre-authentication (plain principal header or configured JWT) + session-based
+  - Endpoints: Health check, user info, consent management (agent delegations, service grants), and, whenever token exchange is configured, the AuthZEN delegation PDP (`GET /.well-known/authzen-configuration`, `POST /access/v1/evaluation`; [ADR 048](adrs/048-authzen-delegation-pip.md))
+  - Authentication: Reverse-proxy pre-authentication (plain principal header or configured JWT) + session-based. AuthZEN discovery is public. Access Evaluation uses no browser session: the gateway sends a bearer client assertion and a signed subject JWT in the request body
   - Response envelope: Consistent `{"data": ...}` structure for resource endpoints
   - Error handling: Standardized error response format with code and message
 
 - **[api/admin/openapi.yaml](api/admin/openapi.yaml)** - Admin server (Port 14000)
   - Canonical OpenAPI documentation for all administrative APIs
-  - Endpoints: Health check, agent management (CRUD), service management (CRUD), and operator-triggered session sweep
+  - Endpoints: Health check, agent management (CRUD), service management (CRUD), service accounts of a service (CRUD and status), and operator-triggered session sweep
   - Authentication: Reverse-proxy pre-authentication (plain principal header or configured JWT); admin access controlled upstream
-  - Security emphasis: Client secrets always redacted in responses (SR-003)
-  - Referential integrity: 409 Conflict responses when deleting services with active grants
+  - Security emphasis: Client secrets always redacted in responses (SR-003); service-account credentials never returned, only a credential summary
+  - Referential integrity: 409 Conflict responses when deleting services with active grants or with service accounts
   - OAuth2 support: Service metadata for OIDC discovery
 
 **Key Features**:
@@ -385,6 +385,8 @@ Only this route clears the admin HTTP write deadline. The external caller contro
 | Local | `local` | Acts as a standalone OAuth2 authorization server, minting its own JWT access tokens signed with managed asymmetric keys. Metadata and JWKS expose only broker-managed local keys. |
 | Hybrid | `hybrid` | Combines proxy and local issuance. The builder wires both strategy sets at startup and dispatches per request based on the resolved agent `ClientType`. Metadata and JWKS expose the broker-hosted verification surface for both local and upstream tokens. |
 
+**Published issuer and PDP**: Local and hybrid modes use the configured local issuer for RFC 8414 endpoints and broker-issued JWTs. AuthZEN uses `server.enduser.public_url` for its PDP, independent of the local issuer. Compose sets the local issuer to `http://localhost:3000` for loopback OAuth2 clients and keeps the container-reachable PDP at `http://aib.localhost:3000` ([20261125-155107-compose-local-oauth-issuer](adrs/20261125-155107-compose-local-oauth-issuer.md)). Production deployments use HTTPS for both identifiers.
+
 **Strategy Pattern**: Handler behavior is fixed at startup by injected strategies rather than runtime mode checks:
 
 - `OAuth2AuthorizeHandler` always exists; the builder injects `proxyProceedStrategy`, `localProceedStrategy`, or `hybridProceedStrategy` based on the selected mode.
@@ -409,7 +411,7 @@ Successor persistence uses `RefreshTokenSessionRepository.CreateSuccessor`. Memo
 
 PostgreSQL rotation locks the agent `FOR KEY SHARE` before refresh rows. Targeted revocation locks the agent `FOR UPDATE` before one update of unused rows. Grant deletion, expired renewal, and credential deletion invoke targeted revocation. Grant and credential repositories do not join this transaction, so a revocation error cannot undo deletion. Old binaries retain their consent-check and lock-order deployment limits. Existing access tokens remain valid until `token_ttl` expires.
 
-If grant deletion commits but refresh cleanup fails, the consent service emits `grant_deleted` with `refresh_cleanup=failed` from the deleted snapshot. It returns the cleanup error without reporting successful refresh revocation. Successful refresh cleanup logs retain the request context. Migration 036 resets `lock_timeout` after both schema changes so later migrations do not inherit its five-second limit.
+If grant deletion commits but refresh cleanup fails, the consent service emits `consent.grant.deleted` with `refresh_cleanup=failed` from the deleted snapshot. It returns the cleanup error without reporting successful refresh revocation. Successful refresh cleanup logs retain the request context. Migration 036 resets `lock_timeout` after both schema changes so later migrations do not inherit its five-second limit.
 
 **Type Containment**: All [fosite](https://github.com/ory/fosite) OAuth2 server types are contained in `internal/domain/oauth2server/`. This package encapsulates the OAuth2 authorization server domain logic (authorization code storage, client authentication, token signing) and **never leaks fosite types** into ports, adapters/http, or app packages.
 
@@ -513,8 +515,10 @@ This ordering is intentional. `TraceContextNormalizationMiddleware` collapses du
 
 `SecurityContextMiddleware` finalizes the `SecurityContext` immediately for ordinary HTTP requests, but defers every `POST /oauth2/token`: it cannot read `grant_type` to distinguish a delegated exchange from an ordinary grant without consuming the one-shot request body, so it installs a capture holder and leaves finalization to the request's effective perimeter:
 
-- **Non-RFC 8693 grants** (`client_credentials`, `authorization_code`) finalize in `OAuth2TokenHandler` at the `/oauth2/token` seam, before the grant handler runs, so its context-aware `TokenIssued` audit logs already carry `Actor` and `TraceID`. These requests have no distinct calling peer.
+- **Non-RFC 8693 grants** (`client_credentials`, `authorization_code`) finalize in `OAuth2TokenHandler` at the `/oauth2/token` seam, before the grant handler runs, so its context-aware `oauth2_server.token.issued` audit logs already carry `Actor` and `TraceID`. These requests have no distinct calling peer.
 - **Delegated RFC 8693 token exchange** finalizes at the post-validation token-exchange seam (`tokenexchange.Exchange`), the only seam with a distinct authenticated peer. There the broker finalizes the immutable `SecurityContext` exactly once from the previously captured transport metadata, the validated subject-token principal as `Actor`, and `client_assertion.sub` as `CallingPeer`. Finalization precedes the privileged-client authorization decision, so a denied exchange whose tokens validated still carries `Actor`/`CallingPeer` on the failure audit path.
+
+- **AuthZEN Access Evaluation** (`POST /access/v1/evaluation`, [ADR 048](adrs/048-authzen-delegation-pip.md)) also receives a deferred capture holder. The shared `tokenexchange.GrantResolver` finalizes the verified subject-token principal as `Actor` and the client-assertion subject as `CallingPeer` before the caller CEL decision, so permits and caller-policy denials carry both. Decode and missing-assertion failures finalize the request-principal or anonymous fallback through `FinalizeRequestSecurityContext` before the handler's audit event. A client assertion without a non-blank `sub` is rejected with 401 at client validation, before finalization, and uses the same fallback. The route's `FinalizedIdentityAuditMiddleware` logs the finalized `Actor`, so it agrees with the handler's audit event. Ordinary requests and `/oauth2/token` are unchanged.
 
 A last-resort net in `LoggingMiddleware` finalizes any still-open holder after the handler returns, so perimeter access logs and early-error `/oauth2/token` responses still carry a finalized context. `CallingPeer` is omitted when unavailable or when it resolves to the same identity as `Actor`.
 
@@ -606,6 +610,7 @@ Exactly one backend must be configured: `encryption.aws_kms` or `encryption.memo
 - **Upstream provider HTTP**: The builder shares one transport cloned from Go's defaults across session refresh, authorization-code exchange, proxied token grants, and JWKS fetches. It allows 100 idle connections per host. The configured upstream timeout and optional OTel transport apply to these calls. After background workers stop, app shutdown closes the shared transport's idle connections.
 - **Upstream response limits and retries**: The OAuth2 library already limits code-exchange responses to 1 MiB. The broker also rejects JWKS, refresh, and buffered proxy responses over 1 MiB. Unverified proxied responses stream unchanged. Authorization-code exchange and refresh retry transient failures, but not permanent OAuth errors.
 - **ThirdpartyOAuth2ProviderService** (`internal/domain/thirdparty/`): Exclusively owns encryption and decryption of stored confidential provider `client_secret` values via the `Secret` value object. Filesystem, public, and CIMD services use an absent secret. No other layer touches `EncryptionPort` for provider secrets.
+- **ServiceAccountService** (`internal/domain/thirdparty/service_account_service.go`): Owns the Service Account workflow of a third-party service ([20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md)). It checks a `signed_jwt` credential for form only with `jwx` (no verification), encrypts the format-discriminated credential document under the owning service's `service_id` context, derives status on read from the stated expiry, detects no-op updates, enforces the optional version precondition and the binding check on delete, and writes one `service.service_account.*` audit record per committed write. It never decrypts in this release. `admin.ServiceAccountsHandler` parses input and maps results; `ports.ServiceAccountRepository` has memory and PostgreSQL adapters. `ThirdpartyOAuth2ProviderService.Delete` refuses a service that holds service accounts.
 - Protected-resource resolution leaves stored confidential secrets encrypted and filesystem/public/CIMD secrets absent. Token exchange uses only the provider ID and display name. Refresh retrieves the service through `ThirdpartyOAuth2ProviderService.Get()` and selects operation credentials in the session domain. Successful stored-secret decryption is logged at Info with structured fields.
 - No manual encryption steps required in calling code - encryption is transparent
 
@@ -893,7 +898,7 @@ Discovery and registration send no service credentials, user tokens, cookies, or
 
 **Purpose**: Orchestrate the broker's user-impersonation capability on `POST /oauth2/token` so a privileged client can mint a broker-issued access token that represents a specified subject while explicitly attributing the acting party via the standard `act` claim. Because the issued token carries both `sub` and `act`, this is *delegation* in RFC 8693 §1.1 terms, not impersonation; the broker keeps **impersonation** as the operator-facing capability name but implements RFC 8693 delegation semantics for actor accountability. Human-category issuance separately requires the repo's user-consented `UserGrant` delegation before minting. Accepted [ADR 045](adrs/045-agent-subject-impersonation.md) adds signed self-agent issuance without delegation. Available only in `local` mode.
 
-**New Bounded Context**: `internal/domain/impersonation/` independently orchestrates credential validation, authorization, audience-target resolution, user-delegation enforcement, and local minting. It depends only on ports and domain; `ports.ImpersonationTokenIssuer` insulates it from the fosite signer and `ports.UserDelegationVerifier` insulates it from the consent bounded context. It resolves existing registered target agents through `ports.AgentRepository`; no new persistence exists.
+**Bounded Context**: `internal/domain/impersonation/` orchestrates credential validation, authorization, audience-target resolution, human consent checks, and local minting. It depends on ports: `ports.ImpersonationTokenIssuer` isolates the fosite signer, and `ports.ConsentChecker` isolates the consent evaluator. Browser authorization and the app verifier both use `consent.CheckConsent` with the already-resolved target agent. It resolves existing target agents through `ports.AgentRepository`; no new persistence exists.
 
 **Responsibility / Flow**:
 
@@ -908,8 +913,8 @@ POST /oauth2/token (grant_type=urn:ietf:params:oauth:grant-type:token-exchange)
   ↓   ├─ Classify: raw sub exactly equal to target UUID and (signed and verified, or unverified with a predicate binding subject_token.sub) → agent; otherwise human
   ↓   ├─ Gate on allowed_subject_categories (omitted → [human]); ineligible → next rule
   ↓   └─ Evaluate the rule's single CEL authorization predicate (ADR-009 pattern)
-  ↓ Human: extract optional email; verify active UserGrant for (extracted subject principal, target agent)
-  ↓   missing/expired → terminal access_denied + error_uri=<public-url>/agents/<target-id>; lookup failure → server_error
+  ↓ Human: extract optional email; shared consent evaluator checks active grant, current declared permission sets, usable included-service sessions, and mandatory service presence/session/scopes
+  ↓   unmet → terminal 400 invalid_grant + body error_uri=<public-url>/agents/<target-UUID>, no WWW-Authenticate; repository failure → 500 server_error, no URI
   ↓ Agent: use target UUID as represented subject, skip email extraction and delegation; create no human state
   ↓ Mint through normal local access-token path: target agent_id + local CEL agent.*, sub=subject, act.iss=validated actor-token issuer, act.sub=actor, granted scope
   ↓ Local token_claims_expression alone emits aud (or omits it); RFC 8693 response returns non-empty granted scope; audit target and privileged client
@@ -921,7 +926,7 @@ POST /oauth2/token (grant_type=urn:ietf:params:oauth:grant-type:token-exchange)
 - Impersonation keeps verified signed credentials in a request-local memo by role, token, and JWKS provider instance. The builder shares one provider for identical issuer and JWKS settings across rules; independently refreshed providers never share verification results, even when their configured URIs match. Each rule still enforces its own authorized signing roles, algorithm allow-list, audience policy, issuer, expiration, and not-before checks. No verification result is reused across requests, and the unsigned subject exception is unchanged.
 - `actor == subject` is permitted and yields `act.sub == sub`; `act.iss` remains the validated actor-token issuer.
 - The issued token uses normal local issuer, lifetime, signing-key, base claims, token-claims policy, and JWT `scope` claim. The target supplies minted `agent_id`, CEL `agent.*`, request `agent_id`, audit identity, and `AllowedScopes`: empty is unrestricted, listed values are exact, and reserved refresh-token scopes retain normal handling. A rejected scope returns credential-free `invalid_scope`; absent scope yields JWT `scope == ""` and no response field. The assertion supplies privileged-client authorization/audit identity only. `aud` remains policy-owned.
-- An eligible human request mints only when the extracted subject (as `id.Principal`) has an active `UserGrant` for the target agent. This remains mandatory for signed and unverified humans, terminal rather than rule fall-through, and has no configuration opt-out. Missing or expired delegation returns generic `access_denied` with the existing token-error `error_uri`; its credential-free audit category distinguishes the cases. An unavailable verifier fails closed with `server_error`.
+- An eligible human request mints only when the extracted subject (as `id.Principal`) and target pass the same consent criteria as local browser `/oauth2/authorize`. Missing, expired, or stale grants, unusable included-service sessions, and missing, unusable, or scope-deficient mandatory services require consent. Browser authorization redirects with sealed JWE state. Local impersonation instead returns terminal `400 invalid_grant` (RFC 6749 §5.2) with body `error_uri` at `<public URL>/agents/<target UUID>` and no `WWW-Authenticate` header. Repository failures return `500 server_error` without `error_uri` ([20261120-145501-human-impersonation-consent-status](adrs/20261120-145501-human-impersonation-consent-status.md)).
 - Subject classification is independent of eligibility. Only a raw string `sub` byte-for-byte equal to the canonical target UUID is `agent`, and only when the subject is signed and verified or, for an unverified subject, when the rule's predicate binds `subject_token.sub` (ADR 045 decision 2a). No alias resolution, UUID normalization, principal-expression mapping, or request category input selects agent issuance. Signed exact equality on human-only/omitted rules is ineligible even with active same-text human delegation. Unsigned subjects whose predicate does not bind `subject_token.sub` are always human. A signed (or predicate-bound unverified) `sub` or extracted subject principal that is another registered agent's canonical UUID is a cross-agent request: ineligible on every rule, with no human delegation fallback or consent link (ADR 045 decision 2b).
 - For eligible agents, all principal extractions and authorization must succeed, but the represented/minted subject is target-derived and need not equal the extracted principal. Only ADR 032 decisions 1 and 2 are superseded for agents. The mint input has `Email=nil`; email extraction is not evaluated. This removes credential-derived email input, not policy-owned output: existing CEL exposes `principal.email` as an empty string, and policy may still emit email. No mint-strategy or base-claims change is required.
 - `impersonation_decision` adds credential-free `subject_category` after classification; `subject_identity` is the represented subject. Rule, target, privileged client, actor, issuer roles, outcome, and OAuth error retain their existing meanings. No tokens or wholesale claims are logged.
@@ -938,7 +943,7 @@ A configured detector fully replaces the default and must reference `subject_tok
 
 **State and performance**: Reuses existing Agent, UserGrant and UserSession storage; no new entity, repository or migration. Agent issuance removes the delegation lookup. Classification is one string comparison per evaluated rule; third-party detection adds one startup-compiled CEL evaluation within the existing timeout. Existing latency budgets remain unchanged. The feature's implementation and verification status is recorded in its [quickstart](specs/054-agent-subject-impersonation/quickstart.md); these are the approved design invariants, not a declaration of completed delivery.
 
-**See Also**: ADR 032 — mandatory human delegation; [ADR 045](adrs/045-agent-subject-impersonation.md) — narrow agent-only supersession; specs `037-oauth2-user-impersonation` and `054-agent-subject-impersonation`.
+**See Also**: [032-impersonation-requires-user-delegation](adrs/032-impersonation-requires-user-delegation.md) — human delegation baseline; [045-agent-subject-impersonation](adrs/045-agent-subject-impersonation.md) — agent-only exemption; [046-observed-refresh-token-rejection](adrs/046-observed-refresh-token-rejection.md) — unusable provider sessions; [20261120-145501-human-impersonation-consent-status](adrs/20261120-145501-human-impersonation-consent-status.md) — narrow human consent and header supersession; specs `037-oauth2-user-impersonation` and `054-agent-subject-impersonation`.
 
 ### 3.2. Envoy External Processor (ExtProc) Token Exchange Service
 
@@ -971,6 +976,10 @@ The broker serializes known subsecond lifetime as zero instead of omitting it.
 Transient outages can serve a cached token until its reported lifetime plus five seconds, capped at `cache.max_ttl`.
 This can exceed reported expiry. The fresh-cache margin does not guarantee validity in transit.
 
+**ExchangeResultBinding** ([ADR 048 §10](adrs/048-authzen-delegation-pip.md#10-the-permit-governs-enabled-mode-token-reuse)): In enabled delegation mode, `Exchanger.ExchangeBound` validates the delivered result against the permit principal and agent UUID, sorted, de-duplicated scope set and parsed grant-update instant. Exchange `principal`/`agent_id` must match the permit before handle claim; mismatch or absence returns terminal API-7 503 without an identity-repair retry or approval creation. Every success, including a non-cacheable flight, has a fresh opaque identity and shared synchronized binding cell. First claim is atomic and cannot be overwritten. Compatible detached results remain usable; identical provider bytes do not make two installations the same result. Initial mismatch deletes only the observed identity, checks a preserved replacement once, then performs at most one extra exchange with stale fallback forbidden. An incompatible retry returns terminal 503 `service_unavailable` / `exchange result binding unavailable`, with no rebind, further retry, competing-result deletion or forwarding. Cache keys, lifetime bounds, disabled mode and the tokenless five-second cooldown are unchanged.
+
+This is a result-reuse guarantee, not provider downscoping or exchange grant-version provenance. Concurrent evaluation/exchange grant reads can differ before the unbound first claim. A new handle may bind identical broader provider bytes to a narrowed permit; only provider-session re-authorization narrows those bytes. Grant update timestamps retain their RFC 3339 instant, including fractional seconds.
+
 **TokenCacheKey**: Struct used as Go map key: `{subjectToken, resourceURI}`. Using struct keys prevents separator-injection attacks compared to string concatenation.
 
 **Approval Cache**: An ExtProc-local `sync.RWMutex` cache of broker approval summaries. It is keyed by the verified `(principal, agent_id)` pair. `internal/domain/approval/toolpattern` provides single-pattern matching. `internal/extproc/approval/precedence.go` ranks matching candidates under ADR 035. A cache match requires a successful sync within `tool_approvals.max_staleness`, which defaults to 60s. The cache stores no permission sets.
@@ -979,15 +988,18 @@ This can exceed reported expiry. The fresh-cache margin does not guarantee valid
 
 **Long-Poll Syncer**: One background ExtProc goroutine that receives broker approval snapshots. It uses ETags, replaces returned pair state, and retries with bounded backoff.
 
-**Three policy gates on one request chain**:
+**PermitResolver** (Port, [ADR 048](adrs/048-authzen-delegation-pip.md)): The fourth ExtProc port, implemented in `internal/extproc/grantcontext` without broker imports. When `grant_context.enabled`, startup discovers the broker's AuthZEN metadata from the expected PDP identifier and verifies it exactly. A failed discovery is retried with a capped backoff before ExtProc listens; a mismatch or an invalid advertised endpoint stops startup. The resolver calls `POST /access/v1/evaluation` with the client assertion and caches only permits, per `(subjectToken, resourceURI)` struct key, until `requestStart + min(max-age, max_staleness)`. That deadline is computed once and is never extended by hits or singleflight. Denials and errors are never cached, and the ADR 012 token-cache stale fallback never applies. The permit cache is independent of the token cache.
+
+**Four policy gates on one request chain**:
 
 | Gate | Service / Boundary | Question Answered | Inputs | Config Surface | Default |
 |------|--------------------|-------------------|--------|----------------|---------|
 | Broker CEL | Broker `POST /oauth2/token` token-exchange boundary | May this gateway perform token exchange for this resource? | `CELAuthorizationContext` built from client assertion claims and RFC 8693 request fields | `token_exchange.authorization.cel.*` in broker config | CEL expression defaults to `true` |
 | ExtProc OPA | `extproc-token-exchange` request path | May this proxied request or MCP tool call proceed? | `OPAInput` built from ExtProc metadata, headers, and optional request body | `authorization.*` in ExtProc config | Disabled |
 | ExtProc approval gate | `extproc-token-exchange` request path | May this standalone MCP tool call proceed after OPA returns `approval_required`? | OPA action, broker-issued `principal` and `agent_id`, invocation data, and cache or broker approval state | `tool_approvals.*` in ExtProc config | Disabled |
+| Broker delegation (AuthZEN) | Broker `POST /access/v1/evaluation`, consumed by the ExtProc grant-context resolver | Does the verified user's current delegation to the agent cover this resource? | Subject token, client assertion, resource URI; the same resolution as token exchange steps 2–9a | Broker: none (on with token exchange). ExtProc: `grant_context.*` | ExtProc consumer disabled |
 
-All three gates fail closed. Broker CEL gates token exchange. ExtProc OPA can further restrict the request after broker token exchange. The approval gate runs only for a standalone MCP tool call after OPA returns `approval_required`.
+All four gates fail closed. A delegation denial returns 403 with the consent URL and a resolution failure or an expired permit returns 503, before policy. Broker CEL gates token exchange. ExtProc OPA can further restrict the request after broker token exchange. The approval gate runs only for a standalone MCP tool call after OPA returns `approval_required`.
 
 **Body input construction**: In OPA mode, ExtProc decodes each body or JSON-RPC batch element once, preserving JSON numbers with `json.Number` and the original raw bytes for `attributes.request.http.body`. MCP fields and approval invocations use the decoded value. `InputBuilder` converts Envoy-compatible headers once per request; batch elements receive independent input documents. The authorizer converts each document to `ast.Value` before policy evaluation. Header-only requests retain their separate input path, and requests without OPA do not inspect bodies.
 
@@ -1011,6 +1023,13 @@ All three gates fail closed. Broker CEL gates token exchange. ExtProc OPA can fu
 3. Call `Exchanger.Exchange()` with the validated metadata values.
 4. On success, replace `Authorization` with `Bearer <exchanged token>`.
 5. On a non-transient broker error with `error_uri`, return the 403 challenge from the request-headers phase. A client that supports MCP step-up can discover protected-resource metadata at `/.well-known/oauth-protected-resource/mcp` when the gateway serves that separate route.
+
+**Enabled grant context** ([ADR 048](adrs/048-authzen-delegation-pip.md) supersedes ADR 028's ordering and input schema in this mode only):
+
+- Body-bearing requests run exchange and grant resolution concurrently in the headers phase and wait for both. Precedence: delegation denial (403 `access_denied` with `error_uri`), resolution error (503 `service_unavailable`), exchange error (existing handling), then validate the result binding before Authorization mutation or body buffering.
+- Header-only requests resolve first, then evaluate OPA, then exchange and validate the result binding only on allow, using the exact permit evaluated.
+- Immediately before every OPA evaluation that receives delegation input (header-only, body, and each batch element), ExtProc requires `now < Deadline`; otherwise it returns 503 without policy evaluation, forwarding or re-resolution. It checks the same original deadline again before final forwarding: after header-only exchange, before body/batch forwarding, and before the approval gate. A body the approval gate grants is forwarded without a further deadline check, so a consumed one-time approval is never lost. Expiry returns `503 service_unavailable` / `grant context unavailable`, without a header-only Authorization mutation or body forwarding.
+- `input.context` gains `principal`, `agent`, `resource`, `grant` and `permission_sets` from the typed permit, and `granted_permission_sets` and `granted_permission_sets_available: true` are derived from the permit. The approval gate uses the exchange response's principal and agent UUID under ADR 036, after verifying they match the permit. Identity mismatch or absence fails closed with terminal API-7 503. Disabled-mode input and approval identity are unchanged.
 
 See [ADR 036](adrs/036-extproc-metadata-token-exchange-input.md) for the metadata trust boundary and [Feature 023](specs/023-extproc-mcp-elicitation/spec.md#user-story-1-amendment---http-403-re-authentication-challenge-2026-10-26) for the response contract.
 
@@ -1197,9 +1216,11 @@ Name: Broker transactional store
 
 Type: PostgreSQL, accessed through sqlx repositories
 
-Purpose: Persists agents, services, permission sets, user grants, encrypted third-party sessions, hashed agent credentials, encrypted signing keys, authorization codes, and tool approvals. The runtime account has data permissions; the separate migration job has schema permissions.
+Purpose: Persists agents, services, encrypted service-account credentials, permission sets, user grants, encrypted third-party sessions, hashed agent credentials, encrypted signing keys, authorization codes, and tool approvals. The runtime account has data permissions; the separate migration job has schema permissions.
 
-Key tables: `agents`, `thirdparty_oauth2_services`, `permission_sets`, `user_grants`, `user_sessions`, `client_credentials`, `signing_keys`, `authorization_codes`, `tool_approvals`, `approval_sync_state`.
+Key tables: `agents`, `thirdparty_oauth2_services`, `service_accounts` (migration `050`; `ON DELETE RESTRICT` to its service), `permission_sets`, `user_grants`, `user_sessions`, `client_credentials`, `signing_keys`, `authorization_codes`, `tool_approvals`, `approval_sync_state`.
+
+`agents`, `thirdparty_oauth2_services`, `permission_sets`, and `service_accounts` each carry `labels` and `annotations` columns: `JSONB NOT NULL DEFAULT '{}'`, constrained to JSON objects (migrations `051` and `052`, ADR `20261127-130441-object-labels-annotations`). They hold Object Metadata and are read in the same row scans as the rest of each entity. No index covers them.
 
 ### 4.2. DynamoDB branch-key store
 
@@ -1211,7 +1232,9 @@ Purpose: Stores branch-key records for the KMS hierarchical keyring. The broker 
 
 ## 5. External Integrations / APIs
 
-**API versioning**: OpenAPI `info.version` identifies each API contract separately from broker release tags. A confirmed breaking change increments the affected API's major version on the existing route unless an approved decision creates a new endpoint. The RFC 8693 `error_uri` remains an optional broker-selected action URI. Changing its target within the documented recovery purpose keeps End-User API `1.0.0`. Admin API versioning is separate; [ADR 044](adrs/044-service-specific-session-recovery-url.md) records the recovery decision.
+**API versioning**: OpenAPI `info.version` identifies each API contract separately from broker release tags. A confirmed breaking change increments the affected API's major version on the existing route unless an approved decision creates a new endpoint. The RFC 8693 `error_uri` remains an optional broker-selected action URI. Changing its target within the documented recovery purpose kept End-User API `1.0.0` at the time of [044-service-specific-session-recovery-url](adrs/044-service-specific-session-recovery-url.md). Admin API versioning is separate.
+
+**End-User API 2.0.0 (issue #367)** replaces the published `1.2.0` contract on the existing `/oauth2/token` route. Human-category local impersonation now denies an active grant when browser consent prerequisites are not ready. Every human consent denial, including a missing or expired delegation that 1.x answered with `403 access_denied`, returns RFC 6749 `400 invalid_grant` with the consent `error_uri` and no `WWW-Authenticate` header. This changes a formerly successful issuance and an existing error code, so it is a breaking contract change, not an additive error. Existing 1.x clients must handle `invalid_grant` with `error_uri`, open the consent URI, and retry only after user action. Third-party token exchange and agent-subject issuance keep their established behavior. [20261120-145501-human-impersonation-consent-status](adrs/20261120-145501-human-impersonation-consent-status.md) records the approval and protocol boundary.
 
 The broker's external integrations have distinct owners:
 
@@ -1238,6 +1261,17 @@ the whole-second presentation of 2.1.0. No versioned compatibility route is adde
 unchanged. Migration `047` and consumer adaptation precede deployment. The contract version is
 not a broker release announcement. [ADR 047](adrs/047-unique-agent-external-id-reconcile.md) cites the
 maintainer approval.
+
+**Admin API 3.1.0 (issue #471)** is additive. It adds create, list, read, update, delete and
+status for service accounts under `/api/services/{service-id}/service-accounts`, with strong
+ETags of the stored version and an optional `If-Match`. The ETag versions the stored account,
+not the derived `status`, which can change at credential expiry without a write. As with
+discovery status, status and failure reason appear only on the service-account status resource,
+which has no ETag; the account representation holds stored state only. `DELETE /api/services/{service-id}` gains one cause for its
+existing `409`: a service that holds a service account. No existing request or successful
+response changes, and the end-user and ExtProc contracts are unchanged. The maintainer confirms
+the contract in the review of the PR that introduces it
+([20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md)).
 
 ## 6. Deployment & Infrastructure
 
@@ -1321,7 +1355,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [017-optional-agent-client-id.md](adrs/017-optional-agent-client-id.md) | Accepted | Optional agent client ID |
 | [018-approval-endpoint-auth-boundaries.md](adrs/018-approval-endpoint-auth-boundaries.md) | Accepted | Browser and machine approval authentication |
 | [027-extproc-telemetry-shared-dependency.md](adrs/027-extproc-telemetry-shared-dependency.md) | Accepted | ExtProc telemetry dependencies |
-| [028-opa-extproc-authorization.md](adrs/028-opa-extproc-authorization.md) | Accepted, amended | Amendment requires MCP `target_server_name` |
+| [028-opa-extproc-authorization.md](adrs/028-opa-extproc-authorization.md) | Accepted, amended; partially superseded by ADR 048 | Amendment requires MCP `target_server_name`; ADR 048 §§4–5 supersedes ordering and input schema only with grant context enabled |
 | [029-token-exchange-client-assertion-trust-anchor.md](adrs/029-token-exchange-client-assertion-trust-anchor.md) | Proposed | Dedicated client-assertion trust anchor |
 | [030-normalize-protected-resources.md](adrs/030-normalize-protected-resources.md) | Accepted | Normalized protected-resource children |
 | [030-vendor-neutral-oidc-trust.md](adrs/030-vendor-neutral-oidc-trust.md) | Accepted | Parameterized OIDC trust |
@@ -1348,6 +1382,11 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [045-agent-subject-impersonation.md](adrs/045-agent-subject-impersonation.md) | Accepted | Self-agent issuance without human delegation. Partly supersedes ADR 032 |
 | [046-observed-refresh-token-rejection.md](adrs/046-observed-refresh-token-rejection.md) | Accepted | Observed rejection replaces predicted refresh expiry. Partly supersedes ADR 038 |
 | [047-unique-agent-external-id-reconcile.md](adrs/047-unique-agent-external-id-reconcile.md) | Accepted | Unique Agent external IDs, domain reconciliation, atomic migration `047`, and Admin API `3.0.0` |
+| [048-authzen-delegation-pip.md](adrs/048-authzen-delegation-pip.md) | Accepted | AuthZEN discovery and Access Evaluation sharing exchange resolution, bounded permit freshness, the opt-in ExtProc grant-context resolver, and permit-bound token reuse |
+| [20261119-211813-service-icons-image-mode.md](adrs/20261119-211813-service-icons-image-mode.md) | Accepted | Exact service-owned SVG metadata, authenticated JSON, named upload checks, and browser image-mode isolation |
+| [20261125-155107-compose-local-oauth-issuer.md](adrs/20261125-155107-compose-local-oauth-issuer.md) | Accepted | Compose loopback OAuth2 issuer with a separate container-reachable AuthZEN PDP; partly supersedes `048-authzen-delegation-pip` §1 |
+| [20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md) | Accepted | Service accounts on third-party services: repository port, stored-JWT posture (not a Constitution I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050`, Admin API `3.1.0` |
+| [20261127-130441-object-labels-annotations.md](adrs/20261127-130441-object-labels-annotations.md) | Accepted | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts: strict decoding, reserved prefix, write semantics, migrations `051` and `052`, and no runtime effect. Extends ADR `047-unique-agent-external-id-reconcile` |
 
 ## 11. Project Identification
 
@@ -1437,6 +1476,12 @@ The terms that follow describe domain models and their relationships.
 
 **Agent Reconciliation**: Reconcile is the canonical term for applying the desired definition of an Agent selected by its External ID, creating it when absent or updating it while preserving UUID identity. Upsert and create-or-update are aliases for this Agent operation, distinct from UserGrant upsert. The `ReconcileUnchanged` outcome means no-op/replay: the effective definition already matches, so no write or mutation audit occurs and stored timestamps are preserved.
 
+**Object Metadata**: The immutable pair of a label map and an annotation map (`model.ObjectMetadata`) that each Agent, ThirdpartyOAuth2Service, PermissionSet, and Service Account carries. Operators write it only through the Admin API, as the `metadata` member. It is unrelated to the CIMD Client ID Metadata Document, RFC 8414 authorization-server metadata (`Discovery.MetadataURL`), and gateway metadata (`036-extproc-metadata-token-exchange-input`). It has no runtime effect: no authorization, consent, token, CEL, OPA, approval, or Grant Context input reads it, and no End-User response, log, span, or metric carries it (ADR `20261127-130441-object-labels-annotations`).
+
+**Label**: An identifying, categorizing key/value pair in Object Metadata. The key is `[prefix/]name` in the Kubernetes qualified-name grammar, and the value is empty or a 1–63-character name. At most 64 per object. Keys and values are matched literally, so `Exposure` and `exposure` are distinct. A prefix of `agenticidentitybroker.dev`, or one ending in `.agenticidentitybroker.dev`, is reserved for the broker.
+
+**Annotation**: A non-identifying key/value pair in Object Metadata for tools and people. Keys follow the Label key rules. Values are any UTF-8 text without U+0000. All keys and values of one object total at most 65,536 decoded UTF-8 bytes.
+
 **Stable Identifier**: The UUID primary key of a managed resource. It remains the `id` in every API representation and is the only identifier persisted in relationships; a canonical ID is optional metadata and a valid administrative input alias.
 
 **Agent**: An AI agent registered in the identity broker system. Each agent has a unique client_id (the `ClientID` field — a short opaque identifier used in existing OAuth2/consent flows via `GetByClientID`; optional in the Admin API, and when omitted there is no auto-generation fallback per ADR 017, so `client_id` remains NULL), display name, description, and optional URLs for governance documentation and user interface. Agents may additionally register one or more **client_uris** (Client ID Metadata Document URLs per IETF draft-parecki-oauth-client-id-metadata-document) which provide an alternative resolution path via `GetByClientURI` for CIMD-aware clients. The `client_id` remains the canonical primary identifier when present; client_uris are supplementary discovery handles that resolve to the same Agent entity. Agents request delegated OAuth2 permissions from users through the consent flow. Optionally, agents may specify service requirements (mandatory and optional third-party services with required scopes).
@@ -1452,6 +1497,8 @@ The terms that follow describe domain models and their relationships.
 **Optional Service**: A third-party OAuth2 service marked with requirement_type="optional" in an agent's service requirements. Displayed in consent UI with visual distinction (neutral badge vs trust-deep for mandatory). Does not block authorization while the user has not included it in their grant. Once the user includes it, it is required for that user: a missing or unusable session redirects authorization to the consent screen, where the user reconnects or deselects it ([Feature 019](specs/019-permission-sets/spec.md) FR-022). Allows agents to degrade gracefully when optional integrations are unavailable.
 
 **ThirdpartyOAuth2Provider**: An operator-managed third-party OAuth2 service with scopes, a display name, and one client identity. Static confidential providers in stored mode retain a client ID and an encrypted `Secret` value object. Eligible filesystem mode stores neither credential and acquires the current pair for each exchange or refresh attempt. A discovery-backed service also owns its configured resource URL, issuer, effective resource, client bootstrap method, and discovery status. A confidential DCR secret uses the existing `Secret` value object. Public and hosted CIMD services have no shared secret. The Go entity is `model.ThirdpartyOAuth2ProviderEntity` in `internal/domain/model/`. `ThirdpartyOAuth2ProviderService` in `internal/domain/thirdparty/` exclusively owns client-secret encryption and decryption.
+
+**Service Icon**: Optional visual value owned by a `ThirdpartyOAuth2Provider`: absent or the exact permitted SVG source, never an empty string. It has no independent identity or lifecycle. Consent service entries and session summaries use the current service value. Browser image state is separate from stored source, connection status, grants, and session state. Rendering is supported only through URI-encoded `<img>` data images, not inline SVG or active documents.
 
 **Provider Authorization Parameters**: Administrator-managed OAuth2 request parameters on a `ThirdpartyOAuth2Provider`, not end-user input. Other parameters keep their existing authorization-URL behavior. For a discovery-backed service, `authorization_params.resource` is the single effective RFC 8707 token audience on authorization, code exchange, and refresh. It does not claim ownership of a protected resource. The source of this value appears only in the response field `discovery.authorization_param_resource_strategy`.
 
@@ -1598,11 +1645,35 @@ Every third-party authorization request uses PKCE with `code_challenge_method=S2
 
 **Encryption Context**: Additional authenticated data (AAD) included in token encryption. Binds ciphertext to principal, service_id, session_id, and purpose ("oauth2_token"). Stored as JSONB in PostgreSQL. Used for auditing and prevents cross-context token usage (tokens encrypted for one session cannot be decrypted for another).
 
+### Service Accounts
+
+**Service Account**: A machine credential that a third-party service issued to software, registered with the broker by an administrator, attached to exactly one `ThirdpartyOAuth2Service` for its whole life and bounded by a Ceiling. Identified by a broker-generated `ServiceAccountID` and named by a `canonical_id` unique within its service; the name can be renamed, the ID and Kind cannot. Its credential is stored encrypted under the owning service's `service_id` context and never returned. A service may hold any number of accounts; a service that holds one cannot be deleted. In this release an account has no effect on any user or agent request ([20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md)).
+
+**Kind**: How a Service Account obtains tokens. It selects which Credential Formats are accepted and never changes after creation. The first kind is `jwt_bearer`.
+
+**Credential Format**: The shape of a Service Account's secret within its Kind; the credential document is discriminated by it. The first format is `signed_jwt`: a JWT signed outside the broker, stored exactly as submitted, checked for form only (at most 16384 bytes, a compact JWS parsed by `jwx` without verification, `alg` not `none`, not expired when it states `exp`) and never verified. Its `use` is `access_token`.
+
+**Ceiling**: The non-empty set of unique scope values that bounds what a Service Account may ever obtain. The administrator declares it; the broker never compares it with anything inside the stored credential.
+
+**Narrowing**: Whether the broker can ask for less than the Ceiling when obtaining a token for a Service Account. A fact about Kind and Credential Format, derived and never settable; `none` for `jwt_bearer` with `signed_jwt`.
+
+**Credential Summary**: The non-secret recognition data that every Service Account representation carries instead of the credential, computed on each write that carries a credential. For `signed_jwt`: `format`, `use`, the `iss`, `sub`, `kid` and `exp` read from the token without verification (each omitted when absent), and a `SHA256:` fingerprint of the exact stored token. Its values are for display and status only, never for an authorization decision. Status is derived on read: `failed` with `credential_expired` from the instant a stated `exp` has passed, otherwise `ready`.
+
 ### RFC 8693 Token Exchange
 
 **TokenExchangeRequest**: RFC 8693 token exchange request containing grant_type, subject_token, client_assertion, and resource parameters. Parsed from form-urlencoded POST body to /oauth2/token endpoint. Immutable value object after parsing.
 
 **TokenExchangeResponse**: RFC 8693 compliant response containing access_token, token_type, issued_token_type, and optional expires_in. Returned as JSON from successful token exchange. Format enables clients to use the exchanged token with third-party services.
+
+**Resolved Grant**: The read-only, authorized resolution of a verified principal's UserGrant to an Agent for a normalized protected-resource URI: the agent, owning service, active grant, permission-set definitions and effective scopes. `tokenexchange.GrantResolver` enforces the shared exchange and evaluation invariants; a Resolved Grant is not a new persisted entity or a provider session.
+
+**Access Evaluation**: The AuthZEN operation that authenticates and authorizes a gateway caller, resolves a Resolved Grant and returns a Grant Decision. It issues no token, accesses no provider session and does not replace ExtProc's tool-call authorization.
+
+**Grant Decision**: The outcome of an AuthZEN Access Evaluation: a permit carrying a Grant Context and a bounded freshness (`max-age` ≤ 60 s and ≤ the grant expiry), a consent denial carrying one of nine grant details and the consent URL, or a request failure (400/401/403/500) that is never a decision.
+
+**Grant Context**: The credential-free projection of an authorized delegation: verified principal, agent, resolved resource (`service_id` is the owning service UUID, `resource_uri` is the protected-resource identity) with effective scopes, grant version and expiry, and granted permission sets with grant-included services. Optional canonical IDs and the grant expiry are omitted when unset, never null.
+
+**Policy Decision Point (PDP) identifier**: The AuthZEN `policy_decision_point`, the broker's `server.enduser.public_url` without a trailing slash. A consumer compares it exactly with its expected value before sending credentials.
 
 **ServiceRef**: Registered third-party service ID carried by exchange responses and errors. It contains no display name or credentials and is excluded from response JSON.
 
@@ -1654,7 +1725,9 @@ Every third-party authorization request uses PKCE with `code_challenge_method=S2
 
 **Impersonated Broker Token**: A locally issued token minted by the normal local access-token path, carrying target-derived `agent_id`, subject identity, protected `act.iss`/`act.sub`, optional email, granted JWT `scope`, and normal local-policy claims. The routing URI never forces `aud`; local token policy may emit it or omit it.
 
-**User Delegation (UserGrant)**: The active existing delegation from a subject principal to a target agent. After rule authorization and before human minting, impersonation checks it through `ports.UserDelegationVerifier`; eligible agent requests skip this check under ADR 045; it never creates, changes, or infers a delegation. A missing or expired delegation returns `access_denied` with an `error_uri` to the target's consent-management page; the token-error body intentionally does not distinguish the two states.
+**User Delegation (UserGrant)**: An existing grant from a human subject principal to a target agent. After rule authorization, impersonation evaluates this grant and its service sessions through `ports.ConsentChecker`. Eligible agent-category requests skip the evaluation under [045-agent-subject-impersonation](adrs/045-agent-subject-impersonation.md). Impersonation never creates or infers consent. An unmet condition returns `access_denied` with the target consent URI; missing and expired grants have the same protocol response.
+
+**Consent Status**: A consent-domain decision for a resolved Agent and human Principal. It requires an active UserGrant with current Agent permission-set declarations, usable UserSessions for every included service, and mandatory service sessions with required scopes. Browser `/oauth2/authorize` uses it before a local authorization code. Local human impersonation uses it after rule authorization and before minting. A consent denial sends the user to the Agent's consent page; a repository failure returns `server_error` without a recovery signal.
 
 ### ExtProc (Envoy External Processor) Domain
 
@@ -1663,6 +1736,10 @@ Every third-party authorization request uses PKCE with `code_challenge_method=S2
 **agentgateway**: Envoy-based reverse proxy deployed alongside the identity broker and ExtProc service. Configures Envoy's ExtProc filter to delegate token exchange decisions to the extproc-token-exchange microservice. Routes requests from agents through the ExtProc filter before forwarding to upstream services.
 
 **Exchanged Token**: OAuth2 access token obtained via RFC 8693 token exchange, scoped to a specific downstream service (resource URI). Replaces the original Bearer token in request headers. Used by agents to access third-party services without exposing their original credentials.
+
+**ExchangeResultBinding**: The permit principal, agent UUID, sorted, de-duplicated resource scope set and grant update instant that atomically first claimed an exchange-result handle. Exchange response identities must match the permit before claim; mismatch fails closed. Shared result copies have one immutable binding; new installations have new identities even for identical credentials. It proves compatible local reuse, not provider scopes or broker exchange provenance, and is not IETF Token Binding (RFC 8471) proof of possession (ADR 048 §10).
+
+**PermitResolver**: The ExtProc port and permit-cache implementation (`server.PermitResolver`, `grantcontext.PermitResolver`) that fetch fresh AuthZEN permits. Unlike the broker's `tokenexchange.GrantResolver`, it does not validate subject tokens or enforce UserGrant invariants. It maps the wire `subject.id` to the principal used by OPA. Enabled mode checks it against the exchange-response approval identity under ADR 036; it does not replace that identity.
 
 **Singleflight Refresh**: Deduplication pattern preventing concurrent duplicate token exchange requests for identical (subjectToken, resourceURI) pairs. Uses `golang.org/x/sync/singleflight` to ensure exactly one exchange request completes while others wait for the result. Improves performance and reduces load on identity broker.
 
@@ -1726,7 +1803,7 @@ The conditional legacy public-JWK backfill reports whether this call wrote the t
 
 **ProxyModeConfig**: Configuration value object (`internal/ports/config.go`) carrying the upstream OAuth2 server coordinates required when `mode` is `proxy` or `hybrid`: `upstream_issuer_uri`, `upstream_authorize_endpoint`, `upstream_token_endpoint`, `upstream_timeout`, `upstream_jwks_min_refresh`, and `upstream_jwks_max_refresh`. The JWKS refresh bounds apply a floor and ceiling to the upstream JWKS cache cadence. All proxy fields are ignored (and must be empty) in `local` mode.
 
-**LocalModeConfig**: Configuration value object (`internal/ports/config.go`) carrying local token issuance parameters required when `mode` is `local` or `hybrid`: `token_ttl`, `token_claims_expression`, and optional `issuer_uri`. `issuer_uri` overrides the JWT `iss` claim independently of `server.enduser.public_url`, enabling deployments behind CDNs or reverse proxies. Defaults to `server.enduser.public_url` when absent. All fields are ignored (and must be empty) in `proxy` mode.
+**LocalModeConfig**: Configuration value object (`internal/ports/config.go`) carrying local token issuance parameters required when `mode` is `local` or `hybrid`: `token_ttl`, `token_claims_expression`, and optional `issuer_uri`. `issuer_uri` overrides the JWT `iss` claim and the RFC 8414 endpoint base independently of `server.enduser.public_url`, enabling deployments behind CDNs or reverse proxies. Defaults to `server.enduser.public_url` when absent. All fields are ignored (and must be empty) in `proxy` mode.
 
 **TokenGrantResolution**: Port-layer DTO (`internal/ports/oauth2.go`) returned by `OAuth2Service.ResolveForTokenGrant`. Carries `AgentID`, `ClientID` (nil for local/CIMD agents), and `ClientType` — the minimal scalar projection of `storage.Agent` that the token grant adapter layer needs. The domain entity itself (`storage.Agent`) is consumed by the service and never crosses the adapter boundary.
 

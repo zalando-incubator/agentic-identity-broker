@@ -14,7 +14,7 @@ server:
     port: 8000
     bind: "::" # Dual-stack (IPv6 with IPv4 fallback)
     # Use port 3000, which points to the Vite dev server locally.
-    public_url: http://localhost:3000
+    public_url: http://aib.localhost:3000
     # Pre-auth mode trusts principals from reverse proxy headers.
     authentication:
       preauth:
@@ -22,7 +22,7 @@ server:
     # Allow the local Vite development server.
     cors:
       allowed_origins:
-        - "http://localhost:3000"
+        - "http://aib.localhost:3000"
 
   # Admin server (internal management API)
   admin:
@@ -59,6 +59,9 @@ oauth2_authorization_server:
 
   # Local path: agents without a ClientID are issued tokens locally.
   local:
+    # Claude Code permits HTTP token requests only to literal loopback hosts.
+    # Keep the consent/AuthZEN public URL above reachable from Compose containers.
+    issuer_uri: http://localhost:3000
     token_ttl: 1h
     # For CIMD clients, agent_id is the metadata URL; agent.id is the registered UUID.
     # Sign the registered agent UUID in azp so token exchange can find its grant.

@@ -153,7 +153,14 @@ A successful third-party exchange returns `200 OK` with `Content-Type: applicati
 | `expires_in` | Optional | Remaining lifetime in whole seconds. Omitted means unknown; zero means less than one second remains and must not use default caching. |
 | `scope` | Optional | Scopes associated with the token, when they differ from the request. |
 | `refresh_token` | Optional | A refresh token — typically absent, since the broker manages refresh. |
-| `granted_permission_sets` | Optional | Map of permission-set UUID → array of service UUIDs, when the exchange is scoped to specific permission sets. |
+| `granted_permission_sets` | Optional, deprecated | Map of permission-set UUID → array of service UUIDs for a scoped third-party exchange. End-User API `2.0.0` still populates this field. Use the AuthZEN Grant Context ([AuthZEN Delegation Evaluation](../api/authzen-evaluation.md)) for new consumers. Removal needs a separately approved future major API version after the ExtProc grant-context resolver ships; `principal` and `agent_id` are not deprecated. |
+
+New enabled ExtProc policies should use canonical `input.context.permission_sets` and the
+effective ceiling in `input.context.resource.scopes`. The OPA compatibility fields
+`granted_permission_sets` and `granted_permission_sets_available` remain unchanged in this
+increment, including disabled-mode serialization. Their possible removal is separate from
+response-field deprecation and requires a separately approved, versioned policy-input contract
+and migration, tracked in [issue #441](https://github.com/zalando-incubator/agentic-identity-broker/issues/441).
 
 Token exchange returns a still-valid stored access token immediately. If it expires within `token_refresh.lookahead_duration` (default `5m`) and has a usable refresh token, the broker submits background refresh work. The exchange does not wait for that work. A failed or dropped background refresh does not change the response. The lookahead window does not guarantee a minimum remaining lifetime for the returned token.
 
@@ -187,6 +194,12 @@ curl -X POST http://localhost:8000/oauth2/token \
 }
 ```
 
+## ExtProc delegation-bound result reuse
+
+Enabled grant context binds each delivered exchange-result handle to the permit’s effective scope set and grant-update instant. First claim is atomic; shared cache/flight results cannot be rebound. Initial mismatches compare-and-delete only the observed identity, preserve compatible replacements (including identical token bytes under a new identity), and otherwise exchange at most once more without stale fallback. An incompatible retry returns 503 `service_unavailable` / `exchange result binding unavailable`, with no forwarding, further retry or competing-entry deletion. Body validation precedes buffering/mutation; header-only validation follows policy allow. The original permit deadline is checked again before forwarding.
+
+The binding records local first-use ownership, not the grant actually read by broker exchange or the scopes of the provider token. A new handle may carry identical broader credentials after a grant change; provider-session re-authorization is necessary for upstream narrowing. Concurrent unbound first use retains this provenance limitation. Disabled behavior, TTL bounds, assertions, per-key singleflight and the five-second re-consent cooldown are unchanged. A mismatch adds only the Debug log field `grant_context_binding=mismatch`; no credentials, raw scopes, principal, grant contents or binding span/metric are emitted. See [AuthZEN consumer guidance](../api/authzen-evaluation.md#permit-bound-token-reuse) and [ADR 048 §10](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/adrs/048-authzen-delegation-pip.md#10-the-permit-governs-enabled-mode-token-reuse).
+
 ## Third-party token exchange errors
 
 Third-party token-exchange errors use the OAuth2 `error`, `error_description`, and optional `error_uri` fields.
@@ -196,9 +209,9 @@ Descriptions are credential-free summaries, not stable diagnostic identifiers. C
 |---|---|---|
 | 400 | `invalid_request` | The request is malformed or missing a required parameter. |
 | 400 | `invalid_target` | The `resource` matches no configured service, or repeated resource values identify distinct targets. |
-| 400 | `invalid_grant` | Rejected subject credentials, or a missing or unusable provider session. |
+| 400 | `invalid_grant` | Rejected subject credentials, a missing or unusable provider session, or human impersonation consent that is not ready. |
 | 401 | `invalid_client` | The `client_assertion` (or broker credentials) cannot be verified. |
-| 403 | `access_denied` | Missing, expired, or insufficient consent, or CEL policy denial. |
+| 403 | `access_denied` | Missing, expired, or insufficient consent for third-party exchange, or CEL policy denial. |
 | 500 | `server_error` | Configuration or infrastructure failure, including ambiguous registered resources. |
 
 ### 400 invalid_request
@@ -313,6 +326,16 @@ Grant coverage denials use the first applicable detail below. Scope unions, agen
 
 `grant_missing` and `grant_expired` retain their existing meanings. An originally empty scope union remains covered. `RequireAllScopes` bypasses the ceiling; an agent with no service requirements uses the permission-set union directly.
 
+Human impersonation uses different session diagnostics from third-party token-vault exchange. These consent conditions, and the shared grant details above, return `400 invalid_grant` with the consent `error_uri` and `reconsent` targeting `consent`. A repository error instead returns `500 server_error` with `grant_repository_unavailable` or `session_repository_unavailable` and no recovery URI.
+
+| Impersonation detail | Consent condition |
+|---|---|
+| `consent_included_session_missing` | A service included in the grant has no session. |
+| `consent_included_session_unusable` | An included session requires reauthentication, including observed refresh rejection. |
+| `consent_mandatory_session_missing` | A mandatory service has no session. |
+| `consent_mandatory_session_unusable` | A mandatory session requires reauthentication. |
+| `consent_mandatory_scope_insufficient` | A mandatory session lacks a required scope. |
+
 Missing, locally expired, scope-deficient, or provider-rejected sessions require `reauthenticate` targeting `provider_session`.
 Their OAuth response is `invalid_grant` with the service-specific OAuth2 initiation URL as `error_uri`; the encoded return URI targets `/sessions`.
 Provider refresh rejection and recorded local expiry are distinct causes.
@@ -378,18 +401,18 @@ OTel resources exclude process command arguments and command lines, including co
 
 The domain mutation service emits one successful operational record after persistence. Request handlers do not emit a second success or infer a mutation from the HTTP status. These synchronous logs are observations, not a durable transactional audit ledger.
 
-| Actions | Purpose-limited fields |
+| `event` | Purpose-limited fields |
 |---|---|
-| `grant_created`, `grant_updated` | Owner `principal`, `agent_id`, committed `grant_id`, `valid_until`, `created_at`, `updated_at`, and typed `{permission_set_id, included_service_ids}` entries. |
-| `grant_revoked` | Atomically deleted grant's owner, IDs, validity, update time and granted entries, plus `revoked_at`. |
-| `agent_created`, `agent_updated` | Registered `agent_id`, typed `permission_sets`, and `service_requirements` with service ID, requirement type, required scopes and all-scopes flag. |
-| `agent_deleted` | The primary agent ID actually deleted; no inferred grant cascade count or per-grant revocation claim. |
-| `permission_set_created`, `permission_set_updated` | `permission_set_id` and typed `service_scopes`. |
-| `permission_set_deleted` | The permission-set ID actually deleted. |
+| `consent.grant.created`, `consent.grant.updated` | Owner `principal`, `agent_id`, committed `grant_id`, `valid_until`, `created_at`, `updated_at`, and typed `{permission_set_id, included_service_ids}` entries. |
+| `consent.grant.revoked` | Atomically deleted grant's owner, IDs, validity, update time and granted entries, plus `revoked_at`. |
+| `agents.agent.created`, `agents.agent.updated` | Registered `agent_id`, typed `permission_sets`, and `service_requirements` with service ID, requirement type, required scopes and all-scopes flag. |
+| `agents.agent.deleted` | The primary agent ID actually deleted; no inferred grant cascade count or per-grant revocation claim. |
+| `permissionset.permission_set.created`, `permissionset.permission_set.updated` | `permission_set_id` and typed `service_scopes`. |
+| `permissionset.permission_set.deleted` | The permission-set ID actually deleted. |
 
 Audit timestamps use UTC RFC3339Nano. Indefinite grant validity is JSON `null`. Stored definition scopes are authorization metadata, not issued-token scope values; names, profile text, credentials, token/JWT material, arbitrary errors and sensitive URIs are excluded. None of these identity or snapshot fields are metric labels.
 
-Updates include applicable `previous_observed_*` validity, definition/inclusion and update-time fields only when that state was read before writing. They describe that observed state, not a transactionally guaranteed immediate predecessor. A raced initial consent upsert that updates another request's winning grant is `grant_updated`, with no fabricated previous snapshot. A sequential unchanged consent submission returns the existing grant without a mutation record; an actual successful definition Update remains audited.
+Updates include applicable `previous_observed_*` validity, definition/inclusion and update-time fields only when that state was read before writing. They describe that observed state, not a transactionally guaranteed immediate predecessor. A raced initial consent upsert that updates another request's winning grant is `consent.grant.updated`, with no fabricated previous snapshot. A sequential unchanged consent submission returns the existing grant without a mutation record; an actual successful definition Update remains audited.
 
 Validation or persistence failure, absent idempotent deletion, and rejected empty consent POSTs emit no successful mutation event. An empty POST cannot revoke an existing grant. Explicit consent DELETE retains 204 then 404 behavior; repeated absent agent or permission-set DELETEs remain 204 without false audits.
 
@@ -398,10 +421,10 @@ The existing request-security logger decorator supplies authenticated `actor` an
 ## User impersonation
 
 User impersonation is a separate RFC 8693 profile on this endpoint. It is available only
-when `oauth2_authorization_server.mode` is `local`. Proxy and hybrid modes reject the
-request without forwarding it upstream. Impersonation does not get a third-party token or
-accept `resource`. Eligible humans require an active user grant; eligible signed self-agent
-subjects do not, under ADR 045.
+when `oauth2_authorization_server.mode` is `local`. Proxy and hybrid modes reject it
+without upstream forwarding. Impersonation does not accept `resource` or return a
+third-party token. Human subjects require a browser-equivalent consent check.
+Eligible signed or predicate-bound unsigned self-agent subjects do not.
 
 The token contains subject claim `sub` and actor claim `act`. In RFC 8693 terms, this is
 delegation. This feature uses the name "impersonation" for operators. `act` preserves actor
@@ -465,7 +488,7 @@ issues an email claim.
 
 `allowed_subject_categories` is rule-local: omission means `[human]`; `[agent]` permits only agents and `[human, agent]` permits both (either order). A request is agent-category only when its signed subject credential verifies and its raw string `sub` exactly equals the audience-selected target UUID. An unsigned subject with that exact `sub` is agent-category only when the rule's authorization predicate binds `subject_token.sub`. A `sub` or extracted subject principal that is another registered agent's canonical UUID is rejected on every rule, without human fallback. Other subjects are human. No aliases, UUID normalization, principal-expression mapping or request category input selects agent issuance. Signed equality is ineligible on human-only/omitted rules even with active same-text delegation. Ineligibility falls through, and no eligible rule returns generic `403 access_denied` (`impersonation not permitted`) without `error_uri`.
 
-Every principal extraction and CEL authorization remains mandatory. Eligible agents skip delegation and credential email extraction, create no grant/session, and mint reserved `sub == agent_id == target UUID` with existing `act` and no category claim. Output email and audience remain policy-owned. Humans retain the extracted principal as minted subject and delegation principal. Missing/expired delegation is terminal `403 access_denied` with the established target consent `error_uri`; verifier failure is `500 server_error` without one. A denied human never retries as agent. Unsigned rules may list `agent`, but it has no effect; ADR 031 controls remain intact.
+Every principal extraction and CEL authorization remains mandatory. Eligible agents skip the human consent check and credential email extraction, create no grant/session, and mint reserved `sub == agent_id == target UUID` with existing `act` and no category claim. Output email and audience remain policy-owned. Humans retain the extracted principal as minted subject and consent principal. Their consent status uses the same checks as local browser `/oauth2/authorize`: active grant, current declared permission sets, usable sessions for every included service, and mandatory service presence, usable sessions, and required scopes. Missing, expired, or stale grants and unmet service conditions are terminal consent denials. A denied human never retries as an agent. An unsigned rule may list `agent`, but only an unsigned subject with a target-matching `sub` and a predicate that binds `subject_token.sub` qualifies.
 
 ### Response and errors
 
@@ -490,9 +513,31 @@ untrusted client assertion returns `invalid_client`. A valid request with no per
 returns `access_denied`. Errors do not expose credentials, signing keys, trust sources, or
 rejected scopes.
 
+For human consent denials, the broker returns the RFC 6749 token error
+`invalid_grant` with the recovery URI in the body. The response has no
+`WWW-Authenticate` header:
+
+```http
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+Cache-Control: no-store
+
+{"error":"invalid_grant","error_description":"User authorization is insufficient. Please re-consent.","error_uri":"https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"}
+```
+
+The consent page uses the target's canonical UUID, even when the request used a
+`canonical_id` audience suffix. Repository failures return `500 server_error`
+without `error_uri`. Browser `/oauth2/authorize` instead redirects to consent with
+sealed JWE state. Self-agent issuance does not check human consent.
+
+Third-party token-vault exchange reports the same grant problems as
+`403 access_denied` with the consent `error_uri`, and provider-session problems as
+`400 invalid_grant` with the service's authorization URL. Detect consent or session
+recovery by the presence of `error_uri`, not by status code.
+
 ### Audit events
 
-Each impersonation decision records a credential-free structured log event named `impersonation_decision`.
+Each impersonation decision records a credential-free structured log record with `event` `impersonation.decision.recorded`.
 The event contains the target, selected rule, validated credential roles, safe identities, OAuth error code, outcome, and `request_id`. After classification it also contains `subject_category` (`human` or `agent`); `subject_identity` is the represented/minted subject. It contains no wholesale claims.
 When one token-exchange grant and its audience identify an impersonation request, repeated nonempty parameters also produce this event before credential authentication.
 The event records `invalid_request` and the resolved target, without unvalidated identities or credential values.

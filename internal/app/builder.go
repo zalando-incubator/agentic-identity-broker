@@ -429,20 +429,20 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		return nil, fmt.Errorf("encryption configuration required: set encryption.memory.raw_key or encryption.aws_kms in configuration (no fallback)")
 	}
 
-	encryptor, branchKeyManager, err := awsencryption.NewEncryptionAdapter(&b.config.Encryption)
+	encryptor, branchKeyManager, err := awsencryption.NewEncryptionAdapter(&b.config.Encryption, b.logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize encryption adapter: %w", err)
 	}
 
 	if b.config.Encryption.AWSKMS != nil {
-		b.logger.Info("AWS KMS encryption adapter initialized",
+		b.logger.Info("aws kms encryption adapter initialized",
 			"dynamodb_table", b.config.Encryption.AWSKMS.DynamoDBTableName,
 			"dynamodb_region", b.config.Encryption.AWSKMS.DynamoDBRegion,
 			"branch_key_ttl", b.config.Encryption.AWSKMS.BranchKeyTTL,
 			"dynamodb_timeout", b.config.Encryption.AWSKMS.DynamoDBTimeout,
 			"branch_key_manager_wired", branchKeyManager != nil)
 	} else {
-		b.logger.Info("Memory encryption adapter initialized")
+		b.logger.Info("memory encryption adapter initialized")
 	}
 
 	if branchKeyManager != nil {
@@ -504,7 +504,8 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		).WithCIMDPublicURL(b.config.Server.EndUser.PublicURL).
 			WithDCRClientName(b.config.ThirdPartyOAuth2.ClientName).
 			WithUserSessions(b.storage.UserSessions()).
-			WithDiscoveryStatusWriter(b.storage.DiscoveryStatusWriter())
+			WithDiscoveryStatusWriter(b.storage.DiscoveryStatusWriter()).
+			WithServiceAccounts(b.storage.ServiceAccounts())
 	}
 
 	// Construct outbound CIMD key dependencies before the OAuth server-mode split.
@@ -628,7 +629,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 				var concreteFetcher *outboundhttp.Fetcher
 				var fetchErr error
 				if b.config.Security.SkipCIMDSSRFValidation {
-					b.logger.Warn("CIMD SSRF validation disabled — dev/test only, never use in production")
+					b.logger.Warn("cimd ssrf validation disabled; dev and test only, never use in production")
 					concreteFetcher, fetchErr = outboundhttp.NewFetcherInsecure(
 						ov.cimdConfig.FetchTimeout,
 						int64(ov.cimdConfig.MaxResponseBytes),
@@ -689,7 +690,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 				nil,
 				b.logger,
 			)
-			b.logger.Info("CIMD client resolution enabled",
+			b.logger.Info("cimd client resolution enabled",
 				"fetch_timeout", ov.cimdConfig.FetchTimeout,
 				"max_response_bytes", ov.cimdConfig.MaxResponseBytes,
 			)
@@ -966,7 +967,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			}
 			return errors.Join(jwtAuthenticator.Shutdown(ctx), prevErr)
 		}
-		b.logger.Info("JWT pre-authentication enabled",
+		b.logger.Info("jwt pre-authentication enabled",
 			"server", server.name,
 			"header_name", jwtCfg.HeaderName,
 			"verification", jwtCfg.Verification,
@@ -1016,8 +1017,11 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		Agents:             admin.NewAgentsHandler(agentService, app.ProviderService, app.PermissionSetService, b.logger),
 		Services:           admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
 		ProtectedResources: admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),
-		PermissionSets:     admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger),
-		CIMDClientKeys:     admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
+		ServiceAccounts: admin.NewServiceAccountsHandler(
+			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, b.logger),
+			app.ProviderService, b.logger),
+		PermissionSets: admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger),
+		CIMDClientKeys: admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
 	}
 	app.AdminHandlers.SessionSweep = admin.NewSessionSweepHandler(
 		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger), b.logger)
@@ -1137,7 +1141,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		impersonationIssuer = provider
 		grantHandler = enduser.NewLocalGrantStrategy(newLocalMintingStrategy(provider), b.logger)
 		proceedHandler = enduser.NewLocalProceedStrategy(newLocalCodeIssuer(provider), b.logger)
-		b.logger.Info("OAuth2 server mode: local — local token minting enabled",
+		b.logger.Info("oauth2 server mode local: local token minting enabled",
 			"issuer_uri", localIssuerURI,
 			"token_ttl", cfg.TokenTTL,
 		)
@@ -1160,7 +1164,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 
 		grantHandler = enduser.NewHybridTokenGrantStrategy(proxyGrant, localGrant, b.logger)
 		proceedHandler = enduser.NewHybridProceedStrategy(proxyProceed, localProceed, b.logger)
-		b.logger.Info("OAuth2 server mode: hybrid — proxy and local token minting enabled",
+		b.logger.Info("oauth2 server mode hybrid: proxy and local token minting enabled",
 			"issuer_uri", localIssuerURI,
 			"token_ttl", cfg.Local.TokenTTL,
 		)
@@ -1177,9 +1181,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			_, kidErr := svc.PublishJWKS(kidCtx)
 			kidCancel()
 			if errors.Is(kidErr, ports.ErrKidConflict) {
-				b.logger.Error("startup kid conflict in hybrid JWKS aggregation — /oauth2/jwks.json will return 500 until resolved", "error", kidErr)
+				b.logger.Error("startup kid conflict in hybrid jwks aggregation; /oauth2/jwks.json returns 500 until resolved", "error", kidErr)
 			} else if kidErr != nil {
-				b.logger.Warn("startup upstream JWKS probe failed — /oauth2/jwks.json will return 503 until upstream recovers", "error", kidErr)
+				b.logger.Warn("startup upstream jwks probe failed; /oauth2/jwks.json returns 503 until upstream recovers", "error", kidErr)
 			}
 			hybridPublisher = svc
 		}
@@ -1251,12 +1255,12 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			}
 		}
 
-		svc, err := impersonation.NewService(impCfg, b.newImpersonationJWKSFactory(upstreamClient, localProviders), b.storage.Agents(), impersonationIssuer, 0, b.logger, newUserDelegationVerifier(app.ConsentService), consentBaseURL)
+		svc, err := impersonation.NewService(impCfg, b.newImpersonationJWKSFactory(upstreamClient, localProviders), b.storage.Agents(), impersonationIssuer, 0, b.logger, newImpersonationConsentChecker(app.ConsentService), consentBaseURL)
 		if err != nil {
 			return nil, fmt.Errorf("failed to build impersonation service: %w", err)
 		}
 		impersonationService = svc
-		b.logger.Info("OAuth2 impersonation enabled", "audience_prefix", impCfg.AudiencePrefix, "rules", len(impCfg.Rules))
+		b.logger.Info("oauth2 impersonation enabled", "audience_prefix", impCfg.AudiencePrefix, "rules", len(impCfg.Rules))
 	}
 
 	app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticator(nil, nil)
@@ -1332,6 +1336,8 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticator(approvalJWTValidator, approvalCELEvaluator)
 	}
 
+	var authzenConfiguration *enduser.AuthZENConfigurationHandler
+	var authzenEvaluation *enduser.AuthZENEvaluationHandler
 	if tokenExchangeEnabled {
 		if app.ConsentService == nil {
 			return nil, fmt.Errorf("token exchange service requires consent service, but storage repositories (Agents, Services, UserGrants) are not available")
@@ -1351,6 +1357,13 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			return nil, fmt.Errorf("failed to create token exchange service: %w", err)
 		}
 		app.TokenExchangeService = tokenExchangeService
+
+		accessEvaluationService, err := tokenexchange.NewAccessEvaluationService(tokenExchangeService.GrantResolver(), app.ProviderService)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create access evaluation service: %w", err)
+		}
+		authzenConfiguration = enduser.NewAuthZENConfigurationHandler(b.config.Server.EndUser.PublicURL)
+		authzenEvaluation = &enduser.AuthZENEvaluationHandler{Evaluator: accessEvaluationService, Logger: b.logger}
 	}
 
 	app.jwksPublisherHealth = jwksPublisherHealth
@@ -1378,6 +1391,8 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			Impersonation: impersonationService,
 		},
 		OAuth2Metadata:       oauth2MetadataHandler,
+		AuthZENConfiguration: authzenConfiguration,
+		AuthZENEvaluation:    authzenEvaluation,
 		ApprovalCreate:       approval.NewCreateHandler(app.ApprovalService),
 		ApprovalGet:          approval.NewGetHandler(app.ApprovalService),
 		ApprovalApprove:      approval.NewApproveHandler(app.ApprovalService),

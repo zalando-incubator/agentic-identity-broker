@@ -130,7 +130,7 @@ func renderConsentPage(clientID, redirectURI, scope, state, codeChallenge, codeC
     <title>Authorization Request - Upstream OAuth2 Server</title>
     <style>
         body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
             max-width: 600px;
             margin: 50px auto;
             padding: 20px;

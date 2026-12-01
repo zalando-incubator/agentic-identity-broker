@@ -9,10 +9,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/oidcscope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/sessiontoken"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/urivalidation"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -203,10 +205,7 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 				continue
 			}
 			if !allowedSet[scope] {
-				errRedirect, buildURLErr := BuildErrorRedirectURL(req.RedirectURI, req.State, "invalid_scope", "requested scope is not permitted")
-				if buildURLErr != nil && s.logger != nil {
-					s.logger.ErrorContext(ctx, "failed to build error redirect URL", "redirect_uri", req.RedirectURI, "error", buildURLErr)
-				}
+				errRedirect := s.errorRedirectURL(ctx, req, agent.ID, "invalid_scope", "requested scope is not permitted")
 				return &ports.AuthorizationDecision{
 					Action:      "error",
 					ErrorCode:   "invalid_scope",
@@ -217,147 +216,71 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 		}
 	}
 
-	// Step 2: Check if user has active grant for this agent
-	grant, err := s.grantRepo.FindByPrincipalAndAgent(ctx, principal, agent.ID)
-	if err != nil && !errors.Is(err, ports.ErrNotFound) {
-		// redirect_uri is validated above so a redirect-with-error is safe here.
-		errRedirect, buildURLErr := BuildErrorRedirectURL(req.RedirectURI, req.State, "server_error", "server error")
-		if buildURLErr != nil && s.logger != nil {
-			s.logger.ErrorContext(ctx, "failed to build error redirect URL", "redirect_uri", req.RedirectURI, "error", buildURLErr)
-		}
-		return &ports.AuthorizationDecision{
-			Action:      "error",
-			ErrorCode:   "server_error",
-			ErrorDesc:   "Failed to check grant",
-			RedirectURL: errRedirect,
-		}, nil
-	}
-
-	// Step 3: Determine action based on grant status
-	needsConsent := grant == nil || !grant.IsActive()
-	if !needsConsent {
-		for _, entry := range grant.GrantedPermissionSets {
-			if !slices.ContainsFunc(agent.PermissionSets, func(declared storage.AgentPermissionSetEntry) bool {
-				return declared.PermissionSetID == entry.PermissionSetID
-			}) {
-				needsConsent = true
-				break
-			}
-		}
-	}
-	if needsConsent {
-		consentURL, buildErr := s.buildConsentURL(ctx, req, principal, agent, cimdMeta)
-		if buildErr != nil {
-			if s.logger != nil {
-				s.logger.ErrorContext(ctx, "failed to build consent URL", "error", buildErr)
-			}
-			errRedirect, buildURLErr := BuildErrorRedirectURL(req.RedirectURI, req.State, "server_error", "server error")
-			if buildURLErr != nil && s.logger != nil {
-				s.logger.ErrorContext(ctx, "failed to build error redirect URL", "redirect_uri", req.RedirectURI, "error", buildURLErr)
-			}
-			return &ports.AuthorizationDecision{
-				Action:      "error",
-				ErrorCode:   "server_error",
-				ErrorDesc:   "Failed to initiate consent session",
-				RedirectURL: errRedirect,
-			}, nil
-		}
-		return ports.ConsentDecision(consentURL), nil
-	}
-
-	// Step 4: Check that every service included in the grant has a usable session.
-	// A missing or unusable session sends the user to consent to reconnect or deselect it.
-	unusableServiceID, unusableReason, err := s.anyDelegatedSessionUnusable(ctx, principal, grant.GrantedPermissionSets)
+	consentStatus, err := consent.CheckConsent(ctx, s.grantRepo, s.sessionRepo, principal, agent)
 	if err != nil {
-		errRedirect, buildURLErr := BuildErrorRedirectURL(req.RedirectURI, req.State, "server_error", "server error")
-		if buildURLErr != nil && s.logger != nil {
-			s.logger.ErrorContext(ctx, "failed to build error redirect URL", "redirect_uri", req.RedirectURI, "error", buildURLErr)
+		if s.logger != nil {
+			if consentStatus.ServiceID.IsZero() {
+				s.logger.ErrorContext(ctx, "consent check failed", "agent_id", agent.ID, "reason", consentStatus.Reason)
+			} else {
+				s.logger.ErrorContext(ctx, "consent check failed", "agent_id", agent.ID,
+					"service_id", consentStatus.ServiceID, "reason", consentStatus.Reason)
+			}
 		}
 		return &ports.AuthorizationDecision{
-			Action:      "error",
-			ErrorCode:   "server_error",
-			ErrorDesc:   "Failed to check session status",
-			RedirectURL: errRedirect,
+			Action: "error", ErrorCode: "server_error",
+			ErrorDesc:   "Failed to check consent status",
+			RedirectURL: s.errorRedirectURL(ctx, req, agent.ID, "server_error", "server error"),
 		}, nil
 	}
-	if unusableReason != "" {
+
+	switch consentStatus.Reason {
+	case ports.ConsentReady:
+	case ports.ConsentGrantMissing, ports.ConsentGrantExpired, ports.ConsentPermissionSetUndeclared:
+	case ports.ConsentIncludedSessionMissing, ports.ConsentIncludedSessionUnusable:
 		if s.logger != nil {
-			s.logger.WarnContext(ctx,
-				"DelegatedSessionUnusable",
-				"agent_id", agent.ID,
-				"principal", principal,
-				"service_id", unusableServiceID,
-				"reason", unusableReason,
-			)
+			reason := "session_missing"
+			if consentStatus.Reason == ports.ConsentIncludedSessionUnusable {
+				reason = "reauthentication_required"
+			}
+			s.logger.WarnContext(ctx, "delegated session unusable",
+				"event", "oauth2.delegated_session.unusable", "agent_id", agent.ID,
+				"principal", principal, "service_id", consentStatus.ServiceID, "reason", reason)
 		}
+	case ports.ConsentMandatorySessionMissing, ports.ConsentMandatorySessionUnusable, ports.ConsentMandatoryScopeInsufficient:
+		if s.logger != nil {
+			attrs := []any{"event", "oauth2.mandatory_requirement.not_met", "agent_id", agent.ID,
+				"service_id", consentStatus.ServiceID}
+			switch consentStatus.Reason {
+			case ports.ConsentMandatorySessionUnusable:
+				attrs = append(attrs, "reason", "reauthentication_required")
+			case ports.ConsentMandatoryScopeInsufficient:
+				attrs = append(attrs, "reason", "scope_mismatch",
+					"required_scopes", consentStatus.RequiredScopes, "actual_scopes", consentStatus.SessionScopes)
+			default:
+				attrs = append(attrs, "reason", "session_not_found")
+			}
+			s.logger.WarnContext(ctx, "mandatory requirement not met", attrs...)
+		}
+	default:
+		if s.logger != nil {
+			s.logger.ErrorContext(ctx, "unknown consent status", "agent_id", agent.ID)
+		}
+		return ports.ErrorDecision("server_error", "Failed to check consent status",
+			s.errorRedirectURL(ctx, req, agent.ID, "server_error", "server error")), nil
+	}
+	if consentStatus.Reason != ports.ConsentReady {
 		consentURL, buildErr := s.buildConsentURL(ctx, req, principal, agent, cimdMeta)
 		if buildErr != nil {
 			if s.logger != nil {
-				s.logger.ErrorContext(ctx, "failed to build consent URL", "error", buildErr)
-			}
-			errRedirect, buildURLErr := BuildErrorRedirectURL(req.RedirectURI, req.State, "server_error", "server error")
-			if buildURLErr != nil && s.logger != nil {
-				s.logger.ErrorContext(ctx, "failed to build error redirect URL", "redirect_uri", req.RedirectURI, "error", buildURLErr)
+				s.logger.ErrorContext(ctx, "failed to build consent url", "error", buildErr)
 			}
 			return &ports.AuthorizationDecision{
-				Action:      "error",
-				ErrorCode:   "server_error",
+				Action: "error", ErrorCode: "server_error",
 				ErrorDesc:   "Failed to initiate consent session",
-				RedirectURL: errRedirect,
+				RedirectURL: s.errorRedirectURL(ctx, req, agent.ID, "server_error", "server error"),
 			}, nil
 		}
 		return ports.ConsentDecision(consentURL), nil
-	}
-
-	// Step 5: Validate mandatory service requirements.
-	if len(agent.ServiceRequirements) > 0 {
-		err := s.validateMandatoryRequirements(ctx, principal.String(), agent)
-		if err != nil {
-			var storageErr *storage.StorageError
-			if errors.As(err, &storageErr) {
-				if s.logger != nil {
-					s.logger.ErrorContext(ctx,
-						"MandatoryRequirementStorageFailure",
-						"agent_id", agent.ID,
-						"error", err.Error(),
-					)
-				}
-				errRedirect, buildURLErr := BuildErrorRedirectURL(req.RedirectURI, req.State, "server_error", "server error")
-				if buildURLErr != nil && s.logger != nil {
-					s.logger.ErrorContext(ctx, "failed to build error redirect URL", "redirect_uri", req.RedirectURI, "error", buildURLErr)
-				}
-				return &ports.AuthorizationDecision{
-					Action:      "error",
-					ErrorCode:   "server_error",
-					ErrorDesc:   "Failed to validate service requirements",
-					RedirectURL: errRedirect,
-				}, nil
-			}
-			if s.logger != nil {
-				s.logger.WarnContext(ctx,
-					"MandatoryRequirementNotMet",
-					"agent_id", agent.ID,
-					"error", err.Error(),
-				)
-			}
-			consentURL, buildErr := s.buildConsentURL(ctx, req, principal, agent, cimdMeta)
-			if buildErr != nil {
-				if s.logger != nil {
-					s.logger.ErrorContext(ctx, "failed to build consent URL", "error", buildErr)
-				}
-				errRedirect, buildURLErr := BuildErrorRedirectURL(req.RedirectURI, req.State, "server_error", "server error")
-				if buildURLErr != nil && s.logger != nil {
-					s.logger.ErrorContext(ctx, "failed to build error redirect URL", "redirect_uri", req.RedirectURI, "error", buildURLErr)
-				}
-				return &ports.AuthorizationDecision{
-					Action:      "error",
-					ErrorCode:   "server_error",
-					ErrorDesc:   "Failed to initiate consent session",
-					RedirectURL: errRedirect,
-				}, nil
-			}
-			return ports.ConsentDecision(consentURL), nil
-		}
 	}
 
 	// Active grant exists and all mandatory requirements satisfied — proceed.
@@ -369,10 +292,7 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 		var urlErr error
 		upstreamURL, urlErr = s.buildUpstreamAuthorizeURL(ctx, req, agent)
 		if urlErr != nil {
-			errRedirect, buildURLErr := BuildErrorRedirectURL(req.RedirectURI, req.State, "server_error", "server error")
-			if buildURLErr != nil && s.logger != nil {
-				s.logger.ErrorContext(ctx, "failed to build error redirect URL", "redirect_uri", req.RedirectURI, "error", buildURLErr)
-			}
+			errRedirect := s.errorRedirectURL(ctx, req, agent.ID, "server_error", "server error")
 			return &ports.AuthorizationDecision{
 				Action:      "error",
 				ErrorCode:   "server_error",
@@ -382,10 +302,7 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 		}
 	}
 	if upstreamURL == "" && s.config.UpstreamAuthorizeEndpoint != "" && agent.ClientType() == storage.ProxyClient {
-		errRedirect, buildURLErr := BuildErrorRedirectURL(req.RedirectURI, req.State, "server_error", "agent missing upstream client_id")
-		if buildURLErr != nil && s.logger != nil {
-			s.logger.ErrorContext(ctx, "failed to build error redirect URL", "redirect_uri", req.RedirectURI, "error", buildURLErr)
-		}
+		errRedirect := s.errorRedirectURL(ctx, req, agent.ID, "server_error", "agent missing upstream client_id")
 		return &ports.AuthorizationDecision{
 			Action:      "error",
 			ErrorCode:   "server_error",
@@ -402,6 +319,21 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 // Feature 021: uses agent.ClientID (upstream OAuth2 client ID) instead of req.ClientID
 // (which is now the broker's internal agent UUID). When MultiAgentClient.Enabled,
 // appends the agent's internal UUID as the configured AgentIDParamName query parameter.
+// errorRedirectURL builds the client error redirect for a validated redirect_uri. It returns
+// "" when the URI cannot carry the error. The log names the registered agent, not the URI.
+func (s *AuthorizationService) errorRedirectURL(ctx context.Context, req *ports.AuthorizationRequest, agentID id.AgentID, errorCode, errorDescription string) string {
+	redirect, err := BuildErrorRedirectURL(req.RedirectURI, req.State, errorCode, errorDescription)
+	if err != nil {
+		if s.logger != nil {
+			s.logger.ErrorContext(ctx, "failed to build error redirect url",
+				"agent_id", agentID,
+				"reason", "invalid_redirect_uri")
+		}
+		return ""
+	}
+	return redirect
+}
+
 func (s *AuthorizationService) buildUpstreamAuthorizeURL(ctx context.Context, req *ports.AuthorizationRequest, agent *storage.Agent) (string, error) {
 	u, err := url.Parse(s.config.UpstreamAuthorizeEndpoint)
 	if err != nil {
@@ -436,10 +368,11 @@ func (s *AuthorizationService) buildUpstreamAuthorizeURL(ctx context.Context, re
 	if s.config.MultiAgentClient.Enabled {
 		q.Set(s.config.MultiAgentClient.AgentIDParamName, agent.ID.String())
 		if s.logger != nil {
-			s.logger.InfoContext(ctx, "AgentIDParamInjected",
+			s.logger.InfoContext(ctx, "agent id parameter injected",
+				"event", "oauth2.agent_id_param.injected",
 				"agent_id", agent.ID.String(),
 				"param_name", s.config.MultiAgentClient.AgentIDParamName,
-				"upstream_url", s.config.UpstreamAuthorizeEndpoint,
+				"upstream_url", security.RedactURL(s.config.UpstreamAuthorizeEndpoint),
 			)
 		}
 	}
@@ -539,134 +472,4 @@ func (s *AuthorizationService) GenerateMetadata(ctx context.Context) (*ports.Met
 	}
 
 	return metadata, nil
-}
-
-// anyDelegatedSessionUnusable reports the first service included in the grant whose
-// session is missing or no longer usable, with the reason. Only services listed in the
-// IncludedServiceIDs of a granted permission set entry are checked (FR-022 of Feature 019),
-// so sessions for services the user did not include never force consent.
-func (s *AuthorizationService) anyDelegatedSessionUnusable(ctx context.Context, principal id.Principal, grantEntries []storage.GrantedPermissionSetEntry) (id.ServiceID, string, error) {
-	relevantServices := make(map[id.ServiceID]bool)
-	for _, entry := range grantEntries {
-		for _, svcID := range entry.IncludedServiceIDs {
-			relevantServices[svcID] = true
-		}
-	}
-
-	// Use per-service lookup so sessions that require reauthentication stay visible.
-	// ListActiveByPrincipal filters those out; FindByPrincipalAndService returns them.
-	for svcID := range relevantServices {
-		session, err := s.sessionRepo.FindByPrincipalAndService(ctx, principal, svcID)
-		if err != nil {
-			return id.ServiceID{}, "", fmt.Errorf("failed to find session for service %s: %w", svcID, err)
-		}
-		if session == nil {
-			return svcID, "session_missing", nil
-		}
-		if session.RequiresReauthentication() {
-			return svcID, "reauthentication_required", nil
-		}
-	}
-	return id.ServiceID{}, "", nil
-}
-
-// validateMandatoryRequirements checks that user has active sessions for all mandatory services
-// with required scopes. Returns error if any mandatory requirement is not satisfied.
-// Optional requirements are ignored and never block authorization.
-func (s *AuthorizationService) validateMandatoryRequirements(
-	ctx context.Context,
-	principal string,
-	agent *storage.Agent,
-) error {
-	// If agent has no service requirements, nothing to validate
-	if len(agent.ServiceRequirements) == 0 {
-		return nil
-	}
-
-	// Check each mandatory requirement
-	for _, req := range agent.ServiceRequirements {
-		// Skip optional requirements
-		if !req.IsMandatory() {
-			continue
-		}
-
-		// Verify user has active session for this service.
-		// FindByPrincipalAndService returns (nil, nil) when no session exists — that is
-		// not an error condition per the port contract; check nil separately.
-		session, err := s.sessionRepo.FindByPrincipalAndService(ctx, id.Principal(principal), req.ServiceID)
-		if err != nil {
-			return fmt.Errorf("failed to check session for service %s: %w", req.ServiceID, err)
-		}
-		if session == nil {
-			if s.logger != nil {
-				s.logger.WarnContext(ctx,
-					"MandatoryRequirementNotMet",
-					"agent_id", agent.ID,
-					"service_id", req.ServiceID,
-					"reason", "session_not_found",
-				)
-			}
-			return fmt.Errorf("session_required: user does not have required session for service %s", req.ServiceID)
-		}
-
-		if session.RequiresReauthentication() {
-			if s.logger != nil {
-				s.logger.WarnContext(ctx,
-					"MandatoryRequirementNotMet",
-					"agent_id", agent.ID,
-					"service_id", req.ServiceID,
-					"reason", "reauthentication_required",
-				)
-			}
-			return fmt.Errorf("reauthentication_required: user session requires reauthentication for service %s", req.ServiceID)
-		}
-
-		// Check if session scopes include all required scopes (superset check)
-		if !s.hasRequiredScopes(session.Scope, req.RequiredScopes) {
-			if s.logger != nil {
-				s.logger.WarnContext(ctx,
-					"MandatoryRequirementNotMet",
-					"agent_id", agent.ID,
-					"service_id", req.ServiceID,
-					"reason", "scope_mismatch",
-					"required_scopes", req.RequiredScopes,
-					"actual_scopes", session.Scope,
-				)
-			}
-			return fmt.Errorf("scope_mismatch: user session lacks required scopes for service %s", req.ServiceID)
-		}
-	}
-
-	// All mandatory requirements satisfied
-	return nil
-}
-
-// hasRequiredScopes checks if sessionScopes is a superset of requiredScopes (case-sensitive).
-// Returns true if sessionScopes contains all scopes in requiredScopes, allowing for extra scopes.
-// Returns true if requiredScopes is empty or nil (no requirements).
-func (s *AuthorizationService) hasRequiredScopes(sessionScopes []string, requiredScopes []string) bool {
-	// If no required scopes, always pass
-	if len(requiredScopes) == 0 {
-		return true
-	}
-
-	// If required scopes exist but session has none, fail
-	if len(sessionScopes) == 0 {
-		return false
-	}
-
-	// Build map of session scopes for efficient lookup
-	sessionScopeMap := make(map[string]bool)
-	for _, scope := range sessionScopes {
-		sessionScopeMap[scope] = true
-	}
-
-	// Check that all required scopes exist in session scopes
-	for _, required := range requiredScopes {
-		if !sessionScopeMap[required] {
-			return false
-		}
-	}
-
-	return true
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
@@ -554,7 +555,7 @@ func TestCreateAuditContainsOnlyDefensiveTypedDefinitions(t *testing.T) {
 	agent.ServiceRequirements[1].RequireAllScopes = false
 	fields := agentAuditFields(t, capture.records[0])
 	require.Len(t, fields, 4)
-	assert.Equal(t, "agent_created", fields["action"])
+	assert.Equal(t, "agents.agent.created", fields["event"])
 	assert.Equal(t, want.ID, fields["agent_id"])
 	assert.Equal(t, want.PermissionSets, fields["permission_sets"])
 	assert.Equal(t, want.ServiceRequirements, fields["service_requirements"])
@@ -603,7 +604,7 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 	agent.ServiceRequirements[0].RequiredScopes[0] = "mutated"
 	fields := agentAuditFields(t, capture.records[0])
 	require.Len(t, fields, 7)
-	assert.Equal(t, "agent_updated", fields["action"])
+	assert.Equal(t, "agents.agent.updated", fields["event"])
 	assert.Equal(t, previous.ID, fields["agent_id"])
 	assert.Equal(t, wantNew.PermissionSets, fields["permission_sets"])
 	assert.Equal(t, wantNew.ServiceRequirements, fields["service_requirements"])
@@ -623,7 +624,7 @@ func TestUpdateAuditsSuccessfulUnchangedDefinition(t *testing.T) {
 	require.NoError(t, svc.Update(context.Background(), agent.ID, agent, UpdateInput{}))
 	assert.Equal(t, 1, writes)
 	require.Len(t, capture.records, 1)
-	assert.Equal(t, "agent_updated", agentAuditFields(t, capture.records[0])["action"])
+	assert.Equal(t, "agents.agent.updated", agentAuditFields(t, capture.records[0])["event"])
 }
 
 func TestFailedAgentMutationsEmitNoSuccessfulAudit(t *testing.T) {
@@ -691,6 +692,28 @@ func TestDeleteAuditCarriesContextAndNoInventedIdentity(t *testing.T) {
 	assert.Equal(t, "operation-context", capture.contexts[0].Value(agentAuditContextKey{}))
 	fields := agentAuditFields(t, capture.records[0])
 	require.Len(t, fields, 2)
-	assert.Equal(t, "agent_deleted", fields["action"])
+	assert.Equal(t, "agents.agent.deleted", fields["event"])
 	assert.Equal(t, agentID, fields["agent_id"])
+}
+
+func TestUpdateReplacesObjectMetadata(t *testing.T) {
+	stored, err := model.NewObjectMetadata(map[string]string{"tier": "gold"}, map[string]string{"note": "x"})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name  string
+		value model.ObjectMetadata
+	}{
+		{"omitted becomes empty", model.ObjectMetadata{}},
+		{"labels only", model.RestoreObjectMetadata(map[string]string{"tier": "silver"}, nil)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newMockAgentRepo()
+			existing := &storage.Agent{ID: id.NewAgentID(), DisplayName: "A", Description: "A", PermissionSets: testPermissionSets(), ObjectMetadata: stored}
+			repo.agents[existing.ID] = existing
+			svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.DiscardHandler), false, nil)
+			desired := &storage.Agent{DisplayName: "A", Description: "A", PermissionSets: testPermissionSets(), ObjectMetadata: tc.value}
+			require.NoError(t, svc.Update(context.Background(), existing.ID, desired, UpdateInput{}))
+			assert.True(t, repo.agents[existing.ID].ObjectMetadata.Equal(tc.value))
+		})
+	}
 }

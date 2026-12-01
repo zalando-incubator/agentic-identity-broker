@@ -55,6 +55,11 @@ func TestDiagnosticClassificationContract(t *testing.T) {
 		{FailureDetail("grant_service_requirement_excluded"), StageGrantAuthorization, OutcomeAuthorizationDenied, RecoveryReconsent, TargetConsent},
 		{FailureDetail("grant_scope_intersection_empty"), StageGrantAuthorization, OutcomeAuthorizationDenied, RecoveryReconsent, TargetConsent},
 		{DetailGrantRepositoryUnavailable, StageGrantAuthorization, OutcomeInfrastructureError, RecoveryRetry, TargetNone},
+		{DetailConsentIncludedSessionMissing, StageSessionLookup, OutcomeAuthorizationDenied, RecoveryReconsent, TargetConsent},
+		{DetailConsentIncludedSessionUnusable, StageSessionLookup, OutcomeAuthorizationDenied, RecoveryReconsent, TargetConsent},
+		{DetailConsentMandatorySessionMissing, StageSessionLookup, OutcomeAuthorizationDenied, RecoveryReconsent, TargetConsent},
+		{DetailConsentMandatorySessionUnusable, StageSessionLookup, OutcomeAuthorizationDenied, RecoveryReconsent, TargetConsent},
+		{DetailConsentMandatoryScopeInsufficient, StageScopeValidation, OutcomeAuthorizationDenied, RecoveryReconsent, TargetConsent},
 		{DetailSessionMissing, StageSessionLookup, OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession},
 		{DetailAccessTokenExpired, StageSessionLookup, OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession},
 		{DetailRefreshUnavailable, StageSessionLookup, OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession},
@@ -173,7 +178,7 @@ func TestSharedExchangeErrorEnrichmentIsImmutable(t *testing.T) {
 			uri := fmt.Sprintf("https://broker.example/agents/%d", i)
 			validUntil := time.Date(2026, time.February, i+1, 3, 4, 5, i, time.UTC)
 			grant := &storage.UserGrant{ID: id.NewGrantID(), UpdatedAt: validUntil.Add(-time.Hour), ValidUntil: &validUntil}
-			authorization := authorizationRef(id.NewAgentID(), grant)
+			authorization := authorizationRef(id.Principal("alice@example.com"), id.NewAgentID(), grant)
 			diagnostic := NewDiagnostic(StageRefresh, DetailCallerCanceled)
 			observed := original.WithObservation(diagnostic, service, authorization)
 			*grant.ValidUntil = grant.ValidUntil.Add(time.Hour)
