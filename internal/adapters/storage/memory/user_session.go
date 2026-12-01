@@ -55,13 +55,16 @@ func (r *InMemoryUserSessionRepository) create(ctx context.Context, session *sto
 	if err := session.Validate(); err != nil {
 		return nil, err
 	}
-	if r.issuerSessionGate != nil {
-		r.issuerSessionGate.RLock()
-		defer r.issuerSessionGate.RUnlock()
-	}
 	operation := "CreateIfAbsent"
 	if replace {
 		operation = "Create"
+	}
+	if session.PrincipalKind != "" && session.PrincipalKind != storage.PrincipalKindHuman {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "the session repository stores human sessions only")
+	}
+	if r.issuerSessionGate != nil {
+		r.issuerSessionGate.RLock()
+		defer r.issuerSessionGate.RUnlock()
 	}
 	if err := r.currentDiscoveryStateError(session, operation); err != nil {
 		return nil, err
@@ -487,9 +490,10 @@ func cloneUserSession(session *storage.UserSession) *storage.UserSession {
 	return &clone
 }
 
-// Helper function
+// principalServiceKey indexes a human session. The kind is part of the session's identity;
+// this repository stores human sessions only.
 func principalServiceKey(principal id.Principal, serviceID id.ServiceID) string {
-	return principal.String() + "#" + serviceID.String()
+	return string(storage.PrincipalKindHuman) + ":" + principal.String() + "#" + serviceID.String()
 }
 
 func (r *InMemoryUserSessionRepository) lockSession(ctx context.Context, key string) (*sessionLock, error) {

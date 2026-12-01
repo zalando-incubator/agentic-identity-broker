@@ -736,3 +736,33 @@ func TestDeleteAuditCarriesContextAndNoInventedIdentity(t *testing.T) {
 	assert.Equal(t, "permissionset.permission_set.deleted", fields["event"])
 	assert.Equal(t, psID, fields["permission_set_id"])
 }
+
+// forbiddenGrantRepository panics on any call: widening a set never reads or changes grants.
+type forbiddenGrantRepository struct{ ports.UserGrantRepository }
+
+// Scenario 6 of User Story 3 in specs/20261127-144837-agent-grants/spec.md: adding a scope to a
+// permission set that an agent grant contains is accepted and changes no grant (FR-013).
+func TestUpdateWideningASetLeavesGrantsAlone(t *testing.T) {
+	serviceID := id.NewServiceID()
+	stored := &storage.PermissionSet{
+		ID: id.NewPermissionSetID(), Name: "Platform operator", Description: "Operate",
+		ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID, Scopes: []string{"read", "write"}, RequirementType: storage.RequirementTypeOptional}},
+		CreatedAt:     time.Now(), UpdatedAt: time.Now(),
+	}
+	widened := stored.Copy()
+	widened.ServiceScopes[0].Scopes = []string{"read", "write", "admin"}
+	var written *storage.PermissionSet
+	repo := &mockPermissionSetRepository{
+		getFunc: func(context.Context, id.PermissionSetID) (*storage.PermissionSet, error) { return stored.Copy(), nil },
+		updateFunc: func(_ context.Context, input *storage.PermissionSet) error {
+			written = input.Copy()
+			return nil
+		},
+	}
+
+	err := NewPermissionSetService(repo, forbiddenGrantRepository{}, slog.Default()).Update(context.Background(), widened)
+
+	require.NoError(t, err)
+	require.NotNil(t, written)
+	assert.Equal(t, []string{"read", "write", "admin"}, written.ServiceScopes[0].Scopes)
+}

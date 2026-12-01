@@ -138,7 +138,7 @@ ptr/               Pointer helper
 
 ### Handler Structs
 
-**AdminHandlers**: `Agents`, `Services`, `ProtectedResources`, `ServiceAccounts`, `PermissionSets`, `ClientCredentials`, `SigningKeys`, `CIMDClientKeys`, `SessionSweep`.
+**AdminHandlers**: `Agents`, `Services`, `ProtectedResources`, `ServiceAccounts`, `AgentGrants`, `PermissionSets`, `ClientCredentials`, `SigningKeys`, `CIMDClientKeys`, `SessionSweep`.
 
 **EnduserHandlers**: consent, session, OAuth2, JWKS, CIMD metadata, approval, and SPA handlers.
 
@@ -179,8 +179,10 @@ Keep adapter records in adapter packages.
 | `Agent` | `domain/storage/` | ID, ClientID, DisplayName, Description, ServiceRequirements |
 | `ThirdpartyOAuth2ProviderEntity` | `domain/model/` | ID, DisplayName, ClientID, Secret, Scopes, ProtectedResources |
 | `ServiceAccount` | `domain/model/` | ID, ServiceID, CanonicalID, Kind, Scopes (ceiling), encrypted Credential, Summary, CredentialExpiresAt, Version |
-| `UserGrant` | `domain/storage/` | ID, principal, agent ID, permission sets, validity |
-| `UserSession` | `domain/storage/` | ID, principal, service ID, encrypted tokens, expiry |
+| `UserGrant` | `domain/storage/` | ID, principal, principal kind, agent ID, permission sets, validity |
+| `UserSession` | `domain/storage/` | ID, principal, principal kind, service ID, encrypted tokens, expiry |
+| `AgentGrant` | `domain/storage/` | Grant (a `UserGrant` of kind `agent` whose principal is the agent UUID), service-account Bindings, Version |
+| `PrincipalKind` | `domain/storage/` | `human` or `agent`; part of grant and session identity; the human ports never return it |
 
 ## Port Interfaces Quick Reference
 

@@ -324,12 +324,12 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 
 	// FR-018: Validate that every IncludedServiceID is declared in the referenced
 	// permission set's ServiceScopes.
-	if err := s.validateScopeInclusionWithResolved(ctx, req.GrantedPermissionSets, resolvedPS); err != nil {
+	if err := validateScopeInclusionWithResolved(ctx, req.GrantedPermissionSets, resolvedPS); err != nil {
 		return nil, err
 	}
 
 	// T047: Validate mandatory PS presence and service ID subset.
-	if err := s.validateGrantStructureWithResolved(ctx, agent, req.GrantedPermissionSets, resolvedPS); err != nil {
+	if err := validateGrantStructureWithResolved(ctx, agent, req.GrantedPermissionSets, resolvedPS); err != nil {
 		return nil, err
 	}
 
@@ -482,7 +482,7 @@ func (s *Service) ValidateSubmission(ctx context.Context, agent *storage.Agent, 
 // 2. All mandatory permission_set_ids for the agent are present
 // 3. Mandatory PS entries must have len(IncludedServiceIDs) >= 1
 // 4. For each PS entry, included_service_ids is a subset of PS ServiceScope ∩ agent SR
-func (s *Service) validateGrantStructureWithResolved(_ context.Context, agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, resolvedSets []*storage.PermissionSet) error {
+func validateGrantStructureWithResolved(_ context.Context, agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, resolvedSets []*storage.PermissionSet) error {
 	if len(agent.PermissionSets) == 0 {
 		return fmt.Errorf("%w: agent must declare at least one permission set", ErrMissingMandatoryPS)
 	}
@@ -738,7 +738,7 @@ func (s *Service) VerifyAgentAccess(ctx context.Context, principal id.Principal,
 // grant entry is present in the referenced permission set's ServiceScopes (FR-018).
 // Accepts pre-resolved permission sets to avoid a redundant GetByIDs call.
 // Returns ErrInvalidScopes if any included service is not declared in the PS.
-func (s *Service) validateScopeInclusionWithResolved(_ context.Context, entries []storage.GrantedPermissionSetEntry, resolvedSets []*storage.PermissionSet) error {
+func validateScopeInclusionWithResolved(_ context.Context, entries []storage.GrantedPermissionSetEntry, resolvedSets []*storage.PermissionSet) error {
 	if len(entries) == 0 {
 		return nil
 	}

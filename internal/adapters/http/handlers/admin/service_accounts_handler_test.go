@@ -83,10 +83,10 @@ func (r *countingServiceAccountRepo) Delete(ctx context.Context, s id.ServiceID,
 	return r.ServiceAccountRepository.Delete(ctx, s, a, v)
 }
 
-type boundBindings struct{ bound bool }
+type boundBindings struct{ agents []id.AgentID }
 
-func (b *boundBindings) IsBound(context.Context, id.ServiceAccountID) (bool, error) {
-	return b.bound, nil
+func (b *boundBindings) BindingAgents(context.Context, id.ServiceAccountID) ([]id.AgentID, error) {
+	return b.agents, nil
 }
 
 type saHandlerHarness struct {
@@ -207,6 +207,7 @@ func assertErrorBody(t *testing.T, w *httptest.ResponseRecorder, status int, cod
 	var body ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	assert.Equal(t, ErrorResponse{Error: code, Message: message}, body)
+	assert.NotContains(t, decodeObject(t, w), "bound_by_agents", "only the bound-account conflict lists agents")
 }
 
 // assertNoCredential checks responses, logs and spans for every JWT the harness created.
@@ -494,10 +495,16 @@ func TestServiceAccountsHandler_Delete(t *testing.T) {
 	stale := h.do(t, http.MethodDelete, path, saTestOperator, map[string]string{"If-Match": `"2"`}, "")
 	assertErrorBody(t, stale, http.StatusPreconditionFailed, "precondition failed", "service account was changed; read it again and retry")
 
-	h.bindings.bound = true
+	first, second := id.NewAgentID(), id.NewAgentID()
+	if first.String() > second.String() {
+		first, second = second, first
+	}
+	h.bindings.agents = []id.AgentID{first, second}
 	bound := h.do(t, http.MethodDelete, path, saTestOperator, nil, "")
-	assertErrorBody(t, bound, http.StatusConflict, "conflict", "service account is bound by an agent grant")
-	h.bindings.bound = false
+	require.Equal(t, http.StatusConflict, bound.Code, bound.Body.String())
+	assert.Equal(t, "application/json", bound.Header().Get("Content-Type"))
+	assert.JSONEq(t, `{"error":"conflict","message":"service account is bound by an agent grant","bound_by_agents":["`+first.String()+`","`+second.String()+`"]}`, bound.Body.String())
+	h.bindings.agents = nil
 
 	deleted := h.do(t, http.MethodDelete, path, saTestOperator, map[string]string{"If-Match": `"1"`}, "")
 	require.Equal(t, http.StatusNoContent, deleted.Code)

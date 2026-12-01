@@ -23,6 +23,17 @@ var (
 	// ErrServiceAccountVersionMismatch identifies a write whose expected version is not the
 	// stored version. It is wrapped in a storage.StorageError of kind conflict.
 	ErrServiceAccountVersionMismatch = errors.New("service account version mismatch")
+	// ErrAgentGrantVersionMismatch identifies an agent-grant write whose expected version is not
+	// the stored version, or that lost a concurrent first insert. It is wrapped in a
+	// storage.StorageError of kind conflict.
+	ErrAgentGrantVersionMismatch = errors.New("agent grant version mismatch")
+	// ErrAgentGrantReferenceMissing identifies an agent-grant write that names a permission set
+	// or a service account that does not exist, or an account of another service. It is wrapped
+	// in a storage.StorageError of kind not_found, and nothing is written.
+	ErrAgentGrantReferenceMissing = errors.New("agent grant references a missing permission set or service account")
+	// ErrServiceAccountReferenced identifies a service-account delete refused because an agent
+	// grant binds the account. It is wrapped in a storage.StorageError of kind conflict.
+	ErrServiceAccountReferenced = errors.New("service account is referenced by an agent grant")
 )
 
 // IsNotFoundErr returns true if err represents a not-found condition from any
@@ -87,6 +98,34 @@ type ServiceAccountRepository interface {
 	Delete(ctx context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID, expectedVersion *int64) error
 	// CountByService returns how many accounts the service holds.
 	CountByService(ctx context.Context, serviceID id.ServiceID) (int, error)
+}
+
+// AgentGrantRepository stores the one agent grant of an agent: a user_grants row of principal
+// kind agent, its version and its service-account bindings, written together. It is the only
+// port that reads or writes agent-kind grant rows. All errors are storage.StorageError; reads
+// use the configured read timeout and writes the write timeout.
+type AgentGrantRepository interface {
+	// Get returns the agent's grant with its bindings sorted by service ID and its version.
+	// Expired grants are included. A missing grant is not_found.
+	Get(ctx context.Context, agentID id.AgentID) (*storage.AgentGrant, error)
+	// Save creates or replaces the agent's grant whole, in one transaction, and copies the
+	// persisted ID, CreatedAt, UpdatedAt and Version back to grant. Without expectedVersion it
+	// inserts when absent (created, Version 1) and otherwise replaces (Version + 1); a lost
+	// concurrent first insert is conflict wrapping ErrAgentGrantVersionMismatch. With
+	// expectedVersion it replaces only the stored grant of that version; an absent or different
+	// grant is conflict wrapping ErrAgentGrantVersionMismatch. A replacement keeps the grant's
+	// ID and CreatedAt and replaces the binding set. A missing permission set, a missing account
+	// or an account of another service is not_found wrapping ErrAgentGrantReferenceMissing with
+	// nothing written. A grant whose kind is not agent or whose principal is not the agent's UUID
+	// is a validation error.
+	Save(ctx context.Context, grant *storage.AgentGrant, expectedVersion *int64) (created bool, err error)
+	// Delete removes the grant, its version and its bindings and returns the deleted snapshot.
+	// A missing grant is not_found, or conflict wrapping ErrAgentGrantVersionMismatch when
+	// expectedVersion is set; a different stored version is the same conflict.
+	Delete(ctx context.Context, agentID id.AgentID, expectedVersion *int64) (*storage.AgentGrant, error)
+	// ListAgentsBindingServiceAccount returns the distinct agents whose grants, expired ones
+	// included, bind the account, in ascending order; an empty slice when none does.
+	ListAgentsBindingServiceAccount(ctx context.Context, accountID id.ServiceAccountID) ([]id.AgentID, error)
 }
 
 // User represents a user entity in the storage layer.
@@ -173,6 +212,15 @@ type AgentCanonicalIDRepository interface {
 // UserGrantRepository defines storage operations for user grant entities.
 // Grants represent users delegating permissions to agents for third-party services.
 // One grant per user-agent pair (upsert semantics).
+//
+// Human scope: every method reads, writes and deletes only grants of principal kind human,
+// ID-keyed methods included, so no human path can see or change an agent grant, also for a
+// principal whose text equals an agent's UUID. Create writes human and refuses a grant whose
+// PrincipalKind is set to another kind with a validation error; the kind is implied by the port
+// and is never set on returned grants. Kind-agnostic on purpose: DeleteByAgent (agent deletion
+// removes every grant to the agent) and CountGrantsReferencingPermissionSet (permission-set
+// deletion is refused while any unexpired grant, agent grants included, contains the set).
+// Agent grants are read and written through AgentGrantRepository only.
 type UserGrantRepository interface {
 	// Create creates a new user grant or updates existing grant for same principal+agent (upsert).
 	// The grant ID should be generated before calling this method.
@@ -265,7 +313,12 @@ type UserGrantRepository interface {
 // - Contains {"service_id": "<oauth2-service-id>"}
 // - Used by OAuth2SessionService.Decrypt* methods as Additional Authenticated Data (AAD)
 //
-// One session per (principal, service_id) pair.
+// One session per (principal kind, principal, service_id).
+//
+// Human scope: every method reads, writes and deletes only sessions of principal kind human.
+// Create and CreateIfAbsent write human and refuse a session whose PrincipalKind is set to
+// another kind with a validation error; the kind is never set on returned sessions.
+// CountByService is kind-agnostic on purpose: it guards service deletion.
 type UserSessionRepository interface {
 	// Create creates a new user session.
 	// Uses upsert semantics: if session exists for (principal, service_id), replaces tokens.
@@ -325,13 +378,15 @@ type UserSessionRepository interface {
 // only when it has changed the session and the adapter must atomically persist the encrypted
 // tokens, access expiry, refresh rejection, token type, scope, encryption context and callback generation.
 // Only a new callback generation may replace the established upstream client identity.
-// A nil session means the principal has no session for that service.
+// A nil session means the principal has no session for that service. Human-scoped like
+// UserSessionRepository.
 type UserSessionRefreshRepository interface {
 	WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error)
 }
 
 // UserSessionExpiryRepository lists sessions due for a bounded admin sweep.
-// Sessions without a recorded access-token expiry are never returned.
+// Sessions without a recorded access-token expiry are never returned. Kind-agnostic: the sweep
+// serves every stored session.
 type UserSessionExpiryRepository interface {
 	// ListExpiringSessions returns at most limit ciphertext-only sessions with
 	// access_token_expires_at <= threshold, ordered by (expiry, ID).
@@ -344,7 +399,7 @@ type UserSessionExpiryRepository interface {
 }
 
 // UserSessionHealthRepository counts stored sessions for session-health metrics.
-// It reads metadata columns only and never returns or decrypts token material.
+// It reads metadata columns only and never returns or decrypts token material. Kind-agnostic.
 type UserSessionHealthRepository interface {
 	// CountSessionsByExpiry groups every stored session by service, by access-token expiry
 	// relative to now and threshold (after threshold; due when after now and at or before

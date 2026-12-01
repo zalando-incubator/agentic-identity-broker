@@ -41,6 +41,9 @@ type AdminRouteConfig struct {
 //	PUT    /api/services/{service-id}/service-accounts/{service-account-id}        - Update service account
 //	DELETE /api/services/{service-id}/service-accounts/{service-account-id}        - Delete service account
 //	GET    /api/services/{service-id}/service-accounts/{service-account-id}/status - Read service account status
+//	GET    /api/agents/{agent-id}/self-grant                                         - Get agent grant
+//	PUT    /api/agents/{agent-id}/self-grant                                         - Create or replace agent grant
+//	DELETE /api/agents/{agent-id}/self-grant                                         - Delete agent grant
 func SetupAdminRoutes(r chi.Router, h *app.AdminHandlers, cfg AdminRouteConfig) {
 
 	r.Route("/api", func(r chi.Router) {
@@ -53,11 +56,14 @@ func SetupAdminRoutes(r chi.Router, h *app.AdminHandlers, cfg AdminRouteConfig) 
 		// Agent management routes
 		r.Route("/agents", func(r chi.Router) {
 			r.Put("/", h.Agents.ReconcileAgent)
-			r.Post("/", h.Agents.CreateAgent)             // POST /api/agents
-			r.Get("/", h.Agents.ListAgents)               // GET /api/agents
-			r.Get("/{agent-id}", h.Agents.GetAgent)       // GET /api/agents/:agent-id
-			r.Put("/{agent-id}", h.Agents.UpdateAgent)    // PUT /api/agents/:agent-id
-			r.Delete("/{agent-id}", h.Agents.DeleteAgent) // DELETE /api/agents/:agent-id
+			r.Post("/", h.Agents.CreateAgent)                        // POST /api/agents
+			r.Get("/", h.Agents.ListAgents)                          // GET /api/agents
+			r.Get("/{agent-id}", h.Agents.GetAgent)                  // GET /api/agents/:agent-id
+			r.Put("/{agent-id}", h.Agents.UpdateAgent)               // PUT /api/agents/:agent-id
+			r.Delete("/{agent-id}", h.Agents.DeleteAgent)            // DELETE /api/agents/:agent-id
+			r.Get("/{agent-id}/self-grant", h.AgentGrants.Get)       // GET /api/agents/:agent-id/self-grant
+			r.Put("/{agent-id}/self-grant", h.AgentGrants.Put)       // PUT /api/agents/:agent-id/self-grant
+			r.Delete("/{agent-id}/self-grant", h.AgentGrants.Delete) // DELETE /api/agents/:agent-id/self-grant
 		})
 
 		// Services management routes

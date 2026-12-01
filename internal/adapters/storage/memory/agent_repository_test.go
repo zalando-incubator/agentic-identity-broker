@@ -744,3 +744,25 @@ func TestAgentRepository_GetByClientURIPattern(t *testing.T) {
 		assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 	})
 }
+
+func TestAgentRepository_DeleteRemovesTheAgentGrant(t *testing.T) {
+	ctx := context.Background()
+	grants := NewUserGrantRepository()
+	repo := NewAgentRepository().WithGrantCascade(NewAgentGrantRepository(grants, nil))
+	agent := &storage.Agent{DisplayName: "Cascade agent", Description: "agent", PermissionSets: testPermissionSets()}
+	require.NoError(t, repo.Create(ctx, agent))
+	agentGrant := agentKindGrant(t, grants, agent.ID)
+	human := createTestGrant("alice@example.com", agent.ID)
+	require.NoError(t, grants.Create(ctx, human))
+
+	deleted, err := repo.Delete(ctx, agent.ID)
+
+	require.NoError(t, err)
+	assert.True(t, deleted)
+	assert.NotContains(t, grants.grants, agentGrant.Grant.ID)
+	assert.Contains(t, grants.grants, human.ID, "human grants keep their earlier in-memory behaviour")
+	assert.NotContains(t, grants.agentVersions, agentGrant.Grant.ID)
+	assert.NotContains(t, grants.agentBindings, agentGrant.Grant.ID)
+	_, err = NewAgentGrantRepository(grants, nil).Get(ctx, agent.ID)
+	assert.True(t, ports.IsNotFoundErr(err))
+}

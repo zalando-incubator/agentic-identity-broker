@@ -201,13 +201,25 @@ func (l fakeServiceLookup) Get(_ context.Context, serviceID id.ServiceID) (*mode
 	return &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID}, nil
 }
 
+// stubBindings answers BindingAgents with agents and err, or with answer when it is set. With
+// forbidden set, every call fails; calls counts them either way.
 type stubBindings struct {
-	bound bool
-	err   error
+	agents    []id.AgentID
+	err       error
+	answer    func(call int) ([]id.AgentID, error)
+	calls     int
+	forbidden bool
 }
 
-func (b stubBindings) IsBound(context.Context, id.ServiceAccountID) (bool, error) {
-	return b.bound, b.err
+func (b *stubBindings) BindingAgents(context.Context, id.ServiceAccountID) ([]id.AgentID, error) {
+	b.calls++
+	if b.forbidden {
+		return nil, errors.New("binding agents must not be read")
+	}
+	if b.answer != nil {
+		return b.answer(b.calls)
+	}
+	return b.agents, b.err
 }
 
 // principalPolicyLogHandler stands in for the principal policy of LOGGING.md section 5.
@@ -361,7 +373,7 @@ func requireValidation(t *testing.T, err error, message string) {
 
 func TestNewServiceAccountService_RequiresLogger(t *testing.T) {
 	assert.Panics(t, func() {
-		NewServiceAccountService(newFakeServiceAccountRepo(), &recordingEncryption{}, fakeServiceLookup{}, NoServiceAccountBindings{}, time.Now, nil)
+		NewServiceAccountService(newFakeServiceAccountRepo(), &recordingEncryption{}, fakeServiceLookup{}, &stubBindings{}, time.Now, nil)
 	})
 }
 
@@ -662,6 +674,24 @@ func TestServiceAccountService_UpdateOutcomes(t *testing.T) {
 		assert.NotContains(t, records[0], "previous_observed_credential")
 	})
 
+	t.Run("lowering a bound account's ceiling is accepted without reading its bindings", func(t *testing.T) {
+		h := newSAHarness(t)
+		created, err := h.service.Create(ctx, saOperator, h.serviceID, ServiceAccountCreate{
+			CanonicalID: "platform-triage-bot", Kind: model.ServiceAccountKindJWTBearer, Scopes: []string{"read", "write"},
+			Credential: credentialInput(h.token(t, "k", h.now.Add(time.Hour))),
+		})
+		require.NoError(t, err)
+		h.bindings.agents = []id.AgentID{id.NewAgentID()}
+		h.bindings.forbidden = true
+
+		view, outcome, err := h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Scopes: []string{"read"}})
+
+		require.NoError(t, err)
+		assert.Equal(t, ServiceAccountUpdated, outcome)
+		assert.Equal(t, []string{"read"}, view.Account.Scopes)
+		assert.Zero(t, h.bindings.calls, "an update never reads agent grants")
+	})
+
 	t.Run("rename changes only canonical_id", func(t *testing.T) {
 		h := newSAHarness(t)
 		created := h.create(t, "platform-triage-bot", h.token(t, "k", h.now.Add(time.Hour)))
@@ -909,19 +939,108 @@ func TestServiceAccountService_Delete(t *testing.T) {
 		assert.True(t, ports.IsNotFoundErr(h.service.Delete(ctx, saOperator, h.other, created.Account.ID, nil)))
 		assert.ErrorIs(t, h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, new(int64(2))), ports.ErrServiceAccountVersionMismatch)
 
-		h.bindings.bound = true
+		agents := sortedAgents(id.NewAgentID(), id.NewAgentID())
+		h.bindings.agents = agents
 		err := h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil)
 		assert.ErrorIs(t, err, ErrServiceAccountBound)
 		var storageErr *storage.StorageError
 		require.ErrorAs(t, err, &storageErr)
 		assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 		assert.Equal(t, "service account is bound by an agent grant", storageErr.Message)
+		var boundErr *ServiceAccountBoundError
+		require.ErrorAs(t, err, &boundErr)
+		assert.Equal(t, agents, boundErr.AgentIDs)
+		assert.Equal(t, "service account is bound by an agent grant", boundErr.Error())
 
-		h.bindings.bound, h.bindings.err = false, errors.New("grant store down")
+		h.bindings.agents, h.bindings.err = nil, errors.New("grant store down")
 		require.Error(t, h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil))
 
 		assert.Len(t, h.repo.accounts, 1)
 		assert.Empty(t, h.eventRecords(t, "service.service_account.deleted"))
+	})
+}
+
+func sortedAgents(agents ...id.AgentID) []id.AgentID {
+	slices.SortFunc(agents, func(a, b id.AgentID) int { return strings.Compare(a.String(), b.String()) })
+	return agents
+}
+
+func TestServiceAccountService_DeleteBindingGuard(t *testing.T) {
+	ctx := context.Background()
+	referenced := storage.NewStorageError("DeleteServiceAccount", storage.ErrorKindConflict, ports.ErrServiceAccountReferenced, "service account is referenced by an agent grant")
+
+	t.Run("an empty binding result deletes the account", func(t *testing.T) {
+		h := newSAHarness(t)
+		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Hour)))
+		h.bindings.agents = []id.AgentID{}
+
+		require.NoError(t, h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil))
+
+		assert.Empty(t, h.repo.accounts)
+		assert.Equal(t, 1, h.bindings.calls)
+	})
+
+	t.Run("a grant bound between the check and the delete is reported with its agents", func(t *testing.T) {
+		h := newSAHarness(t)
+		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Hour)))
+		h.resetLogs()
+		agents := sortedAgents(id.NewAgentID(), id.NewAgentID())
+		h.bindings.answer = func(call int) ([]id.AgentID, error) {
+			if call == 1 {
+				return nil, nil
+			}
+			return agents, nil
+		}
+		h.repo.deleteErr = referenced
+
+		err := h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil)
+
+		assert.ErrorIs(t, err, ErrServiceAccountBound)
+		var boundErr *ServiceAccountBoundError
+		require.ErrorAs(t, err, &boundErr)
+		assert.Equal(t, agents, boundErr.AgentIDs)
+		var storageErr *storage.StorageError
+		require.ErrorAs(t, err, &storageErr)
+		assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
+		assert.Equal(t, 2, h.bindings.calls)
+		assert.Len(t, h.repo.accounts, 1)
+		assert.Empty(t, h.eventRecords(t, "service.service_account."))
+	})
+
+	t.Run("a binding gone again by the re-read retries the delete", func(t *testing.T) {
+		h := newSAHarness(t)
+		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Hour)))
+		h.repo.deleteErr = referenced
+		h.bindings.answer = func(call int) ([]id.AgentID, error) {
+			if call == 2 {
+				h.repo.deleteErr = nil
+			}
+			return nil, nil
+		}
+
+		require.NoError(t, h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil))
+
+		assert.Empty(t, h.repo.accounts)
+		assert.Len(t, h.eventRecords(t, "service.service_account.deleted"), 1)
+	})
+
+	t.Run("a failed re-read of the binding agents is returned", func(t *testing.T) {
+		h := newSAHarness(t)
+		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Hour)))
+		h.repo.deleteErr = referenced
+		down := errors.New("grant store down")
+		h.bindings.answer = func(call int) ([]id.AgentID, error) {
+			if call == 1 {
+				return nil, nil
+			}
+			return nil, down
+		}
+
+		err := h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil)
+
+		require.ErrorIs(t, err, down)
+		assert.NotErrorIs(t, err, ErrServiceAccountBound)
+		assert.Len(t, h.repo.accounts, 1)
 	})
 }
 

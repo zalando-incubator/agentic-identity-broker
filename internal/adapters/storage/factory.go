@@ -66,6 +66,7 @@ type Adapter struct {
 	pkceSessions           ports.PKCESessionRepository
 	clientAssertionReplays ports.ClientAssertionReplayRepository
 	serviceAccounts        ports.ServiceAccountRepository
+	agentGrants            ports.AgentGrantRepository
 }
 
 // NewAdapter creates a storage adapter based on configuration.
@@ -109,6 +110,9 @@ func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
 	providerRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository().WithUserSessionRepository(sessions)
 	serviceAccounts := memory.NewServiceAccountRepository().WithProviderRepository(providerRepo)
 	providerRepo.WithServiceAccountRepository(serviceAccounts)
+	agentGrants := memory.NewAgentGrantRepository(userGrants, serviceAccounts)
+	serviceAccounts.WithBindingGuard(agentGrants)
+	agentRepo.WithGrantCascade(agentGrants)
 	return &Adapter{
 		lifecycle:              memAdapter,
 		users:                  memAdapter,
@@ -133,6 +137,7 @@ func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
 		pkceSessions:           memory.NewPKCESessionStore(),
 		clientAssertionReplays: memory.NewClientAssertionReplayStore(),
 		serviceAccounts:        serviceAccounts,
+		agentGrants:            agentGrants,
 	}, nil
 }
 
@@ -175,6 +180,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		pkceSessions:           postgres.NewPKCESessionRepo(pgAdapter),
 		clientAssertionReplays: postgres.NewClientAssertionReplayRepo(pgAdapter),
 		serviceAccounts:        postgres.NewServiceAccountRepository(pgAdapter),
+		agentGrants:            postgres.NewAgentGrantRepository(pgAdapter),
 	}, nil
 }
 
@@ -239,6 +245,11 @@ func (a *Adapter) Services() ports.ThirdpartyOAuth2ProviderRepository {
 // DiscoveryStatusWriter records failed discovery without changing active services.
 func (a *Adapter) DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter {
 	return a.discoveryStatusWriter
+}
+
+// AgentGrants returns the agent-grant repository.
+func (a *Adapter) AgentGrants() ports.AgentGrantRepository {
+	return a.agentGrants
 }
 
 // ServiceAccounts returns the service-account repository.

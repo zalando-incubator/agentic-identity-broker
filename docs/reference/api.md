@@ -141,7 +141,10 @@ Each admin endpoint requires `X-Remote-User`. The proxy enforces administrator p
 | POST | `/api/agents` | Register an agent. |
 | GET | `/api/agents/{agent-id}` | Get an agent. |
 | PUT | `/api/agents/{agent-id}` | Update an agent. |
-| DELETE | `/api/agents/{agent-id}` | Delete an agent (irreversible). |
+| DELETE | `/api/agents/{agent-id}` | Delete an agent and its agent grant (irreversible). |
+| GET | `/api/agents/{agent-id}/self-grant` | Read the agent's agent grant (strong `ETag`). |
+| PUT | `/api/agents/{agent-id}/self-grant` | Create (`201`) or replace (`200`) the agent's agent grant (optional `If-Match`). |
+| DELETE | `/api/agents/{agent-id}/self-grant` | Revoke the agent's agent grant (optional `If-Match`). |
 
 ### Services
 
@@ -162,7 +165,7 @@ Each admin endpoint requires `X-Remote-User`. The proxy enforces administrator p
 | POST | `/api/services/{service-id}/service-accounts` | Attach a service account with a stored credential. |
 | GET | `/api/services/{service-id}/service-accounts/{service-account-id}` | Read one service account by UUID or `canonical_id`. |
 | PUT | `/api/services/{service-id}/service-accounts/{service-account-id}` | Rotate the credential, change the ceiling or rename (optional `If-Match`). |
-| DELETE | `/api/services/{service-id}/service-accounts/{service-account-id}` | Remove a service account and its credential (optional `If-Match`). |
+| DELETE | `/api/services/{service-id}/service-accounts/{service-account-id}` | Remove a service account and its credential (optional `If-Match`; `409` with `bound_by_agents` while an agent grant binds it). |
 | GET | `/api/services/{service-id}/service-accounts/{service-account-id}/status` | Read whether the account is `ready` or `failed`. |
 
 ### Protected-resource discovery

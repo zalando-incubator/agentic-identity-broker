@@ -63,6 +63,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.create.service_account`](#storagecreateservice_account) | Client | `storage` | Yes | Inserts a service account with its encrypted credential; a missing service is not found and a taken canonical ID is a conflict. |
 | [`storage.create.tool_approval`](#storagecreatetool_approval) | Client | `storage` | Yes | Inserts a tool approval, or returns the existing pending duplicate. |
 | [`storage.create.user_grant`](#storagecreateuser_grant) | Client | `storage` | Yes | Creates a user grant, or updates the grant of the same principal and agent. |
+| [`storage.delete.agent_grant`](#storagedeleteagent_grant) | Client | `storage` | Yes | Deletes the agent grant of an agent with its version and service-account bindings, optionally only at an expected version, and returns the deleted grant. |
 | [`storage.delete.client_credential`](#storagedeleteclient_credential) | Client | `storage` | Yes | Deletes the client credential of an agent. |
 | [`storage.delete.pkce_session`](#storagedeletepkce_session) | Client | `storage` | Yes | Deletes a PKCE session by its signature. |
 | [`storage.delete.service_account`](#storagedeleteservice_account) | Client | `storage` | Yes | Deletes a service account and its credential, optionally only at an expected version. |
@@ -75,6 +76,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.find.pkce_session`](#storagefindpkce_session) | Client | `storage` | Yes | Retrieves a PKCE session by its signature. |
 | [`storage.find.refresh_token_session`](#storagefindrefresh_token_session) | Client | `storage` | Yes | Retrieves a refresh token session by its signature. |
 | [`storage.get.agent`](#storagegetagent) | Client | `storage` | Yes | Retrieves an agent by ID from PostgreSQL. |
+| [`storage.get.agent_grant`](#storagegetagent_grant) | Client | `storage` | Yes | Reads the agent grant of an agent with its version and service-account bindings, expired grants included. |
 | [`storage.get.client_credential`](#storagegetclient_credential) | Client | `storage` | Yes | Retrieves the client credential of an agent. |
 | [`storage.get.service_account`](#storagegetservice_account) | Client | `storage` | Yes | Reads one service account of a service by its ID. |
 | [`storage.get.tool_approval`](#storagegettool_approval) | Client | `storage` | Yes | Retrieves a tool approval by ID from PostgreSQL. |
@@ -84,6 +86,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.list.service_account`](#storagelistservice_account) | Client | `storage` | Yes | Lists the service accounts of a service in canonical ID byte order. |
 | [`storage.list.user_grants_by_principal`](#storagelistuser_grants_by_principal) | Client | `storage` | Yes | Retrieves the active grants of a principal across all agents. |
 | [`storage.list_active.tool_approval`](#storagelist_activetool_approval) | Client | `storage` | Yes | Lists the approvals and denials that are not consumed. A pending approval must not be expired, and a session-scoped one must belong to an active agent session. |
+| [`storage.list_binding_agents.agent_grant`](#storagelist_binding_agentsagent_grant) | Client | `storage` | Yes | Lists the agents whose agent grants bind a service account, expired grants included. |
 | [`storage.list_permanent.tool_approval`](#storagelist_permanenttool_approval) | Client | `storage` | Yes | Lists the permanent approvals and denials of a principal. |
 | [`storage.mark_used.authorization_code`](#storagemark_usedauthorization_code) | Client | `storage` | Yes | Marks an unused authorization code as used. |
 | [`storage.mark_used.refresh_token_session`](#storagemark_usedrefresh_token_session) | Client | `storage` | Yes | Marks an unused refresh token session as used. |
@@ -92,6 +95,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.revoke_by_request.refresh_token_session`](#storagerevoke_by_requestrefresh_token_session) | Client | `storage` | Yes | Revokes the unused refresh token sessions of a token request. |
 | [`storage.revoke_permanent.tool_approval`](#storagerevoke_permanenttool_approval) | Client | `storage` | Yes | Revokes a permanent approval or a permanent denial in PostgreSQL. It becomes denied, with no persistence. |
 | [`storage.rotate.client_credential`](#storagerotateclient_credential) | Client | `storage` | Yes | Replaces the client credential of an agent in one transaction. |
+| [`storage.save.agent_grant`](#storagesaveagent_grant) | Client | `storage` | Yes | Creates or replaces the agent grant of an agent with its version and service-account bindings in one transaction, optionally only at an expected version. |
 | [`storage.update.service_account`](#storageupdateservice_account) | Client | `storage` | Yes | Updates a service account and increments its version, optionally only at an expected version. |
 | [`tokenexchange.access_evaluation`](#tokenexchangeaccess_evaluation) | Internal | `tokenexchange` | Yes | Answers an AuthZEN access evaluation request, such as one from ExtProc's grant context. It checks whether the user's grant lets the agent access the requested resource, and does not issue a token. |
 | [`tokenexchange.exchange`](#tokenexchangeexchange) | Internal | `tokenexchange` | Yes | RFC 8693 token exchange request in the broker. |
@@ -543,6 +547,19 @@ Started in `internal/adapters/storage/postgres/user_grants.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.delete.agent_grant
+
+Deletes the agent grant of an agent with its version and service-account bindings, optionally only at an expected version, and returns the deleted grant.
+
+Started in `internal/adapters/storage/postgres/agent_grant_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `DeleteAgentGrant` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.delete.client_credential
 
 Deletes the client credential of an agent.
@@ -699,6 +716,19 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.get.agent_grant
+
+Reads the agent grant of an agent with its version and service-account bindings, expired grants included.
+
+Started in `internal/adapters/storage/postgres/agent_grant_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `GetAgentGrant` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.get.client_credential
 
 Retrieves the client credential of an agent.
@@ -816,6 +846,19 @@ Started in `internal/adapters/storage/postgres/tool_approval_repository.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.list_binding_agents.agent_grant
+
+Lists the agents whose agent grants bind a service account, expired grants included.
+
+Started in `internal/adapters/storage/postgres/agent_grant_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `ListAgentsBindingServiceAccount` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.list_permanent.tool_approval
 
 Lists the permanent approvals and denials of a principal.
@@ -916,6 +959,19 @@ Started in `internal/adapters/storage/postgres/client_credential_repo.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `ClientCredentialRepo.Rotate` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.save.agent_grant
+
+Creates or replaces the agent grant of an agent with its version and service-account bindings in one transaction, optionally only at an expected version.
+
+Started in `internal/adapters/storage/postgres/agent_grant_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `SaveAgentGrant` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |

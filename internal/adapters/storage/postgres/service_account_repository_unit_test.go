@@ -31,6 +31,7 @@ func TestClassifyServiceAccountError(t *testing.T) {
 		{"name taken", &pgconn.PgError{Code: "23505", ConstraintName: "uq_service_accounts_service_canonical_id"}, storage.ErrorKindConflict, ports.ErrServiceAccountCanonicalIDConflict},
 		{"other unique violation", &pgconn.PgError{Code: "23505", ConstraintName: "service_accounts_pkey"}, storage.ErrorKindConflict, nil},
 		{"unknown service", &pgconn.PgError{Code: "23503"}, storage.ErrorKindNotFound, nil},
+		{"bound by an agent grant", &pgconn.PgError{Code: "23503", ConstraintName: "fk_agent_grant_bindings_account"}, storage.ErrorKindConflict, ports.ErrServiceAccountReferenced},
 		{"check violation", &pgconn.PgError{Code: "23514"}, storage.ErrorKindValidation, nil},
 		{"connection failure", errors.New("connection reset"), storage.ErrorKindConnection, nil},
 	}

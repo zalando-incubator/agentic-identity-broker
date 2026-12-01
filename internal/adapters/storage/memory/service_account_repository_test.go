@@ -12,6 +12,8 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
 func serviceAccountFixture(serviceID id.ServiceID, canonicalID string) *model.ServiceAccount {
@@ -119,5 +121,60 @@ func TestServiceAccountRepository_CreateRacingServiceDeletion(t *testing.T) {
 		wg.Go(func() { deleteErr = providers.Delete(ctx, service.ID) })
 		wg.Wait()
 		assert.True(t, (createErr == nil) != (deleteErr == nil), "exactly one of create and service delete succeeds: %v / %v", createErr, deleteErr)
+	}
+}
+
+func TestServiceAccountRepository_BoundAccountDeleteIsAConflict(t *testing.T) {
+	ctx := context.Background()
+	grants := NewUserGrantRepository().WithPermissionSetRepository(NewPermissionSetRepository())
+	accounts, serviceID := serviceAccountRepositoryWithService(t)
+	agentGrants := NewAgentGrantRepository(grants, accounts)
+	accounts.WithBindingGuard(agentGrants)
+	account := serviceAccountFixture(serviceID, "bound")
+	require.NoError(t, accounts.Create(ctx, account))
+	agentID := id.NewAgentID()
+	_, err := agentGrants.Save(ctx, &storage.AgentGrant{
+		Grant:    storage.UserGrant{AgentID: agentID},
+		Bindings: []storage.ServiceAccountBinding{{ServiceID: account.ServiceID, ServiceAccountID: account.ID}},
+	}, nil)
+	require.NoError(t, err)
+
+	err = accounts.Delete(ctx, account.ServiceID, account.ID, nil)
+
+	var storageErr *storage.StorageError
+	require.ErrorAs(t, err, &storageErr)
+	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
+	assert.ErrorIs(t, err, ports.ErrServiceAccountReferenced)
+	_, err = accounts.Get(ctx, account.ServiceID, account.ID)
+	require.NoError(t, err)
+}
+
+func TestServiceAccountRepository_ConcurrentBindAndDeleteNeverLeaveADanglingBinding(t *testing.T) {
+	ctx := context.Background()
+	for range 50 {
+		grants := NewUserGrantRepository().WithPermissionSetRepository(NewPermissionSetRepository())
+		accounts, serviceID := serviceAccountRepositoryWithService(t)
+		agentGrants := NewAgentGrantRepository(grants, accounts)
+		accounts.WithBindingGuard(agentGrants)
+		account := serviceAccountFixture(serviceID, "raced")
+		require.NoError(t, accounts.Create(ctx, account))
+		agentID := id.NewAgentID()
+
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			_, _ = agentGrants.Save(ctx, &storage.AgentGrant{
+				Grant:    storage.UserGrant{AgentID: agentID},
+				Bindings: []storage.ServiceAccountBinding{{ServiceID: account.ServiceID, ServiceAccountID: account.ID}},
+			}, nil)
+		})
+		wg.Go(func() { _ = accounts.Delete(ctx, account.ServiceID, account.ID, nil) })
+		wg.Wait()
+
+		bound, err := agentGrants.ListAgentsBindingServiceAccount(ctx, account.ID)
+		require.NoError(t, err)
+		_, getErr := accounts.Get(ctx, account.ServiceID, account.ID)
+		if len(bound) > 0 {
+			require.NoError(t, getErr, "a binding must never name a deleted account")
+		}
 	}
 }

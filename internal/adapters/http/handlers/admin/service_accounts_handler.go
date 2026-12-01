@@ -391,6 +391,7 @@ func (h *ServiceAccountsHandler) readError(w http.ResponseWriter, r *http.Reques
 func (h *ServiceAccountsHandler) domainError(w http.ResponseWriter, err error, serviceScope bool) (internal bool) {
 	var credentialErr *model.CredentialValidationError
 	var entityErr *model.ServiceAccountValidationError
+	var boundErr *thirdparty.ServiceAccountBoundError
 	switch {
 	case errors.As(err, &credentialErr), errors.As(err, &entityErr):
 		h.writeError(w, http.StatusBadRequest, "validation failed", err.Error())
@@ -398,8 +399,15 @@ func (h *ServiceAccountsHandler) domainError(w http.ResponseWriter, err error, s
 		h.writeError(w, http.StatusPreconditionFailed, "precondition failed", "service account was changed; read it again and retry")
 	case errors.Is(err, ports.ErrServiceAccountCanonicalIDConflict):
 		h.writeError(w, http.StatusConflict, "conflict", ports.ErrServiceAccountCanonicalIDConflict.Error())
-	case errors.Is(err, thirdparty.ErrServiceAccountBound):
-		h.writeError(w, http.StatusConflict, "conflict", thirdparty.ErrServiceAccountBound.Error())
+	case errors.As(err, &boundErr):
+		agents := make([]string, len(boundErr.AgentIDs))
+		for i, agentID := range boundErr.AgentIDs {
+			agents[i] = agentID.String()
+		}
+		h.writeJSON(w, http.StatusConflict, serviceAccountBoundConflictResponse{
+			ErrorResponse: ErrorResponse{Error: "conflict", Message: thirdparty.ErrServiceAccountBound.Error()},
+			BoundByAgents: agents,
+		})
 	case ports.IsNotFoundErr(err) && serviceScope:
 		h.writeError(w, http.StatusNotFound, "service not found", "service not found")
 	case ports.IsNotFoundErr(err):
@@ -433,6 +441,12 @@ func (h *ServiceAccountsHandler) writeJSON(w http.ResponseWriter, status int, va
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// serviceAccountBoundConflictResponse is the delete conflict of an account that agent grants bind.
+type serviceAccountBoundConflictResponse struct {
+	ErrorResponse
+	BoundByAgents []string `json:"bound_by_agents"`
 }
 
 func (h *ServiceAccountsHandler) writeError(w http.ResponseWriter, status int, code, message string) {

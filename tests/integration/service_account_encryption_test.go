@@ -25,6 +25,12 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
+type storeBindings struct{ repo ports.AgentGrantRepository }
+
+func (b storeBindings) BindingAgents(ctx context.Context, accountID id.ServiceAccountID) ([]id.AgentID, error) {
+	return b.repo.ListAgentsBindingServiceAccount(ctx, accountID)
+}
+
 type failingEncryption struct{}
 
 func (failingEncryption) Encrypt(context.Context, []byte, map[string]string) ([]byte, error) {
@@ -73,7 +79,7 @@ func TestServiceAccountCredentialIsBoundToItsService(t *testing.T) {
 	encryption, _, err := awsencryption.NewAWSEncryption("ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA=", "", 0, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	st, owner, other := serviceAccountEncryptionStore(t)
-	service := thirdparty.NewServiceAccountService(st.ServiceAccounts(), encryption, st.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, slog.New(slog.DiscardHandler))
+	service := thirdparty.NewServiceAccountService(st.ServiceAccounts(), encryption, st.Services(), storeBindings{st.AgentGrants()}, time.Now, slog.New(slog.DiscardHandler))
 	jwt := signedServiceAccountJWT(t)
 
 	view, err := service.Create(ctx, "ops-admin@example.com", owner, createRequest(jwt))
@@ -97,7 +103,7 @@ func TestServiceAccountCredentialIsBoundToItsService(t *testing.T) {
 func TestServiceAccountCreateWithFailingEncryptionStoresNothing(t *testing.T) {
 	ctx := context.Background()
 	st, owner, _ := serviceAccountEncryptionStore(t)
-	service := thirdparty.NewServiceAccountService(st.ServiceAccounts(), failingEncryption{}, st.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, slog.New(slog.DiscardHandler))
+	service := thirdparty.NewServiceAccountService(st.ServiceAccounts(), failingEncryption{}, st.Services(), storeBindings{st.AgentGrants()}, time.Now, slog.New(slog.DiscardHandler))
 
 	_, err := service.Create(ctx, "ops-admin@example.com", owner, createRequest(signedServiceAccountJWT(t)))
 

@@ -58,6 +58,15 @@ func (r *UserGrantRepository) Create(ctx context.Context, grant *storage.UserGra
 		candidateID = id.NewGrantID()
 	}
 
+	if grant.PrincipalKind != "" && grant.PrincipalKind != storage.PrincipalKindHuman {
+		return storage.NewStorageError(
+			"CreateUserGrant",
+			storage.ErrorKindValidation,
+			nil,
+			"user grant repository stores human grants only",
+		)
+	}
+
 	// Validate before storing
 	if err := grant.ValidateForCreate(); err != nil {
 		return storage.NewStorageError(
@@ -108,10 +117,10 @@ func (r *UserGrantRepository) Create(ctx context.Context, grant *storage.UserGra
 	// Use ON CONFLICT to implement upsert semantics
 	query := `
 		INSERT INTO user_grants (
-			id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
+			id, principal, principal_kind, agent_id, valid_until, granted_permission_sets, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (principal, agent_id)
+		VALUES ($1, $2, 'human', $3, $4, $5, $6, $7)
+		ON CONFLICT (principal_kind, principal, agent_id)
 		DO UPDATE SET
 			valid_until = EXCLUDED.valid_until,
 			granted_permission_sets = EXCLUDED.granted_permission_sets,
@@ -169,7 +178,7 @@ func (r *UserGrantRepository) Get(ctx context.Context, grantID id.GrantID) (*sto
 	query := `
 		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
 		FROM user_grants
-		WHERE id = $1
+		WHERE id = $1 AND principal_kind = 'human'
 	`
 
 	var grant storage.UserGrant
@@ -261,7 +270,7 @@ func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGra
 		SET valid_until = $2,
 		    granted_permission_sets = $3,
 		    updated_at = $4
-		WHERE id = $1
+		WHERE id = $1 AND principal_kind = 'human'
 		RETURNING created_at, updated_at, valid_until
 	`
 
@@ -325,7 +334,7 @@ func (r *UserGrantRepository) Delete(ctx context.Context, grantID id.GrantID) er
 	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
 
-	query := `DELETE FROM user_grants WHERE id = $1`
+	query := `DELETE FROM user_grants WHERE id = $1 AND principal_kind = 'human'`
 
 	_, err := r.adapter.db.ExecContext(ctxTimeout, query, grantID)
 	if err != nil {
@@ -356,7 +365,7 @@ func (r *UserGrantRepository) ListByPrincipalAndAgent(ctx context.Context, princ
 	query := `
 		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
 		FROM user_grants
-		WHERE principal = $1 AND agent_id = $2
+		WHERE principal_kind = 'human' AND principal = $1 AND agent_id = $2
 		ORDER BY created_at DESC
 	`
 
@@ -433,7 +442,7 @@ func (r *UserGrantRepository) FindByPrincipalAndAgent(ctx context.Context, princ
 	query := `
 		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
 		FROM user_grants
-		WHERE principal = $1 AND agent_id = $2
+		WHERE principal_kind = 'human' AND principal = $1 AND agent_id = $2
 		LIMIT 1
 	`
 
@@ -525,7 +534,7 @@ func (r *UserGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 	query := `
 		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
 		FROM user_grants
-		WHERE principal = $1
+		WHERE principal_kind = 'human' AND principal = $1
 		  AND (valid_until IS NULL OR valid_until > NOW())
 		ORDER BY updated_at DESC
 	`
@@ -600,7 +609,7 @@ func (r *UserGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Con
 		SELECT COUNT(DISTINCT ug.agent_id)
 		FROM user_grants ug,
 		     jsonb_array_elements(ug.granted_permission_sets) AS entry
-		WHERE ug.principal = $1
+		WHERE ug.principal_kind = 'human' AND ug.principal = $1
 		  AND entry->'included_service_ids' @> to_jsonb($2::text)
 	`
 
@@ -632,7 +641,7 @@ func (r *UserGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, p
 		SELECT DISTINCT ug.agent_id
 		FROM user_grants ug,
 		     jsonb_array_elements(ug.granted_permission_sets) AS entry
-		WHERE ug.principal = $1
+		WHERE ug.principal_kind = 'human' AND ug.principal = $1
 		  AND entry->'included_service_ids' @> to_jsonb($2::text)
 		ORDER BY ug.agent_id
 	`
@@ -724,7 +733,7 @@ func (r *UserGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, p
 	defer func() { _ = tx.Rollback() }()
 
 	query := `
-		DELETE FROM user_grants WHERE principal = $1 AND agent_id = $2
+		DELETE FROM user_grants WHERE principal_kind = 'human' AND principal = $1 AND agent_id = $2
 		RETURNING id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
 	`
 	var grant storage.UserGrant

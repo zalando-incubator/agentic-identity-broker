@@ -218,6 +218,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261125-155107 | `adrs/20261125-155107-compose-local-oauth-issuer.md` | Compose uses a loopback OAuth2 issuer while AuthZEN keeps its container-reachable PDP; partly supersedes `048-authzen-delegation-pip` §1. |
 | 20261125-154231 | `adrs/20261125-154231-service-accounts-stored-jwt.md` | Service accounts on third-party services: stored JWT checked for form only and never verified (not a Principle I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050` |
 | 20261127-130441 | `adrs/20261127-130441-object-labels-annotations.md` | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts; strict `jsontext` decoding, reserved `agenticidentitybroker.dev` prefix, per-resource write semantics, migrations `051` and `052`, no runtime effect; extends `047-unique-agent-external-id-reconcile` |
+| 20261130-204527 | `adrs/20261130-204527-agent-grants-principal-kind.md` | Agent grant as a `UserGrant` of principal kind `agent`; principal kind in grant and session identity; human-scoped grant and session ports; `ports.AgentGrantRepository`; bindings with composite `RESTRICT` key; `storage.EffectiveScopes`; `bound_by_agents`; migration `053`; Admin API `3.1.0` |
 
 ## Domain Glossary
 
@@ -254,6 +255,9 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Object Metadata** | Immutable label and annotation maps on an Agent, Service, Permission Set, or Service Account; Admin API `metadata` member only, with no runtime effect. Unrelated to CIMD documents, RFC 8414 metadata, and gateway metadata. |
 | **Label** | Identifying key/value in Object Metadata: Kubernetes qualified-name key, empty or 1–63-character value, at most 64; matched literally; `agenticidentitybroker.dev` prefix reserved. |
 | **Annotation** | Non-identifying key/value in Object Metadata: label key rules, UTF-8 value without U+0000, at most 65,536 decoded bytes per object. |
+| **Agent Grant** | Administrator's delegation of permission sets to an Agent for its own use: a `UserGrant` of Principal Kind `agent` whose principal is the agent UUID, at most one per agent, Admin API only. Mandatory sets always included, coverage copied on write, effective scopes within each bound Ceiling at write time. Not the end-user "Get agent grants" route, which lists a user's own consents. |
+| **Service-Account Binding** | Explicit choice, per covered service of an Agent Grant, of one Service Account of that service by ID; no default; required for effectively mandatory services; a bound account cannot be deleted. |
+| **Principal Kind** | `human` or `agent`; part of grant and session identity, set by the writer, never inferred from principal text. Existing grant and session ports are human-scoped. |
 | **Refresh Rejection** | Observed terminal provider `invalid_grant` for a stored refresh token (`UserSession.RefreshRejectedAt`). The broker never predicts refresh-token expiry. |
 | **Service Account** | Provider-issued machine credential attached to one ThirdpartyOAuth2Service for life, with a Ceiling; ID and Kind fixed, `canonical_id` unique within the service and renamable. Stored encrypted under the service's `service_id` context, never returned; a service holding one cannot be deleted. |
 | **Kind** | How a Service Account obtains tokens; selects the accepted Credential Formats; fixed after creation. First kind: `jwt_bearer`. |
