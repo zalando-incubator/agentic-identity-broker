@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ func TestPostgresClientIdentityPersistsAcrossAdapterRestartsAndRollback(t *testi
 	defer cleanup()
 	ctx := context.Background()
 	withAdapter := func(run func(*Adapter)) {
-		adapter, err := NewAdapter(testStorageConfig(connString))
+		adapter, err := NewAdapter(testStorageConfig(connString), slog.New(slog.DiscardHandler))
 		require.NoError(t, err)
 		require.NoError(t, adapter.Initialize(ctx))
 		defer func() { require.NoError(t, adapter.Close(ctx)) }()
@@ -150,7 +151,7 @@ func TestPostgresSessionClientIdentityLockAndCallbackCopies(t *testing.T) {
 	providers := NewPostgresThirdpartyOAuth2ProviderRepository(adapter)
 	provider := createClientIdentityProvider(t, providers, false)
 	firstRepo := NewUserSessionRepository(adapter)
-	secondAdapter, err := NewAdapter(adapter.config)
+	secondAdapter, err := NewAdapter(adapter.config, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	require.NoError(t, secondAdapter.Initialize(ctx))
 	defer func() { require.NoError(t, secondAdapter.Close(context.Background())) }()
