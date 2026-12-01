@@ -66,7 +66,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.count_by_service.user_session`](#storagecount_by_serviceuser_session) | Client | `storage` | Yes | Counts the sessions of a service. |
 | [`storage.count_pending.tool_approval`](#storagecount_pendingtool_approval) | Client | `storage` | Yes | Counts the pending approvals of a principal and agent pair that are not expired. |
 | [`storage.count_referencing_agents.permission_set`](#storagecount_referencing_agentspermission_set) | Client | `storage` | Yes | Counts the agents that reference a permission set. |
-| [`storage.count_referencing_permission_set.user_grant`](#storagecount_referencing_permission_setuser_grant) | Client | `storage` | Yes | Counts the user grants that include a permission set. |
+| [`storage.count_referencing_permission_set.user_grant`](#storagecount_referencing_permission_setuser_grant) | Client | `storage` | Yes | Counts the user grants that are not expired and include a permission set. |
 | [`storage.create.agent`](#storagecreateagent) | Client | `storage` | Yes | Inserts an agent with its client URIs, after it checks that its permission sets and required services exist. |
 | [`storage.create.authorization_code`](#storagecreateauthorization_code) | Client | `storage` | Yes | Inserts an authorization code. |
 | [`storage.create.client_credential`](#storagecreateclient_credential) | Client | `storage` | Yes | Inserts the client credential of an agent. |
@@ -130,7 +130,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.get_by_ids.permission_set`](#storageget_by_idspermission_set) | Client | `storage` | Yes | Retrieves the permission sets with the given IDs, with their service scopes. A missing ID is left out. |
 | [`storage.get_by_ids.thirdparty_provider`](#storageget_by_idsthirdparty_provider) | Client | `storage` | Yes | Retrieves the third-party services with the given IDs. A missing ID is left out. |
 | [`storage.get_canonical_ids.permission_set`](#storageget_canonical_idspermission_set) | Client | `storage` | Yes | Retrieves the canonical IDs of the given permission sets. |
-| [`storage.get_canonical_ids.thirdparty_provider`](#storageget_canonical_idsthirdparty_provider) | Client | `storage` | Yes | Retrieves the canonical IDs of the given third-party services. |
+| [`storage.get_canonical_ids.thirdparty_provider`](#storageget_canonical_idsthirdparty_provider) | Client | `storage` | Yes | Retrieves the canonical IDs of the given third-party services. The session health gauge calls it at each metric export after `storage.count_by_expiry.user_session`, in a separate trace. |
 | [`storage.get_current.signing_key`](#storageget_currentsigning_key) | Client | `storage` | Yes | Retrieves the key of a domain to sign with. It is the current key once it activates, and the most recently activated key before that. |
 | [`storage.get_key_set_version.signing_key`](#storageget_key_set_versionsigning_key) | Client | `storage` | Yes | Reads the version of the signing key set, which changes with every committed key change. |
 | [`storage.get_version.approval_sync`](#storageget_versionapproval_sync) | Client | `storage` | Yes | Retrieves the current approval sync version. |
@@ -165,11 +165,11 @@ Error status: whether the span can end with status `Error`.
 | [`storage.rotate.client_credential`](#storagerotateclient_credential) | Client | `storage` | Yes | Replaces the client credential of an agent in one transaction. |
 | [`storage.set_current.signing_key`](#storageset_currentsigning_key) | Client | `storage` | Yes | Makes a signing key the current key of its domain from an activation time, and demotes the previous current key. |
 | [`storage.set_public_jwk.signing_key`](#storageset_public_jwksigning_key) | Client | `storage` | Yes | Stores the public JWK of a signing key that has none. |
-| [`storage.update.agent`](#storageupdateagent) | Client | `storage` | Yes | Updates an agent and replaces its client URIs, after it checks that its permission sets and required services exist. |
+| [`storage.update.agent`](#storageupdateagent) | Client | `storage` | Yes | Updates an agent and replaces its client URIs, in a transaction that also checks that its permission sets and required services exist. |
 | [`storage.update.permission_set`](#storageupdatepermission_set) | Client | `storage` | Yes | Updates a permission set and replaces its service scopes. |
 | [`storage.update.service_account`](#storageupdateservice_account) | Client | `storage` | Yes | Updates a service account and increments its version, optionally only at an expected version. |
 | [`storage.update.thirdparty_provider`](#storageupdatethirdparty_provider) | Client | `storage` | Yes | Updates a third-party service, optionally only at an expected version. Changing the issuer or the resource of a service that has user sessions is a `conflict`. |
-| [`storage.update.user_grant`](#storageupdateuser_grant) | Client | `storage` | Yes | Updates the validity and the granted permission sets of a user grant, after it checks that the permission sets exist. |
+| [`storage.update.user_grant`](#storageupdateuser_grant) | Client | `storage` | Yes | Updates the validity and the granted permission sets of a user grant, in a transaction that also checks that the permission sets exist. |
 | [`tokenexchange.access_evaluation`](#tokenexchangeaccess_evaluation) | Internal | `tokenexchange` | Yes | Answers an AuthZEN access evaluation request, such as one from ExtProc's grant context. It checks whether the user's grant lets the agent access the requested resource, and does not issue a token. |
 | [`tokenexchange.exchange`](#tokenexchangeexchange) | Internal | `tokenexchange` | Yes | RFC 8693 token exchange request in the broker. |
 | [`tokenexchange.get_valid_access_token`](#tokenexchangeget_valid_access_token) | Internal | `tokenexchange` | No | Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead. |
@@ -663,7 +663,7 @@ Started in `internal/adapters/storage/postgres/permission_set_repository.go`.
 
 ### storage.count_referencing_permission_set.user_grant
 
-Counts the user grants that include a permission set.
+Counts the user grants that are not expired and include a permission set.
 
 Started in `internal/adapters/storage/postgres/user_grants.go`.
 
@@ -1495,7 +1495,7 @@ Started in `internal/adapters/storage/postgres/permission_set_repository.go`.
 
 ### storage.get_canonical_ids.thirdparty_provider
 
-Retrieves the canonical IDs of the given third-party services.
+Retrieves the canonical IDs of the given third-party services. The session health gauge calls it at each metric export after `storage.count_by_expiry.user_session`, in a separate trace.
 
 Started in `internal/adapters/storage/postgres/thirdparty_provider.go`.
 
@@ -1950,7 +1950,7 @@ Started in `internal/adapters/storage/postgres/signing_key_repo.go`.
 
 ### storage.update.agent
 
-Updates an agent and replaces its client URIs, after it checks that its permission sets and required services exist.
+Updates an agent and replaces its client URIs, in a transaction that also checks that its permission sets and required services exist.
 
 Started in `internal/adapters/storage/postgres/agent_repository.go`.
 
@@ -2002,7 +2002,7 @@ Started in `internal/adapters/storage/postgres/thirdparty_provider.go`.
 
 ### storage.update.user_grant
 
-Updates the validity and the granted permission sets of a user grant, after it checks that the permission sets exist.
+Updates the validity and the granted permission sets of a user grant, in a transaction that also checks that the permission sets exist.
 
 Started in `internal/adapters/storage/postgres/user_grants.go`.
 

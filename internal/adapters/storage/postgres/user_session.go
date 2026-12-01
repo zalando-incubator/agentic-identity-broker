@@ -110,6 +110,25 @@ func recordToSession(r *userSessionRecord) *storage.UserSession {
 	return s
 }
 
+// errRejectedInput marks input that the session repository rejects before it queries PostgreSQL.
+var errRejectedInput = errors.New("rejected input")
+
+// rejectedInputError is input that a session repository method rejects. Its message and the error
+// it wraps are those of the rejection, so callers see the same error as without the wrapper.
+type rejectedInputError struct{ err error }
+
+func rejectInput(err error) error { return rejectedInputError{err: err} }
+
+func (e rejectedInputError) Error() string { return e.err.Error() }
+
+func (e rejectedInputError) Unwrap() []error { return []error{e.err, errRejectedInput} }
+
+// sessionSpanResult is the result that a session repository span records. Rejected input is a
+// validation outcome, as a StorageError of kind validation is in the other repositories.
+func sessionSpanResult(err error) error {
+	return handledAs(err, storage.ErrorKindValidation, errRejectedInput)
+}
+
 // PostgresUserSessionRepository is a PostgreSQL implementation of UserSessionRepository.
 type PostgresUserSessionRepository struct {
 	adapter *Adapter
@@ -126,7 +145,7 @@ func NewUserSessionRepository(adapter *Adapter) *PostgresUserSessionRepository {
 // Create creates a new user session with upsert semantics.
 func (r *PostgresUserSessionRepository) Create(ctx context.Context, session *storage.UserSession) (err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.create.user_session", "Create")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	_, err = r.create(ctx, session, true)
 	return err
@@ -134,17 +153,17 @@ func (r *PostgresUserSessionRepository) Create(ctx context.Context, session *sto
 
 func (r *PostgresUserSessionRepository) CreateIfAbsent(ctx context.Context, session *storage.UserSession) (_ *storage.UserSession, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.create_if_absent.user_session", "CreateIfAbsent")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	return r.create(ctx, session, false)
 }
 
 func (r *PostgresUserSessionRepository) create(ctx context.Context, session *storage.UserSession, replace bool) (*storage.UserSession, error) {
 	if session == nil {
-		return nil, errors.New("session cannot be nil")
+		return nil, rejectInput(errors.New("session cannot be nil"))
 	}
 	if err := session.Validate(); err != nil {
-		return nil, err
+		return nil, rejectInput(err)
 	}
 
 	if session.ID.IsZero() {
@@ -251,10 +270,10 @@ func (r *PostgresUserSessionRepository) create(ctx context.Context, session *sto
 // Get retrieves a session by ID.
 func (r *PostgresUserSessionRepository) Get(ctx context.Context, sessionID id.SessionID) (_ *storage.UserSession, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.get.user_session", "Get")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	if sessionID.IsZero() {
-		return nil, errors.New("session ID cannot be empty")
+		return nil, rejectInput(errors.New("session ID cannot be empty"))
 	}
 
 	var rec userSessionRecord
@@ -275,10 +294,10 @@ func (r *PostgresUserSessionRepository) Get(ctx context.Context, sessionID id.Se
 // FindByPrincipalAndService retrieves the session for a principal and service.
 func (r *PostgresUserSessionRepository) FindByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (_ *storage.UserSession, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.find_by_principal_and_service.user_session", "FindByPrincipalAndService")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	if principal.IsZero() || serviceID.IsZero() {
-		return nil, errors.New("principal and serviceID required")
+		return nil, rejectInput(errors.New("principal and serviceID required"))
 	}
 
 	var rec userSessionRecord
@@ -306,12 +325,12 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 	lockSpanEnded := false
 	defer func() {
 		if !lockSpanEnded {
-			endLockSpan(err)
+			endLockSpan(sessionSpanResult(err))
 		}
 	}()
 
 	if principal.IsZero() || serviceID.IsZero() {
-		return nil, errors.New("principal and serviceID required")
+		return nil, rejectInput(errors.New("principal and serviceID required"))
 	}
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("WithLockedSession", storage.ErrorKindConnection, nil, "database not initialized")
@@ -371,7 +390,7 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 	}
 
 	commitCtx, endCommitSpan := startStorageSpan(ctx, "storage.commit_locked.user_session", "WithLockedSession")
-	defer func() { endCommitSpan(err) }()
+	defer func() { endCommitSpan(sessionSpanResult(err)) }()
 	if updated {
 		writeCtx, cancel := context.WithTimeout(commitCtx, r.adapter.timeouts.Write)
 		_, err = tx.ExecContext(writeCtx, `UPDATE user_sessions SET encrypted_access_token = $1, encrypted_refresh_token = $2,
@@ -395,10 +414,10 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 // Used for user-visible session lists.
 func (r *PostgresUserSessionRepository) ListByPrincipal(ctx context.Context, principal id.Principal) (_ []*storage.UserSession, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.list_by_principal.user_session", "ListByPrincipal")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	if principal.IsZero() {
-		return nil, errors.New("principal required")
+		return nil, rejectInput(errors.New("principal required"))
 	}
 
 	var records []*userSessionRecord
@@ -419,10 +438,10 @@ func (r *PostgresUserSessionRepository) ListByPrincipal(ctx context.Context, pri
 
 func (r *PostgresUserSessionRepository) ListSummariesByPrincipal(ctx context.Context, principal id.Principal) (_ []*storage.UserSessionSummary, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.list_summaries_by_principal.user_session", "ListSummariesByPrincipal")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	if principal.IsZero() {
-		return nil, errors.New("principal required")
+		return nil, rejectInput(errors.New("principal required"))
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
@@ -454,10 +473,10 @@ func (r *PostgresUserSessionRepository) ListSummariesByPrincipal(ctx context.Con
 
 func (r *PostgresUserSessionRepository) ListActiveServiceIDsByPrincipal(ctx context.Context, principal id.Principal) (_ []id.ServiceID, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.list_active_services_by_principal.user_session", "ListActiveServiceIDsByPrincipal")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	if principal.IsZero() {
-		return nil, errors.New("principal required")
+		return nil, rejectInput(errors.New("principal required"))
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
@@ -474,10 +493,10 @@ func (r *PostgresUserSessionRepository) ListActiveServiceIDsByPrincipal(ctx cont
 // Used for FR-020 consent submission validation.
 func (r *PostgresUserSessionRepository) ListActiveByPrincipal(ctx context.Context, principal id.Principal) (_ []*storage.UserSession, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.list_active_by_principal.user_session", "ListActiveByPrincipal")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	if principal.IsZero() {
-		return nil, errors.New("principal required")
+		return nil, rejectInput(errors.New("principal required"))
 	}
 
 	var records []*userSessionRecord
@@ -499,7 +518,7 @@ func (r *PostgresUserSessionRepository) ListActiveByPrincipal(ctx context.Contex
 // ListExpiringSessions lists sessions due for the admin sweep.
 func (r *PostgresUserSessionRepository) ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) (_ []*storage.UserSession, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.list_expiring.user_session", "ListExpiringSessions")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	if limit < 1 || limit > 1000 {
 		return nil, storage.NewStorageError("ListExpiringSessions", storage.ErrorKindValidation, nil, "limit must be between 1 and 1000")
@@ -531,10 +550,10 @@ func (r *PostgresUserSessionRepository) ListExpiringSessions(ctx context.Context
 // Delete deletes a session by ID.
 func (r *PostgresUserSessionRepository) Delete(ctx context.Context, sessionID id.SessionID) (err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.delete.user_session", "Delete")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	if sessionID.IsZero() {
-		return errors.New("session ID cannot be empty")
+		return rejectInput(errors.New("session ID cannot be empty"))
 	}
 
 	query := `DELETE FROM user_sessions WHERE id = $1`
@@ -550,10 +569,10 @@ func (r *PostgresUserSessionRepository) Delete(ctx context.Context, sessionID id
 // DeleteByPrincipalAndService deletes the session for a principal and service.
 func (r *PostgresUserSessionRepository) DeleteByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.delete_by_principal_and_service.user_session", "DeleteByPrincipalAndService")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	if principal.IsZero() || serviceID.IsZero() {
-		return errors.New("principal and serviceID required")
+		return rejectInput(errors.New("principal and serviceID required"))
 	}
 
 	query := `DELETE FROM user_sessions WHERE principal = $1 AND service_id = $2`
@@ -569,10 +588,10 @@ func (r *PostgresUserSessionRepository) DeleteByPrincipalAndService(ctx context.
 // CountByService counts sessions referencing a service.
 func (r *PostgresUserSessionRepository) CountByService(ctx context.Context, serviceID id.ServiceID) (_ int, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.count_by_service.user_session", "CountByService")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	if serviceID.IsZero() {
-		return 0, errors.New("serviceID required")
+		return 0, rejectInput(errors.New("serviceID required"))
 	}
 
 	var count int
@@ -599,7 +618,7 @@ type sessionExpiryGroupRecord struct {
 // steady-state read timeout is not applied on top of it.
 func (r *PostgresUserSessionRepository) CountSessionsByExpiry(ctx context.Context, threshold, now time.Time) (_ []storage.SessionExpiryGroup, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.count_by_expiry.user_session", "CountSessionsByExpiry")
-	defer func() { endSpan(err) }()
+	defer func() { endSpan(sessionSpanResult(err)) }()
 
 	const operation = "CountSessionsByExpiry"
 	var records []sessionExpiryGroupRecord

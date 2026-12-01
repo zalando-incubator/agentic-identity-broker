@@ -42,7 +42,7 @@ spans:
   storage.count_by_service.user_session: Counts the sessions of a service.
   storage.count_pending.tool_approval: Counts the pending approvals of a principal and agent pair that are not expired.
   storage.count_referencing_agents.permission_set: Counts the agents that reference a permission set.
-  storage.count_referencing_permission_set.user_grant: Counts the user grants that include a permission set.
+  storage.count_referencing_permission_set.user_grant: Counts the user grants that are not expired and include a permission set.
   storage.create.agent: Inserts an agent with its client URIs, after it checks that its permission sets and required services exist.
   storage.create.authorization_code: Inserts an authorization code.
   storage.create.client_credential: Inserts the client credential of an agent.
@@ -106,7 +106,7 @@ spans:
   storage.get_by_ids.permission_set: Retrieves the permission sets with the given IDs, with their service scopes. A missing ID is left out.
   storage.get_by_ids.thirdparty_provider: Retrieves the third-party services with the given IDs. A missing ID is left out.
   storage.get_canonical_ids.permission_set: Retrieves the canonical IDs of the given permission sets.
-  storage.get_canonical_ids.thirdparty_provider: Retrieves the canonical IDs of the given third-party services.
+  storage.get_canonical_ids.thirdparty_provider: Retrieves the canonical IDs of the given third-party services. The session health gauge calls it at each metric export after `storage.count_by_expiry.user_session`, in a separate trace.
   storage.get_current.signing_key: Retrieves the key of a domain to sign with. It is the current key once it activates, and the most recently activated key before that.
   storage.get_key_set_version.signing_key: Reads the version of the signing key set, which changes with every committed key change.
   storage.get_version.approval_sync: Retrieves the current approval sync version.
@@ -141,11 +141,11 @@ spans:
   storage.rotate.client_credential: Replaces the client credential of an agent in one transaction.
   storage.set_current.signing_key: Makes a signing key the current key of its domain from an activation time, and demotes the previous current key.
   storage.set_public_jwk.signing_key: Stores the public JWK of a signing key that has none.
-  storage.update.agent: Updates an agent and replaces its client URIs, after it checks that its permission sets and required services exist.
+  storage.update.agent: Updates an agent and replaces its client URIs, in a transaction that also checks that its permission sets and required services exist.
   storage.update.permission_set: Updates a permission set and replaces its service scopes.
   storage.update.service_account: Updates a service account and increments its version, optionally only at an expected version.
   storage.update.thirdparty_provider: Updates a third-party service, optionally only at an expected version. Changing the issuer or the resource of a service that has user sessions is a `conflict`.
-  storage.update.user_grant: Updates the validity and the granted permission sets of a user grant, after it checks that the permission sets exist.
+  storage.update.user_grant: Updates the validity and the granted permission sets of a user grant, in a transaction that also checks that the permission sets exist.
   tokenexchange.access_evaluation: Answers an AuthZEN access evaluation request, such as one from ExtProc's grant context. It checks whether the user's grant lets the agent access the requested resource, and does not issue a token.
   tokenexchange.exchange: RFC 8693 token exchange request in the broker.
   tokenexchange.get_valid_access_token: Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead.

@@ -430,6 +430,10 @@ func TestStorageSpans_FailedRepositoryCalls(t *testing.T) {
 	}
 }
 
+// errCallbackRan is what a lock callback returns in the tests where it must not run. The call then
+// fails without errDatabaseUnreachable.
+var errCallbackRan = errors.New("the callback ran without the lock")
+
 // errDatabaseUnreachable is the error of every connection attempt through unreachableConnector.
 var errDatabaseUnreachable = errors.New("dial tcp 192.0.2.1:5432: connect: connection refused")
 
@@ -663,10 +667,7 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 			return signingKeys.DeleteInDomain(ctx, storage.KeyDomainTokenSigning, kid)
 		}},
 		{"storage.lock_bootstrap.signing_key", func(ctx context.Context) error {
-			return signingKeys.WithBootstrapLock(ctx, func(context.Context) error {
-				t.Fatal("the callback must not run without the lock")
-				return nil
-			})
+			return signingKeys.WithBootstrapLock(ctx, func(context.Context) error { return errCallbackRan })
 		}},
 		{"storage.count_active.signing_key", func(ctx context.Context) error {
 			_, err := signingKeys.CountActiveInDomain(ctx, storage.KeyDomainTokenSigning)
@@ -741,8 +742,7 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 		}},
 		{"storage.lock.user_session", func(ctx context.Context) error {
 			_, err := sessions.WithLockedSession(ctx, principal, serviceID, func(context.Context, *storage.UserSession) (bool, error) {
-				t.Fatal("the refresh must not run without the lock")
-				return false, nil
+				return false, errCallbackRan
 			})
 			return err
 		}},
@@ -803,4 +803,78 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 
 		assertStorageSpanResult(t, requireOneStorageSpan(t, recorder, "storage.create_successor.refresh_token_session"), codes.Unset, "", "validation")
 	})
+}
+
+func TestUserSessionSpans_RejectedInput(t *testing.T) {
+	sessions := NewUserSessionRepository(newUnreachableAdapter(t))
+	serviceID := id.NewServiceID()
+	var noPrincipal id.Principal
+	var noService id.ServiceID
+
+	calls := []struct {
+		span        string
+		wantMessage string
+		call        func(ctx context.Context) error
+	}{
+		{"storage.create.user_session", "session cannot be nil", func(ctx context.Context) error {
+			return sessions.Create(ctx, nil)
+		}},
+		{"storage.create_if_absent.user_session", "principal is required", func(ctx context.Context) error {
+			_, err := sessions.CreateIfAbsent(ctx, &storage.UserSession{ID: id.NewSessionID(), ServiceID: serviceID})
+			return err
+		}},
+		{"storage.get.user_session", "session ID cannot be empty", func(ctx context.Context) error {
+			_, err := sessions.Get(ctx, id.SessionID{})
+			return err
+		}},
+		{"storage.find_by_principal_and_service.user_session", "principal and serviceID required", func(ctx context.Context) error {
+			_, err := sessions.FindByPrincipalAndService(ctx, "span@example.com", noService)
+			return err
+		}},
+		{"storage.lock.user_session", "principal and serviceID required", func(ctx context.Context) error {
+			_, err := sessions.WithLockedSession(ctx, noPrincipal, serviceID, func(context.Context, *storage.UserSession) (bool, error) {
+				return false, nil
+			})
+			return err
+		}},
+		{"storage.list_by_principal.user_session", "principal required", func(ctx context.Context) error {
+			_, err := sessions.ListByPrincipal(ctx, noPrincipal)
+			return err
+		}},
+		{"storage.list_summaries_by_principal.user_session", "principal required", func(ctx context.Context) error {
+			_, err := sessions.ListSummariesByPrincipal(ctx, noPrincipal)
+			return err
+		}},
+		{"storage.list_active_services_by_principal.user_session", "principal required", func(ctx context.Context) error {
+			_, err := sessions.ListActiveServiceIDsByPrincipal(ctx, noPrincipal)
+			return err
+		}},
+		{"storage.list_active_by_principal.user_session", "principal required", func(ctx context.Context) error {
+			_, err := sessions.ListActiveByPrincipal(ctx, noPrincipal)
+			return err
+		}},
+		{"storage.delete.user_session", "session ID cannot be empty", func(ctx context.Context) error {
+			return sessions.Delete(ctx, id.SessionID{})
+		}},
+		{"storage.delete_by_principal_and_service.user_session", "principal and serviceID required", func(ctx context.Context) error {
+			return sessions.DeleteByPrincipalAndService(ctx, noPrincipal, serviceID)
+		}},
+		{"storage.count_by_service.user_session", "serviceID required", func(ctx context.Context) error {
+			_, err := sessions.CountByService(ctx, noService)
+			return err
+		}},
+	}
+
+	for _, test := range calls {
+		t.Run(test.span, func(t *testing.T) {
+			recorder := recordStorageSpans(t)
+
+			err := test.call(context.Background())
+			require.EqualError(t, err, test.wantMessage, "callers must get the same error as before")
+			var storageErr *storage.StorageError
+			assert.False(t, errors.As(err, &storageErr), "the rejection must not become a StorageError")
+
+			assertStorageSpanResult(t, requireOneStorageSpan(t, recorder, test.span), codes.Unset, "", "validation")
+		})
+	}
 }
