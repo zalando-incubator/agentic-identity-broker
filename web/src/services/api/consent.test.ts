@@ -111,7 +111,7 @@ describe('ConsentApiService.createOrUpdateGrant', () => {
 describe('ConsentApiService.getAgentDetail service icon mapping', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
-  it.each([undefined, null])('replaces previous source with fresh absence %s and preserves service filtering and cache TTL', async (iconSvg) => {
+  it.each([undefined, null])('replaces previous source with fresh absence %s on the next read and preserves service filtering', async (iconSvg) => {
     const service = new ConsentApiService();
     const source = '<svg xmlns="http://www.w3.org/2000/svg"><text>Å &amp; 雲</text></svg>';
     const entry = {
@@ -135,7 +135,8 @@ describe('ConsentApiService.getAgentDetail service icon mapping', () => {
     if (nextService?.kind !== 'requirement') throw new Error('Expected a service requirement');
     expect(nextService.iconSvg).toBe(iconSvg);
     expect(first.services[0]).toMatchObject({ kind: 'requirement', iconSvg: source });
-    expect(apiCache.set).toHaveBeenLastCalledWith('/consent/agents/agent-1', next, 5 * 60 * 1000);
+    expect(apiClient.get).toHaveBeenCalledTimes(2);
+    expect(apiCache.set).not.toHaveBeenCalledWith('/consent/agents/agent-1', expect.anything(), expect.anything());
     expect(next.agent.service_requirements).toEqual([{ service_id: 'atlas', requirement_type: 'mandatory' }]);
   });
 });

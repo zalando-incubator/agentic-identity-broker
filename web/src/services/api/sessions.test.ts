@@ -1,6 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from './client';
-import { apiCache } from './cache';
 import { SessionsApiService, type SessionSummary } from './sessions';
 
 vi.mock('./client', () => ({ apiClient: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
@@ -15,10 +14,9 @@ const base: SessionSummary = {
 
 describe('SessionsApiService current service icons', () => {
   const service = new SessionsApiService();
-  beforeEach(() => { vi.clearAllMocks(); apiCache.clear(); });
-  afterEach(() => { vi.useRealTimers(); apiCache.clear(); });
+  beforeEach(() => { vi.clearAllMocks(); });
 
-  it.each([undefined, null])('replaces cached list and detail metadata with absent source %s after refresh invalidation', async (service_icon_svg) => {
+  it.each([undefined, null])('replaces list and detail metadata with absent source %s after refresh', async (service_icon_svg) => {
     const original = { ...base, service_icon_svg: source };
     const cleared = service_icon_svg === undefined ? { ...base } : { ...base, service_icon_svg };
     vi.mocked(apiClient.get)
@@ -28,8 +26,6 @@ describe('SessionsApiService current service icons', () => {
       .mockResolvedValueOnce({ data: { data: { session: cleared, dependent_agents: [] } } });
     expect((await service.listSessions())[0].service_icon_svg).toBe(source);
     expect((await service.getSessionDetails('atlas')).session.service_icon_svg).toBe(source);
-    await service.listSessions();
-    expect(apiClient.get).toHaveBeenCalledTimes(2);
     vi.mocked(apiClient.post).mockResolvedValue({ data: { data: cleared } });
     expect((await service.refreshSession('atlas')).service_icon_svg).toBe(service_icon_svg);
     expect((await service.listSessions())[0].service_icon_svg).toBe(service_icon_svg);
@@ -37,16 +33,11 @@ describe('SessionsApiService current service icons', () => {
     expect(apiClient.get).toHaveBeenCalledTimes(4);
   });
 
-  it('retains the two-minute cache and then returns exact current source', async () => {
-    vi.useFakeTimers();
+  it('returns the exact current source on the next read', async () => {
     vi.mocked(apiClient.get)
       .mockResolvedValueOnce({ data: { data: { sessions: [base] } } })
       .mockResolvedValueOnce({ data: { data: { sessions: [{ ...base, service_icon_svg: source }] } } });
-    await service.listSessions();
-    vi.advanceTimersByTime(2 * 60 * 1000);
     expect((await service.listSessions())[0].service_icon_svg).toBeUndefined();
-    expect(apiClient.get).toHaveBeenCalledOnce();
-    vi.advanceTimersByTime(1);
     expect((await service.listSessions())[0].service_icon_svg).toBe(source);
     expect(apiClient.get).toHaveBeenCalledTimes(2);
   });
