@@ -29,7 +29,10 @@ service. Sessions for other services and all user delegations stay unchanged.
 
 ## Clarifications
 
-*None yet. See the open questions marked in this specification.*
+### Session 2026-12-02
+
+- Q: When the client ID later returns to the value that established an invalidated session, does that session become usable again? → A: No. An invalidated session stays unusable until the user reconnects or terminates it.
+- Q: Must ExtProc stop injecting provider tokens it cached before a client-ID change? → A: No. Those tokens run out within the existing ExtProc cache lifetime, bounded by `cache.max_ttl`. ExtProc is not changed.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -60,6 +63,7 @@ exchanges for all three sessions. Read the audit record.
 5. **US1.5 — Changes that keep the client ID**: **Given** a session established with client ID A, **When** an operator rotates only the client secret, changes only the icon, scopes, or metadata, or repeats client ID A in a full replacement, **Then** the session stays usable and the agent receives a token.
 6. **US1.6 — Failed update changes nothing**: **Given** a session established with client ID A, **When** an Admin API update to client ID B fails validation or loses a version conflict, **Then** the session stays usable and no invalidation audit record exists.
 7. **US1.7 — Audit record**: **Given** two sessions established with client ID A and one session already reconnected with client ID B on the same service, **When** the client ID changes from A to C, **Then** the broker writes one credential-free audit record that names the service, the previous and new client IDs, and an invalidated-session count of 3.
+8. **US1.8 — Invalidation survives a revert**: **Given** a session established with client ID A and invalidated by a change to B, **When** an operator changes the client ID back to A through the Admin API and an agent requests a token, **Then** the broker answers as in US1.1, and the session still reports `requires_reauthentication: true`.
 
 ---
 
@@ -118,8 +122,8 @@ the failed exchange, complete the provider login, and repeat the agent's request
   after the change already fails before code exchange (`adrs/041-oauth2-client-secret-file-overrides.md`).
   A flow started with B after the change succeeds normally.
 - **Client ID changes back**: After a change from A to B and back to A, sessions invalidated by
-  the first change stay invalidated.
-  [NEEDS CLARIFICATION: Should an invalidated session stay unusable when the client ID later returns to the value that established it, or become usable again?]
+  the first change stay invalidated until the user reconnects or terminates them (US1.8). A
+  rolled-back rotation therefore requires affected users to log in again.
 - **Filesystem file changes back before first use**: When the file changes from A to B and back to A
   before any token request for a session, the broker never observes B for that session, and the
   session stays usable with A. The broker detects file changes at use; it does not watch files.
@@ -128,7 +132,9 @@ the failed exchange, complete the provider login, and repeat the agent's request
   filesystem-to-stored transition invalidates, at commit, every session whose recorded client ID
   differs from the supplied stored client ID, including sessions with no recorded client ID.
 - **ExtProc token cache**: ExtProc can hold a provider token that it received from the broker
-  before the change. [NEEDS CLARIFICATION: Must provider tokens already cached in ExtProc stop being injected when the client ID changes, or may they run out within the existing cache lifetime bound by `cache.max_ttl`?]
+  before the change. ExtProc keeps injecting it until its cache entry expires, which
+  `cache.max_ttl` bounds (FR-016). Its next exchange with the broker receives the recovery
+  `error_uri`. The broker itself releases no old-client token after the change.
 - **Sessions page after a file rotation**: Until a token request, refresh, or sweep detects the
   file change, the sessions page reports the session state that the broker has recorded.
 - **Issuer change and DCR re-registration**: These already require zero sessions and return `409`.
@@ -392,7 +398,7 @@ invalidated, writes one credential-free audit record (service, session, reason
 
 - **FR-008**: An invalidated session MUST NOT release a stored access token, MUST NOT be refreshed by on-demand, background, or sweep refresh, and MUST NOT count as usable for any consent or impersonation check. No provider request may use its stored refresh token. (US1.1, US1.2, US3.4, Edge Cases)
 - **FR-009**: A third-party token exchange for an invalidated session MUST return `400 invalid_grant` with the service-specific recovery `error_uri` from `adrs/044-service-specific-session-recovery-url.md`. Its diagnostics MUST use `credential_identity_changed`, outcome `reauth_required`, and recovery `reauthenticate` targeting `provider_session`. (US1.1, US2.1)
-- **FR-010**: Invalidation MUST persist. An invalidated session MUST stay invalidated across broker restarts and replicas until the user reconnects or terminates it. It MUST stay invalidated when a later refresh that started before the invalidation completes. (US2.2, Edge Cases)
+- **FR-010**: Invalidation MUST persist. An invalidated session MUST stay invalidated across broker restarts and replicas until the user reconnects or terminates it. It MUST stay invalidated when a later refresh that started before the invalidation completes, and when the service's client ID later returns to the session's recorded client ID. (US1.8, US2.2, Edge Cases)
 - **FR-011**: The session list and detail MUST report an invalidated session with `requires_reauthentication: true` and `is_expired: true`. The sessions page MUST show the existing "Login required" state and Login action. (US2.2, US3.3)
 - **FR-012**: The consent screen MUST treat a service whose session is invalidated as not connected, so the user can connect it from there. (US3.4)
 - **FR-013**: A successful authorization callback with the service's current client ID MUST replace the invalidated session with a usable one. Terminating an invalidated session MUST behave as for any other session. (US3.1, US3.5)
@@ -401,6 +407,10 @@ invalidated, writes one credential-free audit record (service, session, reason
 **Audit**
 
 - **FR-015**: An Admin API change that invalidates sessions MUST produce one credential-free audit record. The record contains the service ID, the previous and new client IDs under the logging standard's rules for client identifiers, and the number of invalidated sessions. A file-detected invalidation MUST produce one credential-free audit record for each session, with the service ID, the session ID, the principal under the logging standard's principal rules, and the reason. No record may contain a secret, a token, or a file path. (US1.7, US2.2)
+
+**ExtProc cache**
+
+- **FR-016**: ExtProc behavior MUST NOT change. A provider token that ExtProc cached before an invalidation MAY be injected until its cache entry expires, which `cache.max_ttl` bounds. The ExtProc token cache reference documentation MUST state this window for client-ID changes. (Edge Cases)
 
 ### Domain Model
 
@@ -496,8 +506,8 @@ and Login action in `web/src/components/sessions/SessionCard.tsx`.
 
 ### Measurable Outcomes
 
-- **SC-001**: After an Admin API client-ID change, 0 tokens obtained with the previous client ID are returned for token requests that start after the update response. The acceptance suite verifies this for every service kind.
-- **SC-002**: After a mounted client-ID change, 0 tokens obtained with the previous client ID are returned from the first token request that follows the publication.
+- **SC-001**: After an Admin API client-ID change, the broker returns 0 tokens obtained with the previous client ID for token requests that start after the update response. The acceptance suite verifies this for every service kind.
+- **SC-002**: After a mounted client-ID change, the broker returns 0 tokens obtained with the previous client ID, starting with the first token request that follows the publication.
 - **SC-003**: An affected user regains access with one link or Login click and one provider sign-in, with no other steps. The agent's next request succeeds.
 - **SC-004**: 100% of sessions on unaffected services, and 100% of user grants, keep working without change.
 - **SC-005**: For each Admin API client-ID change, an operator can tell from one audit record which service changed and how many sessions were invalidated.
@@ -509,6 +519,9 @@ and Login action in `web/src/components/sessions/SessionCard.tsx`.
   consent, reached through the existing recovery link from
   `adrs/044-service-specific-session-recovery-url.md`. For impersonation, it is the broker's
   agent consent screen. No new link type is introduced.
+- Provider tokens that ExtProc cached before a change run out within the existing cache lifetime
+  (Clarification 2026-12-02). This matches the consequence that
+  `adrs/046-observed-refresh-token-rejection.md` accepts for a provider refresh rejection.
 - Provider tokens that the broker already released are not revoked at the provider. Recovery
   means a new connection, not provider-side revocation.
 - File changes are detected at use, not by watching files. One extra read of the small client-ID

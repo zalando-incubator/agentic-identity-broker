@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,9 +31,9 @@
 
 ## Notes
 
-- Two [NEEDS CLARIFICATION] markers remain (Edge Cases): durability when the client ID returns
-  to a previous value, and ExtProc tokens cached before the change. Resolve them before
-  `/speckit-plan`.
+- Session 2026-12-02 resolved both clarifications: an invalidated session stays unusable when
+  the client ID returns to its value (US1.8, FR-010), and ExtProc tokens cached before a change
+  run out within `cache.max_ttl` with no ExtProc change (FR-016). All items pass.
 - HTTP exchanges, configuration keys, and API field names appear on purpose. Constitution
   Principle XIV requires them in the Concrete Example Journeys, and they match the existing
   OpenAPI contracts. The "Current behavior" paragraph cites source paths only as evidence.
