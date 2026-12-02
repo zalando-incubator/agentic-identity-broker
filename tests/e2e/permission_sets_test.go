@@ -1,8 +1,10 @@
 package e2e_test
 
-// Permission Sets E2E Acceptance Tests (019)
+// Permission Sets E2E Acceptance Tests (019, capability model)
 //
-// This file implements all 25 acceptance scenarios from specs/019-permission-sets/spec.md.
+// This file implements all 25 acceptance scenarios from specs/019-permission-sets/spec.md,
+// with permission sets composed of capabilities (Admin API 4.0.0), and scenarios US1.3 and
+// US1.6 from specs/20261127-140720-capability-model/spec.md.
 // Following Constitution Principle XIII: 1:1 spec-to-test mapping.
 //
 // Each It() block maps to exactly ONE acceptance scenario.
@@ -1690,6 +1692,152 @@ var _ = Describe("Permission Sets (019)", func() {
 			defer func() { _ = grantResp.Body.Close() }()
 			// Missing mandatory PS → 400 Bad Request
 			Expect(grantResp.StatusCode).To(Equal(http.StatusBadRequest))
+		})
+	})
+})
+
+var _ = Describe("Permission Sets composed of capabilities", func() {
+	var env *capabilityEnv
+
+	BeforeEach(func() {
+		env = newCapabilityEnv()
+	})
+
+	Context("when the operator composes a set from existing capabilities", func() {
+		var calendar fixtures.CapabilityGroupResponseBody
+
+		BeforeEach(func() {
+			calendar = env.createGroup(fixtures.CalendarGroupBody(env.google.ID.String()))
+		})
+
+		// Spec: US1.3 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.3)
+		It("stores a permission set composed of capability entries and rejects empty, duplicate or service_scopes requests", func() {
+			viewID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarView)
+			editID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarEdit)
+			body := fixtures.CalendarSetBody()
+			body.Capabilities = []fixtures.CapabilityEntryBody{fixtures.Optional(viewID), fixtures.Optional(fixtures.CapabilityGoogleCalendarEdit)}
+			resp := env.adminRequest(http.MethodPost, "/api/permission-sets", body)
+			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+			Expect(resp.Body).NotTo(ContainSubstring("service_scopes"))
+			created := capabilityDecode[fixtures.PermissionSetResponseBody](resp)
+			Expect(created.Capabilities).To(Equal([]fixtures.PermissionSetCapabilityBody{
+				{CapabilityID: viewID, CanonicalID: fixtures.CapabilityGoogleCalendarView, RequirementType: "optional"},
+				{CapabilityID: editID, CanonicalID: fixtures.CapabilityGoogleCalendarEdit, RequirementType: "optional"},
+			}))
+			Expect(env.set(created.ID)).To(Equal(created))
+
+			withServiceScopes := map[string]any{
+				"name": "Legacy calendar", "description": "Pre-4.0.0 body",
+				"capabilities":   []fixtures.CapabilityEntryBody{fixtures.Optional(viewID)},
+				"service_scopes": []map[string]any{{"service_id": env.google.ID.String(), "scopes": []string{fixtures.GoogleCalendarReadonlyScope}}},
+			}
+			for _, invalid := range []struct {
+				name string
+				body any
+			}{
+				{"an empty capability list", fixtures.PermissionSetBody{Name: "Empty", Description: "No capabilities", Capabilities: []fixtures.CapabilityEntryBody{}}},
+				{"a duplicate entry", fixtures.PermissionSetBody{Name: "Duplicate", Description: "Twice", Capabilities: []fixtures.CapabilityEntryBody{
+					fixtures.Optional(viewID), fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView)}}},
+				{"the pre-4.0.0 service_scopes member", withServiceScopes},
+				{"an unknown capability", fixtures.PermissionSetBody{Name: "Unknown", Description: "No such capability", Capabilities: []fixtures.CapabilityEntryBody{
+					fixtures.Optional("google-calendar-delete")}}},
+			} {
+				By("rejecting " + invalid.name)
+				resp := env.adminRequest(http.MethodPost, "/api/permission-sets", invalid.body)
+				Expect(resp.Status).To(Equal(http.StatusBadRequest), "%s: %s", invalid.name, resp.Body)
+			}
+			list := env.adminRequest(http.MethodGet, "/api/permission-sets", nil)
+			Expect(list.Status).To(Equal(http.StatusOK))
+			Expect(capabilityDecode[struct {
+				Items []fixtures.PermissionSetResponseBody `json:"items"`
+			}](list).Items).To(Equal([]fixtures.PermissionSetResponseBody{created}), "no rejected set was stored")
+
+			By("accepting a set with many entries")
+			many := fixtures.CapabilityGroupBody{Name: "Many calendars", Description: "One capability per calendar"}
+			for i := range 150 {
+				many.Capabilities = append(many.Capabilities, fixtures.NewCapabilityBody(fmt.Sprintf("calendar-%03d-view", i), fmt.Sprintf("View calendar %d", i),
+					"See one calendar", true, env.google.ID.String(), fixtures.GoogleCalendarReadonlyScope))
+			}
+			manyGroup := env.createGroup(many)
+			large := fixtures.PermissionSetBody{Name: "All calendars", Description: "Every calendar"}
+			for _, capability := range manyGroup.Capabilities {
+				large.Capabilities = append(large.Capabilities, fixtures.Optional(capability.ID))
+			}
+			Expect(env.createSet(large).Capabilities).To(HaveLen(150))
+		})
+	})
+
+	Context("when agents declare the set that an operator updates", func() {
+		var calendarSet, readerSet, filesSet fixtures.PermissionSetResponseBody
+
+		BeforeEach(func() {
+			googleID := env.google.ID.String()
+			env.createGroup(fixtures.CalendarGroupBody(googleID))
+			drive := env.createGroup(fixtures.DriveGroupBody(googleID))
+			env.createGroup(fixtures.CapabilityGroupBody{Name: "Slack", Description: "Team chat", Capabilities: []fixtures.CapabilityBody{
+				fixtures.NewCapabilityBody("slack-post", "Post messages", "Post to channels", false, env.slack.ID.String(), "chat:write"),
+			}})
+			calendarSet = env.createSet(fixtures.CalendarSetBody())
+			readerSet = env.createSet(fixtures.DriveReaderSetBody())
+			filesSet = env.createSet(fixtures.PermissionSetBody{Name: "Google Drive files", Description: "Read and share files",
+				Capabilities: []fixtures.CapabilityEntryBody{fixtures.Optional(fixtures.CapabilityGoogleDriveView), fixtures.Optional(fixtures.CapabilityGoogleDriveShare)}})
+
+			By("an agent entry that lists Create and edit events as optional (Journey 1)")
+			env.createAgent(fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{
+				PermissionSetID: calendarSet.ID, RequirementType: "mandatory",
+				Capabilities: []fixtures.CapabilityEntryBody{
+					fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView), fixtures.Optional(fixtures.CapabilityGoogleCalendarEdit)},
+			}))
+			By("an agent whose Google requirement only the reader set covers")
+			env.createAgent(fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{PermissionSetID: readerSet.ID, RequirementType: "optional"}))
+			By("an agent whose grant holds google-drive-share")
+			filesAgent := env.createAgent(fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{PermissionSetID: filesSet.ID, RequirementType: "optional"}))
+			validUntil := time.Now().Add(time.Hour)
+			Expect(env.store.UserGrants().Create(context.Background(), &domainstorage.UserGrant{
+				ID: id.NewGrantID(), Principal: env.user, AgentID: filesAgent, ValidUntil: &validUntil,
+				GrantedPermissionSets: []domainstorage.GrantedPermissionSetEntry{{
+					PermissionSetID: id.MustParsePermissionSetID(filesSet.ID),
+					GrantedCapabilityIDs: []id.CapabilityID{
+						id.MustParseCapabilityID(drive.CapabilityID(fixtures.CapabilityGoogleDriveView)),
+						id.MustParseCapabilityID(drive.CapabilityID(fixtures.CapabilityGoogleDriveShare)),
+					},
+				}},
+				CreatedAt: time.Now(), UpdatedAt: time.Now(),
+			})).To(Succeed())
+		})
+
+		// Spec: US1.6 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.6)
+		It("refuses with 409 a set update that invalidates an agent entry or its service coverage and allows dropping a capability only grants reference", func() {
+			update := func(set fixtures.PermissionSetResponseBody, entries ...fixtures.CapabilityEntryBody) capabilityResponse {
+				body := fixtures.PermissionSetBody{Name: set.Name, Description: set.Description, Capabilities: entries}
+				if set.CanonicalID != nil {
+					body.CanonicalID = *set.CanonicalID
+				}
+				return env.adminRequest(http.MethodPut, "/api/permission-sets/"+set.ID, body)
+			}
+			for _, conflict := range []struct {
+				name string
+				set  fixtures.PermissionSetResponseBody
+				to   []fixtures.CapabilityEntryBody
+			}{
+				{"dropping a capability that an agent entry lists", calendarSet,
+					[]fixtures.CapabilityEntryBody{fixtures.Optional(fixtures.CapabilityGoogleCalendarView)}},
+				{"making mandatory a capability that an agent entry marks optional", calendarSet,
+					[]fixtures.CapabilityEntryBody{fixtures.Optional(fixtures.CapabilityGoogleCalendarView), fixtures.Mandatory(fixtures.CapabilityGoogleCalendarEdit)}},
+				{"dropping the only capability that covers a service the agent requires", readerSet,
+					[]fixtures.CapabilityEntryBody{fixtures.Optional("slack-post")}},
+			} {
+				By("refusing " + conflict.name)
+				resp := update(conflict.set, conflict.to...)
+				Expect(resp.Status).To(Equal(http.StatusConflict), "%s: %s", conflict.name, resp.Body)
+				Expect(env.set(conflict.set.ID)).To(Equal(conflict.set), "%s leaves the set unchanged", conflict.name)
+			}
+
+			By("dropping a capability that only a grant references")
+			resp := update(filesSet, fixtures.Optional(fixtures.CapabilityGoogleDriveView))
+			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+			Expect(env.set(filesSet.ID).Capabilities).To(ConsistOf(
+				HaveField("CanonicalID", fixtures.CapabilityGoogleDriveView)))
 		})
 	})
 })
