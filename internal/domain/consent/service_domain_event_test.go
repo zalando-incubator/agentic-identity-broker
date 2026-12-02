@@ -35,9 +35,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			grant := &storage.UserGrant{
 				ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
 				ValidUntil: &validUntil, UpdatedAt: validUntil.Add(-time.Hour),
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
-					PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()},
-				}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 			}
 			if tc.grantExists {
 				grants.grants[grant.ID] = grant
@@ -45,7 +43,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			grants.err = tc.deleteErr
 			refreshRepo := &mockConsentRefreshRepo{err: tc.cleanupErr}
 			capture := &grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, nil)}
-			service := NewService(nil, nil, grants, nil, refreshRepo, nil, slog.New(capture))
+			service := newTestService(nil, nil, grants, nil, refreshRepo, nil, slog.New(capture))
 			err := service.RevokeConsentForPrincipal(ctx, grant.Principal, grant.AgentID)
 			require.ErrorIs(t, err, tc.wantErr)
 			if !tc.wantEvent {
@@ -60,7 +58,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			*grants.deleted.ValidUntil = validUntil.Add(time.Hour)
 			grants.deleted.UpdatedAt = time.Now()
 			grants.deleted.GrantedPermissionSets[0].PermissionSetID = id.NewPermissionSetID()
-			grants.deleted.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+			grants.deleted.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 			var events []map[string]any
 			var audit slog.Record
 			for i, record := range capture.JSONRecords(t) {
@@ -87,8 +85,8 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			assert.Equal(t, validUntil.Format(time.RFC3339Nano), attributes["valid_until"])
 			assert.Equal(t, grant.UpdatedAt.Format(time.RFC3339Nano), attributes["updated_at"])
 			assert.Equal(t, []any{map[string]any{
-				"permission_set_id":    grant.GrantedPermissionSets[0].PermissionSetID.String(),
-				"included_service_ids": []any{grant.GrantedPermissionSets[0].IncludedServiceIDs[0].String()},
+				"permission_set_id":      grant.GrantedPermissionSets[0].PermissionSetID.String(),
+				"granted_capability_ids": []any{grant.GrantedPermissionSets[0].GrantedCapabilityIDs[0].String()},
 			}}, attributes["granted_permission_sets"])
 			require.IsType(t, "", attributes["revoked_at"])
 			revokedAt, err := time.Parse(time.RFC3339Nano, attributes["revoked_at"].(string))

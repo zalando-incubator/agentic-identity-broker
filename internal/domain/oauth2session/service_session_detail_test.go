@@ -11,9 +11,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 // Service session detail from specs/055-incremental-service-authorization (FR-015–FR-016; SR-005).
@@ -40,7 +42,11 @@ func TestGetServiceSessionDetail(t *testing.T) {
 	foreignAgent := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Foreign Agent", Description: "Belongs to another user", RedirectURIs: []string{"https://client.example.com/cb"}, PermissionSets: declared}
 	require.NoError(t, agents.Create(ctx, ownAgent))
 	require.NoError(t, agents.Create(ctx, foreignAgent))
-	entry := []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{serviceID}}}
+	catalog := capabilitytest.New()
+	setID := id.NewPermissionSetID()
+	catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	wireGrantCapabilities(t, grants, catalog)
+	entry := []storage.GrantedPermissionSetEntry{catalog.Grant(setID, serviceID)}
 	require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), Principal: alice, AgentID: ownAgent.ID, GrantedPermissionSets: entry, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), Principal: mallory, AgentID: foreignAgent.ID, GrantedPermissionSets: entry, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 
@@ -70,4 +76,13 @@ func TestGetServiceSessionDetail(t *testing.T) {
 		_, err := service.GetServiceSessionDetail(ctx, alice, unknown)
 		assert.ErrorIs(t, err, oauth2session.ErrServiceNotFound, unknown)
 	}
+}
+
+// wireGrantCapabilities stores the catalog's capabilities so the grant repository derives the
+// services each grant includes from them.
+func wireGrantCapabilities(t *testing.T, grants *memory.UserGrantRepository, catalog *capabilitytest.Catalog) {
+	t.Helper()
+	capabilities := memory.NewCapabilityRepository()
+	require.NoError(t, catalog.Seed(context.Background(), capabilities))
+	grants.WithCapabilityRepository(capabilities)
 }

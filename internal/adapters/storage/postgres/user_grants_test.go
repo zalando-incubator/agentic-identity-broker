@@ -46,17 +46,40 @@ func createUserGrantTestAgent(t *testing.T, agentRepo *AgentRepository, label st
 	return agent
 }
 
+// newGrantedPermissionSetEntry seeds a permission set and returns a grant entry for it. Without
+// serviceIDs the entry holds one capability ID that no definition backs; with serviceIDs it
+// holds one stored capability per service, creating services that do not exist yet.
 func newGrantedPermissionSetEntry(t *testing.T, adapter *Adapter, serviceIDs ...id.ServiceID) storage.GrantedPermissionSetEntry {
 	t.Helper()
 
 	psID := id.NewPermissionSetID()
 	seedPermissionSet(t, adapter, psID)
 	if len(serviceIDs) == 0 {
-		serviceIDs = []id.ServiceID{id.NewServiceID()}
+		return storage.GrantedPermissionSetEntry{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}
 	}
-	return storage.GrantedPermissionSetEntry{
-		PermissionSetID:    psID,
-		IncludedServiceIDs: append([]id.ServiceID(nil), serviceIDs...),
+	group := &storage.CapabilityGroup{Name: "Grant group " + psID.String(), Description: "Grant test capabilities"}
+	for _, serviceID := range serviceIDs {
+		ensureTestService(t, adapter, serviceID)
+		group.Capabilities = append(group.Capabilities, storage.Capability{
+			CanonicalID: "grant-" + psID.String() + "-" + serviceID.String(), Name: "Grant capability", Description: "Grant test capability",
+			ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: serviceID, Scopes: []string{"read"}}},
+		})
+	}
+	require.NoError(t, NewCapabilityRepository(adapter).Create(context.Background(), group))
+	granted := make([]id.CapabilityID, len(group.Capabilities))
+	for i, capability := range group.Capabilities {
+		granted[i] = capability.ID
+	}
+	return storage.GrantedPermissionSetEntry{PermissionSetID: psID, GrantedCapabilityIDs: granted}
+}
+
+func ensureTestService(t *testing.T, adapter *Adapter, serviceID id.ServiceID) {
+	t.Helper()
+	var exists bool
+	require.NoError(t, adapter.db.QueryRowContext(context.Background(),
+		`SELECT EXISTS(SELECT 1 FROM thirdparty_oauth2_services WHERE id = $1)`, serviceID).Scan(&exists))
+	if !exists {
+		insertTestService(t, adapter, serviceID)
 	}
 }
 
@@ -171,8 +194,8 @@ func TestUserGrantRepository(t *testing.T) {
 		t.Run("update non-existent grant returns NotFound before PS conflict", func(t *testing.T) {
 			agent := createUserGrantTestAgent(t, agentRepo, "update-missing")
 			grant := newUserGrant(id.Principal("user-update-missing@example.com"), agent.ID, storage.GrantedPermissionSetEntry{
-				PermissionSetID:    id.NewPermissionSetID(),
-				IncludedServiceIDs: []id.ServiceID{id.NewServiceID()},
+				PermissionSetID:      id.NewPermissionSetID(),
+				GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()},
 			})
 			grant.ID = testGrantNotFound
 
@@ -235,7 +258,7 @@ func TestUserGrantRepository(t *testing.T) {
 			pastTime := time.Now().Add(-time.Hour).UTC()
 			expiredGrantID := id.NewGrantID()
 			expiredPSID := id.NewPermissionSetID()
-			grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","included_service_ids":[]}]`, expiredPSID.String())
+			grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","granted_capability_ids":["%s"]}]`, expiredPSID.String(), id.NewCapabilityID())
 
 			_, err := adapter.db.ExecContext(ctx,
 				`INSERT INTO user_grants (id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
@@ -334,8 +357,8 @@ func TestUserGrantRepository(t *testing.T) {
 		retrieved, err := grantRepo.Get(ctx, grant.ID)
 		require.NoError(t, err)
 		retrieved.GrantedPermissionSets = append(retrieved.GrantedPermissionSets, storage.GrantedPermissionSetEntry{
-			PermissionSetID:    id.NewPermissionSetID(),
-			IncludedServiceIDs: []id.ServiceID{id.NewServiceID()},
+			PermissionSetID:      id.NewPermissionSetID(),
+			GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()},
 		})
 
 		retrieved2, err := grantRepo.Get(ctx, grant.ID)
@@ -358,7 +381,7 @@ func TestUserGrantRepository(t *testing.T) {
 			deleted, err := grantRepo.DeleteByPrincipalAndAgentID(ctx, principal, agent.ID)
 			require.NoError(t, err)
 			require.Equal(t, stored, deleted)
-			deleted.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+			deleted.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 			*deleted.ValidUntil = deleted.ValidUntil.Add(time.Hour)
 			assert.NotEqual(t, stored.GrantedPermissionSets, deleted.GrantedPermissionSets)
 			assert.NotEqual(t, stored.ValidUntil, deleted.ValidUntil)
@@ -402,8 +425,8 @@ func TestUserGrantRepository(t *testing.T) {
 				Principal: id.Principal("ps-count-user@example.com"),
 				AgentID:   agent.ID,
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
-					PermissionSetID:    psID,
-					IncludedServiceIDs: []id.ServiceID{id.NewServiceID()},
+					PermissionSetID:      psID,
+					GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()},
 				}},
 				CreatedAt: time.Now().UTC(),
 				UpdatedAt: time.Now().UTC(),
@@ -432,7 +455,7 @@ func TestUserGrantRepository(t *testing.T) {
 			expiredPSID := id.NewPermissionSetID()
 			pastTime := time.Now().Add(-time.Hour).UTC()
 			expiredGrantID := id.NewGrantID()
-			grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","included_service_ids":[]}]`, expiredPSID.String())
+			grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","granted_capability_ids":["%s"]}]`, expiredPSID.String(), id.NewCapabilityID())
 
 			_, execErr := adapter.db.ExecContext(ctx,
 				`INSERT INTO user_grants (id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
@@ -452,7 +475,7 @@ func TestUserGrantRepository(t *testing.T) {
 			futurePSID := id.NewPermissionSetID()
 			futureTime := time.Now().Add(time.Hour).UTC()
 			futureGrantID := id.NewGrantID()
-			grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","included_service_ids":[]}]`, futurePSID.String())
+			grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","granted_capability_ids":["%s"]}]`, futurePSID.String(), id.NewCapabilityID())
 			now := time.Now().UTC()
 
 			_, execErr := adapter.db.ExecContext(ctx,
@@ -513,7 +536,7 @@ func TestUserGrantRepository(t *testing.T) {
 
 		expiredEntry := newGrantedPermissionSetEntry(t, adapter, targetServiceID)
 		pastTime := time.Now().Add(-time.Hour).UTC()
-		grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","included_service_ids":["%s"]}]`, expiredEntry.PermissionSetID, targetServiceID)
+		grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","granted_capability_ids":["%s"]}]`, expiredEntry.PermissionSetID, expiredEntry.GrantedCapabilityIDs[0])
 		_, err := adapter.db.ExecContext(ctx,
 			`INSERT INTO user_grants (id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
 			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
@@ -544,7 +567,7 @@ func TestUserGrantRepository(t *testing.T) {
 
 		expiredEntry := newGrantedPermissionSetEntry(t, adapter, targetServiceID)
 		pastTime := time.Now().Add(-time.Hour).UTC()
-		grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","included_service_ids":["%s"]}]`, expiredEntry.PermissionSetID, targetServiceID)
+		grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","granted_capability_ids":["%s"]}]`, expiredEntry.PermissionSetID, expiredEntry.GrantedCapabilityIDs[0])
 		_, err := adapter.db.ExecContext(ctx,
 			`INSERT INTO user_grants (id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
 			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`,

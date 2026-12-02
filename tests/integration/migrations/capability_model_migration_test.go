@@ -17,10 +17,10 @@ import (
 // optional Slack, a grant with GitHub only and a grant with both, plus a set without a
 // canonical ID.
 const journey2Seed = `
-	INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, oauth2_flavor, issuer_uri, scopes) VALUES
-		('55000000-0000-0000-0000-000000000001', 'github-production', 'GitHub', 'gh', 'standard', 'https://github.example.test', '[]'),
-		('55000000-0000-0000-0000-000000000002', 'slack', 'Slack', 'sl', 'standard', 'https://slack.example.test', '[]'),
-		('55000000-0000-0000-0000-000000000003', NULL, 'Jira', 'ji', 'standard', 'https://jira.example.test', '[]');
+	INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes) VALUES
+		('55000000-0000-0000-0000-000000000001', 'github-production', 'GitHub', 'gh', decode('0102', 'hex'), 'stored', 'standard', 'https://github.example.test', '[]'),
+		('55000000-0000-0000-0000-000000000002', 'slack', 'Slack', 'sl', decode('0102', 'hex'), 'stored', 'standard', 'https://slack.example.test', '[]'),
+		('55000000-0000-0000-0000-000000000003', NULL, 'Jira', 'ji', decode('0102', 'hex'), 'stored', 'standard', 'https://jira.example.test', '[]');
 	INSERT INTO permission_sets (id, canonical_id, name, description) VALUES
 		('55000000-0000-0000-0000-000000000010', 'ops-tools', 'Ops tools', 'GitHub and Slack'),
 		('55000000-0000-0000-0000-000000000011', NULL, 'Tickets', 'Jira');
@@ -160,13 +160,13 @@ func TestMigration055GeneratedCanonicalIDsAreValidAndUnique(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	require.NoError(t, f.Up(t, 54))
-	long := strings.Repeat("l", 100)
+	long := strings.Repeat("l", 125)
 	require.NoError(t, f.ExecuteSQL(t, `
-		INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, oauth2_flavor, issuer_uri, scopes) VALUES
-			('56000000-0000-0000-0000-000000000001', 'c', 'C', 'c', 'standard', 'https://c.example.test', '[]'),
-			('56000000-0000-0000-0000-000000000002', 'b-c', 'BC', 'bc', 'standard', 'https://bc.example.test', '[]'),
-			('56000000-0000-0000-0000-000000000003', '`+long+`', 'Long', 'l', 'standard', 'https://l.example.test', '[]'),
-			('56000000-0000-0000-0000-000000000004', NULL, 'No canonical', 'n', 'standard', 'https://n.example.test', '[]');
+		INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes) VALUES
+			('56000000-0000-0000-0000-000000000001', 'c', 'C', 'c', decode('0102', 'hex'), 'stored', 'standard', 'https://c.example.test', '[]'),
+			('56000000-0000-0000-0000-000000000002', 'b-c', 'BC', 'bc', decode('0102', 'hex'), 'stored', 'standard', 'https://bc.example.test', '[]'),
+			('56000000-0000-0000-0000-000000000003', '`+long+`', 'Long', 'l', decode('0102', 'hex'), 'stored', 'standard', 'https://l.example.test', '[]'),
+			('56000000-0000-0000-0000-000000000004', NULL, 'No canonical', 'n', decode('0102', 'hex'), 'stored', 'standard', 'https://n.example.test', '[]');
 		INSERT INTO permission_sets (id, canonical_id, name, description) VALUES
 			('56000000-0000-0000-0000-000000000010', 'a-b', 'AB', 'collides with a + b-c'),
 			('56000000-0000-0000-0000-000000000011', 'a', 'A', 'collides with a-b + c'),
@@ -271,8 +271,8 @@ func TestMigration055DownRestoresPreUpgradeShape(t *testing.T) {
 }
 
 func TestMigration055DownRefusesUnrepresentableData(t *testing.T) {
-	const service = `INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, oauth2_flavor, issuer_uri, scopes) VALUES
-		('57000000-0000-0000-0000-000000000001', 'extra', 'Extra', 'ex', 'standard', 'https://extra.example.test', '[]');`
+	const service = `INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes) VALUES
+		('57000000-0000-0000-0000-000000000001', 'extra', 'Extra', 'ex', decode('0102', 'hex'), 'stored', 'standard', 'https://extra.example.test', '[]');`
 	const opsSet = `'55000000-0000-0000-0000-000000000010'`
 	githubCapability := `(SELECT id FROM capabilities WHERE canonical_id = 'ops-tools-github-production')`
 	slackCapability := `(SELECT id FROM capabilities WHERE canonical_id = 'ops-tools-slack')`

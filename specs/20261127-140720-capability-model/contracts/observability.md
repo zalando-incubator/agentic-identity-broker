@@ -4,7 +4,9 @@
 
 ## Spans and metrics
 
-This feature adds no span, span attribute or metric instrument and renames none. The OPENTELEMETRY.md registry and the observability contracts of features 054 and earlier are unchanged. After each Go change, `just telemetry-doc` runs, and any regenerated `docs/reference/telemetry.md` is committed.
+- **Storage spans**: Every new repository method starts a storage span that follows the existing per-repository-method pattern (`storage.<operation>.<entity>`, client kind, the existing `db.*`, `error.type` and `storage.outcome` attributes): `storage.create.capability_group`, `storage.get.capability_group`, `storage.list.capability_group`, `storage.update.capability_group`, `storage.delete.capability_group`, `storage.get_by_ids.capability`, `storage.count_referencing_permission_sets.capability`, `storage.resolve_canonical_id.capability_group`, `storage.resolve_canonical_id.capability`, `storage.get_canonical_ids.capability`, `storage.count_referencing_capability.user_grant` and `storage.list_by_permission_set.agent`. Each has a description in `docs/reference/telemetry-descriptions.yaml`. The descriptions of the changed permission-set spans say capability entries instead of service scopes, and `storage.update.permission_set` now runs in a serializable transaction with the agent-reference re-check, tried up to three times.
+- **Nothing else**: The feature adds no non-storage span, no span attribute key and no metric instrument, and renames none. The OPENTELEMETRY.md registry and the observability contracts of features 054 and earlier are otherwise unchanged.
+- **Reference page**: After each Go change, `just telemetry-doc` runs, and the regenerated `docs/reference/telemetry.md` is committed.
 
 ## Audit log events
 
@@ -21,7 +23,7 @@ All events below are Info-level records with a constant lowercase message and an
 
 ## Diagnostic logs
 
-When exchange or evaluation fails closed because of a stale or undeclared capability (research R7), the existing grant-authorization diagnostic is used. That covers the stage and the detail `grant_permission_set_missing` or `grant_permission_set_undeclared`. One attribute is added to the existing log record: `capability_id`, the UUID of the first offending capability. Principals appear only as `id.Principal`, under the reserved `principal` key.
+When exchange or evaluation fails closed because of a stale or undeclared capability (research R7), the existing grant-authorization diagnostic is used. That covers the stage and the detail `grant_permission_set_missing` or `grant_permission_set_undeclared`. The domain diagnostic carries the UUID of the first offending capability (`Diagnostic.WithCapability`). The AuthZEN evaluation log record in `internal/adapters/http/enduser/authzen_evaluation.go` is the only log record of that diagnostic, and it gains one attribute: `capability_id`, that UUID. The `/oauth2/token` path records the diagnostic only on its span, which gains no attribute, so it carries no `capability_id`. Principals appear only as `id.Principal`, under the reserved `principal` key.
 
 ## Required tests
 

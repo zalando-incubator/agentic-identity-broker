@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/lestrrat-go/jwx/v4/jwk"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
@@ -24,6 +26,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -301,7 +304,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_ActiveGrantRedirectsToUpstream(t *test
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{definedGrantEntry(permissionSetID, id.NewServiceID())},
 	}
 	_ = grantRepo.Create(context.Background(), grant)
 
@@ -316,7 +319,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_ActiveGrantRedirectsToUpstream(t *test
 		},
 		nil,
 		newTestSessionTokenSvc(),
-	)
+	).WithCapabilities(testCapabilities)
 
 	handler := &OAuth2AuthorizeHandler{
 		Service:        svc,
@@ -365,7 +368,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_PreservesOAuth2Parameters(t *testing.T
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{definedGrantEntry(permissionSetID, id.NewServiceID())},
 	}
 	_ = grantRepo.Create(context.Background(), grant)
 
@@ -380,7 +383,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_PreservesOAuth2Parameters(t *testing.T
 		},
 		nil,
 		newTestSessionTokenSvc(),
-	)
+	).WithCapabilities(testCapabilities)
 
 	handler := &OAuth2AuthorizeHandler{
 		Service:        svc,
@@ -619,6 +622,15 @@ func (m *mockAgentRepository) ExistsOtherWithClientID(_ context.Context, _ id.Cl
 	return false, nil
 }
 
+// testCapabilities defines the capabilities of every fixture permission set in this package.
+var testCapabilities = capabilitytest.New()
+
+// definedGrantEntry defines setID's capability on serviceID and returns a grant entry holding it.
+func definedGrantEntry(setID id.PermissionSetID, serviceID id.ServiceID) storage.GrantedPermissionSetEntry {
+	testCapabilities.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	return testCapabilities.Grant(setID, serviceID)
+}
+
 type mockGrantRepository struct {
 	grants map[id.GrantID]*storage.UserGrant
 }
@@ -727,7 +739,7 @@ func (m *mockGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Con
 			continue
 		}
 		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range entry.IncludedServiceIDs {
+			for _, svcID := range capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions()) {
 				if svcID == serviceID {
 					agents[grant.AgentID] = true
 				}
@@ -775,7 +787,7 @@ func (m *mockGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, p
 			continue
 		}
 		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range entry.IncludedServiceIDs {
+			for _, svcID := range capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions()) {
 				if svcID == serviceID {
 					agents[grant.AgentID] = true
 				}
@@ -798,6 +810,18 @@ func (m *mockGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, p
 		}
 	}
 	return nil, storage.NewStorageError("DeleteByPrincipalAndAgentID", storage.ErrorKindNotFound, ports.ErrNotFound, "grant not found")
+}
+
+func (m *mockGrantRepository) CountActiveGrantsReferencingCapability(_ context.Context, capabilityID id.CapabilityID) (int, error) {
+	count := 0
+	for _, grant := range m.grants {
+		if grant.IsActive() && slices.ContainsFunc(grant.GrantedPermissionSets, func(entry storage.GrantedPermissionSetEntry) bool {
+			return slices.Contains(entry.GrantedCapabilityIDs, capabilityID)
+		}) {
+			count++
+		}
+	}
+	return count, nil
 }
 
 func (m *mockGrantRepository) CountGrantsReferencingPermissionSet(_ context.Context, _ id.PermissionSetID) (int, error) {

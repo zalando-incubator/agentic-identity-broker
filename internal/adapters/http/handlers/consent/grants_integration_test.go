@@ -21,6 +21,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -41,20 +42,15 @@ func (q *permissivePermissionSetQuerier) ValidateIDs(context.Context, []id.Permi
 func (q *permissivePermissionSetQuerier) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
 	permissionSets := make([]*storage.PermissionSet, 0, len(ids))
 	for _, permissionSetID := range ids {
-		serviceScopes := make([]storage.ServiceScope, 0, len(q.serviceIDs))
+		serviceScopes := make([]capabilitytest.ServiceScope, 0, len(q.serviceIDs))
 		for _, serviceID := range q.serviceIDs {
-			serviceScopes = append(serviceScopes, storage.ServiceScope{
+			serviceScopes = append(serviceScopes, capabilitytest.ServiceScope{
 				ServiceID:       serviceID,
 				Scopes:          []string{"test-scope"},
 				RequirementType: storage.RequirementTypeOptional,
 			})
 		}
-		permissionSets = append(permissionSets, &storage.PermissionSet{
-			ID:            permissionSetID,
-			Name:          "Test Permission Set",
-			Description:   "Test Permission Set",
-			ServiceScopes: serviceScopes,
-		})
+		permissionSets = append(permissionSets, testCapabilities.Set(permissionSetID, "Test Permission Set", serviceScopes...))
 	}
 	return permissionSets, nil
 }
@@ -160,7 +156,7 @@ func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
 	seedActiveSession(t, sessionRepo, id.Principal("alice@example.com"), googleServiceID)
 
 	// Create consent service
-	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, memory.NewRefreshTokenSessionStore(), psService, slog.Default())
+	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, memory.NewRefreshTokenSessionStore(), psService, slog.Default()).WithCapabilities(testCapabilities)
 
 	// Create handler
 	handler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
@@ -372,7 +368,7 @@ func TestGrantsIntegration_SessionToken_CreateGrantWithRedirect(t *testing.T) {
 	sessionRepo := memory.NewInMemoryUserSessionRepository()
 	seedActiveSession(t, sessionRepo, principalValue, serviceID)
 
-	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, memory.NewRefreshTokenSessionStore(), newPermissivePermissionSetQuerier(serviceID), slog.Default())
+	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, memory.NewRefreshTokenSessionStore(), newPermissivePermissionSetQuerier(serviceID), slog.Default()).WithCapabilities(testCapabilities)
 	handler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 	validUntil := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
@@ -403,7 +399,7 @@ func TestGrantsIntegration_SessionToken_CreateGrantWithRedirect(t *testing.T) {
 	require.NotNil(t, storedGrant)
 	require.Len(t, storedGrant.GrantedPermissionSets, 1)
 	assert.Equal(t, permissionSetID, storedGrant.GrantedPermissionSets[0].PermissionSetID)
-	assert.Equal(t, []id.ServiceID{serviceID}, storedGrant.GrantedPermissionSets[0].IncludedServiceIDs)
+	assert.Equal(t, []id.CapabilityID{testCapabilities.ID(permissionSetID, serviceID)}, storedGrant.GrantedPermissionSets[0].GrantedCapabilityIDs)
 }
 
 // TestGrantsIntegration_OptionalOnlyAgent verifies that agents with only optional service
@@ -463,7 +459,7 @@ func TestGrantsIntegration_OptionalOnlyAgent(t *testing.T) {
 	sessionRepo := memory.NewInMemoryUserSessionRepository()
 	seedActiveSession(t, sessionRepo, id.Principal("bob@example.com"), optionalServiceID)
 
-	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, memory.NewRefreshTokenSessionStore(), newPermissivePermissionSetQuerier(optionalServiceID), slog.Default())
+	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, memory.NewRefreshTokenSessionStore(), newPermissivePermissionSetQuerier(optionalServiceID), slog.Default()).WithCapabilities(testCapabilities)
 	handler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 	t.Run("approve_optional_service", func(t *testing.T) {
@@ -569,7 +565,7 @@ func TestGrantsIntegration_Validation(t *testing.T) {
 	psService := newPermissivePermissionSetQuerier(service.ID)
 	seedActiveSession(t, sessionRepo, id.Principal("test@example.com"), service.ID)
 
-	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, memory.NewRefreshTokenSessionStore(), psService, slog.Default())
+	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, memory.NewRefreshTokenSessionStore(), psService, slog.Default()).WithCapabilities(testCapabilities)
 	handler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 	tests := []struct {
@@ -662,7 +658,7 @@ func TestGrantsIntegration_FR020_UnconnectedServices(t *testing.T) {
 	require.NoError(t, agentRepo.Create(ctx, agent))
 
 	// Wire session repo so FR-020 validation is active; no sessions are seeded.
-	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, memory.NewRefreshTokenSessionStore(), newPermissivePermissionSetQuerier(unconnectedServiceID), slog.Default())
+	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, memory.NewRefreshTokenSessionStore(), newPermissivePermissionSetQuerier(unconnectedServiceID), slog.Default()).WithCapabilities(testCapabilities)
 	handler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 	t.Run("returns_400_when_included_service_has_no_active_session", func(t *testing.T) {

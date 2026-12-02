@@ -19,7 +19,7 @@ just test
 
 Expected:
 
-- **Lint**: Passes, including telemetry lint, with no new spans or metrics.
+- **Lint**: Passes, including telemetry lint. The only new spans are storage spans of the new repository methods, and there are no new metrics.
 - **Unit tests**:
   - Domain tests for the capability-group invariants, effective capabilities (FR-005 – FR-007), consent derivation (FR-010), exchange coverage (FR-011, FR-012) and the projection's `granted_capabilities` order all pass.
   - ExtProc decode tests reject a permit without `granted_capabilities`.

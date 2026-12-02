@@ -241,6 +241,8 @@ func (s *Service) Update(ctx context.Context, ps *storage.PermissionSet) error {
 	if err != nil {
 		return err
 	}
+	previousCapabilities := storage.CopyCapabilityEntries(existing.Capabilities)
+	previousUpdatedAt := existing.UpdatedAt
 
 	expected, err := s.checkDeclaringAgents(ctx, ps)
 	if err != nil {
@@ -255,8 +257,8 @@ func (s *Service) Update(ctx context.Context, ps *storage.PermissionSet) error {
 		"event", "permissionset.permission_set.updated",
 		"permission_set_id", ps.ID,
 		"capabilities", storage.CopyCapabilityEntries(ps.Capabilities),
-		"previous_observed_capabilities", storage.CopyCapabilityEntries(existing.Capabilities),
-		"previous_observed_updated_at", existing.UpdatedAt.UTC().Format(time.RFC3339Nano))
+		"previous_observed_capabilities", previousCapabilities,
+		"previous_observed_updated_at", previousUpdatedAt.UTC().Format(time.RFC3339Nano))
 
 	// Invalidate cache for this permission set
 	s.mu.Lock()

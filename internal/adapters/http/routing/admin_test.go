@@ -19,7 +19,6 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/app"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
-	domainstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
@@ -373,10 +372,7 @@ func newAdminRouter(t *testing.T, publicURL string) http.Handler {
 	storage, err := storageadapter.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, storage.Close(context.Background())) })
-	require.NoError(t, storage.PermissionSets().Create(context.Background(), &domainstorage.PermissionSet{
-		ID: fixtures.PlaceholderPermissionSetID, Name: "Security test permission set",
-		ServiceScopes: []domainstorage.ServiceScope{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: domainstorage.RequirementTypeOptional}},
-	}))
+	createPlaceholderPermissionSet(t, storage, "Security test permission set", "")
 	application, err := app.NewBuilder().WithConfig(cfg).WithStorage(storage).
 		WithLogger(slog.New(slog.DiscardHandler)).
 		WithJWKSPublisher(&mockJWKSPublisher{}).Build()

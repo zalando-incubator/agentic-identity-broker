@@ -21,7 +21,7 @@ This contract needs stakeholder approval before implementation (Constitution IV,
 
 - **Path ID**: `{capability-group-id}` accepts a UUID or the group's canonical ID, like `PermissionSetId`.
 - **Prefer header**: `PreferCanonicalReferences` applies to every response that holds nested `service_id` or `capability_id` references.
-- **Pagination and authentication**: Both follow the existing permission-set list and authentication schemes.
+- **Listing and authentication**: The list returns every group in `items`, without pagination, like the permission-set list. Clients must not rely on its order. Authentication follows the existing scheme.
 - **Error bodies**: These use the existing error envelope.
 
 ### Schemas
@@ -31,7 +31,7 @@ CapabilityGroupRequest:          # POST and PUT (full replacement)
   type: object
   required: [name, description, capabilities]
   properties:
-    canonical_id: { $ref: '#/components/schemas/CanonicalId' }   # optional; omitted on PUT clears it, matching permission sets
+    canonical_id: { $ref: '#/components/schemas/CanonicalId' }   # optional; omitted or null on PUT clears it (a permission-set PUT keeps an omitted one)
     name:        { type: string, minLength: 1, maxLength: 255 }
     description: { type: string, minLength: 1 }
     capabilities:
@@ -43,7 +43,7 @@ CapabilityRequest:
   type: object
   required: [canonical_id, name, description, read_only, service_scopes]
   properties:
-    id:           { type: string, format: uuid, description: "PUT only: keeps this capability's identity. Unknown or foreign IDs are 400." }
+    id:           { type: string, format: uuid, description: "PUT only: keeps this capability's identity. Unknown or foreign IDs are 400, and so is an id on POST." }
     canonical_id: { $ref: '#/components/schemas/CanonicalId' }   # required, globally unique across capabilities
     name:         { type: string, minLength: 1, maxLength: 255 }
     description:  { type: string, minLength: 1 }
@@ -58,7 +58,7 @@ CapabilityServiceScope:
   required: [service_id, scopes]
   properties:
     service_id: { type: string, description: UUID or service canonical ID }
-    scopes:     { type: array, minItems: 1, uniqueItems: true, items: { type: string, minLength: 1 } }
+    scopes:     { type: array, uniqueItems: true, items: { type: string, minLength: 1 } }   # may be empty only when the service defines no scopes
 
 CapabilityGroupResponse:
   allOf:
@@ -78,7 +78,7 @@ CapabilityResponse:              # CapabilityRequest with id required
 
 - **Capability canonical ID**: Each capability's `canonical_id` is required. It is unique within the request and globally across capabilities, and follows the canonical-ID format: 1–128 characters of `[A-Za-z0-9._-]`, not UUID-shaped. A violation is `400` (US1.2).
 - **Group canonical ID**: Optional; when present it is unique among groups (`400`).
-- **Service scopes**: `service_scopes` needs at least one entry with no duplicate service. Every service must exist (`400`) and every scope must be defined on its service (`400`), as for today's permission-set scopes.
+- **Service scopes**: `service_scopes` needs at least one entry with no duplicate service. Every service must exist (`400`). Scopes are non-blank and unique; they are required (`400`, `scopes are required for a scoped service`) only when the service defines scopes, so a scope-less service takes an empty list. Scope values are not checked against the service's scope list, as for the 3.1.0 permission-set scopes.
 - **Fixed services (`400`, FR-022)**: On `PUT`, a capability with an `id` must name the same set of services as the stored capability. Adding or removing a service is `400` (`service_scopes services of an existing capability cannot be changed`), following the `kind cannot be changed` precedent. Its scopes within each service may change.
 - **No metadata**: Capability groups carry no `metadata` in 4.0.0. Adding it later is additive.
 - **`PUT` matching by `id`**: A capability with an `id` that belongs to this group is updated. One without an `id` is created. A stored capability that is omitted is deleted, which is `409` when a permission set includes it or an active grant references it (US1.5, FR-008).
@@ -155,7 +155,7 @@ AgentPermissionSetEntry:
 - **Accepted**: Restating mandatory, tightening optional to mandatory, and listing a subset.
 - **Operations**: The rules apply to `POST /api/agents`, `PUT /api/agents/{agent-id}` and the collection reconcile `PUT /api/agents?external_id=`.
 - **Reconcile no-op**: A capability list counts as part of the definition for the reconcile no-op comparison.
-- **Responses**: `PermissionSetDeclarationResponse` echoes `capabilities` only when stored.
+- **Responses**: `PermissionSetDeclarationResponse` echoes `capabilities` (each `{capability_id, requirement_type}`) only when stored. `capability_id` is the UUID, or the capability canonical ID with `Prefer: reference-id=canonical`.
 - **Service coverage**: The coverage rule (agents `FR-019`: service requirements must be covered by the declared sets) now gathers services through the sets' capabilities.
 
 ## Unchanged

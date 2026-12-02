@@ -47,7 +47,7 @@ Add both to `uuidTypes` in `internal/domain/id/gen_ids.go`, regenerate `uuid_ids
 | Field | Type | Rules |
 |---|---|---|
 | `ServiceID` | `id.ServiceID` | Non-zero; references an existing service (application check plus `RESTRICT` FK) |
-| `Scopes` | `[]string` | At least one, non-blank, no duplicates; each defined on the service, as for today's `ServiceScope` |
+| `Scopes` | `[]string` | Non-blank, no duplicates. At least one when the service defines scopes (`scopes are required for a scoped service`); may be empty for a scope-less service. Values are not checked against the service's scope list, as for the former `ServiceScope` |
 
 ### CapabilityEntry (value object)
 
@@ -98,7 +98,7 @@ Every capability rule below is a pure function in `internal/domain/capability/ru
 | `IncludedServices(grantedIDs, defs)` | Derived included services of a grant entry (FR-015) | `consent`, `servicescope.Cover`, `tokenexchange`, memory adapter |
 | `UncoveredRequirements(agent, sets, defs)` | Service requirements no declared set covers through a capability | `agents` (agent write), `permissionset` (set update, FR-021) |
 
-`defs` is a `map[id.CapabilityID]storage.Capability`. Consumers obtain it from one cached `capability.Resolver` (`GetByIDs`, 60 s TTL like `permissionset.Service`), which `capability.Service` implements and `internal/app/builder.go` injects into `permissionset`, `agents`, `consent` and `tokenexchange`. `servicescope` stays free of resolvers: its callers pass `defs` as they pass permission sets today. Each decision resolves the sets first, then every capability those sets and the grant reference in one `GetByIDs` call; a referenced capability missing from the result fails closed with the existing missing-permission-set response (`access_denied`, detail `grant_permission_set_missing`, consent `error_uri`; FR-012). Because a capability's services are fixed (FR-022), a cached definition can be stale only in its scopes, which is today's staleness bound for set scopes. PostgreSQL readers use the `user_grant_included_services` view (below) for the same derivation, and the handlers only render the read models that `consent.Service` returns.
+`defs` is a `map[id.CapabilityID]storage.Capability`. Consumers obtain it from one cached `capability.Resolver` (`GetByIDs`, 60 s TTL like `permissionset.Service`), which `capability.Service` implements and `internal/app/builder.go` injects into `permissionset`, `agents`, `consent`, `tokenexchange` and the `servicescope` `Evaluator` and `Resolver`. Those two already held a permission-set lookup and now also resolve capability definitions; the pure `servicescope` functions (`Cover`, `Evaluate`) take `defs` as a parameter, as they take permission sets. Each decision resolves the sets first, then every capability those sets and the grant reference in one `GetByIDs` call; a referenced capability missing from the result fails closed with the existing missing-permission-set response (`access_denied`, detail `grant_permission_set_missing`, consent `error_uri`; FR-012). Because a capability's services are fixed (FR-022), a cached definition can be stale only in its scopes, which is today's staleness bound for set scopes. PostgreSQL readers use the `user_grant_included_services` view (below) for the same derivation, and the handlers only render the read models that `consent.Service` returns.
 
 ### EffectiveCapability
 
@@ -167,7 +167,7 @@ CREATE UNIQUE INDEX uq_capability_groups_canonical_id ON capability_groups (cano
 
 CREATE TABLE capabilities (
     id           UUID PRIMARY KEY,
-    group_id     UUID NOT NULL REFERENCES capability_groups (id) ON DELETE CASCADE,
+    group_id     UUID NOT NULL,
     position     INTEGER NOT NULL,
     canonical_id VARCHAR(128) NOT NULL,
     name         VARCHAR(255) NOT NULL,
@@ -175,23 +175,29 @@ CREATE TABLE capabilities (
     read_only    BOOLEAN NOT NULL,
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_capabilities_group FOREIGN KEY (group_id) REFERENCES capability_groups (id) ON DELETE CASCADE,
     CONSTRAINT uq_capabilities_canonical_id UNIQUE (canonical_id),
     CONSTRAINT uq_capabilities_group_position UNIQUE (group_id, position)
 );
 
 CREATE TABLE capability_service_scopes (
-    capability_id UUID NOT NULL REFERENCES capabilities (id) ON DELETE CASCADE,
-    service_id    UUID NOT NULL REFERENCES thirdparty_oauth2_services (id) ON DELETE RESTRICT,
+    capability_id UUID NOT NULL,
+    service_id    UUID NOT NULL,
+    position      INTEGER NOT NULL,   -- service order within the capability
     scopes        JSONB NOT NULL,
-    PRIMARY KEY (capability_id, service_id)
+    PRIMARY KEY (capability_id, service_id),
+    CONSTRAINT fk_capability_service_scopes_capability FOREIGN KEY (capability_id) REFERENCES capabilities (id) ON DELETE CASCADE,
+    CONSTRAINT fk_capability_service_scopes_service FOREIGN KEY (service_id) REFERENCES thirdparty_oauth2_services (id) ON DELETE RESTRICT
 );
 
 CREATE TABLE permission_set_capabilities (
-    permission_set_id UUID NOT NULL REFERENCES permission_sets (id) ON DELETE CASCADE,
-    capability_id     UUID NOT NULL REFERENCES capabilities (id) ON DELETE RESTRICT,
+    permission_set_id UUID NOT NULL,
+    capability_id     UUID NOT NULL,
     position          INTEGER NOT NULL,
     requirement_type  TEXT NOT NULL CHECK (requirement_type IN ('mandatory', 'optional')),
     PRIMARY KEY (permission_set_id, capability_id),
+    CONSTRAINT fk_permission_set_capabilities_set FOREIGN KEY (permission_set_id) REFERENCES permission_sets (id) ON DELETE CASCADE,
+    CONSTRAINT fk_permission_set_capabilities_capability FOREIGN KEY (capability_id) REFERENCES capabilities (id) ON DELETE RESTRICT,
     CONSTRAINT uq_permission_set_capabilities_position UNIQUE (permission_set_id, position)
 );
 CREATE INDEX idx_permission_set_capabilities_capability ON permission_set_capabilities (capability_id);
@@ -208,6 +214,8 @@ DROP TABLE permission_set_service_scopes;
 ```
 
 The view is the only SQL form of the derived-included-services rule (FR-015). It holds no data of its own.
+
+The migration names every foreign key, so the PostgreSQL adapter maps violations by constraint name: `fk_permission_set_capabilities_capability` becomes `409` (a set still includes the capability), and the unique constraints `uq_capabilities_canonical_id` and `uq_capability_groups_canonical_id` become `400`. The `position` columns keep the request order of capabilities in a group, of services in a capability and of entries in a set.
 
 The group's `ON DELETE CASCADE` reaches its capabilities. The `RESTRICT` from `permission_set_capabilities` makes the database reject deleting a set-referenced capability even if the advisory check races.
 

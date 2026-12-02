@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -189,12 +190,14 @@ func TestCreateGrant_ValidUntilInPast(t *testing.T) {
 
 func TestToGrantResponse(t *testing.T) {
 	t.Parallel()
-	handler := NewGrantsHandler(nil, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
+	handler := NewGrantsHandler(&mockConsentService{}, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 	testGrantID := id.NewGrantID()
 	testAgentID := id.NewAgentID()
 	testPSID1 := id.NewPermissionSetID()
 	testPSID2 := id.NewPermissionSetID()
+	testServiceID1 := id.NewServiceID()
+	testServiceID2 := id.NewServiceID()
 
 	validUntil := time.Date(2025, 12, 31, 23, 59, 59, 0, time.UTC)
 	createdAt := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -205,12 +208,15 @@ func TestToGrantResponse(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               testAgentID,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: testPSID1, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}, {PermissionSetID: testPSID2, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantEntry(testPSID1, testServiceID1), grantEntry(testPSID2, testServiceID2)},
 		CreatedAt:             createdAt,
 		UpdatedAt:             updatedAt,
 	}
 
-	response := handler.toGrantResponse(grant)
+	response, err := handler.toGrantResponse(context.Background(), grant)
+	if err != nil {
+		t.Fatalf("toGrantResponse: %v", err)
+	}
 
 	// Verify basic fields
 	if response.ID != testGrantID.String() {
@@ -235,11 +241,11 @@ func TestToGrantResponse(t *testing.T) {
 		t.Fatalf("expected 2 permission sets, got %d", len(response.GrantedPermissionSets))
 	}
 
-	if _, ok := response.GrantedPermissionSets[testPSID1.String()]; !ok {
-		t.Errorf("expected permission set ID '%s' to be present", testPSID1.String())
+	if got := response.GrantedPermissionSets[testPSID1.String()]; !slices.Equal(got, []string{testServiceID1.String()}) {
+		t.Errorf("expected permission set '%s' to include [%s], got %v", testPSID1.String(), testServiceID1.String(), got)
 	}
-	if _, ok := response.GrantedPermissionSets[testPSID2.String()]; !ok {
-		t.Errorf("expected permission set ID '%s' to be present", testPSID2.String())
+	if got := response.GrantedPermissionSets[testPSID2.String()]; !slices.Equal(got, []string{testServiceID2.String()}) {
+		t.Errorf("expected permission set '%s' to include [%s], got %v", testPSID2.String(), testServiceID2.String(), got)
 	}
 
 	// Verify timestamps are formatted correctly (RFC3339)
@@ -355,7 +361,7 @@ func TestCreateGrant_Success(t *testing.T) {
 				Principal:             id.Principal("user@example.com"),
 				AgentID:               testAgentID,
 				ValidUntil:            &futureTime,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantEntry(id.NewPermissionSetID(), id.NewServiceID())},
 				CreatedAt:             now,
 				UpdatedAt:             now,
 			}, nil
@@ -432,7 +438,7 @@ func TestCreateGrant_WithoutRedirectURI(t *testing.T) {
 				Principal:             id.Principal("user@example.com"),
 				AgentID:               testAgentID,
 				ValidUntil:            &futureTime,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantEntry(id.NewPermissionSetID(), id.NewServiceID())},
 				CreatedAt:             now,
 				UpdatedAt:             now,
 			}, nil

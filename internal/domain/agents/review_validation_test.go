@@ -10,6 +10,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -69,6 +70,7 @@ func TestWritesEnforceServiceCoverage(t *testing.T) {
 			}
 			svc := newTestService(repo, true)
 			svc.permissionSets = reviewPermissionSets{}
+			svc.capabilities = capabilitytest.New()
 			var err error
 			switch operation {
 			case "create":
@@ -148,14 +150,30 @@ func TestReconcileCreatesAgentRemovedBeforeUpdate(t *testing.T) {
 	}
 }
 
-type coveredPermissionSets []storage.ServiceRequirement
+// coveredPermissionSets resolves every requested set to one with a capability per required
+// service, as migration 055 converts a set that covered those services.
+type coveredPermissionSets struct {
+	catalog *capabilitytest.Catalog
+	reqs    []storage.ServiceRequirement
+}
 
-func (reqs coveredPermissionSets) GetByIDs(context.Context, []id.PermissionSetID) ([]*storage.PermissionSet, error) {
-	ps := &storage.PermissionSet{}
-	for _, req := range reqs {
-		ps.ServiceScopes = append(ps.ServiceScopes, storage.ServiceScope{ServiceID: req.ServiceID})
+func (c coveredPermissionSets) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+	scopes := make([]capabilitytest.ServiceScope, len(c.reqs))
+	for i, req := range c.reqs {
+		scopes[i] = capabilitytest.ServiceScope{ServiceID: req.ServiceID}
 	}
-	return []*storage.PermissionSet{ps}, nil
+	sets := make([]*storage.PermissionSet, len(ids))
+	for i, psID := range ids {
+		sets[i] = c.catalog.Set(psID, "Covered", scopes...)
+	}
+	return sets, nil
+}
+
+// coverRequirements makes every declared set of svc cover reqs through capabilities.
+func coverRequirements(svc *Service, reqs []storage.ServiceRequirement) {
+	catalog := capabilitytest.New()
+	svc.permissionSets = coveredPermissionSets{catalog: catalog, reqs: reqs}
+	svc.capabilities = catalog
 }
 
 type countingRequirementValidator struct{ calls int }

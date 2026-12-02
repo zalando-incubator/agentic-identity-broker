@@ -4,14 +4,41 @@ import (
 	"context"
 	"testing"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/mock"
 )
 
 var _ ConsentService = (*mockConsentService)(nil)
+
+// testCapabilities defines one capability per (permission set, service) pair, the shape
+// migration 055 produces. Pair IDs are random per test, so tests share it.
+var testCapabilities = capabilitytest.New()
+
+// grantEntry returns a stored grant entry holding the capabilities of setID on services.
+func grantEntry(setID id.PermissionSetID, services ...id.ServiceID) storage.GrantedPermissionSetEntry {
+	scopes := make([]capabilitytest.ServiceScope, len(services))
+	for i, serviceID := range services {
+		scopes[i] = capabilitytest.ServiceScope{ServiceID: serviceID}
+	}
+	testCapabilities.Entries(setID, scopes...)
+	return testCapabilities.Grant(setID, services...)
+}
+
+// includedServices derives a grant's included services from testCapabilities, as
+// consent.Service.IncludedServices does from the capability store.
+func includedServices(grant *storage.UserGrant) map[id.PermissionSetID][]id.ServiceID {
+	defs := testCapabilities.Definitions()
+	result := make(map[id.PermissionSetID][]id.ServiceID, len(grant.GrantedPermissionSets))
+	for _, entry := range grant.GrantedPermissionSets {
+		result[entry.PermissionSetID] = capability.IncludedServices(entry.GrantedCapabilityIDs, defs)
+	}
+	return result
+}
 
 type mockConsentService struct {
 	getAgentConsentDetailFunc     func(ctx context.Context, agentID id.AgentID, principal id.Principal) (*consent.AgentConsentDetail, error)
@@ -21,6 +48,14 @@ type mockConsentService struct {
 	getAgentDelegationsFunc       func(ctx context.Context, principal id.Principal) ([]consent.AgentDelegation, error)
 	getUserGrantsFunc             func(ctx context.Context, principal id.Principal, agentID id.AgentID) ([]*storage.UserGrant, error)
 	requestedServiceCoverageFunc  func(ctx context.Context, principal id.Principal, agentID id.AgentID, serviceIDs []id.ServiceID) ([]servicescope.Outcome, error)
+	includedServicesFunc          func(ctx context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error)
+}
+
+func (m *mockConsentService) IncludedServices(ctx context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
+	if m.includedServicesFunc != nil {
+		return m.includedServicesFunc(ctx, grant)
+	}
+	return includedServices(grant), nil
 }
 
 func (m *mockConsentService) RequestedServiceCoverage(ctx context.Context, principal id.Principal, agentID id.AgentID, serviceIDs []id.ServiceID) ([]servicescope.Outcome, error) {

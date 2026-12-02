@@ -2,10 +2,14 @@ package fixtures
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
+
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -28,6 +32,90 @@ var SecondaryPlaceholderPermissionSetID = id.MustParsePermissionSetID("00000000-
 // SecondaryPlaceholderServiceID is the stable service ID paired with SecondaryPlaceholderPermissionSetID.
 var SecondaryPlaceholderServiceID = id.MustParseServiceID("00000000-0000-0000-0000-000000000004")
 
+var capabilityNamespace = uuid.MustParse("6f0e2d1c-6a3b-4c0e-9a51-5b0d6c2e7f10")
+
+// CapabilityIDFor returns the deterministic ID of a fixture set's capability on a service. Fixture
+// sets have one capability per service, the shape migration 055 produces.
+func CapabilityIDFor(setID id.PermissionSetID, serviceID id.ServiceID) id.CapabilityID {
+	return id.CapabilityID(uuid.NewSHA1(capabilityNamespace, []byte(setID.String()+":"+serviceID.String())))
+}
+
+// SetService is one service of a fixture permission set: the set gets one capability needing
+// Scopes on ServiceID, with RequirementType in the set.
+type SetService struct {
+	ServiceID       id.ServiceID
+	Scopes          []string
+	RequirementType storagedomain.RequirementType
+}
+
+// GrantEntry returns a grant entry holding the fixture set's capabilities on services.
+func GrantEntry(setID id.PermissionSetID, services ...id.ServiceID) storagedomain.GrantedPermissionSetEntry {
+	granted := make([]id.CapabilityID, len(services))
+	for i, serviceID := range services {
+		granted[i] = CapabilityIDFor(setID, serviceID)
+	}
+	return storagedomain.GrantedPermissionSetEntry{PermissionSetID: setID, GrantedCapabilityIDs: granted}
+}
+
+// SeedPermissionSet stores a capability group with one capability per service and ps composed
+// of those capabilities. It sets ps.Capabilities. Services must already exist.
+func SeedPermissionSet(ctx context.Context, store *storageadapter.Adapter, ps *storagedomain.PermissionSet, services ...SetService) error {
+	if ps.ID.IsZero() {
+		ps.ID = id.NewPermissionSetID()
+	}
+	group := &storagedomain.CapabilityGroup{
+		ID:          id.NewCapabilityGroupID(),
+		Name:        ps.Name,
+		Description: "Capabilities of " + ps.Name,
+	}
+	ps.Capabilities = make([]storagedomain.CapabilityEntry, len(services))
+	for i, service := range services {
+		capabilityID := CapabilityIDFor(ps.ID, service.ServiceID)
+		group.Capabilities = append(group.Capabilities, storagedomain.Capability{
+			ID:            capabilityID,
+			CanonicalID:   fmt.Sprintf("cap-%s", capabilityID),
+			Name:          fmt.Sprintf("%s on %s", ps.Name, service.ServiceID),
+			Description:   "Fixture capability",
+			ServiceScopes: []storagedomain.CapabilityServiceScope{{ServiceID: service.ServiceID, Scopes: slices.Clone(service.Scopes)}},
+		})
+		requirement := service.RequirementType
+		if requirement == "" {
+			requirement = storagedomain.RequirementTypeOptional
+		}
+		ps.Capabilities[i] = storagedomain.CapabilityEntry{CapabilityID: capabilityID, RequirementType: requirement}
+	}
+	if err := store.CapabilityGroups().Create(ctx, group); err != nil {
+		return err
+	}
+	return store.PermissionSets().Create(ctx, ps)
+}
+
+// UpdatePermissionSet persists ps, expecting the agents that currently declare it.
+func UpdatePermissionSet(ctx context.Context, store *storageadapter.Adapter, ps *storagedomain.PermissionSet) error {
+	agents, err := store.AgentPermissionSetReferences().ListByPermissionSet(ctx, ps.ID)
+	if err != nil {
+		return err
+	}
+	expected := make([]storagedomain.AgentReference, len(agents))
+	for i, agent := range agents {
+		expected[i] = storagedomain.AgentReference{AgentID: agent.ID, UpdatedAt: agent.UpdatedAt}
+	}
+	return store.PermissionSets().Update(ctx, ps, expected)
+}
+
+// IncludedServices returns the services a stored grant includes, derived from its capabilities.
+func IncludedServices(ctx context.Context, store *storageadapter.Adapter, grant *storagedomain.UserGrant) ([]id.ServiceID, error) {
+	var granted []id.CapabilityID
+	for _, entry := range grant.GrantedPermissionSets {
+		granted = append(granted, entry.GrantedCapabilityIDs...)
+	}
+	capabilities, err := store.Capabilities().GetByIDs(ctx, granted)
+	if err != nil {
+		return nil, err
+	}
+	return capability.IncludedServices(granted, capability.NewDefinitions(capabilities)), nil
+}
+
 // placeholderEntry returns a GrantedPermissionSetEntry using placeholder IDs plus
 // any distinct services explicitly covered by the calling fixture.
 func placeholderEntry(extra ...id.ServiceID) storagedomain.GrantedPermissionSetEntry {
@@ -37,11 +125,7 @@ func placeholderEntry(extra ...id.ServiceID) storagedomain.GrantedPermissionSetE
 			includedServiceIDs = append(includedServiceIDs, serviceID)
 		}
 	}
-
-	return storagedomain.GrantedPermissionSetEntry{
-		PermissionSetID:    PlaceholderPermissionSetID,
-		IncludedServiceIDs: includedServiceIDs,
-	}
+	return GrantEntry(PlaceholderPermissionSetID, includedServiceIDs...)
 }
 
 func placeholderEntryForService(serviceID string) storagedomain.GrantedPermissionSetEntry {
@@ -66,7 +150,7 @@ func SeedPlaceholderGrantData(ctx context.Context, store *storageadapter.Adapter
 		return err
 	}
 
-	serviceScopes := []storagedomain.ServiceScope{
+	serviceScopes := []SetService{
 		{ServiceID: PlaceholderServiceID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional},
 	}
 	seenServiceIDs := map[id.ServiceID]bool{PlaceholderServiceID: true}
@@ -75,19 +159,18 @@ func SeedPlaceholderGrantData(ctx context.Context, store *storageadapter.Adapter
 			continue
 		}
 		seenServiceIDs[serviceID] = true
-		serviceScopes = append(serviceScopes, storagedomain.ServiceScope{
+		serviceScopes = append(serviceScopes, SetService{
 			ServiceID:       serviceID,
 			RequirementType: storagedomain.RequirementTypeOptional,
 		})
 	}
 
 	ps := &storagedomain.PermissionSet{
-		ID:            PlaceholderPermissionSetID,
-		Name:          "Placeholder Permission Set",
-		Description:   "Test fixture permission set — seeded by SeedPlaceholderGrantData",
-		ServiceScopes: serviceScopes,
+		ID:          PlaceholderPermissionSetID,
+		Name:        "Placeholder Permission Set",
+		Description: "Test fixture permission set — seeded by SeedPlaceholderGrantData",
 	}
-	if err := store.PermissionSets().Create(ctx, ps); err != nil {
+	if err := SeedPermissionSet(ctx, store, ps, serviceScopes...); err != nil {
 		return err
 	}
 
@@ -103,11 +186,9 @@ func SeedPlaceholderGrantData(ctx context.Context, store *storageadapter.Adapter
 		ID:          SecondaryPlaceholderPermissionSetID,
 		Name:        "Secondary Placeholder Permission Set",
 		Description: "Secondary test fixture permission set — seeded by SeedPlaceholderGrantData",
-		ServiceScopes: []storagedomain.ServiceScope{
-			{ServiceID: SecondaryPlaceholderServiceID, Scopes: []string{"write"}, RequirementType: storagedomain.RequirementTypeOptional},
-		},
 	}
-	return store.PermissionSets().Create(ctx, ps2)
+	return SeedPermissionSet(ctx, store, ps2,
+		SetService{ServiceID: SecondaryPlaceholderServiceID, Scopes: []string{"write"}, RequirementType: storagedomain.RequirementTypeOptional})
 }
 
 // SeedDefaultConsentData inserts a manual placeholder service, its permission set,
@@ -120,15 +201,11 @@ func SeedDefaultConsentData(ctx context.Context, store *storageadapter.Adapter, 
 		return err
 	}
 
-	if err := store.PermissionSets().Create(ctx, &storagedomain.PermissionSet{
+	if err := SeedPermissionSet(ctx, store, &storagedomain.PermissionSet{
 		ID:          PlaceholderPermissionSetID,
 		Name:        "Default Test Permission Set",
 		Description: "Permission set for authorization-code test flows",
-		ServiceScopes: []storagedomain.ServiceScope{{
-			ServiceID:       PlaceholderServiceID,
-			RequirementType: storagedomain.RequirementTypeMandatory,
-		}},
-	}); err != nil {
+	}, SetService{ServiceID: PlaceholderServiceID, RequirementType: storagedomain.RequirementTypeMandatory}); err != nil {
 		return err
 	}
 
@@ -148,26 +225,23 @@ func SeedDefaultConsentData(ctx context.Context, store *storageadapter.Adapter, 
 // Authorization redirects to consent while an included service has no session (FR-022).
 // Included services that are not stored yet are created with ServiceWithID and no protected resources.
 func SeedGrantSessions(ctx context.Context, store *storageadapter.Adapter, grant *storagedomain.UserGrant) error {
-	seen := make(map[id.ServiceID]bool)
-	for _, entry := range grant.GrantedPermissionSets {
-		for _, serviceID := range entry.IncludedServiceIDs {
-			if seen[serviceID] {
-				continue
-			}
-			seen[serviceID] = true
-			if _, err := store.Services().Get(ctx, serviceID); err != nil {
-				if !ports.IsNotFoundErr(err) {
-					return err
-				}
-				svc := ServiceWithID(serviceID.String())
-				svc.ProtectedResources = nil
-				if err := store.Services().Create(ctx, svc); err != nil {
-					return err
-				}
-			}
-			if err := store.UserSessions().Create(ctx, SessionForService(grant.Principal.String(), serviceID.String())); err != nil {
+	included, err := IncludedServices(ctx, store, grant)
+	if err != nil {
+		return err
+	}
+	for _, serviceID := range included {
+		if _, err := store.Services().Get(ctx, serviceID); err != nil {
+			if !ports.IsNotFoundErr(err) {
 				return err
 			}
+			svc := ServiceWithID(serviceID.String())
+			svc.ProtectedResources = nil
+			if err := store.Services().Create(ctx, svc); err != nil {
+				return err
+			}
+		}
+		if err := store.UserSessions().Create(ctx, SessionForService(grant.Principal.String(), serviceID.String())); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -257,10 +331,7 @@ func GrantWithMultipleServices(principal, agentID string) *storagedomain.UserGra
 		ValidUntil: &validUntil,
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 			placeholderEntry(),
-			{
-				PermissionSetID:    SecondaryPlaceholderPermissionSetID,
-				IncludedServiceIDs: []id.ServiceID{SecondaryPlaceholderServiceID},
-			},
+			GrantEntry(SecondaryPlaceholderPermissionSetID, SecondaryPlaceholderServiceID),
 		},
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -306,22 +377,26 @@ func SeedIncrementalCast(ctx context.Context, store *storageadapter.Adapter, pri
 			return nil, err
 		}
 	}
-	permissionSet := func(name string, service id.ServiceID, requirement storagedomain.RequirementType, scopes ...string) *storagedomain.PermissionSet {
-		return &storagedomain.PermissionSet{
-			ID:            id.NewPermissionSetID(),
-			Name:          name,
-			Description:   name + " for the incremental authorization cast",
-			ServiceScopes: []storagedomain.ServiceScope{{ServiceID: service, Scopes: scopes, RequirementType: requirement}},
+	permissionSet := func(name string, service id.ServiceID, requirement storagedomain.RequirementType, scopes ...string) (*storagedomain.PermissionSet, error) {
+		set := &storagedomain.PermissionSet{
+			ID:          id.NewPermissionSetID(),
+			Name:        name,
+			Description: name + " for the incremental authorization cast",
 		}
+		return set, SeedPermissionSet(ctx, store, set, SetService{ServiceID: service, Scopes: scopes, RequirementType: requirement})
 	}
-	cast.IdentityAccess = permissionSet("Identity Access", cast.Identity.ID, storagedomain.RequirementTypeMandatory, "profile")
-	cast.GitHubRead = permissionSet("GitHub Read Access", cast.GitHub.ID, storagedomain.RequirementTypeOptional, "repo", "user:email")
-	cast.IssueTriage = permissionSet("GitHub Issue Triage", cast.GitHub.ID, storagedomain.RequirementTypeOptional, "repo")
-	cast.JiraRead = permissionSet("Jira Read Access", cast.Jira.ID, storagedomain.RequirementTypeOptional, "read:jira-work")
-	for _, set := range []*storagedomain.PermissionSet{cast.IdentityAccess, cast.GitHubRead, cast.IssueTriage, cast.JiraRead} {
-		if err := store.PermissionSets().Create(ctx, set); err != nil {
-			return nil, err
-		}
+	var err error
+	if cast.IdentityAccess, err = permissionSet("Identity Access", cast.Identity.ID, storagedomain.RequirementTypeMandatory, "profile"); err != nil {
+		return nil, err
+	}
+	if cast.GitHubRead, err = permissionSet("GitHub Read Access", cast.GitHub.ID, storagedomain.RequirementTypeOptional, "repo", "user:email"); err != nil {
+		return nil, err
+	}
+	if cast.IssueTriage, err = permissionSet("GitHub Issue Triage", cast.GitHub.ID, storagedomain.RequirementTypeOptional, "repo"); err != nil {
+		return nil, err
+	}
+	if cast.JiraRead, err = permissionSet("Jira Read Access", cast.Jira.ID, storagedomain.RequirementTypeOptional, "read:jira-work"); err != nil {
+		return nil, err
 	}
 	cast.Agent = DataAnalysisAssistant(cast.IdentityAccess.ID, cast.GitHubRead.ID, cast.IssueTriage.ID, cast.Identity.ID, cast.GitHub.ID)
 	if err := store.Agents().Create(ctx, cast.Agent); err != nil {
@@ -335,8 +410,8 @@ func SeedIncrementalCast(ctx context.Context, store *storageadapter.Adapter, pri
 		AgentID:    cast.Agent.ID,
 		ValidUntil: &validUntil,
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
-			{PermissionSetID: cast.IdentityAccess.ID, IncludedServiceIDs: []id.ServiceID{cast.Identity.ID}},
-			{PermissionSetID: cast.GitHubRead.ID, IncludedServiceIDs: []id.ServiceID{cast.GitHub.ID}},
+			GrantEntry(cast.IdentityAccess.ID, cast.Identity.ID),
+			GrantEntry(cast.GitHubRead.ID, cast.GitHub.ID),
 		},
 		CreatedAt: now,
 		UpdatedAt: now,

@@ -39,7 +39,7 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 - [x] **Domain Model**: Entities, aggregate, value objects and derived views are documented in [data-model.md](data-model.md) and the spec's Domain Model.
 - [x] **Domain Concepts**: Capability, Capability Group, Capability Entry, Capability Service Scope and Effective Capability are added to the `ARCHITECTURE.md` glossary. PermissionSet, AgentPermissionSetEntry, GrantedPermissionSetEntry, Grant Context and Canonical ID are revised, and ServiceScope is removed (Phase 2a).
 - [x] **Entity IDs**: `CapabilityGroupID` and `CapabilityID` are added via `gen_ids.go` and documented in `internal/domain/id/AGENTS.md` (ADR `013-strongly-typed-entity-ids`).
-- [x] **Configuration Design**: There is no new parameter (research R17). The feature relies on the existing `grant_context.enabled` and `authorization.enabled`.
+- [x] **Configuration Design**: There is no new parameter (research R17). The feature relies on the existing `grant_context.enabled` and `authorization.enabled`. Confirmed after implementation (T007): neither `internal/ports/config.go` nor the ExtProc configuration schema gains a parameter, so `docs/configuration.md`, `configs/` and the Helm chart do not change.
 - [x] **Config Examples**: Only the header comment of `examples/config/extproc-grant-context.yaml` changes, to list the new member. The new sample policy goes in `examples/policies/`.
 - [x] **Helm Deployment Contract**: No chart-managed parameter changes. ExtProc stays outside the chart under ADR `011-extproc-standalone-binary`.
 - [x] **API Design First**: [contracts/admin-api.md](contracts/admin-api.md) and [contracts/policy-input.md](contracts/policy-input.md) go into the OpenAPI files in Phase 2c, before handlers.
@@ -72,7 +72,7 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 - [x] Disabled-mode policy input and the token-exchange response remain unchanged (contracts/policy-input.md §§ 2, 4).
 - [x] The migration stays atomic, and no ADR `039-concurrent-session-expiry-index` exception is extended.
 - [x] Every new error path reuses an existing wire response (research R7).
-- [x] No telemetry instrument is added. The audit-event field changes follow LOGGING.md ([contracts/observability.md](contracts/observability.md)).
+- [x] No metric instrument, span attribute or non-storage span is added. New repository methods get storage spans in the existing per-method pattern. The audit-event field changes follow LOGGING.md ([contracts/observability.md](contracts/observability.md)).
 
 ## Stakeholder decisions before implementation
 

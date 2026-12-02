@@ -207,13 +207,13 @@ The broker cannot verify these controls, so the guide states that without them c
 
 **Decision**:
 
-- **New spans and metrics**: None.
+- **New spans and metrics**: Each new repository method gets a storage span that follows the existing per-repository-method pattern, with a description in `docs/reference/telemetry-descriptions.yaml`. No non-storage span, span attribute or metric is added.
 - **Audit log events**:
   - Capability groups get `capability.capability_group.created`, `.updated` and `.deleted`, following the `permissionset.permission_set.*` pattern. Fields are IDs, canonical IDs, names and service scopes.
   - Permission-set events replace `service_scopes` with `capabilities`.
   - Grant events log `granted_permission_sets` entries with `granted_capability_ids` (spec: Domain Events).
 - **Principals**: Principals appear only as `id.Principal`.
-- **Telemetry reference**: `just telemetry-doc` regenerates `docs/reference/telemetry.md`. Spans and metrics are unchanged, so only incidental lines may change.
+- **Telemetry reference**: `just telemetry-doc` regenerates `docs/reference/telemetry.md` with the new storage spans and the revised permission-set span descriptions.
 
 The contract is in [contracts/observability.md](contracts/observability.md).
 
@@ -241,7 +241,7 @@ The contract is in [contracts/observability.md](contracts/observability.md).
 
 **Decision**:
 
-- **Definitions**: `servicescope` takes capability definitions as a parameter, as it takes permission sets today, and calls the pure rules in `capability/rules.go`. It gains no resolver.
+- **Definitions**: The pure `servicescope` functions (`Cover`, `Evaluate`) take capability definitions as a parameter, as they take permission sets, and call the pure rules in `capability/rules.go`. The `Evaluator` and `Resolver`, which already held a permission-set lookup, gain a `capability.Resolver` dependency and resolve the definitions of the sets and grant entries they load in one `GetByIDs` call.
 - **Coverage**: `Cover` takes, for each grant entry, the granted capabilities that need the service. A set covers the service when at least one does, and its contribution is the union of their scopes for that service. Stale and undeclared capabilities return the existing `CoveragePermissionSetMissing` and undeclared outcomes (R7), so every consumer fails closed the same way.
 - **Consent candidates**: a declared set is a candidate for a requested service when one of the agent's effective capabilities (R4) needs it. Its contribution is the union of scopes of the capabilities that including the service would grant under FR-010, computed by `capability.ForIncludedServices`, the function that `GrantConsent` uses to store them. `RequestedServiceCoverage` and `supplied_required_scopes` keep their end-user shape (FR-013).
 - **Eligibility**: with no service requirements, eligible services are those needed by the capabilities of the agent's declared sets.

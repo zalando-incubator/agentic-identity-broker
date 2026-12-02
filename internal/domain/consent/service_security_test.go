@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
@@ -22,28 +23,19 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 
 	tests := []struct {
 		name                  string
-		grantedPermissionSets []storage.GrantedPermissionSetEntry
+		grantedPermissionSets []ServiceInclusion
 		serviceRequirements   []storage.ServiceRequirement
 		seedExistingGrant     bool
 	}{
 		{
-			name: "unrelated set without service requirements",
-			grantedPermissionSets: []storage.GrantedPermissionSetEntry{{
-				PermissionSetID:    undeclaredSetID,
-				IncludedServiceIDs: []id.ServiceID{additionalServiceID},
-			}},
+			name:                  "unrelated set without service requirements",
+			grantedPermissionSets: []ServiceInclusion{{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{additionalServiceID}}},
 		},
 		{
 			name: "mixed upsert with service requirements",
-			grantedPermissionSets: []storage.GrantedPermissionSetEntry{
-				{
-					PermissionSetID:    declaredSetID,
-					IncludedServiceIDs: []id.ServiceID{declaredServiceID},
-				},
-				{
-					PermissionSetID:    undeclaredSetID,
-					IncludedServiceIDs: []id.ServiceID{declaredServiceID},
-				},
+			grantedPermissionSets: []ServiceInclusion{
+				{PermissionSetID: declaredSetID, IncludedServiceIDs: []id.ServiceID{declaredServiceID}},
+				{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{declaredServiceID}},
 			},
 			serviceRequirements: []storage.ServiceRequirement{{
 				ServiceID:       declaredServiceID,
@@ -54,15 +46,9 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 		},
 		{
 			name: "undeclared empty entry alongside valid declared entry",
-			grantedPermissionSets: []storage.GrantedPermissionSetEntry{
-				{
-					PermissionSetID:    declaredSetID,
-					IncludedServiceIDs: []id.ServiceID{declaredServiceID},
-				},
-				{
-					PermissionSetID:    undeclaredSetID,
-					IncludedServiceIDs: []id.ServiceID{},
-				},
+			grantedPermissionSets: []ServiceInclusion{
+				{PermissionSetID: declaredSetID, IncludedServiceIDs: []id.ServiceID{declaredServiceID}},
+				{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{}},
 			},
 		},
 	}
@@ -89,28 +75,28 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 					ID:          declaredSetID,
 					Name:        "Declared read access",
 					Description: "Read access to the declared service",
-					ServiceScopes: []storage.ServiceScope{{
+					Capabilities: testCapabilities.Entries(declaredSetID, capabilitytest.ServiceScope{
 						ServiceID:       declaredServiceID,
 						Scopes:          []string{"read"},
 						RequirementType: storage.RequirementTypeOptional,
-					}},
+					}),
 				},
 				undeclaredSetID: {
 					ID:          undeclaredSetID,
 					Name:        "Unrelated administrative access",
 					Description: "Broader access including an additional service",
-					ServiceScopes: []storage.ServiceScope{
-						{
+					Capabilities: testCapabilities.Entries(undeclaredSetID,
+						capabilitytest.ServiceScope{
 							ServiceID:       declaredServiceID,
 							Scopes:          []string{"read", "write", "admin"},
 							RequirementType: storage.RequirementTypeOptional,
 						},
-						{
+						capabilitytest.ServiceScope{
 							ServiceID:       additionalServiceID,
 							Scopes:          []string{"read", "write", "admin"},
 							RequirementType: storage.RequirementTypeOptional,
 						},
-					},
+					),
 				},
 			}}
 			sessionRepo := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{
@@ -135,23 +121,20 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 				grantID := id.NewGrantID()
 				createdAt := time.Now().Add(-time.Hour)
 				grantRepo.grants[grantID] = &storage.UserGrant{
-					ID:         grantID,
-					Principal:  principal,
-					AgentID:    agentID,
-					ValidUntil: &future,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
-						PermissionSetID:    declaredSetID,
-						IncludedServiceIDs: []id.ServiceID{declaredServiceID},
-					}},
-					CreatedAt: createdAt,
-					UpdatedAt: createdAt,
+					ID:                    grantID,
+					Principal:             principal,
+					AgentID:               agentID,
+					ValidUntil:            &future,
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(declaredSetID, declaredServiceID)},
+					CreatedAt:             createdAt,
+					UpdatedAt:             createdAt,
 				}
 			}
 			originalGrants := make(map[id.GrantID]*storage.UserGrant, len(grantRepo.grants))
 			for grantID, stored := range grantRepo.grants {
 				originalGrants[grantID] = stored.Copy()
 			}
-			svc := NewService(
+			svc := newTestService(
 				&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 				nil,
 				grantRepo,

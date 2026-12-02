@@ -164,11 +164,10 @@ var _ = Describe("Agent Permission Requirements", func() {
 				ID:          githubPSID,
 				Name:        "GitHub Access",
 				Description: "Access GitHub repositories",
-				ServiceScopes: []storage.ServiceScope{
-					{ServiceID: githubService.ID, Scopes: []string{"repo", "user:email", "read:user"}, RequirementType: storage.RequirementTypeOptional},
-				},
 			}
-			err = testStorage.PermissionSets().Create(context.Background(), ps)
+			err = fixtures.SeedPermissionSet(context.Background(), testStorage, ps, fixtures.SetService{
+				ServiceID: githubService.ID, Scopes: []string{"repo", "user:email", "read:user"}, RequirementType: storage.RequirementTypeOptional,
+			})
 			Expect(err).ToNot(HaveOccurred(), "Failed to create test permission set")
 		})
 
@@ -509,7 +508,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			grantWithPartialScopes := &storage.UserGrant{
 				Principal:             id.Principal(userPrincipal),
 				AgentID:               agent.ID,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(id.NewPermissionSetID(), id.NewServiceID())},
 			}
 			err = testStorage.UserGrants().Create(context.Background(), grantWithPartialScopes)
 			Expect(err).ToNot(HaveOccurred())
@@ -553,7 +552,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			grantWithRequiredScopes := &storage.UserGrant{
 				Principal:             id.Principal(userPrincipal),
 				AgentID:               agent.ID,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: agent.PermissionSets[0].PermissionSetID, IncludedServiceIDs: []id.ServiceID{githubService.ID}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(agent.PermissionSets[0].PermissionSetID, githubService.ID)},
 			}
 			err = testStorage.UserGrants().Create(context.Background(), grantWithRequiredScopes)
 			Expect(err).ToNot(HaveOccurred())
@@ -642,7 +641,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			grantWithoutEmail := &storage.UserGrant{
 				Principal:             id.Principal(userPrincipal),
 				AgentID:               agent.ID,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(id.NewPermissionSetID(), id.NewServiceID())},
 			}
 			err = testStorage.UserGrants().Create(context.Background(), grantWithoutEmail)
 			Expect(err).ToNot(HaveOccurred())
@@ -715,7 +714,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 				grantWithoutServiceRequirements := &storage.UserGrant{
 					Principal:             id.Principal(userPrincipal),
 					AgentID:               agent.ID,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(id.NewPermissionSetID(), id.NewServiceID())},
 				}
 				err := testStorage.UserGrants().Create(context.Background(), grantWithoutServiceRequirements)
 				Expect(err).ToNot(HaveOccurred())
@@ -1220,13 +1219,12 @@ var _ = Describe("Agent Permission Requirements", func() {
 				ID:          testPermissionSetID,
 				Name:        "GitHub Access " + testPermissionSetID.String()[:8],
 				Description: "Access to GitHub repositories",
-				ServiceScopes: []storage.ServiceScope{
-					{ServiceID: githubService.ID, Scopes: []string{"repo", "user:email"}, RequirementType: storage.RequirementTypeOptional},
-				},
-				CreatedAt: time.Now(),
-				UpdatedAt: time.Now(),
+				CreatedAt:   time.Now(),
+				UpdatedAt:   time.Now(),
 			}
-			err = testStorage.PermissionSets().Create(context.Background(), ps)
+			err = fixtures.SeedPermissionSet(context.Background(), testStorage, ps, fixtures.SetService{
+				ServiceID: githubService.ID, Scopes: []string{"repo", "user:email"}, RequirementType: storage.RequirementTypeOptional,
+			})
 			Expect(err).ToNot(HaveOccurred(), "Failed to create test permission set")
 
 			agent = fixtures.ValidAgent()

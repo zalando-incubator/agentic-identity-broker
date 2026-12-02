@@ -89,7 +89,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 			otherGrant := &storagedomain.UserGrant{
 				ID: id.NewGrantID(), Principal: f.Principal, AgentID: f.OtherAgent.ID,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
-					{PermissionSetID: f.Reader.ID, IncludedServiceIDs: []id.ServiceID{f.Repo.ID}},
+					fixtures.GrantEntry(f.Reader.ID, f.Repo.ID),
 				},
 				CreatedAt: now, UpdatedAt: now,
 			}
