@@ -277,10 +277,6 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if errors.Is(err, consent.ErrRequestedServiceNotSatisfied) {
-			h.logger.WarnContext(r.Context(), "grant submission leaves requested services unsatisfied",
-				"agent_id", agentID,
-				"principal", principalValue,
-				"error", err)
 			h.writeError(r.Context(), w, http.StatusBadRequest, "requested service not satisfied",
 				strings.TrimPrefix(err.Error(), consent.ErrRequestedServiceNotSatisfied.Error()+": "))
 			return

@@ -56,6 +56,7 @@ func (s *Service) validateRequestedServices(ctx context.Context, agent *storage.
 		return nil
 	}
 	if s.serviceEvaluator == nil || s.requestedServices == nil {
+		s.logRequestedServicesRejected(ctx, req, serviceIDStrings(req.RequestedServiceIDs), submissionUnevaluable)
 		return fmt.Errorf("%w: requested services cannot be evaluated", ErrRequestedServiceNotSatisfied)
 	}
 	if len(req.ServiceScopeBindings) > 0 {
@@ -87,15 +88,25 @@ type submissionReason string
 const (
 	submissionBindingMismatch submissionReason = "binding_mismatch"
 	submissionUnsatisfied     submissionReason = "unsatisfied"
+	submissionUnevaluable     submissionReason = "unevaluable"
 )
 
 func (s *Service) rejectRequestedServices(ctx context.Context, req *GrantRequest, serviceIDs []id.ServiceID, reason submissionReason) error {
+	ids := serviceIDStrings(serviceIDs)
+	s.logRequestedServicesRejected(ctx, req, ids, reason)
+	return fmt.Errorf("%w: requested services must be selected, cover required scopes and have a usable session: %s",
+		ErrRequestedServiceNotSatisfied, strings.Join(ids, ", "))
+}
+
+func (s *Service) logRequestedServicesRejected(ctx context.Context, req *GrantRequest, serviceIDs []string, reason submissionReason) {
+	s.logger.WarnContext(ctx, "requested service submission rejected", "event", "consent.requested_service.submission_rejected",
+		"principal", req.Principal, "agent_id", req.AgentID, "service_ids", serviceIDs, "reason", reason)
+}
+
+func serviceIDStrings(serviceIDs []id.ServiceID) []string {
 	ids := make([]string, len(serviceIDs))
 	for i, serviceID := range serviceIDs {
 		ids[i] = serviceID.String()
 	}
-	s.logger.WarnContext(ctx, "requested service submission rejected", "event", "consent.requested_service.submission_rejected",
-		"principal", req.Principal, "agent_id", req.AgentID, "service_ids", ids, "reason", reason)
-	return fmt.Errorf("%w: requested services must be selected, cover required scopes and have a usable session: %s",
-		ErrRequestedServiceNotSatisfied, strings.Join(ids, ", "))
+	return ids
 }
