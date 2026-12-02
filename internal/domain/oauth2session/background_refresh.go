@@ -91,7 +91,7 @@ func (p *backgroundRefresher) submit(ctx context.Context, session *storage.UserS
 
 func (p *backgroundRefresher) refresh(key string, principal id.Principal, serviceID id.ServiceID, sessionID id.SessionID, lookahead time.Duration, origin trace.SpanContext) {
 	defer p.finish(key)
-	options := []trace.SpanStartOption{trace.WithNewRoot()}
+	options := []trace.SpanStartOption{trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindInternal)}
 	if origin.IsValid() {
 		options = append(options, trace.WithLinks(trace.Link{SpanContext: origin}))
 	}

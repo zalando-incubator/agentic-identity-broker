@@ -10,25 +10,26 @@ import (
 type ErrorKind string
 
 const (
-	// ErrorKindEncryptionFailed indicates that encryption operation failed.
+	// ErrorKindEncryptionFailed means the encryption operation failed.
 	// This could be due to key unavailability, invalid plaintext, or internal crypto errors.
 	ErrorKindEncryptionFailed ErrorKind = "encryption_failed"
 
-	// ErrorKindDecryptionFailed indicates that decryption operation failed.
+	// ErrorKindDecryptionFailed means the decryption operation failed.
 	// This could be due to corrupted ciphertext, key unavailability, or internal crypto errors.
 	ErrorKindDecryptionFailed ErrorKind = "decryption_failed"
 
-	// ErrorKindContextMismatch indicates that the encryption context provided
+	// ErrorKindContextMismatch means the encryption context provided
 	// for decryption does not match the context used during encryption.
 	// This prevents cross-service or cross-session token usage.
 	ErrorKindContextMismatch ErrorKind = "context_mismatch"
 
-	// ErrorKindIntegrityViolation indicates that ciphertext integrity check failed.
+	// ErrorKindIntegrityViolation means the ciphertext integrity check failed.
 	// This suggests tampering, corruption, or using wrong decryption context.
 	ErrorKindIntegrityViolation ErrorKind = "integrity_violation"
 
-	// ErrorKindKEKUnavailable indicates that the Key Encryption Key (KEK) is unavailable.
-	// This could be due to AWS KMS issues, network problems, or permission errors.
+	// ErrorKindKEKUnavailable means the Key Encryption Key (KEK) cannot be used: its
+	// configuration or AWS KMS failed at startup, the adapter is not initialized, or an
+	// operation was canceled or ran past the DynamoDB timeout or the caller's deadline.
 	ErrorKindKEKUnavailable ErrorKind = "kek_unavailable"
 )
 
