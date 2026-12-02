@@ -3,18 +3,24 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { AgentGrantDetailPage } from './AgentGrantDetailPage';
 import { saveConsentSelections } from '../services/storage/session';
 import { ToastProvider } from '../components/ui/Toast';
-import * as useAgentGrantsModule from '../hooks/useAgentGrants';
-import * as useConsentModule from '../hooks/useConsent';
+import { consentApi } from '@services/api/consent';
 import type { AgentDetail, RequestedServiceCoverage, ThirdpartyService, UserGrant } from '../types/consent';
 
-vi.mock('../hooks/useAgentGrants');
-vi.mock('../hooks/useConsent');
+vi.mock('@services/api/consent', () => ({
+  consentApi: {
+    getUserInfo: vi.fn(),
+    getAgentDelegations: vi.fn(),
+    getAgentDetail: vi.fn(),
+    getAgentGrants: vi.fn(),
+    createOrUpdateGrant: vi.fn(),
+  },
+}));
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom');
   return { ...actual, useParams: () => ({ agentId: 'agent-1' }) };
@@ -67,7 +73,25 @@ const coverage = (usability: RequestedServiceCoverage['usability'], readUsabilit
   ],
 });
 
-const renderWith = (
+const load = (detail: AgentDetail, options: { services?: ThirdpartyService[]; grant?: UserGrant } = {}) => {
+  vi.mocked(consentApi.getAgentDetail).mockResolvedValue({ agent: detail, services: options.services ?? services, cimd_metadata: null });
+  vi.mocked(consentApi.getAgentGrants).mockResolvedValue(options.grant ?? grant);
+};
+
+const renderPage = async (path = '/agents/agent-1?session_token=sealed') => {
+  render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="*" element={<AgentGrantDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
+  );
+  await screen.findByRole('button', { name: 'Save' });
+};
+
+const renderWith = async (
   requested: RequestedServiceCoverage,
   options: { withoutMandatorySet?: boolean; granted?: UserGrant['granted_permission_sets'] } = {},
 ) => {
@@ -75,24 +99,8 @@ const renderWith = (
   if (options.withoutMandatorySet) {
     detail.permission_sets = detail.permission_sets?.filter((entry) => entry.requirement_type !== 'mandatory');
   }
-  vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue({
-    agent: detail,
-    services,
-    cimdMeta: null,
-    grants: options.granted ? { ...grant, granted_permission_sets: options.granted } : grant,
-    loading: false,
-    error: null,
-    refetch: vi.fn(),
-  } as never);
-  render(
-    <ToastProvider>
-      <MemoryRouter initialEntries={['/agents/agent-1?session_token=sealed']}>
-        <Routes>
-          <Route path="*" element={<AgentGrantDetailPage />} />
-        </Routes>
-      </MemoryRouter>
-    </ToastProvider>,
-  );
+  load(detail, { grant: options.granted ? { ...grant, granted_permission_sets: options.granted } : grant });
+  await renderPage();
 };
 
 const saveReason = () => {
@@ -104,7 +112,8 @@ const saveReason = () => {
 describe('AgentGrantDetailPage — requested services', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(useConsentModule, 'useConsent').mockReturnValue({ delegations: [], userInfo: null, loading: false, error: null, refetch: vi.fn() } as never);
+    vi.mocked(consentApi.getUserInfo).mockResolvedValue({ principal: 'alice@example.com', displayName: 'Alice', pictureUrl: '' });
+    vi.mocked(consentApi.getAgentDelegations).mockResolvedValue([]);
   });
 
   const group = () =>
@@ -112,7 +121,7 @@ describe('AgentGrantDetailPage — requested services', () => {
 
   it('groups covering sets under the request, keeps them unselected and names every unmet condition', async () => {
     const user = userEvent.setup();
-    renderWith(coverage('missing'));
+    await renderWith(coverage('missing'));
     expect(screen.queryByText(/was requested/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Covers requested/)).not.toBeInTheDocument();
     expect(within(group()).getByRole('switch', { name: 'Toggle GitHub Read Access' })).toHaveAttribute('aria-checked', 'false');
@@ -146,7 +155,7 @@ describe('AgentGrantDetailPage — requested services', () => {
 
   it('updates the selection check when the last covering set is turned off', async () => {
     const user = userEvent.setup();
-    renderWith(coverage('usable'), { withoutMandatorySet: true, granted: { read: [github] } });
+    await renderWith(coverage('usable'), { withoutMandatorySet: true, granted: { read: [github] } });
     expect(within(group()).getByTestId('requested-service-selection')).toHaveTextContent('Permission set on');
     expect(group()).toHaveAttribute('data-state', 'ready');
 
@@ -159,7 +168,7 @@ describe('AgentGrantDetailPage — requested services', () => {
 
   it('enables Save only while every selected candidate contribution is usable', async () => {
     const user = userEvent.setup();
-    renderWith({ ...coverage('usable', 'unusable'), required_scopes: [] });
+    await renderWith({ ...coverage('usable', 'unusable'), required_scopes: [] });
     await user.click(screen.getByRole('switch', { name: 'Toggle GitHub Read Access' }));
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(within(group()).getByTestId('requested-service-status')).toHaveTextContent('Needs reconnecting');
@@ -171,20 +180,9 @@ describe('AgentGrantDetailPage — requested services', () => {
     expect(within(group()).getByTestId('requested-service-status')).toHaveTextContent('Connected');
   });
 
-  it('keeps the connect reason for an unrelated service that still needs a login', () => {
-    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue({
-      agent: { ...agent(coverage('missing')), active_session_service_ids: [] },
-      services, cimdMeta: null, grants: grant, loading: false, error: null, refetch: vi.fn(),
-    } as never);
-    render(
-      <ToastProvider>
-        <MemoryRouter initialEntries={['/agents/agent-1?session_token=sealed']}>
-          <Routes>
-            <Route path="*" element={<AgentGrantDetailPage />} />
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>,
-    );
+  it('keeps the connect reason for an unrelated service that still needs a login', async () => {
+    load({ ...agent(coverage('missing')), active_session_service_ids: [] });
+    await renderPage();
     expect(saveReason()).toBe(
       'Connect all required services before saving. To save: log in to GitHub Production under Connect Your Accounts and turn on a permission set that allows it.',
     );
@@ -193,22 +191,12 @@ describe('AgentGrantDetailPage — requested services', () => {
   it('offers the usual Login to reconnect a requested service whose existing session is unusable', async () => {
     const user = userEvent.setup();
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
-    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue({
-      agent: agent(coverage('unusable')),
+    load(agent(coverage('unusable')), {
       services: services.map((service) =>
         service.serviceId === github ? { ...service, connectionStatus: 'connected' } : service,
-      ),
-      cimdMeta: null, grants: grant, loading: false, error: null, refetch: vi.fn(),
-    } as never);
-    render(
-      <ToastProvider>
-        <MemoryRouter initialEntries={['/agents/agent-1?session_token=sealed']}>
-          <Routes>
-            <Route path="*" element={<AgentGrantDetailPage />} />
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>,
-    );
+      ) as ThirdpartyService[],
+    });
+    await renderPage();
 
     expect(saveReason()).toContain('log in to GitHub Production under Connect Your Accounts');
     const connectCard = screen.getByRole('article', { name: 'Service: GitHub Production' });
@@ -223,40 +211,22 @@ describe('AgentGrantDetailPage — requested services', () => {
 
   it('keeps the unsaved selection while retrying the requested-service check', async () => {
     const user = userEvent.setup();
-    const loaded = {
-      agent: agent(coverage('unavailable')),
-      services, cimdMeta: null, grants: grant, loading: false, error: null,
-    };
-    let current: Record<string, unknown> = { ...loaded };
+    load(agent(coverage('unavailable')));
+    await renderPage();
     let finishReload!: () => void;
-    const reloaded = new Promise<void>((resolve) => {
-      finishReload = resolve;
-    });
-    const refetch = vi.fn(() => {
-      current = { ...loaded, loading: true };
-      return reloaded;
-    });
-    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockImplementation(() => ({ ...current, refetch }) as never);
-    const page = () => (
-      <ToastProvider>
-        <MemoryRouter initialEntries={['/agents/agent-1?session_token=sealed']}>
-          <Routes>
-            <Route path="*" element={<AgentGrantDetailPage />} />
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>
+    vi.mocked(consentApi.getAgentDetail).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishReload = () => resolve({ agent: agent(coverage('unavailable')), services, cimd_metadata: null });
+      }),
     );
-    const { rerender } = render(page());
 
     await user.click(screen.getByRole('switch', { name: 'Toggle GitHub Read Access' }));
     await user.click(screen.getByRole('switch', { name: 'Toggle GitHub Issue Triage' }));
     await user.click(within(group()).getByRole('button', { name: 'Retry' }));
-    expect(refetch).toHaveBeenCalledTimes(1);
-    rerender(page());
-    current = { ...loaded };
-    await act(async () => finishReload());
-    rerender(page());
+    expect(consentApi.getAgentDetail).toHaveBeenCalledTimes(2);
+    finishReload();
 
+    await waitFor(() => expect(within(group()).getByRole('button', { name: 'Retry' })).toBeEnabled());
     expect(screen.getByRole('switch', { name: 'Toggle GitHub Read Access' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('switch', { name: 'Toggle GitHub Issue Triage' })).toHaveAttribute('aria-checked', 'true');
     expect(within(group()).getByTestId('requested-service-selection')).toHaveTextContent('Permission set on');
@@ -264,116 +234,47 @@ describe('AgentGrantDetailPage — requested services', () => {
 
   it('keeps the unsaved selection when the requested-service retry fails and a later reload recovers', async () => {
     const user = userEvent.setup();
-    const loaded = {
-      agent: agent(coverage('unavailable')),
-      services, cimdMeta: null, grants: grant, loading: false, error: null,
-    };
-    let current: Record<string, unknown> = { ...loaded };
-    let failReload!: () => void;
-    const reloaded = new Promise<void>((resolve) => {
-      failReload = resolve;
-    });
-    const refetch = vi.fn(() => {
-      current = { ...loaded, loading: true };
-      return reloaded;
-    });
-    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockImplementation(() => ({ ...current, refetch }) as never);
-    const page = () => (
-      <ToastProvider>
-        <MemoryRouter initialEntries={['/agents/agent-1?session_token=sealed']}>
-          <Routes>
-            <Route path="*" element={<AgentGrantDetailPage />} />
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>
-    );
-    const { rerender } = render(page());
+    load(agent(coverage('unavailable')));
+    await renderPage();
+    vi.mocked(consentApi.getAgentDetail).mockRejectedValueOnce(new Error('network down'));
 
     await user.click(screen.getByRole('switch', { name: 'Toggle GitHub Read Access' }));
     await user.click(screen.getByRole('switch', { name: 'Toggle GitHub Issue Triage' }));
     await user.click(within(group()).getByRole('button', { name: 'Retry' }));
-    rerender(page());
-    current = { ...loaded, agent: null, error: 'Failed to load agent' };
-    await act(async () => failReload());
-    rerender(page());
-    expect(screen.queryByRole('switch', { name: 'Toggle GitHub Read Access' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
 
-    current = { ...loaded };
-    rerender(page());
-
-    expect(screen.getByRole('switch', { name: 'Toggle GitHub Read Access' })).toHaveAttribute('aria-checked', 'true');
+    expect(await screen.findByRole('switch', { name: 'Toggle GitHub Read Access' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('switch', { name: 'Toggle GitHub Issue Triage' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('keeps the unsaved end date when the requested-service retry fails and a later reload recovers', async () => {
     const user = userEvent.setup();
-    const loaded = {
-      agent: agent(coverage('unavailable')),
-      services, cimdMeta: null, grants: grant, loading: false, error: null,
-    };
-    let current: Record<string, unknown> = { ...loaded };
-    let failReload!: () => void;
-    const reloaded = new Promise<void>((resolve) => {
-      failReload = resolve;
-    });
-    const refetch = vi.fn(() => {
-      current = { ...loaded, loading: true };
-      return reloaded;
-    });
-    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockImplementation(() => ({ ...current, refetch }) as never);
-    const page = () => (
-      <ToastProvider>
-        <MemoryRouter initialEntries={['/agents/agent-1?session_token=sealed']}>
-          <Routes>
-            <Route path="*" element={<AgentGrantDetailPage />} />
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>
-    );
-    const { rerender } = render(page());
+    load(agent(coverage('unavailable')));
+    await renderPage();
+    vi.mocked(consentApi.getAgentDetail).mockRejectedValueOnce(new Error('network down'));
 
     await user.click(screen.getByRole('checkbox', { name: 'Specific end date' }));
     expect(screen.getByRole('checkbox', { name: 'Specific end date' })).toBeChecked();
     await user.click(within(group()).getByRole('button', { name: 'Retry' }));
-    rerender(page());
-    current = { ...loaded, agent: null, grants: null, error: 'Failed to load agent' };
-    await act(async () => failReload());
-    rerender(page());
-    expect(screen.queryByRole('checkbox', { name: 'Specific end date' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
 
-    current = { ...loaded, grants: { ...grant } };
-    rerender(page());
-
-    expect(screen.getByRole('checkbox', { name: 'Specific end date' })).toBeChecked();
+    expect(await screen.findByRole('checkbox', { name: 'Specific end date' })).toBeChecked();
   });
 
   it.each([
     ['restores an explicitly emptied selection', {}, 'false'],
     ['falls back to the saved grant when the selection was not changed', undefined, 'true'],
-  ] as const)('after Login %s', (_, selections, readChecked) => {
+  ] as const)('after Login %s', async (_, selections, readChecked) => {
     const returnURL = `${window.location.origin}/agents/agent-1?session_token=sealed`;
     const stateID = saveConsentSelections(selections, github, returnURL);
-    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue({
-      agent: agent(coverage('usable')),
-      services, cimdMeta: null,
-      grants: { ...grant, granted_permission_sets: { identity: [identity], read: [github] } },
-      loading: false, error: null, refetch: vi.fn(),
-    } as never);
-    render(
-      <ToastProvider>
-        <MemoryRouter initialEntries={[`/agents/agent-1?success=true&consent_state_id=${stateID}&service_id=${github}`]}>
-          <Routes>
-            <Route path="*" element={<AgentGrantDetailPage />} />
-          </Routes>
-        </MemoryRouter>
-      </ToastProvider>,
-    );
+    load(agent(coverage('usable')), { grant: { ...grant, granted_permission_sets: { identity: [identity], read: [github] } } });
+    await renderPage(`/agents/agent-1?success=true&consent_state_id=${stateID}&service_id=${github}`);
 
     expect(screen.getByRole('switch', { name: 'Toggle GitHub Read Access' })).toHaveAttribute('aria-checked', readChecked);
   });
 
-  it('explains that a request no offered set covers cannot be allowed here', () => {
-    renderWith({ ...coverage('missing'), covering_permission_sets: [] });
+  it('explains that a request no offered set covers cannot be allowed here', async () => {
+    await renderWith({ ...coverage('missing'), covering_permission_sets: [] });
     expect(group()).toHaveTextContent("None of this agent's permission sets include GitHub Production");
     expect(within(group()).queryByRole('switch')).not.toBeInTheDocument();
     expect(saveReason()).toBe('To save: ask an administrator to add a permission set that allows GitHub Production.');
