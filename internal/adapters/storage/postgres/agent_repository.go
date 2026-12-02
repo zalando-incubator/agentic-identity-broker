@@ -112,7 +112,10 @@ func insertClientURIs(ctx context.Context, tx *sql.Tx, agentID id.AgentID, uris 
 // Create creates a new agent entity in PostgreSQL.
 // Generates a UUID for the agent if ID is empty.
 // Returns StorageError with Kind=Conflict if agent ID, client_id, or a client_uri already exists.
-func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) error {
+func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.create.agent", "CreateAgent")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError(
 			"CreateAgent",
@@ -148,7 +151,6 @@ func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) erro
 	defer cancel()
 
 	var serviceReqsJSON []byte
-	var err error
 	if agent.ServiceRequirements != nil {
 		serviceReqsJSON, err = json.Marshal(agent.ServiceRequirements)
 		if err != nil {
@@ -338,7 +340,10 @@ func (r *AgentRepository) Get(ctx context.Context, agentID id.AgentID) (_ *stora
 	return agent.Copy(), nil
 }
 
-func (r *AgentRepository) GetByIDs(ctx context.Context, ids []id.AgentID) ([]*storage.Agent, error) {
+func (r *AgentRepository) GetByIDs(ctx context.Context, ids []id.AgentID) (_ []*storage.Agent, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_by_ids.agent", "GetAgentsByIDs")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("GetAgentsByIDs", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -376,7 +381,10 @@ func (r *AgentRepository) GetByIDs(ctx context.Context, ids []id.AgentID) ([]*st
 	return result, nil
 }
 
-func (r *AgentRepository) GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error) {
+func (r *AgentRepository) GetByCanonicalID(ctx context.Context, canonicalID string) (_ *storage.Agent, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_by_canonical_id.agent", "GetAgentByCanonicalID")
+	defer func() { endSpan(err) }()
+
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 	var agentID id.AgentID
@@ -392,7 +400,10 @@ func (r *AgentRepository) GetByCanonicalID(ctx context.Context, canonicalID stri
 // Update updates an existing agent entity in PostgreSQL.
 // Returns StorageError with Kind=NotFound if agent ID not found.
 // Returns StorageError with Kind=Conflict if a client_uri uniqueness violation occurs.
-func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) error {
+func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.update.agent", "UpdateAgent")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError(
 			"UpdateAgent",
@@ -424,7 +435,6 @@ func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) erro
 	defer cancel()
 
 	var serviceReqsJSON []byte
-	var err error
 	if agent.ServiceRequirements != nil {
 		serviceReqsJSON, err = json.Marshal(agent.ServiceRequirements)
 		if err != nil {
@@ -535,7 +545,10 @@ func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) erro
 // Delete deletes an agent entity by ID from PostgreSQL.
 // Idempotent: returns false if agent doesn't exist.
 // Associated grants and client URIs are CASCADE deleted per FR-021.
-func (r *AgentRepository) Delete(ctx context.Context, agentID id.AgentID) (bool, error) {
+func (r *AgentRepository) Delete(ctx context.Context, agentID id.AgentID) (_ bool, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.delete.agent", "DeleteAgent")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return false, storage.NewStorageError(
 			"DeleteAgent",
@@ -574,7 +587,10 @@ func (r *AgentRepository) Delete(ctx context.Context, agentID id.AgentID) (bool,
 
 // List retrieves all agent entities from PostgreSQL.
 // Returns empty slice if no agents exist (not an error).
-func (r *AgentRepository) List(ctx context.Context) ([]*storage.Agent, error) {
+func (r *AgentRepository) List(ctx context.Context) (_ []*storage.Agent, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list.agent", "ListAgents")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError(
 			"ListAgents",
@@ -605,7 +621,10 @@ func (r *AgentRepository) List(ctx context.Context) ([]*storage.Agent, error) {
 	return r.scanAgentRows(queryCtx, rows, "ListAgents")
 }
 
-func (r *AgentRepository) GetByExternalID(ctx context.Context, externalID id.ExternalID) (*storage.Agent, error) {
+func (r *AgentRepository) GetByExternalID(ctx context.Context, externalID id.ExternalID) (_ *storage.Agent, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_by_external_id.agent", "GetAgentByExternalID")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("GetAgentByExternalID", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -733,7 +752,10 @@ func (r *AgentRepository) batchFetchClientURIs(ctx context.Context, agentIDs []i
 
 // GetByClientID retrieves an agent entity by client_id from PostgreSQL.
 // Returns StorageError with Kind=NotFound if agent not found.
-func (r *AgentRepository) GetByClientID(ctx context.Context, clientID id.ClientID) (*storage.Agent, error) {
+func (r *AgentRepository) GetByClientID(ctx context.Context, clientID id.ClientID) (_ *storage.Agent, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_by_client_id.agent", "GetAgentByClientID")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError(
 			"GetAgentByClientID",
@@ -757,7 +779,7 @@ func (r *AgentRepository) GetByClientID(ctx context.Context, clientID id.ClientI
 
 	var serviceReqsJSON, permissionSetsJSON, labelsJSON, annotationsJSON []byte
 	agent := &storage.Agent{}
-	err := r.adapter.db.QueryRowContext(
+	err = r.adapter.db.QueryRowContext(
 		queryCtx,
 		`SELECT id, client_id, external_id, display_name, description,
 		        governance_url, user_documentation_url, agent_interface_url,
@@ -821,7 +843,10 @@ func (r *AgentRepository) GetByClientID(ctx context.Context, clientID id.ClientI
 
 // ExistsOtherWithClientID reports whether any agent other than excludeAgentID shares the given client_id.
 // When excludeAgentID is nil, all agents with that client_id are considered (create path).
-func (r *AgentRepository) ExistsOtherWithClientID(ctx context.Context, clientID id.ClientID, excludeAgentID *id.AgentID) (bool, error) {
+func (r *AgentRepository) ExistsOtherWithClientID(ctx context.Context, clientID id.ClientID, excludeAgentID *id.AgentID) (_ bool, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.exists_other_with_client_id.agent", "ExistsOtherWithClientID")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return false, storage.NewStorageError("ExistsOtherWithClientID", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -830,7 +855,6 @@ func (r *AgentRepository) ExistsOtherWithClientID(ctx context.Context, clientID 
 	defer cancel()
 
 	var exists bool
-	var err error
 	if excludeAgentID == nil {
 		err = r.adapter.db.QueryRowContext(queryCtx,
 			`SELECT EXISTS(SELECT 1 FROM agents WHERE client_id = $1)`,
@@ -894,7 +918,10 @@ func (r *AgentRepository) findAgentByCIMDClientURIPattern(ctx context.Context, c
 
 // GetByClientURI retrieves an agent entity by a pre-registered Client ID Metadata Document URL.
 // Returns StorageError with Kind=NotFound if no agent has this URI registered.
-func (r *AgentRepository) GetByClientURI(ctx context.Context, uri string) (*storage.Agent, error) {
+func (r *AgentRepository) GetByClientURI(ctx context.Context, uri string) (_ *storage.Agent, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_by_client_uri.agent", "GetAgentByClientURI")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError(
 			"GetAgentByClientURI",
@@ -909,7 +936,7 @@ func (r *AgentRepository) GetByClientURI(ctx context.Context, uri string) (*stor
 
 	var serviceReqsJSON, permissionSetsJSON, labelsJSON, annotationsJSON []byte
 	agent := &storage.Agent{}
-	err := r.adapter.db.QueryRowContext(
+	err = r.adapter.db.QueryRowContext(
 		queryCtx,
 		`SELECT a.id, a.client_id, a.external_id, a.display_name, a.description,
 		        a.governance_url, a.user_documentation_url, a.agent_interface_url,
