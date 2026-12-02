@@ -18,7 +18,7 @@ Add both to `uuidTypes` in `internal/domain/id/gen_ids.go`, regenerate `uuid_ids
 | Field | Type | Rules |
 |---|---|---|
 | `ID` | `id.CapabilityGroupID` | Non-zero on `Validate`; generated on create |
-| `CanonicalID` | `*string` | Optional; `storage.ValidateCanonicalID`; unique among groups |
+| `CanonicalID` | `*string` | Optional; `storage.ValidateCanonicalID` (1–128 characters); unique among groups |
 | `Name` | `string` | Required, ≤255 |
 | `Description` | `string` | Required |
 | `Capabilities` | `[]Capability` | At least one; order preserved |
@@ -75,6 +75,15 @@ The `ServiceScopes []ServiceScope` field is replaced by `Capabilities []Capabili
 
 `IncludedServiceIDs []id.ServiceID` is replaced by `GrantedCapabilityIDs []id.CapabilityID` (JSON `granted_capability_ids`). `UserGrant.Validate` requires at least one ID per entry, each non-zero, with no duplicates. Feature 2 adds Full intent (FR-009).
 
+### AgentReference (value object)
+
+The expected-reference argument of `PermissionSetRepository.Update` (§ Ports, FR-021). It is never persisted.
+
+| Field | Type | Rules |
+|---|---|---|
+| `AgentID` | `id.AgentID` | Non-zero |
+| `UpdatedAt` | `time.Time` | The agent's `updated_at` as read by `permissionset.Service` |
+
 ## Derived views (domain functions, no storage)
 
 ### Rule ownership
@@ -89,7 +98,7 @@ Every capability rule below is a pure function in `internal/domain/capability/ru
 | `IncludedServices(grantedIDs, defs)` | Derived included services of a grant entry (FR-015) | `consent`, `servicescope.Cover`, `tokenexchange`, memory adapter |
 | `UncoveredRequirements(agent, sets, defs)` | Service requirements no declared set covers through a capability | `agents` (agent write), `permissionset` (set update, FR-021) |
 
-`defs` is a `map[id.CapabilityID]storage.Capability`. Consumers obtain it from one cached `capability.Resolver` (`GetByIDs`, 60 s TTL like `permissionset.Service`), which `capability.Service` implements and `internal/app/builder.go` injects into `permissionset`, `agents`, `consent` and `tokenexchange`. `servicescope` stays free of resolvers: its callers pass `defs` as they pass permission sets today. Each decision resolves the sets first, then every capability those sets and the grant reference in one `GetByIDs` call; a referenced capability missing from the result fails closed. Because a capability's services are fixed (FR-022), a cached definition can be stale only in its scopes, which is today's staleness bound for set scopes. PostgreSQL readers use the `user_grant_included_services` view (below) for the same derivation, and the handlers only render the read models that `consent.Service` returns.
+`defs` is a `map[id.CapabilityID]storage.Capability`. Consumers obtain it from one cached `capability.Resolver` (`GetByIDs`, 60 s TTL like `permissionset.Service`), which `capability.Service` implements and `internal/app/builder.go` injects into `permissionset`, `agents`, `consent` and `tokenexchange`. `servicescope` stays free of resolvers: its callers pass `defs` as they pass permission sets today. Each decision resolves the sets first, then every capability those sets and the grant reference in one `GetByIDs` call; a referenced capability missing from the result fails closed with the existing missing-permission-set response (`access_denied`, detail `grant_permission_set_missing`, consent `error_uri`; FR-012). Because a capability's services are fixed (FR-022), a cached definition can be stale only in its scopes, which is today's staleness bound for set scopes. PostgreSQL readers use the `user_grant_included_services` view (below) for the same derivation, and the handlers only render the read models that `consent.Service` returns.
 
 ### EffectiveCapability
 
@@ -148,7 +157,7 @@ All `SELECT`s list explicit columns. Up and down SQL are specified in [contracts
 ```sql
 CREATE TABLE capability_groups (
     id           UUID PRIMARY KEY,
-    canonical_id VARCHAR(255),
+    canonical_id VARCHAR(128),
     name         VARCHAR(255) NOT NULL,
     description  TEXT NOT NULL,
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

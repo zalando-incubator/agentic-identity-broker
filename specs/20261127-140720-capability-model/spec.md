@@ -435,9 +435,9 @@ The request and response bodies are unchanged. The broker stores every capabilit
 - **FR-005**: An agent's permission-set entry MAY list capability entries `{capability_id, requirement_type}`. They MUST be a subset of the set's entries with no duplicates. An agent entry MUST NOT mark optional a capability that the set marks mandatory, and the broker MUST reject such an entry with a validation error instead of silently overriding it.
 - **FR-006**: A capability is mandatory for an agent when the set's entry or the agent's entry marks it mandatory. Capability requirement types replace today's per-service requirement type inside a set and nothing else. The agent's set-entry `requirement_type` (whether the user must grant the set) and the agent's service requirements (provider scope ceiling, coverage and session needs) keep today's meanings. A mandatory capability in an optional set is therefore mandatory only when the user grants the set, as a mandatory service inside an optional set is today.
 - **FR-007**: An agent entry without a capability list MUST mean every capability in the set, with the set's requirement types.
+- **FR-008**: The broker MUST reject with `409`, and leave unchanged, the deletion of a capability that any permission set or any active (unexpired) grant references, and the deletion of a group that owns such a capability. This matches today's permission-set deletion rule. Expired grants do not block deletion.
 - **FR-021**: A permission set update MUST be rejected with `409`, and leave the set unchanged, when it would invalidate an agent that declares the set: it drops a capability that an agent entry lists, makes mandatory a capability that an agent entry marks optional (FR-005), or leaves one of the agent's service requirements without a covering capability in its declared sets. The broker MUST NOT rewrite agent entries to fit. An update MAY drop a capability that only grants reference; those grants then fail closed under FR-012.
 - **FR-022**: The set of services that a capability needs MUST be fixed when the capability is created. A group `PUT` that adds a service to, or removes a service from, an existing capability MUST be rejected with `400` and change nothing. The scopes within each of its services MAY change, as a set's scopes for a service may change today. An operator who needs a different set of services creates a new capability. This keeps a grant from ever covering a service that the user did not include (FR-010).
-- **FR-008**: The broker MUST reject with `409`, and leave unchanged, the deletion of a capability that any permission set or any active (unexpired) grant references, and the deletion of a group that owns such a capability. This matches today's permission-set deletion rule. Expired grants do not block deletion.
 
 **Grants and token exchange**
 
@@ -457,7 +457,7 @@ The request and response bodies are unchanged. The broker stores every capabilit
 **Migration**
 
 - **FR-018**: The migration MUST convert each existing permission set into one capability per former service scope entry, in a capability group named after the set. Each capability MUST carry exactly that entry's service and scopes, have `read_only: false`, and be included by the set with that entry's `requirement_type`. Each migrated grant entry MUST hold exactly the capabilities whose service was in its included-service list. The migration MUST NOT keep a legacy inclusion mask or mark grants for re-consent. Existing agents MUST stay valid without operator action. When a stored grant includes a service that its set no longer defines, the migration MUST abort and change nothing, because no capability can represent that inclusion without narrowing or broadening the grant. The operator then revokes the affected grants, so their users consent again, and reruns the upgrade. The upgrade guide MUST give a query that finds such grants before the upgrade.
-- **FR-019**: Generated canonical IDs MUST be unique, valid under FR-002, and derived deterministically from the set's canonical ID, or from its UUID when it has none. The mapping is designed in `/speckit-plan`.
+- **FR-019**: Generated canonical IDs MUST be unique, valid under FR-002, and derived deterministically from the set's canonical ID, or from its UUID when it has none. The mapping is specified in `contracts/migration-055.md` § Generated capability canonical IDs.
 - **FR-020**: For every existing grant, the effective scopes, policy-visible permission-set contents, and Virtual Service Scope coverage and usability outcomes after migration MUST equal those before migration. The migration MUST NOT broaden any grant (US2.2).
 
 ### Domain Model
@@ -575,7 +575,7 @@ flowchart LR
 
 - **SR-001**: The broker MUST request scopes only for granted capabilities.
 - **SR-002**: Capability enforcement depends on every upstream call passing through ExtProc. ADR `029-token-exchange-client-assertion-trust-anchor` is Proposed, not Accepted. This feature's ADR MUST therefore state the deployment controls that keep agents away from direct token exchange and direct upstream access.
-- **SR-003**: Every validation failure in FR-005, FR-010 and FR-012 MUST fail closed. There is no silent narrowing, broadening or fallback to "all capabilities" on bad data.
+- **SR-003**: Every validation failure in FR-005, FR-010, FR-012, FR-021 and FR-022 MUST fail closed. There is no silent narrowing, broadening or fallback to "all capabilities" on bad data.
 - **SR-004**: Log records and spans MUST follow `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`. Capability canonical IDs are configuration identifiers, not credentials, and principals appear only as `id.Principal`.
 
 ### Key Entities

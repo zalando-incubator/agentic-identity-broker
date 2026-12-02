@@ -42,16 +42,17 @@ Run the whole infrastructure-backed layer with `just test-integration-infra`.
 ## 3. Admin API journey (User Story 1)
 
 ```bash
-ginkgo -v --focus='Capability Groups|Permission Sets' ./tests/e2e/
+ginkgo -v --focus='Capability Groups|Permission Sets|Agent Permission Requirements' ./tests/e2e/
 ```
 
 The tests send the requests from [contracts/admin-api.md](contracts/admin-api.md), with `Info.version 4.0.0`. Expected:
 
 - US1.1: the group from Journey 1, Step 1, returns `201` with two capabilities.
-- US1.2: each invalid capability returns `400`, and a later list shows nothing stored.
+- US1.2: each invalid capability returns `400`, and so does a `PUT` that adds a service to an existing capability (FR-022). A later read shows nothing stored or changed.
 - US1.3: a set with capability entries is stored. An empty list, duplicate entries and `service_scopes` each return `400`.
 - US1.4: an agent entry that relaxes a mandatory capability returns `400`. A subset, a restated mandatory and a tightened optional are accepted.
-- US1.5: deleting a referenced capability or group returns `409`, and a set update that invalidates an agent entry returns `409`.
+- US1.5: deleting a capability or group that a set or an active grant references returns `409`. An expired grant does not block it.
+- US1.6: a set update that drops an agent-listed capability, makes mandatory an agent-optional one, or leaves an agent's service requirement uncovered returns `409`. Dropping a capability that only a grant references succeeds.
 
 ## 4. Upgrade journey (User Story 2)
 
@@ -63,6 +64,15 @@ This test needs Docker or Podman. It is labelled `docker`, so run it with `just 
 
 - US2.1 and US2.2: both seeded grants exchange tokens with the same scopes and `granted_permission_sets` as before the migration.
 - US2.3: Alice consents through today's `POST /api/consent/agents/{agent-id}/grants` body. The response is unchanged, and exchange yields the pre-upgrade scopes.
+
+The consent scenarios run without Docker:
+
+```bash
+ginkgo -v --focus='Capability Consent' ./tests/e2e/
+```
+
+- US2.4: the agent detail lists Google as `mandatory`, and approving grants both Calendar capabilities.
+- US2.5: a request that includes Slack alone for the two-service capability returns `400` and stores nothing. Including both services grants it.
 
 ## 5. Policy journey (User Story 3)
 
