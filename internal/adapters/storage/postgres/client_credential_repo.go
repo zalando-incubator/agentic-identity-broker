@@ -73,7 +73,10 @@ func (r *ClientCredentialRepo) GetByAgentID(ctx context.Context, agentID id.Agen
 	return &cred, nil
 }
 
-func (r *ClientCredentialRepo) GetByClientID(ctx context.Context, clientID id.ClientID) (*storage.ClientCredential, error) {
+func (r *ClientCredentialRepo) GetByClientID(ctx context.Context, clientID id.ClientID) (_ *storage.ClientCredential, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_by_client_id.client_credential", "ClientCredentialRepo.GetByClientID")
+	defer func() { endSpan(err) }()
+
 	agentID, err := id.ParseAgentID(clientID.String())
 	if err != nil {
 		return nil, storage.NewStorageError("ClientCredentialRepo.GetByClientID", storage.ErrorKindNotFound, nil, "invalid client_id")
