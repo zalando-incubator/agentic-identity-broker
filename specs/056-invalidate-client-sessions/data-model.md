@@ -110,10 +110,10 @@ The state is internal and encrypted, and providers echo it opaquely. Its claims 
 
 | Migration | Content |
 |---|---|
-| `053_add_client_identity_revision.up.sql` | Atomic. `SET LOCAL statement_timeout = '1s'`. `LOCK ... IN ACCESS EXCLUSIVE MODE NOWAIT` on both tables. Adds the three columns with defaults and the `NOT VALID` CHECK constraints `client_identity_revision >= 0`, `upstream_client_revision >= 0`, and `client_identity IS NULL OR client_identity <> ''`. No backfill. |
-| `053_add_client_identity_revision.down.sql` | Raises an error and changes nothing if `EXISTS (SELECT 1 FROM thirdparty_oauth2_services WHERE client_identity_revision > 0)`. Otherwise it drops the constraints and columns. |
-| `054_validate_client_identity_revision.up.sql` | Validates the three constraints under `SHARE UPDATE EXCLUSIVE ... NOWAIT`. |
-| `054_validate_client_identity_revision.down.sql` | Restores the unvalidated constraints without changing data. |
+| `054_add_client_identity_revision.up.sql` | Atomic. `SET LOCAL statement_timeout = '1s'`. `LOCK ... IN ACCESS EXCLUSIVE MODE NOWAIT` on both tables. Adds the three columns with defaults and the `NOT VALID` CHECK constraints `client_identity_revision >= 0`, `upstream_client_revision >= 0`, and `client_identity IS NULL OR client_identity <> ''`. No backfill. |
+| `054_add_client_identity_revision.down.sql` | Raises an error and changes nothing if `EXISTS (SELECT 1 FROM thirdparty_oauth2_services WHERE client_identity_revision > 0)`. Otherwise it drops the constraints and columns. |
+| `055_validate_client_identity_revision.up.sql` | Validates the three constraints under `SHARE UPDATE EXCLUSIVE ... NOWAIT`. |
+| `055_validate_client_identity_revision.down.sql` | Restores the unvalidated constraints without changing data. |
 
 The guarded DOWN is necessary but does not make an older binary safe after activation: rollout and rollback also follow Proposed DEC-005 in ADR 048. Apply expansion/validation online while healthy replicas keep serving; mixed-version traffic is allowed only with effective identities, sources, canonical IDs, and bindings fixed. Prior binaries must use explicit columns, leave new evidence columns untouched on updates, and create legacy sessions at default revision 0; verify these properties against the expanded schema with the supported prior release. An unchanged first identity observation records no increment. Same-ID secret rotation and metadata-only writes preserve this compatibility. Drain old admitted work while new replicas serve, then verify the entire serving/writing inventory and prevent old-image restart before resuming identity mutations. Pre-activation abort additionally requires verified unchanged identities, zero increments, drained new work, and retained schema/evidence; after activation only revision-aware binaries may serve, regardless of the current revision.
 

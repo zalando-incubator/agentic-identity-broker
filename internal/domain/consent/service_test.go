@@ -2440,7 +2440,7 @@ func TestService_RevokeConsentUsesDeletedGrantWithoutLookup(t *testing.T) {
 			assert.Equal(t, 2, repo.deleteCalls)
 			assert.NotContains(t, repo.grants, deletedGrantID)
 			assert.Contains(t, repo.grants, unrelatedID)
-			assert.Equal(t, 1, bytes.Count(logs.Bytes(), []byte(`"msg":"grant revoked"`)))
+			assert.Equal(t, 1, bytes.Count(logs.Bytes(), []byte(`"event":"consent.grant.revoked"`)))
 			var record map[string]any
 			decoder := json.NewDecoder(&logs)
 			for decoder.More() {
@@ -2451,6 +2451,7 @@ func TestService_RevokeConsentUsesDeletedGrantWithoutLookup(t *testing.T) {
 				}
 			}
 			assert.Equal(t, "consent.grant.revoked", record["event"])
+			assert.NotContains(t, record, "action")
 			assert.Equal(t, string(principal), record["principal"])
 			assert.Equal(t, agentID.String(), record["agent_id"])
 			assert.Equal(t, deletedGrantID.String(), record["grant_id"])
@@ -2519,7 +2520,8 @@ func TestService_RevokeConsentAuditsDeletionWhenRefreshCleanupFails(t *testing.T
 	records := capture.JSONRecords(t)
 	require.Len(t, records, 1)
 	assert.Same(t, ctx, capture.contexts[0])
-	assert.Equal(t, "consent.grant.deleted", records[0]["event"])
+	assert.Equal(t, "consent.grant.revoked", records[0]["event"])
+	assert.NotContains(t, records[0], "action")
 	assert.Equal(t, principal.String(), records[0]["principal"])
 	assert.Equal(t, agentID.String(), records[0]["agent_id"])
 	assert.Equal(t, grantID.String(), records[0]["grant_id"])
@@ -2895,6 +2897,7 @@ func TestService_RevokeConsentAuditRetainsOnlyDefensiveOperationalSnapshot(t *te
 	require.NotNil(t, record)
 	assert.Equal(t, "grant revoked", record["msg"])
 	assert.Equal(t, "consent.grant.revoked", record["event"])
+	assert.NotContains(t, record, "action")
 	assert.Equal(t, before.Principal.String(), record["principal"])
 	assert.Equal(t, before.AgentID.String(), record["agent_id"])
 	assert.Equal(t, before.ID.String(), record["grant_id"])

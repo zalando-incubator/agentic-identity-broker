@@ -19,7 +19,7 @@ Technical approach ([research.md](research.md), accepted [ADR 048-client-identit
 
 **Language/Version**: Go 1.27.3 (backend); TypeScript, React 19, Vite 7, and Tailwind 4 (SPA)
 **Primary Dependencies**: Existing only. chi v5, sqlx + pgx v5, `golang.org/x/oauth2`, jwx (JWE state), cel-go (unchanged), and the OpenTelemetry/slog plumbing. No new dependency.
-**Storage**: PostgreSQL (production) and in-memory (development and tests). Migrations `053_add_client_identity_revision` and `054_validate_client_identity_revision` (DEC-002).
+**Storage**: PostgreSQL (production) and in-memory (development and tests). Migrations `054_add_client_identity_revision` and `055_validate_client_identity_revision` (DEC-002).
 **Testing**: Go `testing` (domain and adapters), Ginkgo/Gomega E2E (`tests/e2e/`), Playwright via Ginkgo (`tests/e2e/frontend/`), Vitest (`web/`), and testcontainers PostgreSQL (`tests/integration/`).
 **Target Platform**: Linux containers (Kubernetes/Helm). Mounted credential files per ADR 041.
 **Project Type**: Web service with an embedded SPA (monorepo).
@@ -42,11 +42,11 @@ Checked entries below record design coverage, not completed runtime implementati
 - [x] **Entity IDs**: No new entity or UUID key. `id.ClientID` is reused. No `gen_ids.go` change.
 - [x] **Configuration Design**: No new configuration. The existing `third_party_oauth2.credential_files` and `server.enduser.public_url` are used, as shown in the spec's Journey 1.
 - [x] **Config Examples**: No new keys. `examples/config/third-party-oauth2.yaml` gains only a comment that points to the client-ID change procedure.
-- [x] **Helm Deployment Contract**: No values change. The chart README's migration and rollback notes gain migrations 053/054, the guarded DOWN, and the continuous rolling upgrade, fixed-identity overlap, and verified old-work drain before identity mutations resume (DEC-005). No workflow or chart setting is added.
+- [x] **Helm Deployment Contract**: No values change. The chart README's migration and rollback notes gain migrations 054/055, the guarded DOWN, and the continuous rolling upgrade, fixed-identity overlap, and verified old-work drain before identity mutations resume (DEC-005). No workflow or chart setting is added.
 - [x] **API Design First**: The deltas are in [contracts/enduser-api.md](contracts/enduser-api.md) and [contracts/admin-api.md](contracts/admin-api.md). They are applied to `api/` only after approval (API-001, API-002).
 - [x] **API Documentation**: `api/enduser/openapi.yaml` (approved 2.0.0 from baseline 1.2.0) and `api/admin/openapi.yaml` (changed sweep classifications, approved major 3.0.0 from baseline 2.1.1), plus `docs/api/` and `docs/reference/token-exchange.md`.
 - [x] **API Changes**: jbspeakr approved API-001 and API-002 on 2026-11-05 in [the approval comment](https://github.com/zalando-incubator/agentic-identity-broker/pull/412#issuecomment-6658788612).
-- [x] **Database Design**: Migrations `053`/`054` use go-migrate naming and the guarded online pattern of migrations 040/041 and 044/045.
+- [x] **Database Design**: Migrations `054`/`055` use go-migrate naming and the guarded online pattern of migrations 040/041 and 044/045.
 - [x] **E2E Acceptance Tests**: All 16 primary scenarios and required race, isolation, mixed-version, and restart matrices are written and compile under T011–T013/T015/T018. Non-container tests demonstrate missing enforcement; container-backed execution remains unverified. Foundation implementation preceded completion of this gate; that historical sequencing violation cannot be repaired retroactively.
 - [x] **E2E Test Mapping**: Each AS maps to exactly one `It`.
 - [x] **E2E Red Phase**: Realistic assertions on status, `error`, `error_uri`, `Location`, and `requires_reauthentication`, with no placeholders.
@@ -93,7 +93,7 @@ jbspeakr approved API-001, API-002, ADR-001, and DEC-001–DEC-005 on 2026-11-05
 | API-002 | API | Admin API 2.1.1 → 3.0.0 major cutover on existing routes (observable sweep result change, not description-only): an accepted `client_id` change invalidates all sessions of the service, secret rotation and same-identity changes do not, internal identity values are never bound as input or returned (request validation unchanged), and sweep `failed` includes superseded sessions, including in dry runs | specs/056-invalidate-client-sessions/contracts/admin-api.md:1-38 |
 | ADR-001 | ADR | Accepted ADR 048-client-identity-revisions partially supersedes ADR 041-oauth2-client-secret-file-overrides (enforcement scope/timing, legacy exception, display reads, and rollout/rollback) and ADR 038-proactive-token-refresh (identity check before valid-token return) | [Accepted decision and approval](../../adrs/048-client-identity-revisions.md) |
 | DEC-001 | Decision | Identity-less legacy sessions stay usable only while the service's Client Identity Revision is 0. The first recorded change after rollout invalidates them for all principals. No identity is inferred | specs/056-invalidate-client-sessions/spec.md:439 |
-| DEC-002 | Decision | Persisted schema change: `client_identity` and `client_identity_revision` on services, `upstream_client_revision` on sessions. Migrations 053 (add, `NOT VALID` checks, `NOWAIT`) and 054 (validate). DOWN 053 refuses while any revision > 0. Invalidated sessions are retained, not deleted | specs/056-invalidate-client-sessions/data-model.md:109-120 |
+| DEC-002 | Decision | Persisted schema change: `client_identity` and `client_identity_revision` on services, `upstream_client_revision` on sessions. Migrations 054 (add, `NOT VALID` checks, `NOWAIT`) and 055 (validate). DOWN 054 refuses while any revision > 0. Invalidated sessions are retained, not deleted | specs/056-invalidate-client-sessions/data-model.md:109-120 |
 | DEC-003 | Decision | Security over availability: an unreadable client-ID file or unloadable identity state blocks the release of still-valid stored tokens (`500 server_error`). Display surfaces fall back to persisted evidence | specs/056-invalidate-client-sessions/research.md:75-81 |
 | DEC-004 | Decision | Every differing filesystem observation whose source/configuration-generation/revision preconditions still hold, including a stale replica or reverted file, records a new revision. Lost preconditions require fresh reads. Reconnections during incomplete multi-replica publication can need repeating; operators publish coherently | specs/056-invalidate-client-sessions/research.md:83-89 |
 | DEC-005 | Decision | Continuous rolling upgrade: allow old/new traffic with effective identities/sources/canonical IDs/bindings fixed; same-ID rotation continues, identity-mutating automation and new registrations wait. Apply additive migrations online; resume identity changes only after old processes/admitted work drain and old-image restart is prevented. New replicas enforce immediately and reject legacy callback state. A pre-activation prior-binary abort requires verified unchanged identities, zero increments, drained new work, and retained evidence; post-activation rollback is revision-aware only | [Accepted rollout procedure](../../adrs/048-client-identity-revisions.md#guarded-rollout-and-rollback-proposed-dec-005) |
@@ -124,8 +124,8 @@ specs/056-invalidate-client-sessions/
 
 ```text
 migrations/
-├── 053_add_client_identity_revision.{up,down}.sql
-└── 054_validate_client_identity_revision.{up,down}.sql
+├── 054_add_client_identity_revision.{up,down}.sql
+└── 055_validate_client_identity_revision.{up,down}.sql
 
 internal/
 ├── ports/
@@ -269,7 +269,7 @@ Approved DEC-005's authoritative procedure is [ADR 048-client-identity-revisions
 
 **Integration Tests**:
 
-- `tests/integration/migrations/client_identity_revision_migration_test.go`: 053/054 apply, roll back, reapply, DOWN refusal, and lock-contention abort.
+- `tests/integration/migrations/client_identity_revision_migration_test.go`: 054/055 apply, roll back, reapply, DOWN refusal, and lock-contention abort.
 - Postgres repository tests in `internal/adapters/storage/postgres/client_identity_record_test.go` and `internal/adapters/storage/postgres/client_identity_*_integration_test.go`: the update recording rule within version and discovery preconditions, observation compare-and-set under concurrency (exactly one increment, atomic source/version/canonical-ID/revision fencing, obsolete values discarded after source/binding changes), explicit-column reads, and parity with memory for the row-lock/transaction-derived `identityChanged` outcome. Reproduce the paused filesystem metadata PUT/intervening observation race against real PostgreSQL: successful PUT preserves observation evidence at unchanged administrative version and returns false; errors/rollback supply no successful audit outcome.
 
 **Test Coverage Goals**: All new domain branches. Both adapters at parity. E2E coverage of 100% of the 16 acceptance scenarios. Frontend E2E for all UI states.

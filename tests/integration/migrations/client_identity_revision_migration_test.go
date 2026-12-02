@@ -130,16 +130,16 @@ func requireIdentityRevisionChecks(t *testing.T, f *MigrationTestFramework) {
 	}
 }
 
-func TestMigration053IdentityRevisionLifecycle(t *testing.T) {
-	f := newIdentityRevisionMigrationFramework(t, 52)
+func TestMigration054IdentityRevisionLifecycle(t *testing.T) {
+	f := newIdentityRevisionMigrationFramework(t, 53)
 	defer f.Cleanup(t)
 	seedIdentityRevisionRows(t, f)
 	before, schema := identityRevisionData(t, f), credentialMigrationSchema(t, f)
 	heapBefore, err := f.QuerySQL(t, `SELECT jsonb_object_agg(relname, relfilenode)::text FROM pg_class WHERE oid IN ('thirdparty_oauth2_services'::regclass, 'user_sessions'::regclass)`)
 	require.NoError(t, err)
 
-	require.NoError(t, f.Up(t, 53))
-	requireIdentityRevisionMigrationVersion(t, f, 53, false)
+	require.NoError(t, f.Up(t, 54))
+	requireIdentityRevisionMigrationVersion(t, f, 54, false)
 	requireIdentityRevisionValidation(t, f, false)
 	assert.Equal(t, before, identityRevisionData(t, f), "expansion must preserve ciphertext and existing row metadata")
 	heapAfter, err := f.QuerySQL(t, `SELECT jsonb_object_agg(relname, relfilenode)::text FROM pg_class WHERE oid IN ('thirdparty_oauth2_services'::regclass, 'user_sessions'::regclass)`)
@@ -157,23 +157,23 @@ func TestMigration053IdentityRevisionLifecycle(t *testing.T) {
 	require.NoError(t, f.ExecuteSQL(t, `UPDATE thirdparty_oauth2_services SET client_identity = 'reports-v1' WHERE canonical_id = 'reports'`))
 	expanded := identityRevisionFullData(t, f)
 
-	for _, version := range []uint{54, 53, 54, 53} {
-		if version == 54 {
+	for _, version := range []uint{55, 54, 55, 54} {
+		if version == 55 {
 			require.NoError(t, f.Up(t, version))
 		} else {
 			require.NoError(t, f.Down(t, version))
 		}
 		requireIdentityRevisionMigrationVersion(t, f, version, false)
-		requireIdentityRevisionValidation(t, f, version == 54)
+		requireIdentityRevisionValidation(t, f, version == 55)
 		requireIdentityRevisionChecks(t, f)
 		assert.Equal(t, expanded, identityRevisionFullData(t, f), "validation, unvalidation and rejected writes must not mutate rows")
 	}
-	require.NoError(t, f.Down(t, 52))
-	requireIdentityRevisionMigrationVersion(t, f, 52, false)
+	require.NoError(t, f.Down(t, 53))
+	requireIdentityRevisionMigrationVersion(t, f, 53, false)
 	assert.Equal(t, schema, credentialMigrationSchema(t, f))
 	assert.Equal(t, before, identityRevisionData(t, f))
-	require.NoError(t, f.Up(t, 54))
-	requireIdentityRevisionMigrationVersion(t, f, 54, false)
+	require.NoError(t, f.Up(t, 55))
+	requireIdentityRevisionMigrationVersion(t, f, 55, false)
 	requireIdentityRevisionValidation(t, f, true)
 	reapplied, err := f.QuerySQL(t, `SELECT client_identity IS NULL AND client_identity_revision = 0 FROM thirdparty_oauth2_services WHERE canonical_id = 'reports'`)
 	require.NoError(t, err)
@@ -181,8 +181,8 @@ func TestMigration053IdentityRevisionLifecycle(t *testing.T) {
 	assert.Equal(t, before, identityRevisionData(t, f))
 }
 
-func TestMigration053ColumnDefinitions(t *testing.T) {
-	f := newIdentityRevisionMigrationFramework(t, 53)
+func TestMigration054ColumnDefinitions(t *testing.T) {
+	f := newIdentityRevisionMigrationFramework(t, 54)
 	defer f.Cleanup(t)
 	columns, err := f.QuerySQL(t, `SELECT jsonb_agg(jsonb_build_array(table_name, column_name, data_type, is_nullable, column_default) ORDER BY table_name, column_name)::text
 		FROM information_schema.columns WHERE table_schema = 'public'
@@ -194,8 +194,8 @@ func TestMigration053ColumnDefinitions(t *testing.T) {
 		["user_sessions","upstream_client_revision","bigint","NO","0"]]`, columns)
 }
 
-func TestMigration053ExplicitColumnLegacyWritersPreserveEvidence(t *testing.T) {
-	for _, version := range []uint{53, 54} {
+func TestMigration054ExplicitColumnLegacyWritersPreserveEvidence(t *testing.T) {
+	for _, version := range []uint{54, 55} {
 		t.Run(fmt.Sprintf("schema_%d", version), func(t *testing.T) {
 			f := newIdentityRevisionMigrationFramework(t, version)
 			defer f.Cleanup(t)
@@ -245,13 +245,13 @@ func TestMigration053ExplicitColumnLegacyWritersPreserveEvidence(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, "true", preserved, query)
 			}
-			requireIdentityRevisionValidation(t, f, version == 54)
+			requireIdentityRevisionValidation(t, f, version == 55)
 			requireIdentityRevisionMigrationVersion(t, f, version, false)
 		})
 	}
 }
 
-func TestMigration053DownRetainsInvalidationEvidence(t *testing.T) {
+func TestMigration054DownRetainsInvalidationEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		query string
@@ -263,33 +263,33 @@ func TestMigration053DownRetainsInvalidationEvidence(t *testing.T) {
 			VALUES ('55000000-0000-0000-0000-000000000002', 'Unreferenced', 'other-client', decode('010203', 'hex'), 'https://provider.example.test', '[]', 9223372036854775807)`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newIdentityRevisionMigrationFramework(t, 54)
+			f := newIdentityRevisionMigrationFramework(t, 55)
 			defer f.Cleanup(t)
 			seedIdentityRevisionRows(t, f)
 			require.NoError(t, f.ExecuteSQL(t, tc.query))
 			before := identityRevisionFullData(t, f)
-			require.NoError(t, f.Down(t, 53))
-			assert.Equal(t, before, identityRevisionFullData(t, f), "DOWN 054 must retain positive revision evidence")
+			require.NoError(t, f.Down(t, 54))
+			assert.Equal(t, before, identityRevisionFullData(t, f), "DOWN 055 must retain positive revision evidence")
 			schema := credentialMigrationSchema(t, f)
-			require.ErrorContains(t, f.Down(t, 52), "client identity revisions", "DOWN must refuse to discard evidence that prevents old-session revival")
+			require.ErrorContains(t, f.Down(t, 53), "client identity revisions", "DOWN must refuse to discard evidence that prevents old-session revival")
 			assert.Equal(t, before, identityRevisionFullData(t, f))
 			assert.Equal(t, schema, credentialMigrationSchema(t, f))
 			requireIdentityRevisionValidation(t, f, false)
-			requireIdentityRevisionMigrationVersion(t, f, 52, true)
-			require.ErrorContains(t, f.Up(t, 54), "Dirty database version", "guard failure must not be silently retried")
+			requireIdentityRevisionMigrationVersion(t, f, 53, true)
+			require.ErrorContains(t, f.Up(t, 55), "Dirty database version", "guard failure must not be silently retried")
 		})
 	}
 }
 
-func TestMigration053And054ExclusiveMigrationsNeverQueueBehindTraffic(t *testing.T) {
+func TestMigration054And055ExclusiveMigrationsNeverQueueBehindTraffic(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		from   uint
 		target uint
 	}{
-		{"053_up", 52, 53},
-		{"053_down", 53, 52},
+		{"054_up", 53, 54},
 		{"054_down", 54, 53},
+		{"055_down", 55, 54},
 	} {
 		for _, table := range []string{"thirdparty_oauth2_services", "user_sessions"} {
 			t.Run(tc.name+"/"+table, func(t *testing.T) {
@@ -297,7 +297,7 @@ func TestMigration053And054ExclusiveMigrationsNeverQueueBehindTraffic(t *testing
 				defer f.Cleanup(t)
 				seedIdentityRevisionRows(t, f)
 				var evidence string
-				if tc.from >= 53 {
+				if tc.from >= 54 {
 					require.NoError(t, f.ExecuteSQL(t, `UPDATE thirdparty_oauth2_services SET client_identity = client_id WHERE canonical_id = 'reports'`))
 					evidence = identityRevisionFullData(t, f)
 				}
@@ -316,7 +316,7 @@ func TestMigration053And054ExclusiveMigrationsNeverQueueBehindTraffic(t *testing
 				require.ErrorContains(t, err, "could not obtain lock on relation", "contention must fail NOWAIT rather than queue until timeout")
 				assert.Equal(t, schema, credentialMigrationSchema(t, f), "failure must roll back both tables atomically")
 				assert.Equal(t, before, identityRevisionData(t, f))
-				if tc.from >= 53 {
+				if tc.from >= 54 {
 					assert.Equal(t, evidence, identityRevisionFullData(t, f))
 				}
 				requireIdentityRevisionMigrationVersion(t, f, tc.target, true)
@@ -326,8 +326,8 @@ func TestMigration053And054ExclusiveMigrationsNeverQueueBehindTraffic(t *testing
 	}
 }
 
-func TestMigration054ValidationCoexistsWithTraffic(t *testing.T) {
-	f := newIdentityRevisionMigrationFramework(t, 53)
+func TestMigration055ValidationCoexistsWithTraffic(t *testing.T) {
+	f := newIdentityRevisionMigrationFramework(t, 54)
 	defer f.Cleanup(t)
 	seedIdentityRevisionRows(t, f)
 	before := identityRevisionFullData(t, f)
@@ -337,15 +337,15 @@ func TestMigration054ValidationCoexistsWithTraffic(t *testing.T) {
 	_, err = traffic.ExecContext(context.Background(), `UPDATE thirdparty_oauth2_services SET display_name = display_name; UPDATE user_sessions SET scope = scope`)
 	require.NoError(t, err)
 	f.connStr += "&options=-c%20statement_timeout%3D1000"
-	require.NoError(t, f.Up(t, 54), "validation locks must permit ordinary writers")
+	require.NoError(t, f.Up(t, 55), "validation locks must permit ordinary writers")
 	require.NoError(t, traffic.Rollback())
 	requireIdentityRevisionValidation(t, f, true)
 	assert.Equal(t, before, identityRevisionFullData(t, f))
-	require.NoError(t, f.Down(t, 53))
+	require.NoError(t, f.Down(t, 54))
 	requireIdentityRevisionValidation(t, f, false)
 	assert.Equal(t, before, identityRevisionFullData(t, f))
 
-	validationSQL, err := os.ReadFile(filepath.Join(f.migrationsDir, "054_validate_client_identity_revision.up.sql"))
+	validationSQL, err := os.ReadFile(filepath.Join(f.migrationsDir, "055_validate_client_identity_revision.up.sql"))
 	require.NoError(t, err)
 	validation, err := f.db.BeginTx(context.Background(), nil)
 	require.NoError(t, err)
@@ -356,16 +356,16 @@ func TestMigration054ValidationCoexistsWithTraffic(t *testing.T) {
 	require.NoError(t, validation.Rollback())
 	requireIdentityRevisionValidation(t, f, false)
 	before = identityRevisionFullData(t, f)
-	require.NoError(t, f.Up(t, 54))
+	require.NoError(t, f.Up(t, 55))
 	requireIdentityRevisionValidation(t, f, true)
-	requireIdentityRevisionMigrationVersion(t, f, 54, false)
+	requireIdentityRevisionMigrationVersion(t, f, 55, false)
 	assert.Equal(t, before, identityRevisionFullData(t, f))
 }
 
-func TestMigration054ValidationNeverQueuesBehindMaintenance(t *testing.T) {
+func TestMigration055ValidationNeverQueuesBehindMaintenance(t *testing.T) {
 	for _, table := range []string{"thirdparty_oauth2_services", "user_sessions"} {
 		t.Run(table, func(t *testing.T) {
-			f := newIdentityRevisionMigrationFramework(t, 53)
+			f := newIdentityRevisionMigrationFramework(t, 54)
 			defer f.Cleanup(t)
 			seedIdentityRevisionRows(t, f)
 			before, schema := identityRevisionFullData(t, f), credentialMigrationSchema(t, f)
@@ -375,17 +375,17 @@ func TestMigration054ValidationNeverQueuesBehindMaintenance(t *testing.T) {
 			_, err = maintenance.ExecContext(context.Background(), "LOCK TABLE "+table+" IN SHARE UPDATE EXCLUSIVE MODE")
 			require.NoError(t, err)
 			f.connStr += "&options=-c%20statement_timeout%3D1000"
-			require.ErrorContains(t, f.Up(t, 54), "could not obtain lock on relation", "either maintenance lock must abort validation NOWAIT")
+			require.ErrorContains(t, f.Up(t, 55), "could not obtain lock on relation", "either maintenance lock must abort validation NOWAIT")
 			assert.Equal(t, before, identityRevisionFullData(t, f))
 			assert.Equal(t, schema, credentialMigrationSchema(t, f))
 			requireIdentityRevisionValidation(t, f, false)
-			requireIdentityRevisionMigrationVersion(t, f, 54, true)
+			requireIdentityRevisionMigrationVersion(t, f, 55, true)
 			requireIdentityRevisionTraffic(t, f)
 		})
 	}
 }
 
-func TestMigration054ValidationFailureRollsBackEveryConstraint(t *testing.T) {
+func TestMigration055ValidationFailureRollsBackEveryConstraint(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		table      string
@@ -398,35 +398,35 @@ func TestMigration054ValidationFailureRollsBackEveryConstraint(t *testing.T) {
 		{"negative_session_revision", "user_sessions", "chk_user_sessions_upstream_client_revision", "upstream_client_revision = -1", "upstream_client_revision >= 0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newIdentityRevisionMigrationFramework(t, 53)
+			f := newIdentityRevisionMigrationFramework(t, 54)
 			defer f.Cleanup(t)
 			seedIdentityRevisionRows(t, f)
-			// Model a bad historical row; NOT VALID must still reject it when 054 scans.
+			// Model a bad historical row; NOT VALID must still reject it when 055 scans.
 			require.NoError(t, f.ExecuteSQL(t, fmt.Sprintf(`ALTER TABLE %s DROP CONSTRAINT %s;
 				UPDATE %s SET %s;
 				ALTER TABLE %s ADD CONSTRAINT %s CHECK (%s) NOT VALID`,
 				tc.table, tc.constraint, tc.table, tc.assignment, tc.table, tc.constraint, tc.check)))
 			before, schema := identityRevisionFullData(t, f), credentialMigrationSchema(t, f)
-			require.ErrorContains(t, f.Up(t, 54), tc.constraint)
+			require.ErrorContains(t, f.Up(t, 55), tc.constraint)
 			assert.Equal(t, before, identityRevisionFullData(t, f), "failed validation must not repair or delete legacy rows")
 			assert.Equal(t, schema, credentialMigrationSchema(t, f), "later constraint failure must roll back earlier validations")
 			requireIdentityRevisionValidation(t, f, false)
-			requireIdentityRevisionMigrationVersion(t, f, 54, true)
-			require.ErrorContains(t, f.Up(t, 54), "Dirty database version", "failed validation requires operator inspection, not an automatic retry")
+			requireIdentityRevisionMigrationVersion(t, f, 55, true)
+			require.ErrorContains(t, f.Up(t, 55), "Dirty database version", "failed validation requires operator inspection, not an automatic retry")
 		})
 	}
 }
 
-func TestMigration053And054TimeoutsRollBackPartialDDL(t *testing.T) {
+func TestMigration054And055TimeoutsRollBackPartialDDL(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		from   uint
 		target uint
 	}{
-		{"053_up", 52, 53},
-		{"053_down", 53, 52},
 		{"054_up", 53, 54},
 		{"054_down", 54, 53},
+		{"055_up", 54, 55},
+		{"055_down", 55, 54},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newIdentityRevisionMigrationFramework(t, tc.from)
@@ -434,7 +434,7 @@ func TestMigration053And054TimeoutsRollBackPartialDDL(t *testing.T) {
 			seedIdentityRevisionRows(t, f)
 			before, schema := identityRevisionData(t, f), credentialMigrationSchema(t, f)
 			var evidence string
-			if tc.from >= 53 {
+			if tc.from >= 54 {
 				require.NoError(t, f.ExecuteSQL(t, `UPDATE thirdparty_oauth2_services SET client_identity = client_id WHERE canonical_id = 'reports'`))
 				evidence = identityRevisionFullData(t, f)
 			}
@@ -456,7 +456,7 @@ func TestMigration053And054TimeoutsRollBackPartialDDL(t *testing.T) {
 				$function$;
 				CREATE EVENT TRIGGER block_identity_revision_ddl ON ddl_command_end
 					WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION block_identity_revision_ddl();`))
-			if tc.name == "054_up" {
+			if tc.name == "055_up" {
 				f.connStr += "&options=-c%20statement_timeout%3D1000"
 			} else {
 				f.connStr += "&options=-c%20statement_timeout%3D5000"
@@ -469,9 +469,9 @@ func TestMigration053And054TimeoutsRollBackPartialDDL(t *testing.T) {
 			require.ErrorContains(t, err, "canceling statement due to statement timeout")
 			assert.Equal(t, schema, credentialMigrationSchema(t, f), "timed-out DDL must leave column and constraint definitions unchanged")
 			assert.Equal(t, before, identityRevisionData(t, f), "ciphertext and legacy metadata must survive cancellation")
-			if tc.from >= 53 {
+			if tc.from >= 54 {
 				assert.Equal(t, evidence, identityRevisionFullData(t, f))
-				requireIdentityRevisionValidation(t, f, tc.from == 54)
+				requireIdentityRevisionValidation(t, f, tc.from == 55)
 			}
 			requireIdentityRevisionMigrationVersion(t, f, tc.target, true)
 			require.ErrorContains(t, f.Up(t, tc.target), "Dirty database version")

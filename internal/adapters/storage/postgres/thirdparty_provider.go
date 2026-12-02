@@ -35,7 +35,10 @@ func NewPostgresThirdpartyOAuth2ProviderRepository(adapter *Adapter) *PostgresTh
 	return &PostgresThirdpartyOAuth2ProviderRepository{adapter: adapter}
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) Create(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) Create(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.create.thirdparty_provider", "CreateThirdpartyOAuth2Provider")
+	defer func() { endSpan(err) }()
+
 	if err := r.requireDB("CreateThirdpartyOAuth2Provider"); err != nil {
 		return err
 	}
@@ -85,7 +88,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Create(ctx context.Context,
 	return nil
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) Get(ctx context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) Get(ctx context.Context, serviceID id.ServiceID) (_ *model.ThirdpartyOAuth2ProviderEntity, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get.thirdparty_provider", "GetThirdpartyOAuth2Provider")
+	defer func() { endSpan(err) }()
+
 	if err := r.requireDB("GetThirdpartyOAuth2Provider"); err != nil {
 		return nil, err
 	}
@@ -104,7 +110,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Get(ctx context.Context, se
 	return recordToEntity(record)
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) GetByIDs(ctx context.Context, ids []id.ServiceID) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) GetByIDs(ctx context.Context, ids []id.ServiceID) (_ []*model.ThirdpartyOAuth2ProviderEntity, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_by_ids.thirdparty_provider", "GetThirdpartyOAuth2ProvidersByIDs")
+	defer func() { endSpan(err) }()
+
 	if err := r.requireDB("GetThirdpartyOAuth2ProvidersByIDs"); err != nil {
 		return nil, err
 	}
@@ -143,7 +152,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) GetByIDs(ctx context.Contex
 	return result, nil
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) GetByCanonicalID(ctx context.Context, canonicalID string) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) GetByCanonicalID(ctx context.Context, canonicalID string) (_ *model.ThirdpartyOAuth2ProviderEntity, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_by_canonical_id.thirdparty_provider", "GetThirdpartyOAuth2ProviderByCanonicalID")
+	defer func() { endSpan(err) }()
+
 	if err := r.requireDB("GetThirdpartyOAuth2ProviderByCanonicalID"); err != nil {
 		return nil, err
 	}
@@ -159,7 +171,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) GetByCanonicalID(ctx contex
 	return r.Get(ctx, serviceID)
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) GetCanonicalIDs(ctx context.Context, ids []id.ServiceID) (map[id.ServiceID]string, error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) GetCanonicalIDs(ctx context.Context, ids []id.ServiceID) (_ map[id.ServiceID]string, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_canonical_ids.thirdparty_provider", "GetCanonicalIDsThirdpartyOAuth2Provider")
+	defer func() { endSpan(err) }()
+
 	if err := r.requireDB("GetCanonicalIDsThirdpartyOAuth2Provider"); err != nil {
 		return nil, err
 	}
@@ -190,7 +205,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) GetCanonicalIDs(ctx context
 	return canonicalIDs, nil
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) (bool, error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) (identityChanged bool, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.update.thirdparty_provider", "UpdateThirdpartyOAuth2Provider")
+	defer func() { endSpan(err) }()
+
 	if err := r.requireDB("UpdateThirdpartyOAuth2Provider"); err != nil {
 		return false, err
 	}
@@ -275,7 +293,7 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context,
 			return false, storage.NewStorageError("UpdateThirdpartyOAuth2Provider", storage.ErrorKindConflict, storage.ErrResourceChangeHasSessions, "resource change requires no user sessions")
 		}
 	}
-	identityChanged := false
+	identityChanged = false
 	record.ClientIdentity = previousIdentity
 	record.ClientIdentityRevision = previousRevision
 	if record.CredentialSource == string(model.CredentialSourceStored) {
@@ -383,7 +401,10 @@ const activeProviderGrantReferenceQuery = `
 	)
 `
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) Delete(ctx context.Context, serviceID id.ServiceID) error {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) Delete(ctx context.Context, serviceID id.ServiceID) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.delete.thirdparty_provider", "DeleteThirdpartyOAuth2Provider")
+	defer func() { endSpan(err) }()
+
 	if err := r.requireDB("DeleteThirdpartyOAuth2Provider"); err != nil {
 		return err
 	}
@@ -429,7 +450,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Delete(ctx context.Context,
 	return nil
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) List(ctx context.Context) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) List(ctx context.Context) (_ []*model.ThirdpartyOAuth2ProviderEntity, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list.thirdparty_provider", "ListThirdpartyOAuth2Providers")
+	defer func() { endSpan(err) }()
+
 	if err := r.requireDB("ListThirdpartyOAuth2Providers"); err != nil {
 		return nil, err
 	}
@@ -458,7 +482,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) List(ctx context.Context) (
 	return entities, nil
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) FindByProtectedResource(ctx context.Context, resourceURI string) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) FindByProtectedResource(ctx context.Context, resourceURI string) (_ *model.ThirdpartyOAuth2ProviderEntity, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.find_by_protected_resource.thirdparty_provider", "FindByProtectedResource")
+	defer func() { endSpan(handledAs(err, storage.ErrorKindNotFound, tokenexchange.ErrResourceUnregistered)) }()
+
 	if err := r.requireDB("FindByProtectedResource"); err != nil {
 		return nil, err
 	}
@@ -477,7 +504,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) FindByProtectedResource(ctx
 	return recordToEntity(record)
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) ListProtectedResources(ctx context.Context, serviceID id.ServiceID) ([]string, int64, error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) ListProtectedResources(ctx context.Context, serviceID id.ServiceID) (_ []string, _ int64, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list_protected_resources.thirdparty_provider", "ListProtectedResources")
+	defer func() { endSpan(err) }()
+
 	if err := r.requireDB("ListProtectedResources"); err != nil {
 		return nil, 0, err
 	}
@@ -487,7 +517,7 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) ListProtectedResources(ctx 
 		resources []string
 		version   int64
 	)
-	err := r.adapter.db.QueryRowContext(queryCtx, `SELECT
+	err = r.adapter.db.QueryRowContext(queryCtx, `SELECT
 	COALESCE((SELECT array_agg(pr.resource_uri ORDER BY pr.resource_uri)
 	          FROM service_protected_resources pr WHERE pr.service_id = s.id), ARRAY[]::text[]),
 	s.version
@@ -501,7 +531,10 @@ FROM thirdparty_oauth2_services s WHERE s.id=$1`, serviceID).Scan(pq.Array(&reso
 	return resources, version, nil
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) AddProtectedResource(ctx context.Context, serviceID id.ServiceID, resourceURI string) (ports.ProtectedResourceMutationResult, error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) AddProtectedResource(ctx context.Context, serviceID id.ServiceID, resourceURI string) (_ ports.ProtectedResourceMutationResult, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.add_protected_resource.thirdparty_provider", "AddProtectedResource")
+	defer func() { endSpan(err) }()
+
 	return r.mutateProtectedResources(ctx, "AddProtectedResource", serviceID, func(ctx context.Context, tx *sql.Tx) (bool, error) {
 		var inserted string
 		err := tx.QueryRowContext(ctx, `INSERT INTO service_protected_resources (resource_uri, service_id) VALUES ($1,$2) ON CONFLICT (resource_uri) DO NOTHING RETURNING resource_uri`, resourceURI, serviceID).Scan(&inserted)
@@ -522,7 +555,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) AddProtectedResource(ctx co
 	}, resourceURI)
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) RemoveProtectedResource(ctx context.Context, serviceID id.ServiceID, resourceURI string) (ports.ProtectedResourceMutationResult, error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) RemoveProtectedResource(ctx context.Context, serviceID id.ServiceID, resourceURI string) (_ ports.ProtectedResourceMutationResult, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.remove_protected_resource.thirdparty_provider", "RemoveProtectedResource")
+	defer func() { endSpan(err) }()
+
 	return r.mutateProtectedResources(ctx, "RemoveProtectedResource", serviceID, func(ctx context.Context, tx *sql.Tx) (bool, error) {
 		result, err := tx.ExecContext(ctx, `DELETE FROM service_protected_resources WHERE service_id=$1 AND resource_uri=$2`, serviceID, resourceURI)
 		if err != nil {
@@ -539,7 +575,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) RemoveProtectedResource(ctx
 	}, resourceURI)
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) RenameProtectedResource(ctx context.Context, serviceID id.ServiceID, fromURI, toURI string) (ports.ProtectedResourceMutationResult, error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) RenameProtectedResource(ctx context.Context, serviceID id.ServiceID, fromURI, toURI string) (_ ports.ProtectedResourceMutationResult, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.rename_protected_resource.thirdparty_provider", "RenameProtectedResource")
+	defer func() { endSpan(err) }()
+
 	return r.mutateProtectedResources(ctx, "RenameProtectedResource", serviceID, func(ctx context.Context, tx *sql.Tx) (bool, error) {
 		if fromURI == toURI {
 			var exists bool
@@ -682,7 +721,10 @@ func providerStorageError(operation string, err error, message string) error {
 	return storage.NewStorageError(operation, storage.ErrorKindConnection, err, message)
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) RecordDiscoveryFailure(ctx context.Context, serviceID id.ServiceID, expectedVersion int64, completedAt time.Time, failureCode string) error {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) RecordDiscoveryFailure(ctx context.Context, serviceID id.ServiceID, expectedVersion int64, completedAt time.Time, failureCode string) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.record_discovery_failure.thirdparty_provider", "RecordDiscoveryFailure")
+	defer func() { endSpan(err) }()
+
 	const operation = "RecordDiscoveryFailure"
 	if err := r.requireDB(operation); err != nil {
 		return err

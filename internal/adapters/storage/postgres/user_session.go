@@ -115,6 +115,25 @@ func recordToSession(r *userSessionRecord) *storage.UserSession {
 	return s
 }
 
+// errRejectedInput marks input that the session repository rejects before it queries PostgreSQL.
+var errRejectedInput = errors.New("rejected input")
+
+// rejectedInputError is input that a session repository method rejects. Its message and the error
+// it wraps are those of the rejection, so callers see the same error as without the wrapper.
+type rejectedInputError struct{ err error }
+
+func rejectInput(err error) error { return rejectedInputError{err: err} }
+
+func (e rejectedInputError) Error() string { return e.err.Error() }
+
+func (e rejectedInputError) Unwrap() []error { return []error{e.err, errRejectedInput} }
+
+// sessionSpanResult is the result that a session repository span records. Rejected input is a
+// validation outcome, as a StorageError of kind validation is in the other repositories.
+func sessionSpanResult(err error) error {
+	return handledAs(err, storage.ErrorKindValidation, errRejectedInput)
+}
+
 // PostgresUserSessionRepository is a PostgreSQL implementation of UserSessionRepository.
 type PostgresUserSessionRepository struct {
 	adapter *Adapter
@@ -129,18 +148,24 @@ func NewUserSessionRepository(adapter *Adapter) *PostgresUserSessionRepository {
 }
 
 // Create creates a new user session with upsert semantics.
-func (r *PostgresUserSessionRepository) Create(ctx context.Context, session *storage.UserSession) error {
-	_, err := r.create(ctx, session, true)
+func (r *PostgresUserSessionRepository) Create(ctx context.Context, session *storage.UserSession) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.create.user_session", "Create")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
+	_, err = r.create(ctx, session, true)
 	return err
 }
 
-func (r *PostgresUserSessionRepository) CreateIfAbsent(ctx context.Context, session *storage.UserSession) (*storage.UserSession, error) {
+func (r *PostgresUserSessionRepository) CreateIfAbsent(ctx context.Context, session *storage.UserSession) (_ *storage.UserSession, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.create_if_absent.user_session", "CreateIfAbsent")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
 	return r.create(ctx, session, false)
 }
 
 func (r *PostgresUserSessionRepository) create(ctx context.Context, session *storage.UserSession, replace bool) (*storage.UserSession, error) {
 	if session == nil {
-		return nil, errors.New("session cannot be nil")
+		return nil, rejectInput(errors.New("session cannot be nil"))
 	}
 	if err := session.Validate(); err != nil {
 		return nil, storage.NewStorageError("CreateUserSession", storage.ErrorKindValidation, err, "invalid session")
@@ -255,9 +280,12 @@ func (r *PostgresUserSessionRepository) create(ctx context.Context, session *sto
 }
 
 // Get retrieves a session by ID.
-func (r *PostgresUserSessionRepository) Get(ctx context.Context, sessionID id.SessionID) (*storage.UserSession, error) {
+func (r *PostgresUserSessionRepository) Get(ctx context.Context, sessionID id.SessionID) (_ *storage.UserSession, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get.user_session", "Get")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
 	if sessionID.IsZero() {
-		return nil, errors.New("session ID cannot be empty")
+		return nil, rejectInput(errors.New("session ID cannot be empty"))
 	}
 
 	var rec userSessionRecord
@@ -265,7 +293,7 @@ func (r *PostgresUserSessionRepository) Get(ctx context.Context, sessionID id.Se
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
-	err := r.adapter.db.GetContext(queryCtx, &rec, query, sessionID)
+	err = r.adapter.db.GetContext(queryCtx, &rec, query, sessionID)
 	if err == sql.ErrNoRows {
 		return nil, storage.NewStorageError("Get", storage.ErrorKindNotFound, err, "session not found")
 	}
@@ -276,9 +304,12 @@ func (r *PostgresUserSessionRepository) Get(ctx context.Context, sessionID id.Se
 }
 
 // FindByPrincipalAndService retrieves the session for a principal and service.
-func (r *PostgresUserSessionRepository) FindByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error) {
+func (r *PostgresUserSessionRepository) FindByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (_ *storage.UserSession, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.find_by_principal_and_service.user_session", "FindByPrincipalAndService")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
 	if principal.IsZero() || serviceID.IsZero() {
-		return nil, errors.New("principal and serviceID required")
+		return nil, rejectInput(errors.New("principal and serviceID required"))
 	}
 
 	var rec userSessionRecord
@@ -286,7 +317,7 @@ func (r *PostgresUserSessionRepository) FindByPrincipalAndService(ctx context.Co
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
-	err := r.adapter.db.GetContext(queryCtx, &rec, query, principal, serviceID)
+	err = r.adapter.db.GetContext(queryCtx, &rec, query, principal, serviceID)
 	if err == sql.ErrNoRows {
 		return nil, nil // Not found is not an error
 	}
@@ -298,15 +329,26 @@ func (r *PostgresUserSessionRepository) FindByPrincipalAndService(ctx context.Co
 
 // WithLockedSession re-reads one session under a row lock and commits token changes atomically.
 // A new callback generation may also replace the established upstream client identity.
-func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+//
+// The refresh calls the provider, so it runs between the lock span and the commit span, with the
+// caller's context. Its duration and its errors are not part of a storage span.
+func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (_ *storage.UserSession, err error) {
+	lockCtx, endLockSpan := startStorageSpan(ctx, "storage.lock.user_session", "WithLockedSession")
+	lockSpanEnded := false
+	defer func() {
+		if !lockSpanEnded {
+			endLockSpan(sessionSpanResult(err))
+		}
+	}()
+
 	if principal.IsZero() || serviceID.IsZero() {
-		return nil, errors.New("principal and serviceID required")
+		return nil, rejectInput(errors.New("principal and serviceID required"))
 	}
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("WithLockedSession", storage.ErrorKindConnection, nil, "database not initialized")
 	}
 
-	acquireCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
+	acquireCtx, cancel := context.WithTimeout(lockCtx, r.adapter.timeouts.Write)
 	defer cancel()
 	// Bound every trigger before it can occupy the shared pool, including retry waits.
 	select {
@@ -322,14 +364,14 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 	}
 	defer conn.Close() //nolint:errcheck
 
-	tx, err := conn.BeginTxx(ctx, nil)
+	tx, err := conn.BeginTxx(lockCtx, nil)
 	if err != nil {
 		return nil, r.wrapError(err, "WithLockedSession")
 	}
 	defer tx.Rollback() //nolint:errcheck
 
 	var rec userSessionRecord
-	readCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
+	readCtx, cancel := context.WithTimeout(lockCtx, r.adapter.timeouts.Read)
 	err = tx.GetContext(readCtx, &rec, `SELECT `+userSessionColumns+` FROM user_sessions WHERE principal = $1 AND service_id = $2 FOR UPDATE`, principal, serviceID)
 	cancel()
 	if errors.Is(err, sql.ErrNoRows) {
@@ -338,6 +380,9 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 	if err != nil {
 		return nil, r.wrapError(err, "WithLockedSession")
 	}
+	lockSpanEnded = true
+	endLockSpan(nil)
+
 	session := recordToSession(&rec)
 	upstreamClientID := session.UpstreamClientID
 	updated, err := refresh(context.WithValue(ctx, storageTransactionKey{}, tx), session)
@@ -367,7 +412,12 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 				return nil, storage.NewStorageError("WithLockedSession", storage.ErrorKindConflict, model.NewCredentialSourceError(model.CredentialSourceReasonIdentitySuperseded), "client identity revision changed")
 			}
 		}
-		writeCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
+	}
+
+	commitCtx, endCommitSpan := startStorageSpan(ctx, "storage.commit_locked.user_session", "WithLockedSession")
+	defer func() { endCommitSpan(sessionSpanResult(err)) }()
+	if updated {
+		writeCtx, cancel := context.WithTimeout(commitCtx, r.adapter.timeouts.Write)
 		_, err = tx.ExecContext(writeCtx, `UPDATE user_sessions SET encrypted_access_token = $1, encrypted_refresh_token = $2,
 			access_token_expires_at = $3, refresh_token_expires_at = $4, token_type = $5, scope = $6,
 			encryption_context = $7, updated_at = $8, callback_id = $9, upstream_client_id = $10, upstream_client_revision = $12 WHERE id = $11`,
@@ -387,9 +437,12 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 
 // ListByPrincipal retrieves all sessions for a principal, including those that require reauthentication.
 // Used for user-visible session lists.
-func (r *PostgresUserSessionRepository) ListByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error) {
+func (r *PostgresUserSessionRepository) ListByPrincipal(ctx context.Context, principal id.Principal) (_ []*storage.UserSession, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list_by_principal.user_session", "ListByPrincipal")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
 	if principal.IsZero() {
-		return nil, errors.New("principal required")
+		return nil, rejectInput(errors.New("principal required"))
 	}
 
 	var records []*userSessionRecord
@@ -397,7 +450,7 @@ func (r *PostgresUserSessionRepository) ListByPrincipal(ctx context.Context, pri
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
-	err := r.adapter.db.SelectContext(queryCtx, &records, query, principal)
+	err = r.adapter.db.SelectContext(queryCtx, &records, query, principal)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, r.wrapError(err, "ListByPrincipal")
 	}
@@ -408,14 +461,17 @@ func (r *PostgresUserSessionRepository) ListByPrincipal(ctx context.Context, pri
 	return sessions, nil
 }
 
-func (r *PostgresUserSessionRepository) ListSummariesByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSessionSummary, error) {
+func (r *PostgresUserSessionRepository) ListSummariesByPrincipal(ctx context.Context, principal id.Principal) (_ []*storage.UserSessionSummary, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list_summaries_by_principal.user_session", "ListSummariesByPrincipal")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
 	if principal.IsZero() {
-		return nil, errors.New("principal required")
+		return nil, rejectInput(errors.New("principal required"))
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 	var records []userSessionSummaryRecord
-	err := r.adapter.db.SelectContext(queryCtx, &records, `SELECT id, service_id, token_type, scope, initiated_at, upstream_client_id, upstream_client_revision,
+	err = r.adapter.db.SelectContext(queryCtx, &records, `SELECT id, service_id, token_type, scope, initiated_at, upstream_client_id, upstream_client_revision,
 		access_token_expires_at, refresh_token_expires_at,
 		COALESCE(octet_length(encrypted_refresh_token), 0) > 0 AS has_refresh_token
 		FROM user_sessions WHERE principal = $1 ORDER BY created_at DESC`, principal)
@@ -446,9 +502,12 @@ func (r *PostgresUserSessionRepository) ListSummariesByPrincipal(ctx context.Con
 
 // ListActiveByPrincipal retrieves only sessions that do not require reauthentication.
 // Used for FR-020 consent submission validation.
-func (r *PostgresUserSessionRepository) ListActiveByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error) {
+func (r *PostgresUserSessionRepository) ListActiveByPrincipal(ctx context.Context, principal id.Principal) (_ []*storage.UserSession, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list_active_by_principal.user_session", "ListActiveByPrincipal")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
 	if principal.IsZero() {
-		return nil, errors.New("principal required")
+		return nil, rejectInput(errors.New("principal required"))
 	}
 
 	var records []*userSessionRecord
@@ -456,7 +515,7 @@ func (r *PostgresUserSessionRepository) ListActiveByPrincipal(ctx context.Contex
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
-	err := r.adapter.db.SelectContext(queryCtx, &records, query, principal)
+	err = r.adapter.db.SelectContext(queryCtx, &records, query, principal)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, r.wrapError(err, "ListActiveByPrincipal")
 	}
@@ -468,7 +527,10 @@ func (r *PostgresUserSessionRepository) ListActiveByPrincipal(ctx context.Contex
 }
 
 // ListExpiringSessions lists sessions due for the admin sweep.
-func (r *PostgresUserSessionRepository) ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error) {
+func (r *PostgresUserSessionRepository) ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) (_ []*storage.UserSession, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list_expiring.user_session", "ListExpiringSessions")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
 	if limit < 1 || limit > 1000 {
 		return nil, storage.NewStorageError("ListExpiringSessions", storage.ErrorKindValidation, nil, "limit must be between 1 and 1000")
 	}
@@ -480,7 +542,6 @@ func (r *PostgresUserSessionRepository) ListExpiringSessions(ctx context.Context
 	defer cancel()
 
 	var records []userSessionRecord
-	var err error
 	if cursor.ID.IsZero() {
 		err = r.adapter.db.SelectContext(queryCtx, &records, listExpiringSessionsFirstPageQuery, threshold, limit)
 	} else {
@@ -498,15 +559,18 @@ func (r *PostgresUserSessionRepository) ListExpiringSessions(ctx context.Context
 }
 
 // Delete deletes a session by ID.
-func (r *PostgresUserSessionRepository) Delete(ctx context.Context, sessionID id.SessionID) error {
+func (r *PostgresUserSessionRepository) Delete(ctx context.Context, sessionID id.SessionID) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.delete.user_session", "Delete")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
 	if sessionID.IsZero() {
-		return errors.New("session ID cannot be empty")
+		return rejectInput(errors.New("session ID cannot be empty"))
 	}
 
 	query := `DELETE FROM user_sessions WHERE id = $1`
 	execCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
-	_, err := r.adapter.db.ExecContext(execCtx, query, sessionID)
+	_, err = r.adapter.db.ExecContext(execCtx, query, sessionID)
 	if err != nil {
 		return r.wrapError(err, "Delete")
 	}
@@ -514,15 +578,18 @@ func (r *PostgresUserSessionRepository) Delete(ctx context.Context, sessionID id
 }
 
 // DeleteByPrincipalAndService deletes the session for a principal and service.
-func (r *PostgresUserSessionRepository) DeleteByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) error {
+func (r *PostgresUserSessionRepository) DeleteByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.delete_by_principal_and_service.user_session", "DeleteByPrincipalAndService")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
 	if principal.IsZero() || serviceID.IsZero() {
-		return errors.New("principal and serviceID required")
+		return rejectInput(errors.New("principal and serviceID required"))
 	}
 
 	query := `DELETE FROM user_sessions WHERE principal = $1 AND service_id = $2`
 	execCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
-	_, err := r.adapter.db.ExecContext(execCtx, query, principal, serviceID)
+	_, err = r.adapter.db.ExecContext(execCtx, query, principal, serviceID)
 	if err != nil {
 		return r.wrapError(err, "DeleteByPrincipalAndService")
 	}
@@ -530,9 +597,12 @@ func (r *PostgresUserSessionRepository) DeleteByPrincipalAndService(ctx context.
 }
 
 // CountByService counts sessions referencing a service.
-func (r *PostgresUserSessionRepository) CountByService(ctx context.Context, serviceID id.ServiceID) (int, error) {
+func (r *PostgresUserSessionRepository) CountByService(ctx context.Context, serviceID id.ServiceID) (_ int, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.count_by_service.user_session", "CountByService")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
 	if serviceID.IsZero() {
-		return 0, errors.New("serviceID required")
+		return 0, rejectInput(errors.New("serviceID required"))
 	}
 
 	var count int
@@ -540,7 +610,7 @@ func (r *PostgresUserSessionRepository) CountByService(ctx context.Context, serv
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
-	err := r.adapter.db.GetContext(queryCtx, &count, query, serviceID)
+	err = r.adapter.db.GetContext(queryCtx, &count, query, serviceID)
 	if err != nil {
 		return 0, r.wrapError(err, "CountByService")
 	}
@@ -557,7 +627,10 @@ type sessionExpiryGroupRecord struct {
 // CountSessionsByExpiry groups stored sessions by service, access-expiry class, and refresh usability.
 // The caller bounds the scan (token_refresh.health_metrics.query_timeout), so the adapter's
 // steady-state read timeout is not applied on top of it.
-func (r *PostgresUserSessionRepository) CountSessionsByExpiry(ctx context.Context, threshold, now time.Time) ([]storage.SessionExpiryGroup, error) {
+func (r *PostgresUserSessionRepository) CountSessionsByExpiry(ctx context.Context, threshold, now time.Time) (_ []storage.SessionExpiryGroup, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.count_by_expiry.user_session", "CountSessionsByExpiry")
+	defer func() { endSpan(sessionSpanResult(err)) }()
+
 	const operation = "CountSessionsByExpiry"
 	var records []sessionExpiryGroupRecord
 	if err := r.adapter.db.SelectContext(ctx, &records, countSessionsByExpiryQuery, threshold, now); err != nil {

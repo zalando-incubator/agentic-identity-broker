@@ -15,7 +15,7 @@ This guide proves the feature end to end. It references the acceptance scenarios
 Before resuming identity changes, follow [ADR 048's guarded rollout](../../adrs/048-client-identity-revisions.md#guarded-rollout-and-rollback-proposed-dec-005):
 
 1. Record and freeze effective client IDs, credential sources, canonical IDs, and bindings across replicas. Pause identity-mutating automation/direct writers and DCR re-registration; defer new identity-assigning registrations. Keep both ingress planes and existing token/refresh/browser/session traffic open. Same-ID secret rotation and metadata-only writes may continue if frozen fields cannot change.
-2. Apply and validate additive migrations 053/054 online before starting new replicas. Verify prior-release explicit-column reads, updates preserving unknown columns, and revision-0 legacy inserts against the expanded schema. Lock contention or validation failure aborts deployment, not healthy serving; retain the freeze and never force past failed validation.
+2. Apply and validate additive migrations 054/055 online before starting new replicas. Verify prior-release explicit-column reads, updates preserving unknown columns, and revision-0 legacy inserts against the expanded schema. Lock contention or validation failure aborts deployment, not healthy serving; retain the freeze and never force past failed validation.
 3. Roll revision-aware replicas in incrementally with unchanged IDs/bindings. Old and new replicas may serve simultaneously; new replicas enforce immediately without a switch. Legacy callback state reaching a new replica must restart sign-in; unchanged eligible legacy stored sessions retain DEC-001.
 4. Withdraw and drain old replicas/jobs and all their admitted callbacks, refreshes, sweeps, and writes individually while healthy new replicas serve. Verify the complete serving/writing image inventory, completed old work, and prevention of old-image restart before resuming identity mutations (activation). A failed check keeps healthy traffic and the freeze intact.
 5. Before activation, a prior-binary abort requires verified unchanged identities, zero revision increments, drained new work, and retained schema/evidence; zero revisions alone are insufficient. After activation, rollback only between revision-aware releases with evidence retained, even at revision 0. If the freeze was breached, isolate unaware processes and restore a revision-aware fleet rather than claiming a safe abort.
@@ -74,8 +74,8 @@ just test-e2e-docker
 
 Expected:
 
-- Migrations 053 and 054 apply, roll back, and reapply.
-- DOWN 053 refuses to run after any revision increment and leaves the schema unchanged.
+- Migrations 054 and 055 apply, roll back, and reapply.
+- DOWN 054 refuses to run after any revision increment and leaves the schema unchanged.
 - Concurrent observations across two connections produce exactly one increment. Source/version/canonical-ID/revision CAS fences delayed observations across filesystem→stored, canonical-ID/binding changes, and source round trips; stale values are discarded and later same-ID updates do not increment spuriously.
 - A rejected or version-conflicting `PUT` records nothing.
 - The invalidation survives a broker restart.

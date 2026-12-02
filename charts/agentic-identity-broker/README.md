@@ -259,6 +259,42 @@ Authorization initiation reads only the client-ID file. Metadata reads resolve n
 | `broker.requestContext.trace.responseEnabled` | Emit the additive W3C `traceresponse` response header | `true` |
 | `extraObjects` | Additional manifests deployed with the release, rendered with `tpl` (see [Extra Objects](#extra-objects)) | `[]` |
 
+### Domain event ledger
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `broker.domainEvents.enabled` | `boolean` | `false` | Enable ledger writes and retention in each broker replica. |
+| `broker.domainEvents.writeTimeout` | `string` (Go duration) | `"1s"` | Append context deadline, `100ms`–`10s` inclusive. Not total logging or request latency. |
+| `broker.domainEvents.retention.period` | `string` (Go duration) | `"2160h"` | Retention age by storage time, `24h`–`8760h` inclusive. Default is 90 days, maximum is 365 days. |
+| `broker.domainEvents.retention.interval` | `string` (Go duration) | `"1h"` | Time between runs, `1s`–`24h` inclusive. Startup and re-enable trigger immediate cleanup. |
+| `broker.domainEvents.retention.batchSize` | `integer` | `1000` | Maximum rows per delete statement, 1–10000 inclusive. |
+
+The chart maps these values to `domain_events.*` in the broker ConfigMap.
+The schema enforces value types and batch-size bounds. The broker validates Go-duration syntax and inclusive duration bounds at startup, even when disabled.
+Go durations include fractional and compound values such as `0.75s` and `1h30m`. Day suffixes such as `90d` are not valid.
+
+```yaml
+broker:
+  domainEvents:
+    enabled: true
+    writeTimeout: "1s"
+    retention:
+      period: "2160h"
+      interval: "1h"
+      batchSize: 1000
+```
+
+Retention runs inside the broker Deployment with either storage adapter. It needs no new workload or retention switch.
+Use PostgreSQL for durable rows. Memory storage loses rows on process exit.
+Disabling the ledger stops writes and retention, but leaves existing rows unchanged.
+Writes have an accepted post-commit loss window, and a timed-out write can still commit.
+There is no principal-erasure operation or ledger-read API.
+
+During healthy continuous operation, retention deletes an expired row within one interval plus the duration of its deleting run.
+This requires every run to succeed, finish before the next scheduled start, and start no more than one interval apart.
+Failures, downtime, disabled operation, and recovery have no fixed maximum row age.
+See the [ledger configuration contract](../../specs/20261118-125900-domain-event-ledger/contracts/configuration.md) for retention changes, startup cleanup, and recovery across concurrent replicas.
+
 ### Protected-resource discovery
 
 | Parameter | Type | Default | Description |
@@ -462,26 +498,26 @@ This historical 040/041 procedure is insufficient after client-identity activati
 
 An earlier compatibility release can instead exclude NULL-client-ID rows from every provider lookup and listing query. Those services must return not-found and fail closed. Converting NULL to an empty string is not sufficient. This branch does not change already-released binaries.
 
-### Client-identity migrations 053 and 054
+### Client-identity migrations 054 and 055
 
 [ADR 048-client-identity-revisions](../../adrs/048-client-identity-revisions.md#guarded-rollout-and-rollback-dec-005) governs continuous rolling upgrade and rollback. Activation is an operator-verified boundary, not a runtime flag. New replicas enforce identity revisions immediately. No Helm values, templates, hooks, or workflow changes are required.
 
-Migration 053 adds nullable service `client_identity`, service `client_identity_revision`, and session `upstream_client_revision` (both revisions default to 0). It performs no identity backfill or token rewrite. All three checks begin `NOT VALID`; new writes are still checked. Both table locks use `ACCESS EXCLUSIVE ... NOWAIT` with a one-second schema statement timeout. Migration 054 validates under `SHARE UPDATE EXCLUSIVE ... NOWAIT`, allowing ordinary reads and writes. Apply both online before new pods start; retain atomic golang-migrate execution with `x-multi-statement` disabled. Lock contention aborts instead of queuing an exclusive lock behind traffic.
+Migration 054 adds nullable service `client_identity`, service `client_identity_revision`, and session `upstream_client_revision` (both revisions default to 0). It performs no identity backfill or token rewrite. All three checks begin `NOT VALID`; new writes are still checked. Both table locks use `ACCESS EXCLUSIVE ... NOWAIT` with a one-second schema statement timeout. Migration 055 validates under `SHARE UPDATE EXCLUSIVE ... NOWAIT`, allowing ordinary reads and writes. Apply both online before new pods start; retain atomic golang-migrate execution with `x-multi-statement` disabled. Lock contention aborts instead of queuing an exclusive lock behind traffic.
 
 Record evidence for each deployment prerequisite:
 
 - [ ] Snapshot and freeze effective client IDs, credential sources, canonical IDs, and immutable binding configuration across every replica. Pause identity-mutating Admin automation, discovery/DCR re-registration, and direct service writers; defer new registrations that assign identities.
 - [ ] Keep end-user and Admin ingress open. Verify token, refresh, browser/session, same-ID rotation, and metadata-only traffic continues; allowed writes cannot alter frozen fields.
-- [ ] Apply 053/054 and verify the actual supported prior release against the expanded schema: explicit-column reads, updates preserving unknown evidence columns, and legacy session inserts defaulting to revision 0. Keep database I/O headroom and sufficient Helm timeout; a brief expansion lock can still add latency.
+- [ ] Apply 054/055 and verify the actual supported prior release against the expanded schema: explicit-column reads, updates preserving unknown evidence columns, and legacy session inserts defaulting to revision 0. Keep database I/O headroom and sufficient Helm timeout; a brief expansion lock can still add latency.
 - [ ] Replace replicas incrementally with revision-aware images under unchanged identities and bindings. Unchanged first observations do not increment. A pre-upgrade callback reaching a new replica must restart sign-in if identity/revision claims are missing.
 - [ ] Withdraw each old process from end-user/Admin/direct traffic and drain its admitted token requests, refreshes, sweeps, callbacks, and service writes while healthy new replicas serve.
 - [ ] Verify the complete serving/writing replica, worker, job, and direct/DCR caller inventory is revision-aware. Pin rollback targets and ensure no controller can restart an unaware image. Only then activate by resuming identity mutations.
 
-If migration, compatibility, drain, or inventory checks fail, keep healthy replicas serving and retain the freeze. Inspect actual schema/data and migration logs; never force past failed validation or automate dirty-state recovery. A failed atomic 053 requires intact schema 052 before any explicit dirty-metadata recovery; a failed 054 requires intact schema 053 and all three unvalidated constraints. Retain the evidence and retry separately only after resolving the cause.
+If migration, compatibility, drain, or inventory checks fail, keep healthy replicas serving and retain the freeze. Inspect actual schema/data and migration logs; never force past failed validation or automate dirty-state recovery. A failed atomic 054 requires intact schema 052 before any explicit dirty-metadata recovery; a failed 055 requires intact schema 054 and all three unvalidated constraints. Retain the evidence and retry separately only after resolving the cause.
 
 Before activation, a prior-binary abort requires verified unchanged identities/sources/canonical IDs/bindings throughout the overlap, zero service increments, drained new admitted work, and retained schema/evidence. Zero revisions alone prove nothing if an old writer or file change escaped recording. If freeze integrity is lost, isolate unaware readers/writers and restore a revision-aware fleet before resuming changes. After activation rollback is revision-aware only, even when revisions remain 0. Never apply the historical 040/041 conversion procedure to authorize an unaware binary after activation.
 
-054 DOWN restores unvalidated constraints without altering rows. 053 DOWN refuses any positive service revision and changes nothing on refusal. A successful DOWN guard is not an application rollback authorization. Retaining invalidated session rows and service revision evidence prevents a restored client ID from reviving old sessions.
+055 DOWN restores unvalidated constraints without altering rows. 054 DOWN refuses any positive service revision and changes nothing on refusal. A successful DOWN guard is not an application rollback authorization. Retaining invalidated session rows and service revision evidence prevents a restored client ID from reviving old sessions.
 
 For filesystem publication, publish fresh immutable credential pairs coherently to every replica before announcing an identity change. Each differing observation, including a stale replica or reverted file, can record another revision, so early reconnections can need repeating. Same-ID secret rotation and metadata-only updates never invalidate sessions. See [credential file configuration](../../docs/configuration.md#third-party-oauth2-credential-files).
 

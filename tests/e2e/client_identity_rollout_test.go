@@ -138,7 +138,7 @@ var _ = Describe("Client identity continuous rolling upgrade", Label("docker", "
 		alice, bob, storedSecret = fixtures.DefaultPrincipal().String(), fixtures.AnotherPrincipal().String(), fixtures.ReportsSecretV1
 		binding, err = journey.WritePair(fixtures.ReportsClientV1, fixtures.ReportsSecretV1)
 		Expect(err).NotTo(HaveOccurred())
-		postgres, err = bootstrap.NewPostgresFixtureAtVersion(ctx, 52)
+		postgres, err = bootstrap.NewPostgresFixtureAtVersion(ctx, 53)
 		Expect(err).NotTo(HaveOccurred())
 		db, err = sql.Open("pgx", postgres.ConnectionURL)
 		Expect(err).NotTo(HaveOccurred())
@@ -331,10 +331,10 @@ var _ = Describe("Client identity continuous rolling upgrade", Label("docker", "
 
 	expand := func() {
 		GinkgoHelper()
-		Expect(postgres.MigrateTo(54)).To(Succeed())
+		Expect(postgres.MigrateTo(55)).To(Succeed())
 		version, dirty, err := postgres.MigrationVersion()
 		Expect(err).NotTo(HaveOccurred())
-		Expect(version).To(Equal(uint(54)))
+		Expect(version).To(Equal(uint(55)))
 		Expect(dirty).To(BeFalse())
 		var legacy, sessions int
 		Expect(db.QueryRowContext(ctx, "SELECT count(*) FROM thirdparty_oauth2_services WHERE client_identity IS NULL AND client_identity_revision=0").Scan(&legacy)).To(Succeed())
@@ -525,16 +525,16 @@ var _ = Describe("Client identity continuous rolling upgrade", Label("docker", "
 	Context("when online validation fails before a new replica may serve", func() {
 		// Supplemental AS-1.6 from specs/056-invalidate-client-sessions/spec.md (User Story 1).
 		It("should keep healthy prior-release traffic and the identity freeze without forcing past a failed migration", func(_ SpecContext) {
-			Expect(postgres.MigrateTo(53)).To(Succeed())
+			Expect(postgres.MigrateTo(54)).To(Succeed())
 			transaction, err := db.BeginTx(ctx, nil)
 			Expect(err).NotTo(HaveOccurred())
 			DeferCleanup(func() { _ = transaction.Rollback() })
 			_, err = transaction.ExecContext(ctx, "LOCK TABLE user_sessions IN SHARE UPDATE EXCLUSIVE MODE")
 			Expect(err).NotTo(HaveOccurred())
-			Expect(postgres.MigrateTo(54)).NotTo(Succeed(), "NOWAIT validation must abort rather than suspend healthy traffic")
+			Expect(postgres.MigrateTo(55)).NotTo(Succeed(), "NOWAIT validation must abort rather than suspend healthy traffic")
 			version, dirty, err := postgres.MigrationVersion()
 			Expect(err).NotTo(HaveOccurred())
-			Expect(version).To(Equal(uint(54)))
+			Expect(version).To(Equal(uint(55)))
 			Expect(dirty).To(BeTrue(), "the failed migration must remain visible, not force-cleared")
 			traffic(prior[0].CredentialServer)
 			expectZeroEvidence()
@@ -581,7 +581,7 @@ var _ = Describe("Client identity continuous rolling upgrade", Label("docker", "
 			expectZeroEvidence()
 			version, dirty, err := postgres.MigrationVersion()
 			Expect(err).NotTo(HaveOccurred())
-			Expect(version).To(Equal(uint(54)))
+			Expect(version).To(Equal(uint(55)))
 			Expect(dirty).To(BeFalse())
 			var retained string
 			Expect(db.QueryRowContext(ctx, "SELECT encode(encrypted_access_token,'hex') FROM user_sessions WHERE principal=$1 AND service_id=$2", bob, serviceID).Scan(&retained)).To(Succeed())
