@@ -557,6 +557,9 @@ the request and after the human consent check:
 
 - A human subject's scope must name an existing service that is eligible for the target agent.
   The subject's grant must cover the service, and the subject must hold a usable session for it.
+  Because the human consent check already requires a usable session for every service in the
+  grant, a covered service without one returns that check's `400 invalid_grant` with the consent
+  `error_uri`.
 - A malformed, unknown, ineligible or unsatisfied service scope returns `400 invalid_scope`.
   Because impersonation is not interactive, an unsatisfied service is not redirected to consent.
 - A service, permission-set or session lookup that cannot be completed returns

@@ -54,11 +54,14 @@ token-exchange services all consume it."
 Add to Decision 4:
 
 > - **Local impersonation** exempts broker-prefixed scopes from the `allowed_scopes` pre-check and,
->   after rule authorization and human delegation and before minting, applies parsing, existence,
+>   after rule authorization and the human consent check and before minting, applies parsing, existence,
 >   eligibility, grant coverage and usability to every requested virtual scope. Malformed, unknown,
 >   ineligible or unsatisfied scopes return `400 invalid_scope` without consent redirection; a
 >   lookup failure or transiently unverifiable usability returns `500 server_error`. A failure is
->   terminal and does not fall through to later rules. Agent subjects
+>   terminal and does not fall through to later rules. The human consent check
+>   ([`20261120-145501-human-impersonation-consent-status`](20261120-145501-human-impersonation-consent-status.md))
+>   already requires a usable session for every grant-included service, so a covered service
+>   without one is its consent denial (`invalid_grant`), not `invalid_scope`. Agent subjects
 >   ([`045-agent-subject-impersonation`](045-agent-subject-impersonation.md)) receive
 >   `invalid_scope` for any virtual scope, as `client_credentials` does. Impersonation stores no
 >   Service-Scope Binding because it issues no authorization code or refresh token.

@@ -97,8 +97,12 @@ var _ = Describe("Impersonation with Virtual Service Scopes", func() {
 	)
 
 	// US4 S5 from specs/055-incremental-service-authorization/spec.md
-	It("rejects a covered service without a usable session", func() {
-		expectInvalidScope(impersonate(journey.principal, journey.githubScope()))
+	It("leaves a covered service without a usable session to the human consent check", func() {
+		status, body := impersonate(journey.principal, journey.githubScope())
+		Expect(status).To(Equal(http.StatusBadRequest))
+		Expect(body["error"]).To(Equal("invalid_grant"))
+		Expect(body["error_uri"]).To(HaveSuffix("/agents/" + journey.cast.Agent.ID.String()))
+		Expect(body).ToNot(HaveKey("access_token"))
 	})
 
 	// US4 S5 from specs/055-incremental-service-authorization/spec.md
