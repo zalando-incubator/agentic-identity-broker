@@ -304,6 +304,48 @@ describe('AgentGrantDetailPage — requested services', () => {
     expect(screen.getByRole('switch', { name: 'Toggle GitHub Issue Triage' })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('keeps the unsaved end date when the requested-service retry fails and a later reload recovers', async () => {
+    const user = userEvent.setup();
+    const loaded = {
+      agent: agent(coverage('unavailable')),
+      services, cimdMeta: null, grants: grant, loading: false, error: null,
+    };
+    let current: Record<string, unknown> = { ...loaded };
+    let failReload!: () => void;
+    const reloaded = new Promise<void>((resolve) => {
+      failReload = resolve;
+    });
+    const refetch = vi.fn(() => {
+      current = { ...loaded, loading: true };
+      return reloaded;
+    });
+    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockImplementation(() => ({ ...current, refetch }) as never);
+    const page = () => (
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/agents/agent-1?session_token=sealed']}>
+          <Routes>
+            <Route path="*" element={<AgentGrantDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+    const { rerender } = render(page());
+
+    await user.click(screen.getByRole('checkbox', { name: 'Specific end date' }));
+    expect(screen.getByRole('checkbox', { name: 'Specific end date' })).toBeChecked();
+    await user.click(within(group()).getByRole('button', { name: 'Retry' }));
+    rerender(page());
+    current = { ...loaded, agent: null, grants: null, error: 'Failed to load agent' };
+    await act(async () => failReload());
+    rerender(page());
+    expect(screen.queryByRole('checkbox', { name: 'Specific end date' })).not.toBeInTheDocument();
+
+    current = { ...loaded, grants: { ...grant } };
+    rerender(page());
+
+    expect(screen.getByRole('checkbox', { name: 'Specific end date' })).toBeChecked();
+  });
+
   it('explains that a request no offered set covers cannot be allowed here', () => {
     renderWith({ ...coverage('missing'), covering_permission_sets: [] });
     expect(group()).toHaveTextContent("None of this agent's permission sets include GitHub Production");

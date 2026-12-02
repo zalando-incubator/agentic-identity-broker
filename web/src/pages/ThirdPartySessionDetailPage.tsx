@@ -48,10 +48,12 @@ export const ThirdPartySessionDetailPage: React.FC = () => {
   const [terminationError, setTerminationError] = useState<string | null>(null);
   const loginButton = useRef<HTMLButtonElement>(null);
   const latestLoad = useRef(0);
-  // A refresh or termination started for a previous service must not update this page.
   const currentIdentifier = useRef(identifier);
   currentIdentifier.current = identifier;
-  const isCurrent = (requested: string) => currentIdentifier.current === requested;
+  // Each route visit gets a new generation, so a refresh or termination started on an earlier
+  // visit, even of the same service, cannot update this one.
+  const visit = useRef(0);
+  const isCurrent = (requested: number) => visit.current === requested;
 
   useEffect(() => {
     if (state.kind === 'loaded' && !state.detail.session && alert?.message === 'Session terminated successfully.') {
@@ -81,7 +83,9 @@ export const ThirdPartySessionDetailPage: React.FC = () => {
   }, [identifier]);
 
   useEffect(() => {
+    visit.current += 1;
     setState({ kind: 'loading' });
+    setAlert(null);
     setConfirmingTermination(false);
     setTerminationError(null);
     setTerminating(false);
@@ -108,7 +112,7 @@ export const ThirdPartySessionDetailPage: React.FC = () => {
   };
 
   const handleRefresh = async (serviceID: string) => {
-    const requested = identifier;
+    const requested = visit.current;
     setRefreshing(true);
     setAlert(null);
     try {
@@ -133,7 +137,7 @@ export const ThirdPartySessionDetailPage: React.FC = () => {
   };
 
   const handleTerminationConfirm = async (serviceID: string) => {
-    const requested = identifier;
+    const requested = visit.current;
     setTerminating(true);
     setTerminationError(null);
     try {

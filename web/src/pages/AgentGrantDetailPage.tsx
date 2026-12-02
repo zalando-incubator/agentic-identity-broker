@@ -137,17 +137,30 @@ export function AgentGrantDetailPage() {
     agentId: string | undefined;
     selection: Record<string, string[]>;
   } | null>(null);
+  // The end date when a requested-service retry starts. Reloading replaces the grant the validity
+  // controls initialize from, so the unsaved date is applied again after each reload.
+  const [retainedValidity, setRetainedValidity] = useState<{
+    agentId: string | undefined;
+    state: typeof validityState;
+  } | null>(null);
   const handleRequestedServiceRetry = useCallback(async () => {
     setRetryingAgentId(resolvedAgentId);
     if (selectionReported) {
       setRetainedSelection({ agentId: resolvedAgentId, selection: perPsIncludedServiceIds });
     }
+    setRetainedValidity({ agentId: resolvedAgentId, state: validityState });
     try {
       await refetch();
     } finally {
       setRetryingAgentId(null);
     }
-  }, [refetch, resolvedAgentId, selectionReported, perPsIncludedServiceIds]);
+  }, [refetch, resolvedAgentId, selectionReported, perPsIncludedServiceIds, validityState]);
+
+  useEffect(() => {
+    if (retainedValidity?.agentId === resolvedAgentId) {
+      setValidityState(retainedValidity.state);
+    }
+  }, [grants, retainedValidity, resolvedAgentId, setValidityState]);
 
   // Validation errors
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
@@ -156,6 +169,9 @@ export function AgentGrantDetailPage() {
   // Handle validity change
   const handleValidityChange = (state: typeof validityState) => {
     setValidityState(state);
+    setRetainedValidity((retained) =>
+      retained?.agentId === resolvedAgentId ? { agentId: resolvedAgentId, state } : retained,
+    );
     setValidationErrors([]);
   };
 
@@ -263,6 +279,7 @@ export function AgentGrantDetailPage() {
 
     if (grant.kind === 'created') {
       setRetainedSelection(null);
+      setRetainedValidity(null);
       await refetch();
       showToast('Grant updated successfully!', 'success');
     }

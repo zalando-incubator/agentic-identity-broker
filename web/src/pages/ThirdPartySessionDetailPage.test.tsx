@@ -299,4 +299,64 @@ describe('ThirdPartySessionDetailPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByText('Session terminated successfully.')).not.toBeInTheDocument();
   });
+  it('keeps a refresh pending when a refresh from an earlier visit to the same service finishes', async () => {
+    const user = userEvent.setup();
+    vi.mocked(sessionsApi.getServiceSessionDetail).mockImplementation((identifier) =>
+      Promise.resolve(identifier === 'other' ? { ...detail(activeSession), service: { ...detail(activeSession).service, display_name: 'Other Service' } } : detail(activeSession)),
+    );
+    const finishes: Array<() => void> = [];
+    vi.mocked(sessionsApi.refreshSession).mockImplementation(
+      () => new Promise((resolve) => {
+        finishes.push(() => resolve({} as never));
+      }),
+    );
+    const router = createMemoryRouter(
+      [{ path: '/sessions/:service', element: <ThirdPartySessionDetailPage /> }],
+      { initialEntries: ['/sessions/github'] },
+    );
+    render(<RouterProvider router={router} />);
+    await screen.findByRole('heading', { level: 2, name: 'GitHub Production' });
+
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await act(() => router.navigate('/sessions/other'));
+    await screen.findByRole('heading', { level: 2, name: 'Other Service' });
+    await act(() => router.navigate('/sessions/github'));
+    await screen.findByRole('heading', { level: 2, name: 'GitHub Production' });
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(finishes).toHaveLength(2);
+
+    await act(async () => finishes[0]());
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+    expect(screen.queryByText('Session token refreshed successfully.')).not.toBeInTheDocument();
+
+    await act(async () => finishes[1]());
+    expect(await screen.findByText('Session token refreshed successfully.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  });
+  it('clears the previous service\'s alert after navigating to another', async () => {
+    const user = userEvent.setup();
+    const previous = { ...detail(activeSession), service: { ...detail(activeSession).service, display_name: 'Previous Service' } };
+    vi.mocked(sessionsApi.getServiceSessionDetail).mockImplementation((identifier) =>
+      Promise.resolve(identifier === 'previous' ? previous : detail(activeSession)),
+    );
+    vi.mocked(sessionsApi.refreshSession).mockResolvedValue({} as never);
+    const router = createMemoryRouter(
+      [{ path: '/sessions/:service', element: <ThirdPartySessionDetailPage /> }],
+      { initialEntries: ['/sessions/previous'] },
+    );
+    render(<RouterProvider router={router} />);
+    await screen.findByRole('heading', { level: 2, name: 'Previous Service' });
+
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Session token refreshed successfully.')).toBeInTheDocument();
+    await act(() => router.navigate('/sessions/github'));
+    expect(await screen.findByRole('heading', { level: 2, name: 'GitHub Production' })).toBeInTheDocument();
+    expect(screen.queryByText('Session token refreshed successfully.')).not.toBeInTheDocument();
+  });
+  it('shows the authorization result for the service the provider returned to', async () => {
+    vi.mocked(sessionsApi.getServiceSessionDetail).mockResolvedValue(detail(activeSession));
+    renderPage('/sessions/github?success=true');
+    expect(await screen.findByText('Successfully connected to service.')).toBeInTheDocument();
+  });
 });
