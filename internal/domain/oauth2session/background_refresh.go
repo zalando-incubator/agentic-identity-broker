@@ -42,12 +42,22 @@ type backgroundRefresher struct {
 
 func newBackgroundRefresher(service *OAuth2SessionService, workers int) *backgroundRefresher {
 	meter := otel.Meter("oauth2session")
-	triggered, _ := meter.Int64Counter("proactive_refresh_triggered_total",
+	logger := service.logger
+	triggered, err := meter.Int64Counter("proactive_refresh_triggered_total",
 		metric.WithDescription("Background session refreshes admitted to the pool"), metric.WithUnit("{refresh}"))
-	dropped, _ := meter.Int64Counter("proactive_refresh_dropped_total",
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "proactive_refresh_triggered_total", "error", err)
+	}
+	dropped, err := meter.Int64Counter("proactive_refresh_dropped_total",
 		metric.WithDescription("Background session refreshes dropped because the pool is full"), metric.WithUnit("{refresh}"))
-	failed, _ := meter.Int64Counter("proactive_refresh_failed_total",
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "proactive_refresh_dropped_total", "error", err)
+	}
+	failed, err := meter.Int64Counter("proactive_refresh_failed_total",
 		metric.WithDescription("Admitted background session refreshes that failed"), metric.WithUnit("{refresh}"))
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "proactive_refresh_failed_total", "error", err)
+	}
 	baseCtx, cancel := context.WithCancel(context.Background())
 	return &backgroundRefresher{
 		service: service, slots: make(chan struct{}, workers),

@@ -194,10 +194,13 @@ func NewService(
 	logger *slog.Logger,
 ) *Service {
 	meter := otel.Meter("approval")
-	pendingGauge, _ := meter.Int64UpDownCounter("approvals_pending_total",
+	pendingGauge, err := meter.Int64UpDownCounter("approvals_pending_total",
 		metric.WithDescription("Number of pending tool approvals"),
 		metric.WithUnit("{approval}"),
 	)
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "approvals_pending_total", "error", err)
+	}
 	return &Service{
 		approvals:    approvals,
 		queries:      queries,

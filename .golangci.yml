@@ -188,15 +188,6 @@ linters:
         linters:
           - telemetrylint
         text: "metric-name:"
-      # #353: instruments without a description or unit, or with a discarded constructor error.
-      - path: ^internal/extproc/(approval/gate|server/server)\.go$
-        linters:
-          - telemetrylint
-        text: "metric-metadata:"
-      - path: ^internal/(adapters/http/handlers/(admin/session_sweep_handler|approval/sync_handler)|domain/approval/service|domain/oauth2session/(background_refresh|sweep))\.go$
-        linters:
-          - gocritic
-        text: instrument constructor error discarded
 
 issues:
   max-issues-per-linter: 0

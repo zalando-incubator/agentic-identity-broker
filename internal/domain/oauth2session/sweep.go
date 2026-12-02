@@ -60,12 +60,21 @@ func NewSessionSweepService(expiry ports.UserSessionExpiryRepository, sessions *
 		panic("oauth2session.NewSessionSweepService: logger must not be nil")
 	}
 	meter := otel.Meter("oauth2session")
-	refreshed, _ := meter.Int64Counter("session_sweep_refreshed_total",
+	refreshed, err := meter.Int64Counter("session_sweep_refreshed_total",
 		metric.WithDescription("Sessions refreshed and committed by an admin sweep"), metric.WithUnit("{refresh}"))
-	failed, _ := meter.Int64Counter("session_sweep_failed_total",
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "session_sweep_refreshed_total", "error", err)
+	}
+	failed, err := meter.Int64Counter("session_sweep_failed_total",
 		metric.WithDescription("Admin sweep candidates that could not be refreshed"), metric.WithUnit("{refresh}"))
-	skipped, _ := meter.Int64Counter("session_sweep_skipped_total",
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "session_sweep_failed_total", "error", err)
+	}
+	skipped, err := meter.Int64Counter("session_sweep_skipped_total",
 		metric.WithDescription("Admin sweep candidates skipped because they were already refreshed or deleted"), metric.WithUnit("{refresh}"))
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "session_sweep_skipped_total", "error", err)
+	}
 	return &SessionSweepService{
 		expiry: expiry, sessions: sessions, logger: logger,
 		refreshedCounter: refreshed, failedCounter: failed, skippedCounter: skipped,
