@@ -69,7 +69,7 @@ oauth2session.background_refresh
 
 - Use lowercase `snake_case` segments separated by dots.
 - Use a constant string. Do not put IDs, URLs, principals, tool names, or other values in a span name. Put values in attributes (section 4).
-- A span name is a contract for trace queries. A rename is a breaking change. Record it in the changelog.
+- A span name is a contract for trace queries. A rename is a breaking change. Record it under `Breaking changes` in the pull request description, as for event identifiers (`LOGGING.md` section 2.2).
 - Exception: the span in the `telemetryhttp` scope is named `http.request`. It describes a protocol call, not a domain operation, and a rename would break existing trace queries.
 
 ### 3.3 Kind
@@ -219,8 +219,9 @@ approval.pending
 
 - Use lowercase `snake_case` segments separated by dots. Start with the scope.
 - Do not add a unit suffix (`_seconds`) or a `_total` suffix. The unit goes in `WithUnit`. The Prometheus exporter or collector adds suffixes.
-- A metric name is a contract for dashboards and alerts, so a rename is a breaking change. State the rename in the pull request title, which becomes the release note, and list each old and new name in the observability contract.
-- Rename in one change, and do not emit the old name next to the new one. Before the release reaches production, change each dashboard and alert that uses the metric to query both names. Each instance emits only one of them, so the result stays correct while old and new instances run side by side. Remove the old name from the queries once the metric backend no longer retains its data.
+- A metric name is a contract for dashboards and alerts, so a rename is a breaking change. Record it under `Breaking changes` in the pull request description, as for event identifiers (`LOGGING.md` section 2.2). List each old and new name in the observability contract, or in the spec when the feature has no contract.
+- Rename in one change, and do not emit the old name next to the new one. Before the pull request merges, change each dashboard and alert that uses the metric to query both names. Each instance emits only one of them, so the result stays correct while old and new instances run side by side. Remove the old name from the queries once the metric backend no longer retains its data.
+- A change of an instrument's kind, unit, or meaning is not a rename. Treat it as removing the old metric and adding a new one, and do not combine the two in one query.
 
 ### 5.3 Attributes
 
