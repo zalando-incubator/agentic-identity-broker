@@ -142,6 +142,14 @@ The broker prevents deletion of a service that a grant references. `DELETE
 before you delete the service.
 :::
 
+## Update a stored service without resending its client secret
+
+For an existing static confidential service with stored credentials, omit `client_secret` from a full `PUT /api/services/{service-id}`. You can also send `null` or an empty string. Keep the client ID, issuer, and resolved token endpoint unchanged. If one of those fields changes, send a non-empty secret with the replacement.
+
+If you build the request from a GET response, remove the `client_secret` field. The response shows `"REDACTED"`, but a write treats that string as a literal credential, not as a request to keep the secret.
+
+This rule does not apply to Google-flavor services or protected-resource discovery. A switch from filesystem to stored credentials still requires both inline credentials.
+
 ## Migrate administrative consumers to Admin API 2.0.0
 
 Admin API `2.0.0` is an unreleased breaking change from the `1.0.0` contract in broker release `v0.1.81`.

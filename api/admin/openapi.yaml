@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 3.1.0
+  version: 3.2.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -11,6 +11,26 @@ info:
     - **AI Agents**: Registry of agents that can request delegated user permissions
     - **Third-Party OAuth2 Services**: External OAuth2 providers (GitHub, Google, Databricks, etc.)
     - **System Health**: Monitoring and health check endpoints
+
+    ### Stored Client Secret Retention (Admin API 3.2.0)
+
+    A manual replacement (no `discovery.resource_url`) keeps the persisted secret only if all of these conditions are true:
+    - The request's secret is absent after normalization. Omission, `null`, and an empty string count as absent.
+    - The request's `token_endpoint_auth_method` is absent or null.
+    - The request's `client_registration` is not `cimd`.
+    - The request's flavor is not `google`.
+    - The request's effective `credential_source` is `stored`. Omission resolves to the persisted source.
+    - The request's `client_id` is non-empty.
+    - The persisted service has source `stored` (or a legacy empty source).
+    - The persisted service has no token endpoint authentication method.
+    - The persisted service is not CIMD.
+    - The persisted service has no discovery resource URL or client bootstrap method.
+    - The persisted service has an encrypted secret.
+
+    If an eligible replacement changes `client_id`, `issuer_uri`, or the resolved `endpoints.token_endpoint`,
+    it returns `400` with `client_secret is required when client_id, issuer_uri, or token_endpoint changes`.
+    Other requests keep their existing validation. The rule excludes a Google-flavor request or stored service.
+    `"REDACTED"` is a literal non-empty credential on POST and PUT. Remove `client_secret` from a GET-derived body to request retention.
 
     ### Service Accounts (Admin API 3.1.0)
 
@@ -116,6 +136,7 @@ info:
     - Static public (`none`) and both CIMD service modes omit `client_secret` because they store no shared secret
     - Static confidential-service secrets are encrypted at rest using AES-256-GCM
     - Update operations support static confidential-service secret rotation
+    - PUT keeps the stored static confidential secret when `client_secret` is omitted, null, or empty and client identity and token destination are unchanged
     - Discovery-backed DCR client secrets stay encrypted and never appear in responses
     - Filesystem-service responses omit both `client_id` and `client_secret`, including redaction placeholders
 
@@ -1378,7 +1399,7 @@ paths:
         - `credential_source` omission preserves the current source. Explicit null and unknown selectors are invalid
         - Omitted `client_registration` resolves to `cimd` for `private_key_jwt` and `static` otherwise, not to the old value. Explicit null, empty, or unknown values return `400`
         - CIMD public must repeat `client_registration: cimd`. Without it, PUT resolves to `static` and fails without an operator `client_id`
-        - For manual replacements, `token_endpoint_auth_method` is evaluated from the complete request. Omitted or null means shared-secret authentication: stored requires an explicit non-empty secret, while filesystem forbids inline credentials. Protected-resource refresh retains the broker-selected method and credentials
+        - For manual replacements, omitted or null `token_endpoint_auth_method` means shared-secret authentication. Stored mode requires a non-empty secret unless the stored client secret retention rule applies. Filesystem mode forbids inline credentials. Protected-resource refresh keeps the broker-selected method and credentials
         - `token_endpoint_auth_method: private_key_jwt` requires `client_id` to be omitted or null and `client_secret` to be omitted, null, or empty. A valid replacement removes any prior static secret and assigns the stable broker-generated HTTPS Client ID Metadata Document URL.
         - CIMD confidential to CIMD public or back keeps the client identifier URL. Switching to CIMD confidential requires a usable CIMD client-authentication key
         - Switching `static` to `cimd` replaces the operator client ID and removes a stored secret only after validation. Switching back requires an operator `client_id`. Static confidential also requires a new secret
@@ -1404,6 +1425,8 @@ paths:
 
         **Secret Rotation**:
         - Provide a new `client_secret` to rotate stored static confidential-service credentials
+        - To keep an eligible stored secret, omit `client_secret` or send `null` or an empty string. Keep `client_id`, `issuer_uri`, and the resolved `endpoints.token_endpoint` unchanged
+        - Remove the `"REDACTED"` value from a GET-derived request. The broker treats any non-empty value as a replacement credential
         - New secret is encrypted before storage
         - Old secret is securely discarded
 
@@ -1501,6 +1524,20 @@ paths:
                     - scope_value: files.read
                       description: Read files
                   icon_svg: null
+              update_icon_keep_secret:
+                summary: Change the GitHub icon without resending the stored client secret
+                value:
+                  display_name: GitHub Production
+                  client_id: Iv1.1234567890abcdef
+                  issuer_uri: https://github.com
+                  discovery:
+                    enable_discovery: true
+                  scopes:
+                    - scope_value: repo
+                      description: Full control of private repositories
+                    - scope_value: read:org
+                      description: Read organization membership
+                  icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle fill="currentColor" cx="12" cy="12" r="8"/></svg>'
               rotate_secret:
                 summary: Rotate client secret
                 value:
@@ -1641,6 +1678,11 @@ paths:
                   value:
                     error: validation failed
                     message: icon_svg contains prohibited content
+                client_secret_required_for_changed_destination:
+                  summary: Omitting the secret cannot change the client identity or token destination
+                  value:
+                    error: validation failed
+                    message: 'provider validation failed: client_secret is required when client_id, issuer_uri, or token_endpoint changes'
                 discovery_failure:
                   value:
                     error: discovery failed
@@ -4080,6 +4122,36 @@ components:
               nullable: true
               enum: ['', null]
 
+    ManualStoredServiceSecretRetentionRequest:
+      type: object
+      description: Manual stored static confidential PUT with an absent secret. The broker checks the stored service and resolved endpoint at runtime.
+      required: [client_id]
+      properties:
+        client_id:
+          type: string
+          minLength: 1
+        client_secret:
+          type: string
+          nullable: true
+          enum: ['', null]
+        client_registration:
+          type: string
+          enum: [static]
+        token_endpoint_auth_method:
+          type: string
+          nullable: true
+          enum: [null]
+        oauth2_flavor:
+          type: string
+          enum: [standard, github]
+        discovery:
+          type: object
+          properties:
+            resource_url:
+              type: string
+              nullable: true
+              enum: [null]
+
     ServiceIconSvg:
       type: string
       nullable: true
@@ -4487,6 +4559,7 @@ components:
 
             **SECURITY**: Static confidential-service secrets are encrypted at rest using AES-256-GCM
             and return only as `"REDACTED"` on read responses.
+            The literal string `"REDACTED"` in a write body is a non-empty credential, not an omission.
 
             For manual stored services, an omitted or null `token_endpoint_auth_method` requires
             a non-empty static secret. Manual `none` and `private_key_jwt` accept only omitted,
@@ -4575,6 +4648,7 @@ components:
         but clears the discovery source and resource source marker. For a manual replacement,
         an explicit empty map clears all parameters.
         PUT remains a full replacement with existing documented omission exceptions.
+        Omitted, null, or empty `client_secret` keeps the stored secret of a stored static confidential service under the retention rule.
         Omitted credential_source preserves the current source, not a stored default.
         Explicit null and unknown selectors are invalid. The omission branch models both possible
         request shapes; the domain validates the body against the existing source and canonical ID.
@@ -4597,8 +4671,9 @@ components:
             credential_source:
               type: string
               enum: [stored]
-          allOf:
+          oneOf:
             - $ref: '#/components/schemas/StoredServiceCredentialsRequest'
+            - $ref: '#/components/schemas/ManualStoredServiceSecretRetentionRequest'
         - title: Explicit filesystem update
           type: object
           required: [credential_source]
@@ -4614,6 +4689,7 @@ components:
             required: [credential_source]
           oneOf:
             - $ref: '#/components/schemas/StoredServiceCredentialsRequest'
+            - $ref: '#/components/schemas/ManualStoredServiceSecretRetentionRequest'
             - $ref: '#/components/schemas/FilesystemServiceFields'
       required:
         - display_name
@@ -4663,8 +4739,8 @@ components:
             OAuth2 authentication variant. Defaults to `standard` if omitted.
             Auto-detected as `github` when the token endpoint host equals `github.com`.
 
-            - **standard**: Static confidential services require a non-empty plain `client_secret`;
-              static public services require `client_id`
+            - **standard**: Static confidential services require a non-empty plain `client_secret`
+              unless the retention rule applies. Static public services require `client_id`
             - **google**: `client_secret` must be a valid Google service account JSON key (≤32 KB);
               `client_id` is derived from the JSON's `client_id` field and need not be provided;
               `issuer_uri` is optional; `endpoints` are derived from the service account JSON
@@ -4701,10 +4777,12 @@ components:
             **SECURITY**: Static confidential-service secrets are encrypted at rest and never returned
             in responses.
 
-            For manual stored services, an omitted or null authentication method requires a new
-            non-empty static secret. Manual public and CIMD modes accept omitted, null, or empty
-            values. Protected-resource updates also require an omitted, null, or empty value;
-            the broker keeps the stored DCR credential when eligible.
+            For manual stored services, omission, null, or an empty string keeps the encrypted secret
+            only under the stored client secret retention rule. The client ID, issuer, and resolved
+            token endpoint must remain unchanged. Google flavor is excluded. `"REDACTED"` remains
+            a literal new credential, not an instruction to keep the stored value.
+            Manual public and CIMD modes accept omitted, null, or empty values. Protected-resource
+            updates also require an omitted, null, or empty value and keep eligible DCR credentials.
             Filesystem mode forbids this property, including null or empty input.
             Returning to stored requires an explicit non-empty secret.
           example: ghp_newsecretkey9876543210zyxwvu
@@ -4717,7 +4795,8 @@ components:
             Client authentication method for the upstream token endpoint. This request retains the
             existing full-replacement semantics: the method is evaluated from the complete replacement
             request. Omit this property, or send `null`, for shared-secret authentication.
-            Manual stored mode requires a non-empty client_secret. Filesystem mode forbids inline credentials.
+            Manual stored mode requires a non-empty client_secret unless the retention rule applies.
+            Filesystem mode forbids inline credentials.
             When `none`, the service is static public unless `client_registration: cimd` is explicit.
             Static public requires `client_id`. CIMD public requires omission or null `client_id`.
             Both accept omitted, null, or empty `client_secret` and reject Google flavor.

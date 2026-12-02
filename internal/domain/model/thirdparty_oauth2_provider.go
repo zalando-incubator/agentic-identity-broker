@@ -143,6 +143,7 @@ type ThirdpartyOAuth2ProviderEntity struct {
 	ClientRegistrationProvided   bool
 	ClientIDProvided             bool
 	ClientSecretProvided         bool
+	ClientSecretRetained         bool
 	TokenEndpointAuthMethod      TokenEndpointAuthMethod
 	Flavor                       OAuth2Flavor // defaults to OAuth2FlavorStandard when zero
 	IssuerURI                    string
@@ -749,7 +750,8 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateForCreate(skipHTTPSValidation b
 // ValidateForUpdate validates the entity for an update operation.
 // skipHTTPSValidation allows HTTP URLs for development/testing.
 // Requires ID. Manual confidential clients supply plaintext; the domain service may
-// retain DCR ciphertext after confirming the registered client is unchanged.
+// retain DCR ciphertext after confirming the registered client is unchanged, or
+// retain stored static ciphertext under the retention rule.
 func (e *ThirdpartyOAuth2ProviderEntity) ValidateForUpdate(skipHTTPSValidation bool) error {
 	if err := e.ObjectMetadata.Validate(); err != nil {
 		return err
@@ -795,8 +797,8 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateForUpdate(skipHTTPSValidation b
 			if err != nil {
 				return errors.New("client_secret is required")
 			}
-		case e.Discovery.ClientMethod == ClientBootstrapDCR && e.Secret.IsEncrypted():
-			if _, err := e.Secret.GetCiphertext(); err != nil {
+		case (e.Discovery.ClientMethod == ClientBootstrapDCR || e.ClientSecretRetained) && e.Secret.IsEncrypted():
+			if len(e.Secret.ciphertext) == 0 {
 				return errors.New("client_secret is required")
 			}
 		default:
@@ -1021,6 +1023,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) Copy() *ThirdpartyOAuth2ProviderEntity 
 		ClientRegistrationProvided:   e.ClientRegistrationProvided,
 		ClientIDProvided:             e.ClientIDProvided,
 		ClientSecretProvided:         e.ClientSecretProvided,
+		ClientSecretRetained:         e.ClientSecretRetained,
 		ClearCanonicalID:             e.ClearCanonicalID,
 		TokenEndpointAuthMethod:      e.TokenEndpointAuthMethod,
 		Flavor:                       e.Flavor,

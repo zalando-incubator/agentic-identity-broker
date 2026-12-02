@@ -632,6 +632,8 @@ Creation omission selects stored. Update omission preserves the current source. 
 
 PUT remains a full replacement with existing documented omission exceptions. Source transitions update the source, credentials, and irreversible transition evidence atomically. The reverse transition requires both explicit non-empty inline credentials, never imported file values. Existing error envelopes, ETags, protected-resource preconditions, methods, endpoints, and unrelated validation remain unchanged. End-user API and operational error contracts remain unchanged.
 
+**Admin API 3.2.0** adds stored secret retention to manual service replacements under [20261202-083036-service-put-keeps-stored-client-secret](adrs/20261202-083036-service-put-keeps-stored-client-secret.md). The domain keeps the ciphertext only for eligible static confidential services with the same client ID, issuer, and resolved token endpoint. It writes that ciphertext with the version from the same read. Omission, null, and empty input request retention. A non-empty secret, including the literal `REDACTED`, retains its existing write behavior.
+
 An OpenAPI request cannot inspect the previous service record. The domain enforces omitted-source updates, the resulting canonical ID, and stricter reverse-transition credentials against that record. Repository administrative consumers use the source-aware contract. External consumers must migrate as documented in the [Admin API 2.0.0 migration guide](docs/guides/manage-agents-and-services.md#migrate-administrative-consumers-to-admin-api-200). The Admin API version does not announce a broker release.
 
 The relationships and ownership are:
