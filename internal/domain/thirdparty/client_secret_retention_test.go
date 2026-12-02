@@ -46,7 +46,7 @@ func TestUpdateStoredClientSecretRetention(t *testing.T) {
 		{name: "persisted DCR client", wantError: missingSecret, change: func(_, persisted *model.ThirdpartyOAuth2ProviderEntity) {
 			persisted.Discovery.ClientMethod = model.ClientBootstrapDCR
 		}},
-		{name: "return from filesystem to stored", wantError: "explicit client_id and client_secret are required when returning to stored credential_source", change: func(request, persisted *model.ThirdpartyOAuth2ProviderEntity) {
+		{name: "return from filesystem to stored", wantError: missingSecret, change: func(request, persisted *model.ThirdpartyOAuth2ProviderEntity) {
 			persisted.CredentialSource = model.CredentialSourceFilesystem
 			persisted.ClientID = ""
 			persisted.Secret = model.NewAbsentSecret()

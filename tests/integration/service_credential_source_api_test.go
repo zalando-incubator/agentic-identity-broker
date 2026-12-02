@@ -265,6 +265,9 @@ func TestServiceCredentialSourceAPIRejectsInvalidRequestsWithoutMutation(t *test
 			beforeResponse, before := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
 			beforeETag := beforeResponse.Header.Get("ETag")
 			for _, test := range cases {
+				if method == http.MethodPut && test.source == "stored" && test.field == "client_secret" && (test.omit || test.value == nil || test.value == "") {
+					continue
+				}
 				t.Run(test.name, func(t *testing.T) {
 					request := credentialAPIServiceRequest(journey, test.source)
 					delete(request, "protected_resources")
@@ -296,6 +299,36 @@ func TestServiceCredentialSourceAPIRejectsInvalidRequestsWithoutMutation(t *test
 				})
 			}
 		})
+	}
+}
+
+func TestServiceCredentialSourceAPIRetainsStoredSecretOnPUT(t *testing.T) {
+	schema := credentialAPISchemas(t)["ServiceUpdateRequest"]
+	journey, _ := newCredentialAPIJourney(t)
+	_, created := credentialAPIObject(t, journey, http.MethodPost, "/api/services", credentialAPIServiceRequest(journey, "stored"), nil, http.StatusCreated)
+	path := "/api/services/" + created["id"].(string)
+	for _, mode := range []string{"explicit", "omitted"} {
+		for _, form := range []string{"omitted", "null", "empty"} {
+			t.Run(mode+"/"+form, func(t *testing.T) {
+				request := credentialAPIServiceRequest(journey, "stored")
+				delete(request, "protected_resources")
+				if mode == "omitted" {
+					delete(request, "credential_source")
+				}
+				switch form {
+				case "omitted":
+					delete(request, "client_secret")
+				case "null":
+					request["client_secret"] = nil
+				case "empty":
+					request["client_secret"] = ""
+				}
+				request["display_name"] = mode + " " + form
+				require.NoError(t, schema.Validate(credentialSchemaValue(t, request)))
+				_, updated := credentialAPIObject(t, journey, http.MethodPut, path, request, nil, http.StatusOK)
+				assert.Equal(t, request["display_name"], updated["display_name"])
+			})
+		}
 	}
 }
 

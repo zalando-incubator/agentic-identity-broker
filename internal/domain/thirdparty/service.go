@@ -752,25 +752,31 @@ func (s *ThirdpartyOAuth2ProviderService) prepareManualUpdate(ctx context.Contex
 	if entity.ID.IsZero() || entity.DisplayName == "" {
 		return nil, entity.ValidateForUpdate(s.skipHTTPSValidation)
 	}
-	var persisted *model.ThirdpartyOAuth2ProviderEntity
-	if requestsStoredSecretRetention(entity) {
-		var err error
-		persisted, err = s.repo.Get(ctx, entity.ID)
-		if err != nil {
-			return nil, err
-		}
-		if persisted.CredentialSource == model.CredentialSourceFilesystem && entity.CredentialSource == model.CredentialSourceStored {
-			return nil, errExplicitStoredCredentials
-		}
-		if err := retainStoredClientSecret(entity, persisted); err != nil {
-			return nil, err
-		}
-	}
 	if (entity.CredentialSource != model.CredentialSourceFilesystem && (!entity.Secret.IsAbsent() || !entity.ClientID.IsZero())) || entity.IsPublicClient() || entity.IsCIMDConfidentialClient() || entity.Flavor == model.OAuth2FlavorGoogle {
 		candidate := *entity
-		return persisted, candidate.ValidateForUpdate(s.skipHTTPSValidation)
+		validationErr := candidate.ValidateForUpdate(s.skipHTTPSValidation)
+		if !errors.Is(validationErr, model.ErrClientSecretRequired) || !requestsStoredSecretRetention(entity) {
+			return nil, validationErr
+		}
+		return s.prepareRetainedSecretUpdate(ctx, entity)
 	}
-	return persisted, nil
+	return nil, nil
+}
+
+func (s *ThirdpartyOAuth2ProviderService) prepareRetainedSecretUpdate(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	persisted, err := s.repo.Get(ctx, entity.ID)
+	var storageErr *storage.StorageError
+	if errors.As(err, &storageErr) && storageErr.Kind == storage.ErrorKindNotFound {
+		return nil, model.ErrClientSecretRequired
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := retainStoredClientSecret(entity, persisted); err != nil {
+		return nil, err
+	}
+	candidate := *entity
+	return persisted, candidate.ValidateForUpdate(s.skipHTTPSValidation)
 }
 
 func (s *ThirdpartyOAuth2ProviderService) prepareUpdate(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (*model.ThirdpartyOAuth2ProviderEntity, error) {
@@ -877,7 +883,7 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 	}
 	if entity.ClientSecretRetained {
 		if entity.Endpoints.TokenEndpoint != persisted.Endpoints.TokenEndpoint {
-			return storage.NewStorageError("UpdateProvider", storage.ErrorKindValidation, errClientSecretRequiredForChangedClient, "provider validation failed: "+errClientSecretRequiredForChangedClient.Error())
+			return storage.NewStorageError("UpdateProvider", storage.ErrorKindValidation, errClientSecretRequiredForChangedClient, errClientSecretRequiredForChangedClient.Error())
 		}
 		if expectedVersion != nil && *expectedVersion != persisted.Version {
 			return storage.NewStorageError("UpdateProvider", storage.ErrorKindConflict, nil, "provider version does not match")

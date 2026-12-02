@@ -401,6 +401,8 @@ func (e *ThirdpartyOAuth2ProviderEntity) validateEffectiveDiscoveryResource() er
 	return nil
 }
 
+var ErrClientSecretRequired = errors.New("client_secret is required")
+
 func (e *ThirdpartyOAuth2ProviderEntity) validateClientAuthentication(flavor OAuth2Flavor) (bool, error) {
 	if err := e.validateClientRegistration(flavor); err != nil {
 		return false, err
@@ -444,7 +446,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) validateClientAuthentication(flavor OAu
 	}
 
 	if e.Secret.IsAbsent() {
-		return false, errors.New("client_secret is required")
+		return false, ErrClientSecretRequired
 	}
 	return false, nil
 }

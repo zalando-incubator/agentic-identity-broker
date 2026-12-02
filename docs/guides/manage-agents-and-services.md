@@ -148,6 +148,8 @@ For an existing static confidential service with stored credentials, omit `clien
 
 If you build the request from a GET response, remove the `client_secret` field. The response shows `"REDACTED"`, but a write treats that string as a literal credential, not as a request to keep the secret.
 
+Omit `protected_resources` to keep the current set. If you include the field to replace the set, send the current GET ETag in `If-Match`.
+
 This rule does not apply to Google-flavor services or protected-resource discovery. A switch from filesystem to stored credentials still requires both inline credentials.
 
 ## Migrate administrative consumers to Admin API 2.0.0

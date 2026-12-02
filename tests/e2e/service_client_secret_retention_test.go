@@ -1,7 +1,9 @@
 package e2e_test
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -113,6 +115,8 @@ var _ = Describe("Service client secret retention", Label("service-client-secret
 			connect(fixtures.CredentialClientSecret)
 			scopes := replacement["scopes"].([]map[string]any)
 			replacement["scopes"] = append(scopes, map[string]any{"scope_value": "files.read", "description": "Read files"})
+			replacement["discovery"] = map[string]any{"enable_discovery": true, "metadata_url": journey.Upstream.URL() + "/.well-known/openid-configuration"}
+			replacement["endpoints"].(map[string]any)["token_endpoint"] = journey.Upstream.URL() + "/other/token"
 			Expect(put(replacement, http.StatusOK)["scopes"]).To(ContainElement(HaveKeyWithValue("scope_value", "files.read")))
 			refresh(fixtures.CredentialClientSecret)
 		})
@@ -129,7 +133,7 @@ var _ = Describe("Service client secret retention", Label("service-client-secret
 			before, originalETag := readService()
 			body := put(replacement, http.StatusBadRequest)
 			Expect(body).To(HaveKeyWithValue("error", "validation failed"))
-			Expect(body).To(HaveKeyWithValue("message", ContainSubstring("client_secret is required when client_id, issuer_uri, or token_endpoint changes")))
+			Expect(body).To(HaveKeyWithValue("message", "client_secret is required when client_id, issuer_uri, or token_endpoint changes"))
 			after, updatedETag := readService()
 			Expect(after).To(Equal(before))
 			Expect(updatedETag).To(Equal(originalETag))
@@ -137,7 +141,17 @@ var _ = Describe("Service client secret retention", Label("service-client-secret
 
 		// US2-S1 from adrs/20261202-083036-service-put-keeps-stored-client-secret.md
 		It("rejects a token endpoint change with an omitted secret", func() {
-			replacement["endpoints"].(map[string]any)["token_endpoint"] = journey.Upstream.URL() + "/other/token"
+			upstream := journey.Upstream.URL()
+			metadata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]string{
+					"issuer":                 upstream,
+					"authorization_endpoint": upstream + "/authorize",
+					"token_endpoint":         upstream + "/other/token",
+				})
+			}))
+			DeferCleanup(metadata.Close)
+			replacement["discovery"] = map[string]any{"enable_discovery": true, "metadata_url": metadata.URL}
 			expectGuardedChangeRejected()
 		})
 

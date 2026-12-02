@@ -1530,6 +1530,7 @@ paths:
                   display_name: GitHub Production
                   client_id: Iv1.1234567890abcdef
                   issuer_uri: https://github.com
+                  oauth2_flavor: github
                   discovery:
                     enable_discovery: true
                   scopes:
@@ -1682,7 +1683,7 @@ paths:
                   summary: Omitting the secret cannot change the client identity or token destination
                   value:
                     error: validation failed
-                    message: 'provider validation failed: client_secret is required when client_id, issuer_uri, or token_endpoint changes'
+                    message: 'client_secret is required when client_id, issuer_uri, or token_endpoint changes'
                 discovery_failure:
                   value:
                     error: discovery failed
