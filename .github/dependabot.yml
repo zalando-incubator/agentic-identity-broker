@@ -1,7 +1,8 @@
 # Dependabot Configuration for Agentic Identity Broker
 # Documentation: https://docs.github.com/github/administering-a-repository/configuration-options-for-dependency-updates
 # Version updates run monthly; minor and patch updates are grouped, majors stay separate.
-# These schedules and groups do not control security updates.
+# Security updates ignore the schedule; each entry's *-security group batches them into one PR.
+# Docker has no security group because Dependabot raises no security updates for images.
 
 version: 2
 updates:
@@ -27,6 +28,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+        patterns:
+          - "*"
+      go-security:
+        applies-to: "security-updates"
         patterns:
           - "*"
     allow:
@@ -57,6 +62,10 @@ updates:
           - "patch"
         patterns:
           - "*"
+      web-security:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
 
   # Documentation npm Dependencies
   - package-ecosystem: "npm"
@@ -75,6 +84,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+        patterns:
+          - "*"
+      documentation-security:
+        applies-to: "security-updates"
         patterns:
           - "*"
 
@@ -97,6 +110,10 @@ updates:
           - "patch"
         patterns:
           - "*"
+      wireloom-security:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
 
   # GitHub Actions — every `uses:` is pinned to a commit SHA, so this is the
   # only way those pins ever move. Minor and patch updates are grouped monthly.
@@ -117,6 +134,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+        patterns:
+          - "*"
+      github-actions-security:
+        applies-to: "security-updates"
         patterns:
           - "*"
     commit-message:
