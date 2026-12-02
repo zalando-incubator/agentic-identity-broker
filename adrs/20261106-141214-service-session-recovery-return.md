@@ -67,8 +67,9 @@ creates or changes an agent grant.
 
 The stale ADR 044 sentence is replaced by ADR 046 without change: only an observed HTTP 4xx
 `invalid_grant` refresh response, recorded as `RefreshRejectedAt` under the locked update-only
-refresh callback, marks a session as requiring reauthentication. Transient failures never record it,
-and a successful provider callback clears it. Feature 055 adds no second unusability state: a
+refresh callback, marks a refresh token as rejected. Transient failures never record it, and a
+successful provider callback clears it. A session requires reauthentication when its refresh token
+was rejected, or when its access token has expired and no refresh token is stored. Feature 055 adds no second unusability state: a
 recorded rejection makes the service `unusable_definitive` for Virtual Service Scopes and consent,
 even while the stored access token has not expired, and the service page offers Login. No schema
 change is required.

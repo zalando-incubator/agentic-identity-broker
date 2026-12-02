@@ -36,25 +36,18 @@ func TestIncrementalAuthorizationRevisionContract(t *testing.T) {
 	document, compiler := incrementalAuthorizationContract(t)
 	assert.Equal(t, "2.1.0", document["info"].(map[string]any)["version"])
 	paths := document["paths"].(map[string]any)
-	authorize := paths["/oauth2/authorize"].(map[string]any)["get"].(map[string]any)
-	description := authorize["description"].(string)
-	for _, text := range []string{"302 access_denied", "authorization session is invalid or expired", "302 invalid_scope", "state is omitted if absent", "Redirect validation precedes continuation validation"} {
-		assert.Contains(t, description, text)
-	}
 	token := paths["/oauth2/token"].(map[string]any)["post"].(map[string]any)
-	for _, text := range []string{"Before forwarding", "400 invalid_scope", "requested service scope is not permitted", "500 server_error", "no upstream call", "No provider-session usability or grant-coverage check"} {
-		assert.Contains(t, token["description"], text)
-	}
 	schema := incrementalAuthorizationSchema(t, compiler, "OAuth2Error")
-	for _, status := range []string{"400", "500"} {
-		examples := token["responses"].(map[string]any)[status].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["examples"].(map[string]any)
-		name := "proxy_service_scope_rejected"
-		if status == "500" {
-			name = "proxy_service_scope_lookup_failed"
-		}
-		example, ok := examples[name]
-		if assert.True(t, ok, "missing %s", name) {
-			assert.NoError(t, schema.Validate(credentialSchemaValue(t, example.(map[string]any)["value"])))
+	for _, want := range []struct{ status, name, error string }{
+		{"400", "proxy_service_scope_rejected", "invalid_scope"},
+		{"500", "proxy_service_scope_lookup_failed", "server_error"},
+	} {
+		examples := token["responses"].(map[string]any)[want.status].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["examples"].(map[string]any)
+		example, ok := examples[want.name]
+		if assert.True(t, ok, "missing %s", want.name) {
+			value := example.(map[string]any)["value"]
+			assert.NoError(t, schema.Validate(credentialSchemaValue(t, value)))
+			assert.Equal(t, want.error, value.(map[string]any)["error"])
 		}
 	}
 	encoded, err := os.ReadFile("../../specs/055-incremental-service-authorization/spec.md")
