@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -37,6 +36,7 @@ type AgentCapabilityEntryResponse struct {
 
 func convertCapabilityEntries(ctx context.Context, refs CapabilityReferences, reqs []CapabilityEntryRequest, path string) ([]storage.CapabilityEntry, error) {
 	entries := make([]storage.CapabilityEntry, len(reqs))
+	seen := make(map[id.CapabilityID]int, len(reqs))
 	for i, req := range reqs {
 		if req.CapabilityID == "" {
 			return nil, fmt.Errorf("%s[%d]: capability_id is required", path, i)
@@ -57,6 +57,10 @@ func convertCapabilityEntries(ctx context.Context, refs CapabilityReferences, re
 		if !requirement.Valid() {
 			return nil, fmt.Errorf("%s[%d]: invalid requirement_type %q", path, i, req.RequirementType)
 		}
+		if previous, duplicate := seen[capabilityID]; duplicate {
+			return nil, fmt.Errorf("%s[%d]: duplicate capability_id %q, also at index %d", path, i, req.CapabilityID, previous)
+		}
+		seen[capabilityID] = i
 		entries[i] = storage.CapabilityEntry{CapabilityID: capabilityID, RequirementType: requirement}
 	}
 	return entries, nil
@@ -67,9 +71,4 @@ func capabilityCanonicalIDs(ctx context.Context, refs CapabilityReferences, ids 
 		return map[id.CapabilityID]string{}, nil
 	}
 	return refs.CanonicalIDs(ctx, ids)
-}
-
-func isNotFound(err error) bool {
-	var storageErr *storage.StorageError
-	return errors.As(err, &storageErr) && storageErr.Kind == storage.ErrorKindNotFound
 }

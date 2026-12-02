@@ -16,10 +16,10 @@ func TestPermissionSetRepository_Delete(t *testing.T) {
 	repo := NewPermissionSetRepository()
 	ctx := context.Background()
 	ps := &storage.PermissionSet{
-		ID:            id.NewPermissionSetID(),
-		Name:          "Read",
-		Description:   "Read service",
-		Capabilities:  []storage.CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeOptional}},
+		ID:           id.NewPermissionSetID(),
+		Name:         "Read",
+		Description:  "Read service",
+		Capabilities: []storage.CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeOptional}},
 	}
 	require.NoError(t, repo.Create(ctx, ps))
 	deleted, err := repo.Delete(ctx, ps.ID)
@@ -38,11 +38,11 @@ func TestPermissionSetRepository_Delete_Concurrent(t *testing.T) {
 	ctx := context.Background()
 	canonicalID := "deleted-permission-set"
 	ps := &storage.PermissionSet{
-		ID:            id.NewPermissionSetID(),
-		CanonicalID:   &canonicalID,
-		Name:          "Read",
-		Description:   "Read service",
-		Capabilities:  []storage.CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeOptional}},
+		ID:           id.NewPermissionSetID(),
+		CanonicalID:  &canonicalID,
+		Name:         "Read",
+		Description:  "Read service",
+		Capabilities: []storage.CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeOptional}},
 	}
 	survivor := ps.Copy()
 	survivor.ID = id.NewPermissionSetID()

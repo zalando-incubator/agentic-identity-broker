@@ -953,7 +953,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		_, groupTrace := fixture.RequestJSON(fixture.Admin, http.MethodPut, "/api/capability-groups/"+fixture.CapabilityGroup.ID.String(), "", groupRequest(newGroup), http.StatusOK)
 		afterGroup, err := fixture.Storage.CapabilityGroups().Get(context.Background(), fixture.CapabilityGroup.ID)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(afterGroup.Capabilities).To(ContainElement(newGroup.Capabilities[s2Capability]))
+		Expect(afterGroup.Capabilities[s2Capability].ServiceScopes).To(Equal(newGroup.Capabilities[s2Capability].ServiceScopes))
 		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "capability.capability_group.updated"}))
 		record = fixture.LifecycleRecords()[2]
 		fixture.AssertAuditIdentity(record, "anonymous", groupTrace)

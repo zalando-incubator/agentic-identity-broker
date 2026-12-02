@@ -19,6 +19,9 @@ var (
 // CapabilityRepository stores capability groups in memory. It emulates the PostgreSQL
 // RESTRICT from permission-set entries and the active-grant reference check.
 type CapabilityRepository struct {
+	// writeMu serializes writers. Reference checks call other repositories, which may call back
+	// into GetByIDs, so they run under writeMu but never under mu.
+	writeMu        sync.Mutex
 	mu             sync.RWMutex
 	groups         map[id.CapabilityGroupID]*storage.CapabilityGroup
 	order          []id.CapabilityGroupID
@@ -33,15 +36,17 @@ func NewCapabilityRepository() *CapabilityRepository {
 
 // WithReferences sets the repositories used for deletion protection.
 func (r *CapabilityRepository) WithReferences(permissionSets ports.PermissionSetRepository, grants ports.UserGrantRepository) *CapabilityRepository {
-	r.mu.Lock()
+	r.writeMu.Lock()
 	r.permissionSets = permissionSets
 	r.grants = grants
-	r.mu.Unlock()
+	r.writeMu.Unlock()
 	return r
 }
 
 // Create stores a new group, generating missing IDs.
 func (r *CapabilityRepository) Create(_ context.Context, group *storage.CapabilityGroup) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if group.ID.IsZero() {
@@ -74,10 +79,13 @@ func (r *CapabilityRepository) Get(_ context.Context, groupID id.CapabilityGroup
 
 // Update replaces the group. Capabilities omitted from group are deleted when unreferenced.
 func (r *CapabilityRepository) Update(ctx context.Context, group *storage.CapabilityGroup) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+
+	r.mu.RLock()
 	existing, exists := r.groups[group.ID]
 	if !exists {
+		r.mu.RUnlock()
 		return storage.NewStorageError("UpdateCapabilityGroup", storage.ErrorKindNotFound, ports.ErrNotFound, "capability group not found")
 	}
 	for _, capability := range group.Capabilities {
@@ -85,13 +93,18 @@ func (r *CapabilityRepository) Update(ctx context.Context, group *storage.Capabi
 			continue
 		}
 		if owner, found := r.ownerOf(capability.ID); found && owner != group.ID {
+			r.mu.RUnlock()
 			return storage.NewStorageError("UpdateCapabilityGroup", storage.ErrorKindValidation, nil, "capability belongs to another capability group")
 		}
 	}
 	assignCapabilityIDs(group)
 	if err := r.checkUnique(group, "UpdateCapabilityGroup"); err != nil {
+		r.mu.RUnlock()
 		return err
 	}
+	existing = existing.Copy()
+	r.mu.RUnlock()
+
 	kept := map[id.CapabilityID]bool{}
 	for _, capability := range group.Capabilities {
 		kept[capability.ID] = true
@@ -104,6 +117,9 @@ func (r *CapabilityRepository) Update(ctx context.Context, group *storage.Capabi
 			return err
 		}
 	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	group.CreatedAt = existing.CreatedAt
 	group.UpdatedAt = time.Now().UTC()
 	r.groups[group.ID] = group.Copy()
@@ -112,9 +128,15 @@ func (r *CapabilityRepository) Update(ctx context.Context, group *storage.Capabi
 
 // Delete removes the group when none of its capabilities is referenced.
 func (r *CapabilityRepository) Delete(ctx context.Context, groupID id.CapabilityGroupID) (bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+
+	r.mu.RLock()
 	group, exists := r.groups[groupID]
+	if exists {
+		group = group.Copy()
+	}
+	r.mu.RUnlock()
 	if !exists {
 		return false, nil
 	}
@@ -123,6 +145,9 @@ func (r *CapabilityRepository) Delete(ctx context.Context, groupID id.Capability
 			return false, err
 		}
 	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	delete(r.groups, groupID)
 	for i, stored := range r.order {
 		if stored == groupID {
@@ -165,9 +190,9 @@ func (r *CapabilityRepository) GetByIDs(_ context.Context, ids []id.CapabilityID
 
 // CountPermissionSetsReferencingCapability counts permission sets that include the capability.
 func (r *CapabilityRepository) CountPermissionSetsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (int, error) {
-	r.mu.RLock()
+	r.writeMu.Lock()
 	permissionSets := r.permissionSets
-	r.mu.RUnlock()
+	r.writeMu.Unlock()
 	return countSetsReferencing(ctx, permissionSets, capabilityID)
 }
 

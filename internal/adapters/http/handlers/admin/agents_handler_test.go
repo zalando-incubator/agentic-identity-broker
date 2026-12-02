@@ -1758,3 +1758,148 @@ func TestAgentsHandler_CanonicalPresentationRendersNestedReferencesSelectively(t
 	agentRepo.AssertExpectations(t)
 	serviceRepo.AssertExpectations(t)
 }
+
+// agentCapabilityFixture holds a harness with a permission set whose "agent-read" capability is
+// mandatory and "agent-write" optional, both on one service.
+type agentCapabilityFixture struct {
+	*metadataHarness
+	setID, readID, writeID string
+}
+
+func newAgentCapabilityFixture(t *testing.T) agentCapabilityFixture {
+	t.Helper()
+	h := newMetadataHarness(t)
+	h.createNamedService("agent-service", "agent-service-client")
+	group := h.createGroup(`{"name":"Agent","description":"Agent","capabilities":[` +
+		`{"canonical_id":"agent-read","name":"Read","description":"Read","read_only":true,"service_scopes":[{"service_id":"agent-service","scopes":["read"]}]},` +
+		`{"canonical_id":"agent-write","name":"Write","description":"Write","read_only":false,"service_scopes":[{"service_id":"agent-service","scopes":["read"]}]}]}`)
+	set := h.do(http.MethodPost, "/api/permission-sets", `{"canonical_id":"agent-set","name":"Agent set","description":"Agent set","capabilities":[`+
+		`{"capability_id":"agent-read","requirement_type":"mandatory"},{"capability_id":"agent-write","requirement_type":"optional"}]}`)
+	require.Equal(t, http.StatusCreated, set.Code, set.Body.String())
+	return agentCapabilityFixture{metadataHarness: h, setID: h.decode(set)["id"].(string), readID: group.Capabilities[0].ID, writeID: group.Capabilities[1].ID}
+}
+
+func agentWithCapabilities(displayName, capabilities string) string {
+	entry := `{"permission_set_id":"agent-set","requirement_type":"optional"`
+	if capabilities != "" {
+		entry += `,"capabilities":` + capabilities
+	}
+	return `{"display_name":"` + displayName + `","description":"Definition","permission_sets":[` + entry + `}]}`
+}
+
+func TestAgentsHandler_PermissionSetCapabilities(t *testing.T) {
+	t.Run("stores a tightened subset given by UUID and canonical capability IDs", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		created := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Tightened",
+			`[{"capability_id":"agent-write","requirement_type":"mandatory"},{"capability_id":"`+f.readID+`","requirement_type":"mandatory"}]`))
+		require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+		var response AgentResponse
+		require.NoError(t, json.Unmarshal(created.Body.Bytes(), &response))
+		require.Len(t, response.PermissionSets, 1)
+		assert.Equal(t, []AgentCapabilityEntryResponse{
+			{CapabilityID: f.writeID, RequirementType: "mandatory"},
+			{CapabilityID: f.readID, RequirementType: "mandatory"},
+		}, response.PermissionSets[0].Capabilities)
+
+		agentID, err := id.ParseAgentID(response.ID)
+		require.NoError(t, err)
+		stored, err := f.agents.Get(context.Background(), agentID)
+		require.NoError(t, err)
+		writeID, err := id.ParseCapabilityID(f.writeID)
+		require.NoError(t, err)
+		readID, err := id.ParseCapabilityID(f.readID)
+		require.NoError(t, err)
+		assert.Equal(t, []storage.CapabilityEntry{
+			{CapabilityID: writeID, RequirementType: storage.RequirementTypeMandatory},
+			{CapabilityID: readID, RequirementType: storage.RequirementTypeMandatory},
+		}, stored.PermissionSets[0].Capabilities)
+
+		req := httptest.NewRequest(http.MethodGet, "/api/agents/"+response.ID, nil)
+		req.Header.Set("Prefer", "reference-id=canonical")
+		got := httptest.NewRecorder()
+		f.router.ServeHTTP(got, req)
+		require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+		var canonical AgentResponse
+		require.NoError(t, json.Unmarshal(got.Body.Bytes(), &canonical))
+		assert.Equal(t, "agent-set", canonical.PermissionSets[0].PermissionSetID)
+		assert.Equal(t, []AgentCapabilityEntryResponse{
+			{CapabilityID: "agent-write", RequirementType: "mandatory"},
+			{CapabilityID: "agent-read", RequirementType: "mandatory"},
+		}, canonical.PermissionSets[0].Capabilities)
+		assert.Equal(t, "reference-id=canonical", got.Header().Get("Preference-Applied"))
+	})
+
+	t.Run("an entry without capabilities stays without them in responses", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		created := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Whole set", ""))
+		require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+		var raw struct {
+			PermissionSets []map[string]json.RawMessage `json:"permission_sets"`
+		}
+		require.NoError(t, json.Unmarshal(created.Body.Bytes(), &raw))
+		require.Len(t, raw.PermissionSets, 1)
+		assert.NotContains(t, raw.PermissionSets[0], "capabilities")
+	})
+
+	for _, tc := range []struct {
+		name         string
+		capabilities func(f agentCapabilityFixture) string
+		message      string
+	}{
+		{name: "empty capability list", capabilities: func(agentCapabilityFixture) string { return `[]` }, message: "at least one entry"},
+		{name: "capability outside the set", capabilities: func(agentCapabilityFixture) string {
+			return `[{"capability_id":"read-unknown","requirement_type":"mandatory"}]`
+		}, message: "unknown capability_id"},
+		{name: "relaxing a mandatory capability", capabilities: func(agentCapabilityFixture) string {
+			return `[{"capability_id":"agent-read","requirement_type":"optional"}]`
+		}, message: "cannot be optional"},
+		{name: "duplicate capability", capabilities: func(f agentCapabilityFixture) string {
+			return `[{"capability_id":"agent-write","requirement_type":"optional"},{"capability_id":"` + f.writeID + `","requirement_type":"mandatory"}]`
+		}, message: "duplicate"},
+		{name: "invalid requirement type", capabilities: func(agentCapabilityFixture) string {
+			return `[{"capability_id":"agent-write","requirement_type":"sometimes"}]`
+		}, message: "requirement_type"},
+	} {
+		for _, operation := range []string{"POST", "PUT", "collection PUT"} {
+			t.Run(operation+" "+tc.name+" returns 400", func(t *testing.T) {
+				f := newAgentCapabilityFixture(t)
+				method, path := http.MethodPost, "/api/agents"
+				switch operation {
+				case "PUT":
+					created := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Existing", ""))
+					require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+					method, path = http.MethodPut, "/api/agents/"+f.decode(created)["id"].(string)
+				case "collection PUT":
+					method, path = http.MethodPut, "/api/agents?external_id=registry"
+				}
+				before := f.snapshot()
+
+				recorder := f.do(method, path, agentWithCapabilities("Invalid", tc.capabilities(f)))
+
+				require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+				assert.Contains(t, errorMessage(t, recorder).Message, tc.message)
+				assert.Equal(t, before, f.snapshot(), "nothing changes")
+			})
+		}
+	}
+
+	t.Run("a capability of another set is rejected", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		f.createGroup(`{"name":"Other","description":"Other","capabilities":[{"canonical_id":"other-read","name":"Read","description":"Read","read_only":true,"service_scopes":[{"service_id":"agent-service","scopes":["read"]}]}]}`)
+		recorder := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Foreign", `[{"capability_id":"other-read","requirement_type":"mandatory"}]`))
+		require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+		assert.Contains(t, errorMessage(t, recorder).Message, "not in the permission set")
+	})
+
+	t.Run("a set update that drops an agent-listed capability returns 409", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		created := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Lister", `[{"capability_id":"agent-write","requirement_type":"optional"}]`))
+		require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+
+		recorder := f.do(http.MethodPut, "/api/permission-sets/agent-set", `{"canonical_id":"agent-set","name":"Agent set","description":"Agent set","capabilities":[{"capability_id":"agent-read","requirement_type":"mandatory"}]}`)
+		require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+
+		recorder = f.do(http.MethodPut, "/api/permission-sets/agent-set", `{"canonical_id":"agent-set","name":"Agent set renamed","description":"Agent set","capabilities":[{"capability_id":"agent-read","requirement_type":"mandatory"},{"capability_id":"agent-write","requirement_type":"optional"}]}`)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	})
+}

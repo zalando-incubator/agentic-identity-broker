@@ -382,7 +382,7 @@ func (h *PermissionSetsHandler) validateCreateRequest(_ context.Context, req *Cr
 // member and reports whether the request may continue.
 func (h *PermissionSetsHandler) rejectServiceScopes(w http.ResponseWriter, r *http.Request, body []byte) bool {
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil {
+	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&fields); err != nil {
 		h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request body", err.Error())
 		return false
 	}

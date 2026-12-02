@@ -24,7 +24,8 @@ import (
 )
 
 // capabilityEnv runs the production broker on fresh in-memory storage with the Journey 1 Google
-// service and a Slack service, and sends Admin API 4.0.0 and end-user requests.
+// service and a Slack service, and sends Admin API 4.0.0 and end-user requests. The end-user
+// public URL is the listening origin, so a gateway can verify the delegation PDP identifier.
 type capabilityEnv struct {
 	store    *storageadapter.Adapter
 	admin    *bootstrap.TestServer
@@ -53,12 +54,13 @@ func newCapabilityEnv() *capabilityEnv {
 	e.store, err = factory.NewTestStorage()
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(func() { Expect(factory.CloseStorage(e.store)).To(Succeed()) })
-	application, err := bootstrap.NewServerFactory(fixtures.OAuth2ConfigWithTokenExchange(e.upstream.URL()), logger).BuildApp(e.store)
+	config := fixtures.OAuth2ConfigWithTokenExchange(e.upstream.URL())
+	builder, err := bootstrap.NewTestServerBuilder(config, e.store, bootstrap.NewServerFactory(config, logger), logger)
 	Expect(err).NotTo(HaveOccurred())
-	e.enduser, err = bootstrap.NewEndUserTestServer(application, logger)
+	e.enduser, err = builder.Build()
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(e.enduser.Close)
-	e.admin, err = bootstrap.NewAdminTestServer(application, logger)
+	e.admin, err = bootstrap.NewAdminTestServer(e.enduser.App(), logger)
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(e.admin.Close)
 	e.google = fixtures.GoogleWorkspaceService(e.upstream.URL())

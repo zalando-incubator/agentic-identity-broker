@@ -178,7 +178,9 @@ func (r *CapabilityRepository) updateInSerializableTx(ctx context.Context, group
 			return capabilityStorageError(operation, err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE capabilities SET position = -1 - position WHERE group_id = $1`, group.ID); err != nil {
+	// Move kept rows to unused positions and canonical IDs first, so that the immediate unique
+	// constraints accept a reorder or a canonical-ID swap within the group.
+	if _, err := tx.ExecContext(ctx, `UPDATE capabilities SET position = -1 - position, canonical_id = id::text WHERE group_id = $1`, group.ID); err != nil {
 		return capabilityStorageError(operation, err)
 	}
 	for position := range group.Capabilities {

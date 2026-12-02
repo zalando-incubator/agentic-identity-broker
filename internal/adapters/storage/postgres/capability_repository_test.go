@@ -141,6 +141,20 @@ func TestCapabilityRepository(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("update swaps canonical IDs within a group", func(t *testing.T) {
+		group := testCapabilityGroup("swap", nil, testCapability("swap-first", serviceA), testCapability("swap-second", serviceB))
+		require.NoError(t, repo.Create(ctx, group))
+		update := group.Copy()
+		update.Capabilities[0].CanonicalID, update.Capabilities[1].CanonicalID = "swap-second", "swap-first"
+		require.NoError(t, repo.Update(ctx, update))
+		stored, err := repo.Get(ctx, group.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "swap-second", stored.Capabilities[0].CanonicalID)
+		assert.Equal(t, "swap-first", stored.Capabilities[1].CanonicalID)
+		_, err = repo.Delete(ctx, group.ID)
+		require.NoError(t, err)
+	})
+
 	t.Run("update of a missing group is not found", func(t *testing.T) {
 		err := repo.Update(ctx, testCapabilityGroup("missing", nil, testCapability("missing-group-capability", serviceA)))
 		requireStorageKind(t, storage.ErrorKindNotFound, err)
