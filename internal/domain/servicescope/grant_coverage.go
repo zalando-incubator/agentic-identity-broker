@@ -16,7 +16,6 @@ const (
 	CoverageSatisfied                  CoverageFailure = ""
 	CoveragePermissionSetMissing       CoverageFailure = "permission_set_missing"
 	CoverageServiceOmitted             CoverageFailure = "service_omitted"
-	CoverageServiceDefinitionMissing   CoverageFailure = "service_definition_missing"
 	CoverageServiceRequirementExcluded CoverageFailure = "service_requirement_excluded"
 	CoverageScopeIntersectionEmpty     CoverageFailure = "scope_intersection_empty"
 )

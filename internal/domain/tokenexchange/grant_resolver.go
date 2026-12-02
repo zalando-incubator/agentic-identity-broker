@@ -386,8 +386,6 @@ func (r *GrantResolver) resolveGrantCoverage(
 		return nil, nil, nil, DetailNone, missing(id.CapabilityID{})
 	case servicescope.CoverageServiceOmitted:
 		return effectiveScopes, psIndex, defs, DetailGrantServiceOmitted, nil
-	case servicescope.CoverageServiceDefinitionMissing:
-		return effectiveScopes, psIndex, defs, DetailGrantServiceDefinitionMissing, nil
 	case servicescope.CoverageServiceRequirementExcluded:
 		return effectiveScopes, psIndex, defs, DetailGrantServiceRequirementExcluded, nil
 	default:

@@ -44,7 +44,7 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 - [x] **Helm Deployment Contract**: No chart-managed parameter changes. ExtProc stays outside the chart under ADR `011-extproc-standalone-binary`.
 - [x] **API Design First**: [contracts/admin-api.md](contracts/admin-api.md) and [contracts/policy-input.md](contracts/policy-input.md) go into the OpenAPI files in Phase 2c, before handlers.
 - [x] **API Documentation**: Changes go to `api/admin/openapi.yaml` (4.0.0) and `api/enduser/openapi.yaml` (2.2.0). The end-user rendering goes to `docs/api/authzen-evaluation.md`.
-- [ ] **API Changes**: Stakeholder confirmation of both contracts is **pending**. It is recorded in the PR (see Stakeholder decisions).
+- [x] **API Changes**: The user confirmed both contracts and decisions D1–D6 in the implementation session on 2026-12-02 (see Stakeholder decisions). D7 (ADR acceptance) is still open.
 - [x] **Database Design**: Migration pair `055_capability_model` uses go-migrate naming ([contracts/migration-055.md](contracts/migration-055.md)).
 - [x] **E2E Acceptance Tests**: Every scenario US1.1–US3.6 is written before implementation (Phase 2f).
 - [x] **E2E Test Mapping**: Each scenario maps 1:1 to one `It()` (table below).
