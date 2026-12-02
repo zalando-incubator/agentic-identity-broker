@@ -82,13 +82,19 @@ What does not transfer:
    uses it.
 
 2. **References go under the canonical key `references`.** A typed audit record with related
-   objects adds the key `references` with a list of Event References. The `<entity>_id` keys and
-   event-specific attributes stay unchanged and remain the source of identity and structure. The
-   list is a name snapshot, not a relationship model.
+   objects adds the key `references` with a list of Event References. Existing `<entity>_id` keys
+   and event-specific attributes stay unchanged. The list names objects. It is not a relationship
+   model: a relationship between objects, such as the services that a permission set includes,
+   stays in an event-specific attribute.
 
-3. **A reference names only an object that the record identifies elsewhere.** Its `id` must equal a
-   value of an `<entity>_id` key or an ID inside an event-specific attribute of the same record. The
-   tests of each event assert this. References are not a side channel for other objects.
+3. **A reference can be the only place that identifies an object.** A record keeps its own
+   `<entity>_id` key only for an affected resource (LOGGING.md section 8) and for an ID that readers
+   group or filter by. Other related objects, for example a service account that an event involves,
+   need no `<entity>_id` key, no event-specific attribute, and no ledger column. The reference
+   carries their ID. A reader that filters on a reference uses JSONB containment, for example
+   `attributes @> '{"references":[{"type":"service","id":"…"}]}'`, and adds a GIN index in its own
+   migration when it needs one. The tests of each event assert the exact set of references, so that
+   a record names only objects that the event concerns.
 
 4. **Names come only from operator-defined fields.**
 
@@ -172,6 +178,8 @@ A `consent.grant.revoked` ledger row `attributes` document after this decision:
 
 - Every event type records names in the same shape. A consumer renders related objects with one
   code path and selects them by `type`.
+- A new related entity type, for example a service account, needs a new `type` value only. It
+  needs no new attribute key and no ledger column.
 - The activity page stays understandable after a rename or deletion, and it shows the name that
   was in effect when the event occurred.
 - No migration, no new storage port, and no change to the ledger handler. The ledger stores what
@@ -185,8 +193,9 @@ A `consent.grant.revoked` ledger row `attributes` document after this decision:
 - Each onboarded event costs extra reads on the request path, one batched read for each referenced
   type. `consent.grant.revoked` reads agents, permission sets, and services after the deletion
   commits, because the deletion returns the grant.
-- IDs appear twice in a record: under their `<entity>_id` key or event attribute, and in the
-  reference.
+- The ID of an object that also has its own key or event attribute appears twice in a record.
+- An object that only a reference identifies is not covered by the expression indexes on
+  `<entity>_id` keys. A reader that filters on it needs a GIN index (Decision 3).
 - A rename between the commit and the name read records the new name. The window is one request.
 - A failed name read leaves an entry out. The consumer cannot tell a deleted object from a failed
   read and shows its fallback for both.
