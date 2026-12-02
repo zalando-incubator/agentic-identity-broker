@@ -41,7 +41,8 @@ Out of scope, each tracked separately:
 | Topic | Issue |
 |---|---|
 | Activity page, navigation, and any other UI | #527 |
-| Plain-language summaries, details, names, and links | #528 |
+| Plain-language summaries, details, and links | #528 |
+| Display names of related objects, recorded at event time and then served | #612 |
 | Grouping by day | #529 |
 | Attention state | #537 |
 | Filters by agent, service, grant, time range, or outcome | #538 |
@@ -52,6 +53,15 @@ Out of scope, each tracked separately:
 
 Also out of scope: an operator or Admin API read of the ledger, a read of another user's activity,
 changes to how events are written or retained, and any change to the ledger's stored shape.
+
+## Clarifications
+
+### Session 2026-12-02
+
+- Q: Where should the future activity page get the display names of the agent, permission sets, and services that an activity entry refers to? → A: From names captured at event time. That is a follow-up (issue #612, a sub-issue of #188). This feature returns IDs only.
+- Q: How should the future activity page learn whether activity is offered on a deployment, so that it can show or hide the Activity link? → A: The `404` of `GET /api/me/activity` is the only signal. No other operation reports availability.
+- Q: Should an activity entry carry an explicit outcome member in this first API version? → A: No. The meaning of `consent.grant.revoked` comes from its identifier. Issue #538 adds an optional outcome member when events with different outcomes exist.
+- Q: What should the broker do when a request carries a query parameter that this operation does not define? → A: Reject it with `400` and return no event data, so that a filter of a later version is never silently dropped.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -109,8 +119,8 @@ activity as each user.
 1. **US2.1 — Cross-user isolation**: **Given** Alice and Bob have each revoked a grant, **When**
    Bob reads his activity, **Then** the response contains Bob's revocation and nothing of Alice's.
 2. **US2.2 — The request cannot name another user**: **Given** the same state, **When** Bob reads
-   activity and adds `principal=alice@example.com` to the request, **Then** the response is the
-   same as in US2.1.
+   activity and adds `principal=alice@example.com` to the request, **Then** the response is `400`
+   and contains no event data.
 3. **US2.3 — Exact ownership only**: **Given** the ledger holds one event without a principal and
    one event whose principal is `Alice@example.com`, **When** `alice@example.com` reads her
    activity, **Then** neither event is returned.
@@ -195,6 +205,8 @@ again. It still must be defined, because the default deployment reaches it.
   occurrences disappear from activity without a data change.
 - A principal contains characters that have a special meaning in a pattern, such as `%` or `_`:
   the comparison is literal.
+- A client sends a parameter that only a later version defines, for example a filter: `400`. The
+  broker never answers with unfiltered history.
 - The storage read fails or times out: `500` with the generic error body. No partial page is
   returned.
 - The broker's rendering of principals changes in a later build: activity is unavailable until a
@@ -213,7 +225,7 @@ synthetic. A cursor is opaque; its content has no meaning for a client.
 The proposed response shape follows the `data` envelope of the end-user API. The names and error
 bodies become final in `api/enduser/openapi.yaml` during planning (API-002).
 
-### Journey 1 — Alice finds her revocation after the grant is gone (US1.1, US1.2, US2.1, US2.2)
+### Journey 1 — Alice finds her revocation after the grant is gone (US1.1, US1.2, US1.3, US2.2)
 
 **Step 1 — Broker configuration (excerpt)**
 
@@ -291,12 +303,12 @@ Content-Type: application/json
 
 The response has no `next_cursor` because no older entry exists.
 
-**Step 5 — 10:17:00: Bob reads his activity and tries to name Alice**
+**Step 5 — 10:17:00: Bob reads his activity**
 
 Bob has no stored events.
 
 ```http
-GET /api/me/activity?principal=alice%40example.com HTTP/1.1
+GET /api/me/activity HTTP/1.1
 Host: broker.example.com
 X-Remote-User: bob@example.com
 
@@ -306,14 +318,27 @@ Content-Type: application/json
 {"data": []}
 ```
 
-The broker takes the user from the authenticated request only. The `principal` parameter is not
-part of the contract and has no effect.
+**Step 6 — 10:17:30: Bob tries to name Alice**
+
+```http
+GET /api/me/activity?principal=alice%40example.com HTTP/1.1
+Host: broker.example.com
+X-Remote-User: bob@example.com
+
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{"error": "bad request", "message": "query parameter is not supported"}
+```
+
+The broker takes the user from the authenticated request only. The operation defines `limit` and
+`cursor` and rejects every other query parameter. The message does not repeat the parameter.
 
 **Observable result**: Alice sees her revocation with the agent, the grant, and the access that
 was removed, although the grant is gone. She sees no principal, actor, trace ID, or grant
 bookkeeping value. Bob sees nothing of Alice's.
 
-### Journey 2 — Alice pages through three revocations (US3.1, US3.6)
+### Journey 2 — Alice pages through three revocations (US3.1, US3.4, US3.6)
 
 **Initial state**: the ledger is enabled. Alice revoked grants three times. Bob revoked one grant
 in between.
@@ -466,8 +491,9 @@ from Journey 1. A client can tell this response from the empty list of US1.3.
 - **FR-001**: A signed-in user MUST be able to read their own activity through one end-user API
   operation. The operation is read-only and changes no stored data.
 - **FR-002**: The operation MUST take the user only from the authenticated request, as the other
-  `/api/me` and consent operations do. The request MUST have no input that selects a user, and an
-  identity sent as a parameter, header, or body MUST have no effect.
+  `/api/me` and consent operations do. The request MUST have no input that selects a user. An
+  identity sent in a header or body MUST have no effect, and one sent as a query parameter is
+  rejected by FR-021.
 - **FR-003**: An activity entry MUST contain exactly: the ID of the stored occurrence, the event
   identifier, the event time as an RFC 3339 UTC timestamp, and the attributes that FR-011 allows
   for that event.
@@ -542,9 +568,16 @@ from Journey 1. A client can tell this response from the empty list of US1.3.
 
 - **FR-019**: When the ledger is disabled, the operation MUST return `404` and no event data,
   whether or not occurrences are stored. The existing ledger flag controls this; the feature adds
-  no setting.
+  no setting. This response is the only availability signal: a client asks for activity to learn
+  whether it is offered, and no other operation gains an availability member.
 - **FR-020**: When the read fails, the operation MUST return the generic `500` error and no
   partial page.
+
+**Request validation**
+
+- **FR-021**: The operation defines the query parameters `limit` and `cursor` only. A request with
+  any other query parameter MUST be rejected with `400` and no event data. The error MUST NOT
+  repeat the parameter name or value.
 
 ### Domain Model
 
@@ -625,14 +658,33 @@ glossary. Update the Domain Event Ledger entry, which states today that the ledg
   not change.
 - **API-002**: `api/enduser/openapi.yaml` MUST define the operation before implementation: the
   `limit` and `cursor` parameters, the entry schema with the per-event attribute schema, the
-  continuation cursor, the `400`, `401`, `404`, and `500` responses, and examples that agree with
-  the journeys above.
+  continuation cursor, the `400`, `401`, `404`, and `500` responses, the rejection of undefined
+  query parameters, and examples that agree with the journeys above.
 - **API-003**: The change is additive. Existing operations and schemas do not change.
-- **API-004**: The contract MUST state that the cursor is opaque, that an entry can gain
-  attributes and the API can gain event identifiers in later versions, and that a client must
-  ignore attributes and events that it does not know.
+- **API-004**: The contract MUST state how it grows, so that later versions stay compatible:
+  - An entry can gain optional members and attributes. A client MUST ignore those it does not
+    know.
+  - The API can gain event identifiers. A client MUST accept an identifier it does not know, for
+    example with a generic entry, and MUST NOT fail.
+  - The operation can gain query parameters. A version that does not define a parameter rejects it
+    (FR-021).
+  - The cursor is opaque. A client MUST discard it when it changes any parameter other than
+    `limit`. A later version can bind a cursor to its filter values.
+  - An entry has no outcome member in this version. The event identifier gives the meaning of
+    `consent.grant.revoked`.
+  - `occurred_at` is an instant. The API does not group entries and takes no time zone.
 - **API-005**: The contract is confirmed by the maintainer before implementation begins
   (Constitution Principle X). The names in this specification are the proposal.
+- **API-006**: The contract MUST serve the planned activity UI without a breaking change. The
+  table states what each UI issue needs, what this version provides, and what that issue adds.
+
+  | Issue | Needs from the API | Provided by this version | Added by the issue, additively |
+  |---|---|---|---|
+  | #527 timeline, states, long histories | A bounded page, a continuation, a stable entry ID, and distinct loading results | `data`, `next_cursor`, `id`; `200` with an empty list, `404` when not offered, `401`, `500`; at most 100 entries | Nothing |
+  | #528 summaries, details, links | An identifier to key the wording, and IDs of related objects for details and links | `event`; `agent_id`, `grant_id`, permission set and service IDs | Display names (#612); allowed attributes of later events |
+  | #529 grouping by day | Exact instants, a total order, and entry IDs to merge a day across pages | `occurred_at` as a UTC instant; the order of FR-013; `id` | Nothing; the client sets the day boundary |
+  | #537 attention state | Entry and related-object IDs to connect an event with current state | `id` and the allowed attributes | An optional attention member; the session events of #531 and #532 |
+  | #538 filters | Filters applied before paging, with ownership and eligibility kept | Eligibility before paging (FR-009, FR-015); undefined parameters rejected (FR-021); opaque cursor | Filter parameters; an optional outcome member; cursors bound to filter values |
 
 ### Database Requirements
 
@@ -706,11 +758,17 @@ glossary. Update the Domain Event Ledger entry, which states today that the ledg
 - A page limit of 50 by default and 100 at most suits a timeline client. The values are fixed in
   the API contract and are not configurable.
 - IDs of agents, grants, permission sets, and services in an entry are IDs that the same user can
-  already see through the consent API. Names and links are presentation and belong to #528.
+  already see through the consent API.
+- An entry refers to related objects by ID only. This feature neither stores nor looks up a display
+  name. Issue #612 records names when an event happens and then adds them to the allowed
+  attributes, which is an additive change (API-004). Until then a client has no name for an object
+  that is gone.
 - The read returns what is stored. An entry can be missing after a failed ledger write and
   disappears when retention deletes it. Activity is a history, not the source of current state.
-- A request parameter that is not part of the contract is ignored, as elsewhere in the end-user
-  API.
+- The rejection of undefined query parameters (FR-021) applies to this operation only. Other
+  end-user operations keep their behavior.
+- Outcome, attention state, and filters are not part of this version. API-006 shows that each can
+  be added without a breaking change.
 
 ### Dependencies
 
