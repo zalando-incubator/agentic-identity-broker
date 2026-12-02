@@ -14,8 +14,6 @@ import (
 	client "github.com/aws/aws-encryption-sdk/releases/go/encryption-sdk/awscryptographyencryptionsdksmithygenerated"
 	esdktypes "github.com/aws/aws-encryption-sdk/releases/go/encryption-sdk/awscryptographyencryptionsdksmithygeneratedtypes"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/branchkey"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
@@ -249,10 +247,9 @@ func newAdapterWithBase64KEK(keyMaterial string, logger *slog.Logger) (*AWSAdapt
 // Encrypt encrypts plaintext using envelope encryption with DEK + KEK wrapping.
 // Uses AWS Encryption SDK with AESGCMSIV authenticated encryption.
 // Context binding is enforced at both DEK and KEK layers.
-func (a *AWSAdapter) Encrypt(ctx context.Context, plaintext []byte, encryptionContext map[string]string) ([]byte, error) {
-	ctx, span := otel.Tracer("encryption").Start(ctx, "encryption.encrypt")
-	defer span.End()
-	span.SetAttributes(attribute.String("encryption.key_type", "aws_kms"))
+func (a *AWSAdapter) Encrypt(ctx context.Context, plaintext []byte, encryptionContext map[string]string) (_ []byte, err error) {
+	ctx, endSpan := startSpan(ctx, "encryption.encrypt")
+	defer func() { endSpan(err) }()
 
 	if a == nil || a.encryptionClient == nil {
 		if a != nil && a.logger != nil {
@@ -434,10 +431,9 @@ func (a *AWSAdapter) Encrypt(ctx context.Context, plaintext []byte, encryptionCo
 // - Context binding at DEK decryption layer
 // - Authentication tag verification
 // - DEK unwrapping with KEK using same context
-func (a *AWSAdapter) Decrypt(ctx context.Context, ciphertext []byte, encryptionContext map[string]string) ([]byte, error) {
-	ctx, span := otel.Tracer("encryption").Start(ctx, "encryption.decrypt")
-	defer span.End()
-	span.SetAttributes(attribute.String("encryption.key_type", "aws_kms"))
+func (a *AWSAdapter) Decrypt(ctx context.Context, ciphertext []byte, encryptionContext map[string]string) (_ []byte, err error) {
+	ctx, endSpan := startSpan(ctx, "encryption.decrypt")
+	defer func() { endSpan(err) }()
 
 	if a == nil || a.encryptionClient == nil {
 		if a != nil && a.logger != nil {

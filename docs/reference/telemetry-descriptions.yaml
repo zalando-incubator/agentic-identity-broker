@@ -178,6 +178,7 @@ attributes:
   db.system: Database that the storage call uses.
   dry_run: Whether the sweep is a dry run.
   encryption.key_type: Always `aws_kms`, also with a raw AES key.
+  encryption.outcome: "`canceled` when the caller canceled the operation. Absent otherwise. The span status stays unset."
   error.type: Class of the error. Set when the operation fails.
   error_kind: Storage error category for a failed ledger write, such as `timeout` or `conflict`.
   expiry: Access-token expiry class of the stored session.
