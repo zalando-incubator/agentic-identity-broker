@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Broker interface {
@@ -55,7 +56,7 @@ func NewGate(cache *Cache, broker Broker, logger *slog.Logger) *Gate {
 }
 
 func (g *Gate) Evaluate(ctx context.Context, invocation Invocation) (outcome Outcome) {
-	ctx, span := otel.Tracer("extproc").Start(ctx, "extproc.approval.gate")
+	ctx, span := otel.Tracer("extproc").Start(ctx, "extproc.approval.gate", trace.WithSpanKind(trace.SpanKindInternal))
 	defer func() {
 		approvalOutcome := "deny"
 		if outcome.Proceed {
