@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -301,9 +302,7 @@ func (f *grantDiagnosticsFixture) AssertPrivateObservation(observation map[strin
 		f.Upstream.GetPrivateKeyPEM(),
 		grantDiagnosticPrivateClaim,
 		grantDiagnosticPrivateProfile,
-		f.Agent.DisplayName,
 		f.Agent.Description,
-		f.PermissionSet.Name,
 		f.PermissionSet.Description,
 		"PROVIDER_ACCESS_SENTINEL",
 		"PROVIDER_REFRESH_SENTINEL",
@@ -322,6 +321,14 @@ func (f *grantDiagnosticsFixture) AssertPrivateObservation(observation map[strin
 	for _, value := range forbidden {
 		Expect(strings.Contains(string(encoded), value)).To(BeFalse(), "observation must not contain private material")
 	}
+	if observation["event"] == "consent.grant.revoked" {
+		outsideReferences := maps.Clone(observation)
+		delete(outsideReferences, "references")
+		encoded, err = json.Marshal(outsideReferences)
+		Expect(err).NotTo(HaveOccurred())
+	}
+	Expect(string(encoded)).NotTo(ContainSubstring(f.Agent.DisplayName))
+	Expect(string(encoded)).NotTo(ContainSubstring(f.PermissionSet.Name))
 }
 
 func grantDiagnosticResponseTrace(response *http.Response) string {
@@ -357,7 +364,7 @@ func (f *grantDiagnosticsFixture) LifecycleRecords() []map[string]any {
 	fields := map[string]string{
 		"consent.grant.created":                "principal agent_id grant_id valid_until created_at updated_at granted_permission_sets",
 		"consent.grant.updated":                "principal agent_id grant_id valid_until created_at updated_at granted_permission_sets previous_observed_valid_until previous_observed_updated_at previous_observed_granted_permission_sets",
-		"consent.grant.revoked":                "principal agent_id grant_id valid_until updated_at granted_permission_sets revoked_at",
+		"consent.grant.revoked":                "principal agent_id grant_id valid_until updated_at granted_permission_sets revoked_at references references_truncated",
 		"agents.agent.created":                 "agent_id permission_sets service_requirements",
 		"agents.agent.updated":                 "agent_id permission_sets service_requirements previous_observed_permission_sets previous_observed_service_requirements previous_observed_updated_at",
 		"agents.agent.deleted":                 "agent_id",
@@ -963,6 +970,14 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		Expect(fixture.LifecycleEvents()).To(Equal([]string{"consent.grant.revoked"}))
 		record := fixture.LifecycleRecords()[0]
 		fixture.AssertGrantAudit(record, grant)
+		wantReferences := []any{
+			map[string]any{"type": "agent", "id": fixture.Agent.ID.String(), "display_name": fixture.Agent.DisplayName},
+			map[string]any{"type": "permission_set", "id": fixture.PermissionSet.ID.String(), "display_name": fixture.PermissionSet.Name},
+		}
+		for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{fixture.S1, fixture.S2, fixture.S0} {
+			wantReferences = append(wantReferences, map[string]any{"type": "service", "id": service.ID.String(), "display_name": service.DisplayName})
+		}
+		Expect(record["references"]).To(ConsistOf(wantReferences))
 		fixture.AssertAuditIdentity(record, fixture.Principal.String(), traceID)
 		revokedAt, ok := record["revoked_at"].(string)
 		Expect(ok).To(BeTrue())

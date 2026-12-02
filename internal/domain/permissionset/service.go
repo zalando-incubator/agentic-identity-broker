@@ -209,6 +209,11 @@ func (s *Service) GetByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*st
 	return result, nil
 }
 
+// GetUncachedByIDs reads current permission sets without the local cache.
+func (s *Service) GetUncachedByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+	return s.repo.GetByIDs(ctx, ids)
+}
+
 // Update updates an existing permission set.
 // Emits a structured audit log entry on success.
 // Invalidates cache entry.

@@ -94,7 +94,7 @@ func TestService_RevocationInvalidatesRefreshSessions(t *testing.T) {
 					refreshRepo = failingConsentRefreshRepo{refresh, failureErr}
 				}
 				var logs bytes.Buffer
-				svc := consent.NewService(nil, nil, grantRepo, nil, refreshRepo, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
+				svc := consent.NewService(memory.NewAgentRepository(), nil, grantRepo, nil, refreshRepo, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
 				var err error
 				if userFacing {
 					err = svc.RevokeConsentForPrincipal(ctx, principal, agentID)

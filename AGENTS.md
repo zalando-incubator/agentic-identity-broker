@@ -219,7 +219,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261125-154231 | `adrs/20261125-154231-service-accounts-stored-jwt.md` | Service accounts on third-party services: stored JWT checked for form only and never verified (not a Principle I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050` |
 | 20261127-130441 | `adrs/20261127-130441-object-labels-annotations.md` | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts; strict `jsontext` decoding, reserved `agenticidentitybroker.dev` prefix, per-resource write semantics, migrations `051` and `052`, no runtime effect; extends `047-unique-agent-external-id-reconcile` |
 | 20261118-125900-domain-events-as-typed-log-records | `adrs/20261118-125900-domain-events-as-typed-log-records.md` | Typed audit records for selected domain events enter the ledger after commit |
-| 20261202-115313 | `adrs/20261202-115313-domain-event-references.md` | Proposed: canonical `references` list of `type`, `id`, and display-name snapshot for related objects in typed audit records; extends `20261118-125900-domain-events-as-typed-log-records` |
+| 20261202-115313 | `adrs/20261202-115313-domain-event-references.md` | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records`. |
 
 ## Domain Glossary
 

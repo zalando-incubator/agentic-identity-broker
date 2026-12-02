@@ -404,7 +404,7 @@ The domain mutation service emits one operational audit record after a committed
 | `event` | Purpose-limited fields |
 |---|---|
 | `consent.grant.created`, `consent.grant.updated` | Owner `principal`, `agent_id`, committed `grant_id`, `valid_until`, `created_at`, `updated_at`, and typed `{permission_set_id, included_service_ids}` entries. |
-| `consent.grant.revoked` | Atomically deleted grant's owner, IDs, validity, update time and granted entries, plus `revoked_at`. Failed refresh cleanup additionally adds `refresh_cleanup=failed`. |
+| `consent.grant.revoked` | Deleted grant's owner, IDs, validity, update time, and granted entries. Includes `revoked_at` and available related names in `references`. Failed refresh cleanup adds `refresh_cleanup=failed`. |
 | `agents.agent.created`, `agents.agent.updated` | Registered `agent_id`, typed `permission_sets`, and `service_requirements` with service ID, requirement type, required scopes and all-scopes flag. |
 | `agents.agent.deleted` | The primary agent ID actually deleted; no inferred grant cascade count or per-grant revocation claim. |
 | `permissionset.permission_set.created`, `permissionset.permission_set.updated` | `permission_set_id` and typed `service_scopes`. |

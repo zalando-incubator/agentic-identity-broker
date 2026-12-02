@@ -1,6 +1,6 @@
 # Domain Event References with Display-Name Snapshots
 
-**Status**: Proposed
+**Status**: Accepted
 **Date**: 2026-12-02
 **Issue**: [#612](https://github.com/zalando-incubator/agentic-identity-broker/issues/612)
 **Extends**: `20261118-125900-domain-events-as-typed-log-records` (Decision 4). It supersedes no decision.

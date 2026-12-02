@@ -62,6 +62,8 @@ ledger table. The test needs no consumer API.
 1. **Given** the ledger is enabled and Alice has created a grant for an agent, **When** Alice
    revokes the grant, **Then** the ledger has exactly one row for `consent.grant.revoked`.
    The row has Alice as principal and actor, the broker's trace ID for the request, and the agent ID and grant ID as attributes.
+   The row names the agent, granted permission sets, and included services in `references`.
+   Later renames and deletions leave the row unchanged, as required by [20261202-115313-domain-event-references](../../adrs/20261202-115313-domain-event-references.md).
    The grant creation audit record has no typed definition and adds no row.
 2. **Given** the ledger is enabled and Alice has revoked her grant for an agent, **When** Alice
    revokes the grant again and receives `404`, **Then** the ledger still has exactly one row.

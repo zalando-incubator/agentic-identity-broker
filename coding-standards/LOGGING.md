@@ -68,6 +68,8 @@ oauth2_server.token.issued
 | Error | `error` | The `error` value. Do not use `err` or `cause`. Refer to section 4. |
 | Error classification | `error_kind` | Enumerated value |
 | Entity ID | `<entity>_id` | Typed ID, for example `agent_id`, `service_id`, `grant_id`, `session_id`, `approval_id` |
+| Related objects | `references` | List of Event References, each with `type`, `id`, and `display_name` |
+| Omitted references | `references_truncated` | `true` when the record has more than 64 distinct references. Omit otherwise. |
 | Key ID | `kid` | String |
 | Resource owner | `principal` | `id.Principal`. Refer to section 5. |
 | Operator | `operator_principal` | `id.Principal`. Refer to section 5. |
@@ -80,6 +82,7 @@ oauth2_server.token.issued
 | Operation | `operation` | Enumerated value, for example `encrypt`, `decrypt` |
 
 - An attribute that a dashboard groups by must have a closed value set. Use typed string constants.
+- An Event Reference has a closed `type` (`agent`, `permission_set`, or `service`), a typed entity `id` as a string, and an operator-defined `display_name`. The name is limited to 255 bytes at a UTF-8 character boundary. `domainevent` sorts by `type` and `id`, removes duplicates, and keeps the first 64. See [20261202-115313-domain-event-references](../adrs/20261202-115313-domain-event-references.md).
 
 ## 3. Levels
 
@@ -209,6 +212,7 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 - If an audit record reports a state change, write it after the mutation commits. Do not write a success record for an operation that changed nothing.
 - Do not write an audit record inside a storage transaction. The record can reach the sinks before commit. If the transaction rolls back, the record reports a change that did not happen.
 - Each audit record contains `event`, the IDs of the affected resources, and `principal` or `operator_principal`.
+- A typed audit record names its related objects through `references`. The emitting service reads operator-defined names through existing ports. Keep the affected resource IDs, IDs that readers group or filter by, and event-specific relationships in their existing attributes.
 - Use a `*Context` method. The context supplies `trace_id`, `actor`, and `calling_peer`.
 - Use the prefix `previous_observed_` for state that the operation read before the write.
 - Write an audit record for each security-critical operation (Constitution Principle I). These include create, update, and delete of credentials, grants, and keys; token issuance; and authentication and authorization failures.

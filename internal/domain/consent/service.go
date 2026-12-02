@@ -46,6 +46,7 @@ var (
 type PermissionSetQuerier interface {
 	ValidateIDs(ctx context.Context, ids []id.PermissionSetID) error
 	GetByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error)
+	GetUncachedByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error)
 }
 
 // Service provides consent management business logic.
@@ -662,6 +663,7 @@ func (s *Service) RevokeConsentForPrincipal(ctx context.Context, principal id.Pr
 	if err != nil {
 		attrs = append(attrs, slog.String("refresh_cleanup", "failed"))
 	}
+	attrs = s.grantRevocationReferences(ctx, grant).AppendAttrs(attrs)
 	s.logger.LogAttrs(ctx, slog.LevelInfo, "grant revoked", attrs...)
 	return err
 }
