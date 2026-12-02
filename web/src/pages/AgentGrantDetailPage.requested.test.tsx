@@ -7,6 +7,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { AgentGrantDetailPage } from './AgentGrantDetailPage';
+import { saveConsentSelections } from '../services/storage/session';
 import { ToastProvider } from '../components/ui/Toast';
 import * as useAgentGrantsModule from '../hooks/useAgentGrants';
 import * as useConsentModule from '../hooks/useConsent';
@@ -344,6 +345,31 @@ describe('AgentGrantDetailPage — requested services', () => {
     rerender(page());
 
     expect(screen.getByRole('checkbox', { name: 'Specific end date' })).toBeChecked();
+  });
+
+  it.each([
+    ['restores an explicitly emptied selection', {}, 'false'],
+    ['falls back to the saved grant when the selection was not changed', undefined, 'true'],
+  ] as const)('after Login %s', (_, selections, readChecked) => {
+    const returnURL = `${window.location.origin}/agents/agent-1?session_token=sealed`;
+    const stateID = saveConsentSelections(selections, github, returnURL);
+    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue({
+      agent: agent(coverage('usable')),
+      services, cimdMeta: null,
+      grants: { ...grant, granted_permission_sets: { identity: [identity], read: [github] } },
+      loading: false, error: null, refetch: vi.fn(),
+    } as never);
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={[`/agents/agent-1?success=true&consent_state_id=${stateID}&service_id=${github}`]}>
+          <Routes>
+            <Route path="*" element={<AgentGrantDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    expect(screen.getByRole('switch', { name: 'Toggle GitHub Read Access' })).toHaveAttribute('aria-checked', readChecked);
   });
 
   it('explains that a request no offered set covers cannot be allowed here', () => {

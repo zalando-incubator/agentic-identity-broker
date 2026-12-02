@@ -60,10 +60,7 @@ export function AgentGrantDetailPage() {
   const returnURL = callbackState ? new URL(callbackState.returnURL) : undefined;
   const activeCallbackState =
     returnURL?.pathname === location.pathname ? callbackState : undefined;
-  const restoredSelections =
-    activeCallbackState && Object.keys(activeCallbackState.selections).length > 0
-      ? activeCallbackState.selections
-      : undefined;
+  const restoredSelections = activeCallbackState?.selections;
   const sessionToken =
     (activeCallbackState
       ? returnURL?.searchParams.get('session_token')
@@ -295,14 +292,14 @@ export function AgentGrantDetailPage() {
       currentUrl.searchParams.delete('service_id');
       const redirectURI = `${currentUrl.origin}${currentUrl.pathname}`;
 
-      const hasSelections = Object.keys(perPsIncludedServiceIds).length > 0;
+      const hasSelections = selectionReported;
       if (!hasSelections && !currentUrl.search && !currentUrl.hash) {
         window.location.href = `/api/third-party/${serviceId}/oauth2/authorize?redirect_uri=${encodeURIComponent(redirectURI)}`;
         return;
       }
 
       const stateID = saveConsentSelections(
-        perPsIncludedServiceIds,
+        hasSelections ? perPsIncludedServiceIds : undefined,
         serviceId,
         currentUrl.toString(),
       );
@@ -332,7 +329,7 @@ export function AgentGrantDetailPage() {
       document.body.appendChild(form);
       form.submit();
     },
-    [perPsIncludedServiceIds, showToast],
+    [perPsIncludedServiceIds, selectionReported, showToast],
   );
 
   // Handle full grant deletion (Revoke All Access button)
