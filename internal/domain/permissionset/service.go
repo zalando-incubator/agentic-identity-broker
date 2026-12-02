@@ -126,7 +126,7 @@ func (s *Service) CanonicalIDs(ctx context.Context, ids []id.PermissionSetID) (m
 // Emits a structured audit log entry on success.
 func (s *Service) Create(ctx context.Context, ps *storage.PermissionSet) error {
 	if err := ps.ValidateForCreate(); err != nil {
-		return err
+		return storage.NewStorageError("CreatePermissionSet", storage.ErrorKindValidation, err, err.Error())
 	}
 	if _, err := s.resolveEntries(ctx, "CreatePermissionSet", ps.Capabilities); err != nil {
 		return err
@@ -231,7 +231,7 @@ func (s *Service) GetByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*st
 func (s *Service) Update(ctx context.Context, ps *storage.PermissionSet) error {
 	const operation = "UpdatePermissionSet"
 	if err := ps.Validate(); err != nil {
-		return err
+		return storage.NewStorageError(operation, storage.ErrorKindValidation, err, err.Error())
 	}
 	if _, err := s.resolveEntries(ctx, operation, ps.Capabilities); err != nil {
 		return err
