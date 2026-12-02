@@ -323,7 +323,6 @@ Use the `extproc` scope.
 Record exchange diagnostics on spans and metrics only through the bounded `token_exchange.*` attributes.
 Set a principal on a span only under a key that ends in `.principal`.
 The span pipeline from `telemetry.NewProvider` applies the principal policy.
-Until #356 adds that policy, do not add principal span attributes.
 
 ## Testing Conventions (this subtree)
 
