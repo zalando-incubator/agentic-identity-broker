@@ -2271,7 +2271,7 @@ Created in `internal/domain/oauth2session/sweep.go`.
 |---|---|
 | `access_evaluation.decision` | Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant. `error` is a failed request, with the status in `http.response.status_code`. |
 | `access_evaluation.max_age` | Number of seconds for which the caller can reuse the permit, as in the `Cache-Control` response header. Set only on a permit. The broker caps it at 60 seconds and at the grant expiry. |
-| `agent_id` | ID of the agent that requested the approvals. |
+| `agent_id` | ID of the agent that requested the approvals. Operators bound the set, because only the Admin API registers agents and each approval references a registered agent. |
 | `approval.agent_id` | ID of the agent that asked to call the tool. |
 | `approval.count` | Number of approvals in the list that the call returns. |
 | `approval.id` | ID of the tool approval. |
