@@ -23,7 +23,7 @@ Both directions run in one transaction (Principle IX). Neither carries `-- migra
 4. **Scopes and set entries**: `capability_service_scopes` gets `(capability_id, svc, scopes)`, copied from the row. `permission_set_capabilities` gets `(ps, capability_id, position, requirement_type)`, also copied from the row.
 5. **Grants**: Rewrite `user_grants.granted_permission_sets`. Every element `{permission_set_id, included_service_ids}` becomes `{permission_set_id, granted_capability_ids}`: each included service ID maps through `capability_migration_map`, in `included_service_ids` order. `updated_at` stays unchanged, because the grant's meaning is the same and `GrantDetails.updated_at` feeds `ExchangeResultBinding`.
    - **Guard**: If any included service has no mapping row (a stored grant referencing a service its set no longer defines), the migration raises an exception and aborts. Silently dropping the reference would narrow, and silently keeping it would be impossible. The exception message names the count only, never principals. FR-018 requires this abort, and the upgrade guide gives the detection query and the remediation: revoke the affected grants before upgrading.
-6. **Drop**: Drop `permission_set_service_scopes`.
+6. **View and drop**: Create the `user_grant_included_services` view from data-model.md, then drop `permission_set_service_scopes`.
 7. **Agents**: Leave `agents.permission_sets` unchanged (FR-007).
 
 ### Generated capability canonical IDs (FR-019)
@@ -57,7 +57,7 @@ Journey 2 example: the set `ops-tools` and the services `github-production` and 
    The messages name counts and the condition, never principals or scopes.
 2. **Recreate the service-scope table**: Recreate `permission_set_service_scopes` with its migration-020 shape, including the `requirement_type` default. Fill it from `permission_set_capabilities` joined to `capability_service_scopes`, with `(set, service, scopes, requirement_type)`.
 3. **Grants**: Rewrite each grant element to `{permission_set_id, included_service_ids}`, where each capability ID maps to its single service in the stored order. `updated_at` stays unchanged.
-4. **Drop**: Drop `permission_set_capabilities`, `capability_service_scopes`, `capabilities` and `capability_groups`.
+4. **Drop**: Drop the `user_grant_included_services` view, then `permission_set_capabilities`, `capability_service_scopes`, `capabilities` and `capability_groups`.
 
 ### What the down migration loses
 

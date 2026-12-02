@@ -17,7 +17,7 @@ Each section records a decision, its rationale, and the alternatives considered.
 
 ## R1. Bounded context and domain packaging
 
-**Decision**: Add `internal/domain/capability/` with a `Service` that owns the Capability Group aggregate (CRUD, canonical-ID resolution, deletion protection). Storage entities live in `internal/domain/storage/capability.go` beside `PermissionSet`. `permissionset.Service` validates capability entries through a narrow `CapabilityResolver` interface (`GetByIDs`), the same way `agents.Service` depends on `PermissionSetResolver`.
+**Decision**: Add `internal/domain/capability/` with a `Service` that owns the Capability Group aggregate (CRUD, canonical-ID resolution, deletion protection). Storage entities live in `internal/domain/storage/capability.go` beside `PermissionSet`. `capability.Service` implements a narrow, cached `capability.Resolver` (`GetByIDs`). `internal/app/builder.go` injects it into `permissionset`, `agents`, `consent` and `tokenexchange`, the same way `agents.Service` depends on `PermissionSetResolver`. The pure capability rules live in `capability/rules.go` (R4).
 
 **Rationale**: Operators manage capability groups independently of permission sets. Groups have their own lifecycle, identity, invariants and Admin resources, so they satisfy Principle VI's "genuinely independent bounded context". Narrow resolver interfaces keep the dependency one-way: permission sets reference capabilities, never the reverse.
 
@@ -41,17 +41,21 @@ Each section records a decision, its rationale, and the alternatives considered.
 
 - Deleting a capability, either by removing it from its group in a `PUT` or by deleting the group, returns `409` if any permission set includes it or any active grant references it. The PostgreSQL adapter re-checks inside a serializable transaction, in the same way as `permission_set_repository.deleteInSerializableTx`. Grant references are found with `granted_permission_sets @> '[{"granted_capability_ids":["<uuid>"]}]'`, which the existing GIN index `idx_grants_permission_sets` serves.
 - A permission set update MAY drop a capability that grants reference. Exchange then fails closed for those grants (US3.4).
-- A permission set update MUST be rejected with `409` when it would invalidate an agent entry under FR-005. That happens when the update drops a capability that an agent entry lists, or makes mandatory a capability that an agent entry marks optional. This mirrors FR-005's ban on silent overrides (SR-003).
+- A permission set update MUST be rejected with `409` when it would invalidate an agent that declares the set (FR-021). That happens when the update drops a capability that an agent entry lists, makes mandatory a capability that an agent entry marks optional, or leaves an agent's service requirement without a covering capability (`capability.UncoveredRequirements`, the rule that `agents.Service` applies on agent writes). This mirrors FR-005's ban on silent overrides (SR-003).
+- `permissionset.Service` evaluates the rule over the agents from `AgentPermissionSetReferenceRepository.ListByPermissionSet` and passes their IDs and `updated_at` to `PermissionSetRepository.Update`. The PostgreSQL adapter only re-checks, in a serializable transaction, that the referencing agents are unchanged, and returns `ErrorKindConflict` otherwise. The rule itself never runs in an adapter.
+- A group `PUT` cannot add a service to, or remove one from, an existing capability (FR-022, `400`). Without this, adding a service to a granted capability would silently extend existing grants to a service the user never included, because grants store capability IDs, not services. Capability service sets are therefore never a source of coverage changes, and agent coverage changes only through set updates.
 
 **Rationale**: The spec requires grant-referenced capabilities to be undeletable but lets sets change (US3.4 needs that state to exist). Rejecting set changes that would invalidate agent entries keeps every stored agent valid without a silent rewrite.
 
-**Alternatives considered**: Silently pruning agent entries on set update would be a silent narrowing or relaxation, which SR-003 forbids. Blocking every set change that a grant depends on would freeze sets and make US3.4 unreachable.
+**Alternatives considered**: Silently pruning agent entries on set update would be a silent narrowing or relaxation, which SR-003 forbids. Blocking every set change that a grant depends on would freeze sets and make US3.4 unreachable. For service changes on a capability, blocking them only while an active grant holds the capability (`409`) was rejected: an expired or later grant would still widen when the capability is reused, and agent coverage would also need a capability-side check. Storing the consented services in each grant entry next to the capability IDs was rejected: it keeps a second scope model that FR-009 removes.
 
 ## R4. Effective capabilities for an agent (FR-005 – FR-007)
 
-**Decision**: `permissionset` exposes a pure domain function. Given a set and an agent entry, it returns the agent's effective capability list: the agent entry's list, or every set entry when the agent entry has none. Each element carries its effective requirement type: mandatory if the set entry or the agent entry says mandatory. Consent, token exchange, the AuthZEN projection, the end-user consent view and agent validation all use it.
+**Decision**: `capability.Effective(set, agentEntry)` is a pure domain function in `internal/domain/capability/rules.go`. It returns the agent's effective capability list: the agent entry's list, or every set entry when the agent entry has none. Each element carries its effective requirement type: mandatory if the set entry or the agent entry says mandatory. The same file owns the other capability rules: `ForIncludedServices` (R5), `ServiceView` (R6), `IncludedServices` (FR-015) and `UncoveredRequirements` (R3). The table in data-model.md § Rule ownership lists the callers. Consent, token exchange, `servicescope`, the AuthZEN projection, the end-user consent view, agent validation and set validation all use these functions, and none re-implements them.
 
-**Rationale**: One function prevents the five readers from disagreeing. It is domain logic, so it lives in the domain and not in handlers (Principle VI, logic leakage).
+**Rationale**: One owner prevents the readers from disagreeing, both in Go and, through the `user_grant_included_services` view, in SQL. The rules belong to the capability bounded context, not to the cached `permissionset` service. `rules.go` imports only `id` and `storage`, so `servicescope` (the coverage owner under ADR `20261106-141214-virtual-service-scopes` D3) can call it without depending on any service. It is domain logic, so it lives in the domain and not in handlers (Principle VI, logic leakage).
+
+**Alternatives considered**: Keeping `EffectiveCapabilities` in `permissionset` would make `servicescope`, `consent` and `tokenexchange` depend on a cached service package for a pure rule. Hydrating `PermissionSet` with full capability definitions was rejected: it would put capability data into the set cache, so set and capability changes would invalidate each other.
 
 ## R5. Grant creation through today's request shape (FR-010, US2.3)
 
@@ -83,7 +87,7 @@ Each section records a decision, its rationale, and the alternatives considered.
 - A service is listed if any effective capability needs it.
 - Its `requirement_type` is `mandatory` if any capability that is mandatory for the agent needs it, and `optional` otherwise.
 
-The grant read model's `granted_permission_sets` map is derived as the union of services of the granted capabilities (FR-015).
+The grant read model's `granted_permission_sets` map is derived as the union of services of the granted capabilities (FR-015). `consent.Service` returns both views ready to render, through `capability.ServiceView` and `capability.IncludedServices`. The consent handlers (`agent_detail_handler.go`, `grants_handler.go`), including the agent-detail eligibility fallback, only render them and read no capability data.
 
 **Rationale**: It keeps the response shape. The requirement per service becomes agent-specific, which the spec's first edge case requires: an agent that makes a capability mandatory makes its service mandatory for that agent.
 
@@ -114,7 +118,7 @@ The grant read model's `granted_permission_sets` map is derived as the union of 
 
 **Deployment order**: Upgrade the broker before ExtProc. An old ExtProc ignores the new member (ADR 048 drops unknown members), but a new ExtProc rejects permits from an old broker. Upgrade documentation must state this.
 
-**Binding and caches**: Neither `ExchangeResultBinding` nor the permit and token cache keys depend on permit content (`exchange_result_binding.go`, lines 13–18; `resolver.go`, lines 21–24). The new member therefore changes neither result reuse nor cache identity.
+**Binding and caches**: `ExchangeResultBinding` binds the permit principal, agent UUID, `resource.scopes` and `grant.updated_at` (ADR `048-authzen-delegation-pip` §10). It does not include `granted_capabilities`, and migration `055` keeps `grant.updated_at`. The permit and token cache keys do not depend on permit content (`resolver.go`, lines 21–24). The new member therefore changes neither result reuse nor cache identity.
 
 **Shape**: Each entry follows the `{id, canonical_id}` reference shape of the permit's `agent` and `permission_sets` entries, so policies use one style for every reference and may key on either identifier. Unlike those entries, `canonical_id` is always present, because capabilities require it.
 
@@ -237,11 +241,12 @@ The contract is in [contracts/observability.md](contracts/observability.md).
 
 **Decision**:
 
+- **Definitions**: `servicescope` takes capability definitions as a parameter, as it takes permission sets today, and calls the pure rules in `capability/rules.go`. It gains no resolver.
 - **Coverage**: `Cover` takes, for each grant entry, the granted capabilities that need the service. A set covers the service when at least one does, and its contribution is the union of their scopes for that service. Stale and undeclared capabilities return the existing `CoveragePermissionSetMissing` and undeclared outcomes (R7), so every consumer fails closed the same way.
-- **Consent candidates**: a declared set is a candidate for a requested service when one of the agent's effective capabilities (R4) needs it. Its contribution is the union of scopes of the capabilities that including the service would grant under FR-010. `RequestedServiceCoverage` and `supplied_required_scopes` keep their end-user shape (FR-013).
+- **Consent candidates**: a declared set is a candidate for a requested service when one of the agent's effective capabilities (R4) needs it. Its contribution is the union of scopes of the capabilities that including the service would grant under FR-010, computed by `capability.ForIncludedServices`, the function that `GrantConsent` uses to store them. `RequestedServiceCoverage` and `supplied_required_scopes` keep their end-user shape (FR-013).
 - **Eligibility**: with no service requirements, eligible services are those needed by the capabilities of the agent's declared sets.
 - **Consent order**: `GrantConsent` derives the granted capabilities (R5) before `validateRequestedServices` evaluates the submission, so requested services are judged against what will be stored.
-- **Derived readers**: `consent/check.go` (impersonation's usable-session check over grant-included services), the AuthZEN projection and `postgres/thirdparty_provider.go` (dependent agents of a service session) read included services through the derived view (data model, derived included services).
+- **Derived readers**: `consent/check.go` (impersonation's usable-session check over grant-included services), the AuthZEN projection and `postgres/thirdparty_provider.go` (dependent agents of a service session) read included services through `capability.IncludedServices` in Go or the `user_grant_included_services` view in SQL (data-model.md § Rule ownership).
 - **Not affected**: Service-Scope Bindings (migration `054`) hold service UUIDs only. VSS grammar, discovery, challenges and refresh re-checks are unchanged. A VSS still never grants scopes or selects sets.
 
 **ADR fit**: The VSS ADRs state coverage in terms of "a selected permission set covers that service" and "the effective selected permission-set union". They name neither field. The capability model keeps both meanings and changes only how a set's per-service contribution is computed. The new ADR records this, and no VSS decision is superseded.

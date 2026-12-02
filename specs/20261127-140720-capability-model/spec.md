@@ -45,11 +45,11 @@ The operator then composes permission sets from capability entries, and can tigh
 **Acceptance Scenarios**:
 
 1. **US1.1 — Create a group with capabilities**: **Given** an authorized operator, **When** the operator creates group `google-calendar` with *View events* (`read_only: true`) and *Create and edit events*, each with at least one service scope, **Then** Admin reads and listings return both capabilities, their canonical IDs, flags and service scopes.
-2. **US1.2 — Capability validation**: **Given** a capability request without a canonical ID, with a canonical ID that another capability uses, with a UUID-shaped or non-URL-safe canonical ID, or without service scopes, **When** it is submitted, **Then** it is rejected with `400`. Nothing is stored.
+2. **US1.2 — Capability validation**: **Given** a capability request without a canonical ID, with a canonical ID that another capability uses, with a UUID-shaped or non-URL-safe canonical ID, or without service scopes, or a group `PUT` that adds or removes a service of an existing capability, **When** it is submitted, **Then** it is rejected with `400`. Nothing is stored or changed (FR-022).
 3. **US1.3 — Compose a set**: **Given** existing capabilities, **When** the operator creates a permission set with capability entries `{capability_id, requirement_type}`, **Then** the set is stored. An empty entry list, a duplicate entry, or a request that still sends the pre-`4.0.0` `service_scopes` field is rejected with `400`. The broker accepts any number of entries.
 4. **US1.4 — Agent entries tighten, never relax**: **Given** a set that marks a capability mandatory, **When** an operator saves an agent entry that marks the same capability optional, **Then** the request is rejected with `400`. Restating mandatory, tightening optional to mandatory, and listing a subset of the set's entries are accepted. An entry that lists a capability the set does not include is rejected.
 5. **US1.5 — Referenced entities cannot be deleted**: **Given** a capability that a permission set or an active grant references, **When** the operator deletes it or its group, **Then** the broker responds `409` and nothing changes. The same applies to permission sets today. An expired grant does not block the deletion.
-6. **US1.6 — Set updates cannot invalidate agent entries**: **Given** an agent entry that lists *Create and edit events* as optional, **When** the operator updates the set so that it drops that capability, or marks it mandatory, **Then** the broker responds `409` and nothing changes. **When** the operator drops a capability that only grants reference, **Then** the update succeeds, and those grants fail closed at exchange (US3.4).
+6. **US1.6 — Set updates cannot invalidate agent entries**: **Given** an agent entry that lists *Create and edit events* as optional, **When** the operator updates the set so that it drops that capability, marks it mandatory, or drops the only capability that covers a service the agent requires, **Then** the broker responds `409` and nothing changes. **When** the operator drops a capability that only grants reference, **Then** the update succeeds, and those grants fail closed at exchange (US3.4).
 
 ### User Story 2 - Existing Permission Sets and Grants Keep Working After Upgrade (Priority: P1)
 
@@ -429,13 +429,14 @@ The request and response bodies are unchanged. The broker stores every capabilit
 **Capability model**
 
 - **FR-001**: Operators MUST be able to create, read, update, list and delete **capability groups**. A group has a name, a description and an optional canonical ID, and it owns its capabilities.
-- **FR-002**: Each **capability** MUST belong to exactly one group. It has a required canonical ID that is unique across all capabilities and follows the existing canonical-ID rules (1–128 characters, URL-safe, not UUID-shaped). It also has a name, a description, a `read_only` flag, and at least one service scope `{service_id, scopes[]}`.
+- **FR-002**: Each **capability** MUST belong to exactly one group. It has a required canonical ID that is unique across all capabilities and follows the existing canonical-ID rules (1–128 characters, URL-safe, not UUID-shaped). It also has a name, a description, a `read_only` flag, and at least one service scope `{service_id, scopes[]}`. `read_only` is the operator's classification of the capability: the broker stores and returns it, never verifies it against the scopes, and does not act on it in this feature.
 - **FR-003**: A permission set MUST include one or more capability entries `{capability_id, requirement_type}` with no duplicates, and the broker MUST set no upper bound on their number. These entries replace the set's direct service scopes.
 - **FR-004**: The same capability MAY be included by several permission sets.
 - **FR-005**: An agent's permission-set entry MAY list capability entries `{capability_id, requirement_type}`. They MUST be a subset of the set's entries with no duplicates. An agent entry MUST NOT mark optional a capability that the set marks mandatory, and the broker MUST reject such an entry with a validation error instead of silently overriding it.
-- **FR-006**: A capability is mandatory for an agent when the set's entry or the agent's entry marks it mandatory.
+- **FR-006**: A capability is mandatory for an agent when the set's entry or the agent's entry marks it mandatory. Capability requirement types replace today's per-service requirement type inside a set and nothing else. The agent's set-entry `requirement_type` (whether the user must grant the set) and the agent's service requirements (provider scope ceiling, coverage and session needs) keep today's meanings. A mandatory capability in an optional set is therefore mandatory only when the user grants the set, as a mandatory service inside an optional set is today.
 - **FR-007**: An agent entry without a capability list MUST mean every capability in the set, with the set's requirement types.
-- **FR-021**: A permission set update MUST be rejected with `409`, and leave the set unchanged, when it would invalidate an agent entry under FR-005: it drops a capability that an agent entry lists, or makes mandatory a capability that an agent entry marks optional. The broker MUST NOT rewrite agent entries to fit. An update MAY drop a capability that only grants reference; those grants then fail closed under FR-012.
+- **FR-021**: A permission set update MUST be rejected with `409`, and leave the set unchanged, when it would invalidate an agent that declares the set: it drops a capability that an agent entry lists, makes mandatory a capability that an agent entry marks optional (FR-005), or leaves one of the agent's service requirements without a covering capability in its declared sets. The broker MUST NOT rewrite agent entries to fit. An update MAY drop a capability that only grants reference; those grants then fail closed under FR-012.
+- **FR-022**: The set of services that a capability needs MUST be fixed when the capability is created. A group `PUT` that adds a service to, or removes a service from, an existing capability MUST be rejected with `400` and change nothing. The scopes within each of its services MAY change, as a set's scopes for a service may change today. An operator who needs a different set of services creates a new capability. This keeps a grant from ever covering a service that the user did not include (FR-010).
 - **FR-008**: The broker MUST reject with `409`, and leave unchanged, the deletion of a capability that any permission set or any active (unexpired) grant references, and the deletion of a group that owns such a capability. This matches today's permission-set deletion rule. Expired grants do not block deletion.
 
 **Grants and token exchange**
@@ -498,7 +499,7 @@ classDiagram
     bool read_only
     List~ServiceScope~ service_scopes
   }
-  class ServiceScope {
+  class CapabilityServiceScope {
     UUID service_id
     List~String~ scopes
   }
@@ -518,7 +519,7 @@ classDiagram
   PermissionSet "1" *-- "1..*" CapabilityEntry : includes
   CapabilityEntry ..> Capability : references
   CapabilityGroup "1" *-- "1..*" Capability : owns
-  Capability "1" *-- "1..*" ServiceScope : carries
+  Capability "1" *-- "1..*" CapabilityServiceScope : carries
   UserGrant "1" *-- "0..*" GrantedPermissionSetEntry : grants
   GrantedPermissionSetEntry ..> Capability : granted subset
 ```
@@ -536,9 +537,10 @@ flowchart LR
 
 **Entities**:
 
-- **Capability**: An operator-defined unit of agent behaviour that a grant can hold or withhold. Its canonical ID is the policy key and never replaces its UUID in storage or references. Invariants: it belongs to exactly one group, it has at least one service scope, and its canonical ID is unique.
-- **Capability Group**: Aggregate root that owns capabilities. Feature 2 uses its name as a consent-screen heading.
-- **Permission Set** (changed): Still the unit that users see, but now composed of capability entries instead of service scopes.
+- **Capability**: An operator-defined unit of agent behaviour that a grant can hold or withhold and that policy matches by canonical ID. Its canonical ID is the policy key and never replaces its UUID in storage or references. Invariants: it belongs to exactly one group, it has at least one service scope, its set of services is fixed (FR-022), and its canonical ID is unique.
+- **Capability Group**: Aggregate root that owns capabilities. It is the operator's catalogue unit and has no runtime meaning: agents never declare it and grants never reference it. Feature 2 uses its name as a consent-screen heading.
+- **Permission Set** (changed): Still the unit that agents declare and users consent to, now composed of capability entries instead of service scopes. A capability can appear in several sets; a group owns it in exactly one.
+- **Capability Service Scope**: One `{service_id, scopes[]}` pair of a capability. It replaces the permission set's former ServiceScope and is unrelated to a Virtual Service Scope or a Service-Scope Binding.
 
 **Aggregates**:
 
@@ -550,11 +552,13 @@ flowchart LR
 
 **Domain Events**: Changes to capability groups and capabilities are audited like other Admin API mutations. Grant audit events include the granted capability IDs.
 
-*New glossary terms for `ARCHITECTURE.md`: Capability, Capability Group, Capability Entry.*
+*New glossary terms for `ARCHITECTURE.md`: Capability, Capability Group, Capability Entry, Capability Service Scope, Effective Capability. Revised: PermissionSet, AgentPermissionSetEntry, GrantedPermissionSetEntry, Grant Context, and Canonical ID, which becomes required, globally unique and a runtime policy key for capabilities. ServiceScope is removed.*
+
+**Effective Capability**: A capability of a permission set as it applies to one agent, with its requirement type for that agent (FR-005–FR-007).
 
 ### API Requirements
 
-- **API-001**: The Admin API (`api/admin/openapi.yaml`) MUST add capability-group resources with nested capabilities, replace permission-set `service_scopes` with `capabilities[]`, and add optional `capabilities[]` to agent permission-set entries. This breaks the current Admin API `3.1.0`, so the version MUST move to `4.0.0` on the existing routes, following the precedent of ADR `047-unique-agent-external-id-reconcile`. Permission-set responses MUST NOT include `service_scopes`, and a create or update request that sends `service_scopes` MUST be rejected with `400`. The API keeps no compatibility write path or deprecated read-only field.
+- **API-001**: The Admin API (`api/admin/openapi.yaml`) MUST add capability-group resources with nested capabilities, replace permission-set `service_scopes` with `capabilities[]`, and add optional `capabilities[]` to agent permission-set entries. Permission sets keep their Object Metadata (`metadata`, ADR `20261127-130441-object-labels-annotations`) unchanged. Capability groups carry no `metadata` in this feature; adding it later is an additive change. This breaks the current Admin API `3.1.0`, so the version MUST move to `4.0.0` on the existing routes, following the precedent of ADR `047-unique-agent-external-id-reconcile`. Permission-set responses MUST NOT include `service_scopes`, and a create or update request that sends `service_scopes` MUST be rejected with `400`. The API keeps no compatibility write path or deprecated read-only field.
 - **API-002**: The AuthZEN delegation permit MUST carry the granted capabilities as `{id, canonical_id}` references (FR-014, FR-016). The token-exchange response MUST stay unchanged. Existing permit members keep their meaning.
 - **API-003**: The end-user grant request and response MUST stay unchanged (FR-010, FR-013).
 - **API-004**: All API changes MUST follow the Zalando RESTful API Guidelines and receive stakeholder approval before implementation (Constitution IV, X).

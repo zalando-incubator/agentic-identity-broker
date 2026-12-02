@@ -39,8 +39,8 @@ Add both to `uuidTypes` in `internal/domain/id/gen_ids.go`, regenerate `uuid_ids
 | `CanonicalID` | `string` | **Required**; `canonical.Validate` (1–128, `[A-Za-z0-9._-]`, not UUID-shaped); globally unique |
 | `Name` | `string` | Required, ≤255 |
 | `Description` | `string` | Required |
-| `ReadOnly` | `bool` | Required in the API (no default) |
-| `ServiceScopes` | `[]CapabilityServiceScope` | At least one; no duplicate `ServiceID` |
+| `ReadOnly` | `bool` | Required in the API (no default). The operator's classification: stored and returned, never verified against `ServiceScopes`, and not acted on in this feature (FR-002) |
+| `ServiceScopes` | `[]CapabilityServiceScope` | At least one; no duplicate `ServiceID`. The set of `ServiceID`s is fixed after creation: a `PUT` that adds or removes one for an existing capability is `400` (FR-022). Scopes within a service may change |
 
 ### CapabilityServiceScope (value object)
 
@@ -77,9 +77,23 @@ The `ServiceScopes []ServiceScope` field is replaced by `Capabilities []Capabili
 
 ## Derived views (domain functions, no storage)
 
+### Rule ownership
+
+Every capability rule below is a pure function in `internal/domain/capability/rules.go`, which imports only `id` and `storage`. No other package re-implements one:
+
+| Function | Rule | Callers |
+|---|---|---|
+| `Effective(set, agentEntry)` | Effective capabilities (FR-005–FR-007) | `permissionset`, `agents`, `consent`, `servicescope`, `tokenexchange` |
+| `ForIncludedServices(effective, defs, included)` | Capabilities that an included-service request grants, and its two rejections (FR-010, research R5) | `consent.GrantConsent`, `servicescope` consent candidates |
+| `ServiceView(effective, defs)` | Listed services and their per-agent requirement type (research R6) | `consent` read models |
+| `IncludedServices(grantedIDs, defs)` | Derived included services of a grant entry (FR-015) | `consent`, `servicescope.Cover`, `tokenexchange`, memory adapter |
+| `UncoveredRequirements(agent, sets, defs)` | Service requirements no declared set covers through a capability | `agents` (agent write), `permissionset` (set update, FR-021) |
+
+`defs` is a `map[id.CapabilityID]storage.Capability`. Consumers obtain it from one cached `capability.Resolver` (`GetByIDs`, 60 s TTL like `permissionset.Service`), which `capability.Service` implements and `internal/app/builder.go` injects into `permissionset`, `agents`, `consent` and `tokenexchange`. `servicescope` stays free of resolvers: its callers pass `defs` as they pass permission sets today. Each decision resolves the sets first, then every capability those sets and the grant reference in one `GetByIDs` call; a referenced capability missing from the result fails closed. Because a capability's services are fixed (FR-022), a cached definition can be stale only in its scopes, which is today's staleness bound for set scopes. PostgreSQL readers use the `user_grant_included_services` view (below) for the same derivation, and the handlers only render the read models that `consent.Service` returns.
+
 ### EffectiveCapability
 
-`permissionset.EffectiveCapabilities(set, agentEntry) []EffectiveCapability` returns `{CapabilityID, RequirementType}`:
+`capability.Effective(set, agentEntry) []EffectiveCapability` returns `{CapabilityID, RequirementType}`:
 
 - the agent entry's list, or every set entry when the agent entry has none;
 - `RequirementType` is `mandatory` if the set entry or the agent entry says mandatory (FR-006);
@@ -121,8 +135,9 @@ erDiagram
 |---|---|
 | Delete a group | `409` if any of its capabilities is included by a set or referenced by an active grant; otherwise the group and its capabilities and scopes are removed (CASCADE inside the group) |
 | `PUT` a group without a capability it had | Same `409` rule for the omitted capability |
-| Update a set and drop a capability | `409` if an agent entry lists it (R3); allowed if only grants reference it, after which exchange fails closed for those grants (US3.4) |
+| Update a set and drop a capability | `409` if an agent entry lists it, or if an agent's service requirement would lose its last covering capability (FR-021, R3); allowed if only grants reference it, after which exchange fails closed for those grants (US3.4) |
 | Update a set and make a capability mandatory | `409` if an agent entry marks it `optional` (R3) |
+| `PUT` a group that adds or removes a service of an existing capability | `400`; nothing changes (FR-022) |
 | Add a capability to a set | Agents without a capability list see it on next consent; existing grants do not hold it |
 | Delete a service | Blocked while any capability scope references it (`RESTRICT`), replacing today's set-scope check |
 
@@ -173,8 +188,17 @@ CREATE TABLE permission_set_capabilities (
 CREATE INDEX idx_permission_set_capabilities_capability ON permission_set_capabilities (capability_id);
 CREATE INDEX idx_capability_service_scopes_service ON capability_service_scopes (service_id);
 
+CREATE VIEW user_grant_included_services (grant_id, permission_set_id, service_id) AS
+    SELECT DISTINCT ug.id, (entry ->> 'permission_set_id')::uuid, css.service_id
+    FROM user_grants ug
+    CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
+    CROSS JOIN LATERAL jsonb_array_elements_text(entry -> 'granted_capability_ids') AS cap(capability_id)
+    JOIN capability_service_scopes css ON css.capability_id = cap.capability_id::uuid;
+
 DROP TABLE permission_set_service_scopes;
 ```
+
+The view is the only SQL form of the derived-included-services rule (FR-015). It holds no data of its own.
 
 The group's `ON DELETE CASCADE` reaches its capabilities. The `RESTRICT` from `permission_set_capabilities` makes the database reject deleting a set-referenced capability even if the advisory check races.
 
@@ -191,8 +215,8 @@ The group's `ON DELETE CASCADE` reaches its capabilities. The `RESTRICT` from `p
 
 **Queries that change**:
 
-- `user_grants.go`, `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` (lines 602 and 634) join `granted_capability_ids` to `capability_service_scopes.service_id`.
-- `thirdparty_provider.go` (line 368, dependent agents of a service session) matches grants through `granted_capability_ids` joined to `capability_service_scopes`.
+- `user_grants.go`, `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` read services from `user_grant_included_services`.
+- `thirdparty_provider.go`, the dependent-agents query of a service session, reads services from `user_grant_included_services`.
 - `PermissionSetRepository.List(serviceID)` and `CountPermissionSetsForService` join through `permission_set_capabilities` and `capability_service_scopes`.
 
 ## Ports (`internal/ports/storage.go`)
@@ -200,10 +224,11 @@ The group's `ON DELETE CASCADE` reaches its capabilities. The `RESTRICT` from `p
 | Interface | Methods (≤7, ISP) |
 |---|---|
 | `CapabilityGroupRepository` | `Create`, `Get`, `Update`, `Delete (bool, error)`, `List` |
-| `CapabilityRepository` | `GetByIDs`, `CountPermissionSetsReferencingCapability`, `CountActiveGrantsReferencingCapability` |
+| `CapabilityRepository` | `GetByIDs`, `CountPermissionSetsReferencingCapability` |
+| `UserGrantRepository` (changed) | Adds `CountActiveGrantsReferencingCapability`, beside today's `CountGrantsReferencingPermissionSet`, so every JSONB query over `user_grants` stays in one repository |
 | `CapabilityCanonicalIDRepository` | `ResolveGroupCanonicalID`, `ResolveCapabilityCanonicalID`, `CanonicalIDs` |
-| `PermissionSetRepository` (changed) | Same methods. `Create` and `Update` persist capability entries; `List(serviceID)` and `CountPermissionSetsForService` join through capabilities |
-| `AgentPermissionSetReferenceRepository` (new) | `ListByPermissionSet(ctx, id.PermissionSetID) ([]storage.Agent, error)`, used by the R3 set-update check. The PostgreSQL adapter re-checks in the set update's serializable transaction |
+| `PermissionSetRepository` (changed) | `Create` persists capability entries. `Update(ctx, ps, expected []storage.AgentReference)` persists them and, in a serializable transaction, returns `ErrorKindConflict` when the agents that reference the set differ from `expected` (agent ID and `updated_at`). The check compares references only; the FR-021 rule stays in `permissionset.Service`. `List(serviceID)` and `CountPermissionSetsForService` join through capabilities |
+| `AgentPermissionSetReferenceRepository` (new) | `ListByPermissionSet(ctx, id.PermissionSetID) ([]storage.Agent, error)`, used by the FR-021 check. It returns whole agents because the coverage part of the rule needs each agent's service requirements and all its declared sets. `CountAgentsReferencingPermissionSet` stays for deletion |
 
 Both adapters (`memory`, `postgres`) implement every method. The memory adapter emulates `RESTRICT` and the containment checks.
 
@@ -211,8 +236,8 @@ Both adapters (`memory`, `postgres`) implement every method. The memory adapter 
 
 | Condition | Domain error | HTTP |
 |---|---|---|
-| Missing, invalid or duplicate canonical ID; missing service scopes; empty capability list; duplicate entry; unknown capability or service; `service_scopes` on a permission-set request; agent entry not a subset; agent relaxes mandatory | `ErrorKindValidation` | 400 |
-| Referenced capability or group deleted; set change invalidates an agent entry | `ErrorKindConflict` | 409 |
+| Missing, invalid or duplicate canonical ID; missing service scopes; services of an existing capability changed (FR-022); `read_only` absent; empty capability list; duplicate entry; unknown capability or service; `service_scopes` on a permission-set request; agent entry not a subset; agent relaxes mandatory | `ErrorKindValidation` | 400 |
+| Referenced capability or group deleted; set change invalidates an agent entry or leaves a service requirement uncovered; agent references changed during the set update | `ErrorKindConflict` | 409 |
 | Capability canonical ID already used (unique violation) | `ErrorKindValidation` | 400 (US1.2) |
 | Consent: mandatory capability needs an excluded service; included service yields no capability | `ErrInvalidServiceInclusion` | 400 |
 | Exchange or permit: granted capability no longer in set | `access_denied`, detail `grant_permission_set_missing` | 403 or AuthZEN deny with consent URL |
@@ -220,6 +245,7 @@ Both adapters (`memory`, `postgres`) implement every method. The memory adapter 
 
 ## Glossary additions (`ARCHITECTURE.md`)
 
-- **Capability**, **Capability Group**, **Capability Entry**, **Effective Capability**.
-- Revised: **PermissionSet**, **ServiceScope** (now on capabilities), **AgentPermissionSetEntry**, **GrantedPermissionSetEntry**.
+- **Capability**, **Capability Group**, **Capability Entry**, **Capability Service Scope**, **Effective Capability**, with the role statements of spec.md § Entities.
+- Revised: **PermissionSet**, **AgentPermissionSetEntry**, **GrantedPermissionSetEntry**, **Grant Context**, and **Canonical ID** (required, globally unique and a runtime policy key for capabilities; still optional for agents, providers and permission sets).
+- Removed: **ServiceScope**, replaced by Capability Service Scope.
 - Replace the stale **granted_permission_set_ids** entry with **GrantedPermissionSetEntry**, because the entry is being edited anyway.

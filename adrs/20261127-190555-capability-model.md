@@ -20,6 +20,9 @@ ADR `048-authzen-delegation-pip` makes the AuthZEN permit the source of enabled-
    - A capability group is an aggregate root that owns capabilities.
    - A capability has a required, globally unique canonical ID (canonical-ID format), a name, a description, a `read_only` flag, and at least one service scope `{service_id, scopes[]}`.
    - Its canonical ID is the policy key and never replaces its UUID in storage or references.
+   - The set of services a capability needs is fixed at creation. A group update that adds or removes a service of an existing capability is rejected (`400`); scopes within a service may change. Grants store capability IDs, so a mutable service set would silently extend existing grants to services their users never included.
+   - `read_only` is the operator's classification. The broker stores it, never verifies it against the scopes, and does not act on it in this feature.
+   - A capability group is the operator's catalogue unit with no runtime meaning. The permission set stays the unit that agents declare and users consent to.
 2. **Composition.**
    - A permission set includes one or more capability entries `{capability_id, requirement_type}`, with no upper bound. These entries replace its service scopes.
    - An agent's permission-set entry may list a subset of the set's entries. It may tighten optional to mandatory but never relax mandatory to optional. A relaxing entry is rejected.
@@ -27,29 +30,30 @@ ADR `048-authzen-delegation-pip` makes the AuthZEN permit the source of enabled-
    - A capability is mandatory for an agent when either entry says so.
 3. **Referential protection.**
    - A capability that a set includes or an active grant references cannot be deleted (`409`).
-   - A set update that would invalidate an agent entry is rejected (`409`).
+   - A set update that would invalidate an agent entry, or leave an agent's service requirement without a covering capability, is rejected (`409`).
    - A set update may drop a capability that grants hold. Token exchange and permit resolution for those grants then fail closed with the existing missing-permission-set response and consent URL.
    - A granted capability that the agent entry no longer lists fails closed with the existing undeclared-set response.
 4. **Grants.**
-   - Each granted set entry stores explicit granted capability IDs. A Full-intent marker is left to #580.
+   - Each granted set entry stores explicit granted capability IDs. #580 may add a per-set marker meaning "every capability the set offers"; this decision stores no such marker.
    - Until #580, the end-user grant request keeps its included-service shape. The broker stores every effective capability whose services are all included. It rejects the request when a mandatory capability needs an excluded service, or when an included service would yield no capability.
-5. **Token exchange and Virtual Service Scopes.** A service's scopes are the union of the granted capabilities' scopes for that service, capped by the agent's service-requirement ceiling as today. `servicescope` stays the only owner of coverage, so the same per-service union decides Virtual Service Scope coverage and usability at authorization, consent, refresh, local issuance and token exchange. A set covers a service through the capabilities that need it.
-6. **Policy input.**
+5. **Rule ownership.** The capability rules (effective capabilities, the capabilities an included-service request grants, the derived service view, derived included services and service-requirement coverage) are pure functions of the `capability` bounded context. Every consumer calls them, with definitions from one cached resolver, and SQL readers use one database view for derived included services.
+6. **Token exchange and Virtual Service Scopes.** A service's scopes are the union of the granted capabilities' scopes for that service, capped by the agent's service-requirement ceiling as today. `servicescope` stays the only owner of coverage, so the same per-service union decides Virtual Service Scope coverage and usability at authorization, consent, refresh, local issuance and token exchange. A set covers a service through the capabilities that need it.
+7. **Policy input.**
    - The AuthZEN permit gains the required member `context.granted_capabilities`: one `{id, canonical_id}` reference per granted capability, de-duplicated and sorted by `canonical_id`, in the reference shape of the permit's `agent` and `permission_sets` entries.
    - Enabled-mode ExtProc copies it to `input.context.granted_capabilities`.
    - The token-exchange response does not change.
    - Disabled-mode input stays unchanged byte for byte and carries no capability list.
    - Every existing ADR 048 member keeps its meaning.
    - An ExtProc that receives a permit without the member fails closed. The broker is upgraded first.
-7. **Migration.**
+8. **Migration.**
    - Atomic migration `055` converts each permission set into a group of the same name, with one capability per former service scope. Each capability keeps its scopes and requirement type and gets `read_only: false`.
    - Each grant's included services are rewritten to the matching capability IDs, so no grant is broadened.
    - Canonical IDs are `<set key>-<service key>`, with a deterministic `cap-<md5>` fallback.
    - The down migration refuses data whose rollback would change what a grant allows.
-8. **APIs.**
-   - Admin API `4.0.0` adds `/api/capability-groups`, replaces permission-set `service_scopes` with `capabilities[]` (old requests return `400`) and adds agent-entry `capabilities[]`.
+9. **APIs.**
+   - Admin API `4.0.0` adds `/api/capability-groups`, replaces permission-set `service_scopes` with `capabilities[]` (old requests return `400`) and adds agent-entry `capabilities[]`. Permission sets keep their Object Metadata unchanged (ADR `20261127-130441-object-labels-annotations`); capability groups carry none.
    - End-user API `2.2.0` adds the permit member.
-9. **Enforcement boundary.**
+10. **Enforcement boundary.**
    - Capabilities narrow OAuth2 scopes in the broker. Tool-level enforcement happens only in ExtProc policy.
    - Deployments that rely on capabilities MUST meet three controls:
      - enable `grant_context.enabled` and `authorization.enabled` with a deny-by-default policy;
@@ -63,7 +67,8 @@ ADR `048-authzen-delegation-pip` makes the AuthZEN permit the source of enabled-
 - Admin consumers must migrate to Admin API 4.0.0. Migrated permission sets keep working without changes, but their generated capabilities are named after services, not behaviors, until operators remodel them.
 - Capability-based policy needs grant-context mode, and therefore an extra broker call per permit cache miss (ADR 048 freshness of 60 seconds or less).
 - A grant can become unusable when an operator drops a granted capability from a set. The user is sent to the consent page, as for a deleted set.
-- #580 can add capability selection and Full intent without another change to policy input.
+- #580 can add capability selection and a set-wide marker without another change to policy input.
+- Operators who need a capability on a different set of services create a new capability and move set entries to it.
 
 ## Alternatives considered
 
@@ -72,4 +77,6 @@ ADR `048-authzen-delegation-pip` makes the AuthZEN permit the source of enabled-
 - **Capability list in the token-exchange response.** Rejected: it extends a deprecated field's response and duplicates the ADR 048 source.
 - **Optional permit member.** Rejected: a version mismatch would silently drop all capabilities.
 - **New denial codes for stale capabilities.** Rejected: they change the AuthZEN denial enum without a user-visible need.
+- **Mutable capability services guarded only by active grants.** Rejected: a capability reused by an expired or later grant would still widen, and agent coverage would need a second check on group updates.
+- **Consented services stored next to capability IDs.** Rejected: it keeps the second scope model that capability IDs replace.
 - **Unguarded down migration.** Rejected: merging capabilities back into services would broaden narrowed grants.

@@ -12,7 +12,7 @@ Operators define **capability groups** that own **capabilities**. Each capabilit
 - a `read_only` flag;
 - one or more service scopes.
 
-Permission sets include capability entries instead of service scopes, and agent entries may tighten them. Grants store explicit granted capability IDs. Token exchange unions the granted capabilities' scopes per service under today's service-requirement ceiling, and fails closed on stale or undeclared capabilities with the existing responses. The ADR `048-authzen-delegation-pip` permit gains a required `granted_capabilities` member, which enabled-mode ExtProc passes to OPA as `input.context.granted_capabilities`. Disabled mode and the token-exchange response do not change.
+Permission sets include capability entries instead of service scopes, and agent entries may tighten them. A capability's set of services is fixed at creation (FR-022). The capability rules are pure functions in `internal/domain/capability/rules.go` with one cached resolver for definitions. Grants store explicit granted capability IDs. Token exchange unions the granted capabilities' scopes per service under today's service-requirement ceiling, and fails closed on stale or undeclared capabilities with the existing responses. The ADR `048-authzen-delegation-pip` permit gains a required `granted_capabilities` member, which enabled-mode ExtProc passes to OPA as `input.context.granted_capabilities`. Disabled mode and the token-exchange response do not change.
 
 Atomic migration `055` converts each legacy set into a group with one capability per former service scope and rewrites grants to the matching capability IDs, so no grant is broadened. Its down migration refuses unrepresentable data. Admin API moves to `4.0.0`, and end-user API moves to `2.2.0` (additive). The consent screen and end-user grant request keep their current shape.
 
@@ -37,7 +37,7 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 **Design Preconditions (BLOCKING)**:
 
 - [x] **Domain Model**: Entities, aggregate, value objects and derived views are documented in [data-model.md](data-model.md) and the spec's Domain Model.
-- [x] **Domain Concepts**: Capability, Capability Group, Capability Entry and Effective Capability are added to the `ARCHITECTURE.md` glossary. PermissionSet, ServiceScope, AgentPermissionSetEntry and GrantedPermissionSetEntry are revised (Phase 2a).
+- [x] **Domain Concepts**: Capability, Capability Group, Capability Entry, Capability Service Scope and Effective Capability are added to the `ARCHITECTURE.md` glossary. PermissionSet, AgentPermissionSetEntry, GrantedPermissionSetEntry, Grant Context and Canonical ID are revised, and ServiceScope is removed (Phase 2a).
 - [x] **Entity IDs**: `CapabilityGroupID` and `CapabilityID` are added via `gen_ids.go` and documented in `internal/domain/id/AGENTS.md` (ADR `013-strongly-typed-entity-ids`).
 - [x] **Configuration Design**: There is no new parameter (research R17). The feature relies on the existing `grant_context.enabled` and `authorization.enabled`.
 - [x] **Config Examples**: Only the header comment of `examples/config/extproc-grant-context.yaml` changes, to list the new member. The new sample policy goes in `examples/policies/`.
@@ -61,7 +61,7 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 - [x] **Zalando Guidelines**: Kebab-case paths, snake_case members, full-replacement `PUT`, and the existing error envelope and `Prefer` handling.
 - [x] **End-User Docs**: `docs/api/authzen-evaluation.md`, `docs/guides/token-exchange-gateway.md` and `docs/guides/manage-agents-and-services.md` (Admin API 4.0.0 migration) are updated.
 - [x] **Migration Testing**: Up, down, re-up, abort and guard tests run in `tests/integration/migrations/`.
-- [x] **Hexagonal Architecture**: The new `domain/capability` service depends only on ports. Permission-set validation uses a narrow `CapabilityResolver`. Handlers call domain services only. Effective-capability logic is a domain function (research R1, R4).
+- [x] **Hexagonal Architecture**: The new `domain/capability` service depends only on ports. Consumers get definitions through the narrow, cached `capability.Resolver`. The capability rules are pure domain functions with one owner (`capability/rules.go`). Handlers, including the consent handlers, only render read models from domain services. Adapters re-check references, never rules (research R1, R3, R4, R6).
 - [x] **Persistence Patterns**: ISP repositories go in `internal/ports/storage.go`, with memory and PostgreSQL adapters, sqlx, `StorageError` wrapping and testcontainers tests.
 
 **Gate result**: All design gates pass except stakeholder confirmation of the API contracts, which Principles IV and X require **before implementation**, not before planning. Planning may continue, but implementation must not start until confirmation is recorded.
@@ -80,7 +80,7 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 |---|---|---|
 | D1 | Admin API 4.0.0 contract: capability-group resources, `capabilities[]` on sets and agent entries, `service_scopes` rejected | [contracts/admin-api.md](contracts/admin-api.md) |
 | D2 | End-user API 2.2.0: required permit member `granted_capabilities`; broker-before-ExtProc upgrade order | [contracts/policy-input.md](contracts/policy-input.md) |
-| D3 | Set update rejected with `409` when it would invalidate an agent entry; allowed when only grants depend on the dropped capability (FR-021, US1.6) | research R3 |
+| D3 | Set update rejected with `409` when it would invalidate an agent entry or leave a service requirement uncovered; allowed when only grants depend on the dropped capability (FR-021, US1.6). A capability's services are fixed at creation (FR-022) | research R3 |
 | D4 | Granted capability no longer declared by the agent fails closed with the existing undeclared-set response | research R7 |
 | D5 | Consent rejects an included service that yields no capability (`400`) | research R5 |
 | D6 | Guarded down migration that refuses unrepresentable data | [contracts/migration-055.md](contracts/migration-055.md) |
@@ -117,8 +117,9 @@ migrations/055_capability_model.{up,down}.sql
 
 internal/domain/id/gen_ids.go, uuid_ids_gen.go, AGENTS.md    # CapabilityGroupID, CapabilityID
 internal/domain/storage/capability.go (new), permission_set.go, agent.go, user_grant.go
-internal/domain/capability/                              # new bounded context: service, validation, audit
-internal/domain/permissionset/service.go                 # capability entries, EffectiveCapabilities, R3 checks
+internal/domain/capability/                              # new bounded context: service, resolver, validation, audit
+internal/domain/capability/rules.go                      # pure rules: Effective, ForIncludedServices, ServiceView, IncludedServices, UncoveredRequirements
+internal/domain/permissionset/service.go                 # capability entries, FR-021 checks
 internal/domain/agents/service.go, reconcile.go          # agent-entry capability validation, coverage via capabilities
 internal/domain/consent/service.go                       # FR-010 derivation, derived service view (R5, R6)
 internal/domain/servicescope/grant_coverage.go, evaluate.go, requested_set.go   # coverage, consent candidates, eligibility (R7, R18)
@@ -129,7 +130,7 @@ internal/adapters/storage/memory/                        # capability repos, cha
 internal/adapters/storage/postgres/                      # same, sqlx, serializable delete checks
 internal/adapters/storage/factory.go                     # accessors
 internal/adapters/http/handlers/admin/capability_groups_handler.go (new), permission_sets_handler.go, agents_handler.go
-internal/adapters/http/handlers/consent/                 # only if the read model needs derived services
+internal/adapters/http/handlers/consent/                 # agent_detail_handler.go, grants_handler.go render domain read models only
 internal/adapters/http/enduser/authzen_evaluation.go     # body type unchanged; context gains member
 internal/adapters/http/routing/admin.go                  # /api/capability-groups routes
 internal/app/builder.go                                  # wire capability service and resolvers (Principle XII)
@@ -160,13 +161,14 @@ tests/e2e/extproc/bootstrap/authzen_broker.go            # mock permit carries g
 1. **Model and storage (Phase 2.7 scaffold, then User Story 1)**
    - Typed IDs, storage entities, ports, memory and PostgreSQL adapters, and migration `055`.
    - Capability-group repositories keep a group and its capabilities in one aggregate write. The PostgreSQL `Update` replaces capability scopes and diffs capabilities by ID inside one transaction.
-   - Deletes re-check references in a serializable transaction (research R3).
+   - Deletes and set updates re-check references in a serializable transaction (research R3). Adapters never evaluate a domain rule.
 2. **Capability service and Admin API (User Story 1)**
-   - `capability.Service` enforces the group invariants and emits audit events.
-   - `permissionset.Service` validates capability entries through `CapabilityResolver` and rejects set updates that would invalidate agent entries.
-   - `agents.Service` validates agent-entry lists (FR-005) and computes service coverage through capabilities.
+   - `capability/rules.go` holds the pure capability rules (research R4, data-model.md § Rule ownership).
+   - `capability.Service` enforces the group invariants, including fixed capability services (FR-022), emits audit events and implements the cached `capability.Resolver`.
+   - `permissionset.Service` validates capability entries through the resolver and rejects set updates that would invalidate agents (FR-021).
+   - `agents.Service` validates agent-entry lists (FR-005) and service coverage through `capability.UncoveredRequirements`.
    - Admin handlers decode, convert canonical references and map errors as today.
-3. **Grants (User Story 2, US2.3)**: `consent.Service` derives granted capabilities from the included-service request (research R5). The end-user read models derive services (research R6).
+3. **Grants (User Story 2, US2.3)**: `consent.Service` derives granted capabilities from the included-service request through `capability.ForIncludedServices` (research R5). It also returns the end-user read models with derived services ready to render (research R6), so the consent handlers read no capability data.
 4. **Exchange and permit (User Story 3)**
    - `GrantResolver` coverage uses capabilities and reuses the existing failure details (research R7).
    - `project` adds `granted_capabilities`, sorted and de-duplicated.
@@ -202,11 +204,11 @@ tests/e2e/extproc/bootstrap/authzen_broker.go            # mock permit carries g
 | Spec Scenario | E2E Test Location | Test Description |
 |---|---|---|
 | US1.1 | `tests/e2e/capability_groups_test.go` | `It("creates a capability group and returns its capabilities, canonical IDs, flags and service scopes")` |
-| US1.2 | `tests/e2e/capability_groups_test.go` | `It("rejects invalid capabilities with 400 and stores nothing")` (one `It` that loops over the cases with `By` steps: missing, duplicate, UUID-shaped, non-URL-safe canonical ID; no service scopes) |
+| US1.2 | `tests/e2e/capability_groups_test.go` | `It("rejects invalid capabilities with 400 and stores nothing")` (one `It` that loops over the cases with `By` steps: missing, duplicate, UUID-shaped, non-URL-safe canonical ID; no service scopes; services of an existing capability changed) |
 | US1.3 | `tests/e2e/permission_sets_test.go` | `It("stores a permission set composed of capability entries and rejects empty, duplicate or service_scopes requests")` |
 | US1.4 | `tests/e2e/agent_permission_requirements_test.go` | `It("accepts agent entries that tighten or subset capabilities and rejects entries that relax or add them")` |
 | US1.5 | `tests/e2e/capability_groups_test.go` | `It("refuses with 409 to delete a capability or group that a set or active grant references")` |
-| US1.6 | `tests/e2e/permission_sets_test.go` | `It("refuses with 409 a set update that invalidates an agent entry and allows dropping a capability only grants reference")` |
+| US1.6 | `tests/e2e/permission_sets_test.go` | `It("refuses with 409 a set update that invalidates an agent entry or its service coverage and allows dropping a capability only grants reference")` |
 | US2.1 | `tests/e2e/capability_model_upgrade_test.go` | `It("converts each legacy set into a group with one capability per former service scope")` |
 | US2.2 | `tests/e2e/capability_model_upgrade_test.go` | `It("keeps effective scopes and granted_permission_sets for a grant that omitted an optional service")` |
 | US2.3 | `tests/e2e/capability_model_upgrade_test.go` | `It("accepts today's consent request unchanged and yields the pre-upgrade scopes")` |
@@ -235,8 +237,9 @@ tests/e2e/extproc/bootstrap/authzen_broker.go            # mock permit carries g
 
 - **Domain**:
   - group invariants and canonical-ID rules;
-  - `EffectiveCapabilities` (table-driven over FR-005 – FR-007);
-  - permission-set R3 checks;
+  - the `capability/rules.go` functions (table-driven over FR-005 – FR-007, FR-010, FR-015 and service-requirement coverage);
+  - fixed capability services on group update (FR-022);
+  - permission-set FR-021 checks;
   - agent-entry validation;
   - consent derivation (R5) and derived service view (R6);
   - `resolveGrantCoverage` with stale, undeclared, union and ceiling cases;

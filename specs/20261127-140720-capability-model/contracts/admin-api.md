@@ -1,6 +1,6 @@
 # Contract: Admin API 4.0.0 — Capability Groups and Capability-Based Permission Sets
 
-**Target file**: `api/admin/openapi.yaml` (`info.version: 3.1.0` → `4.0.0`) | **Spec**: API-001, US1.1–US1.5 | **Research**: R3, R11
+**Target file**: `api/admin/openapi.yaml` (`info.version: 3.1.0` → `4.0.0`) | **Spec**: API-001, FR-021, FR-022, US1.1–US1.6 | **Research**: R3, R11
 
 This contract needs stakeholder approval before implementation (Constitution IV, X). The OpenAPI change lands in Phase 2c, before any handler code.
 
@@ -47,7 +47,7 @@ CapabilityRequest:
     canonical_id: { $ref: '#/components/schemas/CanonicalId' }   # required, globally unique across capabilities
     name:         { type: string, minLength: 1, maxLength: 255 }
     description:  { type: string, minLength: 1 }
-    read_only:    { type: boolean }
+    read_only:    { type: boolean, description: "Operator classification. Stored and returned, never verified against the scopes, no runtime effect in 4.0.0." }
     service_scopes:
       type: array
       minItems: 1
@@ -79,6 +79,8 @@ CapabilityResponse:              # CapabilityRequest with id required
 - **Capability canonical ID**: Each capability's `canonical_id` is required. It is unique within the request and globally across capabilities, and follows the canonical-ID format: 1–128 characters of `[A-Za-z0-9._-]`, not UUID-shaped. A violation is `400` (US1.2).
 - **Group canonical ID**: Optional; when present it is unique among groups (`400`).
 - **Service scopes**: `service_scopes` needs at least one entry with no duplicate service. Every service must exist (`400`) and every scope must be defined on its service (`400`), as for today's permission-set scopes.
+- **Fixed services (`400`, FR-022)**: On `PUT`, a capability with an `id` must name the same set of services as the stored capability. Adding or removing a service is `400` (`service_scopes services of an existing capability cannot be changed`), following the `kind cannot be changed` precedent. Its scopes within each service may change.
+- **No metadata**: Capability groups carry no `metadata` in 4.0.0. Adding it later is additive.
 - **`PUT` matching by `id`**: A capability with an `id` that belongs to this group is updated. One without an `id` is created. A stored capability that is omitted is deleted, which is `409` when a permission set includes it or an active grant references it (US1.5, FR-008).
 - **Group `DELETE`**: `409` under the same reference rule for any of the group's capabilities. Nothing changes on `409`.
 
@@ -96,6 +98,7 @@ CreatePermissionSetRequest:
       type: array
       minItems: 1          # no maxItems (FR-003)
       items: { $ref: '#/components/schemas/CapabilityEntry' }
+    metadata:     { $ref: '#/components/schemas/ObjectMetadata' }   # unchanged from 3.1.0
   not:
     required: [service_scopes]
 
@@ -107,7 +110,7 @@ CapabilityEntry:
     requirement_type: { type: string, enum: [mandatory, optional] }
 
 PermissionSetResponse:
-  # id, canonical_id, name, description, created_at, updated_at as today
+  # id, canonical_id, name, description, metadata, created_at, updated_at as today
   capabilities:
     type: array
     items:
@@ -119,13 +122,13 @@ PermissionSetResponse:
         requirement_type: { type: string, enum: [mandatory, optional] }
 ```
 
-- `service_scopes` is removed from requests and responses, and `ServiceScope` is deleted from the Admin schemas.
+- `service_scopes` is removed from requests and responses, and `ServiceScope` is deleted from the Admin schemas. `metadata` keeps its 3.1.0 schema and write semantics (ADR `20261127-130441-object-labels-annotations`).
 - **Request rules (`400`)**:
   - The request still sends `service_scopes`. The handler checks the raw member map, as `Update` already does for `canonical_id`.
   - `capabilities` is empty.
   - An entry is duplicated.
   - An entry references an unknown capability.
-- **Update rule (`409`)**: An update returns `409` when it drops a capability that an agent entry lists, or makes mandatory a capability that an agent entry marks optional (FR-021, US1.6; research R3).
+- **Update rule (`409`)**: An update returns `409` when it drops a capability that an agent entry lists, makes mandatory a capability that an agent entry marks optional, or leaves an agent's service requirement without a covering capability (FR-021, US1.6; research R3). It also returns `409` when the agents that reference the set change while the update runs.
 - **Filter**: `GET /api/permission-sets?service_id=` keeps working. It matches sets that include any capability that needs the service.
 
 ## Changed: Agent permission-set entries
@@ -162,5 +165,5 @@ AgentPermissionSetEntry:
 
 ## Contract tests
 
-- `tests/e2e/permission_sets_test.go` (rewritten for capability entries) and a new `tests/e2e/capability_groups_test.go` cover US1.1–US1.5.
+- `tests/e2e/permission_sets_test.go` (rewritten for capability entries) and a new `tests/e2e/capability_groups_test.go` cover US1.1–US1.6.
 - The existing OpenAPI lint and validation run in `just check`.
