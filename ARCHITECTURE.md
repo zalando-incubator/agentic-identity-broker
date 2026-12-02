@@ -1400,6 +1400,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md) | Accepted | Service accounts on third-party services: repository port, stored-JWT posture (not a Constitution I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050`, Admin API `3.1.0` |
 | [20261127-130441-object-labels-annotations.md](adrs/20261127-130441-object-labels-annotations.md) | Accepted | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts: strict decoding, reserved prefix, write semantics, migrations `051` and `052`, and no runtime effect. Extends ADR `047-unique-agent-external-id-reconcile` |
 | [20261118-125900-domain-events-as-typed-log-records.md](adrs/20261118-125900-domain-events-as-typed-log-records.md) | Accepted | Typed audit log records; policy-rendered post-commit ledger projection; append and retention only |
+| [20261202-115313-domain-event-references.md](adrs/20261202-115313-domain-event-references.md) | Proposed | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records` |
 
 ## 11. Project Identification
 
