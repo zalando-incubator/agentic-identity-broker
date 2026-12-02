@@ -170,13 +170,6 @@ linters:
       # Existing violations. Remove each rule when the change that fixes it lands, so that the
       # rule then holds for the whole repository.
 
-      # #349: approval spans set approval.principal as a plain string until #356 provides
-      # id.Principal.SpanAttribute.
-      - path: ^internal/domain/approval/service\.go$
-        linters:
-          - gocritic
-          - telemetrylint
-        text: (principal rendered as a string attribute|principal-key:)
       # OPENTELEMETRY.md section 3.2: a span rename is a breaking change for trace queries and
       # needs a changelog entry, so these names change in their own pull request.
       - path: ^internal/(telemetryhttp/transport|adapters/http/enduser/token_grant_strategy)\.go$
