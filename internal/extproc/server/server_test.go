@@ -3080,6 +3080,7 @@ func TestServer_ProcessRequestHeaders_MetricsRecordOutcome(t *testing.T) {
 		for _, m := range sm.Metrics {
 			switch m.Name {
 			case "extproc.token_exchange.requests":
+				assert.Equal(t, "{request}", m.Unit)
 				if sum, ok := m.Data.(metricdata.Sum[int64]); ok {
 					for _, dp := range sum.DataPoints {
 						for _, attr := range dp.Attributes.ToSlice() {

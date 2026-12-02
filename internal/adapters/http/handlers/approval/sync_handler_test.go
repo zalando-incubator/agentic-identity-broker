@@ -10,6 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
 	domainapproval "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -422,6 +426,81 @@ func TestSyncHandler_ClientDisconnect(t *testing.T) {
 
 		handler.ServeHTTP(rec, req)
 	})
+}
+
+// long_poll_connections_active counts the long polls that wait for a change. It has no attributes.
+func TestSyncHandler_LongPollConnectionsMetric(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	previous := otel.GetMeterProvider()
+	otel.SetMeterProvider(provider)
+	t.Cleanup(func() {
+		otel.SetMeterProvider(previous)
+		_ = provider.Shutdown(context.Background())
+	})
+
+	syncState := newTestSyncStateRepo(5)
+	broadcaster := domainapproval.NewApprovalSyncBroadcaster(0)
+	handler := NewSyncHandler(newTestSyncService(&testQueryRepo{}, syncState, broadcaster), slog.New(slog.DiscardHandler))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/approvals", nil).WithContext(ctx)
+	req.Header.Set("If-None-Match", `"v5"`)
+	req.Header.Set("X-Long-Poll-Timeout", "5")
+	done := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+		close(done)
+	}()
+
+	waiting := waitForLongPollConnections(ctx, t, reader, 1)
+	if waiting.Description != "Number of active long-poll connections" || waiting.Unit != "{connection}" {
+		t.Fatalf("unexpected description %q or unit %q", waiting.Description, waiting.Unit)
+	}
+
+	syncState.version.Store(6)
+	broadcaster.Broadcast()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("long poll did not wake after the version changed")
+	}
+	waitForLongPollConnections(ctx, t, reader, 0)
+}
+
+// waitForLongPollConnections collects until long_poll_connections_active has the value want, and
+// fails the test if that data point has any attribute.
+func waitForLongPollConnections(ctx context.Context, t *testing.T, reader *sdkmetric.ManualReader, want int64) metricdata.Metrics {
+	t.Helper()
+	for {
+		var resourceMetrics metricdata.ResourceMetrics
+		if err := reader.Collect(ctx, &resourceMetrics); err != nil {
+			t.Fatalf("collect metrics: %v", err)
+		}
+		for _, scopeMetrics := range resourceMetrics.ScopeMetrics {
+			for _, metric := range scopeMetrics.Metrics {
+				if metric.Name != "long_poll_connections_active" {
+					continue
+				}
+				sum, ok := metric.Data.(metricdata.Sum[int64])
+				if !ok || len(sum.DataPoints) != 1 {
+					t.Fatalf("long_poll_connections_active must be an Int64 up-down counter with one series, got %#v", metric.Data)
+				}
+				if attrs := sum.DataPoints[0].Attributes; attrs.Len() != 0 {
+					t.Fatalf("long_poll_connections_active must have no attributes, got %v", attrs.ToSlice())
+				}
+				if sum.DataPoints[0].Value == want {
+					return metric
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("long_poll_connections_active did not reach %d", want)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 }
 
 func TestToSummaryIncludesApprovalPatterns(t *testing.T) {
