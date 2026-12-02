@@ -1,0 +1,720 @@
+# Feature Specification: Activity Read Path
+
+**Feature Branch**: `jb/quirky-lamport-g7pda0`
+
+**Feature**: `20261202-084134-activity-read-path`
+
+**Created**: 2026-12-02
+
+**Status**: Draft
+
+**Input**: User description: "for the new domain event ledger capability, we need an activity read path, bundling the requirements from the #525 and #526 issues. keep in narrowly scoped – there are more related feature requirement issues that wait to build on top of this"
+
+Sources: [issue #525 — Activity: Add principal-scoped ledger reads](https://github.com/zalando-incubator/agentic-identity-broker/issues/525)
+and [issue #526 — Activity: Add GET /api/me/activity](https://github.com/zalando-incubator/agentic-identity-broker/issues/526).
+Both issues name the ledger by its earlier working name, `business_events`. This specification uses
+the merged names: domain event ledger, `domain_events`, and ADR
+`20261118-125900-domain-events-as-typed-log-records`.
+
+The domain event ledger stores what happened, but nothing can read it. This feature adds the first
+read path: a signed-in user asks the broker for their own activity and receives a bounded,
+newest-first page of events that they are allowed to see. The first and only event is
+`consent.grant.revoked`. The feature delivers the read rules that every later activity feature
+depends on: who owns an event, which events can be disclosed, which fields leave the broker, and
+how a long history is paged.
+
+## Scope
+
+In scope:
+
+- An owner-scoped, paged read of the domain event ledger, with the same behavior on both storage
+  options (issue #525).
+- One end-user API operation, `GET /api/me/activity`, that returns the signed-in user's activity
+  (issue #526).
+- The rule that matches a signed-in user to the principal stored in the ledger, and its fail-closed
+  behavior (ADR `20261118-125900-domain-events-as-typed-log-records`, Decision 7).
+- The disclosure rule for events and fields (the same ADR, Decision 10), applied to
+  `consent.grant.revoked`.
+
+Out of scope, each tracked separately:
+
+| Topic | Issue |
+|---|---|
+| Activity page, navigation, and any other UI | #527 |
+| Plain-language summaries, details, names, and links | #528 |
+| Grouping by day | #529 |
+| Attention state | #537 |
+| Filters by agent, service, grant, time range, or outcome | #538 |
+| Recording more event types | #530 to #536, #540 |
+| Erasure of one principal's events | #539 |
+| Events from ExtProc and agentgateway | #541 |
+| SSF delivery | #542 |
+
+Also out of scope: an operator or Admin API read of the ledger, a read of another user's activity,
+changes to how events are written or retained, and any change to the ledger's stored shape.
+
+## User Scenarios & Testing *(mandatory)*
+
+Each numbered acceptance scenario requires one corresponding E2E scenario under `tests/e2e/`
+(Constitution XIII). The feature has no browser scenarios.
+
+### User Story 1 - A user reads their own grant revocation (Priority: P1)
+
+Alice revoked an agent's access. Later she asks the broker what happened on her account. The
+broker returns the revocation: when it happened, which agent lost access, and which access was
+removed. The grant itself no longer exists, so the activity entry is the only place where Alice
+can still see it.
+
+**Why this priority**: This is the smallest end-to-end slice that proves the ledger is readable by
+its owner. Every later activity feature consumes this response.
+
+**Independent Test**: Enable the ledger, create and revoke a grant through the end-user API, and
+read `GET /api/me/activity` as the same user. The test needs no UI.
+
+**Acceptance Scenarios**:
+
+1. **US1.1 — Revocation is readable after the grant is gone**: **Given** the ledger is enabled and
+   Alice has revoked her grant for an agent, so that the consent API reports no grant for that
+   agent, **When** Alice reads her activity, **Then** the response is `200` with exactly one entry.
+   The entry has the stored event ID, the event `consent.grant.revoked`, the time of the
+   revocation, the agent ID, the grant ID, and the permission sets with their service IDs that the
+   grant held.
+2. **US1.2 — Only documented fields leave the broker**: **Given** the same entry, whose stored
+   occurrence also holds the principal, the actor, the trace ID, the storage time, `valid_until`,
+   `updated_at`, and `revoked_at`, **When** Alice reads her activity, **Then** the entry contains
+   only `id`, `event`, `occurred_at`, and `attributes` with `agent_id`, `grant_id`, and
+   `granted_permission_sets`. None of the other stored values appears anywhere in the response.
+3. **US1.3 — No activity**: **Given** the ledger is enabled and Alice has no stored events,
+   **When** Alice reads her activity, **Then** the response is `200` with an empty list and no
+   continuation cursor.
+4. **US1.4 — Not signed in**: **Given** a request without an authenticated user, **When** it reads
+   activity, **Then** the response is `401` and contains no event data.
+
+---
+
+### User Story 2 - Nobody sees an event that is not theirs to see (Priority: P1)
+
+Bob must never see Alice's activity, whatever he sends. Alice must never see an event that the
+broker has not declared safe for owners, even when that event is stored under her name.
+
+**Why this priority**: The ledger holds personal data and internal audit data. A read path that
+discloses either to the wrong person is worse than no read path. This story has the same priority
+as User Story 1 because the two cannot ship apart.
+
+**Independent Test**: Store events for two users, plus events that are not eligible, and read
+activity as each user.
+
+**Acceptance Scenarios**:
+
+1. **US2.1 — Cross-user isolation**: **Given** Alice and Bob have each revoked a grant, **When**
+   Bob reads his activity, **Then** the response contains Bob's revocation and nothing of Alice's.
+2. **US2.2 — The request cannot name another user**: **Given** the same state, **When** Bob reads
+   activity and adds `principal=alice@example.com` to the request, **Then** the response is the
+   same as in US2.1.
+3. **US2.3 — Exact ownership only**: **Given** the ledger holds one event without a principal and
+   one event whose principal is `Alice@example.com`, **When** `alice@example.com` reads her
+   activity, **Then** neither event is returned.
+4. **US2.4 — Unsupported events stay hidden**: **Given** the ledger holds an event stored under
+   Alice's principal whose identifier is not a supported activity event, **When** Alice reads her
+   activity, **Then** that event is not returned.
+
+---
+
+### User Story 3 - A user pages through a long history (Priority: P2)
+
+Alice has many events. A client asks for a page, receives the newest events and a continuation
+cursor, and asks again with that cursor. Every event appears one time, newest first, and no
+request returns more than the page limit.
+
+**Why this priority**: Histories grow with every event type that later features record. The
+paging contract must be fixed before a UI or a filter depends on it. One page is already useful,
+so this story follows the first two.
+
+**Independent Test**: Store more events than one page holds and follow the cursors to the end.
+
+**Acceptance Scenarios**:
+
+1. **US3.1 — Follow the cursor to the end**: **Given** Alice has three revocations, **When** she
+   reads activity with a limit of 2 and then reads again with the returned cursor, **Then** the
+   first page has the two newest entries and a cursor, the second page has the oldest entry and no
+   cursor, and each entry appears exactly one time.
+2. **US3.2 — Events at the same instant**: **Given** Alice has three events with the same event
+   time, **When** she pages with a limit of 1, **Then** three pages return the three events in
+   descending ID order, with no entry repeated or skipped.
+3. **US3.3 — Hidden events use no page slot**: **Given** Alice has two revocations and, between
+   them in time, events that are not eligible for her, **When** she reads activity with a limit of
+   2, **Then** the page has both revocations and no cursor.
+4. **US3.4 — Isolation holds on every page**: **Given** Alice's and Bob's revocations alternate in
+   time, **When** Alice pages with a limit of 1 to the end, **Then** every page holds only her
+   entries. **When** Bob reads activity with a cursor that Alice received, **Then** the response
+   holds only Bob's entries.
+5. **US3.5 — A new event does not disturb older pages**: **Given** Alice has read the first page
+   of her history, **When** she revokes another grant and then reads with the cursor from the
+   first page, **Then** the second page is the same as it would be without the new event.
+6. **US3.6 — Invalid paging input is rejected**: **Given** a signed-in user, **When** the request
+   carries a cursor that the broker did not issue, or a limit that is not an integer from 1 to
+   100, **Then** the response is `400` and contains no event data.
+
+---
+
+### User Story 4 - Activity is unavailable when the ledger is off (Priority: P3)
+
+The ledger is off by default. When it is off the broker records nothing and deletes nothing, so
+stored events would be stale and could be older than the retention period. A client must be able
+to tell "activity is not offered here" from "nothing happened".
+
+**Why this priority**: It affects only deployments that keep the default or switch the ledger off
+again. It still must be defined, because the default deployment reaches it.
+
+**Independent Test**: Start the broker with the ledger disabled and read activity.
+
+**Acceptance Scenarios**:
+
+1. **US4.1 — Ledger disabled**: **Given** the ledger is disabled and holds events for Alice from an
+   earlier enabled period, **When** Alice reads her activity, **Then** the response is `404` and
+   contains no event data.
+
+---
+
+### Edge Cases
+
+- A revocation committed but its ledger write failed: activity has no entry for it. This is the
+  accepted limit of the ledger; the consent pages remain the source of current state.
+- A revocation returned an error to the user because follow-up cleanup failed after the grant was
+  deleted: activity shows one revocation entry. The internal cleanup result is not disclosed.
+- An event's actor differs from its principal: only the principal can read the event. Being the
+  actor never grants access.
+- Retention deletes entries between two page reads: the next page continues from the cursor's
+  position. Deleted entries do not appear, and remaining entries are not repeated or skipped.
+- A cursor refers to an entry that no longer exists: the cursor is a position, not a reference,
+  and stays valid.
+- A cursor positioned past the oldest entry: `200` with an empty list and no cursor.
+- A stored attribute does not have the expected form, for example because another build wrote it:
+  that attribute is omitted. The entry is still returned.
+- A later build no longer declares an event, or no longer marks it owner-visible: its stored
+  occurrences disappear from activity without a data change.
+- A principal contains characters that have a special meaning in a pattern, such as `%` or `_`:
+  the comparison is literal.
+- The storage read fails or times out: `500` with the generic error body. No partial page is
+  returned.
+- The broker's rendering of principals changes in a later build: activity is unavailable until a
+  separate decision defines how history from before the change is matched (FR-007).
+
+## Concrete Example Journeys *(mandatory)*
+
+**Shared cast**: Alice (`alice@example.com`) and Bob (`bob@example.com`), each asserted by the SSO
+proxy as `X-Remote-User`. Agent *Data Analysis Assistant*
+(`550e8400-e29b-41d4-a716-446655440000`) and agent *Document Processor*
+(`660e8400-e29b-41d4-a716-446655440001`). Permission set *GitHub Read Access*
+(`770e8400-e29b-41d4-a716-446655440001`), which includes service *GitHub Production*
+(`880e8400-e29b-41d4-a716-446655440002`). All times are 2026-12-02 UTC. All IDs and cursors are
+synthetic. A cursor is opaque; its content has no meaning for a client.
+
+The proposed response shape follows the `data` envelope of the end-user API. The names and error
+bodies become final in `api/enduser/openapi.yaml` during planning (API-002).
+
+### Journey 1 — Alice finds her revocation after the grant is gone (US1.1, US1.2, US2.1, US2.2)
+
+**Step 1 — Broker configuration (excerpt)**
+
+```yaml
+domain_events:
+  enabled: true   # default false; when false the broker records no events and serves no activity
+```
+
+**Step 2 — 10:15:00: Alice revokes her grant for Data Analysis Assistant**
+
+```http
+DELETE /api/consent/agents/550e8400-e29b-41d4-a716-446655440000/grants HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+
+HTTP/1.1 204 No Content
+```
+
+The ledger now holds one occurrence for Alice. The read path uses the marked columns only.
+
+| Column | Value | Used by the read path |
+|---|---|---|
+| `id` | `01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f` | Returned; tie-break for order |
+| `event` | `consent.grant.revoked` | Returned; eligibility |
+| `occurred_at` | `2026-12-02T10:15:00.123456Z` | Returned; order |
+| `principal` | `alice@example.com` | Ownership; never returned |
+| `actor` | `alice@example.com` | Not used; never returned |
+| `trace_id` | `4bf92f3577b34da6a3ce929d0e0e4736` | Not used; never returned |
+| `recorded_at` | `2026-12-02T10:15:00.125Z` | Not used; never returned |
+| `attributes` | `agent_id`, `grant_id`, `granted_permission_sets`, `valid_until`, `updated_at`, `revoked_at` | First three returned; the others never returned |
+
+**Step 3 — 10:16:00: the consent API no longer knows the grant**
+
+```http
+GET /api/consent/agents/550e8400-e29b-41d4-a716-446655440000/grants HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"data": []}
+```
+
+**Step 4 — 10:16:05: Alice reads her activity**
+
+```http
+GET /api/me/activity HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "data": [
+    {
+      "id": "01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f",
+      "event": "consent.grant.revoked",
+      "occurred_at": "2026-12-02T10:15:00.123456Z",
+      "attributes": {
+        "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+        "grant_id": "990e8400-e29b-41d4-a716-446655440020",
+        "granted_permission_sets": [
+          {
+            "permission_set_id": "770e8400-e29b-41d4-a716-446655440001",
+            "included_service_ids": ["880e8400-e29b-41d4-a716-446655440002"]
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+The response has no `next_cursor` because no older entry exists.
+
+**Step 5 — 10:17:00: Bob reads his activity and tries to name Alice**
+
+Bob has no stored events.
+
+```http
+GET /api/me/activity?principal=alice%40example.com HTTP/1.1
+Host: broker.example.com
+X-Remote-User: bob@example.com
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"data": []}
+```
+
+The broker takes the user from the authenticated request only. The `principal` parameter is not
+part of the contract and has no effect.
+
+**Observable result**: Alice sees her revocation with the agent, the grant, and the access that
+was removed, although the grant is gone. She sees no principal, actor, trace ID, or grant
+bookkeeping value. Bob sees nothing of Alice's.
+
+### Journey 2 — Alice pages through three revocations (US3.1, US3.6)
+
+**Initial state**: the ledger is enabled. Alice revoked grants three times. Bob revoked one grant
+in between.
+
+| `id` | `occurred_at` | `principal` | Agent |
+|---|---|---|---|
+| `01a23649-4375-7a3b-8e4f-5a6b7c8d9e0f` | `10:25:00.789000Z` | `alice@example.com` | Data Analysis Assistant |
+| `01a23644-ae48-7b2c-8d3e-4f5a6b7c8d9e` | `10:20:00.456000Z` | `alice@example.com` | Document Processor |
+| `01a23642-d8ba-7f01-a2b3-c4d5e6f7a8b9` | `10:18:00.250000Z` | `bob@example.com` | Data Analysis Assistant |
+| `01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f` | `10:15:00.123456Z` | `alice@example.com` | Data Analysis Assistant |
+
+**Step 1 — 10:30:00: Alice asks for the two newest entries**
+
+```http
+GET /api/me/activity?limit=2 HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "data": [
+    {
+      "id": "01a23649-4375-7a3b-8e4f-5a6b7c8d9e0f",
+      "event": "consent.grant.revoked",
+      "occurred_at": "2026-12-02T10:25:00.789Z",
+      "attributes": {"agent_id": "550e8400-e29b-41d4-a716-446655440000", "grant_id": "990e8400-e29b-41d4-a716-446655440022", "granted_permission_sets": [...]}
+    },
+    {
+      "id": "01a23644-ae48-7b2c-8d3e-4f5a6b7c8d9e",
+      "event": "consent.grant.revoked",
+      "occurred_at": "2026-12-02T10:20:00.456Z",
+      "attributes": {"agent_id": "660e8400-e29b-41d4-a716-446655440001", "grant_id": "990e8400-e29b-41d4-a716-446655440021", "granted_permission_sets": [...]}
+    }
+  ],
+  "next_cursor": "djE6c3ludGhldGljLWN1cnNvci1hZnRlci0wMWEyMzY0NA"
+}
+```
+
+**Step 2 — 10:30:05: Alice follows the cursor**
+
+```http
+GET /api/me/activity?limit=2&cursor=djE6c3ludGhldGljLWN1cnNvci1hZnRlci0wMWEyMzY0NA HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "data": [
+    {
+      "id": "01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f",
+      "event": "consent.grant.revoked",
+      "occurred_at": "2026-12-02T10:15:00.123456Z",
+      "attributes": {"agent_id": "550e8400-e29b-41d4-a716-446655440000", "grant_id": "990e8400-e29b-41d4-a716-446655440020", "granted_permission_sets": [...]}
+    }
+  ]
+}
+```
+
+Bob's event lies between the two pages in time. It is on neither page.
+
+**Step 3 — 10:31:00: a client sends a cursor that the broker did not issue**
+
+```http
+GET /api/me/activity?cursor=not-a-cursor HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{"error": "bad request", "message": "cursor is not valid"}
+```
+
+A limit of `0`, `101`, or `abc` gets the same status with the message
+`limit must be between 1 and 100`. The broker does not fall back to the first page or to the
+default limit.
+
+**Observable result**: two requests return Alice's three entries, newest first, each one time.
+The last page has no cursor. Invalid input returns no event data.
+
+### Journey 3 — A stored event that is not supported stays hidden (US2.4, US3.3)
+
+**Initial state**: the ledger is enabled. Besides two revocations, the ledger holds an occurrence
+under Alice's principal with the identifier `consent.grant.created`. This build does not declare
+that event. The row stands for any occurrence that is not eligible: written by another build, not
+marked owner-visible, or not yet supported by the activity API.
+
+| `id` | `event` | `occurred_at` | `principal` | Eligible for Alice |
+|---|---|---|---|---|
+| `01a23649-4375-7a3b-8e4f-5a6b7c8d9e0f` | `consent.grant.revoked` | `10:25:00.789000Z` | `alice@example.com` | Yes |
+| `01a23646-8140-7d4e-9f5a-6b7c8d9e0f1a` | `consent.grant.created` | `10:22:00.000000Z` | `alice@example.com` | No |
+| `01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f` | `consent.grant.revoked` | `10:15:00.123456Z` | `alice@example.com` | Yes |
+
+**Step 1 — 10:30:00: Alice asks for two entries**
+
+```http
+GET /api/me/activity?limit=2 HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "data": [
+    {"id": "01a23649-4375-7a3b-8e4f-5a6b7c8d9e0f", "event": "consent.grant.revoked", "occurred_at": "2026-12-02T10:25:00.789Z", "attributes": {...}},
+    {"id": "01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f", "event": "consent.grant.revoked", "occurred_at": "2026-12-02T10:15:00.123456Z", "attributes": {...}}
+  ]
+}
+```
+
+**Observable result**: the page is full with the two revocations. The hidden occurrence used no
+page slot, left no gap, and produced no cursor. Nothing in the response shows that it exists.
+
+### Journey 4 — Activity is unavailable while the ledger is off (US4.1)
+
+**Step 1 — Broker configuration (excerpt)**
+
+```yaml
+domain_events:
+  enabled: false   # the default; rows from an earlier enabled period stay in storage
+```
+
+**Step 2 — 10:30:00: Alice reads her activity**
+
+```http
+GET /api/me/activity HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+
+HTTP/1.1 404 Not Found
+Content-Type: application/json
+
+{"error": "not found", "message": "activity is not available"}
+```
+
+**Observable result**: Alice gets no event data, although the ledger still holds her revocation
+from Journey 1. A client can tell this response from the empty list of US1.3.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Reading**
+
+- **FR-001**: A signed-in user MUST be able to read their own activity through one end-user API
+  operation. The operation is read-only and changes no stored data.
+- **FR-002**: The operation MUST take the user only from the authenticated request, as the other
+  `/api/me` and consent operations do. The request MUST have no input that selects a user, and an
+  identity sent as a parameter, header, or body MUST have no effect.
+- **FR-003**: An activity entry MUST contain exactly: the ID of the stored occurrence, the event
+  identifier, the event time as an RFC 3339 UTC timestamp, and the attributes that FR-011 allows
+  for that event.
+- **FR-004**: An activity response MUST NOT contain the stored attribute document, the principal,
+  the actor, the trace ID, the storage time, or any attribute that FR-011 does not allow.
+- **FR-005**: Reading activity MUST NOT record a domain event or add a ledger row.
+
+**Ownership**
+
+- **FR-006**: An occurrence belongs to the signed-in user only when its stored principal is equal
+  to the broker's current rendering of the authenticated principal. The comparison is exact and
+  literal: case-sensitive, without trimming, normalization, or pattern matching. An occurrence
+  without a principal belongs to no user. The actor of an occurrence gives no ownership.
+- **FR-007**: The broker MUST serve activity only while principals are rendered in a way that this
+  feature declares safe for ownership matching: the same principal always gives the same stored
+  value, and two different principals never give the same stored value. The current rendering,
+  which stores the principal unchanged, is the only one declared safe. Under any other rendering
+  every activity request MUST get the unavailable response of FR-019 and no event data. A change
+  of rendering MUST NOT restore activity until a separate accepted decision defines how
+  occurrences stored before the change are matched.
+- **FR-008**: The ownership condition MUST apply to every page. A cursor MUST NOT carry, replace,
+  or widen the identity of the reader.
+
+**Disclosure**
+
+- **FR-009**: An occurrence is eligible for activity only when all of these are true: this build
+  declares its event identifier, that declaration marks the event as visible to its owner, and
+  the identifier is in the supported activity events of FR-010. An occurrence that fails any
+  condition MUST NOT be returned, counted, or revealed by a gap, a short page, or a cursor.
+- **FR-010**: The supported activity events are an explicit list owned by the activity feature.
+  The list selects events for which FR-011 defines allowed attributes. It MUST NOT make an event
+  visible that its declaration does not mark as visible to its owner. In this feature the list
+  holds exactly `consent.grant.revoked`.
+- **FR-011**: For each supported event, an explicit list names the attributes that an entry can
+  contain. For `consent.grant.revoked` the list is:
+
+  | Stored attribute | In the entry | Reason |
+  |---|---|---|
+  | `agent_id` | Yes | The agent that lost access |
+  | `grant_id` | Yes | Identifies the revoked grant |
+  | `granted_permission_sets`: `permission_set_id`, `included_service_ids` | Yes | The access that was removed |
+  | `valid_until`, `updated_at` | No | Grant bookkeeping; no use without the grant |
+  | `revoked_at` | No | `occurred_at` is the event time |
+  | `refresh_cleanup` | No | Internal diagnostic |
+  | Any other attribute | No | Not on the list |
+
+- **FR-012**: An allowed attribute MUST be included only when its stored value has the expected
+  form. Each ID is a UUID. A value with another form MUST be omitted, and the entry MUST still be
+  returned.
+
+**Paging**
+
+- **FR-013**: Entries MUST be ordered newest first by event time. Entries with the same event time
+  MUST be ordered by ID, descending. The order is total and the same on every request.
+- **FR-014**: Every response MUST be bounded. The request can set a limit from 1 to 100. The
+  default is 50. A value outside the range or not an integer MUST be rejected with `400`; it MUST
+  NOT be clamped or replaced by the default.
+- **FR-015**: A response MUST contain a continuation cursor exactly when at least one older
+  eligible entry exists for the user. A page MUST hold the full limit of entries whenever that
+  many eligible entries remain.
+- **FR-016**: A request with a cursor MUST return the entries that follow the cursor's position in
+  the order of FR-013. The position MUST come from stored values, so that paging is exact on both
+  storage options. Entries added or deleted between requests MUST NOT cause an older entry to be
+  repeated or skipped.
+- **FR-017**: A cursor MUST be opaque to clients and MUST encode a position only. A value that the
+  broker cannot read as a cursor MUST be rejected with `400`; it MUST NOT be treated as an absent
+  cursor.
+- **FR-018**: Both storage options MUST return the same entries, order, page boundaries, and
+  cursor behavior for the same stored history.
+
+**Availability**
+
+- **FR-019**: When the ledger is disabled, the operation MUST return `404` and no event data,
+  whether or not occurrences are stored. The existing ledger flag controls this; the feature adds
+  no setting.
+- **FR-020**: When the read fails, the operation MUST return the generic `500` error and no
+  partial page.
+
+### Domain Model
+
+```mermaid
+erDiagram
+    DomainEventOccurrence {
+        uuid id PK
+        string event
+        timestamp occurredAt
+        string principal
+        json attributes
+    }
+    ActivityEntry {
+        uuid id
+        string event
+        timestamp occurredAt
+        json allowedAttributes
+    }
+    SupportedActivityEvent {
+        string event PK
+        list allowedAttributes
+    }
+    DomainEventOccurrence ||--o| ActivityEntry : "projects to"
+    SupportedActivityEvent ||--o{ ActivityEntry : "shapes"
+```
+
+Which event identifiers are eligible (FR-009):
+
+```mermaid
+flowchart TD
+    A["Event identifier"] --> B{Declared in this build?}
+    B -- no --> X["Not eligible"]
+    B -- yes --> C{Visible to its owner?}
+    C -- no --> X
+    C -- yes --> D{Supported activity event?}
+    D -- no --> X
+    D -- yes --> E["Eligible"]
+```
+
+One read:
+
+```mermaid
+sequenceDiagram
+    actor Alice
+    participant API as End-user API
+    participant Activity as Activity
+    participant Ledger as Domain event ledger
+
+    Alice->>API: GET /api/me/activity?limit=2
+    API->>Activity: authenticated principal, limit, cursor
+    Activity->>Activity: determine eligible event identifiers
+    Activity->>Ledger: owner, eligible identifiers, position, limit
+    Ledger-->>Activity: stored occurrences, newest first
+    Activity->>Activity: keep allowed attributes per event
+    Activity-->>API: entries and continuation
+    API-->>Alice: 200 OK
+```
+
+**Entities**: none new. The Domain Event Occurrence stays immutable; this feature never writes it.
+
+**Value Objects**:
+
+- **Activity Entry**: the owner-facing view of one occurrence: ID, event identifier, event time,
+  allowed attributes. It exists only in a response.
+- **Supported Activity Event**: one event identifier together with the attributes that an entry
+  can contain for it. It narrows what the event's declaration permits and never widens it.
+- **Activity Cursor**: an opaque position in a user's history, made from the event time and ID of
+  the last entry on a page. It holds no identity and no authorization.
+
+**Domain Events**: none new.
+
+*Add Activity Entry, Supported Activity Event, and Activity Cursor to the `ARCHITECTURE.md`
+glossary. Update the Domain Event Ledger entry, which states today that the ledger has no read.*
+
+### API Requirements
+
+- **API-001**: The end-user API gains one operation, `GET /api/me/activity`. The Admin API does
+  not change.
+- **API-002**: `api/enduser/openapi.yaml` MUST define the operation before implementation: the
+  `limit` and `cursor` parameters, the entry schema with the per-event attribute schema, the
+  continuation cursor, the `400`, `401`, `404`, and `500` responses, and examples that agree with
+  the journeys above.
+- **API-003**: The change is additive. Existing operations and schemas do not change.
+- **API-004**: The contract MUST state that the cursor is opaque, that an entry can gain
+  attributes and the API can gain event identifiers in later versions, and that a client must
+  ignore attributes and events that it does not know.
+- **API-005**: The contract is confirmed by the maintainer before implementation begins
+  (Constitution Principle X). The names in this specification are the proposal.
+
+### Database Requirements
+
+- **DB-001**: The feature adds no migration and changes no table, column, or index.
+- **DB-002**: The owner-scoped read MUST be served by the ledger's existing principal history
+  index. A further index needs a measured need and its own change.
+- **DB-003**: The PostgreSQL read MUST have integration tests for ownership, eligibility, order,
+  equal event times, and page boundaries. The in-memory storage MUST pass the same cases
+  (FR-018).
+
+### Security Requirements
+
+- **SR-001**: The read path is deny by default. An occurrence is returned only when the ownership
+  rule (FR-006), the rendering rule (FR-007), and the eligibility rule (FR-009) all pass. Any
+  check that cannot be completed excludes the occurrence or makes activity unavailable.
+- **SR-002**: The declaration of an event is the only authority for owner visibility. Tests MUST
+  show that a supported-event entry for an identifier that is unknown or not marked
+  owner-visible discloses nothing.
+- **SR-003**: Ownership is decided by the broker from the authenticated request and the stored
+  principal. No value supplied by the client, including the cursor, takes part in that decision.
+- **SR-004**: The response is built from allowed, form-checked values only (FR-011, FR-012). The
+  stored attribute document is never copied to the response.
+- **SR-005**: The feature adds no stored copy of a principal and no second identity for matching.
+  The ledger keeps only the policy-rendered principal (ADR
+  `20261118-125900-domain-events-as-typed-log-records`, Decision 7).
+- **SR-006**: A test MUST fail when the rendering of principals changes while FR-007 still
+  declares activity available.
+- **SR-007**: Error responses MUST NOT reveal whether occurrences exist for any user.
+
+### Key Entities
+
+- **Domain Event Occurrence**: one stored event in the ledger. Read by this feature, never
+  changed.
+- **Activity Entry**: what the owner receives for one occurrence.
+- **Supported Activity Event**: the events the activity API serves and the attributes it serves
+  for each.
+- **Activity Cursor**: the position from which the next page continues.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: A user who revokes a grant finds that revocation in their activity on the first read
+  after the revocation, whenever the ledger stored it.
+- **SC-002**: Across the acceptance suite, zero responses contain an event of another user, an
+  event that is not eligible, or a field outside the documented set.
+- **SC-003**: A user with 250 events who reads in pages of 50 receives all 250 in five requests,
+  each event one time, newest first, and the fifth response has no continuation cursor.
+- **SC-004**: No response contains more than 100 entries, whatever the size of the history.
+- **SC-005**: The same stored history gives identical pages on both storage options in every
+  shared test case.
+- **SC-006**: A later feature can serve one more event type by adding one supported activity event
+  with its allowed attributes. It needs no change to stored data, ownership, or paging.
+- **SC-007**: The feature ships with no schema migration and no new configuration setting.
+
+## Assumptions
+
+- The ownership rule of FR-006 and FR-007 fulfils the contract that Decision 7 of ADR
+  `20261118-125900-domain-events-as-typed-log-records` leaves to the first per-owner reader.
+  Planning records the rule in a new ADR. The accepted ADR does not change.
+- Today the broker stores a principal in the ledger unchanged, and no setting alters that. A
+  different rendering can arrive only with a code change, and FR-007 then keeps activity
+  unavailable until its own decision exists.
+- Activity trusts the stability of the authenticated principal to the same degree as grants and
+  sessions do. A deployment that reassigns a principal value to another person has that exposure
+  for all three.
+- One flag controls the capability. Activity is served only while the ledger is enabled, because a
+  disabled ledger neither records new events nor deletes old ones.
+- `404` is the unavailable response because the path has no variable part: on this operation it
+  can only mean that activity is not offered.
+- A page limit of 50 by default and 100 at most suits a timeline client. The values are fixed in
+  the API contract and are not configurable.
+- IDs of agents, grants, permission sets, and services in an entry are IDs that the same user can
+  already see through the consent API. Names and links are presentation and belong to #528.
+- The read returns what is stored. An entry can be missing after a failed ledger write and
+  disappears when retention deletes it. Activity is a history, not the source of current state.
+- A request parameter that is not part of the contract is ignored, as elsewhere in the end-user
+  API.
+
+### Dependencies
+
+- The domain event ledger of feature `20261118-125900-domain-event-ledger` (PR #467, merged),
+  including its principal history order and the owner-visible declaration of
+  `consent.grant.revoked`.
+- The existing pre-authentication of the end-user API.
