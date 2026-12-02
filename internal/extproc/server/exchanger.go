@@ -25,6 +25,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/httpclient"
@@ -555,7 +556,8 @@ func (te *TokenExchanger) computeTTL(expiresIn *int) tokenLifetimes {
 // via the client_credentials grant using golang.org/x/oauth2/clientcredentials.
 // Thread-safe: may be called from the background refresh goroutine.
 func (te *TokenExchanger) refreshClientAssertion() (resultErr error) {
-	ctx, span := otel.Tracer("extproc").Start(context.Background(), "extproc.client_assertion.refresh")
+	ctx, span := otel.Tracer("extproc").Start(context.Background(), "extproc.client_assertion.refresh",
+		trace.WithSpanKind(trace.SpanKindInternal))
 	defer func() {
 		metadata := NewErrorMetadata(OperationAssertionRefresh, KindNone, DependencyOAuthProvider, 0, "")
 		diagnostic := SuccessDiagnostic(ExchangeUnknown)

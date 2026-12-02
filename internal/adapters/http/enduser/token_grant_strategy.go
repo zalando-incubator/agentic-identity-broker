@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
@@ -52,7 +53,7 @@ func NewProxyTokenGrantStrategy(
 
 // HandleTokenGrant retains streaming when no agent-claim verification is required.
 func (s *proxyTokenGrantStrategy) HandleTokenGrant(w http.ResponseWriter, r *http.Request, _ string, formData url.Values, resolution *ports.TokenGrantResolution) {
-	ctx, span := otel.Tracer("upstream").Start(r.Context(), "oauth2.token_proxy")
+	ctx, span := otel.Tracer("upstream").Start(r.Context(), "oauth2.token_proxy", trace.WithSpanKind(trace.SpanKindInternal))
 	defer span.End()
 	span.SetAttributes(attribute.String("http.request.method", http.MethodPost))
 

@@ -148,7 +148,7 @@ func newSDKAuthorizer(cfg *config.AuthorizationConfig, logger *slog.Logger) (*OP
 //
 // Audit log fields (SR-004): action, reasons, tool_name, method, protocol, target_server_name, duration_ms, result_code.
 func (a *OPAAuthorizer) Evaluate(ctx context.Context, input OPAInput) (*OPADecision, error) {
-	ctx, span := otel.Tracer("extproc").Start(ctx, "extproc.opa.evaluate")
+	ctx, span := otel.Tracer("extproc").Start(ctx, "extproc.opa.evaluate", trace.WithSpanKind(trace.SpanKindInternal))
 	defer span.End()
 	start := time.Now()
 	evalCtx, cancel := context.WithTimeout(ctx, a.cfg.EvaluationTimeout)
