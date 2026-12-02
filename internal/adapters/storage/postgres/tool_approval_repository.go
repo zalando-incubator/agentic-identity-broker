@@ -840,7 +840,10 @@ func (r *ToolApprovalRepository) ListAllActive(ctx context.Context, principalFil
 	return scanApprovalRows(rows, "ListAllActiveToolApprovals")
 }
 
-func (r *ToolApprovalRepository) FindPendingByKey(ctx context.Context, principal id.Principal, agentID id.AgentID, toolName, argumentsHash string) (*storage.ToolApproval, error) {
+func (r *ToolApprovalRepository) FindPendingByKey(ctx context.Context, principal id.Principal, agentID id.AgentID, toolName, argumentsHash string) (_ *storage.ToolApproval, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.find_pending.tool_approval", "FindPendingToolApproval")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("FindPendingToolApproval", storage.ErrorKindConnection, nil, "database not initialized")
 	}
