@@ -438,7 +438,7 @@ The request and response bodies are unchanged. The broker stores every capabilit
 
 - **FR-009**: For each granted set, the grant MUST store the granted capabilities as explicit capability IDs, and this replaces the stored included-service list. This feature MUST NOT add a Full-intent marker or any other stored preset; Feature 2 adds the marker with its own migration.
 - **FR-010**: Until Feature 2 ships capability selection, the end-user grant request MUST keep its current included-service shape. For each set, the broker MUST store every capability that the agent entry lists and whose services are all included. The request MUST be rejected with `400` when a capability that is mandatory for the agent needs a service that the request excludes. Today's consent screen MUST show a service as mandatory when any capability that is mandatory for the agent needs it; optional capabilities on that service are then granted with it. A grant MUST never hold a capability that needs a service the user did not include. Every other grant validation stays as today.
-- **FR-011**: At token exchange, the scopes for each service MUST be the union of the granted capabilities' scopes for that service, capped by the agent's service-requirement ceiling as today.
+- **FR-011**: At token exchange, the scopes for each service MUST be the union of the granted capabilities' scopes for that service, capped by the agent's service-requirement ceiling as today. The same per-service union MUST decide Virtual Service Scope coverage and usability (ADR `20261106-141214-virtual-service-scopes` and its revisions), at authorization, consent, refresh, local issuance and token exchange. A set covers a service through the capabilities that need it.
 - **FR-012**: Token exchange and permit resolution MUST fail closed when a grant references a capability that its set no longer includes, with the same response and consent-page error URI as for a missing permission set.
 - **FR-013**: The end-user API and the consent screen MUST NOT expose capabilities in this feature. Feature 2 adds them.
 
@@ -453,7 +453,7 @@ The request and response bodies are unchanged. The broker stores every capabilit
 
 - **FR-018**: The migration MUST convert each existing permission set into one capability per former service scope entry, in a capability group named after the set. Each capability MUST carry exactly that entry's service and scopes, have `read_only: false`, and be included by the set with that entry's `requirement_type`. Each migrated grant entry MUST hold exactly the capabilities whose service was in its included-service list. The migration MUST NOT keep a legacy inclusion mask or mark grants for re-consent. Existing agents MUST stay valid without operator action.
 - **FR-019**: Generated canonical IDs MUST be unique, valid under FR-002, and derived deterministically from the set's canonical ID, or from its UUID when it has none. The mapping is designed in `/speckit-plan`.
-- **FR-020**: For every existing grant, the effective scopes and policy-visible permission-set contents after migration MUST equal those before migration. The migration MUST NOT broaden any grant (US2.2).
+- **FR-020**: For every existing grant, the effective scopes, policy-visible permission-set contents, and Virtual Service Scope coverage and usability outcomes after migration MUST equal those before migration. The migration MUST NOT broaden any grant (US2.2).
 
 ### Domain Model
 

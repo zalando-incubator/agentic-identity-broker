@@ -12,6 +12,7 @@ Each section records a decision, its rationale, and the alternatives considered.
 - Storage: `internal/ports/storage.go`, `internal/adapters/storage/{postgres,memory}/{permission_set_repository,user_grants,agent_repository}.go`, migrations `017`–`020`, `029`, `036`, `049`.
 - HTTP: `internal/adapters/http/handlers/admin/{permission_sets_handler,agents_handler}.go`, `internal/adapters/http/handlers/consent/grants_handler.go`, `internal/adapters/http/enduser/authzen_evaluation.go`, `api/admin/openapi.yaml` (3.0.0), `api/enduser/openapi.yaml` (1.3.0).
 - ExtProc: `internal/extproc/grantcontext/{context,client,resolver}.go`, `internal/extproc/server/{grant_context,server,exchange_result_binding}.go`, `internal/extproc/authorization/{input,input_builder}.go`.
+- Rebased onto `speckit/issue-299` (incremental service authorization, PRs #571/#572) on 2026-12-02: ADRs `20261106-141214-virtual-service-scopes`, `20261107-143056-virtual-service-scopes-revision-1`, `20261122-103452-virtual-service-scopes-revision-2` (all Accepted); `internal/domain/servicescope/{grant_coverage,evaluate,evaluator,requested_set}.go`; `internal/domain/consent/{requested_services,check}.go`; migrations `053`, `054`.
 - Tests: `tests/e2e/{permission_sets_test,token_exchange_test,grant_context_journey_test,authzen_fixture_test}.go`, `tests/e2e/extproc/`, `tests/integration/migrations/`.
 
 ## R1. Bounded context and domain packaging
@@ -88,7 +89,7 @@ The grant read model's `granted_permission_sets` map is derived as the union of 
 
 ## R7. Token exchange and permit resolution (FR-011, FR-012, SR-001)
 
-**Decision**: `GrantResolver.resolveGrantCoverage` changes only steps 3–4 (from the agent report: included-service index and scope union).
+**Decision**: The coverage rule lives in `servicescope.Cover` (`internal/domain/servicescope/grant_coverage.go`), which ADR `20261106-141214-virtual-service-scopes` D3 makes its only owner; `GrantResolver.resolveGrantCoverage` only calls it. The change is therefore made in `Cover` and `UndeclaredPermissionSet`, so token exchange and every Virtual Service Scope consumer get it at once (R18). Only the inclusion and scope-union steps change.
 
 - For each grant entry, every granted capability ID must be in the set's current entries. Otherwise it fails closed with today's missing-permission-set response: `access_denied`, 403, consent-page `error_uri`, and detail `grant_permission_set_missing`.
 - Every granted capability ID must also be in the agent's effective list (R4). Otherwise it fails with today's undeclared-set response (`grant_permission_set_undeclared`).
@@ -225,6 +226,27 @@ The contract is in [contracts/observability.md](contracts/observability.md).
 ## R17. Configuration
 
 **Decision**: No new configuration parameter. The feature depends on the existing `grant_context.enabled` and `authorization.enabled`. No Helm change: the chart deploys only the broker, ExtProc's schema is separate under ADR `011-extproc-standalone-binary`, and neither gains a parameter.
+
+## R18. Virtual Service Scopes on the incremental-authorization base (FR-011, FR-020)
+
+**Context**: Since the rebase onto `speckit/issue-299`, a Virtual Service Scope (VSS) asks, for one request, that a selected permission set covers a service for the agent, including the agent's required provider scopes, and that the user holds a usable session for it. `servicescope` alone owns parsing, the requested-set resolution, eligibility, coverage and usability (ADR `20261106-141214-virtual-service-scopes` D3). Today it reads `GrantedPermissionSetEntry.IncludedServiceIDs` and `PermissionSet.ServiceScopes` directly:
+
+- `grant_coverage.go`: `Cover` maps each grant entry to its included services and unions the set's scopes for the service. `UndeclaredPermissionSet` checks declared sets.
+- `evaluate.go`: consent-time candidates are declared sets whose service scopes name the service. Each candidate's contribution feeds `supplied_required_scopes` and usability.
+- `requested_set.go`: eligibility is the agent's service requirements, or else the union of services in its declared sets.
+
+**Decision**:
+
+- **Coverage**: `Cover` takes, for each grant entry, the granted capabilities that need the service. A set covers the service when at least one does, and its contribution is the union of their scopes for that service. Stale and undeclared capabilities return the existing `CoveragePermissionSetMissing` and undeclared outcomes (R7), so every consumer fails closed the same way.
+- **Consent candidates**: a declared set is a candidate for a requested service when one of the agent's effective capabilities (R4) needs it. Its contribution is the union of scopes of the capabilities that including the service would grant under FR-010. `RequestedServiceCoverage` and `supplied_required_scopes` keep their end-user shape (FR-013).
+- **Eligibility**: with no service requirements, eligible services are those needed by the capabilities of the agent's declared sets.
+- **Consent order**: `GrantConsent` derives the granted capabilities (R5) before `validateRequestedServices` evaluates the submission, so requested services are judged against what will be stored.
+- **Derived readers**: `consent/check.go` (impersonation's usable-session check over grant-included services), the AuthZEN projection and `postgres/thirdparty_provider.go` (dependent agents of a service session) read included services through the derived view (data model, derived included services).
+- **Not affected**: Service-Scope Bindings (migration `054`) hold service UUIDs only. VSS grammar, discovery, challenges and refresh re-checks are unchanged. A VSS still never grants scopes or selects sets.
+
+**ADR fit**: The VSS ADRs state coverage in terms of "a selected permission set covers that service" and "the effective selected permission-set union". They name neither field. The capability model keeps both meanings and changes only how a set's per-service contribution is computed. The new ADR records this, and no VSS decision is superseded.
+
+**Migration check**: For migrated data each service maps to exactly one capability per set, so every VSS outcome is unchanged (FR-020). `TestMigration055ConvertsSetsAndGrantsWithoutBroadening` asserts `servicescope.Cover` results before and after.
 
 ## Deferred findings (not tasks of this feature)
 

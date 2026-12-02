@@ -4,6 +4,7 @@
 **Date**: 2026-11-27
 **Feature**: `20261127-140720-capability-model` (issue #579, part 1 of #285)
 **Extends**: ADR `048-authzen-delegation-pip` §§ 4–5 (adds one permit member and one enabled-mode OPA input member; supersedes no decision)
+**Builds on**: ADR `20261106-141214-virtual-service-scopes` and revisions `20261107-143056-virtual-service-scopes-revision-1`, `20261122-103452-virtual-service-scopes-revision-2` (keeps every decision; changes how a set's per-service contribution is computed)
 
 ## Context
 
@@ -32,7 +33,7 @@ ADR `048-authzen-delegation-pip` makes the AuthZEN permit the source of enabled-
 4. **Grants.**
    - Each granted set entry stores explicit granted capability IDs. A Full-intent marker is left to #580.
    - Until #580, the end-user grant request keeps its included-service shape. The broker stores every effective capability whose services are all included. It rejects the request when a mandatory capability needs an excluded service, or when an included service would yield no capability.
-5. **Token exchange.** A service's scopes are the union of the granted capabilities' scopes for that service, capped by the agent's service-requirement ceiling as today.
+5. **Token exchange and Virtual Service Scopes.** A service's scopes are the union of the granted capabilities' scopes for that service, capped by the agent's service-requirement ceiling as today. `servicescope` stays the only owner of coverage, so the same per-service union decides Virtual Service Scope coverage and usability at authorization, consent, refresh, local issuance and token exchange. A set covers a service through the capabilities that need it.
 6. **Policy input.**
    - The AuthZEN permit gains the required member `context.granted_capabilities`: one `{id, canonical_id}` reference per granted capability, de-duplicated and sorted by `canonical_id`, in the reference shape of the permit's `agent` and `permission_sets` entries.
    - Enabled-mode ExtProc copies it to `input.context.granted_capabilities`.

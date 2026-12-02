@@ -192,6 +192,7 @@ The group's `ON DELETE CASCADE` reaches its capabilities. The `RESTRICT` from `p
 **Queries that change**:
 
 - `user_grants.go`, `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` (lines 602 and 634) join `granted_capability_ids` to `capability_service_scopes.service_id`.
+- `thirdparty_provider.go` (line 368, dependent agents of a service session) matches grants through `granted_capability_ids` joined to `capability_service_scopes`.
 - `PermissionSetRepository.List(serviceID)` and `CountPermissionSetsForService` join through `permission_set_capabilities` and `capability_service_scopes`.
 
 ## Ports (`internal/ports/storage.go`)

@@ -121,6 +121,8 @@ internal/domain/capability/                              # new bounded context: 
 internal/domain/permissionset/service.go                 # capability entries, EffectiveCapabilities, R3 checks
 internal/domain/agents/service.go, reconcile.go          # agent-entry capability validation, coverage via capabilities
 internal/domain/consent/service.go                       # FR-010 derivation, derived service view (R5, R6)
+internal/domain/servicescope/grant_coverage.go, evaluate.go, requested_set.go   # coverage, consent candidates, eligibility (R7, R18)
+internal/domain/consent/check.go, requested_services.go  # derived included services, consent order (R18)
 internal/domain/tokenexchange/grant_resolver.go, evaluation.go, service.go   # R7, permit projection
 internal/ports/storage.go                                # new and changed repositories
 internal/adapters/storage/memory/                        # capability repos, changed set, grant and agent repos
