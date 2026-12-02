@@ -109,6 +109,9 @@ func TestUpdateStoredClientSecretRetention(t *testing.T) {
 				require.Zero(t, writes)
 				var storageErr *storage.StorageError
 				require.ErrorAs(t, err, &storageErr)
+				if tt.wantError == changedClient {
+					require.Equal(t, changedClient, storageErr.Message)
+				}
 				if tt.expectedVersion != nil {
 					require.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 				} else {

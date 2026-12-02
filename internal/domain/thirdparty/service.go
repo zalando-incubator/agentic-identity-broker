@@ -17,10 +17,9 @@ import (
 )
 
 var (
-	ErrSecretDecryption                     = errors.New("provider secret decryption failed")
-	ErrProviderConfiguration                = errors.New("provider identity configuration is invalid")
-	errClientSecretRequiredForChangedClient = errors.New("client_secret is required when client_id, issuer_uri, or token_endpoint changes")
-	errExplicitStoredCredentials            = errors.New("explicit client_id and client_secret are required when returning to stored credential_source")
+	ErrSecretDecryption          = errors.New("provider secret decryption failed")
+	ErrProviderConfiguration     = errors.New("provider identity configuration is invalid")
+	errExplicitStoredCredentials = errors.New("explicit client_id and client_secret are required when returning to stored credential_source")
 )
 
 // ThirdpartyOAuth2ProviderService manages external OAuth2 providers, coordinating
@@ -726,6 +725,10 @@ func requestsStoredSecretRetention(entity *model.ThirdpartyOAuth2ProviderEntity)
 		entity.CredentialSource != model.CredentialSourceFilesystem && !entity.ClientID.IsZero()
 }
 
+func changedClientValidationError() error {
+	return storage.NewStorageError("UpdateProvider", storage.ErrorKindValidation, nil, "client_secret is required when client_id, issuer_uri, or token_endpoint changes")
+}
+
 func retainStoredClientSecret(entity, persisted *model.ThirdpartyOAuth2ProviderEntity) error {
 	persistedSource := persisted.CredentialSource
 	if persistedSource == "" {
@@ -741,7 +744,7 @@ func retainStoredClientSecret(entity, persisted *model.ThirdpartyOAuth2ProviderE
 		return nil
 	}
 	if entity.ClientID != persisted.ClientID || entity.IssuerURI != persisted.IssuerURI {
-		return errClientSecretRequiredForChangedClient
+		return changedClientValidationError()
 	}
 	entity.Secret = persisted.Secret
 	entity.ClientSecretRetained = true
@@ -883,7 +886,7 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 	}
 	if entity.ClientSecretRetained {
 		if entity.Endpoints.TokenEndpoint != persisted.Endpoints.TokenEndpoint {
-			return storage.NewStorageError("UpdateProvider", storage.ErrorKindValidation, errClientSecretRequiredForChangedClient, errClientSecretRequiredForChangedClient.Error())
+			return changedClientValidationError()
 		}
 		if expectedVersion != nil && *expectedVersion != persisted.Version {
 			return storage.NewStorageError("UpdateProvider", storage.ErrorKindConflict, nil, "provider version does not match")
