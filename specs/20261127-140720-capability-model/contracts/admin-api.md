@@ -125,7 +125,7 @@ PermissionSetResponse:
   - `capabilities` is empty.
   - An entry is duplicated.
   - An entry references an unknown capability.
-- **Update rule (`409`)**: An update returns `409` when it drops a capability that an agent entry lists, or makes mandatory a capability that an agent entry marks optional (research R3).
+- **Update rule (`409`)**: An update returns `409` when it drops a capability that an agent entry lists, or makes mandatory a capability that an agent entry marks optional (FR-021, US1.6; research R3).
 - **Filter**: `GET /api/permission-sets?service_id=` keeps working. It matches sets that include any capability that needs the service.
 
 ## Changed: Agent permission-set entries

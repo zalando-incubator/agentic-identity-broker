@@ -35,7 +35,7 @@ Each section records a decision, its rationale, and the alternatives considered.
 
 **Alternatives considered**: A child table for grant entries would change grant reads, the upsert and the `refresh_token_sessions` link for no requirement in this feature. JSONB for set capabilities would lose the database-level `RESTRICT`.
 
-## R3. Deletion protection and set updates (FR-008, US1.5, US3.4)
+## R3. Deletion protection and set updates (FR-008, FR-021, US1.5, US1.6, US3.4)
 
 **Decision**:
 
@@ -87,7 +87,7 @@ The grant read model's `granted_permission_sets` map is derived as the union of 
 
 **Rationale**: It keeps the response shape. The requirement per service becomes agent-specific, which the spec's first edge case requires: an agent that makes a capability mandatory makes its service mandatory for that agent.
 
-## R7. Token exchange and permit resolution (FR-011, FR-012, SR-001)
+## R7. Token exchange and permit resolution (FR-011, FR-012, SR-001, SR-003)
 
 **Decision**: The coverage rule lives in `servicescope.Cover` (`internal/domain/servicescope/grant_coverage.go`), which ADR `20261106-141214-virtual-service-scopes` D3 makes its only owner; `GrantResolver.resolveGrantCoverage` only calls it. The change is therefore made in `Cover` and `UndeclaredPermissionSet`, so token exchange and every Virtual Service Scope consumer get it at once (R18). Only the inclusion and scope-union steps change.
 

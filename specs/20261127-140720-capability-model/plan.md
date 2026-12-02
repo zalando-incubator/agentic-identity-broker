@@ -80,7 +80,7 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 |---|---|---|
 | D1 | Admin API 4.0.0 contract: capability-group resources, `capabilities[]` on sets and agent entries, `service_scopes` rejected | [contracts/admin-api.md](contracts/admin-api.md) |
 | D2 | End-user API 2.2.0: required permit member `granted_capabilities`; broker-before-ExtProc upgrade order | [contracts/policy-input.md](contracts/policy-input.md) |
-| D3 | Set update rejected with `409` when it would invalidate an agent entry; allowed when only grants depend on the dropped capability | research R3 |
+| D3 | Set update rejected with `409` when it would invalidate an agent entry; allowed when only grants depend on the dropped capability (FR-021, US1.6) | research R3 |
 | D4 | Granted capability no longer declared by the agent fails closed with the existing undeclared-set response | research R7 |
 | D5 | Consent rejects an included service that yields no capability (`400`) | research R5 |
 | D6 | Guarded down migration that refuses unrepresentable data | [contracts/migration-055.md](contracts/migration-055.md) |
@@ -202,10 +202,11 @@ tests/e2e/extproc/bootstrap/authzen_broker.go            # mock permit carries g
 | Spec Scenario | E2E Test Location | Test Description |
 |---|---|---|
 | US1.1 | `tests/e2e/capability_groups_test.go` | `It("creates a capability group and returns its capabilities, canonical IDs, flags and service scopes")` |
-| US1.2 | `tests/e2e/capability_groups_test.go` | `It("rejects invalid capabilities with 400 and stores nothing")` (table entries: missing, duplicate, UUID-shaped, non-URL-safe canonical ID; no service scopes) |
+| US1.2 | `tests/e2e/capability_groups_test.go` | `It("rejects invalid capabilities with 400 and stores nothing")` (one `It` that loops over the cases with `By` steps: missing, duplicate, UUID-shaped, non-URL-safe canonical ID; no service scopes) |
 | US1.3 | `tests/e2e/permission_sets_test.go` | `It("stores a permission set composed of capability entries and rejects empty, duplicate or service_scopes requests")` |
 | US1.4 | `tests/e2e/agent_permission_requirements_test.go` | `It("accepts agent entries that tighten or subset capabilities and rejects entries that relax or add them")` |
 | US1.5 | `tests/e2e/capability_groups_test.go` | `It("refuses with 409 to delete a capability or group that a set or active grant references")` |
+| US1.6 | `tests/e2e/permission_sets_test.go` | `It("refuses with 409 a set update that invalidates an agent entry and allows dropping a capability only grants reference")` |
 | US2.1 | `tests/e2e/capability_model_upgrade_test.go` | `It("converts each legacy set into a group with one capability per former service scope")` |
 | US2.2 | `tests/e2e/capability_model_upgrade_test.go` | `It("keeps effective scopes and granted_permission_sets for a grant that omitted an optional service")` |
 | US2.3 | `tests/e2e/capability_model_upgrade_test.go` | `It("accepts today's consent request unchanged and yields the pre-upgrade scopes")` |
