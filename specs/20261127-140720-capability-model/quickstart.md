@@ -62,7 +62,7 @@ ginkgo -v --label-filter='docker' --focus='Capability Model Upgrade' ./tests/e2e
 This test needs Docker or Podman. It is labelled `docker`, so run it with `just test-e2e-docker` or add `--label-filter=docker`. It seeds pre-upgrade data at migration `054` (`bootstrap.NewPostgresFixtureAtVersion`), applies the production migrations and starts the dual servers on the migrated store. Expected:
 
 - US2.1 and US2.2: both seeded grants exchange tokens with the same scopes and `granted_permission_sets` as before the migration.
-- US2.4: Alice consents through today's `POST /api/consent/agents/{agent-id}/grants` body. The response is unchanged, and exchange yields the pre-upgrade scopes.
+- US2.3: Alice consents through today's `POST /api/consent/agents/{agent-id}/grants` body. The response is unchanged, and exchange yields the pre-upgrade scopes.
 
 ## 5. Policy journey (User Story 3)
 

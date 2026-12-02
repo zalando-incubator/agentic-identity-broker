@@ -166,7 +166,7 @@ tests/e2e/extproc/bootstrap/authzen_broker.go            # mock permit carries g
    - `permissionset.Service` validates capability entries through `CapabilityResolver` and rejects set updates that would invalidate agent entries.
    - `agents.Service` validates agent-entry lists (FR-005) and computes service coverage through capabilities.
    - Admin handlers decode, convert canonical references and map errors as today.
-3. **Grants (User Story 2, US2.4)**: `consent.Service` derives granted capabilities from the included-service request (research R5). The end-user read models derive services (research R6).
+3. **Grants (User Story 2, US2.3)**: `consent.Service` derives granted capabilities from the included-service request (research R5). The end-user read models derive services (research R6).
 4. **Exchange and permit (User Story 3)**
    - `GrantResolver` coverage uses capabilities and reuses the existing failure details (research R7).
    - `project` adds `granted_capabilities`, sorted and de-duplicated.
@@ -205,20 +205,18 @@ tests/e2e/extproc/bootstrap/authzen_broker.go            # mock permit carries g
 | US1.2 | `tests/e2e/capability_groups_test.go` | `It("rejects invalid capabilities with 400 and stores nothing")` (table entries: missing, duplicate, UUID-shaped, non-URL-safe canonical ID; no service scopes) |
 | US1.3 | `tests/e2e/permission_sets_test.go` | `It("stores a permission set composed of capability entries and rejects empty, duplicate or service_scopes requests")` |
 | US1.4 | `tests/e2e/agent_permission_requirements_test.go` | `It("accepts agent entries that tighten or subset capabilities and rejects entries that relax or add them")` |
-| US1.5 | `tests/e2e/capability_groups_test.go` | `It("refuses with 409 to delete a capability or group that a set or grant references")` |
+| US1.5 | `tests/e2e/capability_groups_test.go` | `It("refuses with 409 to delete a capability or group that a set or active grant references")` |
 | US2.1 | `tests/e2e/capability_model_upgrade_test.go` | `It("converts each legacy set into a group with one capability per former service scope")` |
 | US2.2 | `tests/e2e/capability_model_upgrade_test.go` | `It("keeps effective scopes and granted_permission_sets for a grant that omitted an optional service")` |
-| US2.3 | `tests/integration/migrations/capability_model_migration_test.go` | `TestMigration055DownRestoresPreUpgradeShape` (a migration-level scenario: E2E cannot run a down migration against a live server; DB-003 requires the integration test) |
-| US2.5 | `tests/e2e/capability_consent_test.go` | `It("shows a service as required when a mandatory capability needs it and grants its optional capabilities with it")` |
-| US2.4 | `tests/e2e/capability_model_upgrade_test.go` | `It("accepts today's consent request unchanged and yields the pre-upgrade scopes")` |
+| US2.3 | `tests/e2e/capability_model_upgrade_test.go` | `It("accepts today's consent request unchanged and yields the pre-upgrade scopes")` |
+| US2.4 | `tests/e2e/capability_consent_test.go` | `It("shows a service as required when a mandatory capability needs it and grants its optional capabilities with it")` |
+| US2.5 | `tests/e2e/capability_consent_test.go` | `It("rejects an included service that yields no capability and grants a two-service capability when both services are included")` |
 | US3.1 | `tests/e2e/capability_policy_journey_test.go` | `It("passes granted capability references to policy and forwards a mapped tool")` |
 | US3.2 | `tests/e2e/capability_policy_journey_test.go` | `It("denies a tool mapped to a capability the grant does not hold before it reaches the MCP target")` |
 | US3.3 | `tests/e2e/capability_policy_journey_test.go` | `It("lists a capability included by two granted sets exactly once")` |
 | US3.4 | `tests/e2e/capability_policy_journey_test.go` | `It("fails closed with the consent error URI when a granted capability leaves its set")` |
 | US3.5 | `tests/e2e/capability_policy_journey_test.go` | `It("keeps decisions of a policy that reads only granted_permission_sets")` |
 | US3.6 | `tests/e2e/capability_policy_journey_test.go` | `It("omits granted_capabilities when grant-context mode is disabled")` |
-
-US2.3 maps to an integration test, not an E2E `It()`, because a down migration cannot run under a live broker. This is the only deviation from Principle XIII's 1:1 E2E mapping. It is recorded in Complexity Tracking.
 
 **Red phase**: Tests are written in Phase 2f against the contracts. They compile against the scaffolded API and fail on real status codes, bodies and policy outcomes. No `Skip`, `XIt` or `PIt`, and no red-phase comments.
 
@@ -260,4 +258,4 @@ US2.3 maps to an integration test, not an E2E `It()`, because a down migration c
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| US2.3 is verified by a PostgreSQL migration integration test, not an E2E `It()` (Principle XIII 1:1 mapping) | A down migration replaces the schema the running broker depends on. DB-003 and the spec's testing note already require the integration test | An E2E test that stops the broker, runs `down` and inspects tables would only re-run the integration test through a slower harness, and would assert no user journey |
+| None | | |

@@ -53,7 +53,7 @@ Each section records a decision, its rationale, and the alternatives considered.
 
 **Rationale**: One function prevents the five readers from disagreeing. It is domain logic, so it lives in the domain and not in handlers (Principle VI, logic leakage).
 
-## R5. Grant creation through today's request shape (FR-010, US2.4)
+## R5. Grant creation through today's request shape (FR-010, US2.3)
 
 **Decision**: `consent.Service.GrantConsent` keeps the `{permission_set_id: [included service IDs]}` request.
 
@@ -64,7 +64,7 @@ Each section records a decision, its rationale, and the alternatives considered.
 - All other validations stay unchanged. Those include service-requirement intersection, active sessions and the empty-grant rule.
 - The idempotent-upsert comparison (`grantMatchesRequest`) compares the computed capability IDs.
 
-**Rationale**: The second rejection keeps "no silent narrowing" (SR-003). The user included a service, but no capability would carry it. For migrated data, every capability needs exactly one service, so every included service maps to exactly one capability, and today's consent journeys behave identically (US2.4).
+**Rationale**: The second rejection keeps "no silent narrowing" (SR-003). The user included a service, but no capability would carry it. For migrated data, every capability needs exactly one service, so every included service maps to exactly one capability, and today's consent journeys behave identically (US2.3).
 
 **Shared services** (document review, 2026-11-28): A service is required on today's screen when any capability mandatory for the agent needs it (R6). Including it grants every listed capability on it, so optional capabilities on a required service ride along, as optional scopes in a mandatory service do today. Today's card shows services, not scopes, so what the user approves is the service, and the grant never holds a capability that needs a service the user excluded.
 

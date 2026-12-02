@@ -88,9 +88,9 @@ Skipped (plan.md, Implementation Phase Overview). The feature replaces fields in
 
 **Constitution Reference**: Principle IX
 
-- [ ] T016 Write `tests/integration/migrations/capability_model_migration_test.go` (build tag `integration`) with the five tests in `contracts/migration-055.md` § Integration tests. Use `framework.go` (`Up`, `Down`, `QuerySQL`, `ExecuteSQL`, `Force`, `Version`) and seed the Journey 2 data. Assert that every generated canonical ID passes `storage.ValidateCanonicalID` (data-model.md `Capability.CanonicalID`) (US2.1–US2.3, FR-018–FR-020, SC-001)
+- [ ] T016 Write `tests/integration/migrations/capability_model_migration_test.go` (build tag `integration`) with the five tests in `contracts/migration-055.md` § Integration tests. Use `framework.go` (`Up`, `Down`, `QuerySQL`, `ExecuteSQL`, `Force`, `Version`) and seed the Journey 2 data. Assert that every generated canonical ID passes `storage.ValidateCanonicalID` (data-model.md `Capability.CanonicalID`) (US2.1, US2.2, DB-005, FR-018–FR-020, SC-001)
 - [ ] T017 Write `migrations/055_capability_model.up.sql` per `contracts/migration-055.md` § Up and § Generated capability canonical IDs. It creates the four tables of data-model.md § PostgreSQL schema, which implement `CapabilityGroup.CanonicalID`, `CapabilityGroup.Name`, `Capability.CanonicalID`, `Capability.Name`, `Capability.ReadOnly`, `CapabilityServiceScope.ServiceID` and `CapabilityEntry.RequirementType` from data-model.md. It then converts sets and grants, guards unmapped grant services and drops `permission_set_service_scopes`. Use explicit columns and keep it atomic (FR-018–FR-020, DB-001, DB-002, DB-004; research R9, R10)
-- [ ] T018 Write `migrations/055_capability_model.down.sql` per `contracts/migration-055.md` § Down, raising an exception for every guard before any change (US2.3, DB-002; research R9, decision D6)
+- [ ] T018 Write `migrations/055_capability_model.down.sql` per `contracts/migration-055.md` § Down, raising an exception for every guard before any change (DB-005, DB-002; research R9, decision D6)
 - [ ] T019 [P] Verify that data-model.md § PostgreSQL schema and § JSONB shapes match the SQL in T017 and T018. List the changed queries (data-model.md § Queries that change) for Phase 2.5 (DB-001)
 
 **Checkpoint**: Schema designed, migration and its tests written
@@ -104,15 +104,15 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 **Constitution Reference**: Principles XIII, XIV
 
 - [ ] T020 [P] Add `tests/e2e/fixtures/capabilities.go` with the Journey 1 Calendar group (`google-calendar-view` read-only and `google-calendar-edit`) and a Drive group (`google-drive-view`, `google-drive-share`). Add two sets that both include `google-drive-view` (US3.3) and Admin request builders for the 4.0.0 bodies (US1.1, US3.1–US3.3)
-- [ ] T021 [P] Write `tests/e2e/capability_groups_test.go` (dual servers per `tests/e2e/AGENTS.md`): one `It()` each for US1.1, US1.2 (a `DescribeTable` inside the single `It` for the five invalid inputs, with a list asserting nothing stored) and US1.5 (capability delete, group delete, `PUT` omission, and set update invalidating an agent entry, all `409`). Each `It` gets a `// Spec: US1.x` comment
+- [ ] T021 [P] Write `tests/e2e/capability_groups_test.go` (dual servers per `tests/e2e/AGENTS.md`): one `It()` each for US1.1, US1.2 (a `DescribeTable` inside the single `It` for the five invalid inputs, with a list asserting nothing stored) and US1.5 (capability delete, group delete and `PUT` omission while an active grant or a set references the capability, all `409`; an expired grant does not block; and set update invalidating an agent entry, `409`). Each `It` gets a `// Spec: US1.x` comment
 - [ ] T022 [P] Rewrite `tests/e2e/permission_sets_test.go` for capability entries. Add the US1.3 `It()`: the set is stored, and an empty list, a duplicate entry and a `service_scopes` body each return `400`
 - [ ] T023 [P] Add the US1.4 `It()` to `tests/e2e/agent_permission_requirements_test.go`: a relaxing entry and an entry with a foreign capability return `400`; a restated mandatory, a tightened optional and a subset are accepted
-- [ ] T024 [P] Write `tests/e2e/capability_consent_test.go` with the US2.5 `It()`: the agent detail lists Google as `mandatory` for a set with a mandatory and an optional capability on Google, and approving today's request grants both. Then write `tests/e2e/capability_model_upgrade_test.go` under `Label("docker")`. Seed Journey 2 at version `49` via `bootstrap.NewPostgresFixtureAtVersion`, migrate to `50` and start the dual servers. Add one `It()` each for US2.1, US2.2 (exchange scopes `repo:read`, unchanged `granted_permission_sets`) and US2.4 (today's consent body accepted, response unchanged, pre-upgrade scopes)
+- [ ] T024 [P] Write `tests/e2e/capability_consent_test.go` with the US2.4 `It()`: the agent detail lists Google as `mandatory` for a set with a mandatory and an optional capability on Google, and approving today's request grants both. Add the US2.5 `It()`: for an optional set whose only capability needs Google and Slack, a request including Slack alone returns `400` and stores no grant, and a request including both grants the capability. Then write `tests/e2e/capability_model_upgrade_test.go` under `Label("docker")`. Seed Journey 2 at version `54` via `bootstrap.NewPostgresFixtureAtVersion(ctx, 54)`, migrate to `55` with the production migrations and start the dual servers. Add one `It()` each for US2.1, US2.2 (exchange scopes `repo:read`, unchanged `granted_permission_sets`) and US2.3 (today's consent body accepted, response unchanged, pre-upgrade scopes)
 - [ ] T025 [P] Write `tests/e2e/capability_policy_journey_test.go` under `Label("grant-context")`. Use the real broker with `bootstrap.NewExtProcEnvironmentWithOptions` and `GrantContext.Enabled`, the policy `examples/policies/capability-tool-map.rego` and the mock MCP target. Add one `It()` each for US3.1–US3.5, and one for US3.6 with grant context disabled
 - [ ] T026 [P] Add `granted_capabilities` to the forbidden `delegation_members` list in `tests/e2e/extproc/fixtures/policies/grant_context_disabled_input.rego` (US3.6, FR-016)
 - [ ] T027 [P] Make `tests/e2e/extproc/bootstrap/authzen_broker.go` (`MockAuthZENBroker`) return `granted_capabilities` in permits, so existing ExtProc E2E permits stay valid once the member is required (FR-016; research R8)
 - [ ] T028 Move the Admin seeding in `tests/e2e/fixtures/grants.go`, `tests/e2e/canonical_resource_ids_test.go`, `tests/e2e/grant_diagnostics_test.go` and `tests/e2e/frontend/consent_flow_test.go` from `service_scopes` to capability entries, without changing their assertions (API-001)
-- [ ] T029 Review spec.md Journeys 1 and 2 against US1.1, US1.3, US1.4, US2.1, US2.2 and US3.1–US3.2. Check that the HTTP exchanges match `contracts/admin-api.md` and the policy-input JSON matches `contracts/policy-input.md` § 1. Record the US2.3 integration-test mapping from plan.md's Complexity Tracking (Principle XIV)
+- [ ] T029 Review spec.md Journeys 1 and 2 against US1.1, US1.3, US1.4, US2.1, US2.2 and US3.1–US3.2. Check that the HTTP exchanges match `contracts/admin-api.md` and the policy-input JSON matches `contracts/policy-input.md` § 1. (Principle XIV)
 - [ ] T030 Run the suites that run locally (`ginkgo -v --label-filter='!docker' --focus='Capability|Permission Sets' ./tests/e2e/`). Confirm that every new `It()` fails on real assertions, with no `Skip`, `XIt` or `PIt` and no red-phase comments. Docker-labelled tests may first run in CI (Principle XIII)
 
 **Checkpoint**: E2E tests written before implementation and failing semantically where they run locally
@@ -165,7 +165,7 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 - [ ] T050 [P] Write PostgreSQL integration tests in `internal/adapters/storage/postgres/capability_repository_test.go` (build tag `integration`) covering:
   - aggregate create, get, list and update with ID diff and position order;
   - unique-violation mapping to `ErrorKindValidation` for `Capability.CanonicalID` and `CapabilityGroup.CanonicalID` (data-model.md);
-  - serializable delete returning `ErrorKindConflict` for set and active-grant references;
+  - serializable delete returning `ErrorKindConflict` for set and active-grant references, and succeeding when only expired grants reference the capability (FR-008);
   - `GetByIDs` and canonical-ID resolution.
 
   (FR-008, DB-003)
@@ -226,15 +226,15 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
   - `grantMatchesRequest` compares capability IDs;
   - grant audit events carry `granted_capability_ids`, with no credential in the buffer.
 
-  (FR-010, US2.4; contracts/observability.md)
-- [ ] T074 [P] [US2] Add tests in `internal/domain/consent/` for the derived end-user service view (research R6). A service is listed when any effective capability needs it, and is mandatory when any capability mandatory for the agent needs it. Include the edge case of an agent entry that makes a capability mandatory (FR-010, FR-013, API-003, US2.5)
-- [ ] T075 [P] [US2] Update `internal/adapters/http/handlers/consent/grants_handler_test.go`, the agent consent view tests and the grant read-model tests to assert unchanged request and response shapes (API-003, US2.4)
+  (FR-010, US2.3, US2.5; contracts/observability.md)
+- [ ] T074 [P] [US2] Add tests in `internal/domain/consent/` for the derived end-user service view (research R6). A service is listed when any effective capability needs it, and is mandatory when any capability mandatory for the agent needs it. Include the edge case of an agent entry that makes a capability mandatory (FR-010, FR-013, API-003, US2.4)
+- [ ] T075 [P] [US2] Update `internal/adapters/http/handlers/consent/grants_handler_test.go`, the agent consent view tests and the grant read-model tests to assert unchanged request and response shapes (API-003, US2.3)
 
 ### Implementation for User Story 2
 
 - [ ] T076 [US2] Update `GrantConsent`, `validateGrantStructureWithResolved`, `validateScopeInclusionWithResolved`, `ValidateSubmission` and `grantMatchesRequest` in `internal/domain/consent/service.go` to store data-model.md `GrantedPermissionSetEntry.GrantedCapabilityIDs` from the included-service request per research R5. Derive capabilities before `validateRequestedServices`, and make `internal/domain/consent/check.go` read included services through the derived view (research R18). Other validations are unchanged (FR-010, SR-003)
 - [ ] T077 [US2] Derive the end-user `PermissionSetWithRequirement.permission_set.service_scopes` view and the grant read model's `granted_permission_sets` map from effective and granted capabilities, in the consent domain service and its handlers under `internal/adapters/http/handlers/consent/` (research R6; FR-013, FR-015, API-003)
-- [ ] T078 [US2] Run T016 and `tests/e2e/capability_model_upgrade_test.go` (`just test-integration-infra`, `just test-e2e-docker`) until green (US2.1–US2.4, SC-001)
+- [ ] T078 [US2] Run T016, `tests/e2e/capability_model_upgrade_test.go` and `tests/e2e/capability_consent_test.go` (`just test-integration-infra`, `just test-e2e-docker`, `just test-e2e-backend`) until green (US2.1–US2.5, DB-005, SC-001)
 
 **Checkpoint**: User Stories 1 and 2 work independently
 
@@ -295,7 +295,7 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 - [ ] T102 Verify the user or stakeholder confirmed both API designs and decisions D1–D6, with references in the PR (Principle X)
 - [ ] T103 Verify the database schema design is documented and migration `055` exists (Principle IX)
 - [ ] T104 Verify spec.md Journeys 1 and 2 are linked to their scenarios and match the contracts. No Wireloom or JWT examples apply, because there is no UI or token-shape change (Principle XIV)
-- [ ] T105 Verify E2E acceptance tests exist in `tests/e2e/` for every scenario, and US2.3 is in `tests/integration/migrations/` as recorded (Principle XIII)
+- [ ] T105 Verify E2E acceptance tests exist in `tests/e2e/` for every scenario, and the DB-005 down-migration tests are in `tests/integration/migrations/` (Principles IX, XIII)
 - [ ] T106 Verify E2E tests were written before implementation with realistic expectations, no placeholder failures, no `XIt`, `PIt` or `Skip()`, and no red-phase comments (Principle XIII)
 - [ ] T107 Verify the changed log events and the diagnostic attribute are listed in `contracts/observability.md`, with no new instrument (Principle XV)
 

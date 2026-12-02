@@ -31,7 +31,7 @@ Users see no change in this feature. The consent screen and the end-user grant r
 ## User Scenarios & Testing *(mandatory)*
 
 Each numbered acceptance scenario requires one corresponding E2E scenario under `tests/e2e/` (Constitution XIII).
-Policy-input scenarios run in the ExtProc E2E suite against the embedded OPA engine. Migration scenarios also require PostgreSQL integration tests for both directions.
+Policy-input scenarios run in the ExtProc E2E suite against the embedded OPA engine. Migration scenarios also require PostgreSQL integration tests. The down migration is an operator step outside any user journey, so DB-005 states it as a requirement that PostgreSQL integration tests verify.
 
 ### User Story 1 - Operators Define Capabilities and Compose Permission Sets (Priority: P1)
 
@@ -48,7 +48,7 @@ The operator then composes permission sets from capability entries, and can tigh
 2. **US1.2 — Capability validation**: **Given** a capability request without a canonical ID, with a canonical ID that another capability uses, with a UUID-shaped or non-URL-safe canonical ID, or without service scopes, **When** it is submitted, **Then** it is rejected with `400`. Nothing is stored.
 3. **US1.3 — Compose a set**: **Given** existing capabilities, **When** the operator creates a permission set with capability entries `{capability_id, requirement_type}`, **Then** the set is stored. An empty entry list, a duplicate entry, or a request that still sends the pre-`4.0.0` `service_scopes` field is rejected with `400`. The broker accepts any number of entries.
 4. **US1.4 — Agent entries tighten, never relax**: **Given** a set that marks a capability mandatory, **When** an operator saves an agent entry that marks the same capability optional, **Then** the request is rejected with `400`. Restating mandatory, tightening optional to mandatory, and listing a subset of the set's entries are accepted. An entry that lists a capability the set does not include is rejected.
-5. **US1.5 — Referenced entities cannot be deleted**: **Given** a capability that a permission set or a grant references, **When** the operator deletes it or its group, **Then** the broker responds `409` and nothing changes. The same applies to permission sets today.
+5. **US1.5 — Referenced entities cannot be deleted**: **Given** a capability that a permission set or an active grant references, **When** the operator deletes it or its group, **Then** the broker responds `409` and nothing changes. The same applies to permission sets today. An expired grant does not block the deletion.
 
 ### User Story 2 - Existing Permission Sets and Grants Keep Working After Upgrade (Priority: P1)
 
@@ -63,9 +63,9 @@ No user loses access they granted, and no user gains access they did not grant.
 
 1. **US2.1 — Sets become capabilities**: **Given** a permission set with service scopes before the upgrade, **When** the migration runs, **Then** the set includes one capability per former service scope entry, each carrying that entry's scopes and `requirement_type`, in a capability group named after the set. The agents that reference the set remain valid without changes.
 2. **US2.2 — Grants are not broadened**: **Given** a pre-upgrade grant that omitted an optional service of a set, **When** the migration runs and the agent exchanges a token, **Then** the grant holds only the capabilities generated for its included services, and the capability generated for the omitted service is not granted (FR-018). The effective scopes and the `granted_permission_sets` policy input are identical to those before the upgrade.
-3. **US2.3 — Down migration**: **Given** an upgraded database whose capabilities, sets and grants are still the ones the migration created, **When** the down migration runs, **Then** permission sets and grants return to their pre-upgrade shape and values.
-4. **US2.4 — Consent is unchanged for users**: **Given** an upgraded broker, **When** Alice consents to an agent through today's consent screen and grant request, **Then** the request and response shapes are unchanged. The broker stores the capabilities that match her included services (FR-010), and token exchange yields the same scopes as before the upgrade.
-5. **US2.5 — A required service carries its optional capabilities**: **Given** an agent entry that marks *View events* mandatory and *Create and edit events* optional, both needing Google, **When** Alice opens today's consent screen and approves, **Then** Google is shown as required, and the grant holds both capabilities.
+3. **US2.3 — Consent is unchanged for users**: **Given** an upgraded broker, **When** Alice consents to an agent through today's consent screen and grant request, **Then** the request and response shapes are unchanged. The broker stores the capabilities that match her included services (FR-010), and token exchange yields the same scopes as before the upgrade.
+4. **US2.4 — A required service carries its optional capabilities**: **Given** an agent entry that marks *View events* mandatory and *Create and edit events* optional, both needing Google, **When** Alice opens today's consent screen and approves, **Then** Google is shown as required, and the grant holds both capabilities.
+5. **US2.5 — An included service must yield a capability**: **Given** an optional permission set whose only capability, the optional *Post to channel*, needs both Google and Slack, **When** Alice's grant request includes Slack but not Google for that set, **Then** the request is rejected with `400` and no grant is stored. **When** the request includes both services, **Then** the grant holds *Post to channel* (FR-010).
 
 ### User Story 3 - Policy Receives the Granted Capabilities (Priority: P1)
 
@@ -89,8 +89,8 @@ In grant-context mode (`grant_context.enabled: true`, ADR `048-authzen-delegatio
 
 - **A set marks a capability optional and the agent entry makes it mandatory**: The capability is mandatory for this agent (FR-006). Today's consent screen shows it through the service it needs, which is then mandatory for the agent.
 - **An agent entry without `capabilities[]`**: It means every capability in the set, with the set's requirement types. Today's agents stay valid (FR-007).
-- **A capability needs two services**: Under FR-010, today's included-service request grants it only when both services are included.
-- **A capability is deleted while a grant references it**: The broker blocks the deletion with `409` (US1.5). If a set stops including a capability that a grant references, exchange fails closed (US3.4).
+- **A capability needs two services**: Under FR-010, today's included-service request grants it only when both services are included. A request that includes only one of them is rejected with `400` when no other effective capability needs that service (US2.5).
+- **A capability is deleted while a grant references it**: The broker blocks the deletion with `409` while the grant is active (US1.5). An expired grant does not block it. Such a grant cannot be exchanged, and a later consent replaces its entries. Readers treat its unresolvable capability like an expired grant's deleted permission set today. If a set stops including a capability that a grant references, exchange fails closed (US3.4).
 - **A policy maps a tool to a canonical ID that no capability uses**: The tool is denied for every grant. This is operator policy, not a broker error.
 - **Disabled versus enabled grant-context mode** (ADR `048-authzen-delegation-pip`): Only enabled mode carries `granted_capabilities` (FR-016). In disabled mode the member is absent, so a capability-based policy denies its mapped tools (US3.6).
 - **Two legacy sets migrated under the same name**: Each gets its own group. Generated canonical IDs stay unique (FR-019).
@@ -181,7 +181,7 @@ The agent entry makes *View events* mandatory for Workspace Assistant (US1.4):
 }
 ```
 
-**Step 3 — 09:30:00: Alice consents through today's screen**. The *Google Calendar* card lists Google as required, because the agent entry makes *View events* mandatory and it needs Google (FR-010). Today's card names services, not scopes or capabilities. Approving includes Google, so the grant holds both capabilities: *Create and edit events* rides along with the required service, as optional scopes in a mandatory service do today (US2.5).
+**Step 3 — 09:30:00: Alice consents through today's screen**. The *Google Calendar* card lists Google as required, because the agent entry makes *View events* mandatory and it needs Google (FR-010). Today's card names services, not scopes or capabilities. Approving includes Google, so the grant holds both capabilities: *Create and edit events* rides along with the required service, as optional scopes in a mandatory service do today (US2.4).
 
 **Step 4 — 09:40:00: the agent calls tools through the gateway**. ExtProc runs with `grant_context.enabled: true` and builds the capability list from the delegation permit. Policy receives, abbreviated:
 
@@ -225,7 +225,7 @@ allow contains {"reason": "capability granted"} if {
 
 **Observable result**: `calendar_create_event` is forwarded. `drive_share_file` receives the existing ExtProc policy-denial response and never reaches the MCP target server.
 
-### Journey 2 — Upgrade preserves a grant that excluded an optional service (User Story 2, Scenarios US2.1, US2.2, US2.4)
+### Journey 2 — Upgrade preserves a grant that excluded an optional service (User Story 2, Scenarios US2.1, US2.2, US2.3)
 
 **Cast**: User Alice, `alice@example.com`. Agent *Ops Copilot* `550e8400-e29b-41d4-a716-446655440001`, whose service requirements list GitHub Production as mandatory and Slack as optional. Legacy set *Ops Tools* `770e8400-e29b-41d4-a716-446655440002` (canonical `ops-tools`, "Repositories and team chat"), which Ops Copilot declares as mandatory. Its service scopes are GitHub Production `880e8400-e29b-41d4-a716-446655440011` (canonical `github-production`, mandatory, `repo:read`) and Slack `880e8400-e29b-41d4-a716-446655440012` (canonical `slack`, optional, `chat:write`). Before the upgrade, Alice consented with GitHub only.
 
@@ -391,7 +391,7 @@ annotation "Action: Alice selects Approve & Delegate" target="approve" position=
 
 </details>
 
-**Step 5 — 10:31:00: the screen sends today's grant request** (US2.4):
+**Step 5 — 10:31:00: the screen sends today's grant request** (US2.3):
 
 ```http
 POST /api/consent/agents/550e8400-e29b-41d4-a716-446655440001/grants HTTP/1.1
@@ -432,12 +432,12 @@ The request and response bodies are unchanged. The broker stores every capabilit
 - **FR-005**: An agent's permission-set entry MAY list capability entries `{capability_id, requirement_type}`. They MUST be a subset of the set's entries with no duplicates. An agent entry MUST NOT mark optional a capability that the set marks mandatory, and the broker MUST reject such an entry with a validation error instead of silently overriding it.
 - **FR-006**: A capability is mandatory for an agent when the set's entry or the agent's entry marks it mandatory.
 - **FR-007**: An agent entry without a capability list MUST mean every capability in the set, with the set's requirement types.
-- **FR-008**: The broker MUST reject with `409`, and leave unchanged, the deletion of a capability that any permission set or grant references, and the deletion of a group that owns such a capability.
+- **FR-008**: The broker MUST reject with `409`, and leave unchanged, the deletion of a capability that any permission set or any active (unexpired) grant references, and the deletion of a group that owns such a capability. This matches today's permission-set deletion rule. Expired grants do not block deletion.
 
 **Grants and token exchange**
 
 - **FR-009**: For each granted set, the grant MUST store the granted capabilities as explicit capability IDs, and this replaces the stored included-service list. This feature MUST NOT add a Full-intent marker or any other stored preset; Feature 2 adds the marker with its own migration.
-- **FR-010**: Until Feature 2 ships capability selection, the end-user grant request MUST keep its current included-service shape. For each set, the broker MUST store every capability that the agent entry lists and whose services are all included. The request MUST be rejected with `400` when a capability that is mandatory for the agent needs a service that the request excludes. Today's consent screen MUST show a service as mandatory when any capability that is mandatory for the agent needs it; optional capabilities on that service are then granted with it. A grant MUST never hold a capability that needs a service the user did not include. Every other grant validation stays as today.
+- **FR-010**: Until Feature 2 ships capability selection, the end-user grant request MUST keep its current included-service shape. For each set, the broker MUST store every capability that the agent entry lists and whose services are all included. The request MUST be rejected with `400` when a capability that is mandatory for the agent needs a service that the request excludes, and when an included service yields no stored capability, so the broker never silently narrows what the user approved (SR-003). Today's consent screen MUST show a service as mandatory when any capability that is mandatory for the agent needs it; optional capabilities on that service are then granted with it. A grant MUST never hold a capability that needs a service the user did not include. Every other grant validation stays as today. For migrated data, every capability needs exactly one service, so the second rejection never changes a pre-upgrade consent journey.
 - **FR-011**: At token exchange, the scopes for each service MUST be the union of the granted capabilities' scopes for that service, capped by the agent's service-requirement ceiling as today. The same per-service union MUST decide Virtual Service Scope coverage and usability (ADR `20261106-141214-virtual-service-scopes` and its revisions), at authorization, consent, refresh, local issuance and token exchange. A set covers a service through the capabilities that need it.
 - **FR-012**: Token exchange and permit resolution MUST fail closed when a grant references a capability that its set no longer includes, with the same response and consent-page error URI as for a missing permission set.
 - **FR-013**: The end-user API and the consent screen MUST NOT expose capabilities in this feature. Feature 2 adds them.
@@ -561,6 +561,7 @@ flowchart LR
 - **DB-002**: Each migration MUST be atomic (Constitution IX). The data migration MUST satisfy FR-018 to FR-020.
 - **DB-003**: In-memory and PostgreSQL adapters MUST both implement the new repositories, with PostgreSQL integration tests for both migration directions.
 - **DB-004**: Queries MUST list explicit columns.
+- **DB-005**: When an upgraded database's capabilities, sets and grants are still the ones the migration created, the down migration MUST return permission sets and grants to their pre-upgrade shape and values. When the data cannot return without changing what a grant allows, the down migration MUST fail and change nothing. PostgreSQL migration integration tests verify both cases.
 
 ### Security Requirements
 
