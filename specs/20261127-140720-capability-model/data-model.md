@@ -126,9 +126,9 @@ erDiagram
 | Add a capability to a set | Agents without a capability list see it on next consent; existing grants do not hold it |
 | Delete a service | Blocked while any capability scope references it (`RESTRICT`), replacing today's set-scope check |
 
-## PostgreSQL schema (migration `050_capability_model`)
+## PostgreSQL schema (migration `055_capability_model`)
 
-All `SELECT`s list explicit columns. Up and down SQL are specified in [contracts/migration-050.md](contracts/migration-050.md).
+All `SELECT`s list explicit columns. Up and down SQL are specified in [contracts/migration-055.md](contracts/migration-055.md).
 
 ```sql
 CREATE TABLE capability_groups (
@@ -178,7 +178,7 @@ DROP TABLE permission_set_service_scopes;
 
 The group's `ON DELETE CASCADE` reaches its capabilities. The `RESTRICT` from `permission_set_capabilities` makes the database reject deleting a set-referenced capability even if the advisory check races.
 
-**JSONB shapes after `050`**:
+**JSONB shapes after `055`**:
 
 ```json
 // agents.permission_sets[]

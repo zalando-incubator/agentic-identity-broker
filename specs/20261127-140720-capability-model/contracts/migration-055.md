@@ -1,6 +1,6 @@
-# Contract: Migration `050_capability_model`
+# Contract: Migration `055_capability_model`
 
-**Files**: `migrations/050_capability_model.up.sql`, `migrations/050_capability_model.down.sql` | **Spec**: US2.1–US2.3, FR-018–FR-020, DB-001–DB-004 | **Research**: R9, R10
+**Files**: `migrations/055_capability_model.up.sql`, `migrations/055_capability_model.down.sql` | **Spec**: US2.1–US2.3, FR-018–FR-020, DB-001–DB-004 | **Research**: R9, R10
 
 Both directions run in one transaction (Principle IX). Neither carries `-- migrate:no-transaction`. Every query lists explicit columns. The target schema is in [data-model.md](../data-model.md).
 
@@ -69,10 +69,10 @@ These tests follow the pattern of `TestMigration040CredentialSourceLegacyBackfil
 
 | Test | Steps and assertions |
 |---|---|
-| `TestMigration050ConvertsSetsAndGrantsWithoutBroadening` (US2.1, US2.2, SC-001) | Up to `049`, seed Journey 2 (set with mandatory GitHub and optional Slack, one grant with GitHub only, one with both) plus a set without a canonical ID, then up to `050`. Assert one group per set, one capability per former scope row with that row's scopes and requirement type, `read_only = false`, the generated canonical IDs, the grant entries' capability IDs and unchanged `updated_at` |
-| `TestMigration050GeneratedCanonicalIDsAreValidAndUnique` (FR-019) | Seed a long canonical ID, a collision pair (`a-b` + `c` and `a` + `b-c`) and services without canonical IDs. Assert the fallback form and that every value passes `storage.ValidateCanonicalID` |
-| `TestMigration050AbortsOnGrantServiceWithoutDefinition` | Seed a grant that includes a service the set lacks. Assert that `up` fails, the version is still `049`, the database is not dirty after `Force`, and the data is unchanged |
-| `TestMigration050DownRestoresPreUpgradeShape` (US2.3) | Run up, then down, then compare `permission_set_service_scopes` and the grant JSON to the pre-upgrade snapshot. Then run up again and compare to the first up (same canonical IDs) |
-| `TestMigration050DownRefusesUnrepresentableData` | One sub-test per down guard. Assert that `down` fails and both schema and data stay at `050` |
+| `TestMigration055ConvertsSetsAndGrantsWithoutBroadening` (US2.1, US2.2, SC-001) | Up to `054`, seed Journey 2 (set with mandatory GitHub and optional Slack, one grant with GitHub only, one with both) plus a set without a canonical ID, then up to `055`. Assert one group per set, one capability per former scope row with that row's scopes and requirement type, `read_only = false`, the generated canonical IDs, the grant entries' capability IDs and unchanged `updated_at` |
+| `TestMigration055GeneratedCanonicalIDsAreValidAndUnique` (FR-019) | Seed a long canonical ID, a collision pair (`a-b` + `c` and `a` + `b-c`) and services without canonical IDs. Assert the fallback form and that every value passes `storage.ValidateCanonicalID` |
+| `TestMigration055AbortsOnGrantServiceWithoutDefinition` | Seed a grant that includes a service the set lacks. Assert that `up` fails, the version is still `054`, the database is not dirty after `Force`, and the data is unchanged |
+| `TestMigration055DownRestoresPreUpgradeShape` (US2.3) | Run up, then down, then compare `permission_set_service_scopes` and the grant JSON to the pre-upgrade snapshot. Then run up again and compare to the first up (same canonical IDs) |
+| `TestMigration055DownRefusesUnrepresentableData` | One sub-test per down guard. Assert that `down` fails and both schema and data stay at `055` |
 
-The memory adapter has no migrations. Its repositories implement the post-`050` model directly.
+The memory adapter has no migrations. Its repositories implement the post-`055` model directly.

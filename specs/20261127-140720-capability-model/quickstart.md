@@ -28,10 +28,10 @@ Expected:
 ## 2. Migration up and down against PostgreSQL
 
 ```bash
-go test -count=1 -tags=integration ./tests/integration/migrations/... -run 'TestMigration050'
+go test -count=1 -tags=integration ./tests/integration/migrations/... -run 'TestMigration055'
 ```
 
-Expected: every test in [contracts/migration-050.md](contracts/migration-050.md) passes.
+Expected: every test in [contracts/migration-055.md](contracts/migration-055.md) passes.
 
 - The Journey 2 grant keeps scope `repo:read` only.
 - The down migration restores the snapshot.
@@ -59,7 +59,7 @@ The tests send the requests from [contracts/admin-api.md](contracts/admin-api.md
 ginkgo -v --label-filter='docker' --focus='Capability Model Upgrade' ./tests/e2e/
 ```
 
-This test needs Docker or Podman. It is labelled `docker`, so run it with `just test-e2e-docker` or add `--label-filter=docker`. It seeds pre-upgrade data at migration `049` (`bootstrap.NewPostgresFixtureAtVersion`), applies the production migrations and starts the dual servers on the migrated store. Expected:
+This test needs Docker or Podman. It is labelled `docker`, so run it with `just test-e2e-docker` or add `--label-filter=docker`. It seeds pre-upgrade data at migration `054` (`bootstrap.NewPostgresFixtureAtVersion`), applies the production migrations and starts the dual servers on the migrated store. Expected:
 
 - US2.1 and US2.2: both seeded grants exchange tokens with the same scopes and `granted_permission_sets` as before the migration.
 - US2.4: Alice consents through today's `POST /api/consent/agents/{agent-id}/grants` body. The response is unchanged, and exchange yields the pre-upgrade scopes.

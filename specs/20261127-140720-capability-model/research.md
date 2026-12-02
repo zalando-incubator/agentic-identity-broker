@@ -119,9 +119,9 @@ The grant read model's `granted_permission_sets` map is derived as the union of 
 
 **Alternatives considered**: A flat list of canonical ID strings was the first draft. Document review rejected it because it deviates from the existing reference shape. An optional member is rejected for the reasons above. Per-set capability lists in `permission_sets[]` would let policy see which set granted a capability, which US3.3 forbids.
 
-## R9. Migration `050` (FR-018 – FR-020, clarification 1)
+## R9. Migration `055` (FR-018 – FR-020, clarification 1)
 
-**Decision**: One atomic migration pair, `050_capability_model.{up,down}.sql`. The SQL is designed in [contracts/migration-050.md](contracts/migration-050.md). Summary:
+**Decision**: One atomic migration pair, `055_capability_model.{up,down}.sql`. The SQL is designed in [contracts/migration-055.md](contracts/migration-055.md). Summary:
 
 - **Groups**: One capability group per permission set, with the same name and description and `canonical_id` = the set's canonical ID.
 - **Capabilities**: One capability per `permission_set_service_scopes` row. It carries that row's scopes, `read_only = false`, and name = the service's display name. Its set entry carries that row's `requirement_type`.
@@ -171,7 +171,7 @@ The grant read model's `granted_permission_sets` map is derived as the union of 
 
 ## R12. End-user API version
 
-**Decision**: End-user API `1.3.0` → `1.4.0`. The only change is the additive required member `GrantContext.granted_capabilities`.
+**Decision**: End-user API `2.1.0` → `2.2.0`. The only change is the additive required member `GrantContext.granted_capabilities`.
 
 **Rationale**: A new response member is additive under ARCHITECTURE.md § 5, and ADR 048 consumers ignore unknown members. Feature 054's `1.2.0` → `1.3.0` bump is the precedent.
 

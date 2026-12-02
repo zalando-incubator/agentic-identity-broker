@@ -14,7 +14,7 @@ Operators define **capability groups** that own **capabilities**. Each capabilit
 
 Permission sets include capability entries instead of service scopes, and agent entries may tighten them. Grants store explicit granted capability IDs. Token exchange unions the granted capabilities' scopes per service under today's service-requirement ceiling, and fails closed on stale or undeclared capabilities with the existing responses. The ADR `048-authzen-delegation-pip` permit gains a required `granted_capabilities` member, which enabled-mode ExtProc passes to OPA as `input.context.granted_capabilities`. Disabled mode and the token-exchange response do not change.
 
-Atomic migration `050` converts each legacy set into a group with one capability per former service scope and rewrites grants to the matching capability IDs, so no grant is broadened. Its down migration refuses unrepresentable data. Admin API moves to `4.0.0`, and end-user API moves to `1.4.0` (additive). The consent screen and end-user grant request keep their current shape.
+Atomic migration `055` converts each legacy set into a group with one capability per former service scope and rewrites grants to the matching capability IDs, so no grant is broadened. Its down migration refuses unrepresentable data. Admin API moves to `4.0.0`, and end-user API moves to `2.2.0` (additive). The consent screen and end-user grant request keep their current shape.
 
 ## Technical Context
 
@@ -43,9 +43,9 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 - [x] **Config Examples**: Only the header comment of `examples/config/extproc-grant-context.yaml` changes, to list the new member. The new sample policy goes in `examples/policies/`.
 - [x] **Helm Deployment Contract**: No chart-managed parameter changes. ExtProc stays outside the chart under ADR `011-extproc-standalone-binary`.
 - [x] **API Design First**: [contracts/admin-api.md](contracts/admin-api.md) and [contracts/policy-input.md](contracts/policy-input.md) go into the OpenAPI files in Phase 2c, before handlers.
-- [x] **API Documentation**: Changes go to `api/admin/openapi.yaml` (4.0.0) and `api/enduser/openapi.yaml` (1.4.0). The end-user rendering goes to `docs/api/authzen-evaluation.md`.
+- [x] **API Documentation**: Changes go to `api/admin/openapi.yaml` (4.0.0) and `api/enduser/openapi.yaml` (2.2.0). The end-user rendering goes to `docs/api/authzen-evaluation.md`.
 - [ ] **API Changes**: Stakeholder confirmation of both contracts is **pending**. It is recorded in the PR (see Stakeholder decisions).
-- [x] **Database Design**: Migration pair `050_capability_model` uses go-migrate naming ([contracts/migration-050.md](contracts/migration-050.md)).
+- [x] **Database Design**: Migration pair `055_capability_model` uses go-migrate naming ([contracts/migration-055.md](contracts/migration-055.md)).
 - [x] **E2E Acceptance Tests**: Every scenario US1.1–US3.6 is written before implementation (Phase 2f).
 - [x] **E2E Test Mapping**: Each scenario maps 1:1 to one `It()` (table below).
 - [x] **E2E Red Phase**: Assertions target real responses and policy decisions. There are no placeholder failures and no `Skip`, `XIt` or `PIt`.
@@ -79,11 +79,11 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 | # | Decision for approval | Where |
 |---|---|---|
 | D1 | Admin API 4.0.0 contract: capability-group resources, `capabilities[]` on sets and agent entries, `service_scopes` rejected | [contracts/admin-api.md](contracts/admin-api.md) |
-| D2 | End-user API 1.4.0: required permit member `granted_capabilities`; broker-before-ExtProc upgrade order | [contracts/policy-input.md](contracts/policy-input.md) |
+| D2 | End-user API 2.2.0: required permit member `granted_capabilities`; broker-before-ExtProc upgrade order | [contracts/policy-input.md](contracts/policy-input.md) |
 | D3 | Set update rejected with `409` when it would invalidate an agent entry; allowed when only grants depend on the dropped capability | research R3 |
 | D4 | Granted capability no longer declared by the agent fails closed with the existing undeclared-set response | research R7 |
 | D5 | Consent rejects an included service that yields no capability (`400`) | research R5 |
-| D6 | Guarded down migration that refuses unrepresentable data | [contracts/migration-050.md](contracts/migration-050.md) |
+| D6 | Guarded down migration that refuses unrepresentable data | [contracts/migration-055.md](contracts/migration-055.md) |
 | D7 | ADR `20261127-190555-capability-model` moves from Proposed to Accepted | `adrs/` |
 
 ## Project Structure
@@ -100,7 +100,7 @@ specs/20261127-140720-capability-model/
 ├── contracts/
 │   ├── admin-api.md
 │   ├── policy-input.md
-│   ├── migration-050.md
+│   ├── migration-055.md
 │   └── observability.md
 ├── checklists/requirements.md
 └── tasks.md             # /speckit-tasks (not created here)
@@ -112,8 +112,8 @@ specs/20261127-140720-capability-model/
 adrs/20261127-190555-capability-model.md                 # new ADR
 ARCHITECTURE.md                                          # glossary, storage, Grant Context, ExtProc input, API versions
 api/admin/openapi.yaml                                   # 4.0.0
-api/enduser/openapi.yaml                                 # 1.4.0 (GrantContext.granted_capabilities)
-migrations/050_capability_model.{up,down}.sql
+api/enduser/openapi.yaml                                 # 2.2.0 (GrantContext.granted_capabilities)
+migrations/055_capability_model.{up,down}.sql
 
 internal/domain/id/gen_ids.go, uuid_ids_gen.go, AGENTS.md    # CapabilityGroupID, CapabilityID
 internal/domain/storage/capability.go (new), permission_set.go, agent.go, user_grant.go
@@ -156,7 +156,7 @@ tests/e2e/extproc/bootstrap/authzen_broker.go            # mock permit carries g
 ## Design and Implementation Approach
 
 1. **Model and storage (Phase 2.7 scaffold, then User Story 1)**
-   - Typed IDs, storage entities, ports, memory and PostgreSQL adapters, and migration `050`.
+   - Typed IDs, storage entities, ports, memory and PostgreSQL adapters, and migration `055`.
    - Capability-group repositories keep a group and its capabilities in one aggregate write. The PostgreSQL `Update` replaces capability scopes and diffs capabilities by ID inside one transaction.
    - Deletes re-check references in a serializable transaction (research R3).
 2. **Capability service and Admin API (User Story 1)**
@@ -180,7 +180,7 @@ tests/e2e/extproc/bootstrap/authzen_broker.go            # mock permit carries g
 | **Phase 1** | Setup | Typed ID generation only |
 | **Phase 2** | Design Preconditions: domain model, config, API, DB, E2E, observability | **MANDATORY**: 2a, 2b, 2c, 2d, 2f, 2g. 2e skipped: no UI |
 | **Phase 2.7** | Entity boilerplate | **Include.** Capability-group ports, both adapters and 501 handlers are scaffolded so the structural review is separate from business logic |
-| **Phase 2.5** | Foundational infrastructure | Migration `050` and the changed repository shapes for sets, agents and grants. User Stories 1–3 all depend on these |
+| **Phase 2.5** | Foundational infrastructure | Migration `055` and the changed repository shapes for sets, agents and grants. User Stories 1–3 all depend on these |
 | **Phase 3** | User Story 1: define capabilities and compose sets (P1) | |
 | **Phase 4** | User Story 2: upgrade keeps grants (P1) | |
 | **Phase 5** | User Story 3: policy receives capabilities (P1) | |
@@ -206,7 +206,7 @@ tests/e2e/extproc/bootstrap/authzen_broker.go            # mock permit carries g
 | US1.5 | `tests/e2e/capability_groups_test.go` | `It("refuses with 409 to delete a capability or group that a set or grant references")` |
 | US2.1 | `tests/e2e/capability_model_upgrade_test.go` | `It("converts each legacy set into a group with one capability per former service scope")` |
 | US2.2 | `tests/e2e/capability_model_upgrade_test.go` | `It("keeps effective scopes and granted_permission_sets for a grant that omitted an optional service")` |
-| US2.3 | `tests/integration/migrations/capability_model_migration_test.go` | `TestMigration050DownRestoresPreUpgradeShape` (a migration-level scenario: E2E cannot run a down migration against a live server; DB-003 requires the integration test) |
+| US2.3 | `tests/integration/migrations/capability_model_migration_test.go` | `TestMigration055DownRestoresPreUpgradeShape` (a migration-level scenario: E2E cannot run a down migration against a live server; DB-003 requires the integration test) |
 | US2.5 | `tests/e2e/capability_consent_test.go` | `It("shows a service as required when a mandatory capability needs it and grants its optional capabilities with it")` |
 | US2.4 | `tests/e2e/capability_model_upgrade_test.go` | `It("accepts today's consent request unchanged and yields the pre-upgrade scopes")` |
 | US3.1 | `tests/e2e/capability_policy_journey_test.go` | `It("passes granted capability references to policy and forwards a mapped tool")` |
@@ -224,11 +224,11 @@ US2.3 maps to an integration test, not an E2E `It()`, because a down migration c
 
 - **New fixtures**:
   - `tests/e2e/fixtures/capabilities.go` with the Journey 1 Calendar group, a Drive group, and a capability shared by two sets for US3.3;
-  - a legacy seed helper for US2 that writes pre-`050` rows into a `bootstrap.NewPostgresFixtureAtVersion(ctx, 49)` database before migrating and starting the broker;
+  - a legacy seed helper for US2 that writes pre-`055` rows into a `bootstrap.NewPostgresFixtureAtVersion(ctx, 54)` database before migrating and starting the broker;
   - the mock MCP target from existing ExtProc fixtures.
 - **Changed fixtures**: `fixtures/grants.go` and other Admin seeders move to capability entries.
 
-**Bootstrap**: Production bootstrap (`app.Builder`) is used. US2 needs a PostgreSQL-backed broker, so it runs under `Label("docker")` like `agent_external_id_upsert_test.go`. It uses `bootstrap.NewPostgresFixtureAtVersion(ctx, 49)` to seed legacy rows, then applies the production migrations to `050` and starts the dual servers on that database.
+**Bootstrap**: Production bootstrap (`app.Builder`) is used. US2 needs a PostgreSQL-backed broker, so it runs under `Label("docker")` like `agent_external_id_upsert_test.go`. It uses `bootstrap.NewPostgresFixtureAtVersion(ctx, 54)` to seed legacy rows, then applies the production migrations to `055` and starts the dual servers on that database.
 
 ### Unit tests
 
@@ -249,7 +249,7 @@ US2.3 maps to an integration test, not an E2E `It()`, because a down migration c
 
 ### Integration tests
 
-- Migration tests per [contracts/migration-050.md](contracts/migration-050.md).
+- Migration tests per [contracts/migration-055.md](contracts/migration-055.md).
 - PostgreSQL repository tests for the new repositories, the changed set, grant and agent queries, serializable delete checks, and unique-violation mapping.
 
 **Coverage goals**: 100% of acceptance scenarios. The domain validation and resolution paths are fully table-tested, and every repository method is integration-tested.

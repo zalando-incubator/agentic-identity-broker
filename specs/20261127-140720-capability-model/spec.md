@@ -550,14 +550,14 @@ flowchart LR
 
 ### API Requirements
 
-- **API-001**: The Admin API (`api/admin/openapi.yaml`) MUST add capability-group resources with nested capabilities, replace permission-set `service_scopes` with `capabilities[]`, and add optional `capabilities[]` to agent permission-set entries. This breaks the released Admin API `3.0.0`, so the version MUST move to `4.0.0` on the existing routes, following the precedent of ADR `047-unique-agent-external-id-reconcile`. Permission-set responses MUST NOT include `service_scopes`, and a create or update request that sends `service_scopes` MUST be rejected with `400`. The API keeps no compatibility write path or deprecated read-only field.
+- **API-001**: The Admin API (`api/admin/openapi.yaml`) MUST add capability-group resources with nested capabilities, replace permission-set `service_scopes` with `capabilities[]`, and add optional `capabilities[]` to agent permission-set entries. This breaks the current Admin API `3.1.0`, so the version MUST move to `4.0.0` on the existing routes, following the precedent of ADR `047-unique-agent-external-id-reconcile`. Permission-set responses MUST NOT include `service_scopes`, and a create or update request that sends `service_scopes` MUST be rejected with `400`. The API keeps no compatibility write path or deprecated read-only field.
 - **API-002**: The AuthZEN delegation permit MUST carry the granted capabilities as `{id, canonical_id}` references (FR-014, FR-016). The token-exchange response MUST stay unchanged. Existing permit members keep their meaning.
 - **API-003**: The end-user grant request and response MUST stay unchanged (FR-010, FR-013).
 - **API-004**: All API changes MUST follow the Zalando RESTful API Guidelines and receive stakeholder approval before implementation (Constitution IV, X).
 
 ### Database Requirements
 
-- **DB-001**: New tables for capability groups and capabilities, and new shapes for permission-set entries, agent entries and grant entries, MUST ship as new `migrations/NNN_*.{up,down}.sql` pairs after `049`.
+- **DB-001**: New tables for capability groups and capabilities, and new shapes for permission-set entries, agent entries and grant entries, MUST ship as new `migrations/NNN_*.{up,down}.sql` pairs after `054`.
 - **DB-002**: Each migration MUST be atomic (Constitution IX). The data migration MUST satisfy FR-018 to FR-020.
 - **DB-003**: In-memory and PostgreSQL adapters MUST both implement the new repositories, with PostgreSQL integration tests for both migration directions.
 - **DB-004**: Queries MUST list explicit columns.

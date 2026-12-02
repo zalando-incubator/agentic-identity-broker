@@ -41,13 +41,13 @@ ADR `048-authzen-delegation-pip` makes the AuthZEN permit the source of enabled-
    - Every existing ADR 048 member keeps its meaning.
    - An ExtProc that receives a permit without the member fails closed. The broker is upgraded first.
 7. **Migration.**
-   - Atomic migration `050` converts each permission set into a group of the same name, with one capability per former service scope. Each capability keeps its scopes and requirement type and gets `read_only: false`.
+   - Atomic migration `055` converts each permission set into a group of the same name, with one capability per former service scope. Each capability keeps its scopes and requirement type and gets `read_only: false`.
    - Each grant's included services are rewritten to the matching capability IDs, so no grant is broadened.
    - Canonical IDs are `<set key>-<service key>`, with a deterministic `cap-<md5>` fallback.
    - The down migration refuses data whose rollback would change what a grant allows.
 8. **APIs.**
    - Admin API `4.0.0` adds `/api/capability-groups`, replaces permission-set `service_scopes` with `capabilities[]` (old requests return `400`) and adds agent-entry `capabilities[]`.
-   - End-user API `1.4.0` adds the permit member.
+   - End-user API `2.2.0` adds the permit member.
 9. **Enforcement boundary.**
    - Capabilities narrow OAuth2 scopes in the broker. Tool-level enforcement happens only in ExtProc policy.
    - Deployments that rely on capabilities MUST meet three controls:

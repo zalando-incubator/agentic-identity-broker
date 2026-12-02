@@ -1,6 +1,6 @@
 # Contract: Granted Capabilities in the Delegation Permit and OPA Input
 
-**Target files**: `api/enduser/openapi.yaml` (`1.3.0` → `1.4.0`), `docs/api/authzen-evaluation.md` | **Spec**: FR-014–FR-016, API-002, US3.1–US3.6 | **Research**: R7, R8, R12
+**Target files**: `api/enduser/openapi.yaml` (`2.1.0` → `2.2.0`), `docs/api/authzen-evaluation.md` | **Spec**: FR-014–FR-016, API-002, US3.1–US3.6 | **Research**: R7, R8, R12
 
 This extends the ADR `048-authzen-delegation-pip` permit and enabled-mode OPA input by one member. Every existing member keeps its meaning. The new ADR `20261127-190555-capability-model` records the extension.
 
@@ -55,7 +55,7 @@ The entries use the `{id, canonical_id}` reference shape of `agent` and `permiss
 
 - **Member values**: `permission_sets[].services[]` is the union of the services of that set's granted capabilities. Their scopes are the union of those capabilities' scopes for the service (FR-015).
 - **Denials**: Denials are unchanged. A stale capability yields the existing `grant_permission_set_missing` denial with the consent URL, and an undeclared one yields `grant_permission_set_undeclared` (US3.4).
-- **Version**: End-user API `info.version` becomes `1.4.0`, an additive change.
+- **Version**: End-user API `info.version` becomes `2.2.0`, an additive change.
 
 ## 2. Token-exchange response
 

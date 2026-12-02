@@ -76,9 +76,9 @@ Skipped (plan.md, Implementation Phase Overview). The feature replaces fields in
 
 **Constitution Reference**: Principles IV, X
 
-- [ ] T011 Design the end-user change in `api/enduser/openapi.yaml`: add the required `granted_capabilities` to `GrantContext` per `contracts/policy-input.md` § 1, add an example, and bump `info.version` to `1.4.0`. `TokenExchangeResponse` stays unchanged (FR-016, API-002, API-003; research R12)
+- [ ] T011 Design the end-user change in `api/enduser/openapi.yaml`: add the required `granted_capabilities` to `GrantContext` per `contracts/policy-input.md` § 1, add an example, and bump `info.version` to `2.2.0`. `TokenExchangeResponse` stays unchanged (FR-016, API-002, API-003; research R12)
 - [ ] T012 Design the Admin change in `api/admin/openapi.yaml` per `contracts/admin-api.md`. Add the `/api/capability-groups` paths and schemas. Replace permission-set `service_scopes` with `capabilities[]` and forbid `service_scopes`. Add the optional `capabilities[]` to `AgentPermissionSetEntry` and remove `ServiceScope`. Bump `info.version` to `4.0.0` with a change summary in `info.description` (API-001, US1.1–US1.5; research R11)
-- [ ] T013 [P] Obtain user/stakeholder confirmation of the end-user API 1.4.0 design (decision D2), including the broker-before-ExtProc upgrade order. Record the reference in the PR description (Principle X)
+- [ ] T013 [P] Obtain user/stakeholder confirmation of the end-user API 2.2.0 design (decision D2), including the broker-before-ExtProc upgrade order. Record the reference in the PR description (Principle X)
 - [ ] T014 [P] Run `just check` and fix any OpenAPI lint or validation finding in both files (Principle IV)
 - [ ] T015 [P] Obtain user/stakeholder confirmation of the Admin API 4.0.0 design (decision D1) and decisions D3–D5. Record the reference in the PR description (Principles IV, X)
 
@@ -88,9 +88,9 @@ Skipped (plan.md, Implementation Phase Overview). The feature replaces fields in
 
 **Constitution Reference**: Principle IX
 
-- [ ] T016 Write `tests/integration/migrations/capability_model_migration_test.go` (build tag `integration`) with the five tests in `contracts/migration-050.md` § Integration tests. Use `framework.go` (`Up`, `Down`, `QuerySQL`, `ExecuteSQL`, `Force`, `Version`) and seed the Journey 2 data. Assert that every generated canonical ID passes `storage.ValidateCanonicalID` (data-model.md `Capability.CanonicalID`) (US2.1–US2.3, FR-018–FR-020, SC-001)
-- [ ] T017 Write `migrations/050_capability_model.up.sql` per `contracts/migration-050.md` § Up and § Generated capability canonical IDs. It creates the four tables of data-model.md § PostgreSQL schema, which implement `CapabilityGroup.CanonicalID`, `CapabilityGroup.Name`, `Capability.CanonicalID`, `Capability.Name`, `Capability.ReadOnly`, `CapabilityServiceScope.ServiceID` and `CapabilityEntry.RequirementType` from data-model.md. It then converts sets and grants, guards unmapped grant services and drops `permission_set_service_scopes`. Use explicit columns and keep it atomic (FR-018–FR-020, DB-001, DB-002, DB-004; research R9, R10)
-- [ ] T018 Write `migrations/050_capability_model.down.sql` per `contracts/migration-050.md` § Down, raising an exception for every guard before any change (US2.3, DB-002; research R9, decision D6)
+- [ ] T016 Write `tests/integration/migrations/capability_model_migration_test.go` (build tag `integration`) with the five tests in `contracts/migration-055.md` § Integration tests. Use `framework.go` (`Up`, `Down`, `QuerySQL`, `ExecuteSQL`, `Force`, `Version`) and seed the Journey 2 data. Assert that every generated canonical ID passes `storage.ValidateCanonicalID` (data-model.md `Capability.CanonicalID`) (US2.1–US2.3, FR-018–FR-020, SC-001)
+- [ ] T017 Write `migrations/055_capability_model.up.sql` per `contracts/migration-055.md` § Up and § Generated capability canonical IDs. It creates the four tables of data-model.md § PostgreSQL schema, which implement `CapabilityGroup.CanonicalID`, `CapabilityGroup.Name`, `Capability.CanonicalID`, `Capability.Name`, `Capability.ReadOnly`, `CapabilityServiceScope.ServiceID` and `CapabilityEntry.RequirementType` from data-model.md. It then converts sets and grants, guards unmapped grant services and drops `permission_set_service_scopes`. Use explicit columns and keep it atomic (FR-018–FR-020, DB-001, DB-002, DB-004; research R9, R10)
+- [ ] T018 Write `migrations/055_capability_model.down.sql` per `contracts/migration-055.md` § Down, raising an exception for every guard before any change (US2.3, DB-002; research R9, decision D6)
 - [ ] T019 [P] Verify that data-model.md § PostgreSQL schema and § JSONB shapes match the SQL in T017 and T018. List the changed queries (data-model.md § Queries that change) for Phase 2.5 (DB-001)
 
 **Checkpoint**: Schema designed, migration and its tests written
@@ -214,7 +214,7 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 
 ## Phase 4: User Story 2 - Existing Permission Sets and Grants Keep Working After Upgrade (Priority: P1)
 
-**Goal**: After migration `050`, every legacy grant has the same effective scopes and policy-visible permission-set contents, and today's consent request still works.
+**Goal**: After migration `055`, every legacy grant has the same effective scopes and policy-visible permission-set contents, and today's consent request still works.
 
 **Independent Test**: The migration integration tests (T016) and `tests/e2e/capability_model_upgrade_test.go` pass (quickstart.md §§ 2, 4).
 
@@ -291,9 +291,9 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 - [ ] T098 Verify the domain model is documented in the `ARCHITECTURE.md` Glossary (Principle V)
 - [ ] T099 Verify no configuration example is required beyond the T008 header update, and that `examples/config/` stays consistent (Principle VII)
 - [ ] T100 Verify `examples/config/README.md` needs no new reference (Principle VII)
-- [ ] T101 Verify API designs are documented in `api/enduser/openapi.yaml` (1.4.0) and `api/admin/openapi.yaml` (4.0.0) (Principles IV, X)
+- [ ] T101 Verify API designs are documented in `api/enduser/openapi.yaml` (2.2.0) and `api/admin/openapi.yaml` (4.0.0) (Principles IV, X)
 - [ ] T102 Verify the user or stakeholder confirmed both API designs and decisions D1–D6, with references in the PR (Principle X)
-- [ ] T103 Verify the database schema design is documented and migration `050` exists (Principle IX)
+- [ ] T103 Verify the database schema design is documented and migration `055` exists (Principle IX)
 - [ ] T104 Verify spec.md Journeys 1 and 2 are linked to their scenarios and match the contracts. No Wireloom or JWT examples apply, because there is no UI or token-shape change (Principle XIV)
 - [ ] T105 Verify E2E acceptance tests exist in `tests/e2e/` for every scenario, and US2.3 is in `tests/integration/migrations/` as recorded (Principle XIII)
 - [ ] T106 Verify E2E tests were written before implementation with realistic expectations, no placeholder failures, no `XIt`, `PIt` or `Skip()`, and no red-phase comments (Principle XIII)
@@ -319,7 +319,7 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 - [ ] T116 Verify no Helm change is required, because no chart-managed parameter changed (Principle VII)
 
 **Database & Persistence** (Principle IX):
-- [ ] T117 [P] Verify migration `050` follows sequential numbering and has both directions
+- [ ] T117 [P] Verify migration `055` follows sequential numbering and has both directions
 - [ ] T118 [P] Verify the migration integration tests cover apply, rollback, re-apply, abort and the down guards
 - [ ] T119 [P] Verify every new and changed PostgreSQL repository method is integration-tested
 - [ ] T120 Verify the capability persistence follows `specs/004-persistence-layer/quickstart.md` patterns (factory accessors, `StorageError` wrapping, timeouts)

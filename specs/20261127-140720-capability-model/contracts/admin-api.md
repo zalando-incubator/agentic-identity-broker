@@ -1,6 +1,6 @@
 # Contract: Admin API 4.0.0 — Capability Groups and Capability-Based Permission Sets
 
-**Target file**: `api/admin/openapi.yaml` (`info.version: 3.0.0` → `4.0.0`) | **Spec**: API-001, US1.1–US1.5 | **Research**: R3, R11
+**Target file**: `api/admin/openapi.yaml` (`info.version: 3.1.0` → `4.0.0`) | **Spec**: API-001, US1.1–US1.5 | **Research**: R3, R11
 
 This contract needs stakeholder approval before implementation (Constitution IV, X). The OpenAPI change lands in Phase 2c, before any handler code.
 
