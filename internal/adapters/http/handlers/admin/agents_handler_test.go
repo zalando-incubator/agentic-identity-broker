@@ -20,6 +20,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -110,7 +111,7 @@ func newAgentsHandlerForTest(mockRepo *MockAgentRepository, mockServiceRepo *Moc
 	providerSvc := thirdparty.NewThirdpartyOAuth2ProviderService(mockServiceRepo, newTestEncryption(), &encryptionnoop.BranchKeyManager{}, nil, false, logger)
 	// Use multiAgentEnabled=true so existing CRUD tests don't need ExistsOtherWithClientID expectations.
 	// T033 tests use newAgentsHandlerForTestWithMultiAgent with explicit flags.
-	agentSvc := agents.NewService(mockRepo, providerSvc, logger, true, handlerCoverage(coveredServices))
+	agentSvc := agents.NewService(mockRepo, providerSvc, logger, true, handlerCoverage(coveredServices)).WithCapabilities(testCapabilities)
 	return NewAgentsHandler(agentSvc, providerSvc, nil, logger)
 }
 
@@ -1210,7 +1211,7 @@ func newAgentsHandlerForFR019Test(
 	logger *slog.Logger,
 ) *AgentsHandler {
 	svc := thirdparty.NewThirdpartyOAuth2ProviderService(mockServiceRepo, newTestEncryption(), &encryptionnoop.BranchKeyManager{}, nil, false, logger)
-	agentSvc := agents.NewService(mockRepo, svc, logger, true, mockPS)
+	agentSvc := agents.NewService(mockRepo, svc, logger, true, mockPS).WithCapabilities(testCapabilities)
 	return NewAgentsHandler(agentSvc, svc, mockPS, logger)
 }
 
@@ -1246,9 +1247,9 @@ func TestAgentsHandler_FR019_CoverageInvariant(t *testing.T) {
 			{
 				ID:   psID1,
 				Name: "PS1",
-				ServiceScopes: []storage.ServiceScope{
-					{ServiceID: serviceBID, Scopes: []string{"write"}},
-				},
+				Capabilities: testCapabilities.Entries(psID1,
+					capabilitytest.ServiceScope{ServiceID: serviceBID, Scopes: []string{"write"}},
+				),
 			},
 		}, nil)
 
@@ -1298,9 +1299,9 @@ func TestAgentsHandler_FR019_CoverageInvariant(t *testing.T) {
 			{
 				ID:   psID1,
 				Name: "PS1",
-				ServiceScopes: []storage.ServiceScope{
-					{ServiceID: serviceAID, Scopes: []string{"read"}},
-				},
+				Capabilities: testCapabilities.Entries(psID1,
+					capabilitytest.ServiceScope{ServiceID: serviceAID, Scopes: []string{"read"}},
+				),
 			},
 		}, nil)
 
@@ -1343,10 +1344,10 @@ func TestAgentsHandler_FR019_CoverageInvariant(t *testing.T) {
 		mockPS.On("ValidateIDs", mock.Anything, mock.Anything).Return(nil)
 		mockPS.On("GetByIDs", mock.Anything, mock.Anything).Return([]*storage.PermissionSet{{
 			ID: psID1,
-			ServiceScopes: []storage.ServiceScope{{
+			Capabilities: testCapabilities.Entries(psID1, capabilitytest.ServiceScope{
 				ServiceID:       serviceAID,
 				RequirementType: storage.RequirementTypeMandatory,
-			}},
+			}),
 		}}, nil)
 		mockRepo.On("Create", mock.Anything, mock.MatchedBy(func(agent *storage.Agent) bool {
 			return len(agent.ServiceRequirements) == 1 && len(agent.ServiceRequirements[0].RequiredScopes) == 0
@@ -1392,9 +1393,9 @@ func TestAgentsHandler_FR019_CoverageInvariant(t *testing.T) {
 			{
 				ID:   psID1,
 				Name: "PS1",
-				ServiceScopes: []storage.ServiceScope{
-					{ServiceID: serviceBID, Scopes: []string{"write"}},
-				},
+				Capabilities: testCapabilities.Entries(psID1,
+					capabilitytest.ServiceScope{ServiceID: serviceBID, Scopes: []string{"write"}},
+				),
 			},
 		}, nil)
 
@@ -1667,7 +1668,7 @@ func newAgentsHandlerWithCanonicalPermissionSets(agentRepo *MockAgentRepository,
 	agents.PermissionSetResolver
 }) *AgentsHandler {
 	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(serviceRepo, newTestEncryption(), &encryptionnoop.BranchKeyManager{}, nil, false, slog.Default())
-	agentService := agents.NewService(agentRepo, providerService, slog.Default(), true, permissionSets)
+	agentService := agents.NewService(agentRepo, providerService, slog.Default(), true, permissionSets).WithCapabilities(testCapabilities)
 	return NewAgentsHandler(agentService, providerService, permissionSets, slog.Default())
 }
 
@@ -1677,7 +1678,7 @@ func TestAgentsHandler_ResolvesCanonicalReferencesBeforeCreate(t *testing.T) {
 	serviceCanonicalID := "canonical-service"
 	permissionSetCanonicalID := "canonical-permission-set"
 	service := &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID, DisplayName: "Service"}
-	permissionSet := &storage.PermissionSet{ID: permissionSetID, ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID}}}
+	permissionSet := testCapabilities.Set(permissionSetID, "Canonical", capabilitytest.ServiceScope{ServiceID: serviceID})
 
 	for _, tc := range []struct {
 		name       string

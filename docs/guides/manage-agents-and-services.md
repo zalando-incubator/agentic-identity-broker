@@ -1,17 +1,18 @@
 ---
 title: "Manage agents and services"
-description: Register third-party OAuth2 services and define permission sets. Register agents and issue broker client credentials through the admin API on port 14000.
+description: Register third-party OAuth2 services, define capability groups and permission sets. Register agents and issue broker client credentials through the admin API on port 14000.
 ---
 
 # Manage agents and services
 
 This guide explains how an administrator creates the objects for delegation with the admin
-API on port 14000. First, register a third-party service. Next, group its scopes into
-permission sets. Then register an agent that requests those sets. In local and hybrid
-server modes, issue broker client credentials to the agent.
+API on port 14000. First, register a third-party service. Next, describe what an agent may do
+with it as capabilities in a capability group, and compose permission sets from those
+capabilities. Then register an agent that requests those sets. In local and hybrid server
+modes, issue broker client credentials to the agent.
 
-Create the objects in this order. A permission set references a service. An agent
-references permission sets.
+Create the objects in this order. A capability references services. A permission set
+references capabilities. An agent references permission sets.
 
 ## What you need
 
@@ -863,41 +864,168 @@ A service that still holds a service account cannot be deleted: `DELETE /api/ser
 answers `409` with `cannot delete service: N service account(s) are attached to it`. Remove the
 accounts first. The broker never erases a stored token as a side effect of deleting a service.
 
+## Define capability groups
+
+A capability names one thing an agent may do, for example *view calendar events* or *create
+calendar events*. It lists the scopes it needs on one or more services. A capability group is
+your catalogue of related capabilities, for example everything for Google Calendar. Users never
+see groups; they consent to permission sets, which include capabilities.
+
+Create a group with `POST /api/capability-groups`. The fields:
+
+- `name` and `description` — Required.
+- `canonical_id` — Optional. A unique, readable identifier of the group that you can use in
+  place of its UUID in paths.
+- `capabilities` — One or more capabilities, each with:
+  - `canonical_id` — Required and unique across all capabilities: 1–128 characters of letters,
+    digits, `.`, `_` or `-`, not shaped like a UUID. Gateway policies match tools to this value,
+    so choose a stable, descriptive name.
+  - `name` and `description` — Required.
+  - `read_only` — Required. Your classification of the capability. The broker stores and returns
+    it, but does not check it against the scopes and does not act on it.
+  - `service_scopes` — One or more `{service_id, scopes[]}` values, each service at most once.
+    `service_id` is a service UUID or canonical ID. List the scopes the capability needs on that
+    service. Use an empty list only when the service defines no scopes.
+
+```bash
+curl -X POST http://localhost:14000/api/capability-groups \
+  -H "X-Remote-User: admin@example.com" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "canonical_id": "google-calendar",
+    "name": "Google Calendar",
+    "description": "Calendar access for assistants",
+    "capabilities": [
+      {
+        "canonical_id": "google-calendar-view",
+        "name": "View calendar events",
+        "description": "Read events on your calendars",
+        "read_only": true,
+        "service_scopes": [
+          { "service_id": "google-workspace",
+            "scopes": [ "https://www.googleapis.com/auth/calendar.readonly" ] }
+        ]
+      },
+      {
+        "canonical_id": "google-calendar-edit",
+        "name": "Create and change calendar events",
+        "description": "Create, update and delete events on your calendars",
+        "read_only": false,
+        "service_scopes": [
+          { "service_id": "google-workspace",
+            "scopes": [ "https://www.googleapis.com/auth/calendar.events" ] }
+        ]
+      }
+    ]
+  }'
+```
+
+The response returns the group with an `id` for the group and for each capability.
+
+To change a group, send the whole group with `PUT /api/capability-groups/{capability-group-id}`:
+
+- Keep a capability by sending its `id`. You can change its canonical ID, name, description,
+  `read_only` flag and scopes, but not the set of services it needs: adding or removing a service
+  returns **400**. To cover other services, create a new capability and move permission sets to
+  it.
+- Add a capability by sending it without an `id`.
+- Remove a capability by leaving it out. This returns **409 `conflict`** while a permission set
+  includes it or an active grant holds it.
+
+`DELETE /api/capability-groups/{capability-group-id}` follows the same **409** rule for every
+capability of the group. Capability groups carry no `metadata`.
+
 ## Define permission sets
 
-A permission set is a business-readable group of scopes for one or more services. Users
-consent to the group, not raw provider scope strings. Create a permission set with
-`POST /api/permission-sets`.
+A permission set is a business-readable bundle of capabilities. Users consent to the set, not to
+raw provider scope strings. Create a permission set with `POST /api/permission-sets`.
 
 The fields:
 
 - `name` — A unique, human-readable name with at most 255 characters.
-- `description` — The capabilities in words that users understand.
-- `service_scopes` — One or more `{service_id, scopes[], requirement_type}` values.
-  `service_id` is a service UUID. Omit `scopes` or use an empty list when the service has no
-  scopes. Otherwise, each scope must match the service configuration. `requirement_type` is
-  `mandatory` or `optional`.
+- `description` — The access in words that users understand.
+- `capabilities` — One or more `{capability_id, requirement_type}` values, each capability at
+  most once. `capability_id` is a capability UUID or canonical ID. `requirement_type` is
+  `mandatory` or `optional`. A set can include capabilities of several groups and services.
 
 ```bash
 curl -X POST http://localhost:14000/api/permission-sets \
   -H "X-Remote-User: admin@example.com" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "GitHub Read Access",
-    "description": "Read repository contents and user profile from GitHub",
-    "service_scopes": [
-      {
-        "service_id": "550e8400-e29b-41d4-a716-446655440001",
-        "scopes": [ "repo", "user:email" ],
-        "requirement_type": "mandatory"
-      }
+    "name": "Google Calendar",
+    "canonical_id": "google-calendar",
+    "description": "View your calendar and add events",
+    "capabilities": [
+      { "capability_id": "google-calendar-view", "requirement_type": "mandatory" },
+      { "capability_id": "google-calendar-edit", "requirement_type": "optional" }
     ]
   }'
 ```
 
-The response contains the permission-set `id` (a UUID), `created_at`, and `updated_at`. An
-agent references this `id`. A change to `service_scopes` applies to the next token exchange
-for grants that reference the set.
+The response contains the permission-set `id` (a UUID), `created_at`, and `updated_at`. Each
+`capabilities` entry also carries the capability's `canonical_id`. An agent references the set's
+`id` or canonical ID. On each service, the set's scopes are the union of its capabilities'
+scopes. A change to `capabilities` applies to the next token exchange for grants that reference
+the set.
+
+`PUT /api/permission-sets/{permission-set-id}` returns **409 `conflict`** when the change would
+make an agent that declares the set invalid:
+
+- it removes a capability that the agent's entry lists;
+- it makes mandatory a capability that the agent's entry marks optional;
+- it leaves one of the agent's service requirements without a capability that needs the service.
+
+You can remove a capability that only grants hold. Those grants then stop working, and the user
+is sent to the consent page to consent again.
+
+## Migrate administrative consumers to Admin API 4.0.0
+
+Admin API `4.0.0` replaces Admin API `3.1.0` on the existing routes, without a compatibility
+endpoint. The end-user consent screen and grant requests do not change.
+
+Update administrative consumers:
+
+1. Create capability groups with `/api/capability-groups` before the permission sets that use
+   them.
+2. Send `capabilities` instead of `service_scopes` in permission-set requests, and read
+   `capabilities` in responses. A request that still sends `service_scopes` returns **400**.
+3. Optionally send `capabilities` in an agent's permission-set entry to narrow or tighten it
+   (see [Register an agent](#register-an-agent)). Responses echo the list only when one is
+   stored.
+4. Expect **409** when a permission-set update would make a declaring agent invalid, and when a
+   capability that a set includes or an active grant holds would be removed.
+
+The upgrade converts every permission set into a capability group of the same name. Each former
+service scope becomes one capability with the same scopes and requirement type, `read_only:
+false`, and a canonical ID of the form `<set>-<service>` built from the canonical IDs, or UUIDs, of
+the set and service, or `cap-` followed by a hash when that is not a valid, unique canonical ID.
+Existing grants keep exactly the access they had. Agents need no change.
+Rename or split the generated capabilities afterward to describe behaviors rather than services.
+
+**Before you upgrade**, make sure no grant includes a service that its permission set no longer
+defines. The upgrade stops and changes nothing when one does. Run this query against the broker
+database before the upgrade:
+
+```sql
+SELECT ug.id AS grant_id, ug.agent_id,
+       entry ->> 'permission_set_id' AS permission_set_id,
+       included.service_id
+FROM user_grants ug
+CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
+CROSS JOIN LATERAL jsonb_array_elements_text(
+    coalesce(entry -> 'included_service_ids', '[]'::jsonb)) AS included(service_id)
+WHERE NOT EXISTS (
+    SELECT 1 FROM permission_set_service_scopes psss
+    WHERE psss.permission_set_id = (entry ->> 'permission_set_id')::uuid
+      AND psss.service_id = included.service_id::uuid);
+```
+
+Revoke every grant the query returns before you upgrade. Its user can consent again afterward.
+
+Upgrade the broker before ExtProc. A gateway that uses grant context then receives the new
+`granted_capabilities` permit member (see
+[capability-based policy](/docs/guides/token-exchange-gateway#capability-based-policy)).
 
 ## Register an agent
 
@@ -913,6 +1041,11 @@ The fields:
   required. Mandatory sets stop authorization until a user grants them. Optional sets let
   an agent continue without the access. See
   [delegation and consent](/docs/concepts/delegation-and-consent#mandatory-vs-optional-requirements).
+  An entry may also list `capabilities`, `{capability_id, requirement_type}` values, to use only
+  some of the set's capabilities or to make an optional one mandatory for this agent. Omit the
+  list to use every capability of the set as the set defines it. Every listed capability must be
+  in the set, at most once, and an entry may not mark optional a capability the set marks
+  mandatory; both return **400**.
 - `client_id` — Optional. Use it only for an agent that uses an upstream OAuth2 client ID.
   Omit it for agents identified in another way.
 - `external_id` — Optional external governance identifier, such as a URN. In Admin API 3.0.0 a set value must be non-empty and unique across agents by exact, case-sensitive equality. Any number of agents may omit it or store null. Empty strings return `400 validation failed`; a value held by another agent returns `409 conflict`.

@@ -55,9 +55,9 @@ Skipped (plan.md, Implementation Phase Overview). The feature replaces fields in
 **Constitution Reference**: Principles II, V
 
 - [ ] T003 Confirm that the entities, aggregate, value objects and derived views in `specs/20261127-140720-capability-model/data-model.md` match spec.md § Domain Model, FR-001–FR-012 and FR-021. Record any correction in data-model.md before code starts (Principle V)
-- [ ] T004 [P] Add the glossary terms **Capability**, **Capability Group**, **Capability Entry**, **Capability Service Scope** and **Effective Capability** to `ARCHITECTURE.md`, with the role statements of spec.md § Entities. Revise **PermissionSet**, **AgentPermissionSetEntry**, **Grant Context** and **Canonical ID** (required, globally unique and a runtime policy key for capabilities). Remove **ServiceScope**. Replace the stale **granted_permission_set_ids** entry with **GrantedPermissionSetEntry** (data-model.md § Glossary additions; spec.md: "New glossary terms")
-- [ ] T005 [P] Add the root `AGENTS.md` Domain Glossary rows for Capability, Capability Group, Capability Entry, Capability Service Scope and Effective Capability, matching T004. Add the ADR Decision Index row for `adrs/20261127-190555-capability-model.md` (Proposed) (Principle V; AGENTS.md ADR index)
-- [ ] T006 Document the aggregate invariants and the change table (data-model.md § Relationships and lifecycle) in `ARCHITECTURE.md`. Cover the storage tables and the `user_grant_included_services` view (§ Storage, "Key tables"), the Grant Context member list and the ExtProc enabled-mode input (§ 1029, § 1633) (FR-008, FR-014, research R3, R8; Principle II)
+- [x] T004 [P] Add the glossary terms **Capability**, **Capability Group**, **Capability Entry**, **Capability Service Scope** and **Effective Capability** to `ARCHITECTURE.md`, with the role statements of spec.md § Entities. Revise **PermissionSet**, **AgentPermissionSetEntry**, **Grant Context** and **Canonical ID** (required, globally unique and a runtime policy key for capabilities). Remove **ServiceScope**. Replace the stale **granted_permission_set_ids** entry with **GrantedPermissionSetEntry** (data-model.md § Glossary additions; spec.md: "New glossary terms")
+- [x] T005 [P] Add the root `AGENTS.md` Domain Glossary rows for Capability, Capability Group, Capability Entry, Capability Service Scope and Effective Capability, matching T004. Add the ADR Decision Index row for `adrs/20261127-190555-capability-model.md` (Proposed) (Principle V; AGENTS.md ADR index)
+- [x] T006 Document the aggregate invariants and the change table (data-model.md § Relationships and lifecycle) in `ARCHITECTURE.md`. Cover the storage tables and the `user_grant_included_services` view (§ Storage, "Key tables"), the Grant Context member list and the ExtProc enabled-mode input (§ 1029, § 1633) (FR-008, FR-014, research R3, R8; Principle II)
 
 **Checkpoint**: Domain model complete and documented
 
@@ -65,8 +65,8 @@ Skipped (plan.md, Implementation Phase Overview). The feature replaces fields in
 
 **Constitution Reference**: Principle VII
 
-- [ ] T007 Confirm and record in plan.md that the feature adds no configuration parameter. It depends only on the existing `grant_context.enabled` and `authorization.enabled` (research R17)
-- [ ] T008 [P] Update the header comment in `examples/config/extproc-grant-context.yaml` so it lists `granted_capabilities` among the enabled-mode `input.context` members (FR-014, FR-016)
+- [x] T007 Confirm and record in plan.md that the feature adds no configuration parameter. It depends only on the existing `grant_context.enabled` and `authorization.enabled` (research R17)
+- [x] T008 [P] Update the header comment in `examples/config/extproc-grant-context.yaml` so it lists `granted_capabilities` among the enabled-mode `input.context` members (FR-014, FR-016)
 - [ ] T009 [P] Verify that `examples/config/README.md` needs no new entry, because no new file is added under `examples/config/` (Principle VII)
 - [ ] T010 [P] Verify the deployment boundary. `charts/agentic-identity-broker/` deploys no changed parameter, and ExtProc stays standalone under ADR `011-extproc-standalone-binary`. No chart change (Principle VII; research R17)
 
@@ -76,8 +76,8 @@ Skipped (plan.md, Implementation Phase Overview). The feature replaces fields in
 
 **Constitution Reference**: Principles IV, X
 
-- [ ] T011 Design the end-user change in `api/enduser/openapi.yaml`: add the required `granted_capabilities` to `GrantContext` per `contracts/policy-input.md` § 1, add an example, and bump `info.version` to `2.2.0`. `TokenExchangeResponse` stays unchanged (FR-016, API-002, API-003; research R12)
-- [ ] T012 Design the Admin change in `api/admin/openapi.yaml` per `contracts/admin-api.md`. Add the `/api/capability-groups` paths and schemas. Replace permission-set `service_scopes` with `capabilities[]` and forbid `service_scopes`. Keep permission-set `metadata` unchanged, and give capability groups none. Document the fixed-services `400` for capabilities (FR-022) and the `read_only` description. Add the optional `capabilities[]` to `AgentPermissionSetEntry` and remove `ServiceScope`. Bump `info.version` to `4.0.0` with a change summary in `info.description` (API-001, FR-021, FR-022, US1.1–US1.6; research R11)
+- [x] T011 Design the end-user change in `api/enduser/openapi.yaml`: add the required `granted_capabilities` to `GrantContext` per `contracts/policy-input.md` § 1, add an example, and bump `info.version` to `2.2.0`. `TokenExchangeResponse` stays unchanged (FR-016, API-002, API-003; research R12)
+- [x] T012 Design the Admin change in `api/admin/openapi.yaml` per `contracts/admin-api.md`. Add the `/api/capability-groups` paths and schemas. Replace permission-set `service_scopes` with `capabilities[]` and forbid `service_scopes`. Keep permission-set `metadata` unchanged, and give capability groups none. Document the fixed-services `400` for capabilities (FR-022) and the `read_only` description. Add the optional `capabilities[]` to `AgentPermissionSetEntry` and remove `ServiceScope`. Bump `info.version` to `4.0.0` with a change summary in `info.description` (API-001, FR-021, FR-022, US1.1–US1.6; research R11)
 - [ ] T013 [P] Obtain user/stakeholder confirmation of the end-user API 2.2.0 design (decision D2), including the broker-before-ExtProc upgrade order. Record the reference in the PR description (Principle X)
 - [ ] T014 [P] Run `just check` and fix any OpenAPI lint or validation finding in both files (Principle IV)
 - [ ] T015 [P] Obtain user/stakeholder confirmation of the Admin API 4.0.0 design (decision D1) and decisions D3–D6. Record the reference in the PR description (Principles IV, X)
@@ -121,7 +121,7 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 
 **Constitution Reference**: Principle XV
 
-- [ ] T031 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`. Confirm that `contracts/observability.md` lists every added or changed log event and the `capability_id` diagnostic attribute, and that no span, span attribute or metric is added (SR-004)
+- [ ] T031 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`. Confirm that `contracts/observability.md` lists every added or changed log event and the `capability_id` diagnostic attribute, and that no span attribute, metric or non-storage span is added; new repository methods get storage spans in the existing per-method pattern (SR-004)
 - [ ] T032 [P] Confirm that no new metric instrument or span attribute namespace needs a registry entry in `OPENTELEMETRY.md` § 4.1 or § 5.4 (`contracts/observability.md` § Spans and metrics)
 - [ ] T033 [P] List the credential and principal safety tests required by `contracts/observability.md` § Required tests: grant events through `consent.NewService` and capability events through `capability.NewService` (LOGGING.md § 9)
 
@@ -258,13 +258,13 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 
 ### Implementation for User Story 3
 
-- [ ] T086 [US3] Update `Cover`, `UndeclaredPermissionSet`, `Evaluate` and eligibility in `internal/domain/servicescope/` (the only owner of coverage, ADR `20261106-141214-virtual-service-scopes` D3), and keep `resolveGrantCoverage` in `internal/domain/tokenexchange/grant_resolver.go` a caller (research R7, R18). `servicescope` takes capability definitions as a parameter and calls `capability.Effective`, `capability.ForIncludedServices` and `capability.IncludedServices`; it gains no resolver. Validate granted capability IDs against the set and the agent's effective list, fail closed on a referenced capability missing from the definitions, union scopes per service from capabilities, and keep steps 5–7. Add the `capability_id` UUID attribute to the existing diagnostic log record (research R7; contracts/observability.md § Diagnostic logs)
+- [ ] T086 [US3] Update `Cover`, `UndeclaredPermissionSet`, `Evaluate` and eligibility in `internal/domain/servicescope/` (the only owner of coverage, ADR `20261106-141214-virtual-service-scopes` D3), and keep `resolveGrantCoverage` in `internal/domain/tokenexchange/grant_resolver.go` a caller (research R7, R18). The pure `servicescope` functions take capability definitions as a parameter and call `capability.Effective`, `capability.ForIncludedServices` and `capability.IncludedServices`; the `Evaluator` and `Resolver` gain a `capability.Resolver` beside their permission-set lookup. Validate granted capability IDs against the set and the agent's effective list, fail closed on a referenced capability missing from the definitions, union scopes per service from capabilities, and keep steps 5–7. Add the `capability_id` UUID attribute to the existing diagnostic log record (research R7; contracts/observability.md § Diagnostic logs)
 - [ ] T087 [US3] Add `GrantedCapabilities []GrantEntityRef` (`json:"granted_capabilities"`) to `GrantContext` in `internal/domain/tokenexchange/evaluation.go` and populate it in `project`. Derive `permission_sets` services with `capability.IncludedServices` (FR-014, FR-015, API-002)
 - [ ] T088 [US3] Derive `GrantedPermissionSets` in `internal/domain/tokenexchange/service.go` with `capability.IncludedServices` (FR-015)
 - [ ] T089 [US3] Add `GrantedCapabilities *[]*wireCapability` to `wireContext` in `internal/extproc/grantcontext/context.go`, validated in `parsePermitContext`, and `GrantedCapabilities []EntityRef` to `Context` in `internal/extproc/grantcontext/client.go` (FR-016; research R8)
 - [ ] T090 [US3] Add `CapabilityContext` (`{id, canonical_id}`) and `GrantedCapabilities []CapabilityContext` (`json:"granted_capabilities,omitempty"`) to `ContextInput` in `internal/extproc/authorization/input.go`. Copy it only in `contextInputFromGrantContext` in `internal/extproc/server/grant_context.go` (FR-014, FR-016, US3.6)
 - [ ] T091 [US3] Write `examples/policies/capability-tool-map.rego` per `contracts/policy-input.md` § 5, using the package and rule names of `tests/e2e/extproc/fixtures/policies/` (FR-017, US3.1, US3.2)
-- [ ] T092 [US3] Update `internal/extproc/AGENTS.md` with the enabled-mode input member list and the required permit member (FR-014)
+- [x] T092 [US3] Update `internal/extproc/AGENTS.md` with the enabled-mode input member list and the required permit member (FR-014)
 - [ ] T093 [US3] Run the US3 unit tests, `opa test examples/policies/`, `ginkgo -v --label-filter='grant-context' --focus='Capability Policy' ./tests/e2e/` and `just test-e2e-extproc` until green (US3.1–US3.6, SC-002, SC-003)
 
 **Checkpoint**: All user stories work independently
@@ -273,9 +273,9 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 
 ## Feature-Specific Finishing Work
 
-- [ ] T094 [P] Document `granted_capabilities` in `docs/api/authzen-evaluation.md` § ExtProc consumer and in the permit example. State the broker-before-ExtProc upgrade order (FR-016; research R8)
-- [ ] T095 [P] Add capability-based policy to `docs/guides/token-exchange-gateway.md`: the sample policy, the requirement for grant-context mode, and the SR-002 deployment controls from research R14 (SR-002, FR-017)
-- [ ] T096 [P] Add capability groups and the "Migrate administrative consumers to Admin API 4.0.0" section to `docs/guides/manage-agents-and-services.md`. State the upgrade precondition: give the query that finds grants including a service their set no longer defines, and say to revoke those grants before upgrading, because migration `055` aborts otherwise (API-001, FR-018; research R11)
+- [x] T094 [P] Document `granted_capabilities` in `docs/api/authzen-evaluation.md` § ExtProc consumer and in the permit example. State the broker-before-ExtProc upgrade order (FR-016; research R8)
+- [x] T095 [P] Add capability-based policy to `docs/guides/token-exchange-gateway.md`: the sample policy, the requirement for grant-context mode, and the SR-002 deployment controls from research R14 (SR-002, FR-017)
+- [x] T096 [P] Add capability groups and the "Migrate administrative consumers to Admin API 4.0.0" section to `docs/guides/manage-agents-and-services.md`. State the upgrade precondition: give the query that finds grants including a service their set no longer defines, and say to revoke those grants before upgrading, because migration `055` aborts otherwise (API-001, FR-018; research R11)
 
 ---
 

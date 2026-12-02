@@ -24,6 +24,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 // Only the read barrier is artificial; both writes run the production atomic upsert.
@@ -92,14 +93,16 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				ID: agentID, DisplayName: "PRIVATE_AGENT_PROFILE_SENTINEL", Description: "PRIVATE_AGENT_PROFILE_SENTINEL",
 				PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeMandatory}},
 			}))
+			capabilities := capabilitytest.New()
 			require.NoError(t, permissionSets.Create(ctx, &storage.PermissionSet{
 				ID: psID, Name: "race permission set", Description: "PRIVATE_PS_DESCRIPTION_SENTINEL",
-				ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}},
+				Capabilities: capabilities.Entries(psID, capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}),
 			}))
+			capabilityID := capabilities.ID(psID, serviceID)
 			require.NoError(t, sessions.Create(ctx, fixtures.SessionForServiceWithScopes(principal.String(), serviceID.String(), []string{"read"})))
 			psService := permissionset.NewPermissionSetService(permissionSets, grants, logger)
 			t.Cleanup(psService.Close)
-			svc := consent.NewService(agents, nil, barrier, sessions, memory.NewRefreshTokenSessionStore(), psService, logger)
+			svc := consent.NewService(agents, nil, barrier, sessions, memory.NewRefreshTokenSessionStore(), psService, logger).WithCapabilities(capabilities)
 			type mutationResult struct {
 				grant *storage.UserGrant
 				err   error
@@ -113,7 +116,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				}
 				request := &consent.GrantRequest{
 					Principal: principal, AgentID: agentID, ValidUntil: &validity,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}},
+					GrantedPermissionSets: []consent.ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}},
 				}
 				go func() {
 					grant, err := svc.GrantConsent(ctx, request)
@@ -184,7 +187,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				assert.Equal(t, snapshot.UpdatedAt.UTC().Format(time.RFC3339Nano), record["updated_at"])
 				assert.Equal(t, snapshot.ValidUntil.UTC().Format(time.RFC3339Nano), record["valid_until"])
 				delete(expectedByEvent, event)
-				assert.Equal(t, []any{map[string]any{"permission_set_id": psID.String(), "included_service_ids": []any{serviceID.String()}}}, record["granted_permission_sets"])
+				assert.Equal(t, []any{map[string]any{"permission_set_id": psID.String(), "granted_capability_ids": []any{capabilityID.String()}}}, record["granted_permission_sets"])
 				for key := range record {
 					assert.False(t, strings.HasPrefix(key, "previous_observed_"), "neither raced initial write observed a before-snapshot")
 				}
@@ -199,7 +202,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			// Once racing writes finish, the same persisted submission is a genuine no-op.
 			_, err = svc.GrantConsent(ctx, &consent.GrantRequest{
 				Principal: principal, AgentID: agentID, ValidUntil: stored.ValidUntil,
-				GrantedPermissionSets: stored.GrantedPermissionSets,
+				GrantedPermissionSets: []consent.ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}},
 			})
 			require.NoError(t, err)
 			records, err = logs.Records()
@@ -240,7 +243,7 @@ func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
 				ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
 				ValidUntil: &validUntil, UpdatedAt: validUntil.Add(-time.Hour),
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
-					PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()},
+					PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()},
 				}},
 			}
 			require.NoError(t, grants.Create(ctx, grant))

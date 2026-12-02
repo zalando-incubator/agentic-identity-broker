@@ -174,9 +174,10 @@ func metadataServiceBody(displayName, metadata string) string {
 	return strings.TrimSuffix(body, "}") + `,"metadata":` + metadata + `}`
 }
 
+// metadataPermissionSetBody composes a set of the placeholder set's capability on serviceID.
 func metadataPermissionSetBody(name string, serviceID id.ServiceID, metadata string) string {
-	body := `{"name":"` + name + `","description":"Read access","service_scopes":[{"service_id":"` + serviceID.String() +
-		`","scopes":["repo"],"requirement_type":"optional"}]}`
+	body := `{"name":"` + name + `","description":"Read access","capabilities":[{"capability_id":"` +
+		fixtures.CapabilityIDFor(fixtures.PlaceholderPermissionSetID, serviceID).String() + `","requirement_type":"optional"}]}`
 	if metadata == "" {
 		return body
 	}
@@ -678,7 +679,7 @@ func (b *metadataBroker) annotate() {
 	set, err := b.store.PermissionSets().Get(ctx, b.setID)
 	Expect(err).NotTo(HaveOccurred())
 	set.ObjectMetadata = metadata
-	Expect(b.store.PermissionSets().Update(ctx, set)).To(Succeed())
+	Expect(fixtures.UpdatePermissionSet(ctx, b.store, set)).To(Succeed())
 }
 
 // adminMetadata reads the metadata of the journey's resources through the Admin API.
