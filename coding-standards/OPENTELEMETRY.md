@@ -204,7 +204,7 @@ span.SetAttributes(attribute.String("approval.owner", string(approval.Principal)
 | Set `metric.WithDescription` and `metric.WithUnit` on each instrument. Use UCUM units: `s`, `ms`, `By`, `{request}`, `{session}`. | Units drive exporter naming and dashboards. |
 | Choose the instrument by semantics: `Counter` for a monotonic count, `UpDownCounter` for a value that goes up and down, `Histogram` for a distribution, an observable gauge for a value read from storage. | The instrument kind decides the aggregation. |
 | Record with `context.WithoutCancel(ctx)` when the request can already be canceled. | A canceled context must not drop the measurement. |
-| An observable gauge that queries storage runs one query per export cycle. If the query fails, export no points for that cycle and log at `Warn`. | Precedent: `oauth2_sessions`. |
+| An observable gauge that queries storage runs one query per export cycle. If the query fails, export no points for that cycle and log at `Warn`. | Precedent: `oauth2session.sessions`. |
 
 ### 5.2 Names
 
@@ -219,7 +219,8 @@ approval.pending
 
 - Use lowercase `snake_case` segments separated by dots. Start with the scope.
 - Do not add a unit suffix (`_seconds`) or a `_total` suffix. The unit goes in `WithUnit`. The Prometheus exporter or collector adds suffixes.
-- A metric name is a contract for dashboards and alerts. A rename is a breaking change. Record it in the changelog, and emit the old and the new name for one release.
+- A metric name is a contract for dashboards and alerts, so a rename is a breaking change. State the rename in the pull request title, which becomes the release note, and list each old and new name in the observability contract.
+- Rename in one change, and do not emit the old name next to the new one. Before the release reaches production, change each dashboard and alert that uses the metric to query both names. Each instance emits only one of them, so the result stays correct while old and new instances run side by side. Remove the old name from the queries once the metric backend no longer retains its data.
 
 ### 5.3 Attributes
 
@@ -227,7 +228,7 @@ approval.pending
 - Exception: when a reference document defines an attribute family for spans and metrics together, the metric uses the same namespaced key, for example `token_exchange.outcome` (`docs/reference/token-exchange.md#diagnostic-attributes`).
 - Each attribute has a closed, documented value set.
 - Do not use these as metric attributes: principal, `session_id`, `grant_id`, `approval_id`, tool name, URL, `client_id`, or any value supplied by a caller.
-- `service_id` and `agent_id` are permitted only when the observability contract states that operators bound the set. Precedent: the `oauth2_sessions` gauge.
+- `service_id` and `agent_id` are permitted only when the observability contract states that operators bound the set. Precedent: the `oauth2session.sessions` gauge.
 
 ### 5.4 Contract
 
