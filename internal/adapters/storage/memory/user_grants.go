@@ -2,8 +2,10 @@ package memory
 
 import (
 	"context"
+	"slices"
 	"sync"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -17,7 +19,7 @@ type UserGrantRepository struct {
 	grants              map[id.GrantID]*storage.UserGrant // ID -> Grant
 	byPrincipalAndAgent map[string]id.GrantID             // "principal:agent_id" -> ID
 	grantIDsByAgent     map[id.AgentID][]id.GrantID       // agent_id -> []grant_id (for cascade delete)
-	psRepo              ports.PermissionSetRepository     // optional: for service-based lookups
+	capabilities        ports.CapabilityRepository        // derives granted services for service lookups
 }
 
 // NewUserGrantRepository creates a new in-memory user grant repository.
@@ -29,9 +31,9 @@ func NewUserGrantRepository() *UserGrantRepository {
 	}
 }
 
-// WithPermissionSetRepository sets the permission set repository for service-based lookups.
-func (r *UserGrantRepository) WithPermissionSetRepository(psRepo ports.PermissionSetRepository) *UserGrantRepository {
-	r.psRepo = psRepo
+// WithCapabilityRepository sets the capability repository for service-based lookups.
+func (r *UserGrantRepository) WithCapabilityRepository(capabilities ports.CapabilityRepository) *UserGrantRepository {
+	r.capabilities = capabilities
 	return r
 }
 
@@ -347,15 +349,39 @@ func (r *UserGrantRepository) CountGrantsReferencingPermissionSet(_ context.Cont
 // valid_until. Callers use it for principal-scoped agent-association lookups,
 // not deletion-protection, so expired grants are intentionally included.
 func (r *UserGrantRepository) grantReferencesService(ctx context.Context, grant *storage.UserGrant, serviceID id.ServiceID) bool {
+	if r.capabilities == nil {
+		return false
+	}
 	for _, entry := range grant.GrantedPermissionSets {
-		for _, svcID := range entry.IncludedServiceIDs {
-			if svcID == serviceID {
-				return true
-			}
+		capabilities, err := r.capabilities.GetByIDs(ctx, entry.GrantedCapabilityIDs)
+		if err != nil {
+			return false
+		}
+		if slices.Contains(capability.IncludedServices(entry.GrantedCapabilityIDs, capability.NewDefinitions(capabilities)), serviceID) {
+			return true
 		}
 	}
 
 	return false
+}
+
+// CountActiveGrantsReferencingCapability counts active grants that hold capabilityID.
+func (r *UserGrantRepository) CountActiveGrantsReferencingCapability(_ context.Context, capabilityID id.CapabilityID) (int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	count := 0
+	for _, grant := range r.grants {
+		if !grant.IsActive() {
+			continue
+		}
+		if slices.ContainsFunc(grant.GrantedPermissionSets, func(entry storage.GrantedPermissionSetEntry) bool {
+			return slices.Contains(entry.GrantedCapabilityIDs, capabilityID)
+		}) {
+			count++
+		}
+	}
+	return count, nil
 }
 
 // removeGrantFromAgentIndex removes a grant ID from the agent's grant list.

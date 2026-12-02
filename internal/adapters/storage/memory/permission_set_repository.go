@@ -17,6 +17,7 @@ type PermissionSetRepository struct {
 	canonicalIndex map[string]id.PermissionSetID
 	nameIndex      map[string]id.PermissionSetID // Name -> ID for uniqueness check
 	agentRepo      ports.AgentRepository         // used for CountAgentsReferencingPermissionSet
+	capabilities   ports.CapabilityRepository    // resolves capability services for service queries
 }
 
 // NewPermissionSetRepository creates a new in-memory permission set repository.
@@ -32,6 +33,14 @@ func NewPermissionSetRepository() *PermissionSetRepository {
 func (r *PermissionSetRepository) WithAgentRepository(agentRepo ports.AgentRepository) *PermissionSetRepository {
 	r.mu.Lock()
 	r.agentRepo = agentRepo
+	r.mu.Unlock()
+	return r
+}
+
+// WithCapabilityRepository sets the capability repository used to derive set services.
+func (r *PermissionSetRepository) WithCapabilityRepository(capabilities ports.CapabilityRepository) *PermissionSetRepository {
+	r.mu.Lock()
+	r.capabilities = capabilities
 	r.mu.Unlock()
 	return r
 }
@@ -138,10 +147,14 @@ func (r *PermissionSetRepository) GetByIDs(ctx context.Context, ids []id.Permiss
 	return result, nil
 }
 
-// Update replaces a permission set's fields.
-func (r *PermissionSetRepository) Update(ctx context.Context, ps *storage.PermissionSet) error {
+// Update replaces a permission set's fields when the agents that declare it still match expected.
+func (r *PermissionSetRepository) Update(ctx context.Context, ps *storage.PermissionSet, expected []storage.AgentReference) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	if err := r.checkAgentReferences(ctx, ps.ID, expected); err != nil {
+		return err
+	}
 
 	existing, exists := r.permissionSets[ps.ID]
 	if !exists {
@@ -214,20 +227,15 @@ func (r *PermissionSetRepository) List(ctx context.Context, serviceID id.Service
 	result := make([]*storage.PermissionSet, 0)
 
 	for _, ps := range r.permissionSets {
-		// Filter by service if provided
 		if !serviceID.IsZero() {
-			found := false
-			for _, ss := range ps.ServiceScopes {
-				if ss.ServiceID == serviceID {
-					found = true
-					break
-				}
+			includes, err := r.includesService(ctx, ps, serviceID)
+			if err != nil {
+				return nil, err
 			}
-			if !found {
+			if !includes {
 				continue
 			}
 		}
-
 		result = append(result, ps.Copy())
 	}
 
@@ -266,13 +274,65 @@ func (r *PermissionSetRepository) CountPermissionSetsForService(ctx context.Cont
 
 	count := 0
 	for _, ps := range r.permissionSets {
-		for _, ss := range ps.ServiceScopes {
-			if ss.ServiceID == serviceID {
-				count++
-				break
-			}
+		includes, err := r.includesService(ctx, ps, serviceID)
+		if err != nil {
+			return 0, err
+		}
+		if includes {
+			count++
 		}
 	}
 
 	return count, nil
+}
+
+// includesService reports whether a capability of ps needs serviceID. Callers hold r.mu.
+func (r *PermissionSetRepository) includesService(ctx context.Context, ps *storage.PermissionSet, serviceID id.ServiceID) (bool, error) {
+	if r.capabilities == nil {
+		return false, nil
+	}
+	ids := make([]id.CapabilityID, len(ps.Capabilities))
+	for i, entry := range ps.Capabilities {
+		ids[i] = entry.CapabilityID
+	}
+	capabilities, err := r.capabilities.GetByIDs(ctx, ids)
+	if err != nil {
+		return false, err
+	}
+	for _, capability := range capabilities {
+		if _, ok := capability.ScopesFor(serviceID); ok {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// checkAgentReferences compares the agents that declare psID with expected. Callers hold r.mu.
+func (r *PermissionSetRepository) checkAgentReferences(ctx context.Context, psID id.PermissionSetID, expected []storage.AgentReference) error {
+	var current []*storage.Agent
+	if references, ok := r.agentRepo.(ports.AgentPermissionSetReferenceRepository); ok {
+		agents, err := references.ListByPermissionSet(ctx, psID)
+		if err != nil {
+			return err
+		}
+		current = agents
+	}
+	if len(current) != len(expected) {
+		return agentReferencesChanged()
+	}
+	want := make(map[id.AgentID]storage.AgentReference, len(expected))
+	for _, reference := range expected {
+		want[reference.AgentID] = reference
+	}
+	for _, agent := range current {
+		reference, ok := want[agent.ID]
+		if !ok || !reference.UpdatedAt.Equal(agent.UpdatedAt) {
+			return agentReferencesChanged()
+		}
+	}
+	return nil
+}
+
+func agentReferencesChanged() error {
+	return storage.NewStorageError("UpdatePermissionSet", storage.ErrorKindConflict, nil, "agents referencing the permission set changed during the update")
 }

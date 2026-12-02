@@ -340,6 +340,35 @@ func (r *AgentRepository) Get(ctx context.Context, agentID id.AgentID) (_ *stora
 	return agent.Copy(), nil
 }
 
+// ListByPermissionSet returns the agents whose permission_sets declare permissionSetID.
+func (r *AgentRepository) ListByPermissionSet(ctx context.Context, permissionSetID id.PermissionSetID) (_ []*storage.Agent, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list_by_permission_set.agent", "ListAgentsByPermissionSet")
+	defer func() { endSpan(err) }()
+
+	if r.adapter.db == nil {
+		return nil, storage.NewStorageError("ListAgentsByPermissionSet", storage.ErrorKindConnection, nil, "database not initialized")
+	}
+	jsonFilter, err := json.Marshal([]map[string]string{{"permission_set_id": permissionSetID.String()}})
+	if err != nil {
+		return nil, storage.NewStorageError("ListAgentsByPermissionSet", storage.ErrorKindUnknown, err, "failed to build JSONB filter")
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
+	defer cancel()
+	rows, err := r.adapter.db.QueryContext(queryCtx, `SELECT id, canonical_id, client_id, external_id, display_name, description,
+		governance_url, user_documentation_url, agent_interface_url, service_requirements, permission_sets,
+		redirect_uris, allowed_scopes, labels, annotations, created_at, updated_at FROM agents
+		WHERE permission_sets @> $1::jsonb ORDER BY id`, jsonFilter)
+	if err != nil {
+		kind := storage.ErrorKindConnection
+		if errors.Is(err, context.DeadlineExceeded) {
+			kind = storage.ErrorKindTimeout
+		}
+		return nil, storage.NewStorageError("ListAgentsByPermissionSet", kind, err, "failed to list agents")
+	}
+	defer func() { _ = rows.Close() }()
+	return r.scanAgentRows(queryCtx, rows, "ListAgentsByPermissionSet")
+}
+
 func (r *AgentRepository) GetByIDs(ctx context.Context, ids []id.AgentID) (_ []*storage.Agent, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.get_by_ids.agent", "GetAgentsByIDs")
 	defer func() { endSpan(err) }()

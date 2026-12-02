@@ -110,7 +110,7 @@ func sameDefinition(a, b *storage.Agent) bool {
 	if !samePointer(a.CanonicalID, b.CanonicalID) || !samePointer(a.ClientID, b.ClientID) || !samePointer(a.ExternalID, b.ExternalID) ||
 		a.DisplayName != b.DisplayName || a.Description != b.Description || !samePointer(a.GovernanceURL, b.GovernanceURL) ||
 		!samePointer(a.UserDocumentationURL, b.UserDocumentationURL) || !samePointer(a.AgentInterfaceURL, b.AgentInterfaceURL) ||
-		!slices.Equal(a.PermissionSets, b.PermissionSets) || !slices.Equal(a.RedirectURIs, b.RedirectURIs) || !slices.Equal(a.AllowedScopes, b.AllowedScopes) ||
+		!slices.EqualFunc(a.PermissionSets, b.PermissionSets, equalPermissionSetEntry) || !slices.Equal(a.RedirectURIs, b.RedirectURIs) || !slices.Equal(a.AllowedScopes, b.AllowedScopes) ||
 		!a.ObjectMetadata.Equal(b.ObjectMetadata) {
 		return false
 	}
@@ -123,4 +123,9 @@ func sameDefinition(a, b *storage.Agent) bool {
 	slices.Sort(left)
 	slices.Sort(right)
 	return slices.Equal(left, right)
+}
+
+func equalPermissionSetEntry(x, y storage.AgentPermissionSetEntry) bool {
+	return x.PermissionSetID == y.PermissionSetID && x.RequirementType == y.RequirementType &&
+		(x.Capabilities == nil) == (y.Capabilities == nil) && slices.Equal(x.Capabilities, y.Capabilities)
 }

@@ -178,7 +178,7 @@ func (p *Provider) recheckBoundServices(ctx context.Context, req *fosite.AccessR
 	if err != nil {
 		return transient(refreshScopeGrantLookupFailed)
 	}
-	if servicescope.UndeclaredPermissionSet(agent, grant.GrantedPermissionSets) {
+	if servicescope.UndeclaredPermissionSet(agent, grant.GrantedPermissionSets, nil) {
 		return refuse(firstScope, refreshScopePermissionSetUndeclared)
 	}
 	outcomes, err := p.serviceEvaluator.Evaluate(ctx, principal, agent, grant.GrantedPermissionSets, requested.ServiceIDs())

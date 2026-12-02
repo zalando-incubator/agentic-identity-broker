@@ -58,6 +58,10 @@ type Adapter struct {
 	toolApprovalMetrics    ports.ToolApprovalMetricsRepository
 	approvalSyncState      ports.ApprovalSyncStateRepository
 	permissionSets         ports.PermissionSetRepository
+	capabilityGroups       ports.CapabilityGroupRepository
+	capabilities           ports.CapabilityRepository
+	capabilityCanonicalIDs ports.CapabilityCanonicalIDRepository
+	agentReferences        ports.AgentPermissionSetReferenceRepository
 	brokerCredentials      ports.ClientCredentialRepository
 	signingKeys            signingKeyAdapter
 	refreshTokenSessions   ports.RefreshTokenSessionRepository
@@ -103,8 +107,10 @@ func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
 		return nil, err
 	}
 	agentRepo := memory.NewAgentRepository()
-	permissionSets := memory.NewPermissionSetRepository().WithAgentRepository(agentRepo)
-	userGrants := memory.NewUserGrantRepository().WithPermissionSetRepository(permissionSets)
+	capabilities := memory.NewCapabilityRepository()
+	permissionSets := memory.NewPermissionSetRepository().WithAgentRepository(agentRepo).WithCapabilityRepository(capabilities)
+	userGrants := memory.NewUserGrantRepository().WithCapabilityRepository(capabilities)
+	capabilities.WithReferences(permissionSets, userGrants)
 	toolApprovalRepo := memory.NewToolApprovalRepository()
 	signingKeys := memory.NewSigningKeyStore()
 	sessions := memory.NewInMemoryUserSessionRepository()
@@ -127,6 +133,10 @@ func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
 		toolApprovalMetrics:    toolApprovalRepo,
 		approvalSyncState:      memory.NewApprovalSyncStateRepository(),
 		permissionSets:         permissionSets,
+		capabilityGroups:       capabilities,
+		capabilities:           capabilities,
+		capabilityCanonicalIDs: capabilities,
+		agentReferences:        agentRepo,
 		brokerCredentials:      memory.NewClientCredentialStore(),
 		signingKeys:            signingKeys,
 		authorizationCodes:     memory.NewAuthorizationCodeStore(),
@@ -154,11 +164,13 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 	signingKeys := postgres.NewSigningKeyRepo(pgAdapter)
 	sessions := postgres.NewUserSessionRepository(pgAdapter)
 	providerRepo := postgres.NewPostgresThirdpartyOAuth2ProviderRepository(pgAdapter)
+	capabilities := postgres.NewCapabilityRepository(pgAdapter)
+	agents := postgres.NewAgentRepository(pgAdapter)
 
 	return &Adapter{
 		lifecycle:              pgAdapter,
 		users:                  pgAdapter,
-		agents:                 postgres.NewAgentRepository(pgAdapter),
+		agents:                 agents,
 		providers:              providerRepo,
 		discoveryStatusWriter:  providerRepo,
 		userGrants:             postgres.NewUserGrantRepository(pgAdapter),
@@ -171,6 +183,10 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		toolApprovalMetrics:    toolApprovalRepo,
 		approvalSyncState:      postgres.NewApprovalSyncStateRepository(pgAdapter),
 		permissionSets:         postgres.NewPermissionSetRepository(pgAdapter),
+		capabilityGroups:       capabilities,
+		capabilities:           capabilities,
+		capabilityCanonicalIDs: capabilities,
+		agentReferences:        agents,
 		brokerCredentials:      postgres.NewClientCredentialRepo(pgAdapter),
 		signingKeys:            signingKeys,
 		authorizationCodes:     postgres.NewAuthorizationCodeRepo(pgAdapter),
@@ -303,6 +319,26 @@ func (a *Adapter) ApprovalSyncState() ports.ApprovalSyncStateRepository {
 // Used for permission set CRUD operations.
 func (a *Adapter) PermissionSets() ports.PermissionSetRepository {
 	return a.permissionSets
+}
+
+// CapabilityGroups returns the capability-group aggregate repository.
+func (a *Adapter) CapabilityGroups() ports.CapabilityGroupRepository {
+	return a.capabilityGroups
+}
+
+// Capabilities returns the capability definition repository.
+func (a *Adapter) Capabilities() ports.CapabilityRepository {
+	return a.capabilities
+}
+
+// CapabilityCanonicalIDs returns the capability canonical-ID resolver.
+func (a *Adapter) CapabilityCanonicalIDs() ports.CapabilityCanonicalIDRepository {
+	return a.capabilityCanonicalIDs
+}
+
+// AgentPermissionSetReferences returns the repository that lists agents declaring a set.
+func (a *Adapter) AgentPermissionSetReferences() ports.AgentPermissionSetReferenceRepository {
+	return a.agentReferences
 }
 
 // BrokerCredentials returns the ClientCredentialRepository interface implementation.

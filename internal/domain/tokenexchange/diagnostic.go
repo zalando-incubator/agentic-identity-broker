@@ -1,5 +1,7 @@
 package tokenexchange
 
+import "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+
 // Diagnostic is a credential-free classification, not an automatic retry policy.
 // Its scalar fields are private so errors shared by singleflight callers stay immutable.
 type Diagnostic struct {
@@ -9,6 +11,8 @@ type Diagnostic struct {
 	action  RecoveryAction
 	target  RecoveryTarget
 	kind    ExchangeKind
+	// capabilityID names the first stale or undeclared capability, when one caused the failure.
+	capabilityID id.CapabilityID
 }
 
 type Outcome string
@@ -379,6 +383,15 @@ func (d Diagnostic) Detail() FailureDetail          { return d.detail }
 func (d Diagnostic) RecoveryAction() RecoveryAction { return d.action }
 func (d Diagnostic) RecoveryTarget() RecoveryTarget { return d.target }
 func (d Diagnostic) ExchangeKind() ExchangeKind     { return d.kind }
+
+// CapabilityID returns the capability that caused a grant failure, or the zero ID.
+func (d Diagnostic) CapabilityID() id.CapabilityID { return d.capabilityID }
+
+// WithCapability names the stale or undeclared capability that caused a grant failure.
+func (d Diagnostic) WithCapability(capabilityID id.CapabilityID) Diagnostic {
+	d.capabilityID = capabilityID
+	return d
+}
 
 func (d Diagnostic) WithExchangeKind(kind ExchangeKind) Diagnostic {
 	d.kind = boundedExchangeKind(kind)

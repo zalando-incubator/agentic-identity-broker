@@ -3,7 +3,9 @@ package servicescope
 import (
 	"context"
 	"errors"
+	"sync"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -80,16 +82,81 @@ func (f *fakePermissionSets) GetByIDs(_ context.Context, ids []id.PermissionSetI
 	return result, nil
 }
 
+var (
+	capabilityIDsMu sync.Mutex
+	capabilityIDs   = map[[2]string]id.CapabilityID{}
+)
+
+// capabilityFor returns the stable capability ID of a set's single capability on a service,
+// the shape migration 055 produces.
+func capabilityFor(setID id.PermissionSetID, serviceID id.ServiceID) id.CapabilityID {
+	capabilityIDsMu.Lock()
+	defer capabilityIDsMu.Unlock()
+	key := [2]string{setID.String(), serviceID.String()}
+	if existing, ok := capabilityIDs[key]; ok {
+		return existing
+	}
+	capabilityIDs[key] = id.NewCapabilityID()
+	return capabilityIDs[key]
+}
+
+type castSet struct {
+	setID     id.PermissionSetID
+	serviceID id.ServiceID
+	scopes    []string
+}
+
+var castSets = []castSet{
+	{identitySetID, identityID, []string{"profile"}},
+	{readSetID, githubID, []string{"repo", "user:email"}},
+	{triageSetID, githubID, []string{"repo"}},
+	{jiraSetID, jiraID, []string{"read:jira-work"}},
+}
+
 func castPermissionSets() map[id.PermissionSetID]*storage.PermissionSet {
-	set := func(setID id.PermissionSetID, serviceID id.ServiceID, scopes ...string) *storage.PermissionSet {
-		return &storage.PermissionSet{ID: setID, ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID, Scopes: scopes, RequirementType: storage.RequirementTypeOptional}}}
+	sets := map[id.PermissionSetID]*storage.PermissionSet{}
+	for _, cast := range castSets {
+		sets[cast.setID] = &storage.PermissionSet{ID: cast.setID, Capabilities: []storage.CapabilityEntry{
+			{CapabilityID: capabilityFor(cast.setID, cast.serviceID), RequirementType: storage.RequirementTypeOptional},
+		}}
 	}
-	return map[id.PermissionSetID]*storage.PermissionSet{
-		identitySetID: set(identitySetID, identityID, "profile"),
-		readSetID:     set(readSetID, githubID, "repo", "user:email"),
-		triageSetID:   set(triageSetID, githubID, "repo"),
-		jiraSetID:     set(jiraSetID, jiraID, "read:jira-work"),
+	return sets
+}
+
+func castDefinitions() capability.Definitions {
+	defs := capability.Definitions{}
+	for _, cast := range castSets {
+		capabilityID := capabilityFor(cast.setID, cast.serviceID)
+		defs[capabilityID] = storage.Capability{ID: capabilityID, CanonicalID: cast.setID.String() + "-" + cast.serviceID.String(),
+			ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: cast.serviceID, Scopes: cast.scopes}}}
 	}
+	return defs
+}
+
+// withSet adds a one-capability set on serviceID to sets and defs.
+func withSet(sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions, setID id.PermissionSetID, serviceID id.ServiceID, scopes ...string) {
+	capabilityID := capabilityFor(setID, serviceID)
+	sets[setID] = &storage.PermissionSet{ID: setID, Capabilities: []storage.CapabilityEntry{{CapabilityID: capabilityID, RequirementType: storage.RequirementTypeOptional}}}
+	defs[capabilityID] = storage.Capability{ID: capabilityID, CanonicalID: capabilityID.String() + "-c",
+		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: serviceID, Scopes: scopes}}}
+}
+
+type fakeCapabilities struct {
+	defs capability.Definitions
+	err  error
+}
+
+func (f *fakeCapabilities) GetByIDs(_ context.Context, ids []id.CapabilityID) ([]storage.Capability, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	var result []storage.Capability
+	for _, capabilityID := range ids {
+		if definition, ok := f.defs[capabilityID]; ok {
+			result = append(result, definition)
+		}
+	}
+	return result, nil
 }
 
 // castAgent declares Identity Access, both GitHub sets and Jira Read, with optional fixed
@@ -110,6 +177,12 @@ func castAgent() *storage.Agent {
 	}
 }
 
+// entry grants, per service, the set's capability on it; a pair the set does not define yields a
+// capability the set does not include.
 func entry(setID id.PermissionSetID, services ...id.ServiceID) storage.GrantedPermissionSetEntry {
-	return storage.GrantedPermissionSetEntry{PermissionSetID: setID, IncludedServiceIDs: services}
+	granted := make([]id.CapabilityID, len(services))
+	for i, serviceID := range services {
+		granted[i] = capabilityFor(setID, serviceID)
+	}
+	return storage.GrantedPermissionSetEntry{PermissionSetID: setID, GrantedCapabilityIDs: granted}
 }

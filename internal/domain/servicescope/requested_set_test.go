@@ -11,7 +11,7 @@ import (
 )
 
 func newTestResolver(services *fakeServices, sets *fakePermissionSets) *Resolver {
-	return NewResolver(services, sets, testPublicURL+"/")
+	return NewResolver(services, sets, &fakeCapabilities{defs: castDefinitions()}, testPublicURL+"/")
 }
 
 func TestResolveRequestedServices(t *testing.T) {
