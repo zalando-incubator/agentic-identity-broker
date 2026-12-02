@@ -24,12 +24,13 @@ info:
     - The persisted service has source `stored` (or a legacy empty source).
     - The persisted service has no token endpoint authentication method.
     - The persisted service is not CIMD.
+    - The persisted service's flavor is not `google`.
     - The persisted service has no discovery resource URL or client bootstrap method.
     - The persisted service has an encrypted secret.
 
     If an eligible replacement changes `client_id`, `issuer_uri`, or the resolved `endpoints.token_endpoint`,
     it returns `400` with `client_secret is required when client_id, issuer_uri, or token_endpoint changes`.
-    Other requests keep their existing validation. The rule excludes a Google-flavor request or stored service.
+    Other requests keep their existing validation.
     `"REDACTED"` is a literal non-empty credential on POST and PUT. Remove `client_secret` from a GET-derived body to request retention.
 
     ### Service Accounts (Admin API 3.1.0)

@@ -21,18 +21,19 @@ A manual replacement (no `discovery.resource_url`) keeps the persisted secret on
 - The persisted service has source `stored` (or a legacy empty source).
 - The persisted service has an empty `TokenEndpointAuthMethod`.
 - The persisted service is not CIMD.
+- The persisted service's flavor is not `google`.
 - The persisted service has `Discovery.ResourceURL == nil` and `Discovery.ClientMethod == ""`.
 - The persisted service has an encrypted `Secret`.
 
 When the request and persisted service meet these conditions, the request must keep `client_id`, `issuer_uri`, and the resolved `Endpoints.TokenEndpoint` equal to the persisted values. Otherwise the request fails with `client_secret is required when client_id, issuer_uri, or token_endpoint changes`. If the request or persisted service does not meet the conditions, existing validation and messages apply unchanged.
 
-A Google-flavor record cannot supply a retained secret for a switch to another flavor. Its stored value is a JSON key, not a shared secret.
+A Google-flavor service stores a JSON key, not a shared secret.
 
 Omission, `null`, and an empty string count as absent. `"REDACTED"` remains a literal non-empty credential on POST and PUT. Send a new non-empty secret to rotate it. Google-flavor updates still require the plaintext JSON key because the broker derives the client ID and endpoints from it.
 
 The domain keeps retained ciphertext unchanged under the existing `service_id` encryption context. An icon-only update does not encrypt the secret with the current backend. A rotation still does. The write uses the persisted version read with the ciphertext, so a concurrent rotation cannot be overwritten by retention.
 
-This decision partly supersedes [036-public-client-token-endpoint-auth](036-public-client-token-endpoint-auth.md), § “Relation to ADR 017,” specifically its last sentence: “The update fails unless it also supplies a client secret.” It extends [041-oauth2-client-secret-file-overrides](041-oauth2-client-secret-file-overrides.md): “Omission preserves only `credential_source`” now also covers the stored secret under this rule.
+This decision partly supersedes [036-public-client-token-endpoint-auth](036-public-client-token-endpoint-auth.md) in § “Relation to ADR 017”: “The update fails unless it also supplies a client secret.” It also partly supersedes the rule in [041-oauth2-client-secret-file-overrides](041-oauth2-client-secret-file-overrides.md) that omission preserves only `credential_source`.
 
 ## Consequences
 
