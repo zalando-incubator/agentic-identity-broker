@@ -21,10 +21,6 @@ vi.mock('@services/api/consent', () => ({
     createOrUpdateGrant: vi.fn(),
   },
 }));
-vi.mock('react-router-dom', async () => {
-  const actual = await vi.importActual('react-router-dom');
-  return { ...actual, useParams: () => ({ agentId: 'agent-1' }) };
-});
 
 const github = 'svc-github';
 const identity = 'svc-identity';
@@ -83,7 +79,7 @@ const renderPage = async (path = '/agents/agent-1?session_token=sealed') => {
     <ToastProvider>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="*" element={<AgentGrantDetailPage />} />
+          <Route path="/agents/:agentId" element={<AgentGrantDetailPage />} />
         </Routes>
       </MemoryRouter>
     </ToastProvider>,
