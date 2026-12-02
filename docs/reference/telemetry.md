@@ -51,6 +51,7 @@ Error status: whether the span can end with status `Error`.
 | [`jwks.fetch`](#jwksfetch) | Internal | `jwks` | Yes | Returns the JSON Web Key Set that the URL or file adapter holds, and fails when the set is stale. The URL adapter fetches the set on the first call. |
 | [`oauth2.token_proxy`](#oauth2token_proxy) | Internal | `upstream` | No | Forwards a token request to the upstream authorization server and returns its response. |
 | [`oauth2session.background_refresh`](#oauth2sessionbackground_refresh) | Internal | `oauth2session` | No | Third-party session refresh in the background. It is a new root span, with a link to the span of the request that triggered the refresh. |
+| [`storage.append.domain_event`](#storageappenddomain_event) | Client | `storage` | Yes | Inserts a ledger row through the connection pool, outside the state-change transaction. |
 | [`storage.approve.tool_approval`](#storageapprovetool_approval) | Client | `storage` | Yes | Transitions a pending tool approval to approved in PostgreSQL. |
 | [`storage.consume.client_assertion_replay`](#storageconsumeclient_assertion_replay) | Client | `storage` | Yes | Records the `jti` of a client assertion, or reports a conflict when it is already recorded. |
 | [`storage.consume.tool_approval`](#storageconsumetool_approval) | Client | `storage` | Yes | Marks an approved tool approval with persistence `once` as consumed in PostgreSQL. |
@@ -63,6 +64,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.create.service_account`](#storagecreateservice_account) | Client | `storage` | Yes | Inserts a service account with its encrypted credential; a missing service is not found and a taken canonical ID is a conflict. |
 | [`storage.create.tool_approval`](#storagecreatetool_approval) | Client | `storage` | Yes | Inserts a tool approval, or returns the existing pending duplicate. |
 | [`storage.create.user_grant`](#storagecreateuser_grant) | Client | `storage` | Yes | Creates a user grant, or updates the grant of the same principal and agent. |
+| [`storage.current_time.domain_event`](#storagecurrent_timedomain_event) | Client | `storage` | Yes | Reads the PostgreSQL clock to compute a fixed cutoff for a retention run. |
 | [`storage.delete.client_credential`](#storagedeleteclient_credential) | Client | `storage` | Yes | Deletes the client credential of an agent. |
 | [`storage.delete.pkce_session`](#storagedeletepkce_session) | Client | `storage` | Yes | Deletes a PKCE session by its signature. |
 | [`storage.delete.service_account`](#storagedeleteservice_account) | Client | `storage` | Yes | Deletes a service account and its credential, optionally only at an expected version. |
@@ -70,6 +72,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.delete_expired.client_assertion_replay`](#storagedelete_expiredclient_assertion_replay) | Client | `storage` | Yes | Deletes the expired client assertion replay records. |
 | [`storage.delete_expired.pkce_session`](#storagedelete_expiredpkce_session) | Client | `storage` | Yes | Deletes the expired PKCE sessions. |
 | [`storage.delete_expired.refresh_token_session`](#storagedelete_expiredrefresh_token_session) | Client | `storage` | Yes | Deletes the expired refresh token sessions. |
+| [`storage.delete_recorded_before.domain_event`](#storagedelete_recorded_beforedomain_event) | Client | `storage` | Yes | Deletes one batch of ledger rows older than the retention cutoff, oldest first. |
 | [`storage.deny.tool_approval`](#storagedenytool_approval) | Client | `storage` | Yes | Transitions a pending tool approval to denied in PostgreSQL. |
 | [`storage.find.authorization_code`](#storagefindauthorization_code) | Client | `storage` | Yes | Retrieves an authorization code that is not expired by its code hash. |
 | [`storage.find.pkce_session`](#storagefindpkce_session) | Client | `storage` | Yes | Retrieves a PKCE session by its signature. |
@@ -104,6 +107,8 @@ Error status: whether the span can end with status `Error`.
 | Metric | Instrument | Unit | Scope | Description |
 |---|---|---|---|---|
 | [`approvals_pending_total`](#approvals_pending_total) | Int64UpDownCounter | `{approval}` | `approval` | Number of pending tool approvals |
+| [`domain_events.write.duration`](#domain_eventswriteduration) | Float64Histogram | `s` | `domain_events` | Duration of domain event ledger write attempts |
+| [`domain_events.write_failures`](#domain_eventswrite_failures) | Int64Counter | `{event}` | `domain_events` | Failed domain event ledger write attempts |
 | [`extproc.approval.gate.decisions`](#extprocapprovalgatedecisions) | Int64Counter |  | `extproc` |  |
 | [`extproc.approval.sync_age`](#extprocapprovalsync_age) | Int64ObservableGauge | `s` | `extproc` | Seconds since the last successful approval sync |
 | [`extproc.token_exchange.duration`](#extproctoken_exchangeduration) | Float64Histogram | `s` | `extproc` | Duration of token exchange requests in seconds |
@@ -387,6 +392,19 @@ Started in `internal/domain/oauth2session/background_refresh.go`.
 | `oauth2.refresh.outcome` | `failed`, `not_due`, `refreshed` |
 | `oauth2.refresh.triggered_by` | `background` |
 
+### storage.append.domain_event
+
+Inserts a ledger row through the connection pool, outside the state-change transaction.
+
+Started in `internal/adapters/storage/postgres/domain_event.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `Append` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.approve.tool_approval
 
 Transitions a pending tool approval to approved in PostgreSQL.
@@ -543,6 +561,19 @@ Started in `internal/adapters/storage/postgres/user_grants.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.current_time.domain_event
+
+Reads the PostgreSQL clock to compute a fixed cutoff for a retention run.
+
+Started in `internal/adapters/storage/postgres/domain_event.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `StorageTime` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.delete.client_credential
 
 Deletes the client credential of an agent.
@@ -630,6 +661,19 @@ Started in `internal/adapters/storage/postgres/refresh_token_session_repo.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `RefreshTokenSessionRepo.DeleteExpired` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.delete_recorded_before.domain_event
+
+Deletes one batch of ledger rows older than the retention cutoff, oldest first.
+
+Started in `internal/adapters/storage/postgres/domain_event.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `DeleteRecordedBefore` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -1037,6 +1081,22 @@ Created in `internal/domain/approval/service.go`.
 |---|---|
 | `agent_id` | any `string` |
 
+### domain_events.write.duration
+
+Created in `internal/adapters/telemetry/ledger_handler.go`.
+
+| Attribute | Values |
+|---|---|
+| `outcome` | `failed`, `stored` |
+
+### domain_events.write_failures
+
+Created in `internal/adapters/telemetry/ledger_handler.go`.
+
+| Attribute | Values |
+|---|---|
+| `error_kind` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### extproc.approval.gate.decisions
 
 Created in `internal/extproc/approval/gate.go`.
@@ -1187,6 +1247,7 @@ Created in `internal/domain/oauth2session/sweep.go`.
 | `dry_run` | Whether the sweep is a dry run. |
 | `encryption.key_type` | Always `aws_kms`, also with a raw AES key. |
 | `error.type` | Class of the error. Set when the operation fails. |
+| `error_kind` | Storage error category for a failed ledger write, such as `timeout` or `conflict`. |
 | `expiry` | Access-token expiry class of the stored session. |
 | `failure_detail` | Detail code of the failed refresh, such as `refresh_rejected`. The `session.oauth2.refresh_failed` log has the same code. |
 | `grant_context.cache` | Whether the permit came from ExtProc's permit cache (`hit`) or from a broker evaluation (`miss`). A request that waits for the evaluation of another request is a `miss`. |

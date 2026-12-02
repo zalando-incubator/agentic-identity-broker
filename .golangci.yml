@@ -119,6 +119,7 @@ linters:
             - approval
             - oauth2session
             - tokenexchange
+            - domain_events
             - extproc
           principal-type: github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id.Principal
           # ExtProc must not import id.Principal and sets the raw principal under a reserved key

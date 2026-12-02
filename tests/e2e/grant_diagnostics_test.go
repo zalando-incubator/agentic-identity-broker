@@ -720,6 +720,7 @@ var _ = Describe("Grant Deletion Outcomes", func() {
 		Expect(records).To(HaveLen(1), "only the actual revocation must produce a successful deletion record")
 		Expect(records[0]["msg"]).To(Equal("grant revoked"))
 		Expect(records[0]["event"]).To(Equal("consent.grant.revoked"))
+		Expect(records[0]).NotTo(HaveKey("action"))
 		Expect(records[0]["principal"]).To(Equal(fixture.Principal.String()))
 		Expect(records[0]["agent_id"]).To(Equal(fixture.Agent.ID.String()))
 		Expect(records[0]["grant_id"]).To(Equal(fixture.Grant.ID.String()))
