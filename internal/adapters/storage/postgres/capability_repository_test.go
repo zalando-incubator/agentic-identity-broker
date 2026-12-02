@@ -282,23 +282,35 @@ func TestCapabilityRepository(t *testing.T) {
 			assert.True(t, deleted)
 		})
 
-		t.Run("concurrent removals of an unreferenced capability commit once", func(t *testing.T) {
+		t.Run("concurrent deletes of an unreferenced group commit once", func(t *testing.T) {
 			group := setup(t, "concurrent")
+			type outcome struct {
+				deleted bool
+				err     error
+			}
 			var wg sync.WaitGroup
-			results := make(chan error, 2)
+			start := make(chan struct{})
+			results := make(chan outcome, 2)
 			for range 2 {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					_, err := repo.Delete(ctx, group.ID)
-					results <- err
+					<-start
+					deleted, err := repo.Delete(ctx, group.ID)
+					results <- outcome{deleted: deleted, err: err}
 				}()
 			}
+			close(start)
 			wg.Wait()
 			close(results)
-			for err := range results {
-				require.NoError(t, err)
+			deletedCount := 0
+			for result := range results {
+				require.NoError(t, result.err)
+				if result.deleted {
+					deletedCount++
+				}
 			}
+			assert.Equal(t, 1, deletedCount)
 			_, err := repo.Get(ctx, group.ID)
 			requireStorageKind(t, storage.ErrorKindNotFound, err)
 		})

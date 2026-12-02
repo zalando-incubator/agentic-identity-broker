@@ -729,3 +729,84 @@ func TestUserGrantRepositoryConcurrentSnapshotDelete(t *testing.T) {
 		})
 	}
 }
+
+func TestUserGrantRepositoryCapabilityReferences(t *testing.T) {
+	adapter, agentRepo, grantRepo, cleanup := setupUserGrantTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	t.Run("granted capability IDs round-trip", func(t *testing.T) {
+		agent := createUserGrantTestAgent(t, agentRepo, "capability-round-trip")
+		entry := newGrantedPermissionSetEntry(t, adapter, id.NewServiceID(), id.NewServiceID())
+		grant := newUserGrant(id.Principal("capability-round-trip@example.com"), agent.ID, entry)
+		require.NoError(t, grantRepo.Create(ctx, grant))
+		stored, err := grantRepo.Get(ctx, grant.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []storage.GrantedPermissionSetEntry{entry}, stored.GrantedPermissionSets)
+	})
+
+	t.Run("service queries include only services of granted capabilities", func(t *testing.T) {
+		principal := id.Principal("capability-services@example.com")
+		includedServiceID, excludedServiceID := id.NewServiceID(), id.NewServiceID()
+		entry := newGrantedPermissionSetEntry(t, adapter, includedServiceID, excludedServiceID)
+		entry.GrantedCapabilityIDs = entry.GrantedCapabilityIDs[:1]
+		agent := createUserGrantTestAgent(t, agentRepo, "capability-services")
+		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principal, agent.ID, entry)))
+
+		agentIDs, err := grantRepo.ListByPrincipalAndServiceID(ctx, principal, includedServiceID)
+		require.NoError(t, err)
+		assert.Equal(t, []id.AgentID{agent.ID}, agentIDs)
+		count, err := grantRepo.CountAgentsByPrincipalAndServiceID(ctx, principal, includedServiceID)
+		require.NoError(t, err)
+		assert.Equal(t, 1, count)
+
+		agentIDs, err = grantRepo.ListByPrincipalAndServiceID(ctx, principal, excludedServiceID)
+		require.NoError(t, err)
+		assert.Empty(t, agentIDs, "a set capability the grant does not hold includes no service")
+		count, err = grantRepo.CountAgentsByPrincipalAndServiceID(ctx, principal, excludedServiceID)
+		require.NoError(t, err)
+		assert.Zero(t, count)
+
+		var services []id.ServiceID
+		rows, err := adapter.db.QueryContext(ctx, `SELECT service_id FROM user_grant_included_services WHERE permission_set_id = $1`, entry.PermissionSetID)
+		require.NoError(t, err)
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var serviceID id.ServiceID
+			require.NoError(t, rows.Scan(&serviceID))
+			services = append(services, serviceID)
+		}
+		require.NoError(t, rows.Err())
+		assert.Equal(t, []id.ServiceID{includedServiceID}, services)
+	})
+
+	t.Run("CountActiveGrantsReferencingCapability", func(t *testing.T) {
+		capabilityID := id.NewCapabilityID()
+		create := func(label string, entries ...storage.GrantedPermissionSetEntry) *storage.UserGrant {
+			agent := createUserGrantTestAgent(t, agentRepo, label)
+			grant := newUserGrant(id.Principal(label+"@example.com"), agent.ID, entries...)
+			require.NoError(t, grantRepo.Create(ctx, grant))
+			return grant
+		}
+		holding := func() storage.GrantedPermissionSetEntry {
+			entry := newGrantedPermissionSetEntry(t, adapter)
+			entry.GrantedCapabilityIDs = append(entry.GrantedCapabilityIDs, capabilityID)
+			return entry
+		}
+
+		count, err := grantRepo.CountActiveGrantsReferencingCapability(ctx, capabilityID)
+		require.NoError(t, err)
+		assert.Zero(t, count)
+
+		create("capability-count-first", holding())
+		create("capability-count-second", newGrantedPermissionSetEntry(t, adapter), holding())
+		create("capability-count-unrelated", newGrantedPermissionSetEntry(t, adapter))
+		expired := create("capability-count-expired", holding())
+		_, err = adapter.db.ExecContext(ctx, `UPDATE user_grants SET valid_until = $1 WHERE id = $2`, time.Now().UTC().Add(-time.Hour), expired.ID)
+		require.NoError(t, err)
+
+		count, err = grantRepo.CountActiveGrantsReferencingCapability(ctx, capabilityID)
+		require.NoError(t, err)
+		assert.Equal(t, 2, count, "active grants holding the capability in any entry, expired ones excluded")
+	})
+}

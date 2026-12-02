@@ -46,6 +46,7 @@ var _ = Describe("Canonical Resource IDs", func() {
 		principal      string
 		serviceID      id.ServiceID
 		permissionID   id.PermissionSetID
+		capabilityID   string
 	)
 
 	request := func(method, path string, body any, headers map[string]string) (*http.Response, error) {
@@ -109,17 +110,21 @@ var _ = Describe("Canonical Resource IDs", func() {
 			Endpoints:   model.OAuth2Endpoints{TokenEndpoint: upstream.URL() + "/oauth/token", AuthorizeEndpoint: "https://github.com/login/oauth/authorize"},
 			Scopes:      []model.OAuthScope{{ScopeValue: "read", Description: "Read"}},
 		})).To(Succeed())
-		permissionID = id.NewPermissionSetID()
-		permissionCanonicalID := "github-read"
-		Expect(testStorage.PermissionSets().Create(context.Background(), &storage.PermissionSet{
-			ID:          permissionID,
-			CanonicalID: &permissionCanonicalID,
-			Name:        "GitHub Read",
-			Description: "Read GitHub",
-			ServiceScopes: []storage.ServiceScope{{
-				ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory,
-			}},
-		})).To(Succeed())
+		groupBody := fixtures.AdminCapabilityGroupBody("GitHub", fixtures.AdminCapability{
+			CanonicalID: "github-read-repositories", ServiceID: "github-service", Scopes: []string{"read"}, ReadOnly: true,
+		})
+		groupBody["canonical_id"] = "github"
+		resp, err := request(http.MethodPost, "/api/capability-groups/", groupBody, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(http.StatusCreated))
+		capabilityID = canonicalResponse(resp)["capabilities"].([]any)[0].(map[string]any)["id"].(string)
+		resp, err = request(http.MethodPost, "/api/permission-sets/", map[string]any{
+			"canonical_id": "github-read", "name": "GitHub Read", "description": "Read GitHub",
+			"capabilities": fixtures.AdminCapabilityEntries("mandatory", "github-read-repositories"),
+		}, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(http.StatusCreated))
+		permissionID = id.MustParsePermissionSetID(canonicalResponse(resp)["id"].(string))
 	})
 
 	AfterEach(func() {
@@ -185,7 +190,7 @@ var _ = Describe("Canonical Resource IDs", func() {
 		Expect(resp.StatusCode).To(Equal(http.StatusNoContent))
 
 		permissionSetBody := map[string]any{
-			"canonical_id": "lifecycle-permission-set", "name": "Lifecycle Permission Set", "description": "Lifecycle permission set", "service_scopes": []map[string]any{{"service_id": "github-service", "scopes": []string{"read"}, "requirement_type": "mandatory"}},
+			"canonical_id": "lifecycle-permission-set", "name": "Lifecycle Permission Set", "description": "Lifecycle permission set", "capabilities": fixtures.AdminCapabilityEntries("mandatory", "github-read-repositories"),
 		}
 		resp, err = request(http.MethodPost, "/api/permission-sets/", permissionSetBody, nil)
 		Expect(err).NotTo(HaveOccurred())
@@ -238,19 +243,25 @@ var _ = Describe("Canonical Resource IDs", func() {
 		permissionSets := created["permission_sets"].([]any)
 		Expect(permissionSets[0].(map[string]any)["permission_set_id"]).To(Equal(permissionID.String()))
 
+		resp, err := request(http.MethodPost, "/api/capability-groups/", fixtures.AdminCapabilityGroupBody("Canonical Service Scope", fixtures.AdminCapability{
+			CanonicalID: "canonical-service-scope", ServiceID: "github-service", Scopes: []string{"read"},
+		}), nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(http.StatusCreated))
+		capability := canonicalResponse(resp)["capabilities"].([]any)[0].(map[string]any)
+		Expect(capability["service_scopes"].([]any)[0].(map[string]any)["service_id"]).To(Equal(serviceID.String()))
+
 		body := map[string]any{
-			"canonical_id": "canonical-service-scope",
-			"name":         "Canonical Service Scope",
-			"description":  "Resolves a canonical service reference",
-			"service_scopes": []map[string]any{{
-				"service_id": "github-service", "scopes": []string{"read"}, "requirement_type": "mandatory",
-			}},
+			"canonical_id": "canonical-capability-reference",
+			"name":         "Canonical Capability Reference",
+			"description":  "Resolves a canonical capability reference",
+			"capabilities": fixtures.AdminCapabilityEntries("mandatory", "canonical-service-scope"),
 		}
-		resp, err := request(http.MethodPost, "/api/permission-sets/", body, nil)
+		resp, err = request(http.MethodPost, "/api/permission-sets/", body, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(resp.StatusCode).To(Equal(http.StatusCreated))
 		permissionSet := canonicalResponse(resp)
-		Expect(permissionSet["service_scopes"].([]any)[0].(map[string]any)["service_id"]).To(Equal(serviceID.String()))
+		Expect(permissionSet["capabilities"].([]any)[0].(map[string]any)["capability_id"]).To(Equal(capability["id"]))
 	})
 
 	// Scenario 2.2 from specs/036-canonical-resource-ids/spec.md
@@ -258,17 +269,23 @@ var _ = Describe("Canonical Resource IDs", func() {
 		created := createAgent("uuid-reference-agent", serviceID.String(), permissionID.String())
 		Expect(created["id"]).ToNot(BeEmpty())
 
-		body := map[string]any{
-			"name":        "UUID Service Scope",
-			"description": "Resolves a UUID service reference",
-			"service_scopes": []map[string]any{{
-				"service_id": serviceID.String(), "scopes": []string{"read"}, "requirement_type": "mandatory",
-			}},
-		}
-		resp, err := request(http.MethodPost, "/api/permission-sets/", body, nil)
+		resp, err := request(http.MethodPost, "/api/capability-groups/", fixtures.AdminCapabilityGroupBody("UUID Service Scope", fixtures.AdminCapability{
+			CanonicalID: "uuid-service-scope", ServiceID: serviceID.String(), Scopes: []string{"read"},
+		}), nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(resp.StatusCode).To(Equal(http.StatusCreated))
-		Expect(canonicalResponse(resp)["service_scopes"].([]any)[0].(map[string]any)["service_id"]).To(Equal(serviceID.String()))
+		capability := canonicalResponse(resp)["capabilities"].([]any)[0].(map[string]any)
+		Expect(capability["service_scopes"].([]any)[0].(map[string]any)["service_id"]).To(Equal(serviceID.String()))
+
+		body := map[string]any{
+			"name":         "UUID Capability Reference",
+			"description":  "Resolves a UUID capability reference",
+			"capabilities": fixtures.AdminCapabilityEntries("mandatory", capability["id"].(string)),
+		}
+		resp, err = request(http.MethodPost, "/api/permission-sets/", body, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(http.StatusCreated))
+		Expect(canonicalResponse(resp)["capabilities"].([]any)[0].(map[string]any)["capability_id"]).To(Equal(capability["id"]))
 	})
 
 	// Scenario 2.3 from specs/036-canonical-resource-ids/spec.md
@@ -284,12 +301,19 @@ var _ = Describe("Canonical Resource IDs", func() {
 		var agents []any
 		Expect(json.NewDecoder(list.Body).Decode(&agents)).To(Succeed())
 		Expect(agents).To(BeEmpty())
+		resp, err = request(http.MethodPost, "/api/capability-groups/", fixtures.AdminCapabilityGroupBody("Unresolved Service Scope", fixtures.AdminCapability{
+			CanonicalID: "unresolved-service-scope", ServiceID: "missing-service", Scopes: []string{"read"},
+		}), nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.StatusCode).To(Equal(http.StatusBadRequest))
+		_ = canonicalResponse(resp)
+		resp, err = request(http.MethodGet, "/api/capability-groups/", nil, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(canonicalResponse(resp)["items"].([]any)).To(HaveLen(1))
 		permissionSetBody := map[string]any{
-			"name":        "Unresolved Service Scope",
-			"description": "Must not persist",
-			"service_scopes": []map[string]any{{
-				"service_id": "missing-service", "scopes": []string{"read"}, "requirement_type": "mandatory",
-			}},
+			"name":         "Unresolved Capability Reference",
+			"description":  "Must not persist",
+			"capabilities": fixtures.AdminCapabilityEntries("mandatory", "missing-capability"),
 		}
 		resp, err = request(http.MethodPost, "/api/permission-sets/", permissionSetBody, nil)
 		Expect(err).NotTo(HaveOccurred())
@@ -322,7 +346,9 @@ var _ = Describe("Canonical Resource IDs", func() {
 		permissionSet := canonicalResponse(resp)
 		Expect(permissionSet["id"]).To(Equal(permissionID.String()))
 		Expect(permissionSet["canonical_id"]).To(Equal("github-read"))
-		Expect(permissionSet["service_scopes"].([]any)[0].(map[string]any)["service_id"]).To(Equal(serviceID.String()))
+		capability := permissionSet["capabilities"].([]any)[0].(map[string]any)
+		Expect(capability["capability_id"]).To(Equal(capabilityID))
+		Expect(capability["canonical_id"]).To(Equal("github-read-repositories"))
 	})
 
 	// Scenario 3.2 from specs/036-canonical-resource-ids/spec.md
@@ -351,6 +377,13 @@ var _ = Describe("Canonical Resource IDs", func() {
 		Expect(resp.Header.Get("Vary")).To(ContainSubstring("Prefer"))
 		permissionSet := canonicalResponse(resp)
 		Expect(permissionSet["id"]).To(Equal(permissionID.String()))
-		Expect(permissionSet["service_scopes"].([]any)[0].(map[string]any)["service_id"]).To(Equal("github-service"))
+		Expect(permissionSet["capabilities"].([]any)[0].(map[string]any)["capability_id"]).To(Equal("github-read-repositories"))
+
+		resp, err = request(http.MethodGet, "/api/capability-groups/github", nil, map[string]string{"Prefer": "reference-id=canonical"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(resp.Header.Get("Preference-Applied")).To(Equal("reference-id=canonical"))
+		group := canonicalResponse(resp)
+		capability := group["capabilities"].([]any)[0].(map[string]any)
+		Expect(capability["service_scopes"].([]any)[0].(map[string]any)["service_id"]).To(Equal("github-service"))
 	})
 })

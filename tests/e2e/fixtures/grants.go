@@ -60,6 +60,12 @@ func GrantEntry(setID id.PermissionSetID, services ...id.ServiceID) storagedomai
 // SeedPermissionSet stores a capability group with one capability per service and ps composed
 // of those capabilities. It sets ps.Capabilities. Services must already exist.
 func SeedPermissionSet(ctx context.Context, store *storageadapter.Adapter, ps *storagedomain.PermissionSet, services ...SetService) error {
+	_, err := SeedPermissionSetGroup(ctx, store, ps, services...)
+	return err
+}
+
+// SeedPermissionSetGroup is SeedPermissionSet that also returns the stored capability group.
+func SeedPermissionSetGroup(ctx context.Context, store *storageadapter.Adapter, ps *storagedomain.PermissionSet, services ...SetService) (*storagedomain.CapabilityGroup, error) {
 	if ps.ID.IsZero() {
 		ps.ID = id.NewPermissionSetID()
 	}
@@ -85,9 +91,36 @@ func SeedPermissionSet(ctx context.Context, store *storageadapter.Adapter, ps *s
 		ps.Capabilities[i] = storagedomain.CapabilityEntry{CapabilityID: capabilityID, RequirementType: requirement}
 	}
 	if err := store.CapabilityGroups().Create(ctx, group); err != nil {
+		return nil, err
+	}
+	if err := store.PermissionSets().Create(ctx, ps); err != nil {
+		return nil, err
+	}
+	return group, nil
+}
+
+// SetCapabilityScopes replaces the scopes on serviceID of the fixture set's capability for that
+// service, as an operator edit of its capability group would.
+func SetCapabilityScopes(ctx context.Context, store *storageadapter.Adapter, setID id.PermissionSetID, serviceID id.ServiceID, scopes []string) error {
+	capabilityID := CapabilityIDFor(setID, serviceID)
+	groups, err := store.CapabilityGroups().List(ctx)
+	if err != nil {
 		return err
 	}
-	return store.PermissionSets().Create(ctx, ps)
+	for _, group := range groups {
+		for i, capability := range group.Capabilities {
+			if capability.ID != capabilityID {
+				continue
+			}
+			for j, scope := range capability.ServiceScopes {
+				if scope.ServiceID == serviceID {
+					group.Capabilities[i].ServiceScopes[j].Scopes = slices.Clone(scopes)
+				}
+			}
+			return store.CapabilityGroups().Update(ctx, group)
+		}
+	}
+	return fmt.Errorf("capability %s not found", capabilityID)
 }
 
 // UpdatePermissionSet persists ps, expecting the agents that currently declare it.

@@ -83,15 +83,25 @@ X-Request-ID: delegation-001
            "updated_at":"2026-10-26T09:59:00Z","valid_until":"2026-10-26T10:00:15Z"},
   "permission_sets":[{"id":"770e8400-e29b-41d4-a716-446655440001","canonical_id":"repo-reader",
     "services":[{"id":"880e8400-e29b-41d4-a716-446655440010","canonical_id":"repo-api",
-                 "scopes":["read:repo"]}]}]}}
+                 "scopes":["read:repo"]}]}],
+  "granted_capabilities":[
+    {"id":"9a7e0000-0000-4000-8000-000000000002","canonical_id":"repo-pull-requests-review"},
+    {"id":"9a7e0000-0000-4000-8000-000000000001","canonical_id":"repo-read"}]}}
 ```
 
 - `resource.service_id` is the resolved owning service UUID; `resource.resource_uri` is the
   normalized protected-resource identity. This differs deliberately from the AuthZEN request's
   `resource.id`, which is a URI. The same `service_id` name is used in enabled OPA input.
 - `resource.scopes` is the effective scope set after the agent's scope ceiling.
-  `permission_sets[].services[].scopes` are each permission set's raw contributions for
-  grant-included services, `[]` when it defines none.
+  `permission_sets[].services[]` lists the services of the capabilities the grant holds from that
+  permission set. Their `scopes` are the union of those capabilities' scopes for the service,
+  before the ceiling, and `[]` when they define none.
+- `granted_capabilities` is always present. It has one `{id, canonical_id}` reference for each
+  capability the grant holds, across all granted permission sets. A capability that two granted
+  sets include appears once. The list is sorted by `canonical_id` in byte order and does not say
+  which permission set granted a capability. Unlike other references, `canonical_id` is always
+  present, because every capability has one. Policies match tools to these canonical IDs (see
+  [capability-based policy](../guides/token-exchange-gateway.md#capability-based-policy)).
 - Optional `canonical_id` members and `grant.valid_until` are omitted when unset, never null. `grant.updated_at` preserves the stored RFC 3339 instant, including fractional seconds, so updates within one second remain distinct.
 - Freshness: `max-age` is `floor(seconds until grant expiry)` capped at 60, or 60 without an
   expiry. The broker re-checks expiry before permitting. A consumer must measure `max-age` from
@@ -115,6 +125,11 @@ A grant that does not cover the resource is a decision, not an error:
 `grant_service_definition_missing`, `grant_service_requirement_excluded` or
 `grant_scope_intersection_empty`. Denials are `Cache-Control: no-store`.
 
+A grant that holds a capability its permission set no longer includes is denied with
+`grant_permission_set_missing`. A grant that holds a capability the agent no longer declares is
+denied with `grant_permission_set_undeclared`. Both carry the consent URL, so the user can consent
+again.
+
 ### Errors
 
 Errors are never decisions. Every error is `Cache-Control: no-store` and uses the end-user
@@ -137,8 +152,15 @@ request, and fails closed: a denial returns 403 with the consent URL, and a brok
 expired permit returns 503. The denial carries no service, so only on the body path, where exchange
 runs concurrently, does ExtProc add the service-scope `insufficient_scope` challenge from a matching
 exchange `access_denied` ([incremental authorization guide](../guides/incremental-authorization.md#initial-challenge)). ExtProc requires a positive `max-age`: a permit with `max-age=0`, which the broker sends when less than one second of the grant remains, is an unusable response and also returns 503. ExtProc rechecks the original deadline before final forwarding, including after header-only exchange and body or batch policy evaluation, and before the approval gate. A body the approval gate grants is forwarded even if the permit expires during the gate's broker call, so a consumed one-time approval is never lost. Expiry returns `{"error":"service_unavailable","error_description":"grant context unavailable"}` without forwarding or re-resolution. OPA policies receive `input.context.principal`, `agent`, `resource`,
-`grant` and `permission_sets` and can key on canonical IDs, for example
-`input.context.permission_sets[_].canonical_id == "repo-reader"`.
+`grant`, `permission_sets` and `granted_capabilities` and can key on canonical IDs, for example
+`input.context.permission_sets[_].canonical_id == "repo-reader"` or
+`input.context.granted_capabilities[_].canonical_id == "repo-read"`. ExtProc treats a permit
+without a non-empty, sorted and duplicate-free `granted_capabilities` list as unusable and returns
+503. Without `grant_context.enabled`, OPA input has no `granted_capabilities`.
+
+**Upgrade order**: Upgrade the broker before ExtProc. An older ExtProc ignores
+`granted_capabilities`, but an ExtProc that expects it rejects every permit from a broker that
+does not send it.
 
 For new enabled-mode policies, `input.context.permission_sets` is canonical. Its service scopes
 are raw contributions; use `input.context.resource.scopes` for the effective resource ceiling.
