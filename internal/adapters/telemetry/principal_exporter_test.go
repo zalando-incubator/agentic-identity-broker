@@ -48,6 +48,7 @@ func TestPrincipalSpanExporter_RendersReservedKeysInABatch(t *testing.T) {
 	first.SetAttributes(
 		attribute.String("approval.principal", "alice@example.com"),
 		attribute.String("approval.id", "approval-1"),
+		attribute.String("subject.principal", "carol@example.com"),
 		attribute.String("principal", "unreserved@example.com"),
 		attribute.String("approval.principal_hint", "unreserved@example.com"),
 		attribute.Int("count.principal", 3),
@@ -67,6 +68,7 @@ func TestPrincipalSpanExporter_RendersReservedKeysInABatch(t *testing.T) {
 	assert.Equal(t, map[attribute.Key]attribute.Value{
 		"approval.principal":      attribute.StringValue("redacted:alice@example.com"),
 		"approval.id":             attribute.StringValue("approval-1"),
+		"subject.principal":       attribute.StringValue("redacted:carol@example.com"),
 		"principal":               attribute.StringValue("unreserved@example.com"),
 		"approval.principal_hint": attribute.StringValue("unreserved@example.com"),
 		"count.principal":         attribute.IntValue(3),
@@ -97,6 +99,25 @@ func TestPrincipalSpanExporter_IdentityPolicyExportsTheRecordedSpans(t *testing.
 
 	require.Len(t, received, 1)
 	assert.Same(t, &recorded[0], &received[0], "the identity policy must pass the batch on without a copy")
+}
+
+// Other span processors share the recorded span, so rendering must copy its attributes.
+func TestPrincipalSpanExporter_LeavesTheRecordedSpanUnchanged(t *testing.T) {
+	t.Parallel()
+
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	_, span := provider.Tracer("test").Start(context.Background(), "span")
+	span.SetAttributes(attribute.String("approval.principal", "alice@example.com"))
+	span.End()
+	recorded := recorder.Ended()
+
+	exporter := tracetest.NewInMemoryExporter()
+	require.NoError(t, newPrincipalSpanExporter(exporter, redactPolicy).ExportSpans(context.Background(), recorded))
+
+	require.Len(t, exporter.GetSpans(), 1)
+	assert.Equal(t, attribute.StringValue("redacted:alice@example.com"), exportedAttributes(exporter.GetSpans()[0])["approval.principal"])
+	assert.Equal(t, []attribute.KeyValue{attribute.String("approval.principal", "alice@example.com")}, recorded[0].Attributes())
 }
 
 // exporterFunc is a span exporter that calls a function.
