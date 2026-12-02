@@ -183,11 +183,6 @@ linters:
         linters:
           - telemetrylint
         text: 'span-name: span name "(http\.request|oauth2\.token_proxy)"'
-      # #352: metric names outside the <scope>.<noun>[.<qualifier>] scheme.
-      - path: ^internal/(domain/oauth2session/(background_refresh|health_metrics|sweep)|domain/approval/service|adapters/http/handlers/(admin/session_sweep_handler|approval/sync_handler)|extproc/approval/gate)\.go$
-        linters:
-          - telemetrylint
-        text: "metric-name:"
 
 issues:
   max-issues-per-linter: 0

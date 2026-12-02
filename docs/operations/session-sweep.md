@@ -157,52 +157,54 @@ If metrics are enabled, use the exported OpenTelemetry instruments. The broker d
 
 | Instrument | Kind | Meaning |
 |---|---|---|
-| `oauth2_sessions{service_id, expiry, refreshable}` | Gauge | Stored sessions per service, access-token expiry class (`valid`, `expiring`, `expired`, or `unknown`), and whether a usable refresh token exists (`true` or `false`). Every combination is reported for a service with sessions, with zero when empty. |
-| `session_sweep_duration_seconds{outcome, dry_run}` | Histogram | Duration of each sweep request with an operator principal. `outcome` is `completed`, `rejected`, `aborted`, or `canceled`. Its count series counts runs. |
-| `session_sweep_refreshed_total{service_id}` | Counter | Sessions refreshed by real sweeps. |
-| `session_sweep_skipped_total` | Counter | Candidates a real sweep skipped because another refresh renewed them or they were deleted. |
-| `session_sweep_failed_total{service_id, failure_detail}` | Counter | Candidates that failed during real sweeps. `failure_detail` is the detail code that `session.oauth2.refresh_failed` logs, for example `refresh_rejected` or `access_token_expired`. |
-| `proactive_refresh_triggered_total{service_id}` | Counter | Background refresh attempts accepted during token exchange. |
-| `proactive_refresh_dropped_total` | Counter | Background refresh attempts dropped under load. |
-| `proactive_refresh_failed_total{service_id, failure_detail}` | Counter | Accepted background refresh attempts that failed, with the same `failure_detail` codes. |
+| `oauth2session.sessions{service_id, expiry, refreshable}` | Gauge | Stored sessions per service, access-token expiry class (`valid`, `expiring`, `expired`, or `unknown`), and whether a usable refresh token exists (`true` or `false`). Every combination is reported for a service with sessions, with zero when empty. |
+| `oauth2session.sweep.duration{outcome, dry_run}` | Histogram | Duration of each sweep request with an operator principal. `outcome` is `completed`, `rejected`, `aborted`, or `canceled`. Its count series counts runs. |
+| `oauth2session.sweep.refreshed{service_id}` | Counter | Sessions refreshed by real sweeps. |
+| `oauth2session.sweep.skipped` | Counter | Candidates a real sweep skipped because another refresh renewed them or they were deleted. |
+| `oauth2session.sweep.failed{service_id, failure_detail}` | Counter | Candidates that failed during real sweeps. `failure_detail` is the detail code that `session.oauth2.refresh_failed` logs, for example `refresh_rejected` or `access_token_expired`. |
+| `oauth2session.proactive_refresh.triggered{service_id}` | Counter | Background refresh attempts accepted during token exchange. |
+| `oauth2session.proactive_refresh.dropped` | Counter | Background refresh attempts dropped under load. |
+| `oauth2session.proactive_refresh.failed{service_id, failure_detail}` | Counter | Accepted background refresh attempts that failed, with the same `failure_detail` codes. |
+
+Earlier releases export these instruments under Prometheus-style names: `oauth2_sessions`, `session_sweep_duration_seconds`, `session_sweep_refreshed_total`, `session_sweep_skipped_total`, `session_sweep_failed_total`, `proactive_refresh_triggered_total`, `proactive_refresh_dropped_total`, and `proactive_refresh_failed_total`, in the order of the table. A broker exports one name or the other, never both. While a dashboard or alert covers releases on both sides of the rename, query both names and combine the results.
 
 `service_id` is the service's canonical ID when one is set, otherwise its UUID. Canonical IDs are unique and never look like UUIDs, so each value names one service. Earlier releases reported the UUID for every service. Setting or changing a canonical ID starts new series for that service, so a query whose window spans the change sees both values. The counters look the canonical ID up when they record, and the gauge once per export; both use the UUID if that read fails. Logs keep the UUID in `service_id`.
 
 `expiry` is `valid` when the access token expires after now plus `token_refresh.lookahead_duration`, `expiring` when it expires within that window, `expired` when it has already expired, and `unknown` when no expiry is recorded. `refreshable` is `true` when a refresh token is present and not expired. The series to watch is `expiry="expired",refreshable="true"`: these sessions the sweep could renew but has not, and inactive users accumulate there when no sweep runs. `expiry="expired",refreshable="false"` counts users who must reconnect. The sweep never reaches `unknown` sessions.
 
-Each replica runs one grouped count query for the gauge per metric export cycle, bounded by `token_refresh.health_metrics.query_timeout` alone; `storage.timeouts.read` does not apply to it. If the query fails or times out, that cycle exports no `oauth2_sessions` points and the broker logs `session health query failed` at WARN with `error_kind`. Set `token_refresh.health_metrics.enabled: false` to stop the query.
+Each replica runs one grouped count query for the gauge per metric export cycle, bounded by `token_refresh.health_metrics.query_timeout` alone; `storage.timeouts.read` does not apply to it. If the query fails or times out, that cycle exports no `oauth2session.sessions` points and the broker logs `session health query failed` at WARN with `error_kind`. Set `token_refresh.health_metrics.enabled: false` to stop the query.
 
-Every replica reports the same `oauth2_sessions` totals, so aggregate the gauge with `max`. Only the replica that served a sweep records its counters and duration, so aggregate those with `sum`. Backends that translate OTLP metric names, for example to Prometheus naming, may change suffixes; look up the translated names in your backend.
+Every replica reports the same `oauth2session.sessions` totals, so aggregate the gauge with `max`. Only the replica that served a sweep records its counters and duration, so aggregate those with `sum`. Backends that translate OTLP metric names, for example to Prometheus naming, change them; look up the translated names in your backend.
 
 Dry runs do not increment the refreshed, skipped, or failed counters. The duration histogram records them with `dry_run="true"`, so alert on completed runs with `dry_run="false"`. The sweep audit event records the operator, counts, duration, and outcome without token values. The response also contains no tokens or user identities.
 
-Example queries, in PromQL:
+Example queries, in PromQL. They use the names that the Prometheus OTLP receiver produces by default: dots become underscores, counters end in `_total`, and the duration histogram ends in `_seconds`.
 
 ```promql
 # Sessions per service, expiry class, and refreshability
-max by (service_id, expiry, refreshable) (oauth2_sessions)
+max by (service_id, expiry, refreshable) (oauth2session_sessions)
 
 # Expired sessions the sweep could refresh but has not. Alert when this stays above
 # zero for longer than two schedule periods: the sweep is not running or not keeping up.
-max by (service_id) (oauth2_sessions{expiry="expired",refreshable="true"}) > 0
+max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"}) > 0
 
 # Users who must reconnect, rising over a day
-max by (service_id) (oauth2_sessions{expiry="expired",refreshable="false"})
-  - max by (service_id) (oauth2_sessions{expiry="expired",refreshable="false"} offset 1d) > 0
+max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"})
+  - max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"} offset 1d) > 0
 
 # No completed real sweep in three hours (hourly schedule)
-sum(increase(session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) == 0
+sum(increase(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) == 0
 
 # Health gauge missing for fifteen minutes although it reported sessions before
-absent_over_time(oauth2_sessions[15m])
-  and on() (max(max_over_time(oauth2_sessions[1h] offset 15m)) > 0)
+absent_over_time(oauth2session_sessions[15m])
+  and on() (max(max_over_time(oauth2session_sessions[1h] offset 15m)) > 0)
 
 # Sweep failures over a day
-sum(increase(session_sweep_failed_total[1d])) > 0
+sum(increase(oauth2session_sweep_failed_total[1d])) > 0
 
 # Refresh failures per service and reason over the last hour
 sum by (service_id, failure_detail) (
-  increase(session_sweep_failed_total[1h]) or increase(proactive_refresh_failed_total[1h])
+  increase(oauth2session_sweep_failed_total[1h]) or increase(oauth2session_proactive_refresh_failed_total[1h])
 )
 ```
 
@@ -211,8 +213,8 @@ A replica creates each counter series, and the histogram's count series, on its 
 ```promql
 # Sweep failures per service and reason over the last hour, including new series
 sum by (service_id, failure_detail) (
-  max_over_time(session_sweep_failed_total[1h])
-    - (session_sweep_failed_total offset 1h or max_over_time(session_sweep_failed_total[1h]) * 0)
+  max_over_time(oauth2session_sweep_failed_total[1h])
+    - (oauth2session_sweep_failed_total offset 1h or max_over_time(oauth2session_sweep_failed_total[1h]) * 0)
 )
 ```
 

@@ -345,8 +345,8 @@ approvals:
 - **SR-007**: The system MUST fail closed: if principal extraction from the subject token fails at any point, the request MUST be rejected with `401 Unauthorized`.
 - **SR-008**: The approval service MUST emit the following observability signals:
   - **RED metrics** (rate, error rate, duration) for each approval endpoint — these are provided by existing OTel/chi HTTP middleware and require no per-handler instrumentation.
-  - **`approvals_pending_total`** gauge — count of currently pending (non-expired) approvals, labelled by `agent_id`.
-  - **`long_poll_connections_active`** gauge — count of currently open long-poll connections on this broker instance.
+  - **`approval.pending`** gauge (`Int64ObservableGauge`, unit `{approval}`, meter `approval`) — count of currently pending (non-expired) approvals, labelled by `agent_id`. Each broker instance counts the approvals in storage once per metric export and reports the same totals, so aggregate it across instances with `max`. An agent without pending approvals has no point. Operators register agents, so they bound the `agent_id` values. Earlier releases export a per-instance up-down counter named `approvals_pending_total`.
+  - **`approval.long_poll.connections`** gauge — count of currently open long-poll connections on this broker instance. Earlier releases name it `long_poll_connections_active`.
   - **Distributed tracing**: when a valid W3C `traceparent` header is provided to approval creation, the broker MUST persist that context and emit lifecycle spans (`approval.created`, `approval.review`, `approval.approve`, `approval.deny`, `approval.consume`, `approval.expired`) linked to the originating tool-call span, enabling end-to-end visibility while preserving each request's local trace hierarchy.
 
 ### Frontend/Design System Requirements
@@ -414,7 +414,7 @@ approvals:
 
 - Q: How should long-poll connections on non-mutating broker instances be woken when another instance commits a change? → A: PostgreSQL `LISTEN/NOTIFY` — mutations issue `NOTIFY approval_sync`; all broker instances subscribe and wake their local goroutines on receipt.
 - Q: Should `POST /api/approvals` be rate-limited, and at what granularity? → A: Per `(principal, agent_id)` pair — configurable max pending count (default 50) and max creation rate (default 10/min); exceeding either returns `429 Too Many Requests`.
-- Q: Which observability signals should the approval service emit? → A: RED metrics per endpoint + `approvals_pending_total` gauge (labelled by agent_id) + `long_poll_connections_active` gauge.
+- Q: Which observability signals should the approval service emit? → A: RED metrics per endpoint + `approval.pending` gauge (labelled by agent_id) + `approval.long_poll.connections` gauge.
 - Q: How should the Approval UI handle loading and error states? → A: Inline states — skeleton loader while fetching; inline error banner with specific reason (expired, already actioned, forbidden, not found, network error) on failure; no full-page redirect.
 - Q: FR-004a and FR-005 both defined `POST /api/approvals/{id}/deny` — which is authoritative? → A: Remove FR-004a; consolidate into FR-005 with the optional `persistence: "permanent"` field.
 

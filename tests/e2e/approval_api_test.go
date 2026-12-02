@@ -581,7 +581,27 @@ var _ = Describe("Tool Approval API", func() {
 
 		// Scenario US4-S3: Wake on approval state change
 		It("returns 200 with updated data when approval changes (US4-S3)", func() {
+			// approval.pending counts the stored pending approvals of each agent (SR-008).
+			pendingApprovals := func() map[string]int64 {
+				var metrics metricdata.ResourceMetrics
+				Expect(metricReader.Collect(context.Background(), &metrics)).To(Succeed())
+				counts := map[string]int64{}
+				for _, scope := range metrics.ScopeMetrics {
+					for _, metric := range scope.Metrics {
+						if metric.Name == "approval.pending" {
+							gauge, ok := metric.Data.(metricdata.Gauge[int64])
+							Expect(ok).To(BeTrue(), "approval.pending is %T", metric.Data)
+							for _, point := range gauge.DataPoints {
+								agent, _ := point.Attributes.Value("agent_id")
+								counts[agent.AsString()] = point.Value
+							}
+						}
+					}
+				}
+				return counts
+			}
 			createResp := createPendingApproval(server, machineAuth, alicePrincipal, "wake_test_tool", map[string]any{})
+			Expect(pendingApprovals()).To(Equal(map[string]int64{agentID.String(): 1}))
 
 			resp, err := server.DirectRequest(http.MethodGet, "/api/approvals", "", helpers.ApprovalSyncHeaders(machineAuth.ClientAssertion), nil)
 			Expect(err).NotTo(HaveOccurred())
@@ -613,7 +633,7 @@ var _ = Describe("Tool Approval API", func() {
 				}
 				for _, scope := range metrics.ScopeMetrics {
 					for _, metric := range scope.Metrics {
-						if metric.Name == "long_poll_connections_active" {
+						if metric.Name == "approval.long_poll.connections" {
 							count, ok := metric.Data.(metricdata.Sum[int64])
 							if !ok {
 								return 0, fmt.Errorf("unexpected long-poll metric data: %T", metric.Data)
@@ -632,6 +652,7 @@ var _ = Describe("Tool Approval API", func() {
 				alicePrincipal, helpers.ApproveRequest{Persistence: "once"})
 			Expect(err).NotTo(HaveOccurred())
 			Expect(resp.StatusCode).To(Equal(http.StatusOK))
+			Expect(pendingApprovals()).To(BeEmpty())
 
 			var result pollResult
 			Eventually(done, 2*time.Second).Should(Receive(&result))

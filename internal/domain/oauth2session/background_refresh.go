@@ -43,20 +43,20 @@ type backgroundRefresher struct {
 func newBackgroundRefresher(service *OAuth2SessionService, workers int) *backgroundRefresher {
 	meter := otel.Meter("oauth2session")
 	logger := service.logger
-	triggered, err := meter.Int64Counter("proactive_refresh_triggered_total",
+	triggered, err := meter.Int64Counter("oauth2session.proactive_refresh.triggered",
 		metric.WithDescription("Background session refreshes admitted to the pool"), metric.WithUnit("{refresh}"))
 	if err != nil {
-		logger.Warn("metric instrument creation failed", "instrument", "proactive_refresh_triggered_total", "error", err)
+		logger.Warn("metric instrument creation failed", "instrument", "oauth2session.proactive_refresh.triggered", "error", err)
 	}
-	dropped, err := meter.Int64Counter("proactive_refresh_dropped_total",
+	dropped, err := meter.Int64Counter("oauth2session.proactive_refresh.dropped",
 		metric.WithDescription("Background session refreshes dropped because the pool is full"), metric.WithUnit("{refresh}"))
 	if err != nil {
-		logger.Warn("metric instrument creation failed", "instrument", "proactive_refresh_dropped_total", "error", err)
+		logger.Warn("metric instrument creation failed", "instrument", "oauth2session.proactive_refresh.dropped", "error", err)
 	}
-	failed, err := meter.Int64Counter("proactive_refresh_failed_total",
+	failed, err := meter.Int64Counter("oauth2session.proactive_refresh.failed",
 		metric.WithDescription("Admitted background session refreshes that failed"), metric.WithUnit("{refresh}"))
 	if err != nil {
-		logger.Warn("metric instrument creation failed", "instrument", "proactive_refresh_failed_total", "error", err)
+		logger.Warn("metric instrument creation failed", "instrument", "oauth2session.proactive_refresh.failed", "error", err)
 	}
 	baseCtx, cancel := context.WithCancel(context.Background())
 	return &backgroundRefresher{

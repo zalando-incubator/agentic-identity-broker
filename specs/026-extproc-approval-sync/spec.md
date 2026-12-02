@@ -56,7 +56,7 @@ See [the syncer](../../internal/extproc/approval/syncer.go) and [the cache](../.
 
 ### Session 2026-09-09
 
-- Q: What observability does approval gating require? → A: ExtProc increments `extproc.approval.gate.decisions` for every gate outcome. The counter has an `outcome` attribute. ExtProc creates an `extproc.approval.gate` span for every gate evaluation and records the same outcome. The `extproc.approval.sync_age` gauge reports elapsed seconds since the last successful approval synchronization. These signals supersede the structured-logs-only answer from 2026-04-10.
+- Q: What observability does approval gating require? → A: ExtProc increments `extproc.approval.decisions` for every gate outcome. The counter has an `outcome` attribute. ExtProc creates an `extproc.approval.gate` span for every gate evaluation and records the same outcome. The `extproc.approval.sync_age` gauge reports elapsed seconds since the last successful approval synchronization. These signals supersede the structured-logs-only answer from 2026-04-10.
 
 
 ## Overview
@@ -405,7 +405,7 @@ When the cache or pair is stale, ExtProc MUST perform the FR-005 authoritative r
 
 ExtProc MUST reject a targeted-read ETag that is older than the cache's known ETag. It leaves the cache unchanged and returns a hard deny. It MUST NOT create an approval from that response.
 
-For every gate outcome, ExtProc MUST increment `extproc.approval.gate.decisions` with an `outcome` attribute and create an `extproc.approval.gate` span with the same attribute. ExtProc MUST publish the `extproc.approval.sync_age` gauge as elapsed seconds from `Cache.lastSync`.
+For every gate outcome, ExtProc MUST increment `extproc.approval.decisions` (named `extproc.approval.gate.decisions` in earlier releases) with an `outcome` attribute and create an `extproc.approval.gate` span with the same attribute. ExtProc MUST publish the `extproc.approval.sync_age` gauge as elapsed seconds from `Cache.lastSync`.
 
 
 ## Key Entities

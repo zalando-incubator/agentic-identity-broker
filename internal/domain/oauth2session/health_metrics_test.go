@@ -80,13 +80,13 @@ func collectHealth(t *testing.T, reader *sdkmetric.ManualReader) ([]healthPoint,
 	require.NoError(t, reader.Collect(context.Background(), &collected))
 	for _, scope := range collected.ScopeMetrics {
 		for _, measurement := range scope.Metrics {
-			if measurement.Name != "oauth2_sessions" {
+			if measurement.Name != "oauth2session.sessions" {
 				continue
 			}
 			assert.Equal(t, "{session}", measurement.Unit)
 			assert.NotEmpty(t, measurement.Description)
 			gauge, ok := measurement.Data.(metricdata.Gauge[int64])
-			require.True(t, ok, "oauth2_sessions must be an Int64 gauge, got %T", measurement.Data)
+			require.True(t, ok, "oauth2session.sessions must be an Int64 gauge, got %T", measurement.Data)
 			points := make([]healthPoint, 0, len(gauge.DataPoints))
 			for _, dp := range gauge.DataPoints {
 				service, _ := dp.Attributes.Value("service_id")
@@ -176,7 +176,7 @@ func TestSessionHealthMetricsObservesZeroFilledSeriesPerService(t *testing.T) {
 	before := time.Now()
 	points, ok := collectHealth(t, reader)
 	after := time.Now()
-	require.True(t, ok, "oauth2_sessions must be exported")
+	require.True(t, ok, "oauth2session.sessions must be exported")
 	got := map[string]int64{}
 	for _, p := range points {
 		assert.ElementsMatch(t, []string{"service_id", "expiry", "refreshable"}, p.keys)
@@ -235,7 +235,7 @@ func TestSessionHealthMetricsUsesCanonicalIDAsServiceIDWhereSet(t *testing.T) {
 			t.Cleanup(func() { _ = metrics.Close() })
 
 			points, ok := collectHealth(t, reader)
-			require.True(t, ok, "oauth2_sessions must be exported")
+			require.True(t, ok, "oauth2session.sessions must be exported")
 			got := map[string]int64{}
 			for _, p := range points {
 				got[p.service] += p.value

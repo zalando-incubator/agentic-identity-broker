@@ -465,7 +465,7 @@ func TestGateEvaluateEmitsDecisionTelemetry(t *testing.T) {
 	var counterFound bool
 	for _, scopeMetrics := range resourceMetrics.ScopeMetrics {
 		for _, metric := range scopeMetrics.Metrics {
-			if metric.Name != "extproc.approval.gate.decisions" {
+			if metric.Name != "extproc.approval.decisions" {
 				continue
 			}
 			counterFound = true

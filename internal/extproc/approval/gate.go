@@ -48,7 +48,7 @@ func NewGate(cache *Cache, broker Broker, logger *slog.Logger) *Gate {
 	if logger == nil {
 		panic("approval.NewGate: logger must not be nil")
 	}
-	decisionCounter, err := otel.GetMeterProvider().Meter("extproc").Int64Counter("extproc.approval.gate.decisions",
+	decisionCounter, err := otel.GetMeterProvider().Meter("extproc").Int64Counter("extproc.approval.decisions",
 		metric.WithDescription("Approval gate decisions on tool calls, by outcome"),
 		metric.WithUnit("{decision}"))
 	if err != nil {

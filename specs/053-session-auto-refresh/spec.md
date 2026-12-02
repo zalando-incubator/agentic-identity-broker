@@ -105,9 +105,9 @@ An operator sees refresh failures rise and wants to know which third-party servi
 
 **Acceptance Scenarios**:
 
-1. **Given** a real sweep refreshes a session of one service and cannot refresh a session of another service, **When** metrics are read, **Then** `session_sweep_refreshed_total` counts the first under its `service_id`, and `session_sweep_failed_total` counts the second under its `service_id` with the failure's `failure_detail`.
-2. **Given** a token exchange starts a background refresh that the provider rejects, **When** metrics are read, **Then** `proactive_refresh_triggered_total` and `proactive_refresh_failed_total` count it under the session's `service_id`, and the failed counter carries `failure_detail="refresh_rejected"`.
-3. **Given** one service has a canonical ID and another has none, **When** a real sweep refreshes a session of the first and cannot refresh a session of the second, **Then** the counters and `oauth2_sessions` carry the canonical ID as `service_id` for the first and the UUID for the second.
+1. **Given** a real sweep refreshes a session of one service and cannot refresh a session of another service, **When** metrics are read, **Then** `oauth2session.sweep.refreshed` counts the first under its `service_id`, and `oauth2session.sweep.failed` counts the second under its `service_id` with the failure's `failure_detail`.
+2. **Given** a token exchange starts a background refresh that the provider rejects, **When** metrics are read, **Then** `oauth2session.proactive_refresh.triggered` and `oauth2session.proactive_refresh.failed` count it under the session's `service_id`, and the failed counter carries `failure_detail="refresh_rejected"`.
+3. **Given** one service has a canonical ID and another has none, **When** a real sweep refreshes a session of the first and cannot refresh a session of the second, **Then** the counters and `oauth2session.sessions` carry the canonical ID as `service_id` for the first and the UUID for the second.
 
 ---
 
@@ -242,11 +242,11 @@ The job exits `0` even though `failed` is `1`. Journey 2 makes the affected user
 **Step 6 — the broker's metrics reflect the run**
 
 ```text
-session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}  +1
-session_sweep_duration_seconds_sum{outcome="completed",dry_run="false"}    +102
-session_sweep_refreshed_total{triggered_by="sweep"}                         +41
-session_sweep_skipped_total{triggered_by="sweep"}                           +2
-session_sweep_failed_total{triggered_by="sweep"}                            +1
+oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}  +1
+oauth2session_sweep_duration_seconds_sum{outcome="completed",dry_run="false"}    +102
+oauth2session_sweep_refreshed_total{triggered_by="sweep"}                        +41
+oauth2session_sweep_skipped_total{triggered_by="sweep"}                          +2
+oauth2session_sweep_failed_total{triggered_by="sweep"}                           +1
 ```
 
 **Observable result**: At 17:00Z user `u-7f3a`'s agent calls `svc-calendar`. The token exchange returns a valid access token with no provider round-trip and no reconnect prompt.
@@ -287,53 +287,53 @@ token_refresh:
 **Step 3 — the gauge is exported, zero-filled per service**
 
 ```text
-oauth2_sessions{service_id="3f9c…",expiry="valid",refreshable="true"}      2
-oauth2_sessions{service_id="3f9c…",expiry="valid",refreshable="false"}     0
-oauth2_sessions{service_id="3f9c…",expiry="expiring",refreshable="true"}   1
-oauth2_sessions{service_id="3f9c…",expiry="expiring",refreshable="false"}  0
-oauth2_sessions{service_id="3f9c…",expiry="expired",refreshable="true"}    1
-oauth2_sessions{service_id="3f9c…",expiry="expired",refreshable="false"}   1
-oauth2_sessions{service_id="3f9c…",expiry="unknown",refreshable="true"}    1
-oauth2_sessions{service_id="3f9c…",expiry="unknown",refreshable="false"}   0
-oauth2_sessions{service_id="a1d2…",expiry="valid",refreshable="true"}      1
-oauth2_sessions{service_id="a1d2…",expiry="valid",refreshable="false"}     0
-oauth2_sessions{service_id="a1d2…",expiry="expiring",refreshable="true"}   0
-oauth2_sessions{service_id="a1d2…",expiry="expiring",refreshable="false"}  0
-oauth2_sessions{service_id="a1d2…",expiry="expired",refreshable="true"}    0
-oauth2_sessions{service_id="a1d2…",expiry="expired",refreshable="false"}   1
-oauth2_sessions{service_id="a1d2…",expiry="unknown",refreshable="true"}    0
-oauth2_sessions{service_id="a1d2…",expiry="unknown",refreshable="false"}   0
+oauth2session.sessions{service_id="3f9c…",expiry="valid",refreshable="true"}      2
+oauth2session.sessions{service_id="3f9c…",expiry="valid",refreshable="false"}     0
+oauth2session.sessions{service_id="3f9c…",expiry="expiring",refreshable="true"}   1
+oauth2session.sessions{service_id="3f9c…",expiry="expiring",refreshable="false"}  0
+oauth2session.sessions{service_id="3f9c…",expiry="expired",refreshable="true"}    1
+oauth2session.sessions{service_id="3f9c…",expiry="expired",refreshable="false"}   1
+oauth2session.sessions{service_id="3f9c…",expiry="unknown",refreshable="true"}    1
+oauth2session.sessions{service_id="3f9c…",expiry="unknown",refreshable="false"}   0
+oauth2session.sessions{service_id="a1d2…",expiry="valid",refreshable="true"}      1
+oauth2session.sessions{service_id="a1d2…",expiry="valid",refreshable="false"}     0
+oauth2session.sessions{service_id="a1d2…",expiry="expiring",refreshable="true"}   0
+oauth2session.sessions{service_id="a1d2…",expiry="expiring",refreshable="false"}  0
+oauth2session.sessions{service_id="a1d2…",expiry="expired",refreshable="true"}    0
+oauth2session.sessions{service_id="a1d2…",expiry="expired",refreshable="false"}   1
+oauth2session.sessions{service_id="a1d2…",expiry="unknown",refreshable="true"}    0
+oauth2session.sessions{service_id="a1d2…",expiry="unknown",refreshable="false"}   0
 ```
 
 No attribute names a user. The sum for `3f9c…` is 6 and for `a1d2…` is 2.
 
 **Step 4 — 16:05:30Z: the session store is briefly unavailable**
 
-The query fails within `query_timeout`. That cycle exports no `oauth2_sessions` points, and the broker logs `session health query failed` at WARN with `error_kind`. The 16:06:00Z cycle succeeds and the series resume.
+The query fails within `query_timeout`. That cycle exports no `oauth2session.sessions` points, and the broker logs `session health query failed` at WARN with `error_kind`. The 16:06:00Z cycle succeeds and the series resume.
 
 **Step 5 — the operator's dashboard and alerts (PromQL shown as an example query language)**
 
 ```promql
 # Sessions per service, expiry class, and refreshability
-max by (service_id, expiry, refreshable) (oauth2_sessions)
+max by (service_id, expiry, refreshable) (oauth2session_sessions)
 
 # Expired sessions the sweep could refresh but has not. Alert when this stays above
 # zero for longer than two schedule periods: the sweep is not running or not keeping up.
-max by (service_id) (oauth2_sessions{expiry="expired",refreshable="true"}) > 0
+max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"}) > 0
 
 # Users who must reconnect, rising over a day
-max by (service_id) (oauth2_sessions{expiry="expired",refreshable="false"})
-  - max by (service_id) (oauth2_sessions{expiry="expired",refreshable="false"} offset 1d) > 0
+max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"})
+  - max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"} offset 1d) > 0
 
 # No completed real sweep in three hours (hourly schedule)
-sum(increase(session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) == 0
+sum(increase(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) == 0
 
 # Health gauge missing for fifteen minutes although it reported sessions before
-absent_over_time(oauth2_sessions[15m])
-  and on() (max(max_over_time(oauth2_sessions[1h] offset 15m)) > 0)
+absent_over_time(oauth2session_sessions[15m])
+  and on() (max(max_over_time(oauth2session_sessions[1h] offset 15m)) > 0)
 
 # Sweep failures over a day
-sum(increase(session_sweep_failed_total[1d])) > 0
+sum(increase(oauth2session_sweep_failed_total[1d])) > 0
 ```
 
 **Observable result**: The dashboard shows two users who must reconnect, one per service, and one session that the sweep cannot reach because it has no recorded expiry. None of the alerts needs access to broker logs or the database.
@@ -435,20 +435,20 @@ curl: (52) Empty reply from server
 **Step 2 — the counters after both events**
 
 ```text
-session_sweep_refreshed_total{triggered_by="sweep",service_id="calendar"}                                          1
-session_sweep_failed_total{triggered_by="sweep",service_id="a1d2…",failure_detail="access_token_expired"}          1
-proactive_refresh_triggered_total{triggered_by="background",service_id="calendar"}                                 1
-proactive_refresh_failed_total{triggered_by="background",service_id="calendar",failure_detail="refresh_rejected"}  1
+oauth2session.sweep.refreshed{triggered_by="sweep",service_id="calendar"}                                          1
+oauth2session.sweep.failed{triggered_by="sweep",service_id="a1d2…",failure_detail="access_token_expired"}          1
+oauth2session.proactive_refresh.triggered{triggered_by="background",service_id="calendar"}                                 1
+oauth2session.proactive_refresh.failed{triggered_by="background",service_id="calendar",failure_detail="refresh_rejected"}  1
 ```
 
-No attribute names a user or session. `oauth2_sessions` reports `svc-calendar` under `service_id="calendar"` from the same point on.
+No attribute names a user or session. `oauth2session.sessions` reports `svc-calendar` under `service_id="calendar"` from the same point on.
 
 **Step 3 — the operator's query**
 
 ```promql
 # Refresh failures per service and reason over the last hour
 sum by (service_id, failure_detail) (
-  increase(session_sweep_failed_total[1h]) or increase(proactive_refresh_failed_total[1h])
+  increase(oauth2session_sweep_failed_total[1h]) or increase(oauth2session_proactive_refresh_failed_total[1h])
 )
 ```
 
@@ -479,7 +479,7 @@ sum by (service_id, failure_detail) (
 
 **Session health metrics (broker)**
 
-- **FR-017**: The broker MUST publish an `oauth2_sessions` gauge through the existing telemetry pipeline. The gauge counts stored third-party sessions by `service_id`, `expiry`, and `refreshable`, where `expiry` is exactly one of `valid`, `expiring`, `expired`, or `unknown` and `refreshable` is `true` or `false`.
+- **FR-017**: The broker MUST publish an `oauth2session.sessions` gauge through the existing telemetry pipeline. The gauge counts stored third-party sessions by `service_id`, `expiry`, and `refreshable`, where `expiry` is exactly one of `valid`, `expiring`, `expired`, or `unknown` and `refreshable` is `true` or `false`.
 - **FR-018**: Both attributes MUST be derived only from stored fields, the current time, and the configured refresh lookahead:
   - `expiry` is `unknown` when no access-token expiry is recorded; otherwise `valid` when the access token expires after now plus `token_refresh.lookahead_duration`; otherwise `expiring` when it expires after now; otherwise `expired`.
   - `refreshable` is `true` when a refresh token is present and not expired at now.
@@ -490,15 +490,15 @@ sum by (service_id, failure_detail) (
 
 **Sweep run metrics (broker)**
 
-- **FR-023**: Each sweep request that passes operator authentication MUST record its duration in a `session_sweep_duration_seconds` histogram attributed by `outcome` (`completed`, `rejected`, `aborted`, `canceled`) and `dry_run`. These are the outcome values of the existing sweep audit event.
-- **FR-024**: Each candidate counted as skipped in a real sweep MUST increase `session_sweep_skipped_total`, attributed by `triggered_by` like the existing refreshed and failed counters.
+- **FR-023**: Each sweep request that passes operator authentication MUST record its duration in a `oauth2session.sweep.duration` histogram attributed by `outcome` (`completed`, `rejected`, `aborted`, `canceled`) and `dry_run`. These are the outcome values of the existing sweep audit event.
+- **FR-024**: Each candidate counted as skipped in a real sweep MUST increase `oauth2session.sweep.skipped`, attributed by `triggered_by` like the existing refreshed and failed counters.
 
 **Refresh outcomes per service (broker)**
 
-- **FR-027**: `session_sweep_refreshed_total`, `session_sweep_failed_total`, `proactive_refresh_triggered_total`, and `proactive_refresh_failed_total` MUST carry the session's `service_id` next to `triggered_by`.
-- **FR-028**: `session_sweep_failed_total` and `proactive_refresh_failed_total` MUST also carry `failure_detail`, the detail code that `session.oauth2.refresh_failed` logs for the same failure.
-- **FR-029**: `session_sweep_skipped_total` and `proactive_refresh_dropped_total` MUST keep `triggered_by` as their only attribute.
-- **FR-030**: `service_id` on `oauth2_sessions` and on the counters of FR-027 MUST be the service's canonical ID when one is set and its UUID otherwise. The gauge MUST read the canonical IDs once per export cycle, and the counters when they record. Both MUST use the UUID when that read fails. Sessions of a deleted service are counted under its UUID.
+- **FR-027**: `oauth2session.sweep.refreshed`, `oauth2session.sweep.failed`, `oauth2session.proactive_refresh.triggered`, and `oauth2session.proactive_refresh.failed` MUST carry the session's `service_id` next to `triggered_by`.
+- **FR-028**: `oauth2session.sweep.failed` and `oauth2session.proactive_refresh.failed` MUST also carry `failure_detail`, the detail code that `session.oauth2.refresh_failed` logs for the same failure.
+- **FR-029**: `oauth2session.sweep.skipped` and `oauth2session.proactive_refresh.dropped` MUST keep `triggered_by` as their only attribute.
+- **FR-030**: `service_id` on `oauth2session.sessions` and on the counters of FR-027 MUST be the service's canonical ID when one is set and its UUID otherwise. The gauge MUST read the canonical IDs once per export cycle, and the counters when they record. Both MUST use the UUID when that read fails. Sessions of a deleted service are counted under its UUID.
 
 **Documentation**
 
@@ -546,8 +546,8 @@ sequenceDiagram
     end
     Broker-->>Target: 200 {refreshed, skipped, failed, total_evaluated, dry_run}
     Target-->>Job: 200
-    Broker->>Backend: session_sweep_duration_seconds, session_sweep_skipped_total
-    Broker->>Backend: oauth2_sessions{service_id,expiry,refreshable} (every export cycle)
+    Broker->>Backend: oauth2session.sweep.duration, oauth2session.sweep.skipped
+    Broker->>Backend: oauth2session.sessions{service_id,expiry,refreshable} (every export cycle)
 ```
 
 **Entities** (things with unique identity):

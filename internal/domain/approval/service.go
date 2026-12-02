@@ -13,7 +13,6 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
@@ -166,18 +165,17 @@ func classifySpanError(err error) spanErrorType {
 // Service implements the business logic for tool approval operations.
 // It depends on ports (repository interfaces), never on concrete adapter types.
 type Service struct {
-	approvals    ports.ToolApprovalRepository
-	queries      ports.ToolApprovalQueryRepository
-	metrics      ports.ToolApprovalMetricsRepository
-	syncState    ports.ApprovalSyncStateRepository
-	agents       ports.AgentRepository
-	rateLimiter  *ApprovalRateLimiter
-	creationMu   sync.Mutex
-	broadcaster  *ApprovalSyncBroadcaster
-	pendingTTL   time.Duration
-	publicURL    string
-	logger       *slog.Logger
-	pendingGauge metric.Int64UpDownCounter
+	approvals   ports.ToolApprovalRepository
+	queries     ports.ToolApprovalQueryRepository
+	metrics     ports.ToolApprovalMetricsRepository
+	syncState   ports.ApprovalSyncStateRepository
+	agents      ports.AgentRepository
+	rateLimiter *ApprovalRateLimiter
+	creationMu  sync.Mutex
+	broadcaster *ApprovalSyncBroadcaster
+	pendingTTL  time.Duration
+	publicURL   string
+	logger      *slog.Logger
 }
 
 // NewService creates a new approval service with the given dependencies.
@@ -193,26 +191,17 @@ func NewService(
 	publicURL string,
 	logger *slog.Logger,
 ) *Service {
-	meter := otel.Meter("approval")
-	pendingGauge, err := meter.Int64UpDownCounter("approvals_pending_total",
-		metric.WithDescription("Number of pending tool approvals"),
-		metric.WithUnit("{approval}"),
-	)
-	if err != nil {
-		logger.Warn("metric instrument creation failed", "instrument", "approvals_pending_total", "error", err)
-	}
 	return &Service{
-		approvals:    approvals,
-		queries:      queries,
-		metrics:      metrics,
-		syncState:    syncState,
-		agents:       agents,
-		rateLimiter:  rateLimiter,
-		broadcaster:  broadcaster,
-		pendingTTL:   pendingTTL,
-		publicURL:    publicURL,
-		logger:       logger,
-		pendingGauge: pendingGauge,
+		approvals:   approvals,
+		queries:     queries,
+		metrics:     metrics,
+		syncState:   syncState,
+		agents:      agents,
+		rateLimiter: rateLimiter,
+		broadcaster: broadcaster,
+		pendingTTL:  pendingTTL,
+		publicURL:   publicURL,
+		logger:      logger,
 	}
 }
 
@@ -350,7 +339,6 @@ func (s *Service) ApproveApproval(ctx context.Context, approvalID id.ApprovalID,
 	if err != nil {
 		return nil, s.resolveApprovalMutationError(ctx, approvalID, err)
 	}
-	s.pendingGauge.Add(ctx, -1, metric.WithAttributes(attribute.String("agent_id", result.AgentID.String())))
 	if err := s.syncApprovalMutation(ctx); err != nil {
 		return nil, err
 	}
@@ -458,11 +446,6 @@ func (s *Service) DenyApproval(ctx context.Context, approvalID id.ApprovalID, ac
 	if err != nil {
 		return nil, s.resolveApprovalMutationError(ctx, approvalID, err)
 	}
-
-	// Track pending approval resolution
-	s.pendingGauge.Add(ctx, -1, metric.WithAttributes(
-		attribute.String("agent_id", result.AgentID.String()),
-	))
 
 	if err := s.syncApprovalMutation(ctx); err != nil {
 		return nil, err
@@ -584,11 +567,6 @@ func (s *Service) CreatePendingApproval(ctx context.Context, req CreateApprovalR
 	isNew := result.ID == approvalID
 
 	if isNew {
-		// Track pending approval creation
-		s.pendingGauge.Add(ctx, 1, metric.WithAttributes(
-			attribute.String("agent_id", req.AgentID.String()),
-		))
-
 		if err := s.syncApprovalMutation(ctx); err != nil {
 			return nil, err
 		}

@@ -41,6 +41,7 @@ spans:
   storage.count_by_service.permission_set: Counts the permission sets with a scope of a service.
   storage.count_by_service.user_session: Counts the sessions of a service.
   storage.count_pending.tool_approval: Counts the pending approvals of a principal and agent pair that are not expired.
+  storage.count_pending_by_agent.tool_approval: Counts the pending approvals of each agent that are not expired, for the `approval.pending` gauge. It runs at each metric export, in a new trace.
   storage.count_referencing_agents.permission_set: Counts the agents that reference a permission set.
   storage.count_referencing_permission_set.user_grant: Counts the user grants that are not expired and include a permission set.
   storage.create.agent: Inserts an agent with its client URIs, after it checks that its permission sets and required services exist.

@@ -970,6 +970,51 @@ func (r *ToolApprovalRepository) CountPendingByPrincipalAndAgent(ctx context.Con
 	return count, nil
 }
 
+// CountPendingByAgent returns the number of non-expired pending approvals of each agent.
+// An agent without one is absent from the result.
+func (r *ToolApprovalRepository) CountPendingByAgent(ctx context.Context) (_ map[id.AgentID]int, err error) {
+	const operation = "CountPendingToolApprovalsByAgent"
+	ctx, endSpan := startStorageSpan(ctx, "storage.count_pending_by_agent.tool_approval", operation)
+	defer func() { endSpan(err) }()
+
+	if r.adapter.db == nil {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, nil, "database not initialized")
+	}
+
+	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
+	defer cancel()
+
+	query := `
+		SELECT agent_id, COUNT(*)
+		FROM tool_approvals
+		WHERE status = 'pending' AND expires_at > NOW()
+		GROUP BY agent_id
+	`
+
+	rows, err := r.adapter.db.QueryContext(queryCtx, query)
+	if err != nil {
+		if strings.Contains(err.Error(), "context deadline exceeded") {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindTimeout, err, "operation exceeded timeout")
+		}
+		return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to count pending approvals by agent")
+	}
+	defer func() { _ = rows.Close() }()
+
+	counts := make(map[id.AgentID]int)
+	for rows.Next() {
+		var agentID id.AgentID
+		var count int
+		if err := rows.Scan(&agentID, &count); err != nil {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to scan pending approval count")
+		}
+		counts[agentID] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, err, "error iterating pending approval counts")
+	}
+	return counts, nil
+}
+
 // scanApprovalRows scans multiple rows into ToolApproval structs, handling JSONB arguments.
 func scanApprovalRows(rows *sql.Rows, operation string) ([]*storage.ToolApproval, error) {
 	var approvals []*storage.ToolApproval
