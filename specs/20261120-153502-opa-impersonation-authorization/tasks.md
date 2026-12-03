@@ -282,6 +282,17 @@ Skipped: no new entity, handler, or repository (`plan.md` § Implementation Phas
 - [ ] T084 Run the container-free recipes of `just verify` from `justfile`: `just check`, `just security`, `just test`, `just lint-plugin-test`, `just web-test`, `just cdk-test`, `just mock-sample-agent-test`, `just mock-upstream-oauth2-test`, `just test-integration`, `just test-e2e-backend`, `ginkgo -v --procs=1 --skip='Agentgateway' ./tests/e2e/extproc/`, and `just test-e2e-frontend`; report container-backed suites, including the full `just test-e2e-extproc`, as deferred to pushed-commit CI, never as locally validated (`quickstart.md` § Automated validation, Principles VIII, XIII, XV).
 - [X] T085 Verify every task and checklist in `specs/20261120-153502-opa-impersonation-authorization/tasks.md` is complete or reported blocked with its reason; tick only completed tasks and commit the intended files with the repository's DCO sign-off (Principles II, VIII, XIII).
 
+## Phase R: Architecture Review Follow-up
+
+**Purpose**: Address the findings of the PR 546 architecture review that the maintainer selected.
+
+- [X] T086 [US2] Make `examples/config/opa/impersonation/exceptional-modes.rego` allow a human only when `sub` differs from the target and an agent only when `sub` is a listed target, and evaluate the shipped example in `internal/adapters/policy/opa/examples_test.go` (review F1; FR-006, Principle I).
+- [X] T087 Correct the unsigned-subject classification and email-minting statements that described only CEL rules in `ARCHITECTURE.md`, `docs/configuration.md`, `docs/concepts/token-exchange.md`, `examples/config/README.md`, and the `service.go` comment (review F2).
+- [X] T088 Trace every bundle download through `telemetryhttp.NewTransport` with an OPA HTTP tracing service in `internal/adapters/policy/opa/tracing.go`, test each credential path in `tracing_test.go`, and record the scoped exception for OPA-internal credential requests in `coding-standards/OPENTELEMETRY.md` § 3.1 (review F3; Principle XV).
+- [X] T089 Validate rule authorization and the OPA engine block once, in `impersonation.ValidateAuthorization` and `impersonation.ValidateOPAEngine`, and report their field errors from `internal/config/validator.go` (review F5).
+- [X] T090 Accept only `cel` for `token_exchange.authorization.type`, reject OPA in any letter case with the impersonation-only message, and update the field comment, tag, and upgrade note (review F6; ADR decision 1).
+- [X] T091 Remove the review transcripts from the repository root (review F7).
+
 ## Requirement & Acceptance Traceability
 
 | Requirement / outcome | Implementing tasks | Acceptance / verification |
