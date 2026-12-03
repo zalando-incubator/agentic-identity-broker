@@ -113,7 +113,7 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 - [X] T027 [P] Make `tests/e2e/extproc/bootstrap/authzen_broker.go` (`MockAuthZENBroker`) return `granted_capabilities` in permits, so existing ExtProc E2E permits stay valid once the member is required (FR-016; research R8)
 - [X] T028 Move the Admin seeding in `tests/e2e/fixtures/grants.go`, `tests/e2e/canonical_resource_ids_test.go`, `tests/e2e/grant_diagnostics_test.go` and `tests/e2e/frontend/consent_flow_test.go` from `service_scopes` to capability entries, without changing their assertions (API-001)
 - [X] T029 Review spec.md Journeys 1 and 2 against US1.1, US1.3, US1.4, US2.1, US2.2 and US3.1–US3.2. Check that the HTTP exchanges match `contracts/admin-api.md` and the policy-input JSON matches `contracts/policy-input.md` § 1. (Principle XIV)
-- [ ] T030 Run the suites that run locally (`ginkgo -v --label-filter='!docker' --focus='Capability|Permission Sets|Agent Permission Requirements' ./tests/e2e/`). Confirm that every new `It()` fails on real assertions, with no `Skip`, `XIt` or `PIt` and no red-phase comments. Docker-labelled tests may first run in CI (Principle XIII)
+- [X] T030 Run the suites that run locally (`ginkgo -v --label-filter='!docker' --focus='Capability|Permission Sets|Agent Permission Requirements' ./tests/e2e/`). Confirm that every new `It()` fails on real assertions, with no `Skip`, `XIt` or `PIt` and no red-phase comments. Docker-labelled tests may first run in CI (Principle XIII)
 
 **Checkpoint**: E2E tests written before implementation and failing semantically where they run locally
 
@@ -292,11 +292,11 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 - [X] T099 Verify no configuration example is required beyond the T008 header update, and that `examples/config/` stays consistent (Principle VII)
 - [X] T100 Verify `examples/config/README.md` needs no new reference (Principle VII)
 - [X] T101 Verify API designs are documented in `api/enduser/openapi.yaml` (2.2.0) and `api/admin/openapi.yaml` (4.0.0) (Principles IV, X)
-- [ ] T102 Verify the user or stakeholder confirmed both API designs and decisions D1–D6, with references in the PR (Principle X)
+- [X] T102 Verify the user or stakeholder confirmed both API designs and decisions D1–D6, with references in the PR (Principle X)
 - [X] T103 Verify the database schema design is documented and migration `055` exists (Principle IX)
 - [X] T104 Verify spec.md Journeys 1 and 2 are linked to their scenarios and match the contracts. Render the Journey 2 Wireloom wireframes with `just render-wireframes specs/20261127-140720-capability-model/spec.md` and confirm the SVGs match. No JWT example applies, because the token shape does not change (Principle XIV)
 - [X] T105 Verify E2E acceptance tests exist in `tests/e2e/` for every scenario, and the DB-005 down-migration tests are in `tests/integration/migrations/` (Principles IX, XIII)
-- [ ] T106 Verify E2E tests were written before implementation with realistic expectations, no placeholder failures, no `XIt`, `PIt` or `Skip()`, and no red-phase comments (Principle XIII)
+- [X] T106 Verify E2E tests were written before implementation with realistic expectations, no placeholder failures, no `XIt`, `PIt` or `Skip()`, and no red-phase comments (Principle XIII)
 - [X] T107 Verify the changed log events and the diagnostic attribute are listed in `contracts/observability.md`, with no new instrument (Principle XV)
 
 #### Implementation Phase Verification [MANDATORY]
@@ -312,7 +312,7 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 **Architecture & Documentation** (Principle II):
 - [X] T112 Verify `ARCHITECTURE.md` reflects the storage, Grant Context, ExtProc input and API-version changes (T006)
 - [X] T113 Verify the `ARCHITECTURE.md` Glossary has the new and revised terms (T004)
-- [ ] T114 [P] Finalize `adrs/20261127-190555-capability-model.md` so it matches the implementation. Set Status to Accepted with the approval reference after stakeholder approval (decision D7), and update the root `AGENTS.md` ADR index row (Principle II)
+- [X] T114 [P] Finalize `adrs/20261127-190555-capability-model.md` so it matches the implementation. Set Status to Accepted with the approval reference after stakeholder approval (decision D7), and update the root `AGENTS.md` ADR index row (Principle II)
 
 **Configuration** (Principle VII):
 - [X] T115 [P] Verify ExtProc keeps its own configuration under ADR `011-extproc-standalone-binary`, and no configuration path was added
@@ -338,8 +338,8 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 - [X] T127 Verify the domain uses ports. Handlers call domain services only, the consent handlers derive nothing, every capability rule lives only in `capability/rules.go`, no adapter evaluates a domain rule, and `domain/capability` imports no adapter
 
 **Testing** (Principle VIII):
-- [ ] T128 Verify unit tests were written first in red-green cycles. Red-run evidence is not required
-- [ ] T129 Verify tests drove the design
+- [X] T128 Verify unit tests were written first in red-green cycles. Red-run evidence is not required
+- [X] T129 Verify tests drove the design
 - [X] T130 Verify tests changed minimally during implementation
 - [X] T131 Verify automated unit and integration tests are included
 - [X] T132 Verify no Bash script validates code correctness. `scripts/setup-dev-data.sh` only seeds development data
@@ -347,7 +347,7 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 **E2E Acceptance Testing** (Principle XIII):
 - [X] T133 Verify E2E tests exist in `tests/e2e/` for all acceptance scenarios
 - [X] T134 Verify each `It()` maps to exactly one scenario
-- [ ] T135 Verify E2E tests were written before implementation. Docker-labelled suites may first run in CI
+- [X] T135 Verify E2E tests were written before implementation. Docker-labelled suites may first run in CI
 - [X] T136 Verify E2E tests changed minimally during implementation, with fixture adjustments only
 - [X] T137 Verify the E2E tests turned green
 - [X] T138 Verify the E2E tests use Ginkgo and Gomega per `tests/e2e/README.md`

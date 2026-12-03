@@ -1,6 +1,6 @@
 # Capability Model for Permission Sets and Capability-Based Policy Input
 
-**Status**: Proposed
+**Status**: Accepted (approved by the stakeholder on 2026-12-03, decision D7)
 **Date**: 2026-11-27
 **Feature**: `20261127-140720-capability-model` (issue #579, part 1 of #285)
 **Extends**: ADR `048-authzen-delegation-pip` §§ 4–5 (adds one permit member and one enabled-mode OPA input member; supersedes no decision)
