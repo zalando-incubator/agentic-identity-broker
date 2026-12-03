@@ -261,9 +261,7 @@ func (p *ServiceIconsPage) ReopenConnectionsAfterExpiry(agentName string) error 
 	if err != nil {
 		return err
 	}
-	// The clock is shared by every page in the context. Fixed time would stall
-	// Framer Motion transitions on those pages, so let time keep flowing.
-	if err := page.Clock().SetSystemTime(now); err != nil {
+	if err := page.Clock().SetFixedTime(now); err != nil {
 		return err
 	}
 	// The existing desktop navigation is hidden at mobile widths.

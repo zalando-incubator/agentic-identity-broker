@@ -39,7 +39,13 @@ const screenshotWaitTimeoutMs = 10_000
 
 // Toasts auto-dismiss on a timer, so how many are stacked at capture time
 // varies between runs. Tests assert toasts directly; captures omit them.
-const screenshotDynamicStyle = `[data-screenshot-dynamic], [role="region"][aria-label="Notifications"] { display: none !important; }`
+//
+// Framer Motion writes inline transforms, and Playwright's animations option
+// does not fast-forward them. A page transition that stops part-way leaves its
+// content offset by a varying amount, so captures render every inline
+// transform at its resting state. All app motion elements rest at none.
+const screenshotDynamicStyle = `[data-screenshot-dynamic], [role="region"][aria-label="Notifications"] { display: none !important; }
+[style*="transform"] { transform: none !important; }`
 
 type screenshotPage interface {
 	BringToFront() error

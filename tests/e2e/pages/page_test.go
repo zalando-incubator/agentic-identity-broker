@@ -144,3 +144,15 @@ func TestCaptureScreenshot_FocusesPageAndParksPointerBeforeSettling(t *testing.T
 
 	assert.Equal(t, []string{"bringToFront", "mouse.move(0,0)", "waitForLoadState", "screenshot"}, page.calls)
 }
+
+func TestCaptureScreenshot_RendersInlineMotionTransformsAtRest(t *testing.T) {
+	t.Parallel()
+
+	page := &fakeScreenshotPage{}
+
+	require.NoError(t, captureScreenshot(page, t.TempDir(), "motion-at-rest"))
+
+	require.Len(t, page.screenshotOpts, 1)
+	require.NotNil(t, page.screenshotOpts[0].Style)
+	assert.Contains(t, *page.screenshotOpts[0].Style, `[style*="transform"] { transform: none !important; }`)
+}
