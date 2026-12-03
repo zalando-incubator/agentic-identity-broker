@@ -384,7 +384,20 @@ func waitForScreenshotRenderStability(page screenshotPage, name string) error {
 				return family
 			}
 		}
-		await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+		// Playwright's animations option stops CSS animations only. Framer Motion
+		// writes inline styles every frame, so wait until they stop changing.
+		const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+		const motionState = () => Array.from(document.querySelectorAll('[style]'), element => element.style.transform + '|' + element.style.opacity).join(';')
+		const deadline = performance.now() + 2000
+		let previous = motionState()
+		let stableFrames = 0
+		while (stableFrames < 3 && performance.now() < deadline) {
+			await frame()
+			const current = motionState()
+			stableFrames = current === previous ? stableFrames + 1 : 0
+			previous = current
+		}
+		await frame()
 		return ''
 	}`)
 	if err != nil {
