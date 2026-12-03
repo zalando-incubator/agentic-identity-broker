@@ -154,5 +154,7 @@ func TestCaptureScreenshot_RendersInlineMotionTransformsAtRest(t *testing.T) {
 
 	require.Len(t, page.screenshotOpts, 1)
 	require.NotNil(t, page.screenshotOpts[0].Style)
-	assert.Contains(t, *page.screenshotOpts[0].Style, `[style*="transform"] { transform: none !important; }`)
+	style := *page.screenshotOpts[0].Style
+	assert.Contains(t, style, `[style*="transform: translate"][style*="px)"] { transform: none !important; }`)
+	assert.NotContains(t, style, `[style*="transform"] {`, "permanent inline rotations and percentage offsets must keep their transform")
 }

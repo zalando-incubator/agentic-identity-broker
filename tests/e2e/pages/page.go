@@ -42,10 +42,12 @@ const screenshotWaitTimeoutMs = 10_000
 //
 // Framer Motion writes inline transforms, and Playwright's animations option
 // does not fast-forward them. A page transition that stops part-way leaves its
-// content offset by a varying amount, so captures render every inline
-// transform at its resting state. All app motion elements rest at none.
+// content offset by a varying amount, so captures render Framer's pixel
+// translations at rest; every app motion variant rests at x and y 0. Inline
+// rotations and percentage offsets, such as a chevron or tooltip, are
+// permanent and keep their transform.
 const screenshotDynamicStyle = `[data-screenshot-dynamic], [role="region"][aria-label="Notifications"] { display: none !important; }
-[style*="transform"] { transform: none !important; }`
+[style*="transform: translate"][style*="px)"] { transform: none !important; }`
 
 type screenshotPage interface {
 	BringToFront() error
