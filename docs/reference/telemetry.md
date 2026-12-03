@@ -183,10 +183,10 @@ Error status: whether the span can end with status `Error`.
 | [`approvals_pending_total`](#approvals_pending_total) | Int64UpDownCounter | `{approval}` | `approval` | Number of pending tool approvals |
 | [`domain_events.write.duration`](#domain_eventswriteduration) | Float64Histogram | `s` | `domain_events` | Duration of domain event ledger write attempts |
 | [`domain_events.write_failures`](#domain_eventswrite_failures) | Int64Counter | `{event}` | `domain_events` | Failed domain event ledger write attempts |
-| [`extproc.approval.gate.decisions`](#extprocapprovalgatedecisions) | Int64Counter |  | `extproc` |  |
+| [`extproc.approval.gate.decisions`](#extprocapprovalgatedecisions) | Int64Counter | `{decision}` | `extproc` | Approval gate decisions on tool calls, by outcome |
 | [`extproc.approval.sync_age`](#extprocapprovalsync_age) | Int64ObservableGauge | `s` | `extproc` | Seconds since the last successful approval sync |
 | [`extproc.token_exchange.duration`](#extproctoken_exchangeduration) | Float64Histogram | `s` | `extproc` | Duration of token exchange requests in seconds |
-| [`extproc.token_exchange.requests`](#extproctoken_exchangerequests) | Int64Counter |  | `extproc` | Total number of token exchange requests processed by ExtProc |
+| [`extproc.token_exchange.requests`](#extproctoken_exchangerequests) | Int64Counter | `{request}` | `extproc` | Total number of token exchange requests processed by ExtProc |
 | [`long_poll_connections_active`](#long_poll_connections_active) | Int64UpDownCounter | `{connection}` | `approval` | Number of active long-poll connections |
 | [`oauth2_sessions`](#oauth2_sessions) | Int64ObservableGauge | `{session}` | `oauth2session` | Stored third-party sessions by service, access-token expiry class and refreshability |
 | [`proactive_refresh_dropped_total`](#proactive_refresh_dropped_total) | Int64Counter | `{refresh}` | `oauth2session` | Background session refreshes dropped because the pool is full |
@@ -2271,7 +2271,7 @@ Created in `internal/domain/oauth2session/sweep.go`.
 |---|---|
 | `access_evaluation.decision` | Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant. `error` is a failed request, with the status in `http.response.status_code`. |
 | `access_evaluation.max_age` | Number of seconds for which the caller can reuse the permit, as in the `Cache-Control` response header. Set only on a permit. The broker caps it at 60 seconds and at the grant expiry. |
-| `agent_id` | ID of the agent that requested the approvals. |
+| `agent_id` | ID of the agent that requested the approvals. Operators bound the set, because only the Admin API registers agents and each approval references a registered agent. |
 | `approval.agent_id` | ID of the agent that asked to call the tool. |
 | `approval.count` | Number of approvals in the list that the call returns. |
 | `approval.id` | ID of the tool approval. |

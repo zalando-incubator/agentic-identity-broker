@@ -315,7 +315,7 @@ These data classes are prohibited in span names, span attributes, span events, s
 
 `forbidigo` also rejects the `otelhttp` client transports (section 1).
 
-A finding that the code cannot avoid carries `//nolint:<linter> // <reason>` at the call. `.golangci.yml` excludes existing violations by path and names the issue that fixes them (#349, #352, #353). Remove the exclusion in the change that fixes the violations, so the rule then holds for the whole repository.
+A finding that the code cannot avoid carries `//nolint:<linter> // <reason>` at the call. `.golangci.yml` excludes existing violations by path, with a comment on each exclusion that names the issue that fixes it or says why it stays. Remove the exclusion in the change that fixes the violations, so the rule then holds for the whole repository.
 
 ## 10. Telemetry Reference
 

@@ -1414,7 +1414,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		ApprovalDeny:         approval.NewDenyHandler(app.ApprovalService),
 		ApprovalConsume:      approval.NewConsumeHandler(app.ApprovalService),
 		ApprovalRevoke:       approval.NewRevokeHandler(app.ApprovalService),
-		ApprovalSync:         approval.NewSyncHandler(app.ApprovalService),
+		ApprovalSync:         approval.NewSyncHandler(app.ApprovalService, b.logger),
 		ApprovalPermanent:    approval.NewPermanentHandler(app.ApprovalService),
 		ApprovalPending:      approval.NewPendingHandler(app.ApprovalService),
 		CIMDMetadata:         enduserHandlers.NewCIMDMetadataHandler(app.CIMDMetadataProvider, b.logger),
