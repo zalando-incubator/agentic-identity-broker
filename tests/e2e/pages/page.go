@@ -42,6 +42,8 @@ const screenshotWaitTimeoutMs = 10_000
 const screenshotDynamicStyle = `[data-screenshot-dynamic], [role="region"][aria-label="Notifications"] { display: none !important; }`
 
 type screenshotPage interface {
+	BringToFront() error
+	Mouse() playwright.Mouse
 	WaitForLoadState(options ...playwright.PageWaitForLoadStateOptions) error
 	Evaluate(expression string, arg ...any) (any, error)
 	Screenshot(options ...playwright.PageScreenshotOptions) ([]byte, error)
@@ -350,6 +352,17 @@ func (p *Page) TakeLocatorScreenshot(ctx context.Context, name string, locator p
 }
 
 func waitForScreenshotStability(page screenshotPage, name string) error {
+	// Journeys keep several pages open. A background page leaves Framer Motion
+	// transitions part-way, so capture each page as the foreground tab.
+	if err := page.BringToFront(); err != nil {
+		return fmt.Errorf("failed to bring page to front before screenshot %s: %w", name, err)
+	}
+	// The pointer stays where the last click left it; park it so no control
+	// keeps a hover style that depends on timing.
+	if err := page.Mouse().Move(0, 0); err != nil {
+		return fmt.Errorf("failed to move pointer before screenshot %s: %w", name, err)
+	}
+
 	// Wait for network to be idle before capturing to avoid intermediate loading states
 	// (spinners, skeleton screens) that cause screenshot flicker between runs.
 	screenshotTimeout := float64(screenshotWaitTimeoutMs)
