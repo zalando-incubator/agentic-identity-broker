@@ -264,7 +264,7 @@ func (s *Service) GetApproval(ctx context.Context, approvalID id.ApprovalID, act
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
 			attribute.String("approval.id", approvalID.String()),
-			attribute.String("approval.principal", string(actingPrincipal)),
+			actingPrincipal.SpanAttribute("approval.principal"),
 		),
 	)
 	defer func() { endSpan(ctx, span, err) }()
@@ -309,7 +309,7 @@ func (s *Service) ApproveApproval(ctx context.Context, approvalID id.ApprovalID,
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
 			attribute.String("approval.id", approvalID.String()),
-			attribute.String("approval.principal", string(actingPrincipal)),
+			actingPrincipal.SpanAttribute("approval.principal"),
 			attribute.String("approval.tool_name", approval.ToolName),
 			attribute.String("approval.persistence", string(req.Persistence)),
 		),
@@ -426,7 +426,7 @@ func (s *Service) DenyApproval(ctx context.Context, approvalID id.ApprovalID, ac
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
 			attribute.String("approval.id", approvalID.String()),
-			attribute.String("approval.principal", string(actingPrincipal)),
+			actingPrincipal.SpanAttribute("approval.principal"),
 		),
 	)
 	defer func() { endSpan(ctx, span, err) }()
@@ -473,7 +473,7 @@ func (s *Service) CreatePendingApproval(ctx context.Context, req CreateApprovalR
 	ctx, span := startLifecycleSpan(ctx, "approval.created", req.OpenTelemetryTraceparent,
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
-			attribute.String("approval.principal", string(req.Principal)),
+			req.Principal.SpanAttribute("approval.principal"),
 			attribute.String("approval.agent_id", req.AgentID.String()),
 			attribute.String("approval.tool_name", req.ToolName),
 		),
@@ -875,7 +875,7 @@ func (s *Service) ListPendingApprovals(ctx context.Context, principal id.Princip
 	ctx, span := otel.Tracer("approval").Start(ctx, "approval.list_pending",
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
-			attribute.String("approval.principal", string(principal)),
+			principal.SpanAttribute("approval.principal"),
 		),
 	)
 	defer func() { endSpan(ctx, span, err) }()
@@ -904,7 +904,7 @@ func (s *Service) ListPermanentApprovals(ctx context.Context, principal id.Princ
 	ctx, span := otel.Tracer("approval").Start(ctx, "approval.list_permanent",
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
-			attribute.String("approval.principal", string(principal)),
+			principal.SpanAttribute("approval.principal"),
 		),
 	)
 	defer func() { endSpan(ctx, span, err) }()

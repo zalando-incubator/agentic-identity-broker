@@ -175,8 +175,6 @@ if err != nil {
 
 A principal is personal data (`coding-standards/LOGGING.md` section 5). Spec 017 SR-001, as amended, permits it on spans only under these rules. Span attributes go through the same central principal policy as log records, so a change to redaction or pseudonymisation reaches both signals in one change.
 
-> **Until #356 lands:** `id.Principal.SpanAttribute` and the span principal policy do not exist yet. Do not add a new principal span attribute until they do. The existing `approval.principal` attributes change in #349. The `telemetrylint` `principal-key` rule rejects each new one (section 9).
-
 1. Set a principal on a span only with `id.Principal.SpanAttribute(key)`. Do not use `attribute.String` with `p.String()` or `string(p)`.
 2. Use a key that ends in `.principal`, for example `approval.principal`. Keys that end in `.principal` are reserved for principals.
 3. The span pipeline that `telemetry.NewProvider` builds renders the value of each reserved key with the principal policy before export. It uses the same policy function as the log handler. It is the only component that renders a principal on a span.
