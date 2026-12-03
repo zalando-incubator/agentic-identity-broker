@@ -216,7 +216,7 @@ func TestCapabilityGroupsHandler_Update(t *testing.T) {
 		group := newGroup(t, "match")
 		read, write := group.Capabilities[0], group.Capabilities[1]
 		updated := put("match", `{"name":"Renamed","description":"Renamed","capabilities":[`+
-			`{"id":"`+write.ID+`","canonical_id":"match-write-renamed","name":"Write","description":"Write","read_only":true,"service_scopes":[{"service_id":"`+jira+`","scopes":["read"]},{"service_id":"github","scopes":["read"]}]},`+
+			`{"id":"`+write.ID+`","canonical_id":"match-write","name":"Write","description":"Write","read_only":true,"service_scopes":[{"service_id":"`+jira+`","scopes":["read"]},{"service_id":"github","scopes":["read"]}]},`+
 			`{"canonical_id":"match-admin","name":"Admin","description":"Admin","read_only":false,"service_scopes":[{"service_id":"jira","scopes":["read"]}]}]}`)
 		require.Equal(t, http.StatusOK, updated.Code, updated.Body.String())
 		response := h.decodeGroup(updated)
@@ -225,7 +225,7 @@ func TestCapabilityGroupsHandler_Update(t *testing.T) {
 		assert.Equal(t, "Renamed", response.Name)
 		require.Len(t, response.Capabilities, 2)
 		assert.Equal(t, write.ID, response.Capabilities[0].ID)
-		assert.Equal(t, "match-write-renamed", response.Capabilities[0].CanonicalID)
+		assert.Equal(t, "match-write", response.Capabilities[0].CanonicalID)
 		assert.True(t, response.Capabilities[0].ReadOnly)
 		assert.NotEqual(t, read.ID, response.Capabilities[1].ID)
 
@@ -258,6 +258,13 @@ func TestCapabilityGroupsHandler_Update(t *testing.T) {
 				return `{"name":"G","description":"G","capabilities":[{"id":"` + group.Capabilities[1].ID + `","canonical_id":"x-write","name":"Write","description":"Write","read_only":false,"service_scopes":[{"service_id":"github","scopes":["read"]}]}]}`
 			},
 			message: "cannot be changed",
+		},
+		{
+			name: "renaming the canonical_id of an existing capability",
+			body: func(group CapabilityGroupResponse) string {
+				return `{"name":"G","description":"G","capabilities":[{"id":"` + group.Capabilities[0].ID + `","canonical_id":"` + group.Capabilities[0].CanonicalID + `-renamed","name":"Read","description":"Read","read_only":true,"service_scopes":[{"service_id":"github","scopes":["read"]}]}]}`
+			},
+			message: "canonical_id of an existing capability cannot be changed",
 		},
 		{
 			name: "an id that is not a UUID",

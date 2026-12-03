@@ -122,8 +122,10 @@ A grant that does not cover the resource is a decision, not an error:
 
 `code` is one of `grant_missing`, `grant_expired`, `grant_empty`,
 `grant_permission_set_undeclared`, `grant_permission_set_missing`, `grant_service_omitted`,
-`grant_service_definition_missing`, `grant_service_requirement_excluded` or
-`grant_scope_intersection_empty`. Denials are `Cache-Control: no-store`.
+`grant_service_requirement_excluded` or `grant_scope_intersection_empty`. Denials are
+`Cache-Control: no-store`. The broker no longer returns `grant_service_definition_missing`: a
+service that a grant includes is always defined by one of its capabilities. Clients may still
+accept the value.
 
 A grant that holds a capability its permission set no longer includes is denied with
 `grant_permission_set_missing`. A grant that holds a capability the agent no longer declares is

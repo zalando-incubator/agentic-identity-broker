@@ -253,7 +253,7 @@ Both adapters (`memory`, `postgres`) implement every method. The memory adapter 
 
 | Condition | Domain error | HTTP |
 |---|---|---|
-| Missing, invalid or duplicate canonical ID; missing service scopes; services of an existing capability changed (FR-022); `read_only` absent; empty capability list; duplicate entry; unknown capability or service; `service_scopes` on a permission-set request; agent entry not a subset; agent relaxes mandatory | `ErrorKindValidation` | 400 |
+| Missing, invalid or duplicate canonical ID; missing service scopes; services or canonical ID of an existing capability changed (FR-022); `read_only` absent; empty capability list; duplicate entry; unknown capability or service; `service_scopes` on a permission-set request; agent entry not a subset; agent relaxes mandatory | `ErrorKindValidation` | 400 |
 | Referenced capability or group deleted; set change invalidates an agent entry or leaves a service requirement uncovered; agent references changed during the set update | `ErrorKindConflict` | 409 |
 | Capability canonical ID already used (unique violation) | `ErrorKindValidation` | 400 (US1.2) |
 | Consent: mandatory capability needs an excluded service; included service yields no capability | `ErrInvalidServiceInclusion` | 400 |

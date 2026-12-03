@@ -3,7 +3,7 @@
 **Status**: Accepted (approved by the stakeholder on 2026-12-03, decision D7)
 **Date**: 2026-11-27
 **Feature**: `20261127-140720-capability-model` (issue #579, part 1 of #285)
-**Extends**: ADR `048-authzen-delegation-pip` §§ 4–5 (adds one permit member and one enabled-mode OPA input member; supersedes no decision)
+**Supersedes in part**: `048-authzen-delegation-pip` §§ 4–5, only these points: the Grant Context gains the required member `granted_capabilities`, so ExtProc treats a permit without it as malformed and fails closed with the §4 resolution error (503); and enabled-mode `input.context` receives six permit members instead of five, `granted_capabilities` being the sixth. The §4 ordering and precedence, the other §5 members, disabled mode and every other decision of `048-authzen-delegation-pip` stay in force.
 **Builds on**: ADR `20261106-141214-virtual-service-scopes` and revisions `20261107-143056-virtual-service-scopes-revision-1`, `20261122-103452-virtual-service-scopes-revision-2` (keeps every decision; changes how a set's per-service contribution is computed)
 
 ## Context
@@ -19,7 +19,7 @@ ADR `048-authzen-delegation-pip` makes the AuthZEN permit the source of enabled-
 1. **Capability and Capability Group.**
    - A capability group is an aggregate root that owns capabilities.
    - A capability has a required, globally unique canonical ID (canonical-ID format), a name, a description, a `read_only` flag, and at least one service scope `{service_id, scopes[]}`, each service at most once. Scopes are required for a service that defines scopes and may be empty only for a scope-less service, as for the former permission-set scopes.
-   - Its canonical ID is the policy key and never replaces its UUID in storage or references.
+   - Its canonical ID is the policy key and never replaces its UUID in storage or references. It is fixed at creation: a group update that changes it is rejected (`400`), because a rename would silently change what operator policies allow for existing grants.
    - The set of services a capability needs is fixed at creation. A group update that adds or removes a service of an existing capability is rejected (`400`); scopes within a service may change. Grants store capability IDs, so a mutable service set would silently extend existing grants to services their users never included.
    - `read_only` is the operator's classification. The broker stores it, never verifies it against the scopes, and does not act on it in this feature.
    - A capability group is the operator's catalogue unit with no runtime meaning. The permission set stays the unit that agents declare and users consent to.

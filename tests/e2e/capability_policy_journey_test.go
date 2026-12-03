@@ -32,6 +32,7 @@ type capabilityPolicyJourney struct {
 	calendar, drive fixtures.CapabilityGroupResponseBody
 	sets            map[string]fixtures.PermissionSetResponseBody
 	agentID         id.AgentID
+	agent           fixtures.AgentBody
 	subjectToken    string
 	clientAssertion string
 }
@@ -60,7 +61,8 @@ func (j *capabilityPolicyJourney) sign(claims map[string]any) string {
 
 // declare registers the Workspace Assistant with the set entries and signs Alice's subject token.
 func (j *capabilityPolicyJourney) declare(entries ...fixtures.AgentPermissionSetBody) {
-	j.agentID = j.createAgent(fixtures.WorkspaceAssistantBody(j.google.ID.String(), entries...))
+	j.agent = fixtures.WorkspaceAssistantBody(j.google.ID.String(), entries...)
+	j.agentID = j.createAgent(j.agent)
 	j.subjectToken = j.sign(map[string]any{"sub": j.user.String(), "azp": j.agentID.String()})
 }
 
@@ -258,6 +260,45 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 				"decision": false,
 				"context": map[string]any{
 					"reason_admin": map[string]any{"code": "grant_permission_set_missing"},
+					"reason_user":  map[string]any{"consent_url": j.consentURL()},
+				},
+			}))
+
+			By("denying the tool call in ExtProc before policy")
+			headersResp, bodyResp := j.callTool(j.gateway(sampleCapabilityPolicy, true), "calendar_list_events", nil)
+			Expect(bodyResp).To(BeNil())
+			expectGrantContextDenied(headersResp, j.consentURL())
+		})
+	})
+
+	Context("when the agent entry is narrowed after consent", func() {
+		BeforeEach(func() {
+			j.declare(j.entry("google-calendar", "mandatory",
+				fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView), fixtures.Optional(fixtures.CapabilityGoogleCalendarEdit)))
+			j.grant("google-calendar")
+			status, _ := j.exchange()
+			Expect(status).To(Equal(http.StatusOK))
+
+			j.agent.PermissionSets[0].Capabilities = []fixtures.CapabilityEntryBody{fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView)}
+			resp := j.adminRequest(http.MethodPut, "/api/agents/"+j.agentID.String(), j.agent)
+			Expect(resp.Status).To(Equal(http.StatusOK), "only the grant holds google-calendar-edit: %s", resp.Body)
+		})
+
+		// Spec: US3.4 — specs/20261127-140720-capability-model/spec.md (User Story 3, Scenario US3.4, agent entry variant)
+		It("fails closed with the consent error URI when the agent no longer declares a granted capability", func() {
+			status, body := j.exchange()
+			Expect(status).To(Equal(http.StatusForbidden))
+			Expect(body["error"]).To(Equal("access_denied"))
+			Expect(body["error_uri"]).To(Equal(j.consentURL()))
+			Expect(body).NotTo(HaveKey("access_token"))
+
+			By("denying the delegation permit with the undeclared permission set detail")
+			permit := j.evaluate()
+			Expect(permit.StatusCode).To(Equal(http.StatusOK))
+			Expect(permit.Body).To(Equal(map[string]any{
+				"decision": false,
+				"context": map[string]any{
+					"reason_admin": map[string]any{"code": "grant_permission_set_undeclared"},
 					"reason_user":  map[string]any{"consent_url": j.consentURL()},
 				},
 			}))

@@ -365,12 +365,12 @@ func (f *grantDiagnosticsFixture) LifecycleRecords() []map[string]any {
 		"agents.agent.created":                 "agent_id permission_sets service_requirements",
 		"agents.agent.updated":                 "agent_id permission_sets service_requirements previous_observed_permission_sets previous_observed_service_requirements previous_observed_updated_at",
 		"agents.agent.deleted":                 "agent_id",
-		"permissionset.permission_set.created": "permission_set_id capabilities",
-		"permissionset.permission_set.updated": "permission_set_id capabilities previous_observed_capabilities previous_observed_updated_at",
-		"capability.capability_group.created":  "capability_group_id canonical_id capabilities",
-		"capability.capability_group.updated":  "capability_group_id canonical_id capabilities previous_observed_capabilities previous_observed_updated_at",
-		"capability.capability_group.deleted":  "capability_group_id canonical_id",
-		"permissionset.permission_set.deleted": "permission_set_id",
+		"permissionset.permission_set.created": "operator_principal permission_set_id capabilities",
+		"permissionset.permission_set.updated": "operator_principal permission_set_id capabilities previous_observed_capabilities previous_observed_updated_at",
+		"capability.capability_group.created":  "operator_principal capability_group_id canonical_id capabilities",
+		"capability.capability_group.updated":  "operator_principal capability_group_id canonical_id capabilities previous_observed_capabilities previous_observed_updated_at",
+		"capability.capability_group.deleted":  "operator_principal capability_group_id canonical_id",
+		"permissionset.permission_set.deleted": "operator_principal permission_set_id",
 	}
 	var audits []map[string]any
 	for _, record := range records {

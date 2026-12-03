@@ -924,10 +924,11 @@ The response returns the group with an `id` for the group and for each capabilit
 
 To change a group, send the whole group with `PUT /api/capability-groups/{capability-group-id}`:
 
-- Keep a capability by sending its `id`. You can change its canonical ID, name, description,
-  `read_only` flag and scopes, but not the set of services it needs: adding or removing a service
-  returns **400**. To cover other services, create a new capability and move permission sets to
-  it.
+- Keep a capability by sending its `id`. You can change its name, description, `read_only` flag
+  and scopes, but not its canonical ID or the set of services it needs: renaming it or adding or
+  removing a service returns **400**. Policies match capabilities by canonical ID, so a rename
+  would silently change what existing grants allow. To use another canonical ID or other
+  services, create a new capability and move permission sets to it.
 - Add a capability by sending it without an `id`.
 - Remove a capability by leaving it out. This returns **409 `conflict`** while a permission set
   includes it or an active grant holds it.

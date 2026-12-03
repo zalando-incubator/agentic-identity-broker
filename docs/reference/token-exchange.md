@@ -331,10 +331,10 @@ Grant coverage denials use the first applicable detail below. Scope unions, agen
 | Detail | Meaning |
 |---|---|
 | `grant_empty` | The grant has no permission-set entries. |
-| `grant_permission_set_undeclared` | A referenced permission set is no longer declared by the agent. |
-| `grant_permission_set_missing` | A referenced permission-set definition is missing, including unrelated stale references. |
+| `grant_permission_set_undeclared` | A referenced permission set, or a granted capability of it, is no longer declared by the agent. |
+| `grant_permission_set_missing` | A referenced permission set or capability is missing, or a granted capability is no longer in its permission set, including unrelated stale references. |
 | `grant_service_omitted` | The grant's effective inclusion entries omit the requested service. |
-| `grant_service_definition_missing` | The included service is absent from applicable granted definitions. |
+| `grant_service_definition_missing` | No longer returned: an included service is always defined by a granted capability. |
 | `grant_service_requirement_excluded` | Nonempty agent service requirements exclude the included, defined service. |
 | `grant_scope_intersection_empty` | The explicit agent ceiling removes every scope from a nonempty permission-set union. |
 

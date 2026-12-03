@@ -10,6 +10,8 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -143,6 +145,7 @@ func (s *Service) Create(ctx context.Context, ps *storage.PermissionSet) error {
 
 	s.logger.InfoContext(ctx, "permission set created",
 		"event", "permissionset.permission_set.created",
+		"operator_principal", operatorPrincipal(ctx),
 		"permission_set_id", ps.ID,
 		"capabilities", storage.CopyCapabilityEntries(ps.Capabilities))
 
@@ -255,6 +258,7 @@ func (s *Service) Update(ctx context.Context, ps *storage.PermissionSet) error {
 
 	s.logger.InfoContext(ctx, "permission set updated",
 		"event", "permissionset.permission_set.updated",
+		"operator_principal", operatorPrincipal(ctx),
 		"permission_set_id", ps.ID,
 		"capabilities", storage.CopyCapabilityEntries(ps.Capabilities),
 		"previous_observed_capabilities", previousCapabilities,
@@ -407,6 +411,7 @@ func (s *Service) Delete(ctx context.Context, psID id.PermissionSetID) error {
 	if deleted {
 		s.logger.InfoContext(ctx, "permission set deleted",
 			"event", "permissionset.permission_set.deleted",
+			"operator_principal", operatorPrincipal(ctx),
 			"permission_set_id", psID)
 	}
 
@@ -455,4 +460,12 @@ func (s *Service) ValidateIDs(ctx context.Context, ids []id.PermissionSetID) err
 	}
 
 	return nil
+}
+
+// operatorPrincipal returns the authenticated operator of the request, or the anonymous actor.
+func operatorPrincipal(ctx context.Context) id.Principal {
+	if operator, ok := principal.FromContext(ctx); ok && operator != "" {
+		return operator
+	}
+	return id.NewPrincipal(security.AnonymousActor)
 }

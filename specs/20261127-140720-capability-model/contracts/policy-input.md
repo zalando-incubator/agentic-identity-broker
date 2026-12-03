@@ -2,7 +2,7 @@
 
 **Target files**: `api/enduser/openapi.yaml` (`2.1.0` → `2.2.0`), `docs/api/authzen-evaluation.md` | **Spec**: FR-014–FR-016, API-002, US3.1–US3.6 | **Research**: R7, R8, R12
 
-This extends the ADR `048-authzen-delegation-pip` permit and enabled-mode OPA input by one member. Every existing member keeps its meaning. The new ADR `20261127-190555-capability-model` records the extension.
+This adds one required member to the ADR `048-authzen-delegation-pip` permit and enabled-mode OPA input. Every existing member keeps its meaning. A permit without the member is malformed, so the new ADR `20261127-190555-capability-model` records this as a partial supersession of `048-authzen-delegation-pip` §§ 4–5.
 
 ## 1. AuthZEN permit (`POST /access/v1/evaluation`)
 

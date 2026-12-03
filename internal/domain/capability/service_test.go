@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
@@ -259,6 +260,7 @@ func TestServiceCreateGetListAndAudit(t *testing.T) {
 	record := records[0]
 	assert.Equal(t, "capability group created", record["msg"])
 	assert.Equal(t, "capability.capability_group.created", record["event"])
+	assert.Equal(t, "anonymous", record["operator_principal"], "a call without an operator is attributed to the anonymous actor")
 	assert.Equal(t, group.ID.String(), record["capability_group_id"])
 	assert.Equal(t, "calendar", record["canonical_id"])
 	assert.Equal(t, expectedAudit(group.Capabilities), auditCapabilities(t, record["capabilities"]))
@@ -324,7 +326,7 @@ func TestServiceUpdateAppliesIDDiffAndAudits(t *testing.T) {
 	added := capabilityOn("chat-post", on(f.chat, "chat:write"))
 	group.Capabilities = []storage.Capability{view, added}
 
-	require.NoError(t, f.svc.Update(context.Background(), group))
+	require.NoError(t, f.svc.Update(principal.WithPrincipal(context.Background(), id.NewPrincipal("operator@example.com")), group))
 	assert.Equal(t, 1, f.groups.updates)
 	stored, err := f.svc.Get(context.Background(), group.ID)
 	require.NoError(t, err)
@@ -339,6 +341,7 @@ func TestServiceUpdateAppliesIDDiffAndAudits(t *testing.T) {
 	record := records[0]
 	assert.Equal(t, "capability group updated", record["msg"])
 	assert.Equal(t, "capability.capability_group.updated", record["event"])
+	assert.Equal(t, "operator@example.com", record["operator_principal"])
 	assert.Equal(t, group.ID.String(), record["capability_group_id"])
 	assert.Equal(t, "calendar", record["canonical_id"])
 	assert.Equal(t, expectedAudit(stored.Capabilities), auditCapabilities(t, record["capabilities"]))
@@ -373,6 +376,18 @@ func TestServiceUpdateRejectsChangedServicesOfExistingCapability(t *testing.T) {
 			assert.Empty(t, f.records(t))
 		})
 	}
+}
+
+func TestServiceUpdateRejectsRenamedCanonicalIDOfExistingCapability(t *testing.T) {
+	f := newServiceFixture()
+	group := f.created(t)
+	before := f.groups.groups[group.ID].Copy()
+	group.Capabilities[1].CanonicalID += "-renamed"
+	err := f.svc.Update(context.Background(), group)
+	requireKind(t, err, storage.ErrorKindValidation, "capabilities[1]: canonical_id of an existing capability cannot be changed")
+	assert.Zero(t, f.groups.updates)
+	assert.Equal(t, before, f.groups.groups[group.ID])
+	assert.Empty(t, f.records(t))
 }
 
 func TestServiceUpdateRejectsInvalidChanges(t *testing.T) {
@@ -471,13 +486,14 @@ func TestServiceUpdateKeepsReferencedCapabilities(t *testing.T) {
 func TestServiceDeleteAudits(t *testing.T) {
 	f := newServiceFixture()
 	group := f.created(t)
-	require.NoError(t, f.svc.Delete(context.Background(), group.ID))
+	require.NoError(t, f.svc.Delete(principal.WithPrincipal(context.Background(), id.NewPrincipal("operator@example.com")), group.ID))
 	assert.NotContains(t, f.groups.groups, group.ID)
 	records := f.records(t)
 	require.Len(t, records, 1)
 	record := records[0]
 	assert.Equal(t, "capability group deleted", record["msg"])
 	assert.Equal(t, "capability.capability_group.deleted", record["event"])
+	assert.Equal(t, "operator@example.com", record["operator_principal"])
 	assert.Equal(t, group.ID.String(), record["capability_group_id"])
 	assert.Equal(t, "calendar", record["canonical_id"])
 	assert.NotContains(t, record, "capabilities")

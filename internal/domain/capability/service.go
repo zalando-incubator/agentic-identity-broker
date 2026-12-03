@@ -11,6 +11,8 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -141,7 +143,7 @@ func (s *Service) Create(ctx context.Context, group *storage.CapabilityGroup) er
 	}
 	s.invalidate(group.Capabilities)
 	s.logger.InfoContext(ctx, "capability group created",
-		append([]any{"event", "capability.capability_group.created"}, groupAuditFields(group)...)...)
+		append([]any{"event", "capability.capability_group.created", "operator_principal", operatorPrincipal(ctx)}, groupAuditFields(group)...)...)
 	return nil
 }
 
@@ -181,6 +183,9 @@ func (s *Service) Update(ctx context.Context, group *storage.CapabilityGroup) er
 		if !sameServices(previous, capability) {
 			return validationError(operation, fmt.Sprintf("capabilities[%d]: service_scopes services of an existing capability cannot be changed", i))
 		}
+		if previous.CanonicalID != capability.CanonicalID {
+			return validationError(operation, fmt.Sprintf("capabilities[%d]: canonical_id of an existing capability cannot be changed", i))
+		}
 	}
 	if err := s.validateServices(ctx, operation, group); err != nil {
 		return err
@@ -201,7 +206,7 @@ func (s *Service) Update(ctx context.Context, group *storage.CapabilityGroup) er
 	}
 	s.invalidate(existing.Capabilities)
 	s.invalidate(group.Capabilities)
-	fields := append([]any{"event", "capability.capability_group.updated"}, groupAuditFields(group)...)
+	fields := append([]any{"event", "capability.capability_group.updated", "operator_principal", operatorPrincipal(ctx)}, groupAuditFields(group)...)
 	fields = append(fields,
 		"previous_observed_capabilities", capabilityAuditFields(existing.Capabilities),
 		"previous_observed_updated_at", existing.UpdatedAt.UTC().Format(time.RFC3339Nano))
@@ -228,7 +233,7 @@ func (s *Service) Delete(ctx context.Context, groupID id.CapabilityGroupID) erro
 	}
 	s.invalidate(existing.Capabilities)
 	if deleted {
-		fields := []any{"event", "capability.capability_group.deleted", "capability_group_id", groupID}
+		fields := []any{"event", "capability.capability_group.deleted", "operator_principal", operatorPrincipal(ctx), "capability_group_id", groupID}
 		if existing.CanonicalID != nil {
 			fields = append(fields, "canonical_id", *existing.CanonicalID)
 		}
@@ -353,4 +358,12 @@ func groupAuditFields(group *storage.CapabilityGroup) []any {
 		fields = append(fields, "canonical_id", *group.CanonicalID)
 	}
 	return append(fields, "capabilities", capabilityAuditFields(group.Capabilities))
+}
+
+// operatorPrincipal returns the authenticated operator of the request, or the anonymous actor.
+func operatorPrincipal(ctx context.Context) id.Principal {
+	if operator, ok := principal.FromContext(ctx); ok && operator != "" {
+		return operator
+	}
+	return id.NewPrincipal(security.AnonymousActor)
 }

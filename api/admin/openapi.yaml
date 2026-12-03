@@ -27,8 +27,9 @@ info:
     - **Agent permission-set entries**: An entry may list `capabilities` to use a subset of the
       set's capabilities or to make an optional one mandatory. Omit it to use every capability of
       the set with the set's requirement types.
-    - **Fixed services**: The services of an existing capability cannot change. A group `PUT`
-      that adds or removes a service of a capability returns `400`; its scopes may change.
+    - **Fixed identity and services**: The canonical ID and the services of an existing
+      capability cannot change. A group `PUT` that renames a capability or adds or removes one of
+      its services returns `400`; its scopes may change.
     - **Referential protection**: Removing a capability, or deleting its group, returns `409`
       while a permission set includes it or an active user grant holds it. A permission-set
       update returns `409` when it would invalidate an agent entry or leave an agent's service
@@ -2472,8 +2473,8 @@ paths:
       description: |
         Fully replaces a capability group. An omitted or `null` group `canonical_id` clears it.
         Capabilities are matched by `id`:
-        - A capability with an `id` of this group is updated. Its canonical ID, name, description,
-          `read_only` and scopes may change, but its set of services may not (`400`).
+        - A capability with an `id` of this group is updated. Its name, description, `read_only`
+          and scopes may change, but its canonical ID and its set of services may not (`400`).
         - A capability without an `id` is created.
         - A stored capability that the request omits is deleted. This returns `409` while a
           permission set includes it or an active user grant holds it.
@@ -2498,8 +2499,10 @@ paths:
                 $ref: '#/components/schemas/CapabilityGroupResponse'
         '400':
           description: |
-            Invalid request, an `id` of another group, or a changed set of services of an existing
-            capability (`service_scopes services of an existing capability cannot be changed`)
+            Invalid request, an `id` of another group, a changed canonical ID of an existing
+            capability (`canonical_id of an existing capability cannot be changed`), or a changed
+            set of services of an existing capability (`service_scopes services of an existing
+            capability cannot be changed`)
           content:
             application/json:
               schema:

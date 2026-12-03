@@ -15,8 +15,8 @@ type CapabilityServiceScope struct {
 	Scopes    []string     `json:"scopes"`
 }
 
-// Capability is a named unit of access that a user can grant. Its set of services is fixed
-// after creation; scopes within a service may change.
+// Capability is a named unit of access that a user can grant. Its canonical ID and its set of
+// services are fixed after creation; scopes within a service may change.
 type Capability struct {
 	ID            id.CapabilityID          `json:"id"`
 	GroupID       id.CapabilityGroupID     `json:"group_id"`

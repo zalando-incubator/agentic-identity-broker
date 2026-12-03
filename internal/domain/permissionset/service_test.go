@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
@@ -585,8 +587,9 @@ func TestCreateAuditContainsOnlyDefensiveTypedCapabilities(t *testing.T) {
 	ps.Capabilities[0].RequirementType = storage.RequirementTypeMandatory
 	ps.Capabilities[1].CapabilityID = id.NewCapabilityID()
 	fields := permissionSetAuditFields(t, capture.records[0])
-	require.Len(t, fields, 3)
+	require.Len(t, fields, 4)
 	assert.Equal(t, "permissionset.permission_set.created", fields["event"])
+	assert.Equal(t, id.NewPrincipal(security.AnonymousActor), fields["operator_principal"], "a call without an operator is attributed to the anonymous actor")
 	assert.Equal(t, want.ID, fields["permission_set_id"])
 	assert.Equal(t, want.Capabilities, fields["capabilities"])
 	assert.NotContains(t, fields, "service_scopes")
@@ -641,8 +644,9 @@ func TestUpdateAuditReadsRepositoryInsteadOfStaleTTLAndPreservesSnapshots(t *tes
 	ps.Capabilities[0].RequirementType = storage.RequirementTypeOptional
 	ps.Capabilities[0].CapabilityID = id.NewCapabilityID()
 	fields := permissionSetAuditFields(t, capture.records[0])
-	require.Len(t, fields, 5)
+	require.Len(t, fields, 6)
 	assert.Equal(t, "permissionset.permission_set.updated", fields["event"])
+	assert.Equal(t, id.NewPrincipal(security.AnonymousActor), fields["operator_principal"])
 	assert.Equal(t, ps.ID, fields["permission_set_id"])
 	assert.Equal(t, wantNew.Capabilities, fields["capabilities"])
 	assert.Equal(t, wantPrevious.Capabilities, fields["previous_observed_capabilities"])
@@ -742,7 +746,7 @@ func TestFailedPermissionSetMutationsEmitNoSuccessfulAudit(t *testing.T) {
 	}
 }
 
-func TestDeleteAuditCarriesContextAndNoInventedIdentity(t *testing.T) {
+func TestDeleteAuditCarriesContextAndOperatorPrincipal(t *testing.T) {
 	psID := id.NewPermissionSetID()
 	present := true
 	repo := &mockPermissionSetRepository{deleteFunc: func(context.Context, id.PermissionSetID) (bool, error) {
@@ -753,14 +757,15 @@ func TestDeleteAuditCarriesContextAndNoInventedIdentity(t *testing.T) {
 	capture := &permissionSetAuditCapture{}
 	svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.New(capture))
 	defer svc.Close()
-	ctx := context.WithValue(context.Background(), permissionSetAuditContextKey{}, "operation-context")
+	ctx := principal.WithPrincipal(context.WithValue(context.Background(), permissionSetAuditContextKey{}, "operation-context"), id.NewPrincipal("operator@example.com"))
 	require.NoError(t, svc.Delete(ctx, psID))
 	require.NoError(t, svc.Delete(ctx, psID))
 	require.Len(t, capture.records, 1)
 	assert.Equal(t, "operation-context", capture.contexts[0].Value(permissionSetAuditContextKey{}))
 	fields := permissionSetAuditFields(t, capture.records[0])
-	require.Len(t, fields, 2)
+	require.Len(t, fields, 3)
 	assert.Equal(t, "permissionset.permission_set.deleted", fields["event"])
+	assert.Equal(t, id.NewPrincipal("operator@example.com"), fields["operator_principal"])
 	assert.Equal(t, psID, fields["permission_set_id"])
 }
 

@@ -12,7 +12,7 @@ Operators define **capability groups** that own **capabilities**. Each capabilit
 - a `read_only` flag;
 - one or more service scopes.
 
-Permission sets include capability entries instead of service scopes, and agent entries may tighten them. A capability's set of services is fixed at creation (FR-022). The capability rules are pure functions in `internal/domain/capability/rules.go` with one cached resolver for definitions. Grants store explicit granted capability IDs. Token exchange unions the granted capabilities' scopes per service under today's service-requirement ceiling, and fails closed on stale or undeclared capabilities with the existing responses. The ADR `048-authzen-delegation-pip` permit gains a required `granted_capabilities` member, which enabled-mode ExtProc passes to OPA as `input.context.granted_capabilities`. Disabled mode and the token-exchange response do not change.
+Permission sets include capability entries instead of service scopes, and agent entries may tighten them. A capability's set of services and its canonical ID are fixed at creation (FR-022). The capability rules are pure functions in `internal/domain/capability/rules.go` with one cached resolver for definitions. Grants store explicit granted capability IDs. Token exchange unions the granted capabilities' scopes per service under today's service-requirement ceiling, and fails closed on stale or undeclared capabilities with the existing responses. The ADR `048-authzen-delegation-pip` permit gains a required `granted_capabilities` member, which enabled-mode ExtProc passes to OPA as `input.context.granted_capabilities`. Disabled mode and the token-exchange response do not change.
 
 Atomic migration `055` converts each legacy set into a group with one capability per former service scope and rewrites grants to the matching capability IDs, so no grant is broadened. Its down migration refuses unrepresentable data. Admin API moves to `4.0.0`, and end-user API moves to `2.2.0` (additive). The consent screen and end-user grant request keep their current shape.
 
@@ -56,7 +56,7 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 
 - [x] **Security-First**: Every validation and resolution failure is closed, with no fallback to "all capabilities" or the set's services. The new permit member is required, so a version mismatch fails closed. SR-002 controls are stated in the ADR and guide.
 - [x] **Architecture Docs**: `ARCHITECTURE.md` is updated: glossary, data model and storage tables (§ 1216–1218), Grant Context and ExtProc input (§ 1029, 1633), API versions.
-- [x] **ADRs**: New ADR `20261127-190555-capability-model` (Proposed). It is to be Accepted in this feature's PR and extends ADR `048-authzen-delegation-pip` §§ 4–5 by addition (research R13).
+- [x] **ADRs**: New ADR `20261127-190555-capability-model` (Proposed). It is to be Accepted in this feature's PR and supersedes ADR `048-authzen-delegation-pip` §§ 4–5 in part: the permit requires `granted_capabilities`, and enabled-mode OPA input receives it as a sixth member (research R13).
 - [x] **Library-First Security**: No cryptography is added. `md5` in migration SQL derives a stable identifier only, not a security property.
 - [x] **Zalando Guidelines**: Kebab-case paths, snake_case members, full-replacement `PUT`, and the existing error envelope and `Prefer` handling.
 - [x] **End-User Docs**: `docs/api/authzen-evaluation.md`, `docs/guides/token-exchange-gateway.md` and `docs/guides/manage-agents-and-services.md` (Admin API 4.0.0 migration) are updated.
@@ -204,7 +204,7 @@ tests/e2e/extproc/bootstrap/authzen_broker.go            # mock permit carries g
 | Spec Scenario | E2E Test Location | Test Description |
 |---|---|---|
 | US1.1 | `tests/e2e/capability_groups_test.go` | `It("creates a capability group and returns its capabilities, canonical IDs, flags and service scopes")` |
-| US1.2 | `tests/e2e/capability_groups_test.go` | `It("rejects invalid capabilities with 400 and stores nothing")` (one `It` that loops over the cases with `By` steps: missing, duplicate, UUID-shaped, non-URL-safe canonical ID; no service scopes; services of an existing capability changed) |
+| US1.2 | `tests/e2e/capability_groups_test.go` | `It("rejects invalid capabilities with 400 and stores nothing")` (one `It` that loops over the cases with `By` steps: missing, duplicate, UUID-shaped, non-URL-safe canonical ID; no service scopes; services or canonical ID of an existing capability changed) |
 | US1.3 | `tests/e2e/permission_sets_test.go` | `It("stores a permission set composed of capability entries and rejects empty, duplicate or service_scopes requests")` |
 | US1.4 | `tests/e2e/agent_permission_requirements_test.go` | `It("accepts agent entries that tighten or subset capabilities and rejects entries that relax or add them")` |
 | US1.5 | `tests/e2e/capability_groups_test.go` | `It("refuses with 409 to delete a capability or group that a set or active grant references")` |
@@ -218,6 +218,7 @@ tests/e2e/extproc/bootstrap/authzen_broker.go            # mock permit carries g
 | US3.2 | `tests/e2e/capability_policy_journey_test.go` | `It("denies a tool mapped to a capability the grant does not hold before it reaches the MCP target")` |
 | US3.3 | `tests/e2e/capability_policy_journey_test.go` | `It("lists a capability included by two granted sets exactly once")` |
 | US3.4 | `tests/e2e/capability_policy_journey_test.go` | `It("fails closed with the consent error URI when a granted capability leaves its set")` |
+| US3.4 (agent entry variant) | `tests/e2e/capability_policy_journey_test.go` | `It("fails closed with the consent error URI when the agent no longer declares a granted capability")` |
 | US3.5 | `tests/e2e/capability_policy_journey_test.go` | `It("keeps decisions of a policy that reads only granted_permission_sets")` |
 | US3.6 | `tests/e2e/capability_policy_journey_test.go` | `It("omits granted_capabilities when grant-context mode is disabled")` |
 

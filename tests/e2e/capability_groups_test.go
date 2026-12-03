@@ -259,6 +259,8 @@ var _ = Describe("Capability Groups", func() {
 				fixtures.CapabilityServiceScopeBody{ServiceID: slackID, Scopes: []string{"chat:write"}})
 			removeService := chat.AsRequest()
 			removeService.Capabilities[0].ServiceScopes = removeService.Capabilities[0].ServiceScopes[:1]
+			renamed := calendar.AsRequest()
+			renamed.Capabilities[0].CanonicalID += "-renamed"
 
 			for _, invalid := range []struct {
 				name, method, path string
@@ -278,6 +280,7 @@ var _ = Describe("Capability Groups", func() {
 					tasksGroup(googleID, func(c *fixtures.CapabilityBody) { c.ReadOnly = nil })},
 				{"a group PUT that adds a service to an existing capability", http.MethodPut, "/api/capability-groups/" + calendar.ID, addService},
 				{"a group PUT that removes a service from an existing capability", http.MethodPut, "/api/capability-groups/" + chat.ID, removeService},
+				{"a group PUT that renames an existing capability", http.MethodPut, "/api/capability-groups/" + calendar.ID, renamed},
 			} {
 				By("submitting " + invalid.name)
 				resp := env.adminRequest(invalid.method, invalid.path, invalid.body)

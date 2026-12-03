@@ -3571,6 +3571,10 @@ components:
               properties:
                 code:
                   type: string
+                  description: |
+                    `grant_service_definition_missing` is no longer returned since End-User API
+                    2.2.0, because a service that a grant includes is always defined by one of its
+                    capabilities. It stays in the enumeration for compatibility.
                   enum:
                     - grant_missing
                     - grant_expired

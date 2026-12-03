@@ -187,7 +187,7 @@ The grant read model's `granted_permission_sets` map is derived as the union of 
 - the capability model and its invariants;
 - the effective-capability rule;
 - the fail-closed exchange rules;
-- the permit-only policy source, which extends ADR `048-authzen-delegation-pip` §§ 4–5 by adding one permit and OPA member;
+- the permit-only policy source, which supersedes ADR `048-authzen-delegation-pip` §§ 4–5 in part by requiring one permit member and adding it as a sixth OPA member;
 - the migration and guarded down migration;
 - the gateway-only enforcement assumption and its deployment controls (SR-002).
 

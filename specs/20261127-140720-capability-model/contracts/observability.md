@@ -14,10 +14,10 @@ All events below are Info-level records with a constant lowercase message and an
 
 | Event | Emitted by | Fields |
 |---|---|---|
-| `capability.capability_group.created` | `capability.Service.Create` | `capability_group_id`, `canonical_id` (if set), `capabilities` (list of `{id, canonical_id, read_only, service_scopes}`) |
+| `capability.capability_group.created` | `capability.Service.Create` | `operator_principal` (`id.Principal`, `anonymous` without one), `capability_group_id`, `canonical_id` (if set), `capabilities` (list of `{id, canonical_id, read_only, service_scopes}`) |
 | `capability.capability_group.updated` | `capability.Service.Update` | As created, plus `previous_observed_capabilities`, `previous_observed_updated_at` |
-| `capability.capability_group.deleted` | `capability.Service.Delete` | `capability_group_id`, `canonical_id` (if set) |
-| `permissionset.permission_set.created` / `.updated` (changed) | `permissionset.Service` | `capabilities` (entries) replaces `service_scopes`; `.updated` has `previous_observed_capabilities` in place of `previous_observed_service_scopes` |
+| `capability.capability_group.deleted` | `capability.Service.Delete` | `operator_principal`, `capability_group_id`, `canonical_id` (if set) |
+| `permissionset.permission_set.created` / `.updated` (changed) | `permissionset.Service` | `operator_principal` (all three events, also `.deleted`); `capabilities` (entries) replaces `service_scopes`; `.updated` has `previous_observed_capabilities` in place of `previous_observed_service_scopes` |
 | `agents.agent.created` / `.updated` (changed) | `agents.Service` | `permission_sets` entries now include `capabilities` when set |
 | `consent.grant.created` / `.updated` / `.revoked` (changed) | `consent.Service` | `granted_permission_sets` entries carry `granted_capability_ids` instead of `included_service_ids`; `principal` stays `id.Principal` |
 
