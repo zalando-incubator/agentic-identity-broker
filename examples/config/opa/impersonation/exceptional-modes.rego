@@ -21,16 +21,19 @@ unsigned_subject := {"action": "allow"} if {
 }
 
 human_or_listed_agent if {
-	# Human: the minted email is caller-asserted, so constrain it.
+	# Human: an unsigned sub that differs from the target UUID. The minted email is
+	# caller-asserted, so constrain it. Without the sub check, a sub equal to an unlisted target
+	# would pass here and be issued as that agent.
+	input.context.subject_token.sub != input.context.agent.id
 	endswith(input.context.subject_token.email, "@example.com")
-	not input.context.subject_token.sub in data.governance.chat_bridge_agents
 }
 
 human_or_listed_agent if {
-	# Agent: an unsigned sub equal to the target UUID is agent category on an OPA rule. Comparing
-	# it with context.agent.id restricts nothing; constrain it against the agents this client may
+	# Agent: an unsigned sub equal to the target UUID is agent category on an OPA rule, so the
+	# comparison alone restricts nothing. Constrain the target against the agents this client may
 	# represent.
-	input.context.subject_token.sub in data.governance.chat_bridge_agents
+	input.context.subject_token.sub == input.context.agent.id
+	input.context.agent.id in data.governance.chat_bridge_agents
 }
 
 default audienceless_client := {"action": "deny"}
