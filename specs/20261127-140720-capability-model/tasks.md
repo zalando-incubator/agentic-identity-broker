@@ -422,3 +422,8 @@ US1 alone is not releasable. The migration replaces the old model, so US2 must s
 - [P] tasks touch different files and have no dependencies on incomplete tasks.
 - The constrained fields of data-model.md are cited by `Entity.field` in T017, T034, T042–T049, T050, T058, T066 and T076.
 - Commit with DCO sign-off after each logical group.
+
+## Phase 6: Convergence
+
+- [ ] T142 Replace "Rename or split the generated capabilities afterward" in `docs/guides/manage-agents-and-services.md` (upgrade section) with guidance that matches the now-fixed canonical ID: the generated capability canonical IDs are permanent, so define new capabilities with behaviour-based canonical IDs, move permission sets to them, and expect grants that hold only the generated capabilities to fail closed until users consent again per FR-022 (contradicts)
+- [ ] T143 Add the canonical-ID rename case to the US1.2 line of `specs/20261127-140720-capability-model/quickstart.md`, next to the added-service `PUT`, per FR-022 / US1.2 (partial)
