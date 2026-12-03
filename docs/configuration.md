@@ -1821,8 +1821,9 @@ The `aib_bearer_token_file` credential plugin reads the bundle token from its fi
 bundle request (at most 64 KiB, whitespace trimmed, non-empty), so a rotated Secret applies
 without a restart. The path is checked at startup. A later read failure fails that download,
 keeps the active revision, and logs `token_unavailable` without the contents. One token file is
-supported per bootstrap. Its downloads use the broker's traced HTTP client; services with
-OPA's inline credential forms use OPA's own client and are not traced.
+supported per bootstrap. Every bundle download, whatever the service's credentials, is an
+outbound `http.request` client span. The credential requests OPA makes itself (the `oauth2`
+token endpoint and the AWS, GCP and Azure metadata or STS endpoints) are not traced.
 
 **Local mode** (`policy.path`) reads a bundle directory once at startup: `*.rego` modules,
 `data.json`, `data.yaml`, or `data.yml` documents, and an optional root `.manifest`, at most

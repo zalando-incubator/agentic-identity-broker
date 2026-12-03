@@ -11,12 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/open-policy-agent/opa/v1/plugins/rest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -66,33 +62,6 @@ func TestTokenPluginRejectsALinkOutsideItsDirectory(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "https://bundles.example.com/b.tar.gz", nil)
 	assert.ErrorIs(t, plugin.Prepare(req), errTokenUnavailable)
 	assert.Empty(t, req.Header.Get("Authorization"))
-}
-
-func TestTokenPluginClientIsTraced(t *testing.T) {
-	recorder := tracetest.NewSpanRecorder()
-	previous := otel.GetTracerProvider()
-	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
-	t.Cleanup(func() { otel.SetTracerProvider(previous) })
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
-	defer server.Close()
-	plugin := &tokenPlugin{cfg: tokenFileConfig{path: "/unused", scheme: "Bearer"}, telemetry: newTelemetry(discardLogger())}
-	timeout := int64(5)
-	client, err := plugin.NewClient(rest.Config{URL: server.URL, ResponseHeaderTimeoutSeconds: &timeout})
-	require.NoError(t, err)
-	req, err := http.NewRequest(http.MethodGet, server.URL+"/bundles/b.tar.gz", nil)
-	require.NoError(t, err)
-	req.Header.Set("Authorization", "Bearer SYNTHETIC-TOKEN")
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	_ = resp.Body.Close()
-
-	require.NotEmpty(t, recorder.Ended())
-	span := recorder.Ended()[0]
-	assert.Equal(t, "http.request", span.Name())
-	for _, attr := range span.Attributes() {
-		assert.NotContains(t, attr.Value.String(), "SYNTHETIC-TOKEN")
-	}
 }
 
 func TestManagedSourceResolvesTheTokenPluginThroughTheSDK(t *testing.T) {

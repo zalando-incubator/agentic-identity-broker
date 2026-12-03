@@ -132,7 +132,7 @@ No NEEDS CLARIFICATION remains; [research.md](research.md) resolves every open d
 - [x] **TDD (VIII)**: Unit and E2E tests precede each implementation task.
 - [x] **DI via Builder (XII)**: `internal/app/builder.go` builds the policy-source factory and registers `Service.Close` through `App.chainShutdown`.
 - [x] **Specification by Example (XIV)**: Spec journeys 1–4 cover configuration, HTTP exchanges, and decoded claims; no wireframes apply.
-- [x] **Coding Standards (XV)**: [contracts/observability.md](contracts/observability.md) follows LOGGING and OPENTELEMETRY: constant names, closed attribute sets, no principals or claims. Bundle downloads are traced where the broker owns the HTTP client: the `aib_bearer_token_file` plugin's `NewClient` wraps its transport with `telemetryhttp.NewTransport`, the repository's only outbound HTTP instrumentation path. Services that use OPA's inline credential forms use OPA's own client and stay uninstrumented; documentation states this.
+- [x] **Coding Standards (XV)**: [contracts/observability.md](contracts/observability.md) follows LOGGING and OPENTELEMETRY: constant names, closed attribute sets, no principals or claims. Every bundle download is traced with `telemetryhttp.NewTransport`, the repository's only outbound HTTP instrumentation path, through an OPA HTTP tracing service that OPA's REST client applies to each service's client. The credential requests OPA makes itself are untraced under a scoped `OPENTELEMETRY.md` § 3.1 exception.
 
 Post-design re-check: no violation. Complexity Tracking lists the justified trade-offs.
 

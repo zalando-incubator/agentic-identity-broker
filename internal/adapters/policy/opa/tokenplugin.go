@@ -7,8 +7,6 @@ import (
 
 	"github.com/open-policy-agent/opa/v1/plugins"
 	"github.com/open-policy-agent/opa/v1/plugins/rest"
-
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/telemetryhttp"
 )
 
 // errTokenUnavailable fails a bundle request whose token cannot be read; OPA retries and the
@@ -51,7 +49,8 @@ func (p *tokenPlugin) Stop(context.Context) {}
 
 func (p *tokenPlugin) Reconfigure(context.Context, any) {}
 
-// NewClient builds OPA's default client for the service and traces it with telemetryhttp.
+// NewClient builds OPA's default client for the service. OPA's REST client adds the
+// telemetryhttp transport, as for every other credential type.
 func (p *tokenPlugin) NewClient(c rest.Config) (*http.Client, error) {
 	tlsConfig, err := rest.DefaultTLSConfig(c)
 	if err != nil {
@@ -61,9 +60,7 @@ func (p *tokenPlugin) NewClient(c rest.Config) (*http.Client, error) {
 	if c.ResponseHeaderTimeoutSeconds != nil {
 		timeout = *c.ResponseHeaderTimeoutSeconds
 	}
-	client := rest.DefaultRoundTripperClient(tlsConfig, timeout)
-	client.Transport = telemetryhttp.NewTransport(client.Transport)
-	return client, nil
+	return rest.DefaultRoundTripperClient(tlsConfig, timeout), nil
 }
 
 // Prepare sets the Authorization header from the current token file contents.

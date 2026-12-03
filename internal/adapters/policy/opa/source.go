@@ -139,6 +139,7 @@ func (s *source) startManaged(path string) error {
 		Logger:        logging.NewNoOpLogger(),
 		ConsoleLogger: logging.NewNoOpLogger(),
 		Plugins:       factories,
+		ManagerOpts:   []func(*plugins.Manager){bundleTracingOption()},
 	})
 	if err != nil {
 		return &configError{field: "policy.config_file", reason: reasonInvalidOPAConfiguration}

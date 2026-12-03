@@ -1,0 +1,66 @@
+package opa
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+)
+
+// Every bundle download is an outbound Client span, whatever the service's credentials, and the
+// span never carries the credential.
+func TestBundleDownloadsAreTraced(t *testing.T) {
+	cases := map[string]func(t *testing.T, server *bundleServer) string{
+		"no credentials": func(t *testing.T, server *bundleServer) string {
+			return server.bootstrap(t, "", "impersonation")
+		},
+		"bearer": func(t *testing.T, server *bundleServer) string {
+			server.set(func(s *bundleServer) { s.token = "SYNTHETIC-BEARER-TOKEN" })
+			return server.bootstrap(t, "    credentials:\n      bearer:\n        token: SYNTHETIC-BEARER-TOKEN\n", "impersonation")
+		},
+		"token file": func(t *testing.T, server *bundleServer) string {
+			server.set(func(s *bundleServer) { s.token = "SYNTHETIC-FILE-TOKEN" })
+			path := filepath.Join(t.TempDir(), "token")
+			writeToken(t, path, "SYNTHETIC-FILE-TOKEN")
+			return server.bootstrap(t, "    credentials:\n      plugin: aib_bearer_token_file\nplugins:\n  aib_bearer_token_file:\n    path: "+path+"\n", "impersonation")
+		},
+	}
+	for name, bootstrap := range cases {
+		t.Run(name, func(t *testing.T) {
+			recorder := tracetest.NewSpanRecorder()
+			previous := otel.GetTracerProvider()
+			otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+			t.Cleanup(func() { otel.SetTracerProvider(previous) })
+
+			server := newBundleServer(t)
+			server.publish(t, "impersonation", "r1", map[string]string{"/p.rego": allowPolicy}, governance(true))
+			src := startManaged(t, bootstrap(t, server), admitAll, governedDecision)
+			require.NoError(t, awaitReady(t, src, 10*time.Second))
+
+			var requests []sdktrace.ReadOnlySpan
+			for _, span := range recorder.Ended() {
+				if span.Name() == "http.request" {
+					requests = append(requests, span)
+				}
+			}
+			require.NotEmpty(t, requests)
+			ids := map[trace.SpanID]bool{}
+			for _, span := range requests {
+				ids[span.SpanContext().SpanID()] = true
+			}
+			for _, span := range requests {
+				assert.Equal(t, trace.SpanKindClient, span.SpanKind())
+				assert.False(t, ids[span.Parent().SpanID()], "a download is wrapped once")
+				for _, attr := range span.Attributes() {
+					assert.NotContains(t, attr.Value.String(), "SYNTHETIC")
+				}
+			}
+		})
+	}
+}

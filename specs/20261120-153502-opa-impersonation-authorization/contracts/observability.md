@@ -40,10 +40,13 @@ set. Free-form bundle manifest revisions remain log/audit attributes only, not s
 attributes (`OPENTELEMETRY.md` § 4.2 and § 6). Caller cancellation uses the `canceled` outcome without
 `error.type` or error status; deadline expiration remains an evaluation failure (§ 3.4).
 
-Bundle downloads through the `aib_bearer_token_file` credential plugin use `telemetryhttp.NewTransport`,
-so they produce the repository's standard outbound HTTP client spans and metrics; the bearer token is
-never a span or metric attribute. Services using OPA's inline credential forms use OPA's own HTTP
-client and are not instrumented.
+Every bundle download uses `telemetryhttp.NewTransport`, whatever the service's credentials: the
+engine registers an OPA HTTP tracing service and selects it with distributed-tracing options, which
+OPA's REST client applies to each service's client. Downloads produce the repository's standard
+outbound HTTP client spans and metrics; credentials are never a span or metric attribute. The
+credential requests OPA makes itself (`oauth2` token endpoint, AWS metadata and STS, GCP metadata,
+Azure IMDS) use clients OPA builds internally and are not traced, under the scoped exception in
+`OPENTELEMETRY.md` § 3.1.
 
 ## Metrics
 
