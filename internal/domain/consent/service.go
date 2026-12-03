@@ -650,6 +650,9 @@ func (s *Service) RevokeConsentForPrincipal(ctx context.Context, principal id.Pr
 		return fmt.Errorf("failed to revoke consent: %w", err)
 	}
 	err = s.revokeRefreshSessions(ctx, principal, agentID, "consent_revoked")
+	if !s.logger.Enabled(ctx, slog.LevelInfo) {
+		return err
+	}
 	attrs := []slog.Attr{
 		slog.Any("event", GrantRevoked),
 		slog.Any("principal", grant.Principal),

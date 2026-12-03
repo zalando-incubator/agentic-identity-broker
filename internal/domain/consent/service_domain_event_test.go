@@ -18,24 +18,27 @@ import (
 func TestConsentRevocationDomainEvent(t *testing.T) {
 	failure := errors.New("storage unavailable")
 	for _, tc := range []struct {
-		name           string
-		grantExists    bool
-		deleteErr      error
-		cleanupErr     error
-		wantErr        error
-		wantEvent      bool
-		agentReadErr   error
-		missingAgent   bool
-		missingService bool
-		serviceReadErr error
-		wantErrorKind  string
+		name                 string
+		grantExists          bool
+		deleteErr            error
+		cleanupErr           error
+		wantErr              error
+		wantEvent            bool
+		agentReadErr         error
+		missingAgent         bool
+		missingService       bool
+		permissionSetReadErr error
+		serviceReadTimeout   bool
+		wantReferenceType    string
+		wantErrorKind        string
 	}{
 		{name: "success", grantExists: true, wantEvent: true},
 		{name: "cleanup failure", grantExists: true, cleanupErr: failure, wantErr: failure, wantEvent: true},
 		{name: "missing agent", grantExists: true, wantEvent: true, missingAgent: true},
 		{name: "missing service", grantExists: true, wantEvent: true, missingService: true},
-		{name: "agent lookup failure", grantExists: true, wantEvent: true, agentReadErr: storage.NewStorageError("GetAgentsByIDs", storage.ErrorKindConnection, failure, "lookup failed"), wantErrorKind: "connection"},
-		{name: "service lookup timeout", grantExists: true, wantEvent: true, serviceReadErr: context.DeadlineExceeded, wantErrorKind: "timeout"},
+		{name: "agent lookup failure", grantExists: true, wantEvent: true, agentReadErr: storage.NewStorageError("GetAgentsByIDs", storage.ErrorKindConnection, failure, "lookup failed"), wantErrorKind: "connection", wantReferenceType: "agent"},
+		{name: "permission-set lookup failure", grantExists: true, wantEvent: true, permissionSetReadErr: failure, wantErrorKind: "unknown", wantReferenceType: "permission_set"},
+		{name: "service lookup timeout", grantExists: true, wantEvent: true, serviceReadTimeout: true, wantErrorKind: "timeout", wantReferenceType: "service"},
 		{name: "delete failure", grantExists: true, deleteErr: failure, wantErr: failure},
 		{name: "not found", wantErr: ErrGrantNotFound},
 	} {
@@ -64,12 +67,16 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			if tc.missingAgent {
 				delete(agentRepo.agents, agent.ID)
 			}
-			psService := &mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{ps.ID: ps}}
-			providerRepo := &mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}, err: tc.serviceReadErr}
+			psService := &mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{ps.ID: ps}, err: tc.permissionSetReadErr}
+			providerRepo := &mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}
 			if !tc.missingService {
 				providerRepo.services[provider.ID] = provider
 			}
-			service := NewService(agentRepo, newTestProviderService(providerRepo), grants, nil, refreshRepo, psService, slog.New(capture))
+			providerService := newTestProviderService(providerRepo)
+			if tc.serviceReadTimeout {
+				providerService = newTestProviderService(deadlineServiceRepo{providerRepo})
+			}
+			service := NewService(agentRepo, providerService, grants, nil, refreshRepo, psService, slog.New(capture))
 			err := service.RevokeConsentForPrincipal(ctx, grant.Principal, grant.AgentID)
 			require.ErrorIs(t, err, tc.wantErr)
 			if !tc.wantEvent {
@@ -82,21 +89,17 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			if !tc.missingAgent && tc.agentReadErr == nil {
 				wantReferences = append(wantReferences, map[string]any{"type": "agent", "id": agent.ID.String(), "display_name": "Travel Assistant"})
 			}
-			wantReferences = append(wantReferences, map[string]any{"type": "permission_set", "id": ps.ID.String(), "display_name": "Calendar read"})
-			if !tc.missingService && tc.serviceReadErr == nil {
+			if tc.permissionSetReadErr == nil {
+				wantReferences = append(wantReferences, map[string]any{"type": "permission_set", "id": ps.ID.String(), "display_name": "Calendar read"})
+			}
+			if !tc.missingService && !tc.serviceReadTimeout {
 				wantReferences = append(wantReferences, map[string]any{"type": "service", "id": provider.ID.String(), "display_name": "Work Calendar"})
 			}
 			agent.DisplayName = "Renamed Assistant"
 			ps.Name = "Renamed permission set"
 			delete(providerRepo.services, provider.ID)
-			grants.deleted.ID = id.NewGrantID()
-			grants.deleted.Principal = id.NewPrincipal("different-owner")
-			grants.deleted.AgentID = id.NewAgentID()
-			*grants.deleted.ValidUntil = validUntil.Add(time.Hour)
-			grants.deleted.UpdatedAt = time.Now()
-			grants.deleted.GrantedPermissionSets[0].PermissionSetID = id.NewPermissionSetID()
-			grants.deleted.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
-			attributes := capturedRevocationAudit(t, capture, tc.wantErrorKind)
+			mutateDeletedGrant(grants.deleted, validUntil)
+			attributes := capturedRevocationAudit(t, capture, tc.wantErrorKind, tc.wantReferenceType)
 			assertRevokedGrantSnapshot(t, attributes, grant, tc.cleanupErr != nil)
 			assert.Equal(t, wantReferences, attributes["references"])
 			assert.NotContains(t, attributes, "references_truncated")
@@ -107,7 +110,42 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 	}
 }
 
-func capturedRevocationAudit(t *testing.T, capture *grantAuditLogHandler, errorKind string) map[string]any {
+func mutateDeletedGrant(grant *storage.UserGrant, validUntil time.Time) {
+	grant.ID = id.NewGrantID()
+	grant.Principal = id.NewPrincipal("different-owner")
+	grant.AgentID = id.NewAgentID()
+	*grant.ValidUntil = validUntil.Add(time.Hour)
+	grant.UpdatedAt = time.Now()
+	grant.GrantedPermissionSets[0].PermissionSetID = id.NewPermissionSetID()
+	grant.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+}
+
+func TestConsentRevocationSkipsReferencesWithoutInfoSink(t *testing.T) {
+	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID()}
+	grants := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{grant.ID: grant}}}
+	cleanupErr := errors.New("refresh cleanup unavailable")
+	refreshRepo := &mockConsentRefreshRepo{err: cleanupErr}
+	logger := &grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, &slog.HandlerOptions{Level: slog.LevelWarn})}
+	service := NewService(&mockAgentRepo{err: errors.New("unexpected reference read")}, newTestProviderService(&mockServiceRepo{}), grants, nil, refreshRepo, &mockPermissionSetService{}, slog.New(logger))
+	require.ErrorIs(t, service.RevokeConsentForPrincipal(t.Context(), grant.Principal, grant.AgentID), cleanupErr)
+	assert.NotContains(t, grants.grants, grant.ID)
+	assert.Empty(t, logger.records, "an attempted reference read would emit a warning")
+}
+
+type deadlineServiceRepo struct{ *mockServiceRepo }
+
+func (deadlineServiceRepo) GetByIDs(ctx context.Context, _ []id.ServiceID) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
+	watchdog := time.NewTimer(time.Second)
+	defer watchdog.Stop()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-watchdog.C:
+		return nil, errors.New("reference lookup did not reach its deadline")
+	}
+}
+
+func capturedRevocationAudit(t *testing.T, capture *grantAuditLogHandler, errorKind, referenceType string) map[string]any {
 	t.Helper()
 	var event map[string]any
 	var warnings []map[string]any
@@ -135,6 +173,7 @@ func capturedRevocationAudit(t *testing.T, capture *grantAuditLogHandler, errorK
 	} else {
 		require.Len(t, warnings, 1)
 		assert.Equal(t, errorKind, warnings[0]["error_kind"])
+		assert.Equal(t, referenceType, warnings[0]["reference_type"])
 		assert.NotContains(t, warnings[0], "error")
 		assert.NotContains(t, warnings[0], "event")
 	}
@@ -156,7 +195,11 @@ func assertRevokedGrantSnapshot(t *testing.T, attributes map[string]any, grant *
 	assert.Equal(t, revokedAt.UTC().Format(time.RFC3339Nano), attributes["revoked_at"])
 	if cleanupFailed {
 		assert.Equal(t, "failed", attributes["refresh_cleanup"])
-		assert.NotContains(t, attributes, "row_count")
+		keys := make([]string, 0, len(attributes))
+		for key := range attributes {
+			keys = append(keys, key)
+		}
+		assert.ElementsMatch(t, []string{"time", "level", "msg", "event", "principal", "agent_id", "grant_id", "valid_until", "updated_at", "granted_permission_sets", "revoked_at", "references", "refresh_cleanup"}, keys)
 	} else {
 		assert.NotContains(t, attributes, "refresh_cleanup")
 	}
