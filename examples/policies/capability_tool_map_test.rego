@@ -28,3 +28,7 @@ test_denies_mapped_tools_without_grant_context if {
 test_allows_requests_that_are_not_tool_calls if {
 	authz.result.action == "allow" with input as {"type": "mcp_initialize", "context": {}}
 }
+
+test_denies_non_mcp_traffic if {
+	authz.result.action == "deny" with input as {"type": "unknown", "context": granted}
+}

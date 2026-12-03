@@ -5,8 +5,8 @@ import rego.v1
 # Maps MCP tools to capability canonical IDs and allows a tool call only when the user's
 # grant holds the mapped capability. Requires ExtProc grant-context mode
 # (grant_context.enabled: true), which supplies input.context.granted_capabilities.
-# Deny by default: an unmapped tool, or a request without granted capabilities, is denied.
-# Requests that are not tool calls (initialize, tools/list) are allowed.
+# Deny by default: an unmapped tool, a request without granted capabilities, and non-MCP
+# traffic are denied. MCP requests that are not tool calls (initialize, tools/list) are allowed.
 
 tool_capabilities := {
 	"calendar_list_events": "google-calendar-view",
@@ -20,7 +20,8 @@ granted_capability(canonical_id) if {
 	capability.canonical_id == canonical_id
 }
 
-allow contains {"action": "allow", "reason": "not a tool call"} if {
+allow contains {"action": "allow", "reason": "MCP request that is not a tool call"} if {
+	startswith(input.type, "mcp_")
 	input.type != "mcp_tool_call"
 }
 

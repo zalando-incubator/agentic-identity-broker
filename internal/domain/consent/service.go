@@ -599,7 +599,7 @@ func (s *Service) validateGrantStructureWithResolved(_ context.Context, agent *s
 	psMandatoryServices := make(map[id.PermissionSetID][]id.ServiceID, len(resolvedSets))
 	for _, ps := range resolvedSets {
 		validServices := make(map[id.ServiceID]bool)
-		for _, ss := range capability.ServiceView(capability.Effective(ps, declaredEntries[ps.ID]), defs) {
+		for _, ss := range capability.ServiceView(effectiveWithinRequirements(agent, ps, declaredEntries[ps.ID], defs), defs) {
 			// When the agent has no service_requirements, all PS ServiceScopes are valid.
 			// When the agent has SR, only services in the intersection (PS ∩ SR) are valid.
 			if len(agentSRServiceIDs) == 0 || agentSRServiceIDs[ss.ServiceID] {
@@ -663,13 +663,35 @@ func deriveGrantedCapabilities(agent *storage.Agent, entries []ServiceInclusion,
 		if index < 0 {
 			return nil, fmt.Errorf("%w: permission set %s is not declared by the agent", ErrGrantValidation, entry.PermissionSetID)
 		}
-		capabilityIDs, err := capability.ForIncludedServices(capability.Effective(set, agent.PermissionSets[index]), defs, entry.IncludedServiceIDs)
+		capabilityIDs, err := capability.ForIncludedServices(effectiveWithinRequirements(agent, set, agent.PermissionSets[index], defs), defs, entry.IncludedServiceIDs)
 		if err != nil {
 			return nil, fmt.Errorf("%w: permission set %s: %w", ErrInvalidServiceInclusion, entry.PermissionSetID, err)
 		}
 		granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, GrantedCapabilityIDs: capabilityIDs})
 	}
 	return granted, nil
+}
+
+// effectiveWithinRequirements returns the agent's effective capabilities of set. An agent with
+// service requirements can only be granted services among them, so capabilities that need
+// any other service are left out, as consent ignored set services outside the requirements
+// before capabilities existed.
+func effectiveWithinRequirements(agent *storage.Agent, set *storage.PermissionSet, entry storage.AgentPermissionSetEntry, defs capability.Definitions) []capability.EffectiveCapability {
+	effective := capability.Effective(set, entry)
+	if len(agent.ServiceRequirements) == 0 {
+		return effective
+	}
+	required := make(map[id.ServiceID]bool, len(agent.ServiceRequirements))
+	for _, requirement := range agent.ServiceRequirements {
+		required[requirement.ServiceID] = true
+	}
+	within := make([]capability.EffectiveCapability, 0, len(effective))
+	for _, candidate := range effective {
+		if !slices.ContainsFunc(defs[candidate.CapabilityID].ServiceIDs(), func(serviceID id.ServiceID) bool { return !required[serviceID] }) {
+			within = append(within, candidate)
+		}
+	}
+	return within
 }
 
 func grantMatchesRequest(grant *storage.UserGrant, req *GrantRequest, granted []storage.GrantedPermissionSetEntry) bool {

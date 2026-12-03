@@ -2973,6 +2973,19 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 			"write needs the excluded service B and is not granted")
 	})
 
+	t.Run("ignores a mandatory capability on a service outside the agent's service requirements", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.agent.ServiceRequirements = []storage.ServiceRequirement{
+			{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional},
+			{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional},
+		}
+		grant, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB))
+		require.NoError(t, err, "consent ignored set services outside the requirements before capabilities existed (US2.3)")
+		assert.Equal(t, []id.CapabilityID{f.read, f.write}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs,
+			"audit needs service C, which the agent does not require, so it is never granted")
+	})
+
 	t.Run("omits a capability the agent entry does not list", func(t *testing.T) {
 		t.Parallel()
 		f := newCapabilityConsentFixture()
@@ -3006,17 +3019,6 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 				}
 			},
 			included: func(f *capabilityConsentFixture) []id.ServiceID { return []id.ServiceID{f.serviceA} },
-		},
-		{
-			name: "mandatory capability needs a service outside the agent's service requirements",
-			mutate: func(f *capabilityConsentFixture) {
-				f.agent.ServiceRequirements = []storage.ServiceRequirement{
-					{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional},
-					{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional},
-				}
-			},
-			included: func(f *capabilityConsentFixture) []id.ServiceID { return []id.ServiceID{f.serviceA, f.serviceB} },
-			cause:    capability.ErrMandatoryCapabilityExcluded,
 		},
 		{
 			name: "two-service capability with only one service included",
