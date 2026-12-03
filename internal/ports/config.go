@@ -993,18 +993,19 @@ type ClaimExtractionConfig struct {
 // It does not control ExtProc request/tool authorization in internal/extproc, which is a
 // separate service boundary with its own configuration schema.
 type AuthorizationConfig struct {
-	// Type specifies the broker-side authorization method: "cel" (implemented) or "opa"
-	// (reserved for a future broker-side design).
+	// Type specifies the broker-side authorization method. Only "cel" is supported; any other
+	// value, including "opa", fails startup. OPA authorization is available only on impersonation
+	// rules (oauth2_authorization_server.impersonation.rules[].authorization).
 	// Default: "cel"
-	Type string `mapstructure:"type" validate:"required,oneof=cel opa"`
+	Type string `mapstructure:"type" validate:"required,oneof=cel"`
 
 	// CEL contains CEL-based authorization configuration.
 	// This is used when Type is "cel".
 	CEL CELAuthorizationConfig `mapstructure:"cel"`
 
-	// OPA contains broker-side OPA authorization configuration.
-	// Reserved for future broker token-exchange authorization. Currently ignored.
-	// This is distinct from the ExtProc OPA authorizer used by cmd/extproc-token-exchange.
+	// OPA is not read: third-party token-exchange authorization is CEL-only. It is distinct from
+	// the ExtProc OPA authorizer used by cmd/extproc-token-exchange and from the impersonation OPA
+	// engine.
 	OPA OPAAuthorizationConfig `mapstructure:"opa"`
 }
 

@@ -1312,6 +1312,14 @@ func TestValidateRejectsOrdinaryExchangeOPA(t *testing.T) {
 	err := tokenexchange.ValidateAuthorizationType(ports.AuthorizationConfig{Type: "opa"})
 	require.Error(t, err)
 	assert.Equal(t, "token_exchange.authorization.type: OPA is supported only on impersonation rules", err.Error())
+	for _, value := range []string{"OPA", "Opa"} {
+		err = tokenexchange.ValidateAuthorizationType(ports.AuthorizationConfig{Type: value})
+		assert.EqualError(t, err, "token_exchange.authorization.type: OPA is supported only on impersonation rules", value)
+	}
+	for _, value := range []string{"rego", "CEL", "cel "} {
+		err = tokenexchange.ValidateAuthorizationType(ports.AuthorizationConfig{Type: value})
+		assert.EqualError(t, err, `token_exchange.authorization.type: must be "cel"`, value)
+	}
 	assert.NoError(t, tokenexchange.ValidateAuthorizationType(ports.AuthorizationConfig{Type: "cel"}))
 	assert.NoError(t, tokenexchange.ValidateAuthorizationType(ports.AuthorizationConfig{}))
 }

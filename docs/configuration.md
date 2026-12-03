@@ -1844,9 +1844,11 @@ See the [OPA policy reference](reference/token-exchange.md#opa-impersonation-pol
 input, decision, built-ins, update behavior, and operational guidance, and
 `examples/config/impersonation-opa.yaml` for a complete example.
 
-**Upgrade note:** an explicit `token_exchange.authorization.type: opa` now fails startup with
-`token_exchange.authorization.type: OPA is supported only on impersonation rules`. It was never
-implemented for ordinary exchange. Remove it or set it to `cel`.
+**Upgrade note:** `token_exchange.authorization.type` now accepts only `cel` (or no value).
+`opa`, in any letter case, fails startup with
+`token_exchange.authorization.type: OPA is supported only on impersonation rules`; any other value
+fails with `token_exchange.authorization.type: must be "cel"`. Such values were previously ignored,
+and OPA was never implemented for ordinary exchange. Remove the value or set it to `cel`.
 
 **Example** (`local` mode; the same issuer signs the credentials of two signed rules):
 

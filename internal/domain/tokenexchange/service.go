@@ -125,13 +125,18 @@ func NewTokenExchangeService(
 	}, nil
 }
 
-// ValidateAuthorizationType rejects an explicit OPA selection for ordinary third-party exchange,
-// which has no OPA engine. OPA is supported only on impersonation rules.
+// ValidateAuthorizationType accepts only CEL for ordinary third-party exchange, which has no OPA
+// engine; empty means the CEL default. OPA, in any letter case, is supported only on impersonation
+// rules, and every other value fails rather than being ignored.
 func ValidateAuthorizationType(cfg ports.AuthorizationConfig) error {
-	if cfg.Type == "opa" {
+	switch {
+	case cfg.Type == "" || cfg.Type == "cel":
+		return nil
+	case strings.EqualFold(cfg.Type, "opa"):
 		return errors.New("token_exchange.authorization.type: OPA is supported only on impersonation rules")
+	default:
+		return errors.New(`token_exchange.authorization.type: must be "cel"`)
 	}
-	return nil
 }
 
 // GrantResolver returns the resolver for exchange steps 2–9a over this service's
