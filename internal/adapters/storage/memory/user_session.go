@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -334,12 +335,29 @@ func (r *InMemoryUserSessionRepository) ListByPrincipal(ctx context.Context, pri
 	defer r.mu.RUnlock()
 
 	var sessions []*storage.UserSession
-	for _, session := range r.sessions {
-		if session.Principal == principal {
-			sessions = append(sessions, cloneUserSession(session))
-		}
+	for _, session := range r.principalSessionsNewestFirst(principal, false) {
+		sessions = append(sessions, cloneUserSession(session))
 	}
 	return sessions, nil
+}
+
+// principalSessionsNewestFirst matches the PostgreSQL ORDER BY created_at DESC.
+// The session ID breaks ties so the order does not depend on map iteration.
+// Callers must hold r.mu.
+func (r *InMemoryUserSessionRepository) principalSessionsNewestFirst(principal id.Principal, activeOnly bool) []*storage.UserSession {
+	var sessions []*storage.UserSession
+	for _, session := range r.sessions {
+		if session.Principal == principal && (!activeOnly || !session.RequiresReauthentication()) {
+			sessions = append(sessions, session)
+		}
+	}
+	slices.SortFunc(sessions, func(a, b *storage.UserSession) int {
+		if order := b.CreatedAt.Compare(a.CreatedAt); order != 0 {
+			return order
+		}
+		return strings.Compare(a.ID.String(), b.ID.String())
+	})
+	return sessions
 }
 
 func (r *InMemoryUserSessionRepository) ListSummariesByPrincipal(_ context.Context, principal id.Principal) ([]*storage.UserSessionSummary, error) {
@@ -349,12 +367,10 @@ func (r *InMemoryUserSessionRepository) ListSummariesByPrincipal(_ context.Conte
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	summaries := make([]*storage.UserSessionSummary, 0)
-	for _, session := range r.sessions {
-		if session.Principal == principal {
-			summary := storage.NewUserSessionSummary(session, "", 0)
-			summary.Scope = slices.Clone(summary.Scope)
-			summaries = append(summaries, summary)
-		}
+	for _, session := range r.principalSessionsNewestFirst(principal, false) {
+		summary := storage.NewUserSessionSummary(session, "", 0)
+		summary.Scope = slices.Clone(summary.Scope)
+		summaries = append(summaries, summary)
 	}
 	return summaries, nil
 }
@@ -366,10 +382,8 @@ func (r *InMemoryUserSessionRepository) ListActiveServiceIDsByPrincipal(_ contex
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	ids := make([]id.ServiceID, 0)
-	for _, session := range r.sessions {
-		if session.Principal == principal && !session.RequiresReauthentication() {
-			ids = append(ids, session.ServiceID)
-		}
+	for _, session := range r.principalSessionsNewestFirst(principal, true) {
+		ids = append(ids, session.ServiceID)
 	}
 	return ids, nil
 }
@@ -384,10 +398,8 @@ func (r *InMemoryUserSessionRepository) ListActiveByPrincipal(ctx context.Contex
 	defer r.mu.RUnlock()
 
 	var sessions []*storage.UserSession
-	for _, session := range r.sessions {
-		if session.Principal == principal && !session.RequiresReauthentication() {
-			sessions = append(sessions, cloneUserSession(session))
-		}
+	for _, session := range r.principalSessionsNewestFirst(principal, true) {
+		sessions = append(sessions, cloneUserSession(session))
 	}
 	return sessions, nil
 }
