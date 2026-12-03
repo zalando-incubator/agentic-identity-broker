@@ -353,7 +353,7 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 - [X] T138 Verify the E2E tests use Ginkgo and Gomega per `tests/e2e/README.md`
 - [X] T139 Verify the hierarchy Describe → Context → It
 - [X] T140 Verify the `// Spec: USx.y` comment references
-- [ ] T141 Run `just verify`, the full gate including `ginkgo -v ./tests/e2e/`, the ExtProc and docker suites, and the integration layers. All must pass
+- [X] T141 Run `just verify`, the full gate including `ginkgo -v ./tests/e2e/`, the ExtProc and docker suites, and the integration layers. All must pass
 
 ---
 
