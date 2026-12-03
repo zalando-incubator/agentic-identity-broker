@@ -114,20 +114,11 @@ func (s *Service) startPolicyEngine(cfg *ports.ImpersonationConfig, policySource
 		}
 	}
 	engine := cfg.OPA
+	if err := ValidateOPAEngine(engine, len(decisions) > 0); err != nil {
+		return under(opaEngineField, err)
+	}
 	if len(decisions) == 0 {
-		if engine != (ports.ImpersonationOPAEngineConfig{}) {
-			return fmt.Errorf("%s: must be absent or empty when no rule selects authorization.type \"opa\"", opaEngineField)
-		}
 		return nil
-	}
-	if engine == (ports.ImpersonationOPAEngineConfig{}) {
-		return fmt.Errorf("%s: required when a rule selects authorization.type \"opa\"", opaEngineField)
-	}
-	if (engine.Policy.ConfigFile == "") == (engine.Policy.Path == "") {
-		return fmt.Errorf("%s: policy: exactly one of policy.config_file and policy.path is required", opaEngineField)
-	}
-	if t := engine.StartupTimeout; t != 0 && (t < time.Second || t > 5*time.Minute) {
-		return fmt.Errorf("%s.startup_timeout: must be between 1s and 5m", opaEngineField)
 	}
 	if engine.StartupTimeout == 0 {
 		engine.StartupTimeout = defaultStartupTimeout

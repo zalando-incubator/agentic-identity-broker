@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -1087,73 +1086,32 @@ func validateImpersonationConfig(cfg *ports.ImpersonationConfig, mode servermode
 			return err
 		}
 	}
-	return validateImpersonationOPAEngine(&cfg.OPA, opaRules, base+".opa")
-}
-
-// validateImpersonationOPAEngine checks the shared OPA engine block on its raw values: it is
-// required when a rule selects OPA and must be absent or empty otherwise. Defaults apply at use.
-func validateImpersonationOPAEngine(engine *ports.ImpersonationOPAEngineConfig, opaRules bool, field string) error {
-	if !opaRules {
-		if *engine != (ports.ImpersonationOPAEngineConfig{}) {
-			return formatValidationError(field, "", "absent or empty when no rule selects authorization.type \"opa\"", nil)
-		}
-		return nil
-	}
-	if *engine == (ports.ImpersonationOPAEngineConfig{}) {
-		return formatValidationError(field, "", "required when a rule selects authorization.type \"opa\"", nil)
-	}
-	configFile, path := engine.Policy.ConfigFile, engine.Policy.Path
-	if (configFile == "") == (path == "") {
-		return formatValidationError(field+".policy", "", "exactly one of policy.config_file and policy.path", nil)
-	}
-	if configFile != "" && !filepath.IsAbs(configFile) {
-		return formatValidationError(field+".policy.config_file", "", "an absolute path", nil)
-	}
-	if path != "" && !filepath.IsAbs(path) {
-		return formatValidationError(field+".policy.path", "", "an absolute path", nil)
-	}
-	if t := engine.StartupTimeout; t != 0 && (t < time.Second || t > 5*time.Minute) {
-		return formatValidationError(field+".startup_timeout", t.String(), "a duration between 1s and 5m", nil)
+	if err := impersonation.ValidateOPAEngine(cfg.OPA, opaRules); err != nil {
+		return impersonationFieldError(base+".opa", err)
 	}
 	return nil
 }
 
-var regoIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+// impersonationFieldError reports a domain configuration field error under base.
+func impersonationFieldError(base string, err error) error {
+	var fieldErr *impersonation.ConfigFieldError
+	if !errors.As(err, &fieldErr) {
+		return formatValidationError(base, "", "valid configuration", err)
+	}
+	field := base
+	if fieldErr.Field != "" {
+		field += "." + fieldErr.Field
+	}
+	return formatValidationError(field, fieldErr.Value, fieldErr.Expected, nil)
+}
 
 // validateImpersonationAuthorization checks that a rule selects exactly one engine block.
 func validateImpersonationAuthorization(rule *ports.ImpersonationRuleConfig, rbase string) error {
-	prefix := fmt.Sprintf("%s (%s).authorization", rbase, rule.Name)
-	auth := rule.Authorization
-	switch auth.Type {
-	case "cel":
-		if auth.OPA != (ports.ImpersonationRuleOPADecision{}) {
-			return formatValidationError(prefix+".opa", "", "empty when authorization.type is \"cel\"", nil)
-		}
-		if auth.CEL.Expression == "" {
-			return formatValidationError(rbase+".authorization.cel.expression", "", "non-empty CEL authorization expression", nil)
-		}
-		if t := auth.CEL.EvaluationTimeout; t != 0 && (t < 10*time.Millisecond || t > 5*time.Second) {
-			return formatValidationError(rbase+".authorization.cel.evaluation_timeout", t.String(), "a duration between 10ms and 5s", nil)
-		}
-	case "opa":
-		if auth.CEL != (ports.CELAuthorizationConfig{}) {
-			return formatValidationError(prefix+".cel", "", "empty when authorization.type is \"opa\"", nil)
-		}
-		if pkg := auth.OPA.Package; pkg != "" {
-			for _, segment := range strings.Split(pkg, ".") {
-				if !regoIdentifier.MatchString(segment) {
-					return formatValidationError(prefix+".opa.package", pkg, "a dot-separated Rego package path", nil)
-				}
-			}
-		}
-		if decision := auth.OPA.Decision; decision != "" && !regoIdentifier.MatchString(decision) {
-			return formatValidationError(prefix+".opa.decision", decision, "a Rego identifier", nil)
-		}
-		if t := auth.OPA.EvaluationTimeout; t != 0 && (t < 10*time.Millisecond || t > 5*time.Second) {
-			return formatValidationError(prefix+".opa.evaluation_timeout", t.String(), "a duration between 10ms and 5s", nil)
-		}
-	default:
-		return formatValidationError(prefix+".type", auth.Type, "'cel' or 'opa'", nil)
+	if err := impersonation.ValidateAuthorization(rule.Authorization); err != nil {
+		return impersonationFieldError(fmt.Sprintf("%s (%s).authorization", rbase, rule.Name), err)
+	}
+	if rule.Authorization.Type == "cel" && rule.Authorization.CEL.Expression == "" {
+		return formatValidationError(rbase+".authorization.cel.expression", "", "non-empty CEL authorization expression", nil)
 	}
 	return nil
 }

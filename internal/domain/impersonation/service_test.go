@@ -875,7 +875,7 @@ func TestNewServiceRequiresAnEngineForOPARules(t *testing.T) {
 		return configurableJWKSProvider{set: h.keyset}, nil
 	}
 	_, err := NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", sourceFactory(h.source), "https://broker.example.com")
-	assert.ErrorContains(t, err, `oauth2_authorization_server.impersonation.opa: required when a rule selects authorization.type "opa"`)
+	assert.ErrorContains(t, err, `oauth2_authorization_server.impersonation.opa: must be present when a rule selects authorization.type "opa"`)
 
 	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{Path: "/policy"}}
 	_, err = NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", nil, "https://broker.example.com")
