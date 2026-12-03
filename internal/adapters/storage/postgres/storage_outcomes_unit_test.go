@@ -164,6 +164,30 @@ func TestPermissionSetRepositoryDeleteRetryOutcomes(t *testing.T) {
 	}
 }
 
+func TestCountPendingByAgentRowIterationErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		kind storage.ErrorKind
+	}{
+		{name: "deadline", err: context.DeadlineExceeded, kind: storage.ErrorKindTimeout},
+		{name: "wrapped deadline", err: fmt.Errorf("iteration: %w", context.DeadlineExceeded), kind: storage.ErrorKindTimeout},
+		{name: "connection failure", err: errors.New("connection lost"), kind: storage.ErrorKindConnection},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			adapter := newUnitTestSigningKeyRepo(t, signingKeyRepoTestConfig{rowsErr: tc.err}).adapter
+			counts, err := NewToolApprovalRepository(adapter).CountPendingByAgent(context.Background())
+			require.ErrorIs(t, err, tc.err)
+			assert.Nil(t, counts, "a failed count must not return partial counts")
+			var storageErr *storage.StorageError
+			require.ErrorAs(t, err, &storageErr)
+			assert.Equal(t, tc.kind, storageErr.Kind)
+			assert.Equal(t, "CountPendingToolApprovalsByAgent", storageErr.Operation)
+		})
+	}
+}
+
 func TestAgentRepositoryRowIterationErrors(t *testing.T) {
 	for _, operation := range []string{"ListAgents", "GetAgentsByIDs"} {
 		t.Run(operation, func(t *testing.T) {

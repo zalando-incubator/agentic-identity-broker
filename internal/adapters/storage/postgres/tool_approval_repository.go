@@ -1010,7 +1010,11 @@ func (r *ToolApprovalRepository) CountPendingByAgent(ctx context.Context) (_ map
 		counts[agentID] = count
 	}
 	if err := rows.Err(); err != nil {
-		return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, err, "error iterating pending approval counts")
+		kind := storage.ErrorKindConnection
+		if errors.Is(err, context.DeadlineExceeded) {
+			kind = storage.ErrorKindTimeout
+		}
+		return nil, storage.NewStorageError(operation, kind, err, "error iterating pending approval counts")
 	}
 	return counts, nil
 }
