@@ -9,7 +9,7 @@ The API is in [data-model.md](../data-model.md#domain-event-definition). Contrac
 - `MustDefine` is called only in package-level `var` declarations of the emitting service package.
 - A definition is passed to the logger as the value of the key `event` and nowhere else.
 - `Definition` implements `slog.LogValuer` and `fmt.Stringer`. Both return the identifier.
-- The package imports only the standard library.
+- The package imports only the standard library and `internal/domain/id` for typed event references.
 
 A guard test (`internal/adapters/telemetry`, beside `TestLoggedPrincipalsAreTyped`) type-checks
 every `log/slog` call in `internal/` and `cmd/`, except ExtProc. It fails when a `domainevent.Definition`

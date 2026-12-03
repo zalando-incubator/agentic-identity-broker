@@ -121,14 +121,16 @@ What does not transfer:
    ports during the operation, at the latest before it writes the audit record. The ledger handler
    does not resolve names, so that stdout, OpenTelemetry, and the ledger row carry the same fact
    (Decision 1 of the ledger ADR). A related object that is already deleted, or a read that fails,
-   gives no entry for that object. The service does not fail, delay, or retry the operation for a
-   name. A failed read is logged one time as a `Warn` diagnostic record with an `error_kind`.
+   gives no entry for that object. For grant revocation, the reads run after commit under a shared
+   250 ms deadline. The response waits for the reads, but read failures do not change the result
+   and the service does not retry them. Each failed read produces one `Warn` diagnostic record
+   with an `error_kind`. If no sink accepts the audit level, the service skips the reads.
 
 7. **One type renders all sinks.** `internal/domain/domainevent` provides the reference value and
    a collection that applies Decisions 1 and 5. The collection implements `slog.LogValuer` and
    resolves to a list of string maps, not structs. The OpenTelemetry slog bridge renders a struct
-   in a slice as a formatted string. A map renders as a structured log attribute. Stdout and the
-   ledger encode the same list as JSON.
+   in a slice as a formatted string. A map renders as a structured log attribute. JSON stdout
+   (`log.format=json`) and the ledger encode the same list as JSON. Text stdout formats the list as text.
 
 8. **A recorded name never changes.** The ledger row is immutable (Decision 9 of the ledger ADR). A
    later rename or deletion of the object does not change the entry. Rows stored before this

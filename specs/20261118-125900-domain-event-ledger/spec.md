@@ -184,6 +184,11 @@ The record on stdout, as LOGGING.md prescribes. It is the same with the ledger o
       "included_service_ids": ["880e8400-e29b-41d4-a716-446655440002"]
     }
   ],
+  "references": [
+    {"type": "agent", "id": "550e8400-e29b-41d4-a716-446655440000", "display_name": "Data Analysis Assistant"},
+    {"type": "permission_set", "id": "770e8400-e29b-41d4-a716-446655440001", "display_name": "GitHub Read Access"},
+    {"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "GitHub"}
+  ],
   "revoked_at": "2026-11-12T10:15:00.123Z",
   "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
   "actor": "alice@example.com"
@@ -202,10 +207,13 @@ The record on stdout, as LOGGING.md prescribes. It is the same with the ledger o
 | `principal` | `alice@example.com` |
 | `actor` | `alice@example.com` |
 | `trace_id` | `4bf92f3577b34da6a3ce929d0e0e4736` |
-| `attributes` | `{"agent_id": "550e8400-…", "grant_id": "990e8400-…", "granted_permission_sets": [{"permission_set_id": "770e8400-…", "included_service_ids": ["880e8400-…"]}], "revoked_at": "2026-11-12T10:15:00.123Z"}` |
+| `attributes` | `{"agent_id": "550e8400-…", "grant_id": "990e8400-…", "granted_permission_sets": [{"permission_set_id": "770e8400-…", "included_service_ids": ["880e8400-…"]}], "references": [{"type": "agent", "id": "550e8400-…", "display_name": "Data Analysis Assistant"}, {"type": "permission_set", "id": "770e8400-…", "display_name": "GitHub Read Access"}, {"type": "service", "id": "880e8400-…", "display_name": "GitHub"}], "revoked_at": "2026-11-12T10:15:00.123Z"}` |
 
 `occurred_at` preserves the record's instant at PostgreSQL's microsecond precision: `.123456789Z`
 becomes `.123456Z` by truncation, not rounding. See [timestamp precision](./data-model.md#timestamp-precision).
+
+When an operator later renames the agent to *Research Assistant* and deletes it, the stored row
+still contains *Data Analysis Assistant* and the original agent ID.
 
 **Step 5 — 10:16:00: Alice revokes the grant again**
 
@@ -403,6 +411,11 @@ The row contains the request identities and the full deletion audit snapshot:
         "permission_set_id": "770e8400-e29b-41d4-a716-446655440001",
         "included_service_ids": ["880e8400-e29b-41d4-a716-446655440002"]
       }
+    ],
+    "references": [
+      {"type": "agent", "id": "550e8400-e29b-41d4-a716-446655440000", "display_name": "Data Analysis Assistant"},
+      {"type": "permission_set", "id": "770e8400-e29b-41d4-a716-446655440001", "display_name": "GitHub Read Access"},
+      {"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "GitHub"}
     ],
     "revoked_at": "2026-11-12T10:25:00.123456789Z",
     "refresh_cleanup": "failed"
