@@ -166,17 +166,7 @@ If metrics are enabled, use the exported OpenTelemetry instruments. The broker d
 | `oauth2session.proactive_refresh.dropped` | Counter | Background refresh attempts dropped under load. |
 | `oauth2session.proactive_refresh.failed{service_id, failure_detail}` | Counter | Accepted background refresh attempts that failed, with the same `failure_detail` codes. |
 
-Earlier releases export these instruments under Prometheus-style names: `oauth2_sessions`, `session_sweep_duration_seconds`, `session_sweep_refreshed_total`, `session_sweep_skipped_total`, `session_sweep_failed_total`, `proactive_refresh_triggered_total`, `proactive_refresh_dropped_total`, and `proactive_refresh_failed_total`, in the order of the table. A broker exports one name or the other, never both. While a dashboard or alert covers releases on both sides of the rename, query both names and combine them with `or` inside the aggregation:
-
-```promql
-max by (service_id, expiry, refreshable) (oauth2_sessions or oauth2session_sessions)
-
-sum by (service_id, failure_detail) (
-  increase(session_sweep_failed_total[1h]) or increase(oauth2session_sweep_failed_total[1h])
-)
-```
-
-Adding two aggregations with `+` returns nothing while one of the names has no data.
+Earlier releases export these instruments under Prometheus-style names: `oauth2_sessions`, `session_sweep_duration_seconds`, `session_sweep_refreshed_total`, `session_sweep_skipped_total`, `session_sweep_failed_total`, `proactive_refresh_triggered_total`, `proactive_refresh_dropped_total`, and `proactive_refresh_failed_total`, in the order of the table. A broker exports one name or the other, never both.
 
 `service_id` is the service's canonical ID when one is set, otherwise its UUID. Canonical IDs are unique and never look like UUIDs, so each value names one service. Earlier releases reported the UUID for every service. Setting or changing a canonical ID starts new series for that service, so a query whose window spans the change sees both values. The counters look the canonical ID up when they record, and the gauge once per export; both use the UUID if that read fails. Logs keep the UUID in `service_id`.
 
