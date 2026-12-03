@@ -20,6 +20,7 @@ type fakeScreenshotPage struct {
 	waitCalls       int
 	evaluateCalls   []string
 	screenshotCalls int
+	screenshotOpts  []playwright.PageScreenshotOptions
 }
 
 func (f *fakeScreenshotPage) WaitForLoadState(options ...playwright.PageWaitForLoadStateOptions) error {
@@ -34,6 +35,7 @@ func (f *fakeScreenshotPage) Evaluate(expression string, arg ...any) (any, error
 
 func (f *fakeScreenshotPage) Screenshot(options ...playwright.PageScreenshotOptions) ([]byte, error) {
 	f.screenshotCalls++
+	f.screenshotOpts = append(f.screenshotOpts, options...)
 	if f.screenshotData == nil {
 		f.screenshotData = []byte("fake-image")
 	}
@@ -96,4 +98,16 @@ func TestCaptureScreenshot_ReturnsErrorOnNonTimeoutLoadFailure(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "failed waiting for network idle before screenshot load-failure")
 	assert.Equal(t, 0, page.screenshotCalls)
+}
+
+func TestCaptureScreenshot_HidesTransientToastNotifications(t *testing.T) {
+	t.Parallel()
+
+	page := &fakeScreenshotPage{}
+
+	require.NoError(t, captureScreenshot(page, t.TempDir(), "toast-hidden"))
+
+	require.Len(t, page.screenshotOpts, 1)
+	require.NotNil(t, page.screenshotOpts[0].Style)
+	assert.Contains(t, *page.screenshotOpts[0].Style, `[role="region"][aria-label="Notifications"]`)
 }

@@ -37,7 +37,9 @@ import (
 
 const screenshotWaitTimeoutMs = 10_000
 
-const screenshotDynamicStyle = "[data-screenshot-dynamic] { display: none !important; }"
+// Toasts auto-dismiss on a timer, so how many are stacked at capture time
+// varies between runs. Tests assert toasts directly; captures omit them.
+const screenshotDynamicStyle = `[data-screenshot-dynamic], [role="region"][aria-label="Notifications"] { display: none !important; }`
 
 type screenshotPage interface {
 	WaitForLoadState(options ...playwright.PageWaitForLoadStateOptions) error
