@@ -548,7 +548,7 @@ Separate token-exchange diagnostic fields distinguish missing and expired grants
 The event excludes routing audiences, issuer URLs, free-form failure categories, credentials, issued access tokens, and signing keys.
 
 Rules decided by OPA add `authorization_engine` (`cel` or `opa`), and for OPA
-`policy_revision` and `policy_admission_id`, which identify the deciding policy revision even
+`policy_label` and `policy_admission_id`, which identify the deciding policy revision even
 when bundle manifest revisions are empty or reused.
 
 See [Configuration](/docs/configuration) and

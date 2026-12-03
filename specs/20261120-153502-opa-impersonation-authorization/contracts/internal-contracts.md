@@ -15,12 +15,12 @@ These seams are internal and need no sign-off by themselves. Their visible effec
 OPA ImpersonationOPAEngineConfig `mapstructure:"opa"`
 
 type ImpersonationOPAEngineConfig struct {
-	Policy         ImpersonationOPAPolicySource `mapstructure:"policy"`
+	Policy         ImpersonationOPAPolicyLocation `mapstructure:"policy"`
 	StartupTimeout time.Duration                `mapstructure:"startup_timeout"`
 }
 
 // Exactly one member is set.
-type ImpersonationOPAPolicySource struct {
+type ImpersonationOPAPolicyLocation struct {
 	ConfigFile string `mapstructure:"config_file"`
 	Path       string `mapstructure:"path"`
 }
@@ -182,7 +182,7 @@ type PolicySourceFactory func(cfg ports.ImpersonationOPAEngineConfig,
 - Error mapping: `ErrPolicyEvaluationFailed` → `serverError("authorization evaluation failed")` with
   `client_authorization/opa_evaluation_failed`; `ErrPolicyDecisionInvalid` → same response with
   `client_authorization/opa_decision_invalid`; both are `abort` results.
-- `AuditRecord` gains `AuthorizationEngine`, `PolicyRevision`, and `PolicyAdmissionID`, logged on the
+- `AuditRecord` gains `AuthorizationEngine`, `PolicyLabel`, and `PolicyAdmissionID`, logged on the
   existing `impersonation.decision.recorded` event.
 - CEL principal and email extraction on an OPA rule uses `defaultEvaluationTimeout` (100 ms,
   `cel.go`), because an OPA rule has no CEL timeout; `authorization.opa.evaluation_timeout` bounds

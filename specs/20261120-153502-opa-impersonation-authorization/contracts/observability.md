@@ -71,14 +71,14 @@ constructor errors are logged once at `Warn`.
 
 | Message | `event` | Level | Attributes |
 | --- | --- | --- | --- |
-| `impersonation policy revision admitted` | `oauth2_server.impersonation_policy.revision_admitted` | Info | `policy_revision`, `policy_admission_id`, `bundle_count`, `rule_count`, `duration_ms` |
-| `impersonation policy revision rejected` | `oauth2_server.impersonation_policy.revision_rejected` | Warn | `rule` (first failing rule, for `decision_absent` only), `policy_revision`, `reason` (closed set above), `error_kind`; for `prohibited_builtin` also `builtin` (built-in name) |
+| `impersonation policy revision admitted` | `oauth2_server.impersonation_policy.revision_admitted` | Info | `policy_label`, `policy_admission_id`, `bundle_count`, `rule_count`, `duration_ms` |
+| `impersonation policy revision rejected` | `oauth2_server.impersonation_policy.revision_rejected` | Warn | `rule` (first failing rule, for `decision_absent` only), `policy_label`, `reason` (closed set above), `error_kind`; for `prohibited_builtin` also `builtin` (built-in name) |
 | `impersonation policy not ready` | `oauth2_server.impersonation_policy.startup_failed` | Error | `reason` (`timeout`, `bootstrap_invalid`, `local_bundle_invalid`), `rule` (last rejecting rule, when known), `duration_ms` |
-| `impersonation policy loaded from local bundle` | `oauth2_server.impersonation_policy.local_mode` | Info | `policy_revision`, `file_count`; once at startup in local mode. Message states that policy and data change only on restart (spec clarification 2026-11-24) |
+| `impersonation policy loaded from local bundle` | `oauth2_server.impersonation_policy.local_mode` | Info | `policy_label`, `file_count`; once at startup in local mode. Message states that policy and data change only on restart (spec clarification 2026-11-24) |
 | `impersonation policy bundle download failed` | `oauth2_server.impersonation_policy.bundle_download_failed` | Warn | `bundle`, `error_kind` (`http_status`, `transport`, `invalid_bundle`); at most once per minute per bundle while failures last; never URL, response body, or credentials |
 | `impersonation policy bundle token unavailable` | `oauth2_server.impersonation_policy.token_unavailable` | Warn | `reason` (`unreadable`, `file_too_large`, `empty`), at most once per minute while the condition lasts; never the path's contents |
 
-`policy_revision` is the sorted `<bundle>=<manifest revision>` list joined with `,`; a bundle without a
+`policy_label` is the sorted `<bundle>=<manifest revision>` list joined with `,`; a bundle without a
 revision contributes `<bundle>=`. Raw OPA errors are not logged when they can contain bootstrap
 values; compile errors log only the module path and the error class.
 
@@ -99,7 +99,7 @@ adds three attributes, set on every record after rule selection:
 | Attribute | Values |
 | --- | --- |
 | `authorization_engine` | `cel`, `opa`, or absent when no rule reached authorization |
-| `policy_revision` | OPA only: the evaluated revision's operator manifest-label string |
+| `policy_label` | OPA only: the evaluated revision's operator manifest-label string |
 | `policy_admission_id` | OPA only: the evaluated immutable revision's broker admission identifier |
 
 Existing attributes keep their meaning.

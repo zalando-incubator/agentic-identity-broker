@@ -43,12 +43,12 @@ func TestMixedRulesUseOneRevisionPerRequest(t *testing.T) {
 	outcome, err := svc.Impersonate(context.Background(), h.request(h.signed("alice@example.com", nil)), h.target)
 	require.NoError(t, err, "a swap during the request does not change later rules' revision")
 	assert.Equal(t, "second", outcome.Audit.SelectedRule)
-	assert.Equal(t, "bundle=r1", outcome.Audit.PolicyRevision)
+	assert.Equal(t, "bundle=r1", outcome.Audit.PolicyLabel)
 	assert.Zero(t, second.evaluations("second"))
 
 	outcome, err = svc.Impersonate(context.Background(), h.request(h.signed("alice@example.com", nil)), h.target)
 	assert.Equal(t, "access_denied", exchangeError(t, err).Code(), "the next request reads the new revision")
-	assert.Equal(t, "bundle=r2", outcome.Audit.PolicyRevision)
+	assert.Equal(t, "bundle=r2", outcome.Audit.PolicyLabel)
 }
 
 func TestMixedRulesKeepDelegationTerminal(t *testing.T) {

@@ -1828,7 +1828,7 @@ token endpoint and the AWS, GCP and Azure metadata or STS endpoints) are not tra
 **Local mode** (`policy.path`) reads a bundle directory once at startup: `*.rego` modules,
 `data.json`, `data.yaml`, or `data.yml` documents, and an optional root `.manifest`, at most
 1,000 files and 16 MiB. Any other file fails startup naming its relative path. The manifest
-`revision` becomes the `policy_revision` label (`local=<revision>`). Nothing is polled; policy
+`revision` becomes the `policy_label` label (`local=<revision>`). Nothing is polled; policy
 and data change only on restart. Use managed mode for live governance updates.
 
 **Readiness.** The broker starts only after it admits a revision that contains every configured

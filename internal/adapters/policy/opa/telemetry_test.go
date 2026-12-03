@@ -121,7 +121,7 @@ func TestRevisionMetricsAndLogs(t *testing.T) {
 	c := captureTelemetry(t)
 	server := newBundleServer(t)
 	server.publish(t, "impersonation", "r1", map[string]string{"/p.rego": allowPolicy}, governance(true))
-	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{
+	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{
 		ConfigFile: server.bootstrap(t, "    credentials:\n      bearer: {token: "+telemetryMarker+"}\n", "impersonation"),
 	}}, []ports.ImpersonationPolicyDecisionRef{governedDecision}, requireDecisions("governed"), c.logger())
 	require.NoError(t, err)

@@ -382,7 +382,7 @@ func (h *OAuth2TokenHandler) logImpersonationDecision(ctx context.Context, recor
 		attrs = append(attrs, "authorization_engine", record.AuthorizationEngine)
 	}
 	if record.PolicyAdmissionID != "" {
-		attrs = append(attrs, "policy_revision", record.PolicyRevision, "policy_admission_id", record.PolicyAdmissionID)
+		attrs = append(attrs, "policy_label", record.PolicyLabel, "policy_admission_id", record.PolicyAdmissionID)
 	}
 	if requestID := httpctx.RequestIDFromContext(ctx); requestID != "" {
 		attrs = append(attrs, "request_id", requestID)

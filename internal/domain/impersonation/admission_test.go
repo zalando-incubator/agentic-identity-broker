@@ -36,7 +36,7 @@ func TestOPAAdmission(t *testing.T) {
 func TestOPAAdmissionReceivesOnlyOPARules(t *testing.T) {
 	cfg := testImpersonationConfig("cel-rule", "opa-rule")
 	cfg.Rules[1].Authorization = ports.ImpersonationAuthorizationConfig{Type: "opa"}
-	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{Path: "/policy"}}
+	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: "/policy"}}
 
 	var refs []ports.ImpersonationPolicyDecisionRef
 	var admission ports.ImpersonationPolicyAdmission

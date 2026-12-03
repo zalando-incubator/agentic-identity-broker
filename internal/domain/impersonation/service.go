@@ -180,7 +180,7 @@ type AuditRecord struct {
 	SubjectIdentity          string   // represented subject: extracted principal for humans, target UUID for agents
 	OAuthErrorCode           string   // OAuth2 error code on failure
 	AuthorizationEngine      string   // "cel" or "opa" once a rule reached authorization
-	PolicyRevision           string   // OPA only: the deciding revision's manifest label
+	PolicyLabel              string   // OPA only: the deciding revision's manifest label
 	PolicyAdmissionID        string   // OPA only: the deciding revision's admission identifier
 }
 
@@ -255,7 +255,7 @@ type ruleResult struct {
 	issuerRoles []string
 
 	engine            string
-	policyRevision    string
+	policyLabel       string
 	policyAdmissionID string
 }
 
@@ -263,7 +263,7 @@ type ruleResult struct {
 func (r *ruleResult) recordAuthorization(authz authorization) {
 	r.engine = authz.engine()
 	if opa, ok := authz.(opaAuthorization); ok {
-		r.policyRevision = opa.revision.Label()
+		r.policyLabel = opa.revision.Label()
 		r.policyAdmissionID = opa.revision.AdmissionID()
 	}
 }
@@ -541,7 +541,7 @@ func successAudit(targetAgentID string, res *ruleResult) AuditRecord {
 		SubjectIdentity:          res.subject,
 		SubjectCategory:          res.category,
 		AuthorizationEngine:      res.engine,
-		PolicyRevision:           res.policyRevision,
+		PolicyLabel:              res.policyLabel,
 		PolicyAdmissionID:        res.policyAdmissionID,
 	}
 }
@@ -560,7 +560,7 @@ func failureAudit(targetAgentID string, res *ruleResult, err *tokenexchange.Toke
 		record.SubjectIdentity = res.subject
 		record.SubjectCategory = res.category
 		record.AuthorizationEngine = res.engine
-		record.PolicyRevision = res.policyRevision
+		record.PolicyLabel = res.policyLabel
 		record.PolicyAdmissionID = res.policyAdmissionID
 	}
 	return record

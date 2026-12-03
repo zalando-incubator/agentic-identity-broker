@@ -1746,11 +1746,11 @@ As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires,
 
 **Agent-Subject Token**: An Impersonated Broker Token produced by Self-Agent Issuance: reserved `sub == agent_id == target UUID` and the existing `act`, without a category claim. Third-party exchange and subject-token approval authentication detect it with the boolean CEL detector `token_exchange.claim_extraction.agent_subject_expression` (default: guarded `sub == agent_id`; a replacement must reference `subject_token.sub`) and reject it before human state access; a non-matching replacement removes that guarantee. This detector is unrelated to the issuance binding controls, which apply to CEL rules only.
 
-**Impersonation Policy Engine**: The engine one impersonation rule selects for its authorization decision: `cel` or `opa`. Not the shared Impersonation OPA Engine runtime.
+**Rule Authorization Type**: The authorization one impersonation rule selects in `authorization.type`: `cel` or `opa`. Not the shared Impersonation OPA Engine runtime.
 
 **Impersonation OPA Engine**: The one OPA runtime (`impersonation.opa`) shared by every OPA rule, loading either managed bundles through a Policy Bootstrap or a local bundle directory read at startup. Implemented by `internal/adapters/policy/opa/` behind `ports.ImpersonationPolicySource`.
 
-**Policy/Data Revision**: An immutable, all-configured-bundle admitted snapshot of the shared OPA engine's compiled policy and data, with a broker admission identifier (`policy_admission_id`) distinct from operator manifest labels (`policy_revision`). Admitted only if every OPA rule's decision rule exists. Each request uses one revision for all its OPA rules.
+**Policy/Data Revision**: An immutable, all-configured-bundle admitted snapshot of the shared OPA engine's compiled policy and data, with a broker admission identifier (`policy_admission_id`) distinct from operator manifest labels (`policy_label`). Admitted only if every OPA rule's decision rule exists. Each request uses one revision for all its OPA rules.
 
 **Policy Bootstrap**: The contained OPA-native configuration file of the Impersonation OPA Engine (`impersonation.opa.policy.config_file`), limited to `services`, `bundles`, `keys`, `labels`, and the broker's `aib_bearer_token_file` credential plugin, with no OPA-native local-file references.
 

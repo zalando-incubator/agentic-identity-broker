@@ -2945,7 +2945,7 @@ func TestOAuth2TokenHandler_PassesTransportFactsToImpersonation(t *testing.T) {
 	const credential = "SYNTHETIC-CREDENTIAL"
 	service := &capturingImpersonationService{audit: impersonation.AuditRecord{
 		Outcome: "access_denied", SelectedRule: "governed", AuthorizationEngine: "opa",
-		PolicyRevision: "impersonation=r1", PolicyAdmissionID: "instance-7",
+		PolicyLabel: "impersonation=r1", PolicyAdmissionID: "instance-7",
 	}}
 	logs := newTokenEndpointLogCaptureHandler(slog.LevelInfo)
 	handler := &OAuth2TokenHandler{Impersonation: service, Logger: slog.New(logs)}
@@ -2977,7 +2977,7 @@ func TestOAuth2TokenHandler_PassesTransportFactsToImpersonation(t *testing.T) {
 	record := (*logs.records)[0]
 	assert.Equal(t, "impersonation.decision.recorded", record.attrs["event"])
 	assert.Equal(t, "opa", record.attrs["authorization_engine"])
-	assert.Equal(t, "impersonation=r1", record.attrs["policy_revision"])
+	assert.Equal(t, "impersonation=r1", record.attrs["policy_label"])
 	assert.Equal(t, "instance-7", record.attrs["policy_admission_id"])
 	for _, logged := range *logs.records {
 		for _, value := range logged.attrs {

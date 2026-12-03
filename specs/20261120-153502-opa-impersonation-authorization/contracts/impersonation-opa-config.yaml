@@ -60,7 +60,7 @@ engine:                      # oauth2_authorization_server.impersonation.opa
         - regular files and directories only; symlinks must stay inside the bundle directory
         - files other than *.rego, data.json, data.yaml, data.yml, and .manifest fail startup naming the relative path
         - at most 16 MiB in total and 1,000 files; exceeding either fails startup
-        - a .manifest is optional; its revision becomes the policy_revision label, otherwise the label is "local="
+        - a .manifest is optional; its revision becomes the policy_label label, otherwise the label is "local="
     startup_timeout:
       type: duration
       default: 30s

@@ -47,7 +47,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			Expect(audit).To(HaveKeyWithValue("outcome", "success"))
 			Expect(audit).To(HaveKeyWithValue("rule", "governed-inventory"))
 			Expect(audit).To(HaveKeyWithValue("authorization_engine", "opa"))
-			Expect(audit).To(HaveKeyWithValue("policy_revision", "impersonation=r1"))
+			Expect(audit).To(HaveKeyWithValue("policy_label", "impersonation=r1"))
 			Expect(audit["policy_admission_id"]).NotTo(BeEmpty())
 
 			By("loading the same bundle from a local directory")
@@ -56,11 +56,11 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			j.writeFile("local-bundle/data.json", opaFixture("data.json"))
 			j.writeFile("local-bundle/.manifest", `{"revision": "local-1"}`)
 			config := j.config(governed())
-			config.OAuth2AuthServer.Impersonation.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{Path: local}}
+			config.OAuth2AuthServer.Impersonation.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: local}}
 			j.boot(config)
 			status, body = j.exchange(j.request(j.agent))
 			j.expectToken(status, body, opaHuman)
-			Expect(j.lastAudit()).To(HaveKeyWithValue("policy_revision", "local=local-1"))
+			Expect(j.lastAudit()).To(HaveKeyWithValue("policy_label", "local=local-1"))
 			Expect(j.events("oauth2_server.impersonation_policy.local_mode")).To(HaveLen(1))
 		})
 
@@ -273,13 +273,13 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			j.expectHumanToken(j.exchange(j.request(j.agent)))
 			j.publish(opaBundleName, "r2", opaFixtureData("data_revoked.json"), "governance.rego")
 			Eventually(j.status(func() url.Values { return j.request(j.agent) }), 15*time.Second, 200*time.Millisecond).Should(Equal(http.StatusForbidden))
-			Expect(j.lastAudit()).To(HaveKeyWithValue("policy_revision", "impersonation=r2"))
+			Expect(j.lastAudit()).To(HaveKeyWithValue("policy_label", "impersonation=r2"))
 
 			By("rotating the bundle token file between polls")
 			token := j.writeFile("token/token", "SYNTHETIC-BUNDLE-TOKEN-1\n")
 			config := j.config(governed())
 			config.OAuth2AuthServer.Impersonation.OPA = ports.ImpersonationOPAEngineConfig{
-				Policy: ports.ImpersonationOPAPolicySource{ConfigFile: j.writeBootstrap(
+				Policy: ports.ImpersonationOPAPolicyLocation{ConfigFile: j.writeBootstrap(
 					"    credentials:\n      plugin: aib_bearer_token_file\nplugins:\n  aib_bearer_token_file:\n    path: " + token + "\n")},
 				StartupTimeout: 10 * time.Second,
 			}
@@ -388,7 +388,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		// Scenario 3.3 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 3)
 		It("fails startup for a missing or invalid bootstrap or no ready policy within the bound", func() {
 			const secret = "SYNTHETIC-BUNDLE-SECRET"
-			engine := func(policy ports.ImpersonationOPAPolicySource, timeout time.Duration) *ports.Config {
+			engine := func(policy ports.ImpersonationOPAPolicyLocation, timeout time.Duration) *ports.Config {
 				config := j.config(governed())
 				config.OAuth2AuthServer.Impersonation.OPA = ports.ImpersonationOPAEngineConfig{Policy: policy, StartupTimeout: timeout}
 				return config
@@ -403,21 +403,21 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 				want   []string
 			}{
 				{"missing bootstrap file", func() *ports.Config {
-					return engine(ports.ImpersonationOPAPolicySource{ConfigFile: filepath.Join(j.dir, "missing.yaml")}, time.Second)
+					return engine(ports.ImpersonationOPAPolicyLocation{ConfigFile: filepath.Join(j.dir, "missing.yaml")}, time.Second)
 				}, []string{"oauth2_authorization_server.impersonation.opa", "policy.config_file", "unreadable"}},
 				{"bootstrap with an unsupported key", func() *ports.Config {
 					path := j.writeFile("unsupported.yaml", "services:\n  governance:\n    url: "+j.bundles.URL()+"\n    credentials:\n      bearer:\n        token: "+secret+"\nbundles:\n  impersonation:\n    service: governance\n    resource: x\ndecision_logs:\n  console: true\n")
-					return engine(ports.ImpersonationOPAPolicySource{ConfigFile: path}, time.Second)
+					return engine(ports.ImpersonationOPAPolicyLocation{ConfigFile: path}, time.Second)
 				}, []string{"policy.config_file", "unsupported_key", "decision_logs"}},
 				{"bootstrap with a file-reading credential", func() *ports.Config {
 					path := j.writeFile("token-path.yaml", "services:\n  governance:\n    url: "+j.bundles.URL()+"\n    credentials:\n      bearer:\n        token_path: /var/run/"+secret+"\nbundles:\n  impersonation:\n    service: governance\n    resource: x\n")
-					return engine(ports.ImpersonationOPAPolicySource{ConfigFile: path}, time.Second)
+					return engine(ports.ImpersonationOPAPolicyLocation{ConfigFile: path}, time.Second)
 				}, []string{"policy.config_file", "services.governance.credentials.bearer.token_path"}},
 				{"missing local bundle", func() *ports.Config {
-					return engine(ports.ImpersonationOPAPolicySource{Path: missingBundle}, time.Second)
+					return engine(ports.ImpersonationOPAPolicyLocation{Path: missingBundle}, time.Second)
 				}, []string{"policy.path", "unreadable"}},
 				{"local bundle with an unsupported file", func() *ports.Config {
-					return engine(ports.ImpersonationOPAPolicySource{Path: invalidBundle}, time.Second)
+					return engine(ports.ImpersonationOPAPolicyLocation{Path: invalidBundle}, time.Second)
 				}, []string{"policy.path", "unsupported_file", "notes.txt"}},
 				{"no reachable bundle within the bound", func() *ports.Config {
 					j.bundles.SetFailing(true)
@@ -459,7 +459,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			j.boot(j.managed(j.config(governed()), 10*time.Second))
 			expectR1 := func() {
 				j.expectHumanToken(j.exchange(j.request(j.agent)))
-				Expect(j.lastAudit()).To(HaveKeyWithValue("policy_revision", "impersonation=r1"))
+				Expect(j.lastAudit()).To(HaveKeyWithValue("policy_label", "impersonation=r1"))
 				status, body := j.exchange(j.request(unapproved))
 				expectOAuthError(status, body, http.StatusForbidden, "access_denied", opaDeniedDescription)
 			}
@@ -489,7 +489,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			rejected := j.events("oauth2_server.impersonation_policy.revision_rejected")
 			Expect(rejected[len(rejected)-1]).To(HaveKeyWithValue("reason", "decision_absent"))
 			Expect(rejected[len(rejected)-1]).To(HaveKeyWithValue("rule", "governed-inventory"))
-			Expect(rejected[len(rejected)-1]).To(HaveKeyWithValue("policy_revision", "impersonation=r3"))
+			Expect(rejected[len(rejected)-1]).To(HaveKeyWithValue("policy_label", "impersonation=r3"))
 			expectR1()
 		})
 
@@ -515,9 +515,9 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			rejected := j.events("oauth2_server.impersonation_policy.revision_rejected")
 			Expect(rejected[len(rejected)-1]).To(HaveKeyWithValue("reason", "prohibited_builtin"))
 			Expect(rejected[len(rejected)-1]).To(HaveKeyWithValue("builtin", "http.send"))
-			Expect(rejected[len(rejected)-1]).To(HaveKeyWithValue("policy_revision", "impersonation=r2"))
+			Expect(rejected[len(rejected)-1]).To(HaveKeyWithValue("policy_label", "impersonation=r2"))
 			j.expectHumanToken(j.exchange(j.request(j.agent)))
-			Expect(j.lastAudit()).To(HaveKeyWithValue("policy_revision", "impersonation=r1"))
+			Expect(j.lastAudit()).To(HaveKeyWithValue("policy_label", "impersonation=r1"))
 			Expect(recorder.Count()).To(BeZero())
 		})
 	})
@@ -533,7 +533,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			audit := j.lastAudit()
 			Expect(audit).To(HaveKeyWithValue("rule", "cel-fallback"))
 			Expect(audit).To(HaveKeyWithValue("authorization_engine", "cel"))
-			Expect(audit).NotTo(HaveKey("policy_revision"))
+			Expect(audit).NotTo(HaveKey("policy_label"))
 		})
 
 		// Scenario 4.2 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 4)
@@ -563,7 +563,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		// Scenario 4.3 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 4)
 		It("fails startup for unknown, conflicting, or missing engine configuration", func() {
 			const rulePrefix = "oauth2_authorization_server.impersonation.rules[0] (governed-inventory): "
-			engineBlock := ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{ConfigFile: j.writeBootstrap("")}}
+			engineBlock := ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{ConfigFile: j.writeBootstrap("")}}
 			for _, variant := range []struct {
 				name   string
 				config func() *ports.Config

@@ -17,7 +17,7 @@ var governedDecision = decision("governed", "company.impersonation", "result")
 func startManaged(t *testing.T, bootstrap string, admit ports.ImpersonationPolicyAdmission, decisions ...ports.ImpersonationPolicyDecisionRef) ports.ImpersonationPolicySource {
 	t.Helper()
 	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{
-		Policy: ports.ImpersonationOPAPolicySource{ConfigFile: bootstrap},
+		Policy: ports.ImpersonationOPAPolicyLocation{ConfigFile: bootstrap},
 	}, decisions, admit, discardLogger())
 	require.NoError(t, err)
 	t.Cleanup(func() { src.Stop(context.Background()) })
@@ -188,7 +188,7 @@ func TestManagedSourceRevisionSwapsUnderConcurrentEvaluation(t *testing.T) {
 func TestManagedSourceStopIsIdempotent(t *testing.T) {
 	server := newBundleServer(t)
 	path := server.bootstrap(t, "", "impersonation")
-	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{ConfigFile: path}},
+	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{ConfigFile: path}},
 		[]ports.ImpersonationPolicyDecisionRef{governedDecision}, admitAll, discardLogger())
 	require.NoError(t, err)
 	src.Stop(context.Background())

@@ -831,7 +831,7 @@ func TestNewServiceStartsTheSharedEngineOnlyForOPARules(t *testing.T) {
 		return nil
 	}
 	cfg := &ports.ImpersonationConfig{AudiencePrefix: "https://broker/impersonation", Rules: []ports.ImpersonationRuleConfig{opaRule("governed"), celRule("cel", "true")}}
-	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{ConfigFile: "/etc/opa/bootstrap.yaml"}}
+	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{ConfigFile: "/etc/opa/bootstrap.yaml"}}
 	svc, err := NewService(cfg, func(ports.TrustedTokenIssuerConfig) (tokenexchange.JWKSProvider, error) {
 		return configurableJWKSProvider{set: h.keyset}, nil
 	}, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com",
@@ -877,7 +877,7 @@ func TestNewServiceRequiresAnEngineForOPARules(t *testing.T) {
 	_, err := NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", sourceFactory(h.source), "https://broker.example.com")
 	assert.ErrorContains(t, err, `oauth2_authorization_server.impersonation.opa: must be present when a rule selects authorization.type "opa"`)
 
-	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{Path: "/policy"}}
+	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: "/policy"}}
 	_, err = NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", nil, "https://broker.example.com")
 	assert.ErrorContains(t, err, "no policy engine is available", "a nil factory with an OPA rule fails closed")
 
@@ -906,7 +906,7 @@ func TestImpersonateWithAnOPARule(t *testing.T) {
 		assert.Equal(t, []string{"read"}, h.issuer.input.Scopes)
 		assert.Equal(t, 1, h.verifier.calls)
 		assert.Equal(t, "opa", outcome.Audit.AuthorizationEngine)
-		assert.Equal(t, "bundle=r1", outcome.Audit.PolicyRevision)
+		assert.Equal(t, "bundle=r1", outcome.Audit.PolicyLabel)
 		assert.Equal(t, "instance-1", outcome.Audit.PolicyAdmissionID)
 	})
 	t.Run("a governance deny is access_denied without delegation", func(t *testing.T) {

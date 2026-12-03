@@ -35,7 +35,7 @@ func TestExceptionalModesExampleConstrainsUnsignedSubjects(t *testing.T) {
 		EvaluationTimeout: time.Second,
 	}
 	src, err := NewImpersonationPolicySource(
-		ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{Path: dir}},
+		ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: dir}},
 		[]ports.ImpersonationPolicyDecisionRef{chatBridge}, requireDecisions("chat-bridge"), discardLogger())
 	require.NoError(t, err)
 	t.Cleanup(func() { src.Stop(context.Background()) })

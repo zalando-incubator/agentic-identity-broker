@@ -2215,7 +2215,7 @@ func opaBuilderConfig(t *testing.T, policy string) *ports.Config {
 	cfg := trustAnchorTestConfig(newTrustDir(t))
 	cfg.OAuth2AuthServer.Impersonation = &ports.ImpersonationConfig{
 		AudiencePrefix: "https://broker.example.com/impersonation",
-		OPA:            ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{Path: bundle}, StartupTimeout: 2 * time.Second},
+		OPA:            ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: bundle}, StartupTimeout: 2 * time.Second},
 		Rules: []ports.ImpersonationRuleConfig{{
 			Name: "governed",
 			Roles: map[string]ports.ImpersonationRoleConfig{

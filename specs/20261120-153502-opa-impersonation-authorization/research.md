@@ -400,7 +400,7 @@ mode a listener registered with OPA's bundle plugin (`bundle.Plugin.Register`, O
 so a failing bundle service is visible for every credential form (revised 2026-11-26). Lifecycle
 log events `oauth2_server.impersonation_policy.revision_admitted` and `...revision_rejected`. The
 existing `impersonation.decision.recorded` audit event adds `authorization_engine` (`cel`/`opa`) and, for OPA,
-`policy_revision` (bundle manifest revisions) and `policy_admission_id` (process-instance UUID
+`policy_label` (bundle manifest revisions) and `policy_admission_id` (process-instance UUID
 plus the engine's monotonic admission sequence). The latter identifies the exact deciding snapshot
 when manifest revisions are absent or reused; it is never a metric or span label. Details:
 [contracts/observability.md](contracts/observability.md).
@@ -451,7 +451,7 @@ directory, accepts only `*.rego`, `data.json`, `data.yaml`/`data.yml`, and `.man
 at 16 MiB and 1,000 files, reads the bytes once, and builds one candidate with OPA's bundle reader.
 That candidate goes through the same capability check and admission as a managed
 revision. Nothing is polled; a change needs a restart. A `.manifest` revision becomes the
-`policy_revision` label.
+`policy_label` label.
 
 **Rationale**: Managed-only mode needs a bundle server for local development, demos, and the
 E2E fixtures, which ExtProc avoids with its `policy.path`. Reading once at startup keeps Q1's

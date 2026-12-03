@@ -234,7 +234,7 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Allowed Subject Categories** | Per-rule eligibility list; omission means `[human]`. Classification is independent of eligibility. |
 | **Agent-Subject Token** | Impersonated broker token from self-agent issuance: reserved `sub == agent_id == target UUID`, no category claim. Detected by the boolean CEL detector `agent_subject_expression` (a replacement must reference `subject_token.sub`); rejected by third-party exchange and subject-token approval authentication before human-state access. The detector is unrelated to the issuance binding controls, which apply to CEL rules only. |
 | **Impersonation Rule** | Ordered first-match rule with per-role validation and exactly one authorization: a CEL predicate or an OPA decision (`authorization.type`). |
-| **Impersonation Policy Engine** | The engine one impersonation rule selects: `cel` or `opa`. Not the shared OPA runtime. |
+| **Rule Authorization Type** | The authorization one impersonation rule selects in `authorization.type`: `cel` or `opa`. Not the shared OPA runtime. |
 | **Impersonation OPA Engine** | The one OPA runtime (`impersonation.opa`) shared by every OPA rule: managed bundles through a Policy Bootstrap, or a local bundle directory read at startup. |
 | **Policy/Data Revision** | Immutable admitted snapshot of every configured bundle, with a broker `policy_admission_id` distinct from manifest labels; admitted only if every OPA rule's decision rule exists; one per request for all OPA rules. |
 | **Policy Bootstrap** | Contained OPA bootstrap file limited to `services`, `bundles`, `keys`, `labels`, and the `aib_bearer_token_file` plugin; no OPA-native local-file references. |

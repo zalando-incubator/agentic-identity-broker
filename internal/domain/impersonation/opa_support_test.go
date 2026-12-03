@@ -202,7 +202,7 @@ func (h *opaHarness) service(rules ...ports.ImpersonationRuleConfig) (*Service, 
 	cfg := &ports.ImpersonationConfig{AudiencePrefix: "https://broker/impersonation", Rules: rules}
 	for _, rule := range rules {
 		if rule.Authorization.Type == "opa" {
-			cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{Path: "/policy"}}
+			cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: "/policy"}}
 		}
 	}
 	agents := stubAgentRepository{get: func(_ context.Context, agentID id.AgentID) (*storage.Agent, error) {

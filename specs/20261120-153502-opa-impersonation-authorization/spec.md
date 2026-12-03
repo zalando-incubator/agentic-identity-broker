@@ -729,7 +729,7 @@ No new persisted entity or aggregate is required.
 - **Impersonation Rule**: Existing ordered, self-contained authorization configuration; extended with a choice of policy engine, not a new token-exchange flow.
 - **Impersonation Policy Input**: Request-local, namespaced view of HTTP metadata and the existing credential/exchange context, with verified versus unverified provenance preserved.
 - **Impersonation Policy Decision**: Explicit allow or deny for one rule; a failure is distinct from deny.
-- **Impersonation Policy Engine**: The authorization engine one impersonation rule selects, `cel` or `opa`; distinct from the shared Impersonation OPA Engine runtime.
+- **Rule Authorization Type**: The authorization one impersonation rule selects in `authorization.type`, `cel` or `opa`; distinct from the shared Impersonation OPA Engine runtime.
 - **Impersonation OPA Engine**: The one OPA runtime shared by every OPA rule, loading managed bundles or a local bundle directory.
 - **Policy Bootstrap**: The contained OPA-native configuration file of the Impersonation OPA Engine in managed mode, limited to the closed bootstrap allowlist.
 - **Policy/Data Revision**: A consistently activated policy and data snapshot from managed bundles or a local bundle directory; not a new broker database record.
@@ -821,7 +821,7 @@ Approved configuration must be documented in `docs/configuration.md`, illustrate
 
 ### Key Entities
 
-Agent, UserGrant, Impersonation Rule, Impersonation Policy Input, Impersonation Policy Decision, Impersonation Policy Engine, Impersonation OPA Engine, Policy Bootstrap, and Policy/Data Revision are defined above. Planning must update the `ARCHITECTURE.md` glossary and authorization-boundary description for approved changes. No database migration or frontend change is expected; no UI wireframes are applicable.
+Agent, UserGrant, Impersonation Rule, Impersonation Policy Input, Impersonation Policy Decision, Rule Authorization Type, Impersonation OPA Engine, Policy Bootstrap, and Policy/Data Revision are defined above. Planning must update the `ARCHITECTURE.md` glossary and authorization-boundary description for approved changes. No database migration or frontend change is expected; no UI wireframes are applicable.
 
 ## Success Criteria *(mandatory)*
 

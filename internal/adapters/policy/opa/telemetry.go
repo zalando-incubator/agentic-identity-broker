@@ -193,7 +193,7 @@ func (t *telemetry) revisionAdmitted(rev *revision, bundleCount, ruleCount int, 
 		attribute.String(attrOutcome, string(revisionAdmitted)), attribute.String(attrReason, string(reasonNone))))
 	t.logger.Info("impersonation policy revision admitted",
 		"event", "oauth2_server.impersonation_policy.revision_admitted",
-		"policy_revision", rev.label,
+		"policy_label", rev.label,
 		"policy_admission_id", rev.admissionID,
 		"bundle_count", bundleCount,
 		"rule_count", ruleCount,
@@ -205,7 +205,7 @@ func (t *telemetry) revisionRejected(rej *rejection, label string) {
 		attribute.String(attrOutcome, string(revisionRejected)), attribute.String(attrReason, string(rej.reason))))
 	attrs := []any{
 		"event", "oauth2_server.impersonation_policy.revision_rejected",
-		"policy_revision", label,
+		"policy_label", label,
 		"reason", string(rej.reason),
 		"error_kind", string(rej.reason),
 	}
@@ -236,7 +236,7 @@ func (t *telemetry) startupFailed(reason, rule string, duration time.Duration) {
 func (t *telemetry) localMode(label string, fileCount int) {
 	t.logger.Info("impersonation policy loaded from local bundle",
 		"event", "oauth2_server.impersonation_policy.local_mode",
-		"policy_revision", label,
+		"policy_label", label,
 		"file_count", fileCount,
 		"updates", "restart_only")
 }

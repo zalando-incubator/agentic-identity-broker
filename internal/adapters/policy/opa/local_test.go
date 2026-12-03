@@ -27,7 +27,7 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 
 func loadLocalSource(t *testing.T, dir string, logger *slog.Logger) (ports.ImpersonationPolicySource, error) {
 	t.Helper()
-	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicySource{Path: dir}},
+	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: dir}},
 		[]ports.ImpersonationPolicyDecisionRef{governedDecision}, requireDecisions("governed"), logger)
 	if src != nil {
 		t.Cleanup(func() { src.Stop(context.Background()) })
@@ -136,7 +136,7 @@ func TestLocalBundleRejections(t *testing.T) {
 }
 
 func TestInvalidEngineConfigurationLogsStartupFailure(t *testing.T) {
-	for reason, policy := range map[string]ports.ImpersonationOPAPolicySource{
+	for reason, policy := range map[string]ports.ImpersonationOPAPolicyLocation{
 		"bootstrap_invalid":    {ConfigFile: filepath.Join(t.TempDir(), "missing.yaml")},
 		"local_bundle_invalid": {Path: filepath.Join(t.TempDir(), "missing")},
 	} {

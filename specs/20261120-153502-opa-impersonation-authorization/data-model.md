@@ -69,7 +69,7 @@ built from the same modules and data.
 | --- | --- |
 | Prepared queries | One per OPA rule, compiled from the activation's modules with restricted capabilities |
 | Data snapshot | Copy of the data document at that activation |
-| Label | `policy_revision`: sorted `<bundle>=<manifest revision>` list; operator label, not snapshot identity |
+| Label | `policy_label`: sorted `<bundle>=<manifest revision>` list; operator label, not snapshot identity |
 | Admission ID | `policy_admission_id`: process-instance UUID and the engine's successful-admission sequence; log/audit only |
 | Bundle completeness | Managed mode: configured and activated bundle-name sets read with modules/data from the same transaction; every configured bundle required before any admission. Local mode: the one directory |
 | Admitted at | Time of admission, for the age gauge |
@@ -130,7 +130,7 @@ sequenceDiagram
 
 | Term | Definition |
 | --- | --- |
-| **Impersonation Policy Engine** | The engine one impersonation rule selects for its authorization decision: `cel` or `opa`. Not the shared Impersonation OPA Engine runtime. |
+| **Rule Authorization Type** | The authorization one impersonation rule selects in `authorization.type`: `cel` or `opa`. Not the shared Impersonation OPA Engine runtime. |
 | **Policy/Data Revision** | An immutable, all-configured-bundle admitted snapshot of the shared OPA engine's compiled policy and data, with a broker admission identifier distinct from operator labels. Admitted only if every OPA rule's decision rule exists. Each request uses one revision for all its OPA rules. |
 | **Impersonation OPA Engine** | The one OPA runtime (`impersonation.opa`) shared by every OPA rule, loading either managed bundles through a Policy Bootstrap or a local bundle directory read at startup. |
 | **Policy Bootstrap** | The contained OPA-native configuration file of the Impersonation OPA Engine, limited to `services`, `bundles`, `keys`, `labels`, and the broker's `aib_bearer_token_file` credential plugin, with no OPA-native local-file references. |
