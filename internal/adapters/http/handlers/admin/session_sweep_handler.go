@@ -41,11 +41,11 @@ type SessionSweepHandler struct {
 }
 
 func NewSessionSweepHandler(sweeper sessionSweeper, logger *slog.Logger) *SessionSweepHandler {
-	duration, err := otel.Meter("oauth2session").Float64Histogram("session_sweep_duration_seconds",
+	duration, err := otel.Meter("oauth2session").Float64Histogram("oauth2session.sweep.duration",
 		metric.WithDescription("Duration of admin session sweep requests by outcome"), metric.WithUnit("s"),
 		metric.WithExplicitBucketBoundaries(1, 5, 10, 30, 60, 120, 300, 600, 1200, 1800, 3600))
 	if err != nil {
-		logger.Warn("metric instrument creation failed", "instrument", "session_sweep_duration_seconds", "error", err)
+		logger.Warn("metric instrument creation failed", "instrument", "oauth2session.sweep.duration", "error", err)
 	}
 	return &SessionSweepHandler{sweeper: sweeper, logger: logger, duration: duration}
 }

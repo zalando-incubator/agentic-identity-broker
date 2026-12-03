@@ -65,6 +65,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.count_by_service.permission_set`](#storagecount_by_servicepermission_set) | Client | `storage` | Yes | Counts the permission sets with a scope of a service. |
 | [`storage.count_by_service.user_session`](#storagecount_by_serviceuser_session) | Client | `storage` | Yes | Counts the sessions of a service. |
 | [`storage.count_pending.tool_approval`](#storagecount_pendingtool_approval) | Client | `storage` | Yes | Counts the pending approvals of a principal and agent pair that are not expired. |
+| [`storage.count_pending_by_agent.tool_approval`](#storagecount_pending_by_agenttool_approval) | Client | `storage` | Yes | Counts the pending approvals of each agent that are not expired, for the `approval.pending` gauge. It runs at each metric export, in a new trace. |
 | [`storage.count_referencing_agents.permission_set`](#storagecount_referencing_agentspermission_set) | Client | `storage` | Yes | Counts the agents that reference a permission set. |
 | [`storage.count_referencing_permission_set.user_grant`](#storagecount_referencing_permission_setuser_grant) | Client | `storage` | Yes | Counts the user grants that are not expired and include a permission set. |
 | [`storage.create.agent`](#storagecreateagent) | Client | `storage` | Yes | Inserts an agent with its client URIs, after it checks that its permission sets and required services exist. |
@@ -180,22 +181,22 @@ Error status: whether the span can end with status `Error`.
 
 | Metric | Instrument | Unit | Scope | Description |
 |---|---|---|---|---|
-| [`approvals_pending_total`](#approvals_pending_total) | Int64UpDownCounter | `{approval}` | `approval` | Number of pending tool approvals |
+| [`approval.long_poll.connections`](#approvallong_pollconnections) | Int64UpDownCounter | `{connection}` | `approval` | Number of active long-poll connections |
+| [`approval.pending`](#approvalpending) | Int64ObservableGauge | `{approval}` | `approval` | Pending, unexpired tool approvals by agent |
 | [`domain_events.write.duration`](#domain_eventswriteduration) | Float64Histogram | `s` | `domain_events` | Duration of domain event ledger write attempts |
 | [`domain_events.write_failures`](#domain_eventswrite_failures) | Int64Counter | `{event}` | `domain_events` | Failed domain event ledger write attempts |
-| [`extproc.approval.gate.decisions`](#extprocapprovalgatedecisions) | Int64Counter | `{decision}` | `extproc` | Approval gate decisions on tool calls, by outcome |
+| [`extproc.approval.decisions`](#extprocapprovaldecisions) | Int64Counter | `{decision}` | `extproc` | Approval gate decisions on tool calls, by outcome |
 | [`extproc.approval.sync_age`](#extprocapprovalsync_age) | Int64ObservableGauge | `s` | `extproc` | Seconds since the last successful approval sync |
 | [`extproc.token_exchange.duration`](#extproctoken_exchangeduration) | Float64Histogram | `s` | `extproc` | Duration of token exchange requests in seconds |
 | [`extproc.token_exchange.requests`](#extproctoken_exchangerequests) | Int64Counter | `{request}` | `extproc` | Total number of token exchange requests processed by ExtProc |
-| [`long_poll_connections_active`](#long_poll_connections_active) | Int64UpDownCounter | `{connection}` | `approval` | Number of active long-poll connections |
-| [`oauth2_sessions`](#oauth2_sessions) | Int64ObservableGauge | `{session}` | `oauth2session` | Stored third-party sessions by service, access-token expiry class and refreshability |
-| [`proactive_refresh_dropped_total`](#proactive_refresh_dropped_total) | Int64Counter | `{refresh}` | `oauth2session` | Background session refreshes dropped because the pool is full |
-| [`proactive_refresh_failed_total`](#proactive_refresh_failed_total) | Int64Counter | `{refresh}` | `oauth2session` | Admitted background session refreshes that failed |
-| [`proactive_refresh_triggered_total`](#proactive_refresh_triggered_total) | Int64Counter | `{refresh}` | `oauth2session` | Background session refreshes admitted to the pool |
-| [`session_sweep_duration_seconds`](#session_sweep_duration_seconds) | Float64Histogram | `s` | `oauth2session` | Duration of admin session sweep requests by outcome |
-| [`session_sweep_failed_total`](#session_sweep_failed_total) | Int64Counter | `{refresh}` | `oauth2session` | Admin sweep candidates that could not be refreshed |
-| [`session_sweep_refreshed_total`](#session_sweep_refreshed_total) | Int64Counter | `{refresh}` | `oauth2session` | Sessions refreshed and committed by an admin sweep |
-| [`session_sweep_skipped_total`](#session_sweep_skipped_total) | Int64Counter | `{refresh}` | `oauth2session` | Admin sweep candidates skipped because they were already refreshed or deleted |
+| [`oauth2session.proactive_refresh.dropped`](#oauth2sessionproactive_refreshdropped) | Int64Counter | `{refresh}` | `oauth2session` | Background session refreshes dropped because the pool is full |
+| [`oauth2session.proactive_refresh.failed`](#oauth2sessionproactive_refreshfailed) | Int64Counter | `{refresh}` | `oauth2session` | Admitted background session refreshes that failed |
+| [`oauth2session.proactive_refresh.triggered`](#oauth2sessionproactive_refreshtriggered) | Int64Counter | `{refresh}` | `oauth2session` | Background session refreshes admitted to the pool |
+| [`oauth2session.sessions`](#oauth2sessionsessions) | Int64ObservableGauge | `{session}` | `oauth2session` | Stored third-party sessions by service, access-token expiry class and refreshability |
+| [`oauth2session.sweep.duration`](#oauth2sessionsweepduration) | Float64Histogram | `s` | `oauth2session` | Duration of admin session sweep requests by outcome |
+| [`oauth2session.sweep.failed`](#oauth2sessionsweepfailed) | Int64Counter | `{refresh}` | `oauth2session` | Admin sweep candidates that could not be refreshed |
+| [`oauth2session.sweep.refreshed`](#oauth2sessionsweeprefreshed) | Int64Counter | `{refresh}` | `oauth2session` | Sessions refreshed and committed by an admin sweep |
+| [`oauth2session.sweep.skipped`](#oauth2sessionsweepskipped) | Int64Counter | `{refresh}` | `oauth2session` | Admin sweep candidates skipped because they were already refreshed or deleted |
 
 ## Span attributes
 
@@ -657,6 +658,19 @@ Started in `internal/adapters/storage/postgres/tool_approval_repository.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `CountPendingToolApprovals` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.count_pending_by_agent.tool_approval
+
+Counts the pending approvals of each agent that are not expired, for the `approval.pending` gauge. It runs at each metric export, in a new trace.
+
+Started in `internal/adapters/storage/postgres/tool_approval_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `CountPendingToolApprovalsByAgent` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -2122,9 +2136,15 @@ Started in `internal/domain/tokenexchange/grant_resolver.go`.
 
 ## Metric attributes
 
-### approvals_pending_total
+### approval.long_poll.connections
 
-Created in `internal/domain/approval/service.go`.
+Created in `internal/adapters/http/handlers/approval/sync_handler.go`.
+
+No attributes.
+
+### approval.pending
+
+Created in `internal/domain/approval/pending_metrics.go`.
 
 | Attribute | Values |
 |---|---|
@@ -2146,7 +2166,7 @@ Created in `internal/adapters/telemetry/ledger_handler.go`.
 |---|---|
 | `error_kind` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
-### extproc.approval.gate.decisions
+### extproc.approval.decisions
 
 Created in `internal/extproc/approval/gate.go`.
 
@@ -2186,13 +2206,34 @@ Created in `internal/extproc/server/server.go`.
 | `token_exchange.recovery_action` | [`internal/extproc/server.RecoveryAction`](#internalextprocserverrecoveryaction) |
 | `token_exchange.recovery_target` | [`internal/extproc/server.RecoveryTarget`](#internalextprocserverrecoverytarget) |
 
-### long_poll_connections_active
+### oauth2session.proactive_refresh.dropped
 
-Created in `internal/adapters/http/handlers/approval/sync_handler.go`.
+Created in `internal/domain/oauth2session/background_refresh.go`.
 
-No attributes.
+| Attribute | Values |
+|---|---|
+| `triggered_by` | `background` |
 
-### oauth2_sessions
+### oauth2session.proactive_refresh.failed
+
+Created in `internal/domain/oauth2session/background_refresh.go`.
+
+| Attribute | Values |
+|---|---|
+| `failure_detail` | [`internal/domain/oauth2session.ErrorDetail`](#internaldomainoauth2sessionerrordetail) |
+| `service_id` | any `string` |
+| `triggered_by` | `background` |
+
+### oauth2session.proactive_refresh.triggered
+
+Created in `internal/domain/oauth2session/background_refresh.go`.
+
+| Attribute | Values |
+|---|---|
+| `service_id` | any `string` |
+| `triggered_by` | `background` |
+
+### oauth2session.sessions
 
 Created in `internal/domain/oauth2session/health_metrics.go`.
 
@@ -2202,34 +2243,7 @@ Created in `internal/domain/oauth2session/health_metrics.go`.
 | `refreshable` | any `string` |
 | `service_id` | any `string` |
 
-### proactive_refresh_dropped_total
-
-Created in `internal/domain/oauth2session/background_refresh.go`.
-
-| Attribute | Values |
-|---|---|
-| `triggered_by` | `background` |
-
-### proactive_refresh_failed_total
-
-Created in `internal/domain/oauth2session/background_refresh.go`.
-
-| Attribute | Values |
-|---|---|
-| `failure_detail` | [`internal/domain/oauth2session.ErrorDetail`](#internaldomainoauth2sessionerrordetail) |
-| `service_id` | any `string` |
-| `triggered_by` | `background` |
-
-### proactive_refresh_triggered_total
-
-Created in `internal/domain/oauth2session/background_refresh.go`.
-
-| Attribute | Values |
-|---|---|
-| `service_id` | any `string` |
-| `triggered_by` | `background` |
-
-### session_sweep_duration_seconds
+### oauth2session.sweep.duration
 
 Created in `internal/adapters/http/handlers/admin/session_sweep_handler.go`.
 
@@ -2238,7 +2252,7 @@ Created in `internal/adapters/http/handlers/admin/session_sweep_handler.go`.
 | `dry_run` | any `string` |
 | `outcome` | `aborted`, `canceled`, `completed`, `rejected` |
 
-### session_sweep_failed_total
+### oauth2session.sweep.failed
 
 Created in `internal/domain/oauth2session/sweep.go`.
 
@@ -2248,7 +2262,7 @@ Created in `internal/domain/oauth2session/sweep.go`.
 | `service_id` | any `string` |
 | `triggered_by` | `sweep` |
 
-### session_sweep_refreshed_total
+### oauth2session.sweep.refreshed
 
 Created in `internal/domain/oauth2session/sweep.go`.
 
@@ -2257,7 +2271,7 @@ Created in `internal/domain/oauth2session/sweep.go`.
 | `service_id` | any `string` |
 | `triggered_by` | `sweep` |
 
-### session_sweep_skipped_total
+### oauth2session.sweep.skipped
 
 Created in `internal/domain/oauth2session/sweep.go`.
 

@@ -1454,6 +1454,8 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			return errors.Join(healthMetrics.Close(), prevHealthShutdown(ctx))
 		}
 	}
+	pendingApprovalMetrics := domainapproval.NewPendingMetrics(b.storage.ToolApprovalMetrics(), b.logger)
+	app.chainShutdown(func(context.Context) error { return pendingApprovalMetrics.Close() })
 
 	// Start maintenance only after all fallible construction has completed.
 	if ledgerRetention != nil {

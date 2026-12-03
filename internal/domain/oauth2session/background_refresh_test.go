@@ -189,9 +189,9 @@ func backgroundMetrics(t *testing.T) *sdkmetric.ManualReader {
 
 // backgroundMetricKeys lists the only attributes each background counter may carry (spec 053 FR-027 to FR-029).
 var backgroundMetricKeys = map[string][]string{
-	"proactive_refresh_triggered_total": {"triggered_by", "service_id"},
-	"proactive_refresh_dropped_total":   {"triggered_by"},
-	"proactive_refresh_failed_total":    {"triggered_by", "service_id", "failure_detail"},
+	"oauth2session.proactive_refresh.triggered": {"triggered_by", "service_id"},
+	"oauth2session.proactive_refresh.dropped":   {"triggered_by"},
+	"oauth2session.proactive_refresh.failed":    {"triggered_by", "service_id", "failure_detail"},
 }
 
 func assertBackgroundMetrics(t *testing.T, reader *sdkmetric.ManualReader, expected map[string]int64) {
@@ -207,11 +207,11 @@ func assertBackgroundMetrics(t *testing.T, reader *sdkmetric.ManualReader, expec
 	}
 }
 
-// backgroundFailures returns proactive_refresh_failed_total keyed by "service_id/failure_detail".
+// backgroundFailures returns oauth2session.proactive_refresh.failed keyed by "service_id/failure_detail".
 func backgroundFailures(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
 	t.Helper()
 	failures := make(map[string]int64)
-	for _, point := range backgroundCounterPoints(t, reader)["proactive_refresh_failed_total"] {
+	for _, point := range backgroundCounterPoints(t, reader)["oauth2session.proactive_refresh.failed"] {
 		service, _ := point.Attributes.Value("service_id")
 		detail, _ := point.Attributes.Value("failure_detail")
 		failures[service.AsString()+"/"+detail.AsString()] += point.Value
@@ -226,7 +226,7 @@ func backgroundCounterPoints(t *testing.T, reader *sdkmetric.ManualReader) map[s
 	points := make(map[string][]metricdata.DataPoint[int64])
 	for _, scope := range collected.ScopeMetrics {
 		for _, instrument := range scope.Metrics {
-			if !strings.HasPrefix(instrument.Name, "proactive_refresh_") {
+			if !strings.HasPrefix(instrument.Name, "oauth2session.proactive_refresh.") {
 				continue
 			}
 			sum, ok := instrument.Data.(metricdata.Sum[int64])
@@ -303,9 +303,9 @@ func TestGetValidAccessToken_UnusableRefreshTokenDoesNotAdmitBackgroundWork(t *t
 			require.NoError(t, service.Close(context.Background()))
 			assert.Zero(t, providerLookups.Load())
 			assertBackgroundMetrics(t, reader, map[string]int64{
-				"proactive_refresh_triggered_total": 0,
-				"proactive_refresh_dropped_total":   0,
-				"proactive_refresh_failed_total":    0,
+				"oauth2session.proactive_refresh.triggered": 0,
+				"oauth2session.proactive_refresh.dropped":   0,
+				"oauth2session.proactive_refresh.failed":    0,
 			})
 			persisted, err := store.find(context.Background(), session.Principal, session.ServiceID)
 			require.NoError(t, err)
@@ -389,7 +389,7 @@ func TestBackgroundRefresh_SubmitIsNonblockingDeduplicatedAndDropsOnlyDistinctSa
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, current.ID)
 	assert.Equal(t, "old-first-user", token, "the caller must receive its current valid token before provider completion")
-	assertBackgroundMetrics(t, reader, map[string]int64{"proactive_refresh_triggered_total": 2, "proactive_refresh_dropped_total": 1, "proactive_refresh_failed_total": 0})
+	assertBackgroundMetrics(t, reader, map[string]int64{"oauth2session.proactive_refresh.triggered": 2, "oauth2session.proactive_refresh.dropped": 1, "oauth2session.proactive_refresh.failed": 0})
 	drops := logs.events(t, "session.oauth2.proactive_refresh_dropped")
 	require.Len(t, drops, 1)
 	assert.Equal(t, "WARN", drops[0]["level"])
@@ -415,7 +415,7 @@ func TestBackgroundRefresh_SubmitIsNonblockingDeduplicatedAndDropsOnlyDistinctSa
 	assert.Equal(t, third.EncryptedAccessToken, unmodified.EncryptedAccessToken)
 	submitBackground(t, pool, context.Background(), third)
 	require.NoError(t, pool.Close(context.Background()))
-	assertBackgroundMetrics(t, reader, map[string]int64{"proactive_refresh_triggered_total": 2, "proactive_refresh_dropped_total": 1, "proactive_refresh_failed_total": 0})
+	assertBackgroundMetrics(t, reader, map[string]int64{"oauth2session.proactive_refresh.triggered": 2, "oauth2session.proactive_refresh.dropped": 1, "oauth2session.proactive_refresh.failed": 0})
 	select {
 	case unexpected := <-started:
 		t.Fatalf("closed pool made another upstream request: %s", unexpected)
@@ -669,9 +669,9 @@ func TestBackgroundRefresh_AdmittedRequestJoinsOnDemandNoOpAndRenews(t *testing.
 		require.NoError(t, err)
 		assert.Equal(t, []byte("sealed:renewed-access"), stored.EncryptedAccessToken)
 		assertBackgroundMetrics(t, reader, map[string]int64{
-			"proactive_refresh_triggered_total": 1,
-			"proactive_refresh_dropped_total":   0,
-			"proactive_refresh_failed_total":    0,
+			"oauth2session.proactive_refresh.triggered": 1,
+			"oauth2session.proactive_refresh.dropped":   0,
+			"oauth2session.proactive_refresh.failed":    0,
 		})
 	})
 }
@@ -727,9 +727,9 @@ func TestBackgroundRefresh_OpenPoolAdmitsWorkAfterEachCompletion(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, []byte("sealed:new-reuse-second-2"), storedSecond.EncryptedAccessToken)
 				assertBackgroundMetrics(t, reader, map[string]int64{
-					"proactive_refresh_triggered_total": 3,
-					"proactive_refresh_dropped_total":   0,
-					"proactive_refresh_failed_total":    tc.wantFailed,
+					"oauth2session.proactive_refresh.triggered": 3,
+					"oauth2session.proactive_refresh.dropped":   0,
+					"oauth2session.proactive_refresh.failed":    tc.wantFailed,
 				})
 			})
 		})
@@ -1015,7 +1015,7 @@ func TestBackgroundRefresh_CountsUnderCanonicalIDWhereSet(t *testing.T) {
 	submitBackground(t, pool, context.Background(), session)
 	require.NoError(t, pool.Close(context.Background()))
 
-	triggered := backgroundCounterPoints(t, reader)["proactive_refresh_triggered_total"]
+	triggered := backgroundCounterPoints(t, reader)["oauth2session.proactive_refresh.triggered"]
 	require.Len(t, triggered, 1)
 	serviceAttr, _ := triggered[0].Attributes.Value("service_id")
 	assert.Equal(t, "calendar", serviceAttr.AsString())
@@ -1066,7 +1066,7 @@ func TestBackgroundRefresh_ClassifiesProviderAndEncryptionErrorsWithFixedCardina
 			assert.Equal(t, true, failures[0]["public_client"], "known provider type must reach background failure logs")
 			assert.NotContains(t, logs.text(), "private-provider-body")
 			assert.NotContains(t, logs.text(), "private-encryption-cause")
-			assertBackgroundMetrics(t, reader, map[string]int64{"proactive_refresh_triggered_total": 1, "proactive_refresh_dropped_total": 0, "proactive_refresh_failed_total": 1})
+			assertBackgroundMetrics(t, reader, map[string]int64{"oauth2session.proactive_refresh.triggered": 1, "oauth2session.proactive_refresh.dropped": 0, "oauth2session.proactive_refresh.failed": 1})
 			assert.Equal(t, map[string]int64{session.ServiceID.String() + "/" + string(tc.detail): 1}, backgroundFailures(t, reader))
 		})
 	}

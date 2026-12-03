@@ -233,6 +233,22 @@ func (r *ToolApprovalRepository) CountPendingByPrincipalAndAgent(_ context.Conte
 	return count, nil
 }
 
+// CountPendingByAgent returns the number of non-expired pending approvals of each agent.
+// An agent without one is absent from the result.
+func (r *ToolApprovalRepository) CountPendingByAgent(_ context.Context) (map[id.AgentID]int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	counts := make(map[id.AgentID]int)
+	now := time.Now()
+	for _, a := range r.approvals {
+		if a.Status == storage.ApprovalStatusPending && !a.IsExpired(now) {
+			counts[a.AgentID]++
+		}
+	}
+	return counts, nil
+}
+
 func copyApproval(a *storage.ToolApproval) *storage.ToolApproval {
 	cp := *a
 	if a.Arguments != nil {

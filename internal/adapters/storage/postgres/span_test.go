@@ -337,6 +337,10 @@ func TestStorageSpans_FailedRepositoryCalls(t *testing.T) {
 			_, err := approvals.CountPendingByPrincipalAndAgent(ctx, principal, agentID)
 			return err
 		}},
+		{"storage.count_pending_by_agent.tool_approval", func(ctx context.Context) error {
+			_, err := approvals.CountPendingByAgent(ctx)
+			return err
+		}},
 		{"storage.create.user_grant", func(ctx context.Context) error {
 			return grants.Create(ctx, nil)
 		}},

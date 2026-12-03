@@ -884,7 +884,7 @@ easily:
   Metric names and attribute sets follow `OPENTELEMETRY.md` section 5. A
   rename of an existing `event`, span name, or metric name is a breaking
   change: flag it and check the standard's compatibility rule, such as
-  emitting the old and the new metric name for one release.
+  updating the dashboards and alerts that use a renamed metric.
 - Audit records (`LOGGING.md` section 8): each security-critical operation the
   pull request adds writes one record after the mutation commits, with
   `event`, the affected IDs, and `principal` or `operator_principal`.

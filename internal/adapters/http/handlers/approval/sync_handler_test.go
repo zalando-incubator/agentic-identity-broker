@@ -428,7 +428,7 @@ func TestSyncHandler_ClientDisconnect(t *testing.T) {
 	})
 }
 
-// long_poll_connections_active counts the long polls that wait for a change. It has no attributes.
+// approval.long_poll.connections counts the long polls that wait for a change. It has no attributes.
 func TestSyncHandler_LongPollConnectionsMetric(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
@@ -469,7 +469,7 @@ func TestSyncHandler_LongPollConnectionsMetric(t *testing.T) {
 	waitForLongPollConnections(ctx, t, reader, 0)
 }
 
-// waitForLongPollConnections collects until long_poll_connections_active has the value want, and
+// waitForLongPollConnections collects until approval.long_poll.connections has the value want, and
 // fails the test if that data point has any attribute.
 func waitForLongPollConnections(ctx context.Context, t *testing.T, reader *sdkmetric.ManualReader, want int64) metricdata.Metrics {
 	t.Helper()
@@ -480,15 +480,15 @@ func waitForLongPollConnections(ctx context.Context, t *testing.T, reader *sdkme
 		}
 		for _, scopeMetrics := range resourceMetrics.ScopeMetrics {
 			for _, metric := range scopeMetrics.Metrics {
-				if metric.Name != "long_poll_connections_active" {
+				if metric.Name != "approval.long_poll.connections" {
 					continue
 				}
 				sum, ok := metric.Data.(metricdata.Sum[int64])
 				if !ok || len(sum.DataPoints) != 1 {
-					t.Fatalf("long_poll_connections_active must be an Int64 up-down counter with one series, got %#v", metric.Data)
+					t.Fatalf("approval.long_poll.connections must be an Int64 up-down counter with one series, got %#v", metric.Data)
 				}
 				if attrs := sum.DataPoints[0].Attributes; attrs.Len() != 0 {
-					t.Fatalf("long_poll_connections_active must have no attributes, got %v", attrs.ToSlice())
+					t.Fatalf("approval.long_poll.connections must have no attributes, got %v", attrs.ToSlice())
 				}
 				if sum.DataPoints[0].Value == want {
 					return metric
@@ -497,7 +497,7 @@ func waitForLongPollConnections(ctx context.Context, t *testing.T, reader *sdkme
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatalf("long_poll_connections_active did not reach %d", want)
+			t.Fatalf("approval.long_poll.connections did not reach %d", want)
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
