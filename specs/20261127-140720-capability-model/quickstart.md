@@ -48,7 +48,7 @@ ginkgo -v --focus='Capability Groups|Permission Sets|Agent Permission Requiremen
 The tests send the requests from [contracts/admin-api.md](contracts/admin-api.md), with `Info.version 4.0.0`. Expected:
 
 - US1.1: the group from Journey 1, Step 1, returns `201` with two capabilities.
-- US1.2: each invalid capability returns `400`, and so does a `PUT` that adds a service to an existing capability (FR-022). A later read shows nothing stored or changed.
+- US1.2: each invalid capability returns `400`, and so does a `PUT` that adds a service to an existing capability or renames its canonical ID (FR-022). A later read shows nothing stored or changed.
 - US1.3: a set with capability entries is stored. An empty list, duplicate entries and `service_scopes` each return `400`.
 - US1.4: an agent entry that relaxes a mandatory capability returns `400`. A subset, a restated mandatory and a tightened optional are accepted.
 - US1.5: deleting a capability or group that a set or an active grant references returns `409`. An expired grant does not block it.

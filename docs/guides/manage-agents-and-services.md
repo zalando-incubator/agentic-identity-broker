@@ -1002,7 +1002,10 @@ service scope becomes one capability with the same scopes and requirement type, 
 false`, and a canonical ID of the form `<set>-<service>` built from the canonical IDs, or UUIDs, of
 the set and service, or `cap-` followed by a hash when that is not a valid, unique canonical ID.
 Existing grants keep exactly the access they had. Agents need no change.
-Rename or split the generated capabilities afterward to describe behaviors rather than services.
+The generated canonical IDs are permanent, because policies match capabilities by canonical ID.
+To describe behaviors rather than services, create new capabilities with the canonical IDs you
+want and move your permission sets to them. A grant that still holds a capability its set no
+longer includes is denied until its user consents again.
 
 **Before you upgrade**, make sure no grant includes a service that its permission set no longer
 defines. The upgrade stops and changes nothing when one does. Run this query against the broker
