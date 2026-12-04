@@ -20,7 +20,9 @@ func TestUpdateStoredClientSecretRetention(t *testing.T) {
 		name            string
 		change          func(request, persisted *model.ThirdpartyOAuth2ProviderEntity)
 		expectedVersion *int64
+		getErr          error
 		wantError       string
+		wantKind        storage.ErrorKind
 		preflight       bool
 	}{
 		{name: "retain ciphertext with the stored version"},
@@ -71,6 +73,18 @@ func TestUpdateStoredClientSecretRetention(t *testing.T) {
 			request.Discovery.EnableDiscovery = true
 			request.Endpoints.TokenEndpoint += "/other"
 		}},
+		{
+			name:      "missing persisted service falls back to client_secret required",
+			getErr:    storage.NewStorageError("GetProvider", storage.ErrorKindNotFound, nil, "provider not found"),
+			wantError: missingSecret,
+			wantKind:  storage.ErrorKindValidation,
+		},
+		{
+			name:      "repository error during retention passes through unchanged",
+			getErr:    storage.NewStorageError("GetProvider", storage.ErrorKindConnection, nil, "database unavailable"),
+			wantError: "database unavailable",
+			wantKind:  storage.ErrorKindConnection,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			serviceID := id.NewServiceID()
@@ -92,6 +106,9 @@ func TestUpdateStoredClientSecretRetention(t *testing.T) {
 			writes := 0
 			repo := &functionFieldProviderRepository{
 				getFn: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+					if tt.getErr != nil {
+						return nil, tt.getErr
+					}
 					return persisted, nil
 				},
 				updateFn: func(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) error {
@@ -128,11 +145,15 @@ func TestUpdateStoredClientSecretRetention(t *testing.T) {
 				if tt.wantError == changedClient {
 					require.Equal(t, changedClient, storageErr.Message)
 				}
-				if tt.expectedVersion != nil {
-					require.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
-				} else {
-					require.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
+				wantKind := tt.wantKind
+				if wantKind == "" {
+					if tt.expectedVersion != nil {
+						wantKind = storage.ErrorKindConflict
+					} else {
+						wantKind = storage.ErrorKindValidation
+					}
 				}
+				require.Equal(t, wantKind, storageErr.Kind)
 			} else {
 				require.NoError(t, svc.Update(t.Context(), request, tt.expectedVersion))
 				require.Equal(t, 1, writes)
