@@ -316,6 +316,14 @@
       "status": "open",
       "updated_at": "2026-11-12",
       "note": "Published follow-up head 299e5f5: read both checks/statuses; DCO and pipeline/unit/integration/all E2E pass. Removes stale CI follow-up; draft awaits maintainer review."
+    },
+    {
+      "issue": 606,
+      "pr": null,
+      "branch": "repo-assist/fix-issue-606-agent-label-claims",
+      "status": "open",
+      "updated_at": "2026-12-04",
+      "note": "Command-mode implementation: Agent labels in shared local minting CEL, ADR/spec amendments and six E2E journeys. Draft publication pending. check/build/test/focused E2E passed; verify blocked by unchanged security findings and fixture import errors; docs lint has no added-line errors."
     }
   ],
   "checks": [
