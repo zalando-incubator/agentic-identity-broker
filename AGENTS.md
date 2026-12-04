@@ -218,6 +218,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261125-155107 | `adrs/20261125-155107-compose-local-oauth-issuer.md` | Compose uses a loopback OAuth2 issuer while AuthZEN keeps its container-reachable PDP; partly supersedes `048-authzen-delegation-pip` §1. |
 | 20261125-154231 | `adrs/20261125-154231-service-accounts-stored-jwt.md` | Service accounts on third-party services: stored JWT checked for form only and never verified (not a Principle I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050` |
 | 20261127-130441 | `adrs/20261127-130441-object-labels-annotations.md` | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts; strict `jsontext` decoding, reserved `agenticidentitybroker.dev` prefix, per-resource write semantics, migrations `051` and `052`, no runtime effect; extends `047-unique-agent-external-id-reconcile` |
+| 20261127-190555 | `adrs/20261127-190555-capability-model.md` | Capability groups and capabilities compose permission sets; agent entries tighten; grants store capability IDs; fail-closed exchange; required permit/OPA member `granted_capabilities` (partly supersedes `048-authzen-delegation-pip` §§ 4–5); migration `055`; Admin API 4.0.0, End-User API 2.2.0 |
 | 20261118-125900-domain-events-as-typed-log-records | `adrs/20261118-125900-domain-events-as-typed-log-records.md` | Typed audit records for selected domain events enter the ledger after commit |
 | 20261106-141214 | `adrs/20261106-141214-service-session-recovery-return.md` | Service-page recovery return (`/sessions/<identifier>`); rejected sessions follow ADR 046 (Feature 055) |
 | 20261106-141214 | `adrs/20261106-141214-virtual-service-scopes.md` | Virtual service scopes, shared usability/coverage in `domain/servicescope/` and access-token-only refresh narrowing (Feature 055) |
@@ -237,7 +238,13 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Allowed Subject Categories** | Per-rule eligibility list; omission means `[human]`. Classification is independent of eligibility. |
 | **Agent-Subject Token** | Impersonated broker token from self-agent issuance: reserved `sub == agent_id == target UUID`, no category claim. Detected by the boolean CEL detector `agent_subject_expression` (a replacement must reference `subject_token.sub`); rejected by third-party exchange and subject-token approval authentication before human-state access. |
 | **ThirdpartyOAuth2Service** | External OAuth2 provider with credentials and scopes. |
-| **UserGrant** | User delegation of permission sets to an agent. One per user-agent pair. |
+| **Capability Group** | Aggregate root owning Capabilities; the operator's catalogue unit with no runtime meaning. |
+| **Capability** | One thing an agent may do: required, globally unique canonical ID (the policy key), `read_only` classification, and Capability Service Scopes; canonical ID and services are fixed at creation. |
+| **Capability Service Scope** | A Capability's `{service_id, scopes[]}`; scopes may be empty only for a scope-less service. Replaces the permission-set ServiceScope. |
+| **Capability Entry** | `{capability_id, requirement_type}` in a Permission Set or an agent's permission-set entry. |
+| **Effective Capability** | The agent entry's capability list, or every set entry when it lists none; mandatory if either entry says so. Owned by `capability.Effective`. |
+| **PermissionSet** | Bundle of Capability Entries that agents declare and users consent to; scopes per service are the union of its capabilities' scopes. |
+| **UserGrant** | User delegation of permission sets to an agent, storing explicit granted capability IDs per set. One per user-agent pair. |
 | **AuthorizationSessionClaims** | JWE-sealed authorization context with a 10-minute TTL. |
 | **UserSession** | Authenticated OAuth2 session with encrypted tokens. |
 | **Principal** | Authenticated user identity from the configured pre-authentication source. |
@@ -252,7 +259,7 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Local Key Set** | Validated JWK Set from an inline or file Key Set Source: public asymmetric keys only, unique `kid`, at most 1 MiB. Never published. |
 | **Trust Directory** | Directory `security.trust_material_dir`, the only place the broker reads key-set files, opened through `os.Root`. |
 | **Grant Decision** | AuthZEN evaluation outcome: permit with a Grant Context and ≤60 s freshness, consent denial with a grant detail and consent URL, or a request failure that is never a decision. |
-| **Grant Context** | Credential-free projection of an authorized delegation: principal, agent, resource and effective scopes, grant version and expiry, granted permission sets. Unset canonical IDs are omitted. |
+| **Grant Context** | Credential-free projection of an authorized delegation: principal, agent, resource and effective scopes, grant version and expiry, granted permission sets, and required `granted_capabilities` (`{id, canonical_id}`, sorted by canonical ID). Unset canonical IDs are omitted. |
 | **ExchangeResultBinding** | Permit principal, agent UUID, sorted, de-duplicated resource scope set and grant update instant that atomically first claimed an exchange-result handle. Exchange response identities must match the permit before claim; mismatch fails closed. Shared results cannot be rebound; new identities may carry identical provider bytes. This guarantees compatible reuse, not provider downscoping or exchange provenance, and is not IETF Token Binding proof of possession (ADR 048 §10). |
 | **PermitResolver** | ExtProc port and permit-cache implementation (`server.PermitResolver`, `grantcontext.PermitResolver`), distinct from the broker's invariant-enforcing `tokenexchange.GrantResolver`. The permit's wire `subject.id` becomes the principal for OPA. Enabled mode checks it against the exchange-response approval identity under ADR 036; it does not replace that identity. |
 | **PDP identifier** | AuthZEN `policy_decision_point`: the end-user public URL without a trailing slash, compared exactly by consumers before sending credentials. |

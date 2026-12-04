@@ -863,6 +863,78 @@ A service that still holds a service account cannot be deleted: `DELETE /api/ser
 answers `409` with `cannot delete service: N service account(s) are attached to it`. Remove the
 accounts first. The broker never erases a stored token as a side effect of deleting a service.
 
+## Define capability groups
+
+A capability names one thing an agent may do, for example *view calendar events* or *create
+calendar events*. It lists the scopes it needs on one or more services. A capability group is
+your catalogue of related capabilities, for example everything for Google Calendar. Users never
+see groups.
+
+Create a group with `POST /api/capability-groups`. The fields:
+
+- `name` and `description` — Required.
+- `canonical_id` — Optional. A unique, readable identifier of the group that you can use in
+  place of its UUID in paths.
+- `capabilities` — One or more capabilities, each with:
+  - `canonical_id` — Required and unique across all capabilities: 1–128 characters of letters,
+    digits, `.`, `_` or `-`, not shaped like a UUID. Gateway policies match tools to this value,
+    so choose a stable, descriptive name.
+  - `name` and `description` — Required.
+  - `read_only` — Required. Your classification of the capability. The broker stores and returns
+    it, but does not check it against the scopes and does not act on it.
+  - `service_scopes` — One or more `{service_id, scopes[]}` values, each service at most once.
+    `service_id` is a service UUID or canonical ID. List the scopes the capability needs on that
+    service. Use an empty list only when the service defines no scopes.
+
+```bash
+curl -X POST http://localhost:14000/api/capability-groups \
+  -H "X-Remote-User: admin@example.com" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "canonical_id": "google-calendar",
+    "name": "Google Calendar",
+    "description": "Calendar access for assistants",
+    "capabilities": [
+      {
+        "canonical_id": "google-calendar-view",
+        "name": "View calendar events",
+        "description": "Read events on your calendars",
+        "read_only": true,
+        "service_scopes": [
+          { "service_id": "google-workspace",
+            "scopes": [ "https://www.googleapis.com/auth/calendar.readonly" ] }
+        ]
+      },
+      {
+        "canonical_id": "google-calendar-edit",
+        "name": "Create and change calendar events",
+        "description": "Create, update and delete events on your calendars",
+        "read_only": false,
+        "service_scopes": [
+          { "service_id": "google-workspace",
+            "scopes": [ "https://www.googleapis.com/auth/calendar.events" ] }
+        ]
+      }
+    ]
+  }'
+```
+
+The response returns the group with an `id` for the group and for each capability.
+
+To change a group, send the whole group with `PUT /api/capability-groups/{capability-group-id}`:
+
+- Keep a capability by sending its `id`. You can change its name, description, `read_only` flag
+  and scopes, but not its canonical ID or the set of services it needs: renaming it or adding or
+  removing a service returns **400**. Policies match capabilities by canonical ID, so a rename
+  would silently change what existing grants allow. To use another canonical ID or other
+  services, create a new capability.
+- Add a capability by sending it without an `id`.
+- Remove a capability by leaving it out.
+
+`DELETE /api/capability-groups/{capability-group-id}` deletes the group with its capabilities.
+Capability groups carry no `metadata`.
+
+
 ## Define permission sets
 
 A permission set is a business-readable group of scopes for one or more services. Users

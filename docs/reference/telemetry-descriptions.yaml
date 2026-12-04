@@ -46,6 +46,7 @@ spans:
   storage.count_referencing_permission_set.user_grant: Counts the user grants that are not expired and include a permission set.
   storage.create.agent: Inserts an agent with its client URIs, after it checks that its permission sets and required services exist.
   storage.create.authorization_code: Inserts an authorization code.
+  storage.create.capability_group: Inserts a capability group with its capabilities and their service scopes in one transaction. A taken canonical ID is a `validation` error.
   storage.create.client_credential: Inserts the client credential of an agent.
   storage.create.permission_set: Inserts a permission set with its service scopes.
   storage.create.pkce_session: Inserts a PKCE session.
@@ -61,6 +62,7 @@ spans:
   storage.create_successor.refresh_token_session: Inserts the refresh token session that replaces a used one, in a `storage.create.refresh_token_session` child span. It requires the token rotation transaction.
   storage.current_time.domain_event: Reads the PostgreSQL clock to compute a fixed cutoff for a retention run.
   storage.delete.agent: Deletes an agent with its grants and client URIs. Deleting a missing agent succeeds.
+  storage.delete.capability_group: Deletes a capability group with its capabilities, in a serializable transaction that it tries up to three times. Deleting a missing group succeeds.
   storage.delete.client_credential: Deletes the client credential of an agent.
   storage.delete.permission_set: Deletes a permission set that no agent and no active user grant references, in a serializable transaction that it tries up to three times. Deleting a missing permission set succeeds.
   storage.delete.pkce_session: Deletes a PKCE session by its signature.
@@ -87,6 +89,7 @@ spans:
   storage.find_by_protected_resource.thirdparty_provider: Retrieves the third-party service that lists a protected resource. An unregistered resource is `not_found`.
   storage.find_pending.tool_approval: Retrieves the pending approval that is not expired for a principal, agent, tool and arguments hash.
   storage.get.agent: Retrieves an agent by ID from PostgreSQL.
+  storage.get.capability_group: Retrieves a capability group by ID, with its capabilities and their service scopes.
   storage.get.client_credential: Retrieves the client credential of an agent.
   storage.get.permission_set: Retrieves a permission set by ID, with its service scopes.
   storage.get.service_account: Reads one service account of a service by its ID.
@@ -104,8 +107,10 @@ spans:
   storage.get_by_client_uri.agent: Retrieves the agent that registered a Client ID Metadata Document URL. When only a registered URL pattern matches, it retrieves that agent in a `storage.get.agent` child span.
   storage.get_by_external_id.agent: Retrieves the agent with an external ID.
   storage.get_by_ids.agent: Retrieves the agents with the given IDs, with their client URIs. A missing ID is left out.
+  storage.get_by_ids.capability: Retrieves the capabilities with the given IDs, with their service scopes. A missing ID is left out.
   storage.get_by_ids.permission_set: Retrieves the permission sets with the given IDs, with their service scopes. A missing ID is left out.
   storage.get_by_ids.thirdparty_provider: Retrieves the third-party services with the given IDs. A missing ID is left out.
+  storage.get_canonical_ids.capability: Retrieves the canonical IDs of the given capabilities.
   storage.get_canonical_ids.permission_set: Retrieves the canonical IDs of the given permission sets.
   storage.get_canonical_ids.thirdparty_provider: Retrieves the canonical IDs of the given third-party services. The session health gauge calls it at each metric export after `storage.count_by_expiry.user_session`, in a separate trace.
   storage.get_current.signing_key: Retrieves the key of a domain to sign with. It is the current key once it activates, and the most recently activated key before that.
@@ -113,6 +118,7 @@ spans:
   storage.get_version.approval_sync: Retrieves the current approval sync version.
   storage.increment_version.approval_sync: Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent.
   storage.list.agent: Lists all agents with their client URIs.
+  storage.list.capability_group: Lists all capability groups by name, with their capabilities and their service scopes.
   storage.list.permission_set: Lists all permission sets, or those with a scope of one service.
   storage.list.service_account: Lists the service accounts of a service in canonical ID byte order.
   storage.list.thirdparty_provider: Lists all third-party services.
@@ -135,6 +141,8 @@ spans:
   storage.record_discovery_failure.thirdparty_provider: Records a failed metadata discovery of a third-party service at an expected version. A stale attempt is a `conflict`.
   storage.remove_protected_resource.thirdparty_provider: Removes a protected resource from a third-party service and increments the service version.
   storage.rename_protected_resource.thirdparty_provider: Renames a protected resource of a third-party service and increments the service version.
+  storage.resolve_canonical_id.capability: Looks up the capability ID of a canonical ID.
+  storage.resolve_canonical_id.capability_group: Looks up the capability group ID of a canonical ID.
   storage.revoke_by_agent.refresh_token_session: Revokes the unused refresh token sessions of an agent.
   storage.revoke_by_principal_and_agent.refresh_token_session: Revokes the unused refresh token sessions of a principal and agent pair.
   storage.revoke_by_request.refresh_token_session: Revokes the unused refresh token sessions of a token request.
@@ -143,6 +151,7 @@ spans:
   storage.set_current.signing_key: Makes a signing key the current key of its domain from an activation time, and demotes the previous current key.
   storage.set_public_jwk.signing_key: Stores the public JWK of a signing key that has none.
   storage.update.agent: Updates an agent and replaces its client URIs, in a transaction that also checks that its permission sets and required services exist.
+  storage.update.capability_group: Replaces a capability group and its capabilities, in a serializable transaction that it tries up to three times.
   storage.update.permission_set: Updates a permission set and replaces its service scopes.
   storage.update.service_account: Updates a service account and increments its version, optionally only at an expected version.
   storage.update.thirdparty_provider: Updates a third-party service, optionally only at an expected version. Changing the issuer or the resource of a service that has user sessions is a `conflict`.
