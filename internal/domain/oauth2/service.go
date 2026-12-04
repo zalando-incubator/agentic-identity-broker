@@ -77,8 +77,7 @@ type AuthorizationService struct {
 	capabilities        capability.Resolver
 }
 
-// WithCapabilities sets the capability resolver that derives the services a grant includes for
-// the consent check. The check fails closed without it.
+// WithCapabilities sets the capability resolver for the consent check.
 func (s *AuthorizationService) WithCapabilities(capabilities capability.Resolver) *AuthorizationService {
 	s.capabilities = capabilities
 	return s
