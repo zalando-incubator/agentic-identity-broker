@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 526
+    "investigation_after": 529
   },
   "issues": [
     {
@@ -40,12 +40,6 @@
       "state": "commented",
       "updated_at": "2026-11-06",
       "note": "Verified #381 excludes user activity API/UI and external events. Commented with remaining acceptance slices: authenticated user-scoped projection and separate trusted external ingestion. Keep issue open after ledger merge; do not duplicate #381."
-    },
-    {
-      "number": 206,
-      "state": "awaiting_clarification",
-      "updated_at": "2026-11-06",
-      "note": "Nov19 human body revision confirms PDP placement and likely agentgateway Decisions API; remaining adapter/input, egress/retention and evaluation contracts are explicit design work. Do not re-ask placement or duplicate the existing comment."
     },
     {
       "number": 245,
@@ -90,18 +84,6 @@
       "note": "Merged #336 implements API 3.0.0 reconciliation and guarded migration 047/runbook. Fresh domain/handler/memory race tests and uncached production-bootstrap concurrent/replay journey pass; recommended closing. PostgreSQL/E2E not rerun."
     },
     {
-      "number": 349,
-      "state": "deferred",
-      "updated_at": "2026-11-08",
-      "note": "Current standard explicitly blocks new principal attributes until #356. No SpanAttribute/export policy yet; do not implement a call-site-only workaround."
-    },
-    {
-      "number": 353,
-      "state": "commented",
-      "updated_at": "2026-11-08",
-      "note": "Prepared focused approval metric metadata/contract PR with exact ManualReader attribute assertions. Broader constructor warnings, broker agent_id contract and token-exchange request unit remain open."
-    },
-    {
       "number": 357,
       "state": "commented",
       "updated_at": "2026-11-09",
@@ -112,18 +94,6 @@
       "state": "commented",
       "updated_at": "2026-11-10",
       "note": "Verified legacy 3/5 consumers persist; posted existing minimatch exception expiry 2027-01-31 and keep-modern-override guidance. Fresh OSV assessment blocked by TLS. No dependency or suppression edit."
-    },
-    {
-      "number": 414,
-      "state": "commented",
-      "updated_at": "2026-11-10",
-      "note": "Prepared focused draft and issue comment for all three requested context paths. Preserve existing log contracts and HTTP behavior; nearby #415 normalization stays separate."
-    },
-    {
-      "number": 418,
-      "state": "awaiting_clarification",
-      "updated_at": "2026-11-16",
-      "note": "Verified #488 covers six audit families on release/v0.2; focused uncached race tests pass in five packages. Main still lacks events. Asked closure-on-release vs propagation-to-main; no duplicate fix."
     },
     {
       "number": 430,
@@ -186,64 +156,16 @@
       "note": "Posted RFC8414 vs OIDC discovery gap and fixed-purpose assertion/audience prerequisites; asked UUID subject and provider-binding ownership. Existing signer has no default aud or explicit audience validation; static only, no security reproduction."
     },
     {
-      "number": 427,
-      "state": "awaiting_approval",
-      "updated_at": "2026-11-14",
-      "note": "Maintainer literal-set/end-user-display clarification captured in live design draft #490; exact contract review still required. No runtime tags. Generated closing footer must be removed before merge; do not duplicate."
-    },
-    {
       "number": 243,
       "state": "awaiting_clarification",
       "updated_at": "2026-11-14",
       "note": "Posted observation/applied-config status distinction. Update commits endpoints/version; ready equates attempt/success; only failure-only port exists. Asked drift and prior-failure clearing policy. Preserve version ordering, no registration/decryption. Existing thirdparty/model race tests pass."
     },
     {
-      "number": 350,
-      "state": "commented",
-      "updated_at": "2026-11-15",
-      "note": "Posted current tracing delta: PostgreSQL helper and ExtProc Server/5xx classification already land; AWS and approval result status remain. Reuse storage outcomes for #354, keep approval Internal and principal policy gated. Fresh focused race tests pass; no changes."
-    },
-    {
-      "number": 352,
-      "state": "commented",
-      "updated_at": "2026-11-15",
-      "note": "Posted dual-name parity and single-callback/snapshot gauge migration plan. Update 029+053 contracts and prefix-filtered metric tests; preserve no-points/query failure and one unregister. Maintenance-only fix candidate; coordinate #353/#448."
-    },
-    {
-      "number": 354,
-      "state": "commented",
-      "updated_at": "2026-11-15",
-      "note": "Posted startStorageSpan reuse and missing-method inventory, including partially covered repos. Preserve transaction/locking/timeouts and expected outcomes; extend failed-repository matrix. Focused existing race tests pass; no missing spans implemented."
-    },
-    {
-      "number": 356,
-      "state": "commented",
-      "updated_at": "2026-11-16",
-      "note": "Posted shared buildTracerProvider exporter seam and non-identity batch/isolation test plan. #340 merged; reuse identityPrincipalPolicy, keep constructor raw and ExtProc sync identity intact. Existing principal/provider race tests pass; no policy implementation. Maintenance-only fix candidate."
-    },
-    {
-      "number": 471,
-      "state": "awaiting_clarification",
-      "updated_at": "2026-11-17",
-      "note": "Mapped current effective resource derivation and domain/both-adapter session guards. Asked creation-pinned vs live audience default and exact intentional-divergence marker. Require atomic sibling writes; five existing audience-update race tests pass. No service-account implementation."
-    },
-    {
       "number": 131,
       "state": "commented",
       "updated_at": "2026-11-17",
       "note": "Static keyboard propagation gap: Card handles descendant Enter/Space; Revoke stops clicks only. Posted sibling native link/button journey and shared locale/memoization plan. No browser audit or tests; maintenance-only candidate."
-    },
-    {
-      "number": 143,
-      "state": "commented",
-      "updated_at": "2026-11-18",
-      "note": "Separated Nov17 govulncheck data-fetch reset from Nov16 OSV fast-xml-parser finding. Existing #464 fixes 5.11.1 to 5.12.0; both check types pass tests/docs but approvals pending. Recommend review then complete main Security rerun; keep issue open. No new exception or scan pass."
-    },
-    {
-      "number": 347,
-      "state": "commented",
-      "updated_at": "2026-11-19",
-      "note": "Verified merged #399 targets release/v0.2; derived URL/error metadata and helper call sites present there, not main. Posted delivery/closure boundary; no duplicate fix or disclosure reproduction. Logging tests inspected, not run."
     },
     {
       "number": 496,
@@ -262,24 +184,6 @@
       "state": "awaiting_clarification",
       "updated_at": "2026-11-19",
       "note": "Static shared GrantResolver/GetByIDs cache review. Asked new broker reads vs already-issued permit freshness and referenced-update policy. LISTEN/NOTIFY alone cannot guarantee immediate invalidation. Fresh domain/port read candidate; no stale-authorization reproduction."
-    },
-    {
-      "number": 508,
-      "state": "commented",
-      "updated_at": "2026-11-20",
-      "note": "Active external draft #549 addresses telemetry value descriptions on release/v0.2; do not duplicate documentation candidate. Prior per-value/classifier guidance remains available for review."
-    },
-    {
-      "number": 367,
-      "state": "deferred",
-      "updated_at": "2026-11-20",
-      "note": "Closed #403 has maintainer-owned replacement draft #545 on release/v0.2. #524 fixed base-override config; earlier Repo Assist replacement never published. Do not retry or duplicate #545; keep issue open pending merge."
-    },
-    {
-      "number": 497,
-      "state": "deferred",
-      "updated_at": "2026-11-20",
-      "note": "Issue is open again; active maintainer #523 implements approved icon spec #510 and references closure. Prior source/fallback guidance remains unacknowledged. Do not duplicate implementation."
     },
     {
       "number": 515,
@@ -306,16 +210,70 @@
       "note": "Posted exact parsed-parameter table candidate for three overlapping request-builder specs; preserve matcher negative controls and distinct integration contracts. Helpers/matchers uncached race pass (51/39 specs plus standard tests); no deletion/mutation or speedup claimed."
     },
     {
+      "number": 527,
+      "state": "commented",
+      "updated_at": "2026-12-04",
+      "note": "Posted narrow-screen/high-zoom navigation gap, Storybook discovery scope, bounded retained pages and focus/retry acceptance. Activity API contract absent; no invented UI. Coordinate #131. No browser audit or frontend run."
+    },
+    {
+      "number": 528,
+      "state": "commented",
+      "updated_at": "2026-12-04",
+      "note": "Posted committed-revocation vs cleanup-failure semantics and ID/old-row fallbacks. Coordinate historical display-name proposal #615; do not duplicate or assume Proposed references accepted. Consent/domain-event race tests pass; no API/UI."
+    },
+    {
+      "number": 529,
+      "state": "deferred",
+      "updated_at": "2026-12-04",
+      "note": "Assessed day-grouping dependency on #527. Define explicit timezone before locale display; preserve page order and merge boundary day. No standalone implementation or comment while timeline/API absent."
+    },
+    {
+      "number": 143,
+      "state": "commented",
+      "updated_at": "2026-12-04",
+      "note": "Dec4 run 47344045840 stops at seven root gosec findings (five G101, G304 tooling path, G117 credential serialization); posted static boundary triage. No later govulncheck/OSV result, reproduction, suppression or scanner edits."
+    },
+    {
+      "number": 206,
+      "state": "awaiting_clarification",
+      "updated_at": "2026-12-04",
+      "note": "Nov23 human follow-up requires target MCP context and tool description in model input, not MCP name alone. Placement discussion acknowledged; remaining assessor/data-egress contracts need design. Do not repeat earlier placement questions."
+    },
+    {
+      "number": 427,
+      "state": "deferred",
+      "updated_at": "2026-12-04",
+      "note": "Design draft #490 closed. Main now has Accepted object-labels-annotations ADR and implementation. Review issue remaining scope/closure against that contract before new work; do not revive literal-tag draft."
+    },
+    {
+      "number": 367,
+      "state": "deferred",
+      "updated_at": "2026-12-04",
+      "note": "Maintainer replacement #545 no longer open. Do not duplicate old #403 attempt or assume pending draft; inspect current inbound-exchange implementation and closure criteria if revisited."
+    },
+    {
+      "number": 497,
+      "state": "deferred",
+      "updated_at": "2026-12-04",
+      "note": "External icon implementation #523 no longer open; current main has IconSVG. Review remaining issue/fallback criteria before new work; do not duplicate implementation."
+    },
+    {
+      "number": 418,
+      "state": "awaiting_clarification",
+      "updated_at": "2026-12-04",
+      "note": "Prior response concerns event coverage/closure boundary. Main now includes event-related changes; recheck six CIMD audit families against current main before any duplicate fix or closure advice."
+    },
+    {
       "number": 525,
       "state": "commented",
-      "updated_at": "2026-11-21",
-      "note": "Posted #467 stored-row cursor/precision and pre-limit eligibility constraints. Retention reorders memory slice by recorded_at; reader needs independent occurrence order/copying. Existing ledger unit race tests pass; reader and PostgreSQL pagination unimplemented. Maintenance-only candidate."
+      "updated_at": "2026-12-04",
+      "note": "Prior cursor precision/eligibility-before-limit findings remain in issue. Ledger now lives on main as domain_events; no longer blocked on open #467. Reader and owner API still absent. Coordinate #526 identity compatibility."
     },
     {
       "number": 526,
       "state": "awaiting_clarification",
-      "updated_at": "2026-11-21",
-      "note": "Asked compatible-identity-only vs policy-versioned historical matching; #467 stores rendered principal with no epoch. Shared builder-wired policy port, current definition/OwnerVisible/projection intersection, deleted-grant independence. No activity API or isolation acceptance run."
+      "updated_at": "2026-12-04",
+      "note": "Historical principal-policy compatibility remains unresolved; activity OpenAPI still absent. Main now contains domain_events ledger. Need read-port/projection contract before UI; prior identity-matching question remains in issue."
     }
   ],
   "fixes": [
@@ -358,22 +316,6 @@
       "status": "open",
       "updated_at": "2026-11-12",
       "note": "Published follow-up head 299e5f5: read both checks/statuses; DCO and pipeline/unit/integration/all E2E pass. Removes stale CI follow-up; draft awaits maintainer review."
-    },
-    {
-      "issue": 414,
-      "pr": 461,
-      "branch": "repo-assist/fix-issue-414-request-log-context-2026-11-10-5cdb1bee99b41705",
-      "status": "blocked",
-      "updated_at": "2026-11-20",
-      "note": "Non-draft, retargeted release/v0.2; head 0a7db5e unchanged, dirty, five external stages fail. Local merge: six context/message conflicts, ~9169 KiB complete changed content vs known 4096 KiB limit. Aborted clean; no push. Posted approved integration/log-evidence request."
-    },
-    {
-      "issue": 427,
-      "pr": 490,
-      "branch": "repo-assist/fix-issue-427-agent-tags-design-fddf1b2d469f10f1",
-      "status": "open",
-      "updated_at": "2026-11-14",
-      "note": "Published design-only draft located. CodeQL/CI gate pass, jobs skipped; external pipeline cannot start without accountable user. Posted maintainer-start and erroneous closing-footer note. Exact API contract approval precedes runtime work."
     }
   ],
   "checks": [
@@ -388,12 +330,6 @@
       "checked_at": "2026-11-10",
       "result": "Inspected in-memory grant pair lookup and agent index: lookups already use maps and return defensive copies. No representative measurement supports an optimization; existing snapshot optimization remains #420.",
       "follow_up": "Task 8 fell back to Task 9; added high-value context logging regressions with #414 instead of speculative optimization."
-    },
-    {
-      "area": "dependencies",
-      "checked_at": "2026-11-18",
-      "result": "Nov16 OSV reports GHSA-474x-hrwr-fgx4 in docs fast-xml-parser 5.11.1, fixed 5.12.0. Read existing #464 diff and both checks/statuses: docs, dependency review and external test stages pass; maintainer approvals pending. No duplicate fix or suppression change.",
-      "follow_up": "Existing exceptions remain time-bound; latest scan ended before OSV."
     },
     {
       "area": "tooling",
@@ -414,40 +350,46 @@
       "follow_up": null
     },
     {
-      "area": "ci",
-      "checked_at": "2026-11-21",
-      "result": "#516: tool installer rebuilds linter with selected Go by documented policy. JUnit E2E recipes rebuild dist unconditionally; sharing an artifact needs explicit consumer path and revision/mode binding. Scheduled browser coverage is instrumented. No runner-minute measurement.",
-      "follow_up": "Deferred maintenance-only candidate: per-job tooling and release/build-Go-aware linter reuse; preserve local verify and standalone container dispatch."
-    },
-    {
-      "area": "release",
-      "checked_at": "2026-11-21",
-      "result": "Latest release v0.1.147 from Nov17; release/v0.2 work remains active. No new release PR in scheduled maintenance-only mode.",
-      "follow_up": null
-    },
-    {
-      "area": "repo_assist_prs",
-      "checked_at": "2026-11-21",
-      "result": "Eight unchanged live Repo Assist heads; read reviews/threads/comments and both check types. Six external pipelines pass; #432/#461 dirty, #461 five failed stages, #490 start blocked, #420/#448 classification blocked. No new human requests or repeat blocked pushes.",
-      "follow_up": "Approved maintainer integration and external log evidence remain needed; do not retry known oversized publication."
-    },
-    {
       "area": "hygiene",
       "checked_at": "2026-11-21",
       "result": "All 98 open issues and listed open PRs have labels. Checked pending memory issue-comment threads and monthly comments; no new human replies or checkbox completion. Task 1 continued into Task 2; no redundant labelling.",
       "follow_up": null
     },
     {
-      "area": "tests",
-      "checked_at": "2026-11-21",
-      "result": "On live #467 head 4c21fd43, maintained just test override passed uncached race model/memory/PostgreSQL-driver TestBusinessEvent tests; separate bizevent package race run passed. Initial CLI option syntax corrected. No real PostgreSQL, new reader, activity API, E2E or full gate run.",
-      "follow_up": "#525 needs eligibility-before-limit, equal-time/precision and owner-isolation pagination acceptance in both adapters."
+      "area": "code",
+      "checked_at": "2026-12-04",
+      "result": "Reviewed #314 credential provenance and #527-529 timeline sources. Current main contains domain_events/consent.grant.revoked but no activity API. Posted concrete route/story/accessibility and revocation-projection constraints; #615 owns proposed historical names.",
+      "follow_up": null
     },
     {
-      "area": "code",
-      "checked_at": "2026-11-21",
-      "result": "Inspected #525/#526 against live #467: ledger dependency open on main, absent from main/release. Memory keeps nanos; PostgreSQL microseconds. Policy renderer identity-only/private, rows lack epoch. Posted concrete cursor and historical identity matching contracts; no source edits.",
-      "follow_up": "Maintenance-only read-port candidate; settle #526 historical policy compatibility before exposing rows."
+      "area": "tests",
+      "checked_at": "2026-12-04",
+      "result": "Maintained just test package override passed uncached race-enabled domain/domainevent/... and domain/consent on main. No frontend node_modules, browser audit, new API tests, build/static/full-gate or scanner run.",
+      "follow_up": null
+    },
+    {
+      "area": "ci",
+      "checked_at": "2026-12-04",
+      "result": "Dec4 Security 47344045840 fails root gosec: seven findings. Fail-fast script prevents later govulncheck/OSV stages. Posted static triage without vulnerability reproduction or scanner/suppression changes.",
+      "follow_up": "Maintainer review of finding boundaries and complete Security rerun still needed."
+    },
+    {
+      "area": "dependencies",
+      "checked_at": "2026-12-04",
+      "result": "Inspected open dependency-update inventory: grouped Go/docs/web security changes already merged; multiple further Dependabot PRs remain. Did not bundle cross-ecosystem/major changes without compatibility evidence or duplicate security updates.",
+      "follow_up": null
+    },
+    {
+      "area": "release",
+      "checked_at": "2026-12-04",
+      "result": "Latest release v0.2.7 published Dec4 12:32 UTC. Recent dependency changes already feed the active release process; no additional speculative release PR.",
+      "follow_up": null
+    },
+    {
+      "area": "repo_assist_prs",
+      "checked_at": "2026-12-04",
+      "result": "Six open Repo Assist PRs remain; #461/#490 closed and removed from pending actions/memory. Preserved #432 known publication blocker. This run did not reread all check runs/statuses or claim current validation.",
+      "follow_up": null
     }
   ],
   "completed_actions": [
@@ -463,18 +405,18 @@
   "priorities": [
     {
       "task": 6,
-      "item": "Unblock #461 and #432 approved integration",
-      "note": "#461 release merge exceeds known changed-content budget estimate; six context/message conflicts and failing external stages need approved maintainer integration/log evidence. #432 previous oversize rejection unchanged. Do not retry oversized pushes or rewrite PR history."
+      "item": "Respect #432 approved-integration blocker",
+      "note": "Existing conflict/publication budget blocker persists. Do not repeat oversized pushes or rewrite history; maintainer-approved integration path needed. Closed #461 is no longer actionable."
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #526",
-      "note": "Next #527 timeline depends on #526; #528-#542 remaining activity slices. #525 reader candidate waits ledger #467/capacity; #526 historical-policy choice unresolved. Avoid #546/#545/#549/#523 duplication and respect assigned #520."
+      "item": "Resume oldest-first investigation after #529",
+      "note": "Continue #530-#542 ledger/activity slices. Main now has domain_events; coordinate proposed historical references with #615 and #526 identity policy. Account for new #206 human tool-context requirement; avoid duplicate active stacks."
     },
     {
       "task": 3,
       "item": "Implement #314 with authentication provenance",
-      "note": "Coordinate #431/#381; preserve public/CIMD/RFC8693 behavior and all-mode tests. No incomplete form-normalization patch."
+      "note": "Current form-only gate and downstream/proxy method provenance need coordinated change and all-mode tests. Preserve public/CIMD/RFC8693 behavior and local Basic challenges. No incomplete form-normalization patch."
     }
   ]
 }
