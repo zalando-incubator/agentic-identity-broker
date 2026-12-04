@@ -288,7 +288,7 @@ func (s *Service) resolvePermissionSets(ctx context.Context, agent *storage.Agen
 			result = append(result, ResolvedPermissionSetEntry{
 				PermissionSet:   ps,
 				RequirementType: declared.RequirementType,
-				Services:        capability.ServiceView(capability.Effective(ps, declared), defs),
+				Services:        capability.ServiceView(effectiveWithinRequirements(agent, ps, declared, defs), defs),
 			})
 		}
 	}

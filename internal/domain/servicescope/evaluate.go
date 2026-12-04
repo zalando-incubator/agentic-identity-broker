@@ -136,18 +136,19 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 	return outcome
 }
 
-// candidateContribution returns the scopes for serviceID of the capabilities that including
-// serviceID in a consent for set would grant (FR-010), with the services of the agent's
-// mandatory capabilities included as consent requires. A set covers the service only when that
-// consent would grant a capability needing it.
+// candidateContribution returns the scopes for serviceID of the capabilities that a consent for
+// set would grant (FR-010). That consent includes serviceID, every other service of a capability
+// needing serviceID, and the services of the agent's mandatory capabilities, as consent requires.
+// A set covers the service only when that consent would grant a capability needing it.
 func candidateContribution(set *storage.PermissionSet, declared storage.AgentPermissionSetEntry, defs capability.Definitions, serviceID id.ServiceID) (map[string]bool, []id.CapabilityID, bool) {
 	effective := capability.Effective(set, declared)
 	included := []id.ServiceID{serviceID}
 	for _, candidate := range effective {
-		if !candidate.RequirementType.IsMandatory() {
+		services := defs[candidate.CapabilityID].ServiceIDs()
+		if !candidate.RequirementType.IsMandatory() && !slices.Contains(services, serviceID) {
 			continue
 		}
-		for _, needed := range defs[candidate.CapabilityID].ServiceIDs() {
+		for _, needed := range services {
 			if !slices.Contains(included, needed) {
 				included = append(included, needed)
 			}
