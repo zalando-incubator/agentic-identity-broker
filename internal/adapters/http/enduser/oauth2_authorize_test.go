@@ -24,9 +24,17 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+var testCapabilities = capabilitytest.New()
+
+// definedGrantEntry returns a grant entry of setID that includes serviceID.
+func definedGrantEntry(setID id.PermissionSetID, serviceID id.ServiceID) storage.GrantedPermissionSetEntry {
+	return testCapabilities.Grant(setID, serviceID)
+}
 
 func newTestJWETokenService() *domjwe.TokenService {
 	keyBytes, err := base64.StdEncoding.DecodeString("ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA=")
@@ -301,7 +309,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_ActiveGrantRedirectsToUpstream(t *test
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{definedGrantEntry(permissionSetID, id.NewServiceID())},
 	}
 	_ = grantRepo.Create(context.Background(), grant)
 
@@ -365,7 +373,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_PreservesOAuth2Parameters(t *testing.T
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{definedGrantEntry(permissionSetID, id.NewServiceID())},
 	}
 	_ = grantRepo.Create(context.Background(), grant)
 

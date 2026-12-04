@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -30,6 +31,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func authorizeGrantEntry(setID id.PermissionSetID, serviceID id.ServiceID) storage.GrantedPermissionSetEntry {
+	return storage.GrantedPermissionSetEntry{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{serviceID}}
+}
 
 func newIntegrationJWETokenService() *domjwe.TokenService {
 	keyBytes, err := base64.StdEncoding.DecodeString("ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA=")
@@ -277,7 +282,7 @@ func TestOAuth2AuthorizeEndpoint_ActiveGrantRedirectsToUpstream(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil, // Indefinite grant
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{authorizeGrantEntry(permissionSetID, id.NewServiceID())},
 	}
 	_ = grantRepo.Create(context.Background(), grant)
 
@@ -340,7 +345,7 @@ func TestOAuth2AuthorizeEndpoint_ExpiredGrantRedirectsToConsent(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            &expiredTime,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{authorizeGrantEntry(id.NewPermissionSetID(), id.NewServiceID())},
 	}
 	_ = grantRepo.Create(context.Background(), grant)
 
@@ -396,7 +401,7 @@ func TestOAuth2AuthorizeEndpoint_WithMiddleware(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{authorizeGrantEntry(permissionSetID, id.NewServiceID())},
 	}
 	_ = grantRepo.Create(context.Background(), grant)
 
@@ -455,7 +460,7 @@ func TestOAuth2AuthorizeEndpoint_PKCEParametersPreserved(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{authorizeGrantEntry(permissionSetID, id.NewServiceID())},
 	}
 	_ = grantRepo.Create(context.Background(), grant)
 
@@ -702,11 +707,8 @@ func (r *inMemoryGrantRepo) CountAgentsByPrincipalAndServiceID(ctx context.Conte
 			continue
 		}
 		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range entry.IncludedServiceIDs {
-				if svcID == serviceID {
-					agents[grant.AgentID] = true
-					break
-				}
+			if slices.Contains(entry.IncludedServiceIDs, serviceID) {
+				agents[grant.AgentID] = true
 			}
 		}
 	}
@@ -720,11 +722,8 @@ func (r *inMemoryGrantRepo) ListByPrincipalAndServiceID(ctx context.Context, pri
 			continue
 		}
 		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range entry.IncludedServiceIDs {
-				if svcID == serviceID {
-					agents[grant.AgentID] = true
-					break
-				}
+			if slices.Contains(entry.IncludedServiceIDs, serviceID) {
+				agents[grant.AgentID] = true
 			}
 		}
 	}

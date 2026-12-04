@@ -678,7 +678,7 @@ func (b *metadataBroker) annotate() {
 	set, err := b.store.PermissionSets().Get(ctx, b.setID)
 	Expect(err).NotTo(HaveOccurred())
 	set.ObjectMetadata = metadata
-	Expect(b.store.PermissionSets().Update(ctx, set)).To(Succeed())
+	Expect(fixtures.UpdatePermissionSet(ctx, b.store, set)).To(Succeed())
 }
 
 // adminMetadata reads the metadata of the journey's resources through the Admin API.
