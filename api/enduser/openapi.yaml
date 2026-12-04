@@ -3716,7 +3716,9 @@ components:
             One reference per capability the grant holds, across all granted permission sets,
             de-duplicated by `id` and sorted by `canonical_id` in byte order. The list does not
             say which permission set granted a capability. It reflects the grant and the
-            capability definitions at evaluation time, within the permit's max-age.
+            capability definitions at evaluation time, within the permit's max-age. ExtProc in
+            grant-context mode passes it to OPA as `input.context.granted_capabilities` and
+            rejects a permit without it.
           items:
             $ref: "#/components/schemas/GrantCapabilityRef"
     HealthResponse:
