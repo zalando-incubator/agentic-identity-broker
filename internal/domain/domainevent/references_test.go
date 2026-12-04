@@ -68,3 +68,9 @@ func TestReferencesSortDeduplicateAndLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestReferencesEmptyOmitsAttributes(t *testing.T) {
+	assert.Empty(t, NewReferences(nil).AppendAttrs(nil))
+	existing := []slog.Attr{slog.String("event", "consent.grant.revoked")}
+	assert.Equal(t, existing, NewReferences(nil).AppendAttrs(existing))
+}
