@@ -15,7 +15,6 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
 	"github.com/ory/fosite"
@@ -358,8 +357,7 @@ func TestProvider_RefreshRevokedAfterConsumption(t *testing.T) {
 			require.NoError(t, psRepo.Create(ctx, &storage.PermissionSet{ID: psID, Name: "Access", Description: "Lifecycle test", ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID, RequirementType: storage.RequirementTypeOptional}}}))
 			psService := permissionset.NewPermissionSetService(psRepo, grants, testSlogger())
 			t.Cleanup(psService.Close)
-			thirdpartyService := thirdparty.NewThirdpartyOAuth2ProviderService(memory.NewInMemoryThirdpartyOAuth2ProviderRepository(), &testEncryptor{}, newNoopBranchKeyManager(), nil, false, testSlogger())
-			consentService := consent.NewService(agents, thirdpartyService, grants, sessions, repo, psService, testSlogger())
+			consentService := consent.NewService(agents, nil, grants, sessions, repo, psService, testSlogger())
 			provider.fositeStorage.verifier = consentService
 			verifier := "refresh-consent-verifier-12345678901234567890"
 			code, err := provider.HandleAuthorize(ctx, agent.ID.String(), agent.RedirectURIs[0], "code", "offline_access read", "state", generateS256Challenge(verifier), "S256", principal)

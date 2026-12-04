@@ -345,5 +345,6 @@ func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, grants
 		map[string]any{"type": "permission_set", "id": ps.ID.String(), "display_name": "Calendar read"},
 		map[string]any{"type": "service", "id": provider.ID.String(), "display_name": provider.DisplayName},
 	}
-	return consent.NewService(agents, providerService, grants, nil, refresh, psService, logger), want
+	refReader := memory.NewDomainEventReferenceReader(agents, psRepo, providers)
+	return consent.NewService(agents, providerService, grants, nil, refresh, psService, logger).WithEventReferenceReader(refReader), want
 }

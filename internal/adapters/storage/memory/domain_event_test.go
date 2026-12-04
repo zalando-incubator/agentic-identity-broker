@@ -9,9 +9,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
 func memoryDomainEvent() *model.DomainEvent {
@@ -215,4 +217,51 @@ func memoryDomainEventIDs(adapter *Adapter) []id.DomainEventID {
 		ids[index] = event.ID
 	}
 	return ids
+}
+
+func TestDomainEventReferenceReaderGetReferences(t *testing.T) {
+	ctx := t.Context()
+	agents := NewAgentRepository()
+	permissionSets := NewPermissionSetRepository()
+	providers := NewInMemoryThirdpartyOAuth2ProviderRepository()
+	reader := NewDomainEventReferenceReader(agents, permissionSets, providers)
+
+	agentID := id.NewAgentID()
+	psID := id.NewPermissionSetID()
+	serviceID := id.NewServiceID()
+	require.NoError(t, agents.Create(ctx, &storage.Agent{
+		ID: agentID, DisplayName: "Travel Assistant", Description: "Travel assistant agent",
+		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeMandatory}},
+	}))
+	require.NoError(t, permissionSets.Create(ctx, &storage.PermissionSet{
+		ID: psID, Name: "Calendar read", Description: "Calendar read access",
+		ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID, RequirementType: storage.RequirementTypeOptional}},
+	}))
+	require.NoError(t, providers.Create(ctx, &model.ThirdpartyOAuth2ProviderEntity{
+		ID: serviceID, DisplayName: "Work Calendar", IssuerURI: "https://calendar.example.com",
+		ClientID: "client-id", Secret: model.NewEncryptedSecret([]byte("opaque")),
+	}))
+
+	empty, err := reader.GetReferences(ctx, ports.DomainEventReferenceLookup{})
+	require.NoError(t, err)
+	assert.Nil(t, empty)
+
+	refs, err := reader.GetReferences(ctx, ports.DomainEventReferenceLookup{
+		AgentIDs:         []id.AgentID{agentID, id.NewAgentID()},
+		PermissionSetIDs: []id.PermissionSetID{psID, id.NewPermissionSetID()},
+		ServiceIDs:       []id.ServiceID{serviceID, id.NewServiceID()},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []map[string]string{
+		{"type": "agent", "id": agentID.String(), "display_name": "Travel Assistant"},
+		{"type": "permission_set", "id": psID.String(), "display_name": "Calendar read"},
+		{"type": "service", "id": serviceID.String(), "display_name": "Work Calendar"},
+	}, domainevent.NewReferences(refs).LogValue().Any())
+
+	expiredCtx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	var storageErr *storage.StorageError
+	_, err = reader.GetReferences(expiredCtx, ports.DomainEventReferenceLookup{AgentIDs: []id.AgentID{agentID}})
+	require.ErrorAs(t, err, &storageErr)
+	assert.Equal(t, storage.ErrorKindTimeout, storageErr.Kind)
 }

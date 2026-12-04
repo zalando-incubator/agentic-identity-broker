@@ -46,7 +46,6 @@ var (
 type PermissionSetQuerier interface {
 	ValidateIDs(ctx context.Context, ids []id.PermissionSetID) error
 	GetByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error)
-	GetUncachedByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error)
 }
 
 // Service provides consent management business logic.
@@ -59,6 +58,7 @@ type Service struct {
 	psService       PermissionSetQuerier
 	sessionRepo     ports.UserSessionRepository
 	refreshRepo     ports.RefreshTokenSessionRepository
+	referenceReader ports.DomainEventReferenceReader
 	now             func() time.Time
 	logger          *slog.Logger
 }
@@ -83,6 +83,13 @@ func NewService(
 		logger:          logger,
 		now:             time.Now,
 	}
+}
+
+// WithEventReferenceReader configures the single-query reader used to snapshot
+// operator-defined display names on typed audit records.
+func (s *Service) WithEventReferenceReader(reader ports.DomainEventReferenceReader) *Service {
+	s.referenceReader = reader
+	return s
 }
 
 // ServiceScopeInfo is an OAuth2 scope with its human-readable description.

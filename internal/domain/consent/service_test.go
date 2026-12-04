@@ -309,10 +309,6 @@ func (m *mockPermissionSetService) GetByIDs(ctx context.Context, ids []id.Permis
 	return result, nil
 }
 
-func (m *mockPermissionSetService) GetUncachedByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
-	return m.GetByIDs(ctx, ids)
-}
-
 func (m *mockPermissionSetService) Update(ctx context.Context, ps *storage.PermissionSet) error {
 	if m.err != nil {
 		return m.err
@@ -1326,10 +1322,6 @@ func (q *toctouPermissionSetQuerier) GetByIDs(_ context.Context, _ []id.Permissi
 	return nil, nil
 }
 
-func (q *toctouPermissionSetQuerier) GetUncachedByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
-	return q.GetByIDs(ctx, ids)
-}
-
 // TestService_GrantConsent_TOCTOUPermissionSetDeleted verifies that GrantConsent rejects
 // a consent request when a permission set disappears between ValidateIDs and GetByIDs.
 func TestService_GrantConsent_TOCTOUPermissionSetDeleted(t *testing.T) {
@@ -1415,7 +1407,7 @@ func TestService_RevokeConsentForPrincipal(t *testing.T) {
 			grantRepo,
 			nil,
 			&mockConsentRefreshRepo{},
-			&mockPermissionSetService{},
+			nil,
 			slog.Default(),
 		)
 
@@ -1487,7 +1479,7 @@ func TestService_RevokeConsent(t *testing.T) {
 			grantRepo,
 			nil,
 			&mockConsentRefreshRepo{},
-			&mockPermissionSetService{},
+			nil,
 			slog.Default(),
 		)
 
@@ -2307,7 +2299,7 @@ func TestService_RevokeConsentUsesDeletedGrantWithoutLookup(t *testing.T) {
 				},
 			}
 			var logs bytes.Buffer
-			svc := NewService(&mockAgentRepo{}, newTestProviderService(&mockServiceRepo{}), repo, nil, &mockConsentRefreshRepo{}, &mockPermissionSetService{}, slog.New(slog.NewJSONHandler(&logs, nil)))
+			svc := NewService(nil, nil, repo, nil, &mockConsentRefreshRepo{}, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
 			revoke := svc.RevokeConsentForPrincipal
 			if idempotent {
 				revoke = svc.RevokeConsent
@@ -2397,7 +2389,7 @@ func TestService_RevokeConsentAuditsDeletionWhenRefreshCleanupFails(t *testing.T
 	}}
 	cleanupErr := errors.New("refresh cleanup unavailable")
 	capture := &grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, nil)}
-	svc := NewService(&mockAgentRepo{}, nil, repo, nil, &mockConsentRefreshRepo{err: cleanupErr}, nil, slog.New(capture))
+	svc := NewService(nil, nil, repo, nil, &mockConsentRefreshRepo{err: cleanupErr}, nil, slog.New(capture))
 
 	require.ErrorIs(t, svc.RevokeConsentForPrincipal(ctx, principal, agentID), cleanupErr)
 	assert.NotContains(t, repo.grants, grantID)
@@ -2422,7 +2414,7 @@ func TestService_RefreshRevocationAuditPreservesRequestContext(t *testing.T) {
 		grantID: {ID: grantID, Principal: principal, AgentID: agentID},
 	}}
 	capture := &grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, nil)}
-	svc := NewService(&mockAgentRepo{}, nil, repo, nil, &mockConsentRefreshRepo{}, nil, slog.New(capture))
+	svc := NewService(nil, nil, repo, nil, &mockConsentRefreshRepo{}, nil, slog.New(capture))
 
 	require.NoError(t, svc.RevokeConsentForPrincipal(ctx, principal, agentID))
 	records := capture.JSONRecords(t)
@@ -2590,7 +2582,12 @@ func newGrantAuditFixture(t *testing.T, repo ports.UserGrantRepository, logger *
 	providerRepo := &mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{
 		firstService: {ID: firstService, DisplayName: "Calendar"},
 	}}
-	return NewService(agentRepo, newTestProviderService(providerRepo), repo, sessions, &mockConsentRefreshRepo{}, psService, logger), request
+	refReader := &mockEventReferenceReader{
+		agents:         agentRepo.agents,
+		permissionSets: psService.permissionSets,
+		services:       providerRepo.services,
+	}
+	return NewService(agentRepo, nil, repo, sessions, &mockConsentRefreshRepo{}, psService, logger).WithEventReferenceReader(refReader), request
 }
 
 func grantAuditEntriesJSON(t *testing.T, entries []storage.GrantedPermissionSetEntry) any {

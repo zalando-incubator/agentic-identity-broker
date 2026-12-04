@@ -75,10 +75,6 @@ func (testPermissionSetQuerier) GetByIDs(_ context.Context, ids []id.PermissionS
 	return permissionSets, nil
 }
 
-func (q testPermissionSetQuerier) GetUncachedByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
-	return q.GetByIDs(ctx, ids)
-}
-
 func newGitHubServiceEntity() *model.ThirdpartyOAuth2ProviderEntity {
 	return &model.ThirdpartyOAuth2ProviderEntity{
 		ID:          id.NewServiceID(),

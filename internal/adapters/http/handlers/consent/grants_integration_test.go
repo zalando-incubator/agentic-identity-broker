@@ -58,10 +58,6 @@ func (q *permissivePermissionSetQuerier) GetByIDs(_ context.Context, ids []id.Pe
 	return permissionSets, nil
 }
 
-func (q *permissivePermissionSetQuerier) GetUncachedByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
-	return q.GetByIDs(ctx, ids)
-}
-
 func seedActiveSession(t *testing.T, repo ports.UserSessionRepository, principal id.Principal, serviceID id.ServiceID) {
 	t.Helper()
 	require.NoError(t, repo.Create(context.Background(), &storage.UserSession{

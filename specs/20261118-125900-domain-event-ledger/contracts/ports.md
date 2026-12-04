@@ -34,17 +34,24 @@ type DomainEventRetention interface {
 	DeleteRecordedBefore(ctx context.Context, cutoff time.Time, limit int) (int64, error)
 }
 
+// DomainEventReferenceReader reads current operator-defined display names across
+// entity types in one storage read, bypassing domain caches and without
+// decrypting credentials. Missing IDs are omitted.
+type DomainEventReferenceReader interface {
+	GetReferences(ctx context.Context, lookup DomainEventReferenceLookup) ([]domainevent.Reference, error)
+}
 ```
 
 | Adapter | Location | Notes |
 |---|---|---|
-| Memory | `internal/adapters/storage/memory/domain_event.go` | Stores an owned JSON snapshot of the attributes and copies the principal and actor strings. |
-| PostgreSQL | `internal/adapters/storage/postgres/domain_event.go` | All methods use `a.db`, not `storageExecutor(ctx)` (research R4). `StorageTime` samples `statement_timestamp()` with the read timeout. `DeleteRecordedBefore` uses `DELETE ... WHERE id IN (SELECT id ... ORDER BY recorded_at, id LIMIT $2)`. Each method uses `startStorageSpan` ([observability.md](./observability.md#spans)). |
+| Memory | `internal/adapters/storage/memory/domain_event.go`, `domain_event_references.go` | Stores an owned JSON snapshot of the attributes and copies the principal and actor strings. `DomainEventReferenceReader` resolves display names from the in-memory agent, permission-set, and service repositories. |
+| PostgreSQL | `internal/adapters/storage/postgres/domain_event.go` | All methods use `a.db`, not `storageExecutor(ctx)` (research R4). `StorageTime` samples `statement_timestamp()` with the read timeout. `DeleteRecordedBefore` uses `DELETE ... WHERE id IN (SELECT id ... ORDER BY recorded_at, id LIMIT $2)`. `GetReferences` resolves agent, permission-set, and service names in one `UNION ALL` query with the read timeout. Each method uses `startStorageSpan` ([observability.md](./observability.md#spans)). |
 
 No port has an update operation (FR-010). The only delete operation is the one of retention.
 
 `storage.Adapter` (`internal/adapters/storage/factory.go`) gets the accessors `DomainEvents()
-ports.DomainEventAppender` and `DomainEventRetention() ports.DomainEventRetention`.
+ports.DomainEventAppender`, `DomainEventRetention() ports.DomainEventRetention`, and
+`DomainEventReferences() ports.DomainEventReferenceReader`.
 Both adapters have compile-time assertions. All errors are `storage.StorageError` values.
 Operations respect the configured storage timeouts.
 

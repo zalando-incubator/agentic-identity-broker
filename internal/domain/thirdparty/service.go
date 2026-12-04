@@ -708,19 +708,6 @@ func (s *ThirdpartyOAuth2ProviderService) GetByIDs(ctx context.Context, ids []id
 	return entities, nil
 }
 
-// GetDisplayNamesByIDs reads operator-defined names without decrypting credentials.
-func (s *ThirdpartyOAuth2ProviderService) GetDisplayNamesByIDs(ctx context.Context, ids []id.ServiceID) (map[id.ServiceID]string, error) {
-	entities, err := s.repo.GetByIDs(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	names := make(map[id.ServiceID]string, len(entities))
-	for _, entity := range entities {
-		names[entity.ID] = entity.DisplayName
-	}
-	return names, nil
-}
-
 func (s *ThirdpartyOAuth2ProviderService) ValidateUpdate(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error {
 	candidate := *entity
 	if _, err := s.prepareUpdate(ctx, &candidate); err != nil {

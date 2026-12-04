@@ -117,14 +117,18 @@ What does not transfer:
    - If more than 64 references remain, the record keeps the first 64 and adds
      `references_truncated` with the value `true`.
 
-6. **The emitting domain service resolves the names.** It reads the names through its existing
-   ports during the operation, at the latest before it writes the audit record. The ledger handler
-   does not resolve names, so that stdout, OpenTelemetry, and the ledger row carry the same fact
-   (Decision 1 of the ledger ADR). A related object that is already deleted, or a read that fails,
-   gives no entry for that object. For grant revocation, the reads run after commit under a shared
-   250 ms deadline. The response waits for the reads, but read failures do not change the result
-   and the service does not retry them. Each failed read produces one `Warn` diagnostic record
-   with an `error_kind`. If no sink accepts the audit level, the service skips the reads.
+6. **The emitting domain service resolves the names in one read.** It reads current operator-defined
+   names through the `ports.DomainEventReferenceReader` port during the operation, at the latest
+   before it writes the audit record. The port reads only IDs and operator-defined display names in
+   one query across all requested entity types, bypassing domain caches and without decrypting
+   credentials or loading child tables. The ledger handler does not resolve names, so that stdout,
+   OpenTelemetry, and the ledger row carry the same fact (Decision 1 of the ledger ADR). A related
+   object that is already deleted gives no entry for that object. A read that fails omits all
+   references for that record. For grant revocation, the read runs after commit under a 250 ms
+   deadline detached from caller cancellation. The response waits for the read, but read failure
+   does not change the result and the service does not retry it. A failed read produces one `Warn`
+   diagnostic record with an `error_kind`. If no sink accepts the audit level, the service skips
+   the read.
 
 7. **One type renders all sinks.** `internal/domain/domainevent` provides the reference value and
    a collection that applies Decisions 1 and 5. The collection implements `slog.LogValuer` and
@@ -146,8 +150,10 @@ What does not transfer:
 10. **`consent.grant.revoked` is the first event.** Its record references the agent, each granted
     permission set, and each service in `included_service_ids`.
 
-The ledger table, its indexes, and the `DomainEventAppender` port do not change. A reader that
-filters on references later adds its own index in its own migration (Decision 4 of the ledger ADR).
+The ledger table, its indexes, and the `DomainEventAppender` port do not change.
+`DomainEventReferenceReader` is a narrow read-only port in `internal/ports/storage.go`, implemented
+by both PostgreSQL and in-memory adapters. A reader that filters on references later adds its own
+index in its own migration (Decision 4 of the ledger ADR).
 
 ### Example
 
@@ -184,23 +190,24 @@ A `consent.grant.revoked` ledger row `attributes` document after this decision:
   needs no new attribute key and no ledger column.
 - The activity page stays understandable after a rename or deletion, and it shows the name that
   was in effect when the event occurred.
-- No migration, no new storage port, and no change to the ledger handler. The ledger stores what
-  the record holds.
+- No migration and no change to the ledger handler. One narrow read-only port
+  (`DomainEventReferenceReader`) resolves all referenced entity types in a single query without
+  loading child tables or encrypted credentials.
 - The existing `<entity>_id` contract, the agent index, and current dashboards stay valid.
 - A consumer allow-lists one attribute with a closed `type` set, not one key for each entity type
   and role.
 
 **Negative**
 
-- Each onboarded event costs extra reads on the request path, one batched read for each referenced
-  type. `consent.grant.revoked` reads agents, permission sets, and services after the deletion
-  commits, because the deletion returns the grant.
+- Each onboarded event costs one extra read on the request path. `consent.grant.revoked` reads
+  agent, permission-set, and service names in one query after the deletion commits, because the
+  deletion returns the grant.
 - The ID of an object that also has its own key or event attribute appears twice in a record.
 - An object that only a reference identifies is not covered by the expression indexes on
   `<entity>_id` keys. A reader that filters on it needs a GIN index (Decision 3).
 - A rename between the commit and the name read records the new name. The window is one request.
-- A failed name read leaves an entry out. The consumer cannot tell a deleted object from a failed
-  read and shows its fallback for both.
+- A failed name read leaves references out of the record. The consumer cannot tell a deleted object
+  from a failed read and shows its fallback for both.
 - Operator-defined names enter the ledger and stay until retention deletes the row. If an operator
   puts personal data into a name, the ledger keeps it for the retention period. LOGGING.md section
   6.3 already permits these labels in every sink.
@@ -244,9 +251,10 @@ A `consent.grant.revoked` ledger row `attributes` document after this decision:
   deviating from it. It does not supersede a decision.
 - Principle V: The implementing pull request adds **Event Reference** to the `ARCHITECTURE.md`
   glossary.
-- Principle VI: Domain services resolve names through their existing ports. The telemetry adapter
-  gets no new dependency.
-- Principle IX: No schema change.
+- Principle VI: Domain services resolve names through `ports.DomainEventReferenceReader`. The
+  telemetry adapter gets no new dependency.
+- Principle IX: No schema change. `DomainEventReferenceReader` is defined in
+  `internal/ports/storage.go` and implemented by both PostgreSQL and in-memory adapters.
 - Principle XV: The implementing pull request amends `coding-standards/LOGGING.md` section 2.3 with
   the `references` key and the Event Reference shape, and section 8 with the rule that a typed
   audit record names its related objects through `references`.

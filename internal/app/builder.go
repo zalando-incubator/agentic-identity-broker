@@ -564,6 +564,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		if app.PermissionSetService == nil {
 			return nil, fmt.Errorf("PermissionSetService must be available for ConsentService")
 		}
+		if b.storage.DomainEventReferences() == nil {
+			return nil, fmt.Errorf("DomainEventReferenceReader must be available for ConsentService")
+		}
 		app.ConsentService = consentservice.NewService(
 			b.storage.Agents(),
 			app.ProviderService,
@@ -572,7 +575,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.storage.RefreshTokenSessions(),
 			app.PermissionSetService,
 			b.logger,
-		)
+		).WithEventReferenceReader(b.storage.DomainEventReferences())
 	}
 
 	// The external client-assertion trust anchor defaults to the proxy upstream in

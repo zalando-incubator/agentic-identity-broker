@@ -1237,7 +1237,7 @@ Each retention run fixes its cutoff from the clock that assigns `recorded_at`. P
 
 The consent package declares `GrantRevoked` for `consent.grant.revoked`, the first stored event. Consent uses the same event whether refresh cleanup succeeds or fails. The scope is broker-only storage and retention, without a reader API, UI, or SSF delivery.
 
-Consent reads the operator-defined names of the agent, granted permission sets, and included services after grant deletion. It stores the names as Event References in the audit record. Missing objects and failed reads leave no reference. Later renames and deletions do not change stored names.
+Consent reads the operator-defined names of the agent, granted permission sets, and included services in one read after grant deletion. It stores the names as Event References in the audit record. Missing objects and failed reads leave no reference. Later renames and deletions do not change stored names.
 
 A process stop between commit and logging can lose the event without a failure metric. A timed-out append has an unknown outcome and can still commit. These are accepted limits, not transactional delivery guarantees.
 
