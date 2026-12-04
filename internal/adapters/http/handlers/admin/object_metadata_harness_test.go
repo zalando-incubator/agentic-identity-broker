@@ -17,6 +17,7 @@ import (
 	encryptionnoop "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
@@ -53,6 +54,7 @@ type metadataHarness struct {
 	logs        *bytes.Buffer
 	agents      *memory.AgentRepository
 	sets        *memory.PermissionSetRepository
+	groups      *memory.CapabilityRepository
 	services    *memory.InMemoryThirdpartyOAuth2ProviderRepository
 	providers   *thirdparty.ThirdpartyOAuth2ProviderService
 	sideEffects *atomic.Int64
@@ -65,6 +67,7 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	sideEffects := &atomic.Int64{}
 	agentRepo := memory.NewAgentRepository()
 	setRepo := memory.NewPermissionSetRepository().WithAgentRepository(agentRepo)
+	capabilityRepo := memory.NewCapabilityRepository()
 	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
 	sets := permissionset.NewPermissionSetService(setRepo, memory.NewUserGrantRepository(), logger)
 	t.Cleanup(sets.Close)
@@ -76,6 +79,7 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	agentHandler := NewAgentsHandler(agents.NewService(agentRepo, providers, logger, true, sets), providers, sets, logger)
 	serviceHandler := NewServicesHandler(providers, testConfig(), logger)
 	setHandler := NewPermissionSetsHandler(sets, providers, logger)
+	groupHandler := NewCapabilityGroupsHandler(capability.NewService(capabilityRepo, capabilityRepo, providers, logger), providers, logger)
 	router := chi.NewRouter()
 	router.Put("/api/agents", agentHandler.ReconcileAgent)
 	router.Post("/api/agents", agentHandler.CreateAgent)
@@ -90,7 +94,12 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	router.Get("/api/permission-sets", setHandler.List)
 	router.Get("/api/permission-sets/{id}", setHandler.Get)
 	router.Put("/api/permission-sets/{id}", setHandler.Update)
-	return &metadataHarness{t: t, router: router, logs: &logs, agents: agentRepo, sets: setRepo, services: serviceRepo, providers: providers, sideEffects: sideEffects}
+	router.Get("/api/capability-groups", groupHandler.List)
+	router.Post("/api/capability-groups", groupHandler.Create)
+	router.Get("/api/capability-groups/{capability-group-id}", groupHandler.Get)
+	router.Put("/api/capability-groups/{capability-group-id}", groupHandler.Update)
+	router.Delete("/api/capability-groups/{capability-group-id}", groupHandler.Delete)
+	return &metadataHarness{t: t, router: router, logs: &logs, agents: agentRepo, sets: setRepo, groups: capabilityRepo, services: serviceRepo, providers: providers, sideEffects: sideEffects}
 }
 
 func (h *metadataHarness) do(method, path, body string) *httptest.ResponseRecorder {

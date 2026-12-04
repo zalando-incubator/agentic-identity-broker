@@ -388,6 +388,32 @@ type PermissionSetCanonicalIDRepository interface {
 	GetCanonicalIDs(ctx context.Context, ids []id.PermissionSetID) (map[id.PermissionSetID]string, error)
 }
 
+// CapabilityGroupRepository stores Capability Group aggregates. Create and Update write the
+// group, its capabilities and their service scopes in one transaction; capability canonical-ID
+// unique violations are ErrorKindValidation. Update deletes stored capabilities omitted from
+// the group.
+type CapabilityGroupRepository interface {
+	Create(ctx context.Context, group *storage.CapabilityGroup) error
+	Get(ctx context.Context, id id.CapabilityGroupID) (*storage.CapabilityGroup, error)
+	Update(ctx context.Context, group *storage.CapabilityGroup) error
+	// Delete reports whether the group row was actually deleted; absence is false, nil.
+	Delete(ctx context.Context, id id.CapabilityGroupID) (bool, error)
+	List(ctx context.Context) ([]*storage.CapabilityGroup, error)
+}
+
+// CapabilityRepository reads capability definitions across groups.
+type CapabilityRepository interface {
+	// GetByIDs returns existing capabilities once per ID, in requested order; missing IDs are omitted.
+	GetByIDs(ctx context.Context, ids []id.CapabilityID) ([]storage.Capability, error)
+}
+
+// CapabilityCanonicalIDRepository resolves capability-group and capability canonical IDs.
+type CapabilityCanonicalIDRepository interface {
+	ResolveGroupCanonicalID(ctx context.Context, canonicalID string) (id.CapabilityGroupID, error)
+	ResolveCapabilityCanonicalID(ctx context.Context, canonicalID string) (id.CapabilityID, error)
+	CanonicalIDs(ctx context.Context, ids []id.CapabilityID) (map[id.CapabilityID]string, error)
+}
+
 // ToolApprovalRepository defines core CRUD operations for tool approval entities.
 // Follows ISP: max 6 methods. Implementations return approvals with a non-nil ParamsPattern.
 type ToolApprovalRepository interface {

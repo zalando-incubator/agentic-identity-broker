@@ -1047,7 +1047,7 @@ All four gates fail closed. A delegation denial returns 403 with the consent URL
 - Header-only requests resolve first, then evaluate OPA, then exchange and validate the result binding only on allow, using the exact permit evaluated.
 - A body-path delegation denial also carries the service-scope `insufficient_scope` challenge (and `resource_metadata` when configured) when the concurrent exchange returns `access_denied` with the same consent URL and a valid `scope`; the denial body is unchanged and header-only denials carry no challenge ([ADR 20261122-103452-virtual-service-scopes-revision-2](adrs/20261122-103452-virtual-service-scopes-revision-2.md)).
 - Immediately before every OPA evaluation that receives delegation input (header-only, body, and each batch element), ExtProc requires `now < Deadline`; otherwise it returns 503 without policy evaluation, forwarding or re-resolution. It checks the same original deadline again before final forwarding: after header-only exchange, before body/batch forwarding, and before the approval gate. A body the approval gate grants is forwarded without a further deadline check, so a consumed one-time approval is never lost. Expiry returns `503 service_unavailable` / `grant context unavailable`, without a header-only Authorization mutation or body forwarding.
-- `input.context` gains `principal`, `agent`, `resource`, `grant` and `permission_sets` from the typed permit, and `granted_permission_sets` and `granted_permission_sets_available: true` are derived from the permit. The approval gate uses the exchange response's principal and agent UUID under ADR 036, after verifying they match the permit. Identity mismatch or absence fails closed with terminal API-7 503. Disabled-mode input and approval identity are unchanged.
+- `input.context` gains `principal`, `agent`, `resource`, `grant`, `permission_sets` and `granted_capabilities` from the typed permit, and `granted_permission_sets` and `granted_permission_sets_available: true` are derived from the permit. `granted_capabilities` is a required permit member ([20261127-190555-capability-model](adrs/20261127-190555-capability-model.md)): a permit without a non-empty list of `{id, canonical_id}` references, unique by both and sorted by `canonical_id`, is malformed and fails closed with 503. Disabled-mode input never carries it, so the broker is upgraded before ExtProc. The approval gate uses the exchange response's principal and agent UUID under ADR 036, after verifying they match the permit. Identity mismatch or absence fails closed with terminal API-7 503. Disabled-mode input and approval identity are unchanged.
 
 See [ADR 036](adrs/036-extproc-metadata-token-exchange-input.md) for the metadata trust boundary and [Feature 023](specs/023-extproc-mcp-elicitation/spec.md#user-story-1-amendment---http-403-re-authentication-challenge-2026-10-26) for the response contract.
 
@@ -1234,9 +1234,27 @@ Name: Broker transactional store
 
 Type: PostgreSQL, accessed through sqlx repositories
 
-Purpose: Persists agents, services, encrypted service-account credentials, permission sets, user grants, encrypted third-party sessions, hashed agent credentials, encrypted signing keys, authorization codes, and tool approvals. The runtime account has data permissions; the separate migration job has schema permissions.
+Purpose: Persists agents, services, encrypted service-account credentials, capability groups, permission sets, user grants, encrypted third-party sessions, hashed agent credentials, encrypted signing keys, authorization codes, and tool approvals. The runtime account has data permissions; the separate migration job has schema permissions.
 
-Key tables: `agents`, `thirdparty_oauth2_services`, `service_accounts` (migration `050`; `ON DELETE RESTRICT` to its service), `permission_sets`, `user_grants`, `user_sessions`, `client_credentials`, `signing_keys`, `authorization_codes`, `tool_approvals`, `approval_sync_state`.
+Key tables: `agents`, `thirdparty_oauth2_services`, `service_accounts` (migration `050`; `ON DELETE RESTRICT` to its service), `capability_groups`, `capabilities`, `capability_service_scopes`, `permission_sets`, `permission_set_capabilities`, `user_grants`, `user_sessions`, `client_credentials`, `signing_keys`, `authorization_codes`, `tool_approvals`, `approval_sync_state`.
+
+Capability model (migrations `055`–`057`, [20261127-190555-capability-model](adrs/20261127-190555-capability-model.md)):
+
+- `capability_groups` owns `capabilities` (`ON DELETE CASCADE`). A capability's `canonical_id` is required and globally unique. `capability_service_scopes` holds one row per service of a capability, with its scopes as JSONB, `ON DELETE CASCADE` to the capability and `ON DELETE RESTRICT` to the service.
+- `permission_set_capabilities` replaces `permission_set_service_scopes`. It holds a set's ordered capability entries with their requirement type, `ON DELETE CASCADE` to the set and `ON DELETE RESTRICT` to the capability.
+- `agents.permission_sets[]` JSONB elements may carry `capabilities[]` (`{capability_id, requirement_type}`). `user_grants.granted_permission_sets[]` elements carry `granted_capability_ids[]` in place of `included_service_ids`.
+- The `user_grant_included_services` view derives each grant entry's included services from its granted capabilities. It is the only SQL form of that rule and stores nothing.
+
+Capability aggregate invariants:
+
+| Change | Behavior |
+|---|---|
+| Delete a capability group, or omit a capability in a group `PUT` | `409` while a permission set includes, or an active grant holds, an affected capability; otherwise the group or capability is removed with its service scopes |
+| Add or remove a service of an existing capability | `400`; only its scopes within each service may change |
+| Update a permission set and drop a capability | `409` when an agent entry lists it or an agent's service requirement loses its last covering capability; allowed when only grants hold it, and exchange for those grants then fails closed with the missing-permission-set response |
+| Update a permission set and make a capability mandatory | `409` when an agent entry marks it optional |
+| Agents that declare a set change during the set update | `409` (serializable re-check of agent IDs and `updated_at`) |
+| Delete a service | Blocked while any capability service scope references it (`RESTRICT`) |
 
 `agents`, `thirdparty_oauth2_services`, `permission_sets`, and `service_accounts` each carry `labels` and `annotations` columns: `JSONB NOT NULL DEFAULT '{}'`, constrained to JSON objects (migrations `051` and `052`, ADR `20261127-130441-object-labels-annotations`). They hold Object Metadata and are read in the same row scans as the rest of each entity. No index covers them.
 
@@ -1265,6 +1283,8 @@ Non-functional requirements remain in the [success criteria](specs/20261118-1259
 **API versioning**: OpenAPI `info.version` identifies each API contract separately from broker release tags. A confirmed breaking change increments the affected API's major version on the existing route unless an approved decision creates a new endpoint. The RFC 8693 `error_uri` remains an optional broker-selected action URI. Changing its target within the documented recovery purpose kept End-User API `1.0.0` at the time of [044-service-specific-session-recovery-url](adrs/044-service-specific-session-recovery-url.md). Admin API versioning is separate.
 
 **End-User API 2.0.0 (issue #367)** replaces the published `1.2.0` contract on the existing `/oauth2/token` route. Human-category local impersonation now denies an active grant when browser consent prerequisites are not ready. Every human consent denial, including a missing or expired delegation that 1.x answered with `403 access_denied`, returns RFC 6749 `400 invalid_grant` with the consent `error_uri` and no `WWW-Authenticate` header. This changes a formerly successful issuance and an existing error code, so it is a breaking contract change, not an additive error. Existing 1.x clients must handle `invalid_grant` with `error_uri`, open the consent URI, and retry only after user action. Third-party token exchange and agent-subject issuance keep their established behavior. [20261120-145501-human-impersonation-consent-status](adrs/20261120-145501-human-impersonation-consent-status.md) records the approval and protocol boundary.
+
+**End-User API 2.2.0 (issue #579)** is additive. The AuthZEN permit's `GrantContext` gains the required member `granted_capabilities`, one `{id, canonical_id}` reference per granted capability, de-duplicated and sorted by `canonical_id`. Every other member, the denial codes and the token-exchange response are unchanged ([20261127-190555-capability-model](adrs/20261127-190555-capability-model.md)).
 
 **End-User API 2.1.0 (Feature 055)** adds the approved Feature 055 contract on top of `2.0.0`: virtual scopes, protected consent continuation, requested-service coverage and the additive service-session detail read. Changing the recovery `error_uri` target to the service page stays within its documented recovery purpose. [20261106-141214-service-session-recovery-return](adrs/20261106-141214-service-session-recovery-return.md) and [20261106-141214-virtual-service-scopes](adrs/20261106-141214-virtual-service-scopes.md) record those decisions.
 
@@ -1304,6 +1324,14 @@ existing `409`: a service that holds a service account. No existing request or s
 response changes, and the end-user and ExtProc contracts are unchanged. The maintainer confirms
 the contract in the review of the PR that introduces it
 ([20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md)).
+
+**Admin API 4.0.0 (issue #579)** replaces `3.1.0` on the existing routes without a compatibility
+route. It adds `/api/capability-groups` with nested capabilities, replaces permission-set
+`service_scopes` with required `capabilities[]` (a request that sends `service_scopes` returns
+`400`), and adds the optional `capabilities[]` to agent permission-set entries. Permission-set
+`metadata` is unchanged; capability groups carry none. Migrations `055`–`057` convert stored sets and
+grants without broadening any grant
+([20261127-190555-capability-model](adrs/20261127-190555-capability-model.md)).
 
 ## 6. Deployment & Infrastructure
 
@@ -1414,7 +1442,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [045-agent-subject-impersonation.md](adrs/045-agent-subject-impersonation.md) | Accepted | Self-agent issuance without human delegation. Partly supersedes ADR 032 |
 | [046-observed-refresh-token-rejection.md](adrs/046-observed-refresh-token-rejection.md) | Accepted | Observed rejection replaces predicted refresh expiry. Partly supersedes ADR 038 |
 | [047-unique-agent-external-id-reconcile.md](adrs/047-unique-agent-external-id-reconcile.md) | Accepted | Unique Agent external IDs, domain reconciliation, atomic migration `047`, and Admin API `3.0.0` |
-| [048-authzen-delegation-pip.md](adrs/048-authzen-delegation-pip.md) | Accepted | AuthZEN discovery and Access Evaluation sharing exchange resolution, bounded permit freshness, the opt-in ExtProc grant-context resolver, and permit-bound token reuse |
+| [048-authzen-delegation-pip.md](adrs/048-authzen-delegation-pip.md) | Accepted, partly superseded | §1 Compose issuer split by [20261125-155107-compose-local-oauth-issuer.md](adrs/20261125-155107-compose-local-oauth-issuer.md); §§ 4–5 required permit member and sixth OPA input member `granted_capabilities` by [20261127-190555-capability-model.md](adrs/20261127-190555-capability-model.md). AuthZEN discovery and Access Evaluation sharing exchange resolution, bounded permit freshness, the opt-in ExtProc grant-context resolver, and permit-bound token reuse |
 | [20261106-141214-service-session-recovery-return.md](adrs/20261106-141214-service-session-recovery-return.md) | Accepted | Service-page recovery return (`/sessions/<identifier>`). Partly supersedes [044-service-specific-session-recovery-url.md](adrs/044-service-specific-session-recovery-url.md); rejected sessions follow [046-observed-refresh-token-rejection.md](adrs/046-observed-refresh-token-rejection.md) |
 | [20261106-141214-virtual-service-scopes.md](adrs/20261106-141214-virtual-service-scopes.md) | Accepted | Virtual Service Scopes, shared usability and coverage in [internal/domain/servicescope/](internal/domain/servicescope/), and access-token-only refresh narrowing |
 | [20261107-143056-virtual-service-scopes-revision-1.md](adrs/20261107-143056-virtual-service-scopes-revision-1.md) | Accepted | Revises [20261106-141214-virtual-service-scopes](adrs/20261106-141214-virtual-service-scopes.md): proxy-refresh syntax, existence and eligibility validation before forwarding; known dot-segment canonical-ID limitation |
@@ -1423,6 +1451,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261125-155107-compose-local-oauth-issuer.md](adrs/20261125-155107-compose-local-oauth-issuer.md) | Accepted | Compose loopback OAuth2 issuer with a separate container-reachable AuthZEN PDP; partly supersedes `048-authzen-delegation-pip` §1 |
 | [20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md) | Accepted | Service accounts on third-party services: repository port, stored-JWT posture (not a Constitution I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050`, Admin API `3.1.0` |
 | [20261127-130441-object-labels-annotations.md](adrs/20261127-130441-object-labels-annotations.md) | Accepted | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts: strict decoding, reserved prefix, write semantics, migrations `051` and `052`, and no runtime effect. Extends ADR `047-unique-agent-external-id-reconcile` |
+| [20261127-190555-capability-model.md](adrs/20261127-190555-capability-model.md) | Accepted | Capability groups and capabilities composing permission sets, agent-entry tightening, explicit granted capability IDs, fail-closed exchange, required permit and OPA member `granted_capabilities` (partly supersedes `048-authzen-delegation-pip` §§ 4–5), migration `055`, Admin API `4.0.0`, End-User API `2.2.0`, gateway-only enforcement controls |
 | [20261118-125900-domain-events-as-typed-log-records.md](adrs/20261118-125900-domain-events-as-typed-log-records.md) | Accepted | Typed audit log records; policy-rendered post-commit ledger projection; append and retention only |
 
 ## 11. Project Identification
@@ -1507,7 +1536,7 @@ The terms that follow describe domain models and their relationships.
 
 ### Domain Model and Consent Management
 
-**Canonical ID**: Optional case-sensitive administrative identifier for an Agent, ThirdpartyOAuth2Provider, or PermissionSet. It is a 1–128-character URL-safe, non-UUID token, unique only within its resource type. Canonical IDs are resolved at the administrative boundary and never replace UUID primary keys, foreign keys, JSONB references, or encryption contexts.
+**Canonical ID**: Case-sensitive administrative identifier for an Agent, ThirdpartyOAuth2Provider, PermissionSet, Capability Group or Capability. It is a 1–128-character URL-safe, non-UUID token, unique only within its resource type. It is optional except for a Capability, where it is required, globally unique across capabilities, and the runtime policy key that the AuthZEN permit and ExtProc OPA input carry. Canonical IDs are resolved at the administrative boundary and never replace UUID primary keys, foreign keys, JSONB references, or encryption contexts.
 
 **External ID**: An optional opaque Agent identifier from an external governance system, such as a URN. Under approved ADR 047 it is non-empty when set and identifies at most one Agent by exact, case-sensitive equality. It is distinct from UUID, Canonical ID, Client ID, and Stable Identifier. Any number of Agents may have no External ID. All Agent writes and Admin filter/reconcile selectors accept 1–255 valid Unicode code points with no NUL and never select another identity namespace. Feature 055 supersedes feature 054's shared-ID behavior.
 
@@ -1591,13 +1620,21 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 **Cascade Delete**: When an agent is deleted, all user grants referencing that agent are automatically deleted (FR-020). This maintains referential integrity and prevents orphaned grants. Implemented at the repository layer.
 
-**PermissionSet**: Admin-defined bundle of OAuth2 scopes spanning one or more third-party services. Has a stable UUID, display name, description, and `ServiceScope` list. Grouped for human-readable display in the consent screen. Deletion is blocked (409) if any agent references the set.
+**Capability Group**: Aggregate root that owns Capabilities (`internal/domain/capability`). It is the operator's catalogue unit, with a UUID, an optional Canonical ID, a name and a description, and has no runtime meaning: agents declare and users consent to Permission Sets, not groups. Deleting a group, or omitting a capability in a group `PUT`, is `409` while a Permission Set includes or an active UserGrant holds an affected capability.
 
-**ServiceScope**: Value object within a `PermissionSet` pairing a `ThirdpartyOAuth2Service` reference with a list of OAuth2 scopes. Immutable within its containing `PermissionSet`. Deleted when the parent `PermissionSet` is deleted (CASCADE). Cannot reference a deleted service (RESTRICT FK).
+**Capability**: Entity inside a Capability Group naming one thing an agent may do with one or more services. It has a UUID, a required globally unique Canonical ID that policies match, a name, a description, an operator `read_only` classification that the broker never verifies or acts on, and one or more Capability Service Scopes. Its canonical ID and its set of services are fixed at creation; only its name, description, `read_only` flag and scopes per service may change.
 
-**AgentPermissionSetEntry**: One element of `Agent.PermissionSets` — pairs a `PermissionSetID` with a `RequirementType` ("mandatory" or "optional"). Stored as JSONB in the `agents.permission_sets` column; ordering reflects declaration order and is preserved in storage.
+**Capability Service Scope**: Value object of a Capability pairing one `ThirdpartyOAuth2Service` with the OAuth2 scopes the capability needs on it. Scopes may be empty only for a service that defines none. Replaces the former permission-set `ServiceScope`. Cannot reference a deleted service (RESTRICT FK).
 
-**granted_permission_set_ids**: Flat `UUID[]` stored in `UserGrant`; contains all mandatory + user-selected optional permission set IDs submitted during consent. OAuth2 scopes are derived at token exchange time from the referenced `PermissionSet` definitions via `PermissionSetService.GetByIDs()`.
+**Capability Entry**: Value object `{capability_id, requirement_type}` in a Permission Set or an AgentPermissionSetEntry. Each capability appears at most once per list.
+
+**Effective Capability**: A capability an agent may receive through one declared Permission Set, with its requirement type: the agent entry's capability list, or every set entry when the agent entry lists none; mandatory when the set entry or the agent entry says mandatory. `capability.Effective` in `internal/domain/capability/rules.go` owns the rule, beside the other pure capability rules (included services, derived service view, service-requirement coverage).
+
+**PermissionSet**: Admin-defined bundle of Capability Entries, with no upper bound. Has a stable UUID, an optional Canonical ID, a display name, description and Object Metadata. Its scopes on a service are the union of its capabilities' scopes. Deletion is blocked (409) if any agent or active grant references the set. An update is `409` when it would invalidate an AgentPermissionSetEntry or leave an agent's service requirement uncovered.
+
+**AgentPermissionSetEntry**: One element of `Agent.PermissionSets` — pairs a `PermissionSetID` with a `RequirementType` ("mandatory" or "optional") and an optional `Capabilities` list of Capability Entries. The list selects a subset of the set's capabilities and may tighten optional to mandatory but never relax mandatory. Stored as JSONB in the `agents.permission_sets` column; ordering reflects declaration order and is preserved in storage.
+
+**GrantedPermissionSetEntry**: One element of `UserGrant.GrantedPermissionSets`: a `PermissionSetID` and the explicit `GrantedCapabilityIDs` the user granted from it (JSON `granted_capability_ids`, at least one, unique). The entry's included services are derived from those capabilities. Exchange fails closed when a granted capability has left the set (`grant_permission_set_missing`) or is no longer an Effective Capability of the agent (`grant_permission_set_undeclared`).
 
 **Service Protection**: Business rule preventing deletion of an OAuth2 service if any active grants reference it (returns 409 Conflict). Ensures grants don't reference non-existent services. Requires revocation of all referencing grants before service deletion.
 
@@ -1726,7 +1763,7 @@ Every third-party authorization request uses PKCE with `code_challenge_method=S2
 
 **Grant Decision**: The outcome of an AuthZEN Access Evaluation: a permit carrying a Grant Context and a bounded freshness (`max-age` ≤ 60 s and ≤ the grant expiry), a consent denial carrying one of nine grant details and the consent URL, or a request failure (400/401/403/500) that is never a decision.
 
-**Grant Context**: The credential-free projection of an authorized delegation: verified principal, agent, resolved resource (`service_id` is the owning service UUID, `resource_uri` is the protected-resource identity) with effective scopes, grant version and expiry, and granted permission sets with grant-included services. Optional canonical IDs and the grant expiry are omitted when unset, never null.
+**Grant Context**: The credential-free projection of an authorized delegation: verified principal, agent, resolved resource (`service_id` is the owning service UUID, `resource_uri` is the protected-resource identity) with effective scopes, grant version and expiry, granted permission sets with the services of their granted capabilities, and `granted_capabilities`, one `{id, canonical_id}` reference per granted capability, de-duplicated and sorted by `canonical_id`. Optional canonical IDs and the grant expiry are omitted when unset, never null; a capability's canonical ID is always present.
 
 **Policy Decision Point (PDP) identifier**: The AuthZEN `policy_decision_point`, the broker's `server.enduser.public_url` without a trailing slash. A consumer compares it exactly with its expected value before sending credentials.
 
