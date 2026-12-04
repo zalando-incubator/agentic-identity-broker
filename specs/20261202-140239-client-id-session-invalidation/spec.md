@@ -24,8 +24,8 @@ service. Sessions for other services and all user delegations stay unchanged.
   can therefore keep receiving a token obtained with the old client until that token expires.
 - After an Admin API client-ID change, sessions without a recorded client ID refresh with the new
   client. The result is a provider rejection or a broker `500`, not a reconnection link.
-- No Admin API write and no audit record connects a client-ID change to the sessions it affects.
-  Users and operators find out only through failing agent requests.
+- No Admin API write connects a client-ID change to the sessions it affects. Users and operators
+  find out only through failing agent requests.
 
 ## Clarifications
 
@@ -33,7 +33,8 @@ service. Sessions for other services and all user delegations stay unchanged.
 
 - Q: When the client ID later returns to the value that established an invalidated session, does that session become usable again? → A: No. An invalidated session stays unusable until the user reconnects or terminates it.
 - Q: Must ExtProc stop injecting provider tokens it cached before a client-ID change? → A: No. Those tokens run out within the existing ExtProc cache lifetime, bounded by `cache.max_ttl`. ExtProc is not changed.
-- Q: When a session on a filesystem-sourced service has no recorded client ID (a legacy session, or one created before a stored-to-filesystem transition), what happens at its next use? → A: The broker treats it as a mismatch. It invalidates the session, writes the per-session audit record, returns the recovery `error_uri`, and releases no token.
+- Q: When a session on a filesystem-sourced service has no recorded client ID (a legacy session, or one created before a stored-to-filesystem transition), what happens at its next use? → A: The broker treats it as a mismatch. It invalidates the session, returns the recovery `error_uri`, and releases no token.
+- Q: Does the feature need its own audit record, for example with an invalidated-session count? → A: No. The existing audit logging under `coding-standards/LOGGING.md` is sufficient. The feature defines no dedicated audit record and no count.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -45,15 +46,14 @@ Each numbered acceptance scenario requires one corresponding E2E scenario under 
 An operator registers a new OAuth client with a provider and updates the broker service to use
 its client ID. From the moment the update succeeds, the broker never releases or refreshes a token
 from a session that was established with the previous client ID. This applies to every kind of
-service whose client ID an operator can change. The operator can see in one audit record which
-service changed and how many sessions the change invalidated.
+service whose client ID an operator can change.
 
 **Why this priority**: The operator story is the security guarantee of the issue. Without it, a
 provider token obtained under a retired or compromised client keeps flowing to agents.
 
 **Independent Test**: Establish sessions for two users on one service and one session on an
 unrelated service. Change the first service's client ID through the Admin API. Then run token
-exchanges for all three sessions. Read the audit record.
+exchanges for all three sessions.
 
 **Acceptance Scenarios**:
 
@@ -62,8 +62,8 @@ exchanges for all three sessions. Read the audit record.
 3. **US1.3 — Every service kind**: **Given** sessions established on a static public service, on a Google-flavor service, and on a static service whose operator switches it to CIMD client registration, **When** each service's effective client ID changes through the Admin API, **Then** every one of those sessions is invalidated as in US1.1.
 4. **US1.4 — Sessions without a recorded client ID**: **Given** a session created before the broker recorded client IDs for that service kind, **When** the service's client ID changes through the Admin API, **Then** that session is invalidated as in US1.1.
 5. **US1.5 — Changes that keep the client ID**: **Given** a session established with client ID A, **When** an operator rotates only the client secret, changes only the icon, scopes, or metadata, or repeats client ID A in a full replacement, **Then** the session stays usable and the agent receives a token.
-6. **US1.6 — Failed update changes nothing**: **Given** a session established with client ID A, **When** an Admin API update to client ID B fails validation or loses a version conflict, **Then** the session stays usable and no invalidation audit record exists.
-7. **US1.7 — Audit record**: **Given** two sessions established with client ID A and one session already reconnected with client ID B on the same service, **When** the client ID changes from A to C, **Then** the broker writes one credential-free audit record that names the service, the previous and new client IDs, and an invalidated-session count of 3.
+6. **US1.6 — Failed update changes nothing**: **Given** a session established with client ID A, **When** an Admin API update to client ID B fails validation or loses a version conflict, **Then** the session stays usable.
+7. **US1.7 — Only superseded sessions**: **Given** two sessions established with client ID A and one session already reconnected with client ID B on the same service, **When** the client ID changes from A to B, **Then** both A sessions are invalidated as in US1.1, and the B session stays usable.
 8. **US1.8 — Invalidation survives a revert**: **Given** a session established with client ID A and invalidated by a change to B, **When** an operator changes the client ID back to A through the Admin API and an agent requests a token, **Then** the broker answers as in US1.1, and the session still reports `requires_reauthentication: true`.
 
 ---
@@ -84,7 +84,7 @@ and secret pair, then run a token exchange while the stored access token is stil
 **Acceptance Scenarios**:
 
 1. **US2.1 — Detection before release**: **Given** a session on a filesystem-sourced service, established with the client ID read from the mounted file (A) and holding an unexpired access token, **When** the operator publishes a new pair with client ID B and an agent then requests a token, **Then** the broker reads the current client ID, answers `400 invalid_grant` with the service-specific recovery `error_uri`, and does not return the stored access token.
-2. **US2.2 — Detection is recorded**: **Given** the session invalidated in US2.1, **When** the user lists their sessions, **Then** that session reports `requires_reauthentication: true`, and the broker has written a credential-free audit record for the invalidation.
+2. **US2.2 — Detection is recorded**: **Given** the session invalidated in US2.1, **When** the user lists their sessions, **Then** that session reports `requires_reauthentication: true`.
 3. **US2.3 — Unreadable file fails closed**: **Given** a session on a filesystem-sourced service with an unexpired access token, **When** the client-ID file is missing or unreadable and an agent requests a token, **Then** the broker releases no token and answers with the existing `credential_source_unavailable` server error. The session is not invalidated.
 4. **US2.4 — Same-identity rotation continues**: **Given** a session established with file client ID A, **When** the operator publishes a new secret with the same client ID A, **Then** the agent receives the stored token, and later refreshes use the new secret.
 5. **US2.5 — No recorded client ID**: **Given** a session on a filesystem-sourced service that has no recorded client ID and holds an unexpired access token, **When** an agent requests a token, **Then** the broker answers as in US2.1, does not return the stored access token, and the session reports `requires_reauthentication: true`.
@@ -151,7 +151,7 @@ the failed exchange, complete the provider login, and repeat the agent's request
 
 All IDs, client IDs, tokens, and times are synthetic. All times are 2026-12-02 UTC.
 
-### Journey 1 — An operator moves Acme CRM to a new OAuth client and Alice reconnects (User Story 1, Scenarios US1.1 and US1.7; User Story 3, Scenarios US3.1 and US3.3)
+### Journey 1 — An operator moves Acme CRM to a new OAuth client and Alice reconnects (User Story 1, Scenario US1.1; User Story 3, Scenarios US3.1 and US3.3)
 
 **Cast**: Broker at `https://broker.example.com`. Service *Acme CRM*
 (`880e8400-e29b-41d4-a716-446655440010`, stored credentials, shared-secret static client, issuer
@@ -187,9 +187,7 @@ Content-Type: application/json
 ```
 
 The response shape is unchanged. The update and the invalidation of both `crm-broker-2025`
-sessions commit together. The broker writes one audit record with `service_id`
-`880e8400-e29b-41d4-a716-446655440010`, previous client ID `crm-broker-2025`, new client ID
-`crm-broker-2026`, and invalidated-session count `2`. The record contains no secret and no token.
+sessions commit together.
 
 **Step 2 — 09:00:05: the agent's gateway requests an Acme CRM token for Alice**
 
@@ -339,8 +337,7 @@ The same request returns `200 OK` with the access token from the new session. Th
 Production exchange succeeded throughout, and Alice's grant to the agent never changed.
 
 **Observable result**: No Acme CRM token obtained with `crm-broker-2025` left the broker after
-09:00:00. Alice reconnected with one Login click and one provider sign-in. The operator sees one
-audit record that reports two invalidated sessions.
+09:00:00. Alice reconnected with one Login click and one provider sign-in.
 
 ### Journey 2 — A mounted client-ID file rotates (User Story 2, Scenarios US2.1 and US2.2)
 
@@ -368,8 +365,7 @@ No Admin API call occurs. The broker does not watch the files.
 
 The broker reads the current client ID file (no secret read), finds `zp-broker-green`, and
 compares it with `zp-broker-blue`, which established Bob's session. It records the session as
-invalidated, writes one credential-free audit record (service, session, reason
-`client_id_changed`), and returns the same `400 invalid_grant` body as Journey 1 Step 2 with
+invalidated, and returns the same `400 invalid_grant` body as Journey 1 Step 2 with
 `error_uri`
 `https://broker.example.com/api/third-party/880e8400-e29b-41d4-a716-446655440030/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions`.
 
@@ -409,7 +405,7 @@ invalidated, writes one credential-free audit record (service, session, reason
 
 **Audit**
 
-- **FR-015**: An Admin API change that invalidates sessions MUST produce one credential-free audit record. The record contains the service ID, the previous and new client IDs under the logging standard's rules for client identifiers, and the number of invalidated sessions. A file-detected invalidation MUST produce one credential-free audit record for each session, with the service ID, the session ID, the principal under the logging standard's principal rules, and the reason. No record may contain a secret, a token, or a file path. (US1.7, US2.2)
+- **FR-015**: Audit logging follows `coding-standards/LOGGING.md` and the existing service-update and credential-source records. The feature defines no dedicated audit record and no invalidated-session count.
 
 **ExtProc cache**
 
@@ -465,11 +461,6 @@ The API reports both `RequiresReauthentication` and `Invalidated` as `requires_r
 
 - **Established Client ID**: The client ID that obtained a session's tokens. It is non-secret and immutable for the life of the session.
 
-**Domain Events**:
-
-- **Service client ID changed**: An Admin API update committed a new effective client ID. It carries the invalidated-session count.
-- **Session invalidated by client ID change**: One session became unusable because its established client ID was superseded.
-
 New glossary terms for `ARCHITECTURE.md`: **Established Client ID** and **Client-ID Invalidation**.
 
 ### Configuration Requirements
@@ -513,8 +504,7 @@ and Login action in `web/src/components/sessions/SessionCard.tsx`.
 - **SC-002**: After a mounted client-ID change, the broker returns 0 tokens obtained with the previous client ID, starting with the first token request that follows the publication.
 - **SC-003**: An affected user regains access with one link or Login click and one provider sign-in, with no other steps. The agent's next request succeeds.
 - **SC-004**: 100% of sessions on unaffected services, and 100% of user grants, keep working without change.
-- **SC-005**: For each Admin API client-ID change, an operator can tell from one audit record which service changed and how many sessions were invalidated.
-- **SC-006**: Invalidated sessions cause 0 provider refresh requests.
+- **SC-005**: Invalidated sessions cause 0 provider refresh requests.
 
 ## Assumptions
 
