@@ -205,6 +205,7 @@ type AgentBody struct {
 	Description         string                        `json:"description"`
 	PermissionSets      []AgentPermissionSetBody      `json:"permission_sets"`
 	ServiceRequirements []AgentServiceRequirementBody `json:"service_requirements,omitempty"`
+	RedirectURIs        []string                      `json:"redirect_uris,omitempty"`
 }
 
 // WorkspaceAssistantBody returns the Journey 1 Workspace Assistant with the given set entries

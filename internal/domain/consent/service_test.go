@@ -3126,3 +3126,60 @@ func TestService_GrantConsentAuditCarriesGrantedCapabilityIDs(t *testing.T) {
 	assert.NotContains(t, logs.String(), "PRIVATE_TOKEN_SENTINEL", "no credential reaches the audit buffer")
 	assert.NotContains(t, logs.String(), "refresh")
 }
+
+// refusingLock refuses every caller without running it, so a grant write that returns
+// errLockRefused and stores nothing did its validation and its write inside the lock.
+type refusingLock struct{}
+
+var errLockRefused = errors.New("capability model write lock refused")
+
+func (refusingLock) WithLock(context.Context, func(context.Context) error) error {
+	return errLockRefused
+}
+
+type setLookup map[id.PermissionSetID]*storage.PermissionSet
+
+func (l setLookup) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+	var sets []*storage.PermissionSet
+	for _, setID := range ids {
+		if set, ok := l[setID]; ok {
+			sets = append(sets, set.Copy())
+		}
+	}
+	return sets, nil
+}
+
+// FR-024: a grant write validates and persists under the capability-model write lock.
+func TestGrantConsentRunsUnderCapabilityModelWriteLock(t *testing.T) {
+	repo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}
+	svc, req := newGrantAuditFixture(t, repo, slog.New(slog.DiscardHandler))
+	svc.WithWriteLock(refusingLock{}, nil)
+
+	_, err := svc.GrantConsent(context.Background(), req)
+	require.ErrorIs(t, err, errLockRefused)
+	assert.Empty(t, repo.grants)
+}
+
+// FR-024: under the lock the grant is validated against the stored permission sets. A cached
+// set that still includes a capability, as another replica's update may have left it, must not
+// let the grant store that capability.
+func TestGrantConsentValidatesAgainstCurrentPermissionSets(t *testing.T) {
+	repo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}
+	svc, req := newGrantAuditFixture(t, repo, slog.New(slog.DiscardHandler))
+	cached := svc.psService.(*mockPermissionSetService).permissionSets
+	current := setLookup{}
+	for setID, set := range cached {
+		current[setID] = set.Copy()
+	}
+	narrowed := req.GrantedPermissionSets[1].PermissionSetID
+	current[narrowed].Capabilities = current[narrowed].Capabilities[:1]
+	svc.WithWriteLock(nil, current)
+
+	_, err := svc.GrantConsent(context.Background(), req)
+	require.Error(t, err)
+	assert.Empty(t, repo.grants)
+
+	svc.WithWriteLock(nil, nil)
+	_, err = svc.GrantConsent(context.Background(), req)
+	require.NoError(t, err, "the cached sets still include the capability")
+}

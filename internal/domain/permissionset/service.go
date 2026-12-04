@@ -29,6 +29,7 @@ type Service struct {
 	grantRepo    ports.UserGrantRepository
 	capabilities capability.Resolver
 	agents       ports.AgentPermissionSetReferenceRepository
+	writeLock    ports.CapabilityModelWriteLock
 	logger       *slog.Logger
 
 	mu    sync.RWMutex
@@ -64,6 +65,13 @@ func NewPermissionSetService(repo ports.PermissionSetRepository, grantRepo ports
 func (s *Service) WithCapabilities(capabilities capability.Resolver, agents ports.AgentPermissionSetReferenceRepository) *Service {
 	s.capabilities = capabilities
 	s.agents = agents
+	return s
+}
+
+// WithWriteLock serializes permission-set updates with agent, capability and grant writes, so the
+// declaring-agent check holds for the state the update commits against.
+func (s *Service) WithWriteLock(lock ports.CapabilityModelWriteLock) *Service {
+	s.writeLock = lock
 	return s
 }
 
@@ -232,6 +240,12 @@ func (s *Service) GetByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*st
 // repository re-checks that the declaring agents did not change meanwhile.
 // Emits a structured audit log entry on success. Invalidates cache entry.
 func (s *Service) Update(ctx context.Context, ps *storage.PermissionSet) error {
+	return ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
+		return s.update(ctx, ps)
+	})
+}
+
+func (s *Service) update(ctx context.Context, ps *storage.PermissionSet) error {
 	const operation = "UpdatePermissionSet"
 	if err := ps.Validate(); err != nil {
 		return storage.NewStorageError(operation, storage.ErrorKindValidation, err, err.Error())
@@ -347,7 +361,9 @@ func (s *Service) uncoveredAfterUpdate(ctx context.Context, agent *storage.Agent
 			ids = append(ids, entry.PermissionSetID)
 		}
 	}
-	others, err := s.GetByIDs(ctx, ids)
+	// The other sets are read from storage: a cached copy could miss an update another replica
+	// committed under the write lock.
+	others, err := s.repo.GetByIDs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}

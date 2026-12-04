@@ -82,7 +82,16 @@ func (s *Service) reconcileNew(ctx context.Context, desired *storage.Agent, sele
 	return agent, outcome, updateErr
 }
 
-func (s *Service) reconcileExisting(ctx context.Context, existing, desired *storage.Agent, selector id.ExternalID, input ReconcileInput) (*storage.Agent, ReconcileOutcome, error) {
+func (s *Service) reconcileExisting(ctx context.Context, existing, desired *storage.Agent, selector id.ExternalID, input ReconcileInput) (agent *storage.Agent, outcome ReconcileOutcome, err error) {
+	err = ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
+		var lockedErr error
+		agent, outcome, lockedErr = s.reconcileExistingLocked(ctx, existing, desired, selector, input)
+		return lockedErr
+	})
+	return agent, outcome, err
+}
+
+func (s *Service) reconcileExistingLocked(ctx context.Context, existing, desired *storage.Agent, selector id.ExternalID, input ReconcileInput) (*storage.Agent, ReconcileOutcome, error) {
 	candidate := desired.Copy()
 	candidate.ExternalID = &selector
 	candidate, err := s.updateCandidate(ctx, existing, candidate, UpdateInput{CanonicalIDPresent: input.CanonicalIDPresent})

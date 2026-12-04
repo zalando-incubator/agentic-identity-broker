@@ -733,6 +733,9 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 		{"storage.lock_bootstrap.signing_key", func(ctx context.Context) error {
 			return signingKeys.WithBootstrapLock(ctx, func(context.Context) error { return errCallbackRan })
 		}},
+		{"storage.lock.capability_model", func(ctx context.Context) error {
+			return NewCapabilityModelLock(adapter).WithLock(ctx, func(context.Context) error { return errCallbackRan })
+		}},
 		{"storage.count_active.signing_key", func(ctx context.Context) error {
 			_, err := signingKeys.CountActiveInDomain(ctx, storage.KeyDomainTokenSigning)
 			return err

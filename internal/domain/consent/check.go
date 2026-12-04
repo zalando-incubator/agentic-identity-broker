@@ -43,10 +43,8 @@ func CheckConsent(
 		}
 	}
 
-	var granted []id.CapabilityID
 	var setIDs []id.PermissionSetID
 	for _, entry := range grant.GrantedPermissionSets {
-		granted = append(granted, entry.GrantedCapabilityIDs...)
 		if !slices.Contains(setIDs, entry.PermissionSetID) {
 			setIDs = append(setIDs, entry.PermissionSetID)
 		}
@@ -55,7 +53,13 @@ func CheckConsent(
 	if err != nil {
 		return ports.ConsentStatus{Reason: ports.ConsentGrantLookupFailed}, err
 	}
-	defs, err := capability.Resolve(ctx, capabilities, granted)
+	resolvedSets := make([]*storage.PermissionSet, 0, len(sets))
+	for _, setID := range setIDs {
+		if set, ok := sets[setID]; ok {
+			resolvedSets = append(resolvedSets, set)
+		}
+	}
+	defs, err := capability.Resolve(ctx, capabilities, capability.ReferencedIDs(resolvedSets, grant.GrantedPermissionSets))
 	if err != nil {
 		return ports.ConsentStatus{Reason: ports.ConsentGrantLookupFailed}, err
 	}
@@ -66,6 +70,10 @@ func CheckConsent(
 	}
 	if _, undeclared := servicescope.FirstUndeclaredCapability(agent, grant.GrantedPermissionSets, sets); undeclared {
 		return ports.ConsentStatus{Reason: ports.ConsentPermissionSetUndeclared}, nil
+	}
+	// A capability that became mandatory after consent must be granted again (FR-023).
+	if lacksMandatoryCapability(agent, grant.GrantedPermissionSets, sets, defs) {
+		return ports.ConsentStatus{Reason: ports.ConsentCapabilityStale}, nil
 	}
 
 	// One lookup per service, even when multiple permission sets or mandatory requirements
@@ -152,4 +160,30 @@ func resolvePermissionSets(ctx context.Context, lookup servicescope.PermissionSe
 		sets[set.ID] = set
 	}
 	return sets, nil
+}
+
+// lacksMandatoryCapability reports whether a granted set lacks a capability that is mandatory for
+// the agent and that consent could grant: one whose services the agent's service requirements
+// allow, as grant validation requires. A repeated set is judged by its final entry.
+func lacksMandatoryCapability(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions) bool {
+	final := make(map[id.PermissionSetID]storage.GrantedPermissionSetEntry, len(entries))
+	for _, entry := range entries {
+		final[entry.PermissionSetID] = entry
+	}
+	for setID, entry := range final {
+		set, ok := sets[setID]
+		if !ok {
+			continue
+		}
+		index := slices.IndexFunc(agent.PermissionSets, func(declared storage.AgentPermissionSetEntry) bool { return declared.PermissionSetID == setID })
+		if index < 0 {
+			continue
+		}
+		for _, candidate := range effectiveWithinRequirements(agent, set, agent.PermissionSets[index], defs) {
+			if candidate.RequirementType.IsMandatory() && !slices.Contains(entry.GrantedCapabilityIDs, candidate.CapabilityID) {
+				return true
+			}
+		}
+	}
+	return false
 }

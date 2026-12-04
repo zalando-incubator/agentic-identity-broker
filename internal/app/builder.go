@@ -534,8 +534,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.storage.UserGrants(),
 			app.ProviderService,
 			b.logger,
-		)
-		app.PermissionSetService.WithCapabilities(app.CapabilityService, b.storage.AgentPermissionSetReferences())
+		).WithWriteLock(b.storage.CapabilityModelWriteLock())
+		app.PermissionSetService.WithCapabilities(app.CapabilityService, b.storage.AgentPermissionSetReferences()).
+			WithWriteLock(b.storage.CapabilityModelWriteLock())
 	}
 
 	// Construct outbound CIMD key dependencies before the OAuth server-mode split.
@@ -588,7 +589,8 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.storage.RefreshTokenSessions(),
 			app.PermissionSetService,
 			b.logger,
-		).WithCapabilities(app.CapabilityService)
+		).WithCapabilities(app.CapabilityService).
+			WithWriteLock(b.storage.CapabilityModelWriteLock(), b.storage.PermissionSets())
 	}
 
 	var authorizationService *oauth2service.AuthorizationService
@@ -844,8 +846,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		app.ProviderService,
 		b.logger,
 		ov.multiAgentClient.Enabled,
-		app.PermissionSetService,
-	).WithCapabilities(app.CapabilityService)
+		b.storage.PermissionSets(),
+	).WithCapabilities(app.CapabilityService).
+		WithWriteLock(b.storage.CapabilityModelWriteLock())
 
 	// Shared upstream JWKS adapter is required when token exchange, approval authentication,
 	// multi-agent verification, or proxy/hybrid JWKS publishing needs upstream keys.

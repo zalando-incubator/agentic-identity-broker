@@ -1000,3 +1000,37 @@ func TestReconcileNoOpTreatsEmptyAndAbsentListsAsDifferent(t *testing.T) {
 	assert.True(t, equalPermissionSetEntry(a, a))
 	assert.True(t, equalPermissionSetEntry(b, b))
 }
+
+// refusingLock refuses every caller without running it, so an operation that returns
+// errLockRefused and leaves storage unchanged did all its reads and writes inside the lock.
+type refusingLock struct{ calls int }
+
+var errLockRefused = errors.New("capability model write lock refused")
+
+func (l *refusingLock) WithLock(context.Context, func(context.Context) error) error {
+	l.calls++
+	return errLockRefused
+}
+
+// FR-024: agent writes check and persist under the capability-model write lock.
+func TestServiceWritesRunUnderCapabilityModelWriteLock(t *testing.T) {
+	repo := newMockAgentRepo()
+	existing := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Existing", Description: "Existing", ExternalID: ptr.To(id.ExternalID("ops")), PermissionSets: testPermissionSets()}
+	repo.agents[existing.ID] = existing.Copy()
+	repo.listByExternalIDFn = func(context.Context, id.ExternalID) ([]*storage.Agent, error) {
+		return []*storage.Agent{existing.Copy()}, nil
+	}
+	lock := &refusingLock{}
+	svc := newTestService(repo, false).WithWriteLock(lock)
+
+	created := &storage.Agent{DisplayName: "New", Description: "New", PermissionSets: testPermissionSets()}
+	require.ErrorIs(t, svc.Create(context.Background(), created), errLockRefused)
+	updated := &storage.Agent{DisplayName: "Changed", Description: "Changed", PermissionSets: existing.PermissionSets}
+	require.ErrorIs(t, svc.Update(context.Background(), existing.ID, updated, UpdateInput{}), errLockRefused)
+	_, _, err := svc.ReconcileByExternalID(context.Background(), "ops", updated, ReconcileInput{})
+	require.ErrorIs(t, err, errLockRefused)
+
+	assert.Equal(t, 3, lock.calls)
+	require.Len(t, repo.agents, 1)
+	assert.Equal(t, "Existing", repo.agents[existing.ID].DisplayName)
+}
