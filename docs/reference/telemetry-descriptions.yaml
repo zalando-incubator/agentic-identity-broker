@@ -138,6 +138,7 @@ spans:
   storage.list_protected_resources.thirdparty_provider: Lists the protected resources of a third-party service, with the service version.
   storage.list_summaries_by_principal.user_session: Lists the sessions of a principal without their tokens.
   storage.lock.user_session: Waits for a locked-session slot and a connection, begins a transaction and reads the session of a principal and service with a row lock. The token refresh runs after the span ends.
+  storage.lock.capability_model: Takes the advisory lock that serializes agent, permission-set, capability and grant writes across replicas. The guarded write runs after the span ends.
   storage.lock_bootstrap.signing_key: Takes the advisory lock that serializes signing key bootstrap across replicas. The bootstrap runs after the span ends.
   storage.mark_used.authorization_code: Marks an unused authorization code as used.
   storage.mark_used.refresh_token_session: Marks an unused refresh token session as used.

@@ -59,6 +59,8 @@ type Service struct {
 	grantRepo       ports.UserGrantRepository
 	psService       PermissionSetQuerier
 	capabilities    capability.Resolver
+	writeLock       ports.CapabilityModelWriteLock
+	currentSets     servicescope.PermissionSetLookup
 	sessionRepo     ports.UserSessionRepository
 	refreshRepo     ports.RefreshTokenSessionRepository
 	now             func() time.Time
@@ -321,7 +323,25 @@ type GrantRequest struct {
 // - All requested scopes exist in their respective service configurations (FR-018)
 // - ValidUntil is in the future if provided (FR-016)
 // Returns the created/updated grant or an error.
-func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage.UserGrant, error) {
+func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (grant *storage.UserGrant, err error) {
+	err = ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
+		var lockedErr error
+		grant, lockedErr = s.grantConsent(ctx, req)
+		return lockedErr
+	})
+	return grant, err
+}
+
+// WithWriteLock serializes grant writes with capability removal, so a grant never stores a
+// capability that a concurrent removal deletes. Under the lock the grant is validated against
+// permission sets read from currentSets, which must read storage, not a cache.
+func (s *Service) WithWriteLock(lock ports.CapabilityModelWriteLock, currentSets servicescope.PermissionSetLookup) *Service {
+	s.writeLock = lock
+	s.currentSets = currentSets
+	return s
+}
+
+func (s *Service) grantConsent(ctx context.Context, req *GrantRequest) (*storage.UserGrant, error) {
 	agent, err := s.agentRepo.Get(ctx, req.AgentID)
 	if err != nil {
 		if errors.Is(err, ports.ErrNotFound) {
@@ -348,7 +368,11 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 	var resolvedPS []*storage.PermissionSet
 	if len(psIDs) > 0 {
 		var resolveErr error
-		resolvedPS, resolveErr = s.psService.GetByIDs(ctx, psIDs)
+		var sets servicescope.PermissionSetLookup = s.psService
+		if s.currentSets != nil {
+			sets = s.currentSets
+		}
+		resolvedPS, resolveErr = sets.GetByIDs(ctx, psIDs)
 		if resolveErr != nil {
 			return nil, fmt.Errorf("failed to resolve permission sets: %w", resolveErr)
 		}

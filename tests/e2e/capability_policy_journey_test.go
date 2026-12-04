@@ -271,6 +271,95 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 		})
 	})
 
+	Context("when a capability becomes mandatory after consent", func() {
+		const redirectURI = "https://workspace-assistant.example.com/cb"
+		var setID, viewEvents, postToChannel string
+
+		// authorize starts Alice's authorization and returns the redirect it answers with. This
+		// broker delegates user authentication upstream, so a satisfied consent check forwards the
+		// request to the upstream issuer.
+		authorize := func() *url.URL {
+			path := "/oauth2/authorize?" + url.Values{
+				"client_id":             {j.agentID.String()},
+				"redirect_uri":          {redirectURI},
+				"response_type":         {"code"},
+				"state":                 {"s1"},
+				"code_challenge":        {helpers.GenerateCodeChallenge(helpers.PKCEVerifier())},
+				"code_challenge_method": {"S256"},
+			}.Encode()
+			resp, err := j.enduser.AuthenticatedGET(path, j.user.String())
+			Expect(err).NotTo(HaveOccurred())
+			defer func() { _ = resp.Body.Close() }()
+			Expect(resp.StatusCode).To(Equal(http.StatusFound))
+			location, err := helpers.ExtractRedirectURL(resp)
+			Expect(err).NotTo(HaveOccurred())
+			return location
+		}
+
+		BeforeEach(func() {
+			googleID, slackID := j.google.ID.String(), j.slack.ID.String()
+			team := j.createGroup(fixtures.CapabilityGroupBody{
+				CanonicalID: "team-tools", Name: "Team tools", Description: "Calendar and chat",
+				Capabilities: []fixtures.CapabilityBody{
+					fixtures.NewCapabilityBody("team-view-events", "View events", "See your calendar events", true,
+						googleID, fixtures.GoogleCalendarReadonlyScope),
+					fixtures.NewCapabilityBody("team-post-to-channel", "Post to channel", "Post to a Slack channel", false,
+						slackID, "chat:write"),
+				},
+			})
+			viewEvents, postToChannel = team.CapabilityID("team-view-events"), team.CapabilityID("team-post-to-channel")
+			setID = j.createSet(fixtures.PermissionSetBody{CanonicalID: "team-tools", Name: "Team tools", Description: "Calendar and chat",
+				Capabilities: []fixtures.CapabilityEntryBody{fixtures.Optional("team-view-events"), fixtures.Optional("team-post-to-channel")}}).ID
+			j.agent = fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{PermissionSetID: setID, RequirementType: "mandatory"})
+			j.agent.ServiceRequirements = append(j.agent.ServiceRequirements, fixtures.AgentServiceRequirementBody{
+				ServiceID: slackID, RequirementType: "optional", RequiredScopes: []string{"chat:write"}})
+			j.agent.RedirectURIs = []string{redirectURI}
+			j.agentID = j.createAgent(j.agent)
+			j.subjectToken = j.sign(map[string]any{"sub": j.user.String(), "azp": j.agentID.String()})
+			j.seedSession(j.slack, "chat:write")
+
+			resp := j.consent(j.agentID, map[string][]string{setID: {googleID}})
+			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+			Expect(grantedCapabilities(j.storedGrant(j.agentID), setID)).To(Equal([]id.CapabilityID{id.MustParseCapabilityID(viewEvents)}))
+			Expect(authorize().String()).To(HavePrefix(j.upstream.URL()+"/oauth/authorize?"),
+				"the grant satisfies the consent check, so the broker forwards the authorization upstream")
+		})
+
+		// Spec: US1.7 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.7)
+		It("redirects the next authorization to consent, where Slack is required, and keeps token exchange working", func() {
+			googleID, slackID := j.google.ID.String(), j.slack.ID.String()
+			resp := j.adminRequest(http.MethodPut, "/api/permission-sets/"+setID, fixtures.PermissionSetBody{
+				CanonicalID: "team-tools", Name: "Team tools", Description: "Calendar and chat",
+				Capabilities: []fixtures.CapabilityEntryBody{fixtures.Optional("team-view-events"), fixtures.Mandatory("team-post-to-channel")}})
+			Expect(resp.Status).To(Equal(http.StatusOK), "no agent entry marks team-post-to-channel optional (FR-021): %s", resp.Body)
+
+			By("redirecting the authorization to the consent page instead of continuing it (FR-023)")
+			location := authorize()
+			Expect(location.String()).To(HavePrefix(j.enduser.BaseURL()))
+			Expect(location.Path).To(Equal("/agents/" + j.agentID.String()))
+			Expect(location.Query().Get("session_token")).NotTo(BeEmpty())
+
+			By("showing Slack as required on the consent page")
+			detail := capabilityDecode[consentAgentDetail](j.userRequest(http.MethodGet, "/api/consent/agents/"+j.agentID.String(), nil))
+			Expect(detail.PermissionSets).To(HaveLen(1))
+			required := map[string]string{}
+			for _, scope := range detail.PermissionSets[0].PermissionSet.ServiceScopes {
+				required[scope.ServiceID] = scope.RequirementType
+			}
+			Expect(required).To(HaveKeyWithValue(slackID, "mandatory"))
+
+			By("exchanging with the capabilities the grant still holds")
+			status, body := j.exchange()
+			Expect(status).To(Equal(http.StatusOK), "%v", body)
+
+			By("storing both capabilities once Alice approves Slack")
+			resp = j.consent(j.agentID, map[string][]string{setID: {googleID, slackID}})
+			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+			Expect(grantedCapabilities(j.storedGrant(j.agentID), setID)).To(ConsistOf(
+				id.MustParseCapabilityID(viewEvents), id.MustParseCapabilityID(postToChannel)))
+		})
+	})
+
 	Context("when the agent entry is narrowed after consent", func() {
 		BeforeEach(func() {
 			j.declare(j.entry("google-calendar", "mandatory",

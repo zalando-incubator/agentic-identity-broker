@@ -55,6 +55,7 @@ type Service struct {
 	capabilities ports.CapabilityRepository
 	grants       ports.UserGrantRepository
 	services     ServiceLookup
+	writeLock    ports.CapabilityModelWriteLock
 	logger       *slog.Logger
 
 	mu       sync.RWMutex
@@ -82,6 +83,13 @@ func NewService(groups ports.CapabilityGroupRepository, capabilities ports.Capab
 
 func validationError(operation, message string) error {
 	return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, message)
+}
+
+// WithWriteLock serializes capability removal with grant, agent and permission-set writes, so the
+// reference check holds for the state the removal commits against.
+func (s *Service) WithWriteLock(lock ports.CapabilityModelWriteLock) *Service {
+	s.writeLock = lock
+	return s
 }
 
 // ResolveGroupID accepts a UUID or a group canonical ID.
@@ -162,6 +170,12 @@ func (s *Service) List(ctx context.Context) ([]*storage.CapabilityGroup, error) 
 // Update replaces a group. A capability with an ID must belong to the group and keep its set
 // of services (FR-022); omitted capabilities are deleted unless referenced (FR-008).
 func (s *Service) Update(ctx context.Context, group *storage.CapabilityGroup) error {
+	return ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
+		return s.update(ctx, group)
+	})
+}
+
+func (s *Service) update(ctx context.Context, group *storage.CapabilityGroup) error {
 	const operation = "UpdateCapabilityGroup"
 	existing, err := s.groups.Get(ctx, group.ID)
 	if err != nil {
@@ -219,6 +233,12 @@ func (s *Service) Update(ctx context.Context, group *storage.CapabilityGroup) er
 // Delete removes a group unless a permission set includes or an active grant holds one of its
 // capabilities.
 func (s *Service) Delete(ctx context.Context, groupID id.CapabilityGroupID) error {
+	return ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
+		return s.delete(ctx, groupID)
+	})
+}
+
+func (s *Service) delete(ctx context.Context, groupID id.CapabilityGroupID) error {
 	const operation = "DeleteCapabilityGroup"
 	existing, err := s.groups.Get(ctx, groupID)
 	if err != nil {
