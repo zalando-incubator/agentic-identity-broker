@@ -78,6 +78,22 @@ func TestService_GetAgentConsentDetailDerivesServiceView(t *testing.T) {
 		})
 	}
 
+	t.Run("a capability needing a service outside the agent's service requirements is hidden, as consent cannot grant it", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.agent.ServiceRequirements = []storage.ServiceRequirement{
+			{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional},
+			{ServiceID: f.serviceC, RequirementType: storage.RequirementTypeOptional},
+		}
+		resolved, err := f.service().resolvePermissionSets(context.Background(), f.agent)
+		require.NoError(t, err)
+		require.Len(t, resolved, 1)
+		assert.Equal(t, []capability.ServiceRequirement{
+			{ServiceID: f.serviceA, Scopes: []string{"repo:read"}, RequirementType: storage.RequirementTypeOptional},
+			{ServiceID: f.serviceC, Scopes: []string{"audit:read"}, RequirementType: storage.RequirementTypeMandatory},
+		}, resolved[0].Services)
+	})
+
 	t.Run("capability lookup failure fails the detail", func(t *testing.T) {
 		t.Parallel()
 		f := newCapabilityConsentFixture()

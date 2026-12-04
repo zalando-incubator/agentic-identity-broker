@@ -98,8 +98,8 @@ func effectiveContribution(agent *storage.Agent, serviceID id.ServiceID, union m
 }
 
 // Cover computes the coverage of serviceID by the selected grant entries. Every set referenced
-// by entries must be present in sets; otherwise coverage fails closed with
-// CoveragePermissionSetMissing. An entry contributes the scopes of its granted capabilities
+// by entries must be present in sets, and every capability of a set that includes serviceID must
+// have a definition; otherwise coverage fails closed with CoveragePermissionSetMissing. An entry contributes the scopes of its granted capabilities
 // (GrantedCapabilities) for the service when it includes the service.
 func Cover(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions, serviceID id.ServiceID) Coverage {
 	// A persisted grant can repeat a permission set; its final entry decides inclusion.
@@ -117,6 +117,12 @@ func Cover(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, se
 		entry = final[entry.PermissionSetID]
 		if !slices.Contains(entry.IncludedServiceIDs, serviceID) {
 			continue
+		}
+		if slices.ContainsFunc(set.Capabilities, func(listed storage.CapabilityEntry) bool {
+			_, ok := defs[listed.CapabilityID]
+			return !ok
+		}) {
+			return Coverage{Failure: CoveragePermissionSetMissing}
 		}
 		included = true
 		for _, capabilityID := range GrantedCapabilities(agent, set, entry, defs) {

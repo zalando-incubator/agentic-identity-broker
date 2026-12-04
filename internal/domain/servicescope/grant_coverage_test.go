@@ -53,8 +53,8 @@ func TestCover(t *testing.T) {
 		assert.Equal(t, CoverageServiceDefinitionMissing, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(identitySetID, identityID, githubID)}, sets, defs, githubID).Failure,
 			"an included service that no capability of the set needs is not defined")
 		withoutDefinitions := capability.Definitions{}
-		assert.Equal(t, CoverageServiceDefinitionMissing, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, withoutDefinitions, githubID).Failure,
-			"a capability without a definition grants nothing")
+		assert.Equal(t, CoveragePermissionSetMissing, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, withoutDefinitions, githubID).Failure,
+			"a capability without a definition fails closed")
 
 		agent := castAgent()
 		agent.ServiceRequirements = agent.ServiceRequirements[1:]
@@ -87,6 +87,19 @@ func TestCover(t *testing.T) {
 		assert.Equal(t, []id.CapabilityID{capabilityFor(readSetID, githubID)}, GrantedCapabilities(agent, twoCapabilities[readSetID], grant[0], twoDefs))
 		assert.Equal(t, CoverageSatisfied, Cover(agent, grant, twoCapabilities, twoDefs, githubID).Failure)
 		assert.Equal(t, CoverageServiceDefinitionMissing, Cover(agent, grant, twoCapabilities, twoDefs, jiraID).Failure)
+	})
+
+	t.Run("a capability of an included set without a definition fails closed", func(t *testing.T) {
+		setID := id.NewPermissionSetID()
+		defined, undefined := id.NewCapabilityID(), id.NewCapabilityID()
+		withUndefined := map[id.PermissionSetID]*storage.PermissionSet{setID: {ID: setID, Capabilities: []storage.CapabilityEntry{
+			{CapabilityID: defined, RequirementType: storage.RequirementTypeOptional},
+			{CapabilityID: undefined, RequirementType: storage.RequirementTypeOptional},
+		}}}
+		onlyDefined := capability.Definitions{defined: {ID: defined, ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: githubID, Scopes: []string{"repo"}}}}}
+		agent := &storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID, RequirementType: storage.RequirementTypeOptional}}}
+		grant := []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{githubID}}}
+		assert.Equal(t, CoveragePermissionSetMissing, Cover(agent, grant, withUndefined, onlyDefined, githubID).Failure)
 	})
 
 	t.Run("a two-service capability covers both services with its own scopes", func(t *testing.T) {

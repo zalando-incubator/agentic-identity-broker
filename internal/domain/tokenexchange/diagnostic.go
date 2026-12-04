@@ -158,8 +158,8 @@ const (
 	DetailGrantPermissionSetMissing FailureDetail = "grant_permission_set_missing"
 	// DetailGrantServiceOmitted means none of the grant's permission set entries includes the requested service.
 	DetailGrantServiceOmitted FailureDetail = "grant_service_omitted"
-	// DetailGrantServiceDefinitionMissing means the grant includes the requested service, but no capability of the
-	// permission sets that include it needs that service.
+	// DetailGrantServiceDefinitionMissing means the grant includes the requested service, but none of the
+	// capabilities that its included services grant needs that service.
 	DetailGrantServiceDefinitionMissing FailureDetail = "grant_service_definition_missing"
 	// DetailGrantServiceRequirementExcluded means the grant covers the requested service, but the agent declares
 	// service requirements that do not list it, so check those requirements.
