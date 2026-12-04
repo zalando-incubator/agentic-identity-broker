@@ -16,11 +16,16 @@ var (
 	_ ports.CapabilityCanonicalIDRepository = (*CapabilityRepository)(nil)
 )
 
-// CapabilityRepository stores capability groups in memory.
+// CapabilityRepository stores capability groups in memory. It emulates the PostgreSQL
+// RESTRICT from permission-set entries.
 type CapabilityRepository struct {
-	mu     sync.RWMutex
-	groups map[id.CapabilityGroupID]*storage.CapabilityGroup
-	order  []id.CapabilityGroupID
+	// writeMu serializes writers. Reference checks call other repositories, which may call back
+	// into GetByIDs, so they run under writeMu but never under mu.
+	writeMu        sync.Mutex
+	mu             sync.RWMutex
+	groups         map[id.CapabilityGroupID]*storage.CapabilityGroup
+	order          []id.CapabilityGroupID
+	permissionSets ports.PermissionSetRepository
 }
 
 // NewCapabilityRepository creates an empty in-memory capability repository.
@@ -28,8 +33,18 @@ func NewCapabilityRepository() *CapabilityRepository {
 	return &CapabilityRepository{groups: map[id.CapabilityGroupID]*storage.CapabilityGroup{}}
 }
 
+// WithReferences sets the repository used for deletion protection.
+func (r *CapabilityRepository) WithReferences(permissionSets ports.PermissionSetRepository) *CapabilityRepository {
+	r.writeMu.Lock()
+	r.permissionSets = permissionSets
+	r.writeMu.Unlock()
+	return r
+}
+
 // Create stores a new group, generating missing IDs.
 func (r *CapabilityRepository) Create(_ context.Context, group *storage.CapabilityGroup) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if group.ID.IsZero() {
@@ -60,12 +75,15 @@ func (r *CapabilityRepository) Get(_ context.Context, groupID id.CapabilityGroup
 	return group.Copy(), nil
 }
 
-// Update replaces the group. Capabilities omitted from group are deleted.
-func (r *CapabilityRepository) Update(_ context.Context, group *storage.CapabilityGroup) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+// Update replaces the group. Capabilities omitted from group are deleted when unreferenced.
+func (r *CapabilityRepository) Update(ctx context.Context, group *storage.CapabilityGroup) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+
+	r.mu.RLock()
 	existing, exists := r.groups[group.ID]
 	if !exists {
+		r.mu.RUnlock()
 		return storage.NewStorageError("UpdateCapabilityGroup", storage.ErrorKindNotFound, ports.ErrNotFound, "capability group not found")
 	}
 	for _, capability := range group.Capabilities {
@@ -73,26 +91,61 @@ func (r *CapabilityRepository) Update(_ context.Context, group *storage.Capabili
 			continue
 		}
 		if owner, found := r.ownerOf(capability.ID); found && owner != group.ID {
+			r.mu.RUnlock()
 			return storage.NewStorageError("UpdateCapabilityGroup", storage.ErrorKindValidation, nil, "capability belongs to another capability group")
 		}
 	}
 	assignCapabilityIDs(group)
 	if err := r.checkUnique(group, "UpdateCapabilityGroup"); err != nil {
+		r.mu.RUnlock()
 		return err
 	}
+	existing = existing.Copy()
+	r.mu.RUnlock()
+
+	kept := map[id.CapabilityID]bool{}
+	for _, capability := range group.Capabilities {
+		kept[capability.ID] = true
+	}
+	for _, capability := range existing.Capabilities {
+		if kept[capability.ID] {
+			continue
+		}
+		if err := r.checkUnreferenced(ctx, capability.ID, "UpdateCapabilityGroup"); err != nil {
+			return err
+		}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	group.CreatedAt = existing.CreatedAt
 	group.UpdatedAt = time.Now().UTC()
 	r.groups[group.ID] = group.Copy()
 	return nil
 }
 
-// Delete removes the group.
-func (r *CapabilityRepository) Delete(_ context.Context, groupID id.CapabilityGroupID) (bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if _, exists := r.groups[groupID]; !exists {
+// Delete removes the group when none of its capabilities is referenced.
+func (r *CapabilityRepository) Delete(ctx context.Context, groupID id.CapabilityGroupID) (bool, error) {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+
+	r.mu.RLock()
+	group, exists := r.groups[groupID]
+	if exists {
+		group = group.Copy()
+	}
+	r.mu.RUnlock()
+	if !exists {
 		return false, nil
 	}
+	for _, capability := range group.Capabilities {
+		if err := r.checkUnreferenced(ctx, capability.ID, "DeleteCapabilityGroup"); err != nil {
+			return false, err
+		}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	delete(r.groups, groupID)
 	for i, stored := range r.order {
 		if stored == groupID {
@@ -131,6 +184,14 @@ func (r *CapabilityRepository) GetByIDs(_ context.Context, ids []id.CapabilityID
 		}
 	}
 	return result, nil
+}
+
+// CountPermissionSetsReferencingCapability counts permission sets that include the capability.
+func (r *CapabilityRepository) CountPermissionSetsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (int, error) {
+	r.writeMu.Lock()
+	permissionSets := r.permissionSets
+	r.writeMu.Unlock()
+	return countSetsReferencing(ctx, permissionSets, capabilityID)
 }
 
 // ResolveGroupCanonicalID returns the ID of the group with canonicalID.
@@ -212,6 +273,37 @@ func (r *CapabilityRepository) checkUnique(group *storage.CapabilityGroup, opera
 		}
 	}
 	return nil
+}
+
+func (r *CapabilityRepository) checkUnreferenced(ctx context.Context, capabilityID id.CapabilityID, operation string) error {
+	sets, err := countSetsReferencing(ctx, r.permissionSets, capabilityID)
+	if err != nil {
+		return err
+	}
+	if sets > 0 {
+		return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, "capability is included by a permission set")
+	}
+	return nil
+}
+
+func countSetsReferencing(ctx context.Context, permissionSets ports.PermissionSetRepository, capabilityID id.CapabilityID) (int, error) {
+	if permissionSets == nil {
+		return 0, nil
+	}
+	sets, err := permissionSets.List(ctx, id.ServiceID{})
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, set := range sets {
+		for _, entry := range set.Capabilities {
+			if entry.CapabilityID == capabilityID {
+				count++
+				break
+			}
+		}
+	}
+	return count, nil
 }
 
 func assignCapabilityIDs(group *storage.CapabilityGroup) {

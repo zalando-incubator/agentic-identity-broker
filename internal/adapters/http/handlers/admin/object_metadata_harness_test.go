@@ -19,7 +19,9 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -54,6 +56,7 @@ type metadataHarness struct {
 	logs        *bytes.Buffer
 	agents      *memory.AgentRepository
 	sets        *memory.PermissionSetRepository
+	grants      *memory.UserGrantRepository
 	groups      *memory.CapabilityRepository
 	services    *memory.InMemoryThirdpartyOAuth2ProviderRepository
 	providers   *thirdparty.ThirdpartyOAuth2ProviderService
@@ -66,20 +69,23 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	sideEffects := &atomic.Int64{}
 	agentRepo := memory.NewAgentRepository()
-	setRepo := memory.NewPermissionSetRepository().WithAgentRepository(agentRepo)
 	capabilityRepo := memory.NewCapabilityRepository()
+	setRepo := memory.NewPermissionSetRepository().WithAgentRepository(agentRepo).WithCapabilityRepository(capabilityRepo)
+	grantRepo := memory.NewUserGrantRepository().WithPermissionSetRepository(setRepo)
+	capabilityRepo.WithReferences(setRepo)
 	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	sets := permissionset.NewPermissionSetService(setRepo, memory.NewUserGrantRepository(), logger)
-	t.Cleanup(sets.Close)
 	providers := thirdparty.NewThirdpartyOAuth2ProviderService(serviceRepo,
 		countingEncryption{EncryptionPort: newTestEncryption(), calls: sideEffects},
 		countingBranchKeys{calls: sideEffects}, nil, false, logger).
 		WithCIMDPublicURL(testConfig().Server.EndUser.PublicURL).
 		WithCIMDKeyReadiness(readyCIMDKeyReadiness{})
+	capabilities := capability.NewService(capabilityRepo, capabilityRepo, providers, logger)
+	sets := permissionset.NewPermissionSetService(setRepo, grantRepo, logger).WithCapabilities(capabilities, agentRepo)
+	t.Cleanup(sets.Close)
 	agentHandler := NewAgentsHandler(agents.NewService(agentRepo, providers, logger, true, sets), providers, sets, logger)
 	serviceHandler := NewServicesHandler(providers, testConfig(), logger)
-	setHandler := NewPermissionSetsHandler(sets, providers, logger)
-	groupHandler := NewCapabilityGroupsHandler(capability.NewService(capabilityRepo, capabilityRepo, providers, logger), providers, logger)
+	setHandler := NewPermissionSetsHandler(sets, providers, logger).WithCapabilities(capabilities)
+	groupHandler := NewCapabilityGroupsHandler(capabilities, providers, logger)
 	router := chi.NewRouter()
 	router.Put("/api/agents", agentHandler.ReconcileAgent)
 	router.Post("/api/agents", agentHandler.CreateAgent)
@@ -94,12 +100,13 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	router.Get("/api/permission-sets", setHandler.List)
 	router.Get("/api/permission-sets/{id}", setHandler.Get)
 	router.Put("/api/permission-sets/{id}", setHandler.Update)
+	router.Delete("/api/permission-sets/{id}", setHandler.Delete)
 	router.Get("/api/capability-groups", groupHandler.List)
 	router.Post("/api/capability-groups", groupHandler.Create)
 	router.Get("/api/capability-groups/{capability-group-id}", groupHandler.Get)
 	router.Put("/api/capability-groups/{capability-group-id}", groupHandler.Update)
 	router.Delete("/api/capability-groups/{capability-group-id}", groupHandler.Delete)
-	return &metadataHarness{t: t, router: router, logs: &logs, agents: agentRepo, sets: setRepo, groups: capabilityRepo, services: serviceRepo, providers: providers, sideEffects: sideEffects}
+	return &metadataHarness{t: t, router: router, logs: &logs, agents: agentRepo, sets: setRepo, grants: grantRepo, groups: capabilityRepo, services: serviceRepo, providers: providers, sideEffects: sideEffects}
 }
 
 func (h *metadataHarness) do(method, path, body string) *httptest.ResponseRecorder {
@@ -116,11 +123,27 @@ func (h *metadataHarness) decode(recorder *httptest.ResponseRecorder) map[string
 	return value
 }
 
+// createService creates a service and a capability group whose capability
+// readCapabilityID(service ID) needs the service's read scope.
 func (h *metadataHarness) createService(metadata string) map[string]any {
 	h.t.Helper()
 	created := h.do(http.MethodPost, "/api/services", serviceBody(metadata))
 	require.Equal(h.t, http.StatusCreated, created.Code, created.Body.String())
-	return h.decode(created)
+	service := h.decode(created)
+	serviceID, err := id.ParseServiceID(service["id"].(string))
+	require.NoError(h.t, err)
+	require.NoError(h.t, h.groups.Create(context.Background(), &storage.CapabilityGroup{
+		Name: "Read " + serviceID.String(), Description: "Read the service",
+		Capabilities: []storage.Capability{{
+			CanonicalID: readCapabilityID(serviceID.String()), Name: "Read", Description: "Read the service", ReadOnly: true,
+			ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: serviceID, Scopes: []string{"read"}}},
+		}},
+	}))
+	return service
+}
+
+func readCapabilityID(serviceID string) string {
+	return "read-" + serviceID
 }
 
 func (h *metadataHarness) createPermissionSet(serviceID, metadata string) map[string]any {
@@ -160,8 +183,8 @@ func discoveryServiceBody(metadata string) string {
 }
 
 func permissionSetBody(name, serviceID, metadata string) string {
-	return withMetadata(`{"name":"`+name+`","description":"Read","service_scopes":[{"service_id":"`+serviceID+
-		`","scopes":["read"],"requirement_type":"mandatory"}]}`, metadata)
+	return withMetadata(`{"name":"`+name+`","description":"Read","capabilities":[{"capability_id":"`+readCapabilityID(serviceID)+
+		`","requirement_type":"mandatory"}]}`, metadata)
 }
 
 func agentBody(permissionSetID, displayName, metadata string) string {

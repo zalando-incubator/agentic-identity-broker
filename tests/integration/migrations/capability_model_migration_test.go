@@ -3,45 +3,294 @@
 package migrations
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
 
-var capabilityCatalogueTables = []string{"capability_groups", "capabilities", "capability_service_scopes"}
+// Journey 2 of specs/20261127-140720-capability-model: ops-tools with mandatory GitHub and
+// optional Slack, a grant with GitHub only and a grant with both, plus a set without a
+// canonical ID.
+const journey2Seed = `
+	INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes) VALUES
+		('55000000-0000-0000-0000-000000000001', 'github-production', 'GitHub', 'gh', decode('0102', 'hex'), 'stored', 'standard', 'https://github.example.test', '[]'),
+		('55000000-0000-0000-0000-000000000002', 'slack', 'Slack', 'sl', decode('0102', 'hex'), 'stored', 'standard', 'https://slack.example.test', '[]'),
+		('55000000-0000-0000-0000-000000000003', NULL, 'Jira', 'ji', decode('0102', 'hex'), 'stored', 'standard', 'https://jira.example.test', '[]');
+	INSERT INTO permission_sets (id, canonical_id, name, description) VALUES
+		('55000000-0000-0000-0000-000000000010', 'ops-tools', 'Ops tools', 'GitHub and Slack'),
+		('55000000-0000-0000-0000-000000000011', NULL, 'Tickets', 'Jira');
+	INSERT INTO permission_set_service_scopes (permission_set_id, service_id, scopes, requirement_type) VALUES
+		('55000000-0000-0000-0000-000000000010', '55000000-0000-0000-0000-000000000001', '["repo:read"]', 'mandatory'),
+		('55000000-0000-0000-0000-000000000010', '55000000-0000-0000-0000-000000000002', '["chat:write","channels:read"]', 'optional'),
+		('55000000-0000-0000-0000-000000000011', '55000000-0000-0000-0000-000000000003', '[]', 'optional');
+	INSERT INTO agents (id, display_name, description, permission_sets) VALUES
+		('55000000-0000-0000-0000-000000000020', 'Ops agent', 'Journey 2',
+		 '[{"permission_set_id":"55000000-0000-0000-0000-000000000010","requirement_type":"mandatory"}]');
+	INSERT INTO user_grants (id, principal, agent_id, granted_permission_sets, created_at, updated_at) VALUES
+		('55000000-0000-0000-0000-000000000030', 'alice@example.com', '55000000-0000-0000-0000-000000000020',
+		 '[{"permission_set_id":"55000000-0000-0000-0000-000000000010","included_service_ids":["55000000-0000-0000-0000-000000000001"]}]',
+		 '2026-11-01 10:00:00', '2026-11-02 11:00:00'),
+		('55000000-0000-0000-0000-000000000031', 'bob@example.com', '55000000-0000-0000-0000-000000000020',
+		 '[{"permission_set_id":"55000000-0000-0000-0000-000000000010","included_service_ids":["55000000-0000-0000-0000-000000000002","55000000-0000-0000-0000-000000000001"]},{"permission_set_id":"55000000-0000-0000-0000-000000000011","included_service_ids":["55000000-0000-0000-0000-000000000003"]}]',
+		 '2026-11-01 10:00:00', '2026-11-03 12:00:00');
+`
 
-func TestCapabilityMigrationsCatalogueUpAndDown(t *testing.T) {
+// Effective scopes per grant and service, computed the way servicescope.Cover unions them
+// (scopes of the set for every included service), before and after the upgrade.
+const legacyGrantScopes = `
+	SELECT jsonb_agg(jsonb_build_object('grant', g.id, 'service', s.service_id, 'scopes', s.scopes) ORDER BY g.id, s.service_id)::text
+	FROM user_grants g
+	CROSS JOIN LATERAL jsonb_array_elements(g.granted_permission_sets) AS entry
+	CROSS JOIN LATERAL jsonb_array_elements_text(entry -> 'included_service_ids') AS inc(service_id)
+	JOIN permission_set_service_scopes s
+	  ON s.permission_set_id = (entry ->> 'permission_set_id')::uuid AND s.service_id = inc.service_id::uuid`
+
+// Effective scopes per grant and service after migration 056: the scopes of the set's
+// capabilities for every included service.
+const capabilityGrantScopes = `
+	SELECT jsonb_agg(jsonb_build_object('grant', g.id, 'service', css.service_id, 'scopes', css.scopes) ORDER BY g.id, css.service_id)::text
+	FROM user_grants g
+	CROSS JOIN LATERAL jsonb_array_elements(g.granted_permission_sets) AS entry
+	CROSS JOIN LATERAL jsonb_array_elements_text(entry -> 'included_service_ids') AS inc(service_id)
+	JOIN permission_set_capabilities psc ON psc.permission_set_id = (entry ->> 'permission_set_id')::uuid
+	JOIN capability_service_scopes css ON css.capability_id = psc.capability_id AND css.service_id = inc.service_id::uuid`
+
+const grantSnapshot = `SELECT jsonb_agg(jsonb_build_object('id', id, 'sets', granted_permission_sets, 'updated_at', updated_at) ORDER BY id)::text FROM user_grants`
+
+const legacyScopeSnapshot = `SELECT jsonb_agg(jsonb_build_object('set', permission_set_id, 'service', service_id, 'scopes', scopes, 'requirement', requirement_type) ORDER BY permission_set_id, service_id)::text FROM permission_set_service_scopes`
+
+func seedJourney2(t *testing.T, f *MigrationTestFramework) {
+	t.Helper()
+	require.NoError(t, f.Up(t, 53))
+	require.NoError(t, f.ExecuteSQL(t, journey2Seed))
+}
+
+func queryRows(t *testing.T, f *MigrationTestFramework, query string) [][]string {
+	t.Helper()
+	rows, err := f.db.QueryContext(context.Background(), query)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	columns, err := rows.Columns()
+	require.NoError(t, err)
+	var result [][]string
+	for rows.Next() {
+		values := make([]string, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		require.NoError(t, rows.Scan(pointers...))
+		result = append(result, values)
+	}
+	require.NoError(t, rows.Err())
+	return result
+}
+
+func TestCapabilityMigrationsConvertsSetsWithoutBroadening(t *testing.T) {
+	f := NewMigrationTestFramework(t)
+	defer f.Cleanup(t)
+	seedJourney2(t, f)
+	scopesBefore, err := f.QuerySQL(t, legacyGrantScopes)
+	require.NoError(t, err)
+	grantsBefore, err := f.QuerySQL(t, grantSnapshot)
+	require.NoError(t, err)
+
+	require.NoError(t, f.Up(t, 56))
+
+	groups := queryRows(t, f, `SELECT coalesce(g.canonical_id, ''), g.name, g.description FROM capability_groups g ORDER BY g.name`)
+	assert.Equal(t, [][]string{{"ops-tools", "Ops tools", "GitHub and Slack"}, {"", "Tickets", "Jira"}}, groups)
+
+	capabilities := queryRows(t, f, `
+		SELECT c.canonical_id, c.name, c.read_only::text, css.scopes::text, psc.requirement_type, psc.position::text
+		FROM capabilities c
+		JOIN capability_service_scopes css ON css.capability_id = c.id
+		JOIN permission_set_capabilities psc ON psc.capability_id = c.id
+		ORDER BY c.canonical_id`)
+	assert.Equal(t, [][]string{
+		{"55000000-0000-0000-0000-000000000011-55000000-0000-0000-0000-000000000003", "Jira", "false", "[]", "optional", "0"},
+		{"ops-tools-github-production", "GitHub", "false", `["repo:read"]`, "mandatory", "0"},
+		{"ops-tools-slack", "Slack", "false", `["chat:write", "channels:read"]`, "optional", "1"},
+	}, capabilities)
+
+	grantsAfter, err := f.QuerySQL(t, grantSnapshot)
+	require.NoError(t, err)
+	assert.JSONEq(t, grantsBefore, grantsAfter, "grants keep their included services and updated_at")
+
+	scopesAfter, err := f.QuerySQL(t, capabilityGrantScopes)
+	require.NoError(t, err)
+	assert.JSONEq(t, scopesBefore, scopesAfter, "no grant may gain or lose effective scopes")
+
+	agents, err := f.QuerySQL(t, `SELECT permission_sets::text FROM agents WHERE id = '55000000-0000-0000-0000-000000000020'`)
+	require.NoError(t, err)
+	assert.JSONEq(t, `[{"permission_set_id":"55000000-0000-0000-0000-000000000010","requirement_type":"mandatory"}]`, agents)
+
+	exists, err := f.TableExists(t, "permission_set_service_scopes")
+	require.NoError(t, err)
+	assert.False(t, exists)
+}
+
+func TestCapabilityMigrationsGeneratedCanonicalIDsAreValidAndUnique(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	require.NoError(t, f.Up(t, 53))
-
-	require.NoError(t, f.Up(t, 55))
-	for _, table := range capabilityCatalogueTables {
-		exists, err := f.TableExists(t, table)
-		require.NoError(t, err)
-		assert.True(t, exists, table)
-	}
+	long := strings.Repeat("l", 125)
 	require.NoError(t, f.ExecuteSQL(t, `
 		INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes) VALUES
-			('55000000-0000-0000-0000-000000000001', 'github-production', 'GitHub', 'gh', decode('0102', 'hex'), 'stored', 'standard', 'https://github.example.test', '[]');
-		INSERT INTO capability_groups (id, canonical_id, name, description) VALUES
-			('55000000-0000-0000-0000-000000000040', 'repositories', 'Repositories', 'Repository access');
-		INSERT INTO capabilities (id, group_id, position, canonical_id, name, description, read_only) VALUES
-			('55000000-0000-0000-0000-000000000041', '55000000-0000-0000-0000-000000000040', 0, 'repo-read', 'Read', 'Read repositories', true);
-		INSERT INTO capability_service_scopes (capability_id, service_id, position, scopes) VALUES
-			('55000000-0000-0000-0000-000000000041', '55000000-0000-0000-0000-000000000001', 0, '["repo:read"]')`))
+			('56000000-0000-0000-0000-000000000001', 'c', 'C', 'c', decode('0102', 'hex'), 'stored', 'standard', 'https://c.example.test', '[]'),
+			('56000000-0000-0000-0000-000000000002', 'b-c', 'BC', 'bc', decode('0102', 'hex'), 'stored', 'standard', 'https://bc.example.test', '[]'),
+			('56000000-0000-0000-0000-000000000003', '`+long+`', 'Long', 'l', decode('0102', 'hex'), 'stored', 'standard', 'https://l.example.test', '[]'),
+			('56000000-0000-0000-0000-000000000004', NULL, 'No canonical', 'n', decode('0102', 'hex'), 'stored', 'standard', 'https://n.example.test', '[]');
+		INSERT INTO permission_sets (id, canonical_id, name, description) VALUES
+			('56000000-0000-0000-0000-000000000010', 'a-b', 'AB', 'collides with a + b-c'),
+			('56000000-0000-0000-0000-000000000011', 'a', 'A', 'collides with a-b + c'),
+			('56000000-0000-0000-0000-000000000012', 'long-set', 'Long set', 'candidate over 128 characters');
+		INSERT INTO permission_set_service_scopes (permission_set_id, service_id, scopes, requirement_type) VALUES
+			('56000000-0000-0000-0000-000000000010', '56000000-0000-0000-0000-000000000001', '["x"]', 'optional'),
+			('56000000-0000-0000-0000-000000000011', '56000000-0000-0000-0000-000000000002', '["x"]', 'optional'),
+			('56000000-0000-0000-0000-000000000012', '56000000-0000-0000-0000-000000000003', '["x"]', 'optional'),
+			('56000000-0000-0000-0000-000000000012', '56000000-0000-0000-0000-000000000004', '["x"]', 'optional');
+	`))
+	require.NoError(t, f.Up(t, 56))
 
-	err := f.ExecuteSQL(t, `DELETE FROM thirdparty_oauth2_services WHERE id = '55000000-0000-0000-0000-000000000001'`)
-	require.Error(t, err, "a service that a capability needs cannot be deleted")
-	err = f.ExecuteSQL(t, `INSERT INTO capabilities (id, group_id, position, canonical_id, name, description, read_only) VALUES
-		('55000000-0000-0000-0000-000000000042', '55000000-0000-0000-0000-000000000040', 1, 'repo-read', 'Again', 'Duplicate', true)`)
-	require.Error(t, err, "capability canonical IDs are unique")
+	rows := queryRows(t, f, `
+		SELECT psc.permission_set_id::text || '/' || css.service_id::text, c.canonical_id
+		FROM capabilities c
+		JOIN permission_set_capabilities psc ON psc.capability_id = c.id
+		JOIN capability_service_scopes css ON css.capability_id = c.id`)
+	generated := map[string]string{}
+	for _, row := range rows {
+		generated[row[0]] = row[1]
+		value := row[1]
+		require.NoError(t, storage.ValidateCanonicalID(&value), value)
+	}
+	md5 := func(set, service string) string {
+		value, err := f.QuerySQL(t, `SELECT 'cap-' || md5('`+set+`:`+service+`')`)
+		require.NoError(t, err)
+		return value
+	}
+	assert.Equal(t, md5("56000000-0000-0000-0000-000000000010", "56000000-0000-0000-0000-000000000001"), generated["56000000-0000-0000-0000-000000000010/56000000-0000-0000-0000-000000000001"])
+	assert.Equal(t, md5("56000000-0000-0000-0000-000000000011", "56000000-0000-0000-0000-000000000002"), generated["56000000-0000-0000-0000-000000000011/56000000-0000-0000-0000-000000000002"])
+	assert.Equal(t, md5("56000000-0000-0000-0000-000000000012", "56000000-0000-0000-0000-000000000003"), generated["56000000-0000-0000-0000-000000000012/56000000-0000-0000-0000-000000000003"])
+	assert.Equal(t, "long-set-56000000-0000-0000-0000-000000000004", generated["56000000-0000-0000-0000-000000000012/56000000-0000-0000-0000-000000000004"])
+	assert.Len(t, generated, 4)
+}
+
+func TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition(t *testing.T) {
+	f := NewMigrationTestFramework(t)
+	defer f.Cleanup(t)
+	seedJourney2(t, f)
+	require.NoError(t, f.ExecuteSQL(t, `
+		INSERT INTO user_grants (id, principal, agent_id, granted_permission_sets) VALUES
+			('55000000-0000-0000-0000-000000000032', 'carol@example.com', '55000000-0000-0000-0000-000000000020',
+			 '[{"permission_set_id":"55000000-0000-0000-0000-000000000010","included_service_ids":["55000000-0000-0000-0000-000000000003"]}]')`))
+	before, err := f.QuerySQL(t, grantSnapshot)
+	require.NoError(t, err)
+
+	err = f.Up(t, 56)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "revoke those grants")
+	assert.NotContains(t, err.Error(), "carol@example.com")
+
+	require.NoError(t, f.Force(t, 55))
+	version, dirty, err := f.Version(t)
+	require.NoError(t, err)
+	assert.Equal(t, uint(55), version, "migration 056 aborts before converting any permission set")
+	assert.False(t, dirty)
+	after, err := f.QuerySQL(t, grantSnapshot)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	exists, err := f.TableExists(t, "permission_set_capabilities")
+	require.NoError(t, err)
+	assert.False(t, exists)
+	exists, err = f.TableExists(t, "permission_set_service_scopes")
+	require.NoError(t, err)
+	assert.True(t, exists)
+}
+
+func TestCapabilityMigrationsDownRestoresPreUpgradeShape(t *testing.T) {
+	f := NewMigrationTestFramework(t)
+	defer f.Cleanup(t)
+	seedJourney2(t, f)
+	scopesBefore, err := f.QuerySQL(t, legacyScopeSnapshot)
+	require.NoError(t, err)
+	grantsBefore, err := f.QuerySQL(t, grantSnapshot)
+	require.NoError(t, err)
+
+	require.NoError(t, f.Up(t, 56))
+	canonicalSnapshot := `SELECT jsonb_agg(jsonb_build_object('set', psc.permission_set_id, 'canonical', c.canonical_id) ORDER BY c.canonical_id)::text
+		FROM capabilities c JOIN permission_set_capabilities psc ON psc.capability_id = c.id`
+	firstUp, err := f.QuerySQL(t, canonicalSnapshot)
+	require.NoError(t, err)
 
 	require.NoError(t, f.Down(t, 53))
-	for _, table := range capabilityCatalogueTables {
+	scopesAfter, err := f.QuerySQL(t, legacyScopeSnapshot)
+	require.NoError(t, err)
+	assert.JSONEq(t, scopesBefore, scopesAfter)
+	grantsAfter, err := f.QuerySQL(t, grantSnapshot)
+	require.NoError(t, err)
+	assert.JSONEq(t, grantsBefore, grantsAfter)
+	for _, table := range []string{"capability_groups", "capabilities", "capability_service_scopes", "permission_set_capabilities"} {
 		exists, err := f.TableExists(t, table)
 		require.NoError(t, err)
 		assert.False(t, exists, table)
+	}
+
+	require.NoError(t, f.Up(t, 56))
+	secondUp, err := f.QuerySQL(t, canonicalSnapshot)
+	require.NoError(t, err)
+	assert.JSONEq(t, firstUp, secondUp)
+}
+
+func TestCapabilityMigrationsDownRefusesUnrepresentableData(t *testing.T) {
+	const service = `INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes) VALUES
+		('57000000-0000-0000-0000-000000000001', 'extra', 'Extra', 'ex', decode('0102', 'hex'), 'stored', 'standard', 'https://extra.example.test', '[]');`
+	const opsSet = `'55000000-0000-0000-0000-000000000010'`
+	githubCapability := `(SELECT id FROM capabilities WHERE canonical_id = 'ops-tools-github-production')`
+	groupID := `(SELECT id FROM capability_groups WHERE canonical_id = 'ops-tools')`
+	tests := []struct {
+		name    string
+		mutate  string
+		message string
+	}{
+		{"capability with two services", service + `INSERT INTO capability_service_scopes (capability_id, service_id, position, scopes) VALUES (` + githubCapability + `, '57000000-0000-0000-0000-000000000001', 1, '["x"]')`, "more or fewer than one service"},
+		{"capability in two sets", `INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type) VALUES ('55000000-0000-0000-0000-000000000011', ` + githubCapability + `, 5, 'optional')`, "other than one"},
+		{"two capabilities for one service in a set", `
+			INSERT INTO capabilities (id, group_id, position, canonical_id, name, description, read_only) VALUES ('57000000-0000-0000-0000-000000000002', ` + groupID + `, 9, 'github-admin', 'Admin', 'Admin', false);
+			INSERT INTO capability_service_scopes (capability_id, service_id, position, scopes) VALUES ('57000000-0000-0000-0000-000000000002', '55000000-0000-0000-0000-000000000001', 0, '["admin"]');
+			INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type) VALUES (` + opsSet + `, '57000000-0000-0000-0000-000000000002', 9, 'optional')`, "more than one capability"},
+		{"agent entry with capabilities", `UPDATE agents SET permission_sets = jsonb_build_array(jsonb_build_object('permission_set_id', '55000000-0000-0000-0000-000000000010', 'requirement_type', 'mandatory', 'capabilities', jsonb_build_array(jsonb_build_object('capability_id', ` + githubCapability + `, 'requirement_type', 'mandatory'))))`, "list capabilities"},
+		{"set without capabilities", `
+			INSERT INTO permission_sets (id, canonical_id, name, description) VALUES ('57000000-0000-0000-0000-000000000010', 'empty', 'Empty', 'No entries')`, "no capability entries"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := NewMigrationTestFramework(t)
+			defer f.Cleanup(t)
+			seedJourney2(t, f)
+			require.NoError(t, f.Up(t, 56))
+			require.NoError(t, f.ExecuteSQL(t, tt.mutate))
+			before, err := f.QuerySQL(t, grantSnapshot)
+			require.NoError(t, err)
+
+			err = f.Down(t, 55)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.message)
+
+			require.NoError(t, f.Force(t, 56))
+			after, err := f.QuerySQL(t, grantSnapshot)
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+			exists, err := f.TableExists(t, "capabilities")
+			require.NoError(t, err)
+			assert.True(t, exists)
+			exists, err = f.TableExists(t, "permission_set_service_scopes")
+			require.NoError(t, err)
+			assert.False(t, exists)
+		})
 	}
 }

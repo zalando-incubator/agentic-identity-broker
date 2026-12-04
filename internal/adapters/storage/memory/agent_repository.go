@@ -281,6 +281,23 @@ func (r *AgentRepository) List(ctx context.Context) ([]*storage.Agent, error) {
 	return result, nil
 }
 
+// ListByPermissionSet returns the agents that declare permissionSetID.
+func (r *AgentRepository) ListByPermissionSet(_ context.Context, permissionSetID id.PermissionSetID) ([]*storage.Agent, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	result := make([]*storage.Agent, 0)
+	for _, agent := range r.agents {
+		for _, entry := range agent.PermissionSets {
+			if entry.PermissionSetID == permissionSetID {
+				result = append(result, agent.Copy())
+				break
+			}
+		}
+	}
+	return result, nil
+}
+
 func (r *AgentRepository) GetByExternalID(_ context.Context, externalID id.ExternalID) (*storage.Agent, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

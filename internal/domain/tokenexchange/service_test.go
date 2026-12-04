@@ -104,7 +104,7 @@ func (m *MockPermissionSetRepository) Create(ctx context.Context, ps *storagedom
 	return nil
 }
 
-func (m *MockPermissionSetRepository) Update(ctx context.Context, ps *storagedomain.PermissionSet) error {
+func (m *MockPermissionSetRepository) Update(ctx context.Context, ps *storagedomain.PermissionSet, _ []storagedomain.AgentReference) error {
 	if m.psMap == nil {
 		return ports.ErrNotFound
 	}

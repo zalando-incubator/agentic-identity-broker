@@ -57,6 +57,20 @@ type CapabilityGroup struct {
 	UpdatedAt    time.Time            `json:"updated_at"`
 }
 
+// CapabilityEntry references a capability with a requirement type, in a permission set or an
+// agent's permission-set entry.
+type CapabilityEntry struct {
+	CapabilityID    id.CapabilityID `json:"capability_id"`
+	RequirementType RequirementType `json:"requirement_type"`
+}
+
+// AgentReference identifies an agent's state as read when a permission-set update was
+// validated. It is never persisted.
+type AgentReference struct {
+	AgentID   id.AgentID
+	UpdatedAt time.Time
+}
+
 // Validate validates a stored group: the group ID and every capability ID must be set.
 func (g *CapabilityGroup) Validate() error {
 	if g.ID.IsZero() {
@@ -155,6 +169,30 @@ func validateNameAndDescription(name, description string) error {
 	return nil
 }
 
+// ValidateCapabilityEntries checks a non-empty capability entry list without duplicates.
+func ValidateCapabilityEntries(entries []CapabilityEntry) error {
+	if len(entries) == 0 {
+		return errors.New("at least one capability entry is required")
+	}
+	seen := map[id.CapabilityID]int{}
+	for i, entry := range entries {
+		if entry.CapabilityID.IsZero() {
+			return fmt.Errorf("capabilities[%d]: capability_id is required", i)
+		}
+		if entry.RequirementType == "" {
+			return fmt.Errorf("capabilities[%d]: requirement_type is required", i)
+		}
+		if !entry.RequirementType.Valid() {
+			return fmt.Errorf("capabilities[%d]: invalid requirement_type %q", i, entry.RequirementType)
+		}
+		if prev, ok := seen[entry.CapabilityID]; ok {
+			return fmt.Errorf("duplicate capability_id %q at indices %d and %d", entry.CapabilityID, prev, i)
+		}
+		seen[entry.CapabilityID] = i
+	}
+	return nil
+}
+
 // Copy returns a deep copy of the capability.
 func (c Capability) Copy() Capability {
 	copied := c
@@ -184,4 +222,12 @@ func (g *CapabilityGroup) Copy() *CapabilityGroup {
 		}
 	}
 	return &copied
+}
+
+// CopyCapabilityEntries returns a copy of entries that preserves nil.
+func CopyCapabilityEntries(entries []CapabilityEntry) []CapabilityEntry {
+	if entries == nil {
+		return nil
+	}
+	return append([]CapabilityEntry{}, entries...)
 }

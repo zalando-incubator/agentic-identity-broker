@@ -559,9 +559,13 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			Expect(postgres.RecoverExternalIDMigration(ctx)).NotTo(Succeed())
 			db, err = sql.Open("pgx", postgres.ConnectionURL)
 			Expect(err).To(Succeed())
-			// Current repositories need the icon and metadata columns while the legacy broker is running.
+			// Current repositories need the icon and metadata columns and the capability tables while
+			// the legacy broker is running.
 			Expect(postgres.ApplyMigrationFile(ctx, "049_service_icon_svg.up.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "051_object_metadata.up.sql")).To(Succeed())
+			for _, file := range []string{"055_capability_catalogue.up.sql", "056_permission_set_capabilities.up.sql"} {
+				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
+			}
 			legacyStore = externalIDPostgresStorage(postgres)
 			legacyServer = externalIDAdminServer(legacyStore)
 			legacy = nil
@@ -593,11 +597,22 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			_, err := db.ExecContext(ctx, "UPDATE agents SET external_id=$1 WHERE id=$2", value, agent.ID)
 			Expect(err).To(Succeed())
 		}
+		// snapshot compares grants by the services each permission set entry includes, because
+		// migration 056 stores capabilities under new IDs each time it runs.
 		snapshot := func() string {
+			var withCapabilities bool
+			Expect(db.QueryRowContext(ctx, `SELECT to_regclass('user_grant_included_services') IS NOT NULL`).Scan(&withCapabilities)).To(Succeed())
+			included := `SELECT ug.id AS grant_id, (entry ->> 'permission_set_id')::uuid AS permission_set_id, included.service_id::uuid AS service_id
+				FROM user_grants ug
+				CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
+				CROSS JOIN LATERAL jsonb_array_elements_text(entry -> 'included_service_ids') AS included(service_id)`
+			if withCapabilities {
+				included = `SELECT grant_id, permission_set_id, service_id FROM user_grant_included_services`
+			}
 			var result string
-			err := db.QueryRowContext(ctx, `SELECT jsonb_build_object(
+			err := db.QueryRowContext(ctx, `WITH included AS (`+included+`) SELECT jsonb_build_object(
 				'agents',(SELECT jsonb_agg(jsonb_build_object('id',id,'external_id',external_id,'permission_sets',permission_sets,'service_requirements',service_requirements,'created_at',created_at,'updated_at',updated_at) ORDER BY id) FROM agents),
-				'grants',(SELECT jsonb_agg(jsonb_build_object('id',id,'agent_id',agent_id,'permission_sets',granted_permission_sets,'created_at',created_at,'updated_at',updated_at) ORDER BY id) FROM user_grants),
+				'grants',(SELECT jsonb_agg(jsonb_build_object('id',id,'agent_id',agent_id,'included',(SELECT jsonb_agg(jsonb_build_object('permission_set_id',i.permission_set_id,'service_id',i.service_id) ORDER BY i.permission_set_id,i.service_id) FROM included i WHERE i.grant_id=user_grants.id),'created_at',created_at,'updated_at',updated_at) ORDER BY id) FROM user_grants),
 				'uris',(SELECT jsonb_agg(jsonb_build_object('agent_id',agent_id,'client_uri',client_uri) ORDER BY agent_id,client_uri) FROM agent_client_uris))::text`).Scan(&result)
 			Expect(err).To(Succeed())
 			return result
@@ -655,6 +670,9 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			}
 			before := snapshot()
 			Expect(postgres.RecoverExternalIDMigration(ctx)).To(Succeed())
+			for _, file := range []string{"056_permission_set_capabilities.down.sql", "055_capability_catalogue.down.sql"} {
+				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
+			}
 			Expect(postgres.ApplyMigrationFile(ctx, "051_object_metadata.down.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "049_service_icon_svg.down.sql")).To(Succeed())
 			Expect(postgres.MigrateTo(0)).To(Succeed())
@@ -671,6 +689,9 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		It("should preserve agents and relationships across rollback and reapply", func() {
 			setID(legacy[2], nil)
 			before := snapshot()
+			for _, file := range []string{"056_permission_set_capabilities.down.sql", "055_capability_catalogue.down.sql"} {
+				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
+			}
 			Expect(postgres.ApplyMigrationFile(ctx, "051_object_metadata.down.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "049_service_icon_svg.down.sql")).To(Succeed())
 			Expect(postgres.MigrateTo(0)).To(Succeed())
