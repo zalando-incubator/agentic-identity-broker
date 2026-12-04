@@ -473,4 +473,56 @@ func TestDomainEventPostgresGetReferences(t *testing.T) {
 			{"type": "service", "id": serviceID.String(), "display_name": "Corporate Calendar"},
 		}, domainevent.NewReferences(refs).LogValue().Any())
 	})
+
+	t.Run("committed context transaction is ignored", func(t *testing.T) {
+		txCtx, err := store.BeginTX(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = store.Rollback(txCtx) })
+		require.NoError(t, store.Commit(txCtx))
+
+		refs, err := store.DomainEventReferences().GetReferences(txCtx, ports.DomainEventReferenceLookup{
+			AgentIDs:         []id.AgentID{agentID},
+			PermissionSetIDs: []id.PermissionSetID{psID},
+			ServiceIDs:       []id.ServiceID{serviceID},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []map[string]string{
+			{"type": "agent", "id": agentID.String(), "display_name": "Flight Assistant"},
+			{"type": "permission_set", "id": psID.String(), "display_name": "Calendar full"},
+			{"type": "service", "id": serviceID.String(), "display_name": "Corporate Calendar"},
+		}, domainevent.NewReferences(refs).LogValue().Any())
+	})
+}
+
+func TestDomainEventPostgresGetReferencesHonorsReadTimeout(t *testing.T) {
+	pg := testbootstrap.RequireSharedPostgres(t)
+	_, connectionURL, cleanup := pg.SetupMigratedDatabase(t)
+	t.Cleanup(cleanup)
+	store, err := postgres.NewAdapter(&ports.StorageConfig{
+		Backend:  "postgres",
+		Postgres: ports.PostgresConfig{ConnectionURL: connectionURL},
+		Timeouts: ports.StorageTimeouts{Read: 250 * time.Millisecond},
+	}, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	require.NoError(t, store.Initialize(t.Context()))
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+	db, err := sqlx.Connect("pgx", connectionURL)
+	require.NoError(t, err)
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	tx, err := db.BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `LOCK TABLE agents IN ACCESS EXCLUSIVE MODE`)
+	require.NoError(t, err)
+
+	var storageErr *storage.StorageError
+	refs, err := store.GetReferences(ctx, ports.DomainEventReferenceLookup{
+		AgentIDs: []id.AgentID{id.NewAgentID()},
+	})
+	require.ErrorAs(t, err, &storageErr)
+	require.Equal(t, storage.ErrorKindTimeout, storageErr.Kind)
+	assert.Nil(t, refs)
+	require.NoError(t, ctx.Err(), "reference lookup must use its own shorter deadline")
 }
