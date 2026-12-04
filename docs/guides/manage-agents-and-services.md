@@ -992,9 +992,10 @@ Update administrative consumers:
 2. Send `capabilities` instead of `service_scopes` in permission-set requests, and read
    `capabilities` in responses. A request that still sends `service_scopes` returns **400**.
 3. Expect **409** when a permission-set update would make a declaring agent invalid, and when a
-   capability that a set includes or an active grant holds would be removed.
+   capability that a set includes would be removed.
 
-The upgrade converts every permission set into a capability group of the same name. Each former
+The upgrade converts every permission set into a capability group of the same name. The group
+takes the set's canonical ID unless a capability group you created already uses it. Each former
 service scope becomes one capability with the same scopes and requirement type, `read_only:
 false`, and a canonical ID of the form `<set>-<service>` built from the canonical IDs, or UUIDs, of
 the set and service, or `cap-` followed by a hash when that is not a valid, unique canonical ID.

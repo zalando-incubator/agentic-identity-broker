@@ -48,7 +48,12 @@ SELECT ps.id, gen_random_uuid()
 FROM permission_sets ps;
 
 INSERT INTO capability_groups (id, canonical_id, name, description, created_at, updated_at)
-SELECT gm.group_id, ps.canonical_id, ps.name, ps.description, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+SELECT gm.group_id,
+       CASE
+           WHEN EXISTS (SELECT 1 FROM capability_groups existing WHERE existing.canonical_id = ps.canonical_id) THEN NULL
+           ELSE ps.canonical_id
+       END,
+       ps.name, ps.description, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
 FROM capability_group_migration_map gm
 JOIN permission_sets ps ON ps.id = gm.permission_set_id;
 
@@ -73,6 +78,7 @@ SELECT cm.capability_id,
              OR cm.candidate COLLATE "C" !~ '^[A-Za-z0-9._-]{1,128}$'
              OR cm.candidate COLLATE "C" ~ '^([0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$'
              OR (SELECT COUNT(*) FROM capability_migration_map other WHERE other.candidate = cm.candidate) > 1
+             OR EXISTS (SELECT 1 FROM capabilities existing WHERE existing.canonical_id = cm.candidate)
            THEN 'cap-' || md5(cm.permission_set_id::text || ':' || cm.service_id::text)
            ELSE cm.candidate
        END,

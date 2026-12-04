@@ -19,7 +19,7 @@ Because `056` checks the grant guard first, an upgrade that would abort stops at
 1. **Create tables**: Create the four tables and indexes from data-model.md. `permission_set_service_scopes` stays in place until step 6.
 2. **Groups**: Insert one `capability_groups` row per `permission_sets` row:
    - `id`: `gen_random_uuid()`;
-   - `canonical_id`: the set's `canonical_id` (set canonical IDs are unique, so group canonical IDs are too);
+   - `canonical_id`: the set's `canonical_id`, or none when a group created through the Admin API already uses it (set canonical IDs are unique, so migrated group canonical IDs are too);
    - `name`, `description`: the set's;
    - `created_at`, `updated_at`: the migration time.
 3. **Capabilities**: Insert one `capabilities` row per `permission_set_service_scopes` row `(ps, svc)`, joined to its group:
@@ -48,7 +48,8 @@ candidate = coalesce(ps.canonical_id, ps.id::text) || '-' || coalesce(svc.canoni
   - is longer than 128 characters;
   - fails `candidate COLLATE "C" ~ '^[A-Za-z0-9._-]{1,128}$'`;
   - matches the UUID pattern of migration 040;
-  - occurs more than once among all candidates.
+  - occurs more than once among all candidates;
+  - is already the canonical ID of a capability created through the Admin API.
 - **Uniqueness**: The fallback is 36 characters, not UUID-shaped, and unique per `(ps, svc)`.
 - **Constraint**: The `uq_capabilities_canonical_id` constraint guarantees uniqueness. If it were ever violated, migration `056` would roll back.
 
