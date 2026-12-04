@@ -64,6 +64,13 @@ func TestUpdateStoredClientSecretRetention(t *testing.T) {
 			request.Discovery.EnableDiscovery = true
 			request.Endpoints = model.OAuth2Endpoints{}
 		}},
+		{name: "preflight rejects changed manual token endpoint", preflight: true, wantError: changedClient, change: func(request, _ *model.ThirdpartyOAuth2ProviderEntity) {
+			request.Endpoints.TokenEndpoint += "/other"
+		}},
+		{name: "preflight rejects changed discovered token endpoint", preflight: true, wantError: changedClient, change: func(request, _ *model.ThirdpartyOAuth2ProviderEntity) {
+			request.Discovery.EnableDiscovery = true
+			request.Endpoints.TokenEndpoint += "/other"
+		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			serviceID := id.NewServiceID()
@@ -100,7 +107,16 @@ func TestUpdateStoredClientSecretRetention(t *testing.T) {
 			encryption := new(MockEncryption)
 			svc := NewThirdpartyOAuth2ProviderService(repo, encryption, newNoopBranchKeyManager(), nil, false, slog.New(slog.DiscardHandler))
 			if tt.preflight {
-				require.NoError(t, svc.ValidateUpdate(t.Context(), request))
+				err := svc.ValidateUpdate(t.Context(), request)
+				if tt.wantError != "" {
+					require.ErrorContains(t, err, tt.wantError)
+					var storageErr *storage.StorageError
+					require.ErrorAs(t, err, &storageErr)
+					require.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
+					require.Equal(t, tt.wantError, storageErr.Message)
+				} else {
+					require.NoError(t, err)
+				}
 				require.True(t, request.Secret.IsAbsent(), "preflight must not mutate the request")
 				require.Zero(t, writes)
 			} else if tt.wantError != "" {

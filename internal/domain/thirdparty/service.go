@@ -710,11 +710,15 @@ func (s *ThirdpartyOAuth2ProviderService) GetByIDs(ctx context.Context, ids []id
 
 func (s *ThirdpartyOAuth2ProviderService) ValidateUpdate(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error {
 	candidate := *entity
-	if _, err := s.prepareUpdate(ctx, &candidate); err != nil {
+	persisted, err := s.prepareUpdate(ctx, &candidate)
+	if err != nil {
 		return err
 	}
 	if candidate.Discovery.ResourceURL != nil {
 		return candidate.ValidateDiscoveryRequest()
+	}
+	if candidate.ClientSecretRetained && candidate.Endpoints.TokenEndpoint != "" && candidate.Endpoints.TokenEndpoint != persisted.Endpoints.TokenEndpoint {
+		return changedClientValidationError()
 	}
 	return candidate.ValidateForUpdate(s.skipHTTPSValidation)
 }
