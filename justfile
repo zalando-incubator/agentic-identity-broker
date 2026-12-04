@@ -98,7 +98,7 @@ test-e2e-backend: web-build
     @echo "Running backend E2E suite..."
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs={{GINKGO_BACKEND_PROCS}} --label-filter="!performance && !docker" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
-# Run the agentgateway policy scenario and six ledger acceptance scenarios with Docker or Podman
+# Run the agentgateway policy scenario and six ledger acceptance scenarios with Docker
 test-e2e-docker:
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs=1 --label-filter="docker" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 

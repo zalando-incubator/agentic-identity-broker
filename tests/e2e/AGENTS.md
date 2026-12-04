@@ -181,14 +181,14 @@ Use `just test-e2e-docker` for the backend agentgateway `oauthTokenExchange` pol
 The policy scenario uses a real agentgateway container and the production broker.
 The ledger scenarios use PostgreSQL and production bootstrap from `tests/e2e/domain_event_ledger_test.go`.
 They cover US1.1–US1.5 and US2.1 from `specs/20261118-125900-domain-event-ledger/spec.md`.
-These scenarios require Docker or Podman. `AGENTGATEWAY_IMAGE` overrides the pinned agentgateway image.
+These scenarios require Docker. `AGENTGATEWAY_IMAGE` overrides the pinned agentgateway image.
 Default backend recipes exclude Docker-tagged scenarios.
 
 Backend functional recipes build the frontend first. Before a direct Ginkgo run that needs frontend assets, run `just web-build`.
 `just test-e2e-performance` runs both measurements with one Ginkgo worker:
 
 - The warmed, local-mode, signed-subject 100-request SC-001 measurement from `tests/e2e/impersonation_test.go`.
-- The PostgreSQL-backed SC-004 ledger measurement from `tests/e2e/domain_event_ledger_performance_test.go`. It requires Docker or Podman.
+- The PostgreSQL-backed SC-004 ledger measurement from `tests/e2e/domain_event_ledger_performance_test.go`. It requires Docker.
 
 SC-001 reports successes plus p95, maximum, and minimum duration.
 Record its verbose `SC-001: <ok>/100 succeeded; p95=<duration> max=<duration> min=<duration>` result in PR #464.
