@@ -122,7 +122,7 @@ can recognise it. It still renders all principals, including groups and `WithAtt
 fan-out. The ledger stores only those rendered strings, including `operator_principal` in the
 attribute document. It never reconstructs an `id.Principal` or reads a raw identity from context.
 
-No read port, filter, cursor, or read accessor is part of this feature. Tests observe storage
+No ledger-row read port, filter, cursor, or ledger read accessor is part of this feature. Tests observe storage
 with explicit-column SQL, adapter-private state, or test-local append capture (research R11).
 Future owner-facing readers must apply the definition visibility rule in ADR 20261118-125900-domain-events-as-typed-log-records, Decision 10.
 
@@ -138,8 +138,8 @@ func NewService(repo ports.DomainEventRetention, cfg ports.DomainEventsRetention
 func (s *Service) Run(ctx context.Context)
 ```
 
-The service is in its own package, so that `internal/domain/domainevent` keeps its standard-library
-imports (research R13). It follows `oauth2server.SessionCleanup`.
+The service is in its own package, so that `internal/domain/domainevent` imports only the standard
+library and `internal/domain/id` (research R13). It follows `oauth2server.SessionCleanup`.
 Each run samples `StorageTime` once and subtracts the configured period to fix its cutoff.
 It calls `DeleteRecordedBefore(cutoff, batch_size)` until a call returns a short batch or an error, or the context ends.
 If the clock sample fails, the run deletes nothing. Runs do not overlap. The first run starts immediately.

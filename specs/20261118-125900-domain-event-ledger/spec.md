@@ -16,7 +16,7 @@ In scope:
 
 - The domain event definition type and the ledger handler in the logger chain (ADR 20261118-125900-domain-events-as-typed-log-records).
 - One ledger table with a flexible attribute document, repository ports, and both storage adapters.
-- Append and retention ports only. Read ports belong to the future features that consume them.
+- Append and retention ledger ports only. Ledger-row read ports belong to the future features that consume them.
 - Retention: the broker deletes rows that are older than a configured period. It does not depend
   on any event type.
 - The first domain event selected for the ledger: `consent.grant.revoked`.

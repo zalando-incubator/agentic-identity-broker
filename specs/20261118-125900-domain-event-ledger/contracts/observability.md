@@ -49,11 +49,12 @@ attributes as for every other storage span. No new span attribute namespace is a
 | `storage.append.domain_event` | `Client` | `Append` | Set by `recordStorageResult` |
 | `storage.current_time.domain_event` | `Client` | `StorageTime` | Set by `recordStorageResult` |
 | `storage.delete_recorded_before.domain_event` | `Client` | `DeleteRecordedBefore` | Set by `recordStorageResult` |
+| `storage.get_references.domain_event` | `Client` | `GetReferences` | Set by `recordStorageResult` |
 
 The helper leaves status unset on success. It records not found, conflict, validation, and caller cancellation as `storage.outcome`, without setting `Error`.
 Other failures set `Error` and `error.type`.
 
-The append span is a child of the request span. The clock and delete spans are root spans because retention has no request.
+The append and reference-lookup spans are children of the request span. The clock and delete spans are root spans because retention has no request.
 The memory adapter and ledger handler create no spans of their own.
 
 ## Safety tests
