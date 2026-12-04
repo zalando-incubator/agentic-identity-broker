@@ -487,9 +487,9 @@ func TestDomainEventPostgresGetReferences(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, []map[string]string{
-			{"type": "agent", "id": agentID.String(), "display_name": "Flight Assistant"},
-			{"type": "permission_set", "id": psID.String(), "display_name": "Calendar full"},
-			{"type": "service", "id": serviceID.String(), "display_name": "Corporate Calendar"},
+			{"type": "agent", "id": agentID.String(), "display_name": agent.DisplayName},
+			{"type": "permission_set", "id": psID.String(), "display_name": ps.Name},
+			{"type": "service", "id": serviceID.String(), "display_name": service.DisplayName},
 		}, domainevent.NewReferences(refs).LogValue().Any())
 	})
 }
