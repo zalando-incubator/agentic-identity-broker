@@ -1,6 +1,9 @@
 # ADR 036: Public Client Token-Endpoint Authentication
 
 **Status**: Accepted
+
+> **Superseded in part by [20261202-083036-service-put-keeps-stored-client-secret](./20261202-083036-service-put-keeps-stored-client-secret.md)**: a stored static confidential replacement may omit `client_secret` and keep the stored secret when client identity and token destination are unchanged.
+
 **Date**: 2026-09-11
 
 ---
