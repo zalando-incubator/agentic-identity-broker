@@ -87,6 +87,8 @@ The domain validates each local document with `trustanchor.ParseLocalKeySet`.
 | `FileAdapter` | Implements `ports.JWKSPort`. Reads a `jwks_file` at construction. A failure fails startup. Re-reads it every `jwks_min_refresh`. A valid re-read replaces the set. A failed re-read keeps the last valid set and reports `degraded`. After `jwks_max_refresh` since the last success, `GetKeySet` fails closed. `Shutdown` stops the loop. |
 | `TrustDirectory` | Wraps `os.Root` over `security.trust_material_dir`. Opens paths relative to the directory. Rejects `..` and symbolic links that leave it. Rejects absolute symbolic links even when the target is inside. The caller checks the regular file on the opened descriptor. |
 
+The containment lives in `internal/fscontain`, so another adapter can reuse it without importing `jwks`.
+
 The builder creates these adapters and injects them.
 `internal/adapters/jwtauth/` receives a `ports.JWKSPort` through its config and never imports `internal/adapters/jwks/`.
 Errors and logs never include document content or key material.
