@@ -12,13 +12,16 @@ There is no Prometheus registry, no `/metrics` endpoint, and no `/health` counte
 
 | Instrument | Kind | Meter | Attributes | Incremented when |
 |---|---|---|---|---|
-| `proactive_refresh_triggered_total` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | A background refresh is accepted into the pool (slot acquired). |
-| `proactive_refresh_dropped_total` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | A background refresh is rejected because every slot is busy. |
-| `proactive_refresh_failed_total` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | An accepted background refresh ends in an error, excluding "session deleted" (a no-op) and "not due" (already refreshed). |
-| `session_sweep_refreshed_total` | `Int64Counter` | `oauth2session` | `triggered_by="sweep"` | A non-dry-run sweep commits a refreshed session. |
-| `session_sweep_failed_total` | `Int64Counter` | `oauth2session` | `triggered_by="sweep"` | A non-dry-run sweep classifies a candidate as `failed`. |
+| `oauth2session.proactive_refresh.triggered` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | A background refresh is accepted into the pool (slot acquired). |
+| `oauth2session.proactive_refresh.dropped` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | A background refresh is rejected because every slot is busy. |
+| `oauth2session.proactive_refresh.failed` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | An accepted background refresh ends in an error, excluding "session deleted" (a no-op) and "not due" (already refreshed). |
+| `oauth2session.sweep.refreshed` | `Int64Counter` | `oauth2session` | `triggered_by="sweep"` | A non-dry-run sweep commits a refreshed session. |
+| `oauth2session.sweep.failed` | `Int64Counter` | `oauth2session` | `triggered_by="sweep"` | A non-dry-run sweep classifies a candidate as `failed`. |
 
 - Unit `"{refresh}"`. Each instrument has a description string.
+- *Renamed to the OpenTelemetry naming scheme (`coding-standards/OPENTELEMETRY.md` section 5.2). Earlier
+  releases export `proactive_refresh_triggered_total`, `proactive_refresh_dropped_total`,
+  `proactive_refresh_failed_total`, `session_sweep_refreshed_total`, and `session_sweep_failed_total`.*
 - Exactly one attribute per instrument, so cardinality is constant. `service_id`, `session_id`, and
   principal are **never** metric attributes.
   *Superseded by [053 User Story 4](../../053-session-auto-refresh/spec.md): the triggered,
@@ -32,7 +35,7 @@ There is no Prometheus registry, no `/metrics` endpoint, and no `/health` counte
 - `dropped / (triggered + dropped)`: pool saturation. Raise `background_workers` within its cap, or
   investigate upstream latency.
 - `failed / triggered`: provider health for proactive refresh.
-- `rate(session_sweep_failed_total)` that persists across sweeps: sessions that need
+- A rate of `oauth2session.sweep.failed` that persists across sweeps: sessions that need
   re-authentication (dead refresh tokens).
 
 ## Structured log events

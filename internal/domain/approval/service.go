@@ -12,7 +12,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
@@ -95,21 +95,87 @@ func startLifecycleSpan(ctx context.Context, name string, traceparent *string, o
 	return otel.Tracer("approval").Start(ctx, name, opts...)
 }
 
+// spanErrorType is the error.type of a failed approval span.
+type spanErrorType string
+
+const (
+	// spanErrorNotFound means the approval does not exist.
+	spanErrorNotFound spanErrorType = "not_found"
+	// spanErrorForbidden means the approval belongs to another principal.
+	spanErrorForbidden spanErrorType = "forbidden"
+	// spanErrorGone means the pending approval expired before the user decided.
+	spanErrorGone spanErrorType = "gone"
+	// spanErrorNotPending means the user already approved or denied the approval.
+	spanErrorNotPending spanErrorType = "not_pending"
+	// spanErrorNotConsumable means the approval is not an approved approval with `once`
+	// persistence, the only kind that can be consumed.
+	spanErrorNotConsumable spanErrorType = "not_consumable"
+	// spanErrorNotRevocable means the approval is not permanent, the only kind that can be
+	// revoked.
+	spanErrorNotRevocable spanErrorType = "not_revocable"
+	// spanErrorRateLimited means the principal and agent pair reached the creation rate or
+	// the limit of pending approvals.
+	spanErrorRateLimited spanErrorType = "rate_limited"
+	// spanErrorInvalidPattern means the requested tool or argument pattern is malformed or
+	// does not cover the reviewed tool call.
+	spanErrorInvalidPattern spanErrorType = "invalid_pattern"
+	// spanErrorStorage means a repository call failed. The storage span of the call records
+	// the cause.
+	spanErrorStorage spanErrorType = "storage"
+	// spanErrorInternal means any other failure.
+	spanErrorInternal spanErrorType = "internal"
+)
+
+// endSpan records the result of an approval operation and ends its span. Every error that the
+// operation returns is a failure, except caller cancellation (OPENTELEMETRY.md section 3.4).
+func endSpan(ctx context.Context, span trace.Span, err error) {
+	if err != nil && (ctx.Err() == nil || !errors.Is(err, context.Canceled)) {
+		span.SetAttributes(attribute.String("error.type", string(classifySpanError(err))))
+		span.SetStatus(codes.Error, "approval operation failed")
+	}
+	span.End()
+}
+
+func classifySpanError(err error) spanErrorType {
+	switch {
+	case errors.Is(err, ErrApprovalNotFound):
+		return spanErrorNotFound
+	case errors.Is(err, ErrApprovalForbidden), errors.Is(err, storage.ErrApprovalPrincipalMismatch):
+		return spanErrorForbidden
+	case errors.Is(err, ErrApprovalGone), errors.Is(err, storage.ErrApprovalExpired):
+		return spanErrorGone
+	case errors.Is(err, ErrApprovalNotPending), errors.Is(err, storage.ErrApprovalNotPending):
+		return spanErrorNotPending
+	case errors.Is(err, ErrApprovalNotConsumable):
+		return spanErrorNotConsumable
+	case errors.Is(err, ErrApprovalNotRevocable):
+		return spanErrorNotRevocable
+	case errors.Is(err, ErrApprovalRateLimit):
+		return spanErrorRateLimited
+	case errors.Is(err, ErrApprovalInvalidPattern):
+		return spanErrorInvalidPattern
+	}
+	var storageErr *storage.StorageError
+	if errors.As(err, &storageErr) {
+		return spanErrorStorage
+	}
+	return spanErrorInternal
+}
+
 // Service implements the business logic for tool approval operations.
 // It depends on ports (repository interfaces), never on concrete adapter types.
 type Service struct {
-	approvals    ports.ToolApprovalRepository
-	queries      ports.ToolApprovalQueryRepository
-	metrics      ports.ToolApprovalMetricsRepository
-	syncState    ports.ApprovalSyncStateRepository
-	agents       ports.AgentRepository
-	rateLimiter  *ApprovalRateLimiter
-	creationMu   sync.Mutex
-	broadcaster  *ApprovalSyncBroadcaster
-	pendingTTL   time.Duration
-	publicURL    string
-	logger       *slog.Logger
-	pendingGauge metric.Int64UpDownCounter
+	approvals   ports.ToolApprovalRepository
+	queries     ports.ToolApprovalQueryRepository
+	metrics     ports.ToolApprovalMetricsRepository
+	syncState   ports.ApprovalSyncStateRepository
+	agents      ports.AgentRepository
+	rateLimiter *ApprovalRateLimiter
+	creationMu  sync.Mutex
+	broadcaster *ApprovalSyncBroadcaster
+	pendingTTL  time.Duration
+	publicURL   string
+	logger      *slog.Logger
 }
 
 // NewService creates a new approval service with the given dependencies.
@@ -125,23 +191,17 @@ func NewService(
 	publicURL string,
 	logger *slog.Logger,
 ) *Service {
-	meter := otel.Meter("approval")
-	pendingGauge, _ := meter.Int64UpDownCounter("approvals_pending_total",
-		metric.WithDescription("Number of pending tool approvals"),
-		metric.WithUnit("{approval}"),
-	)
 	return &Service{
-		approvals:    approvals,
-		queries:      queries,
-		metrics:      metrics,
-		syncState:    syncState,
-		agents:       agents,
-		rateLimiter:  rateLimiter,
-		broadcaster:  broadcaster,
-		pendingTTL:   pendingTTL,
-		publicURL:    publicURL,
-		logger:       logger,
-		pendingGauge: pendingGauge,
+		approvals:   approvals,
+		queries:     queries,
+		metrics:     metrics,
+		syncState:   syncState,
+		agents:      agents,
+		rateLimiter: rateLimiter,
+		broadcaster: broadcaster,
+		pendingTTL:  pendingTTL,
+		publicURL:   publicURL,
+		logger:      logger,
 	}
 }
 
@@ -185,7 +245,7 @@ func (s *Service) resolveApprovalMutationError(ctx context.Context, approvalID i
 // Returns an enriched detail DTO for browser-facing approval views.
 // Returns ErrApprovalNotFound if not found, ErrApprovalForbidden if principal mismatch,
 // ErrApprovalGone if expired (SR-004, SR-008).
-func (s *Service) GetApproval(ctx context.Context, approvalID id.ApprovalID, actingPrincipal id.Principal) (*ApprovalDetail, error) {
+func (s *Service) GetApproval(ctx context.Context, approvalID id.ApprovalID, actingPrincipal id.Principal) (_ *ApprovalDetail, err error) {
 
 	approval, err := s.approvals.Get(ctx, approvalID)
 	if err != nil {
@@ -201,12 +261,13 @@ func (s *Service) GetApproval(ctx context.Context, approvalID id.ApprovalID, act
 	}
 
 	ctx, span := startLifecycleSpan(ctx, "approval.review", approval.OpenTelemetryTraceparent,
+		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
 			attribute.String("approval.id", approvalID.String()),
-			attribute.String("approval.principal", string(actingPrincipal)),
+			actingPrincipal.SpanAttribute("approval.principal"),
 		),
 	)
-	defer span.End()
+	defer func() { endSpan(ctx, span, err) }()
 
 	if approval.IsExpired(time.Now()) && approval.Status == storage.ApprovalStatusPending {
 		s.logger.InfoContext(ctx, "approval expired",
@@ -232,7 +293,7 @@ func (s *Service) GetApproval(ctx context.Context, approvalID id.ApprovalID, act
 // ApproveApproval transitions a pending approval to approved state.
 // Enforces principal ownership, pattern authority, expiry check, and state machine invariants.
 // Increments sync version and broadcasts change to long-poll subscribers.
-func (s *Service) ApproveApproval(ctx context.Context, approvalID id.ApprovalID, actingPrincipal id.Principal, req ApproveRequest) (*storage.ToolApproval, error) {
+func (s *Service) ApproveApproval(ctx context.Context, approvalID id.ApprovalID, actingPrincipal id.Principal, req ApproveRequest) (_ *storage.ToolApproval, err error) {
 	approval, err := s.approvals.Get(ctx, approvalID)
 	if err != nil {
 		var storageErr *storage.StorageError
@@ -245,14 +306,15 @@ func (s *Service) ApproveApproval(ctx context.Context, approvalID id.ApprovalID,
 		return nil, ErrApprovalForbidden
 	}
 	ctx, span := startLifecycleSpan(ctx, "approval.approve", approval.OpenTelemetryTraceparent,
+		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
 			attribute.String("approval.id", approvalID.String()),
-			attribute.String("approval.principal", string(actingPrincipal)),
+			actingPrincipal.SpanAttribute("approval.principal"),
 			attribute.String("approval.tool_name", approval.ToolName),
 			attribute.String("approval.persistence", string(req.Persistence)),
 		),
 	)
-	defer span.End()
+	defer func() { endSpan(ctx, span, err) }()
 
 	now := time.Now()
 	if err := approval.EnsureApprovable(actingPrincipal, now); err != nil {
@@ -277,7 +339,6 @@ func (s *Service) ApproveApproval(ctx context.Context, approvalID id.ApprovalID,
 	if err != nil {
 		return nil, s.resolveApprovalMutationError(ctx, approvalID, err)
 	}
-	s.pendingGauge.Add(ctx, -1, metric.WithAttributes(attribute.String("agent_id", result.AgentID.String())))
 	if err := s.syncApprovalMutation(ctx); err != nil {
 		return nil, err
 	}
@@ -346,7 +407,7 @@ func (s *Service) PreviewApprovalScope(ctx context.Context, approvalID id.Approv
 // DenyApproval transitions a pending approval to denied state.
 // Enforces principal ownership, expiry check, and state machine invariants.
 // Increments sync version and broadcasts change to long-poll subscribers.
-func (s *Service) DenyApproval(ctx context.Context, approvalID id.ApprovalID, actingPrincipal id.Principal, persistence *storage.ApprovalPersistence) (*storage.ToolApproval, error) {
+func (s *Service) DenyApproval(ctx context.Context, approvalID id.ApprovalID, actingPrincipal id.Principal, persistence *storage.ApprovalPersistence) (_ *storage.ToolApproval, err error) {
 
 	approval, err := s.approvals.Get(ctx, approvalID)
 	if err != nil {
@@ -362,12 +423,13 @@ func (s *Service) DenyApproval(ctx context.Context, approvalID id.ApprovalID, ac
 	}
 
 	ctx, span := startLifecycleSpan(ctx, "approval.deny", approval.OpenTelemetryTraceparent,
+		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
 			attribute.String("approval.id", approvalID.String()),
-			attribute.String("approval.principal", string(actingPrincipal)),
+			actingPrincipal.SpanAttribute("approval.principal"),
 		),
 	)
-	defer span.End()
+	defer func() { endSpan(ctx, span, err) }()
 
 	now := time.Now()
 	if err := approval.Deny(actingPrincipal, persistence, now); err != nil {
@@ -384,11 +446,6 @@ func (s *Service) DenyApproval(ctx context.Context, approvalID id.ApprovalID, ac
 	if err != nil {
 		return nil, s.resolveApprovalMutationError(ctx, approvalID, err)
 	}
-
-	// Track pending approval resolution
-	s.pendingGauge.Add(ctx, -1, metric.WithAttributes(
-		attribute.String("agent_id", result.AgentID.String()),
-	))
 
 	if err := s.syncApprovalMutation(ctx); err != nil {
 		return nil, err
@@ -412,15 +469,16 @@ func (s *Service) DenyApproval(ctx context.Context, approvalID id.ApprovalID, ac
 // CreatePendingApproval creates a new pending approval or returns an existing one (idempotent).
 // Enforces rate limiting per (principal, agent) pair.
 // Computes arguments hash for deduplication, constructs approval_url, sets TTL.
-func (s *Service) CreatePendingApproval(ctx context.Context, req CreateApprovalRequest) (*CreateApprovalResult, error) {
+func (s *Service) CreatePendingApproval(ctx context.Context, req CreateApprovalRequest) (_ *CreateApprovalResult, err error) {
 	ctx, span := startLifecycleSpan(ctx, "approval.created", req.OpenTelemetryTraceparent,
+		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
-			attribute.String("approval.principal", string(req.Principal)),
+			req.Principal.SpanAttribute("approval.principal"),
 			attribute.String("approval.agent_id", req.AgentID.String()),
 			attribute.String("approval.tool_name", req.ToolName),
 		),
 	)
-	defer span.End()
+	defer func() { endSpan(ctx, span, err) }()
 
 	// ponytail: global lock preserves idempotency under concurrent retries; shard by principal/agent only if creation throughput requires it.
 	s.creationMu.Lock()
@@ -509,11 +567,6 @@ func (s *Service) CreatePendingApproval(ctx context.Context, req CreateApprovalR
 	isNew := result.ID == approvalID
 
 	if isNew {
-		// Track pending approval creation
-		s.pendingGauge.Add(ctx, 1, metric.WithAttributes(
-			attribute.String("agent_id", req.AgentID.String()),
-		))
-
 		if err := s.syncApprovalMutation(ctx); err != nil {
 			return nil, err
 		}
@@ -576,9 +629,9 @@ type SyncState struct {
 
 // GetSyncState returns the current version and all active approvals grouped by (principal, agent_id) pair.
 // Session-scoped approvals are included only for the supplied active agent sessions.
-func (s *Service) GetSyncState(ctx context.Context, principalFilter *id.Principal, activeAgentSessionIDs []string) (*SyncState, error) {
-	ctx, span := otel.Tracer("approval").Start(ctx, "approval.sync")
-	defer span.End()
+func (s *Service) GetSyncState(ctx context.Context, principalFilter *id.Principal, activeAgentSessionIDs []string) (_ *SyncState, err error) {
+	ctx, span := otel.Tracer("approval").Start(ctx, "approval.sync", trace.WithSpanKind(trace.SpanKindInternal))
+	defer func() { endSpan(ctx, span, err) }()
 
 	version, err := s.syncState.GetVersion(ctx)
 	if err != nil {
@@ -639,7 +692,7 @@ func (s *Service) GetBroadcaster() *ApprovalSyncBroadcaster {
 // Returns the updated approval. Idempotent: already-consumed approvals return 200.
 // Returns ErrApprovalNotFound if not found, ErrApprovalForbidden for wrong principal,
 // ErrApprovalNotConsumable if not a once-persistence approved approval.
-func (s *Service) ConsumeApproval(ctx context.Context, approvalID id.ApprovalID, actingPrincipal id.Principal) (*storage.ToolApproval, error) {
+func (s *Service) ConsumeApproval(ctx context.Context, approvalID id.ApprovalID, actingPrincipal id.Principal) (_ *storage.ToolApproval, err error) {
 
 	// Fetch the approval to validate ownership and state
 	existing, err := s.approvals.Get(ctx, approvalID)
@@ -657,9 +710,10 @@ func (s *Service) ConsumeApproval(ctx context.Context, approvalID id.ApprovalID,
 	}
 
 	ctx, span := startLifecycleSpan(ctx, "approval.consume", existing.OpenTelemetryTraceparent,
+		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(attribute.String("approval.id", approvalID.String())),
 	)
-	defer span.End()
+	defer func() { endSpan(ctx, span, err) }()
 
 	// Already consumed — idempotent return
 	if existing.Consumed {
@@ -817,13 +871,14 @@ func (s *Service) enrichApprovals(ctx context.Context, approvals []*storage.Tool
 }
 
 // ListPendingApprovals returns all pending (not yet actioned) approvals for a principal.
-func (s *Service) ListPendingApprovals(ctx context.Context, principal id.Principal) ([]*ApprovalDetail, error) {
+func (s *Service) ListPendingApprovals(ctx context.Context, principal id.Principal) (_ []*ApprovalDetail, err error) {
 	ctx, span := otel.Tracer("approval").Start(ctx, "approval.list_pending",
+		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
-			attribute.String("approval.principal", string(principal)),
+			principal.SpanAttribute("approval.principal"),
 		),
 	)
-	defer span.End()
+	defer func() { endSpan(ctx, span, err) }()
 
 	all, err := s.queries.ListAllActive(ctx, &principal, nil)
 	if err != nil {
@@ -845,13 +900,14 @@ func (s *Service) ListPendingApprovals(ctx context.Context, principal id.Princip
 }
 
 // ListPermanentApprovals returns all permanent approvals and denials for a principal.
-func (s *Service) ListPermanentApprovals(ctx context.Context, principal id.Principal) ([]*ApprovalDetail, error) {
+func (s *Service) ListPermanentApprovals(ctx context.Context, principal id.Principal) (_ []*ApprovalDetail, err error) {
 	ctx, span := otel.Tracer("approval").Start(ctx, "approval.list_permanent",
+		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
-			attribute.String("approval.principal", string(principal)),
+			principal.SpanAttribute("approval.principal"),
 		),
 	)
-	defer span.End()
+	defer func() { endSpan(ctx, span, err) }()
 
 	approvals, err := s.queries.ListPermanentByPrincipal(ctx, principal)
 	if err != nil {
@@ -867,13 +923,14 @@ var ErrApprovalNotRevocable = errors.New("only permanent approvals can be revoke
 
 // RevokePermanentApproval transitions a permanent approval to denied status.
 // Returns ErrApprovalNotFound, ErrApprovalForbidden, or ErrApprovalNotRevocable.
-func (s *Service) RevokePermanentApproval(ctx context.Context, approvalID id.ApprovalID, actingPrincipal id.Principal) (*storage.ToolApproval, error) {
+func (s *Service) RevokePermanentApproval(ctx context.Context, approvalID id.ApprovalID, actingPrincipal id.Principal) (_ *storage.ToolApproval, err error) {
 	ctx, span := otel.Tracer("approval").Start(ctx, "approval.revoke",
+		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
 			attribute.String("approval.id", approvalID.String()),
 		),
 	)
-	defer span.End()
+	defer func() { endSpan(ctx, span, err) }()
 
 	existing, err := s.approvals.Get(ctx, approvalID)
 	if err != nil {

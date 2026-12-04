@@ -66,7 +66,10 @@ func currentUsableLockedSigningKey(rows []lockedSigningKeyRow, now time.Time) *l
 	return best
 }
 
-func (r *SigningKeyRepo) Create(ctx context.Context, key *storage.SigningKey) error {
+func (r *SigningKeyRepo) Create(ctx context.Context, key *storage.SigningKey) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.create.signing_key", "SigningKeyRepo.Create")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError("SigningKeyRepo.Create", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -77,7 +80,7 @@ func (r *SigningKeyRepo) Create(ctx context.Context, key *storage.SigningKey) er
 	execCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
 
-	_, err := r.adapter.db.ExecContext(execCtx,
+	_, err = r.adapter.db.ExecContext(execCtx,
 		`INSERT INTO signing_keys (id, kid, key_domain, algorithm, private_key_encrypted, public_jwk, is_current, activates_at, created_at, removed_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 		key.ID, key.KID, key.KeyDomain, key.Algorithm, key.PrivateKeyEncrypted, key.PublicJWK,
@@ -89,7 +92,10 @@ func (r *SigningKeyRepo) Create(ctx context.Context, key *storage.SigningKey) er
 	return nil
 }
 
-func (r *SigningKeyRepo) CreateAndSetCurrent(ctx context.Context, key *storage.SigningKey) error {
+func (r *SigningKeyRepo) CreateAndSetCurrent(ctx context.Context, key *storage.SigningKey) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.create_current.signing_key", "SigningKeyRepo.CreateAndSetCurrent")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError("SigningKeyRepo.CreateAndSetCurrent", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -127,7 +133,10 @@ func (r *SigningKeyRepo) CreateAndSetCurrent(ctx context.Context, key *storage.S
 	return nil
 }
 
-func (r *SigningKeyRepo) GetByKIDInDomain(ctx context.Context, domain storage.KeyDomain, kid id.KeyID) (*storage.SigningKey, error) {
+func (r *SigningKeyRepo) GetByKIDInDomain(ctx context.Context, domain storage.KeyDomain, kid id.KeyID) (_ *storage.SigningKey, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get.signing_key", "SigningKeyRepo.GetByKIDInDomain")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("SigningKeyRepo.GetByKIDInDomain", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -136,7 +145,7 @@ func (r *SigningKeyRepo) GetByKIDInDomain(ctx context.Context, domain storage.Ke
 	defer cancel()
 
 	var key storage.SigningKey
-	err := r.adapter.db.GetContext(queryCtx, &key,
+	err = r.adapter.db.GetContext(queryCtx, &key,
 		`SELECT id, kid, key_domain, algorithm, private_key_encrypted, public_jwk, is_current, activates_at, created_at, removed_at
 		 FROM signing_keys WHERE kid = $1 AND key_domain = $2 AND removed_at IS NULL`, kid, domain)
 	if err != nil {
@@ -156,7 +165,10 @@ func (r *SigningKeyRepo) GetByKIDInDomain(ctx context.Context, domain storage.Ke
 // grace period, it falls back to the most recently activated key, keeping token issuance
 // uninterrupted while JWKS caches learn about the new key.
 
-func (r *SigningKeyRepo) GetCurrentInDomain(ctx context.Context, domain storage.KeyDomain) (*storage.SigningKey, error) {
+func (r *SigningKeyRepo) GetCurrentInDomain(ctx context.Context, domain storage.KeyDomain) (_ *storage.SigningKey, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_current.signing_key", "SigningKeyRepo.GetCurrentInDomain")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("SigningKeyRepo.GetCurrentInDomain", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -165,7 +177,7 @@ func (r *SigningKeyRepo) GetCurrentInDomain(ctx context.Context, domain storage.
 	defer cancel()
 
 	var key storage.SigningKey
-	err := r.adapter.db.GetContext(queryCtx, &key,
+	err = r.adapter.db.GetContext(queryCtx, &key,
 		`SELECT id, kid, key_domain, algorithm, private_key_encrypted, public_jwk, is_current, activates_at, created_at, removed_at
 		 FROM signing_keys
 		 WHERE key_domain = $1 AND removed_at IS NULL AND activates_at <= NOW()
@@ -185,7 +197,10 @@ func (r *SigningKeyRepo) GetCurrentInDomain(ctx context.Context, domain storage.
 	return &key, nil
 }
 
-func (r *SigningKeyRepo) ListActiveInDomain(ctx context.Context, domain storage.KeyDomain) ([]*storage.SigningKey, error) {
+func (r *SigningKeyRepo) ListActiveInDomain(ctx context.Context, domain storage.KeyDomain) (_ []*storage.SigningKey, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list_active.signing_key", "SigningKeyRepo.ListActiveInDomain")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("SigningKeyRepo.ListActiveInDomain", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -194,7 +209,7 @@ func (r *SigningKeyRepo) ListActiveInDomain(ctx context.Context, domain storage.
 	defer cancel()
 
 	var keys []*storage.SigningKey
-	err := r.adapter.db.SelectContext(queryCtx, &keys,
+	err = r.adapter.db.SelectContext(queryCtx, &keys,
 		`SELECT id, kid, key_domain, algorithm, private_key_encrypted, public_jwk, is_current, activates_at, created_at, removed_at
 		 FROM signing_keys WHERE key_domain = $1 AND removed_at IS NULL ORDER BY created_at DESC`, domain)
 	if err != nil {
@@ -203,7 +218,10 @@ func (r *SigningKeyRepo) ListActiveInDomain(ctx context.Context, domain storage.
 	return keys, nil
 }
 
-func (r *SigningKeyRepo) KeySetVersion(ctx context.Context) (int64, error) {
+func (r *SigningKeyRepo) KeySetVersion(ctx context.Context) (_ int64, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_key_set_version.signing_key", "SigningKeyRepo.KeySetVersion")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return 0, storage.NewStorageError("SigningKeyRepo.KeySetVersion", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -221,7 +239,10 @@ func (r *SigningKeyRepo) KeySetVersion(ctx context.Context) (int64, error) {
 // SetCurrent promotes a key to be the current signing key using the domain-supplied
 // activation timestamp.
 
-func (r *SigningKeyRepo) SetCurrentInDomain(ctx context.Context, domain storage.KeyDomain, kid id.KeyID, activatesAt time.Time) (*storage.SigningKey, error) {
+func (r *SigningKeyRepo) SetCurrentInDomain(ctx context.Context, domain storage.KeyDomain, kid id.KeyID, activatesAt time.Time) (_ *storage.SigningKey, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.set_current.signing_key", "SigningKeyRepo.SetCurrentInDomain")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("SigningKeyRepo.SetCurrentInDomain", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -272,7 +293,10 @@ func (r *SigningKeyRepo) SetCurrentInDomain(ctx context.Context, domain storage.
 	return &key, nil
 }
 
-func (r *SigningKeyRepo) SetPublicJWK(ctx context.Context, kid id.KeyID, publicJWK []byte) (bool, error) {
+func (r *SigningKeyRepo) SetPublicJWK(ctx context.Context, kid id.KeyID, publicJWK []byte) (_ bool, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.set_public_jwk.signing_key", "SigningKeyRepo.SetPublicJWK")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return false, storage.NewStorageError("SigningKeyRepo.SetPublicJWK", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -307,7 +331,12 @@ func (r *SigningKeyRepo) SetPublicJWK(ctx context.Context, kid id.KeyID, publicJ
 	return false, nil
 }
 
-func (r *SigningKeyRepo) DeleteInDomain(ctx context.Context, domain storage.KeyDomain, kid id.KeyID) error {
+func (r *SigningKeyRepo) DeleteInDomain(ctx context.Context, domain storage.KeyDomain, kid id.KeyID) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.delete.signing_key", "SigningKeyRepo.DeleteInDomain")
+	defer func() {
+		endSpan(handledAs(err, storage.ErrorKindConflict, ports.ErrLastActiveKey, ports.ErrCurrentKey, ports.ErrEffectiveCurrentKey))
+	}()
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError("SigningKeyRepo.DeleteInDomain", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -368,38 +397,56 @@ func (r *SigningKeyRepo) DeleteInDomain(ctx context.Context, domain storage.KeyD
 	return nil
 }
 
-func (r *SigningKeyRepo) WithBootstrapLock(ctx context.Context, fn func(context.Context) error) error {
+// WithBootstrapLock runs fn while it holds the advisory lock that serializes signing key bootstrap
+// across replicas. fn runs between the lock span and the commit span, with the caller's context, so
+// its duration and its errors are not part of a storage span.
+func (r *SigningKeyRepo) WithBootstrapLock(ctx context.Context, fn func(context.Context) error) (err error) {
+	lockCtx, endLockSpan := startStorageSpan(ctx, "storage.lock_bootstrap.signing_key", "SigningKeyRepo.WithBootstrapLock")
+	lockSpanEnded := false
+	defer func() {
+		if !lockSpanEnded {
+			endLockSpan(err)
+		}
+	}()
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError("SigningKeyRepo.WithBootstrapLock", storage.ErrorKindConnection, nil, "database not initialized")
 	}
 
-	conn, err := r.adapter.db.Connx(ctx)
+	conn, err := r.adapter.db.Connx(lockCtx)
 	if err != nil {
 		return classifySigningKeyRepoError("SigningKeyRepo.WithBootstrapLock", err, "failed to acquire database connection")
 	}
 	defer conn.Close() //nolint:errcheck
 
-	tx, err := conn.BeginTxx(ctx, nil)
+	tx, err := conn.BeginTxx(lockCtx, nil)
 	if err != nil {
 		return classifySigningKeyRepoError("SigningKeyRepo.WithBootstrapLock", err, "failed to begin transaction")
 	}
 	defer tx.Rollback() //nolint:errcheck
 
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, signingKeyBootstrapLockID); err != nil {
+	if _, err := tx.ExecContext(lockCtx, `SELECT pg_advisory_xact_lock($1)`, signingKeyBootstrapLockID); err != nil {
 		return classifySigningKeyRepoError("SigningKeyRepo.WithBootstrapLock", err, "failed to acquire signing key bootstrap lock")
 	}
+	lockSpanEnded = true
+	endLockSpan(nil)
 
 	if err := fn(ctx); err != nil {
 		return err
 	}
 
+	_, endCommitSpan := startStorageSpan(ctx, "storage.commit_bootstrap.signing_key", "SigningKeyRepo.WithBootstrapLock")
+	defer func() { endCommitSpan(err) }()
 	if err := tx.Commit(); err != nil {
 		return classifySigningKeyRepoError("SigningKeyRepo.WithBootstrapLock", err, "failed to commit transaction")
 	}
 	return nil
 }
 
-func (r *SigningKeyRepo) CountActiveInDomain(ctx context.Context, domain storage.KeyDomain) (int, error) {
+func (r *SigningKeyRepo) CountActiveInDomain(ctx context.Context, domain storage.KeyDomain) (_ int, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.count_active.signing_key", "SigningKeyRepo.CountActiveInDomain")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return 0, storage.NewStorageError("SigningKeyRepo.CountActiveInDomain", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -408,7 +455,7 @@ func (r *SigningKeyRepo) CountActiveInDomain(ctx context.Context, domain storage
 	defer cancel()
 
 	var count int
-	err := r.adapter.db.GetContext(queryCtx, &count,
+	err = r.adapter.db.GetContext(queryCtx, &count,
 		`SELECT COUNT(*) FROM signing_keys WHERE key_domain = $1 AND removed_at IS NULL`, domain)
 	if err != nil {
 		if isContextTimeoutOrCanceled(err) {

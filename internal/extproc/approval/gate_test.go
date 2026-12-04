@@ -465,14 +465,18 @@ func TestGateEvaluateEmitsDecisionTelemetry(t *testing.T) {
 	var counterFound bool
 	for _, scopeMetrics := range resourceMetrics.ScopeMetrics {
 		for _, metric := range scopeMetrics.Metrics {
-			if metric.Name != "extproc.approval.gate.decisions" {
+			if metric.Name != "extproc.approval.decisions" {
 				continue
 			}
 			counterFound = true
+			assert.Equal(t, "Approval gate decisions on tool calls, by outcome", metric.Description)
+			assert.Equal(t, "{decision}", metric.Unit)
 			sum, ok := metric.Data.(metricdata.Sum[int64])
 			require.True(t, ok, "gate decisions must be an Int64 counter")
 			for _, point := range sum.DataPoints {
-				counterOutcomes[attributeValue(point.Attributes.ToSlice(), "outcome")] += point.Value
+				outcome := attributeValue(point.Attributes.ToSlice(), "outcome")
+				assert.Equal(t, attribute.NewSet(attribute.String("outcome", outcome)), point.Attributes, "outcome must be the only attribute")
+				counterOutcomes[outcome] += point.Value
 			}
 		}
 	}

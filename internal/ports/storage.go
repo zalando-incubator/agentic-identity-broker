@@ -426,10 +426,15 @@ type ToolApprovalQueryRepository interface {
 	ListPermanentByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.ToolApproval, error)
 }
 
-// ToolApprovalMetricsRepository defines the count query for rate limiting.
+// ToolApprovalMetricsRepository defines the pending-approval counts for rate limiting and for the
+// approval.pending gauge.
 type ToolApprovalMetricsRepository interface {
 	// CountPendingByPrincipalAndAgent counts pending (non-expired) approvals for rate limiting.
 	CountPendingByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (int, error)
+
+	// CountPendingByAgent counts pending (non-expired) approvals of each agent. An agent without
+	// one is absent from the result.
+	CountPendingByAgent(ctx context.Context) (map[id.AgentID]int, error)
 }
 
 // ApprovalSyncStateRepository manages the global approval sync version counter.

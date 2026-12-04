@@ -24,11 +24,15 @@ type principalPolicyHandler struct {
 	policy func(string) string
 }
 
+// principalPolicy renders each principal in log records and in span attributes, so that a
+// change to redaction or pseudonymisation reaches both signals. The current policy is identity.
+var principalPolicy = identityPrincipalPolicy
+
 // NewPrincipalPolicyHandler renders every id.Principal attribute and every
 // string attribute under a reserved principal key through the principal
-// policy. The current policy is identity.
+// policy.
 func NewPrincipalPolicyHandler(next slog.Handler) slog.Handler {
-	return newPrincipalPolicyHandler(next, identityPrincipalPolicy)
+	return newPrincipalPolicyHandler(next, principalPolicy)
 }
 
 func newPrincipalPolicyHandler(next slog.Handler, policy func(string) string) slog.Handler {

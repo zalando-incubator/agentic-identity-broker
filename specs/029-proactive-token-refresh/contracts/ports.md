@@ -114,7 +114,7 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 
 The sweep advances the `storage.SessionExpiryCursor` from the last raw page row before processing the next page, even when all rows were seen before. It rejects nil expiry or non-increasing tuples from the read port as repository failures. A per-invocation `map[id.SessionID]struct{}` tracks unique evaluated candidates for both real and dry runs. It skips later occurrences without another lock, upstream call, metric, log, or count. The broker holds at most `page_size` session snapshots per page and O(unique candidates) visited IDs. The sweep stops only after a short page, cancellation, or an aborting error.
 
-The sweep invokes `sessions.refreshDueSession(refreshOperationContext(context.WithoutCancel(ctx)), …, sweepDue, RefreshTriggerSweep)` per new candidate, where `sweepDue` returns the fixed start threshold. It does **not** use `refreshGroup` (research R8). It checks `ctx.Err()` before each candidate. It owns the counters `session_sweep_refreshed_total` and `session_sweep_failed_total`.
+The sweep invokes `sessions.refreshDueSession(refreshOperationContext(context.WithoutCancel(ctx)), …, sweepDue, RefreshTriggerSweep)` per new candidate, where `sweepDue` returns the fixed start threshold. It does **not** use `refreshGroup` (research R8). It checks `ctx.Err()` before each candidate. It owns the counters `oauth2session.sweep.refreshed` and `oauth2session.sweep.failed`.
 
 **Error contract for callers**:
 
