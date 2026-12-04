@@ -18,6 +18,13 @@ type wireContext struct {
 	Resource       *wireResource         `json:"resource"`
 	Grant          *wireGrant            `json:"grant"`
 	PermissionSets *[]*wirePermissionSet `json:"permission_sets"`
+	// GrantedCapabilities is required: a permit from a broker without it fails closed.
+	GrantedCapabilities *[]*wireCapability `json:"granted_capabilities"`
+}
+
+type wireCapability struct {
+	ID          *string `json:"id"`
+	CanonicalID *string `json:"canonical_id"`
 }
 
 type wireEntity struct {
@@ -58,7 +65,7 @@ func parsePermitContext(raw json.RawMessage) (Context, error) {
 	if err := json.Unmarshal(raw, &wire); err != nil || wire == nil {
 		return Context{}, errInvalidContext
 	}
-	if wire.Subject == nil || wire.Agent == nil || wire.Resource == nil || wire.Grant == nil || wire.PermissionSets == nil {
+	if wire.Subject == nil || wire.Agent == nil || wire.Resource == nil || wire.Grant == nil || wire.PermissionSets == nil || wire.GrantedCapabilities == nil {
 		return Context{}, errInvalidContext
 	}
 	principal, ok := required(wire.Subject.ID)
@@ -129,7 +136,39 @@ func parsePermitContext(raw json.RawMessage) (Context, error) {
 		}
 		result.PermissionSets = append(result.PermissionSets, ps)
 	}
+	if result.GrantedCapabilities, ok = grantedCapabilities(*wire.GrantedCapabilities); !ok {
+		return Context{}, errInvalidContext
+	}
 	return result, nil
+}
+
+// grantedCapabilities requires a non-empty list of references with a non-empty id and
+// canonical_id, unique by both and sorted bytewise by canonical_id.
+func grantedCapabilities(wire []*wireCapability) ([]EntityRef, bool) {
+	if len(wire) == 0 {
+		return nil, false
+	}
+	refs := make([]EntityRef, 0, len(wire))
+	ids := make(map[string]bool, len(wire))
+	for i, entry := range wire {
+		if entry == nil {
+			return nil, false
+		}
+		capabilityID, ok := required(entry.ID)
+		if !ok {
+			return nil, false
+		}
+		canonicalID, ok := required(entry.CanonicalID)
+		if !ok || ids[capabilityID] {
+			return nil, false
+		}
+		if i > 0 && canonicalID <= refs[i-1].CanonicalID {
+			return nil, false
+		}
+		ids[capabilityID] = true
+		refs = append(refs, EntityRef{ID: capabilityID, CanonicalID: canonicalID})
+	}
+	return refs, true
 }
 
 func scopeStrings(wire *[]*string) ([]string, bool) {
