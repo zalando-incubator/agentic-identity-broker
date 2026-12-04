@@ -55,6 +55,8 @@ capability names one thing an agent may do, such as *read repositories*, through
 needs on one or more services. Administrators keep capabilities in capability groups. Users
 consent to permission sets in business terms, not raw provider scopes. An agent marks each
 referenced permission set as mandatory or optional, and can use only some of its capabilities.
+A grant holds the capabilities of the permission sets the user granted, and gateway policies
+can allow each tool only when the grant holds the capability it needs.
 
 ### Grant
 

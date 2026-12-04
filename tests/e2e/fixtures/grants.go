@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -47,10 +48,13 @@ type SetService struct {
 	RequirementType storagedomain.RequirementType
 }
 
-// GrantEntry returns a grant entry of the fixture set that includes services, which grants the
-// set's capabilities on them.
+// GrantEntry returns a grant entry holding the fixture set's capabilities on services.
 func GrantEntry(setID id.PermissionSetID, services ...id.ServiceID) storagedomain.GrantedPermissionSetEntry {
-	return storagedomain.GrantedPermissionSetEntry{PermissionSetID: setID, IncludedServiceIDs: slices.Clone(services)}
+	granted := make([]id.CapabilityID, len(services))
+	for i, serviceID := range services {
+		granted[i] = CapabilityIDFor(setID, serviceID)
+	}
+	return storagedomain.GrantedPermissionSetEntry{PermissionSetID: setID, GrantedCapabilityIDs: granted}
 }
 
 // SeedPermissionSet stores a capability group with one capability per service and ps composed
@@ -132,17 +136,17 @@ func UpdatePermissionSet(ctx context.Context, store *storageadapter.Adapter, ps 
 	return store.PermissionSets().Update(ctx, ps, expected)
 }
 
-// IncludedServices returns the services a stored grant includes.
-func IncludedServices(_ context.Context, _ *storageadapter.Adapter, grant *storagedomain.UserGrant) ([]id.ServiceID, error) {
-	var included []id.ServiceID
+// IncludedServices returns the services a stored grant includes, derived from its capabilities.
+func IncludedServices(ctx context.Context, store *storageadapter.Adapter, grant *storagedomain.UserGrant) ([]id.ServiceID, error) {
+	var granted []id.CapabilityID
 	for _, entry := range grant.GrantedPermissionSets {
-		for _, serviceID := range entry.IncludedServiceIDs {
-			if !slices.Contains(included, serviceID) {
-				included = append(included, serviceID)
-			}
-		}
+		granted = append(granted, entry.GrantedCapabilityIDs...)
 	}
-	return included, nil
+	capabilities, err := store.Capabilities().GetByIDs(ctx, granted)
+	if err != nil {
+		return nil, err
+	}
+	return capability.IncludedServices(granted, capability.NewDefinitions(capabilities)), nil
 }
 
 // placeholderEntry returns a GrantedPermissionSetEntry using placeholder IDs plus

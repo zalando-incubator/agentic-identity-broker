@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -16,6 +17,7 @@ func CheckConsent(
 	ctx context.Context,
 	grants ports.UserGrantRepository,
 	sessions ports.UserSessionRepository,
+	capabilities capability.Resolver,
 	principal id.Principal,
 	agent *storage.Agent,
 ) (ports.ConsentStatus, error) {
@@ -38,11 +40,20 @@ func CheckConsent(
 		}
 	}
 
+	var granted []id.CapabilityID
+	for _, entry := range grant.GrantedPermissionSets {
+		granted = append(granted, entry.GrantedCapabilityIDs...)
+	}
+	defs, err := capability.Resolve(ctx, capabilities, granted)
+	if err != nil {
+		return ports.ConsentStatus{Reason: ports.ConsentGrantLookupFailed}, err
+	}
+
 	// One lookup per service, even when multiple permission sets or mandatory requirements
 	// include the same service. Keep the first failing service in grant order.
 	var seen map[id.ServiceID]*storage.UserSession
 	for _, entry := range grant.GrantedPermissionSets {
-		for _, serviceID := range entry.IncludedServiceIDs {
+		for _, serviceID := range capability.IncludedServices(entry.GrantedCapabilityIDs, defs) {
 			if _, exists := seen[serviceID]; exists {
 				continue
 			}
@@ -103,5 +114,5 @@ func CheckConsent(
 
 // CheckConsent uses the consent service's repositories and the resolved agent.
 func (s *Service) CheckConsent(ctx context.Context, principal id.Principal, agent *storage.Agent) (ports.ConsentStatus, error) {
-	return CheckConsent(ctx, s.grantRepo, s.sessionRepo, principal, agent)
+	return CheckConsent(ctx, s.grantRepo, s.sessionRepo, s.capabilities, principal, agent)
 }

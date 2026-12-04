@@ -19,6 +19,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/enduser"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/middleware"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
@@ -704,7 +705,7 @@ func (r *inMemoryGrantRepo) CountAgentsByPrincipalAndServiceID(ctx context.Conte
 			continue
 		}
 		for _, entry := range grant.GrantedPermissionSets {
-			if slices.Contains(entry.IncludedServiceIDs, serviceID) {
+			if slices.Contains(capability.IncludedServices(entry.GrantedCapabilityIDs, authorizeCapabilities.Definitions()), serviceID) {
 				agents[grant.AgentID] = true
 			}
 		}
@@ -719,7 +720,7 @@ func (r *inMemoryGrantRepo) ListByPrincipalAndServiceID(ctx context.Context, pri
 			continue
 		}
 		for _, entry := range grant.GrantedPermissionSets {
-			if slices.Contains(entry.IncludedServiceIDs, serviceID) {
+			if slices.Contains(capability.IncludedServices(entry.GrantedCapabilityIDs, authorizeCapabilities.Definitions()), serviceID) {
 				agents[grant.AgentID] = true
 			}
 		}
@@ -746,6 +747,10 @@ func (r *inMemoryGrantRepo) CountGrantsReferencingPermissionSet(_ context.Contex
 	return 0, nil
 }
 
+func (r *inMemoryGrantRepo) CountActiveGrantsReferencingCapability(_ context.Context, _ id.CapabilityID) (int, error) {
+	return 0, nil
+}
+
 // authorizeCapabilities defines the capabilities that the authorization tests' grants hold.
 var authorizeCapabilities = capabilitytest.New()
 
@@ -761,7 +766,7 @@ func newConnectedSessionRepo(t *testing.T, grant *storage.UserGrant) ports.UserS
 	t.Helper()
 	repo := memory.NewInMemoryUserSessionRepository()
 	for _, entry := range grant.GrantedPermissionSets {
-		for _, serviceID := range entry.IncludedServiceIDs {
+		for _, serviceID := range capability.IncludedServices(entry.GrantedCapabilityIDs, authorizeCapabilities.Definitions()) {
 			require.NoError(t, repo.Create(context.Background(), &storage.UserSession{
 				ID:                   id.NewSessionID(),
 				Principal:            grant.Principal,

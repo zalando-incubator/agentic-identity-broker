@@ -931,7 +931,7 @@ To change a group, send the whole group with `PUT /api/capability-groups/{capabi
   services, create a new capability and move permission sets to it.
 - Add a capability by sending it without an `id`.
 - Remove a capability by leaving it out. This returns **409 `conflict`** while a permission set
-  includes it.
+  includes it or an active grant holds it.
 
 `DELETE /api/capability-groups/{capability-group-id}` follows the same **409** rule for every
 capability of the group. Capability groups carry no `metadata`.

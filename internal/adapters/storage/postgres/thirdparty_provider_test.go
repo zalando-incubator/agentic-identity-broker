@@ -334,7 +334,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByAc
 		plan.WriteByte('\n')
 	}
 	require.NoError(t, rows.Err())
-	assert.Contains(t, plan.String(), "idx_grants_permission_sets")
+	assert.Contains(t, plan.String(), "idx_capability_service_scopes_service", "the service filter reaches capability service scopes through their service index")
 }
 
 func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderWithSessionReturnsConflict(t *testing.T) {

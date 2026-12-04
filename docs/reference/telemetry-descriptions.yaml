@@ -43,6 +43,7 @@ spans:
   storage.count_pending.tool_approval: Counts the pending approvals of a principal and agent pair that are not expired.
   storage.count_pending_by_agent.tool_approval: Counts the pending approvals of each agent that are not expired, for the `approval.pending` gauge. It runs at each metric export, in a new trace.
   storage.count_referencing_agents.permission_set: Counts the agents that reference a permission set.
+  storage.count_referencing_capability.user_grant: Counts the user grants that are not expired and hold a capability.
   storage.count_referencing_permission_set.user_grant: Counts the user grants that are not expired and include a permission set.
   storage.count_referencing_permission_sets.capability: Counts the permission sets that include a capability.
   storage.create.agent: Inserts an agent with its client URIs, after it checks that its permission sets and required services exist.
@@ -63,7 +64,7 @@ spans:
   storage.create_successor.refresh_token_session: Inserts the refresh token session that replaces a used one, in a `storage.create.refresh_token_session` child span. It requires the token rotation transaction.
   storage.current_time.domain_event: Reads the PostgreSQL clock to compute a fixed cutoff for a retention run.
   storage.delete.agent: Deletes an agent with its grants and client URIs. Deleting a missing agent succeeds.
-  storage.delete.capability_group: Deletes a capability group with its capabilities unless a permission set includes one of them, in a serializable transaction that it tries up to three times. Deleting a missing group succeeds.
+  storage.delete.capability_group: Deletes a capability group with its capabilities unless a permission set includes or an active user grant holds one of them, in a serializable transaction that it tries up to three times. Deleting a missing group succeeds.
   storage.delete.client_credential: Deletes the client credential of an agent.
   storage.delete.permission_set: Deletes a permission set that no agent and no active user grant references, in a serializable transaction that it tries up to three times. Deleting a missing permission set succeeds.
   storage.delete.pkce_session: Deletes a PKCE session by its signature.
@@ -153,7 +154,7 @@ spans:
   storage.set_current.signing_key: Makes a signing key the current key of its domain from an activation time, and demotes the previous current key.
   storage.set_public_jwk.signing_key: Stores the public JWK of a signing key that has none.
   storage.update.agent: Updates an agent and replaces its client URIs, in a transaction that also checks that its permission sets and required services exist.
-  storage.update.capability_group: Replaces a capability group and its capabilities, in a serializable transaction that it tries up to three times. Removing a capability that a permission set includes is a `conflict`.
+  storage.update.capability_group: Replaces a capability group and its capabilities, in a serializable transaction that it tries up to three times. Removing a capability that a permission set includes or an active user grant holds is a `conflict`.
   storage.update.permission_set: Updates a permission set and replaces its capability entries, in a serializable transaction that it tries up to three times. It first checks that the agents that declare the set are unchanged; a changed agent is a `conflict`.
   storage.update.service_account: Updates a service account and increments its version, optionally only at an expected version.
   storage.update.thirdparty_provider: Updates a third-party service, optionally only at an expected version. Changing the issuer or the resource of a service that has user sessions is a `conflict`.

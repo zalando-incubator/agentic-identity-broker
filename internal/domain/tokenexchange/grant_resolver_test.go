@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -55,10 +56,10 @@ func newCapabilityCoverageFixture() *capabilityCoverageFixture {
 	}
 	f.set = &storagedomain.PermissionSet{ID: setID, Name: "Repo", Capabilities: []storagedomain.CapabilityEntry{optional(f.view), optional(f.edit), optional(f.admin)}}
 	f.agent = &storagedomain.Agent{ID: id.NewAgentID(), PermissionSets: []storagedomain.AgentPermissionSetEntry{
-		{PermissionSetID: setID, RequirementType: storagedomain.RequirementTypeOptional, Capabilities: []storagedomain.CapabilityEntry{optional(f.view), optional(f.edit)}},
+		{PermissionSetID: setID, RequirementType: storagedomain.RequirementTypeOptional},
 	}}
 	f.grant = &storagedomain.UserGrant{GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
-		{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{serviceID}},
+		{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.edit.ID}},
 	}}
 	f.capabilities = staticCapabilities{f.view, f.edit, f.admin}
 	return f
@@ -81,7 +82,7 @@ func TestResolveGrantCoverage_UnionsGrantedCapabilitiesPerService(t *testing.T) 
 
 	require.NoError(t, err)
 	assert.Equal(t, DetailNone, detail)
-	assert.Equal(t, map[id.ServiceID][]string{f.serviceID: {"read", "write"}}, scopes, "the admin capability the agent entry leaves out contributes nothing")
+	assert.Equal(t, map[id.ServiceID][]string{f.serviceID: {"read", "write"}}, scopes, "the ungranted admin capability contributes nothing")
 	assert.Contains(t, defs, f.view.ID)
 	assert.Contains(t, defs, f.edit.ID)
 }
@@ -114,6 +115,48 @@ func TestResolveGrantCoverage_CeilingAndIntersectionApplyToTheUnion(t *testing.T
 			}
 			assert.Equal(t, DetailNone, detail)
 			assert.Equal(t, tt.want, scopes[f.serviceID])
+		})
+	}
+}
+
+func TestResolveGrantCoverage_FailsClosedOnStaleOrUndeclaredCapabilities(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		mutate     func(*capabilityCoverageFixture) id.CapabilityID
+		wantDetail FailureDetail
+	}{
+		"capability removed from its set": {mutate: func(f *capabilityCoverageFixture) id.CapabilityID {
+			f.set.Capabilities = f.set.Capabilities[1:]
+			return f.view.ID
+		}, wantDetail: DetailGrantPermissionSetMissing},
+		"capability outside the agent's effective list": {mutate: func(f *capabilityCoverageFixture) id.CapabilityID {
+			f.agent.PermissionSets[0].Capabilities = []storagedomain.CapabilityEntry{{CapabilityID: f.view.ID, RequirementType: storagedomain.RequirementTypeOptional}}
+			return f.edit.ID
+		}, wantDetail: DetailGrantPermissionSetUndeclared},
+		"granted capability without a definition": {mutate: func(f *capabilityCoverageFixture) id.CapabilityID {
+			f.capabilities = staticCapabilities{f.view, f.admin}
+			return f.edit.ID
+		}, wantDetail: DetailGrantPermissionSetMissing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newCapabilityCoverageFixture()
+			culprit := tt.mutate(f)
+
+			scopes, defs, detail, err := f.resolve(t)
+
+			assert.Nil(t, scopes)
+			assert.Nil(t, defs)
+			assert.Equal(t, DetailNone, detail)
+			var tokenErr *TokenExchangeError
+			require.ErrorAs(t, err, &tokenErr)
+			assert.Equal(t, "access_denied", tokenErr.Code())
+			assert.Equal(t, http.StatusForbidden, tokenErr.HTTPStatus())
+			assert.Equal(t, grantResolverConsentBase+"/agents/"+f.agent.ID.String(), tokenErr.ErrorURI())
+			assert.Equal(t, tt.wantDetail, tokenErr.Diagnostic().Detail())
+			assert.Equal(t, StageGrantAuthorization, tokenErr.Diagnostic().Stage())
+			assert.Equal(t, RecoveryReconsent, tokenErr.Diagnostic().RecoveryAction())
+			assert.Equal(t, culprit, tokenErr.Diagnostic().CapabilityID())
 		})
 	}
 }

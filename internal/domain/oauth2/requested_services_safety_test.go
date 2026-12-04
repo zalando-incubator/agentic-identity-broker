@@ -95,7 +95,7 @@ func TestRequestedServiceSecurityRecords(t *testing.T) {
 				grant, err := f.grants.FindByPrincipalAndAgent(context.Background(), requestedPrincipal, f.agent.ID)
 				require.NoError(t, err)
 				if tc.name == "not_selected" {
-					grant.GrantedPermissionSets[0].IncludedServiceIDs = nil
+					grant.GrantedPermissionSets[0].GrantedCapabilityIDs = nil
 				} else {
 					grant.GrantedPermissionSets[0] = testCapabilities.Grant(requestedTriageSet, requestedGitHubID)
 				}

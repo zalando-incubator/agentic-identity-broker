@@ -17,7 +17,7 @@ var (
 )
 
 // CapabilityRepository stores capability groups in memory. It emulates the PostgreSQL
-// RESTRICT from permission-set entries.
+// RESTRICT from permission-set entries and the active-grant reference check.
 type CapabilityRepository struct {
 	// writeMu serializes writers. Reference checks call other repositories, which may call back
 	// into GetByIDs, so they run under writeMu but never under mu.
@@ -26,6 +26,7 @@ type CapabilityRepository struct {
 	groups         map[id.CapabilityGroupID]*storage.CapabilityGroup
 	order          []id.CapabilityGroupID
 	permissionSets ports.PermissionSetRepository
+	grants         ports.UserGrantRepository
 }
 
 // NewCapabilityRepository creates an empty in-memory capability repository.
@@ -33,10 +34,11 @@ func NewCapabilityRepository() *CapabilityRepository {
 	return &CapabilityRepository{groups: map[id.CapabilityGroupID]*storage.CapabilityGroup{}}
 }
 
-// WithReferences sets the repository used for deletion protection.
-func (r *CapabilityRepository) WithReferences(permissionSets ports.PermissionSetRepository) *CapabilityRepository {
+// WithReferences sets the repositories used for deletion protection.
+func (r *CapabilityRepository) WithReferences(permissionSets ports.PermissionSetRepository, grants ports.UserGrantRepository) *CapabilityRepository {
 	r.writeMu.Lock()
 	r.permissionSets = permissionSets
+	r.grants = grants
 	r.writeMu.Unlock()
 	return r
 }
@@ -282,6 +284,16 @@ func (r *CapabilityRepository) checkUnreferenced(ctx context.Context, capability
 	}
 	if sets > 0 {
 		return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, "capability is included by a permission set")
+	}
+	if r.grants == nil {
+		return nil
+	}
+	grants, err := r.grants.CountActiveGrantsReferencingCapability(ctx, capabilityID)
+	if err != nil {
+		return err
+	}
+	if grants > 0 {
+		return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, "capability is held by an active grant")
 	}
 	return nil
 }

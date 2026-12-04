@@ -90,8 +90,9 @@ X-Request-ID: delegation-001
   normalized protected-resource identity. This differs deliberately from the AuthZEN request's
   `resource.id`, which is a URI. The same `service_id` name is used in enabled OPA input.
 - `resource.scopes` is the effective scope set after the agent's scope ceiling.
-  `permission_sets[].services[].scopes` are each permission set's raw contributions for
-  grant-included services, `[]` when it defines none.
+  `permission_sets[].services[]` lists the services of the capabilities the grant holds from that
+  permission set. Their `scopes` are the union of those capabilities' scopes for the service,
+  before the ceiling, and `[]` when they define none.
 - Optional `canonical_id` members and `grant.valid_until` are omitted when unset, never null. `grant.updated_at` preserves the stored RFC 3339 instant, including fractional seconds, so updates within one second remain distinct.
 - Freshness: `max-age` is `floor(seconds until grant expiry)` capped at 60, or 60 without an
   expiry. The broker re-checks expiry before permitting. A consumer must measure `max-age` from
@@ -112,8 +113,15 @@ A grant that does not cover the resource is a decision, not an error:
 
 `code` is one of `grant_missing`, `grant_expired`, `grant_empty`,
 `grant_permission_set_undeclared`, `grant_permission_set_missing`, `grant_service_omitted`,
-`grant_service_definition_missing`, `grant_service_requirement_excluded` or
-`grant_scope_intersection_empty`. Denials are `Cache-Control: no-store`.
+`grant_service_requirement_excluded` or `grant_scope_intersection_empty`. Denials are
+`Cache-Control: no-store`. The broker no longer returns `grant_service_definition_missing`: a
+service that a grant includes is always defined by one of its capabilities. Clients may still
+accept the value.
+
+A grant that holds a capability its permission set no longer includes is denied with
+`grant_permission_set_missing`. A grant that holds a capability the agent no longer declares is
+denied with `grant_permission_set_undeclared`. Both carry the consent URL, so the user can consent
+again.
 
 ### Errors
 

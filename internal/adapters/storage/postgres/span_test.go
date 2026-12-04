@@ -677,6 +677,10 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 			_, err := capabilities.CanonicalIDs(ctx, []id.CapabilityID{id.NewCapabilityID()})
 			return err
 		}},
+		{"storage.count_referencing_capability.user_grant", func(ctx context.Context) error {
+			_, err := grants.CountActiveGrantsReferencingCapability(ctx, id.NewCapabilityID())
+			return err
+		}},
 		{"storage.list_by_permission_set.agent", func(ctx context.Context) error {
 			_, err := agents.ListByPermissionSet(ctx, permissionSetID)
 			return err

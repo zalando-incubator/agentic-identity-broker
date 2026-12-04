@@ -54,6 +54,8 @@ func TestCapabilityRepository(t *testing.T) {
 	ctx := context.Background()
 	repo := NewCapabilityRepository(adapter)
 	permissionSets := NewPermissionSetRepository(adapter)
+	grants := NewUserGrantRepository(adapter)
+	agents := NewAgentRepository(adapter)
 	serviceA, serviceB, serviceC := id.NewServiceID(), id.NewServiceID(), id.NewServiceID()
 	for _, serviceID := range []id.ServiceID{serviceA, serviceB, serviceC} {
 		insertTestService(t, adapter, serviceID)
@@ -212,6 +214,18 @@ func TestCapabilityRepository(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, groupCapabilityIDs(group), groupCapabilityIDs(stored))
 		}
+		grantHolding := func(t *testing.T, label string, capabilityID id.CapabilityID, validUntil *time.Time) *storage.UserGrant {
+			t.Helper()
+			agent := createUserGrantTestAgent(t, agents, label)
+			psID := id.NewPermissionSetID()
+			seedPermissionSet(t, adapter, psID)
+			grant := newUserGrant(id.Principal(label+"@example.com"), agent.ID,
+				storage.GrantedPermissionSetEntry{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capabilityID}})
+			grant.ValidUntil = validUntil
+			require.NoError(t, grants.Create(ctx, grant))
+			return grant
+		}
+
 		t.Run("a permission set including it is a conflict", func(t *testing.T) {
 			group := setup(t, "set-reference")
 			removedID := group.Capabilities[1].ID
@@ -238,6 +252,48 @@ func TestCapabilityRepository(t *testing.T) {
 			_, err = permissionSets.Delete(ctx, ps.ID)
 			require.NoError(t, err)
 			require.NoError(t, repo.Update(ctx, dropRemoved(group)))
+		})
+
+		t.Run("an active grant holding it is a conflict", func(t *testing.T) {
+			group := setup(t, "active-grant")
+			removedID := group.Capabilities[1].ID
+			future := time.Now().UTC().Add(time.Hour)
+			grantHolding(t, "capability-active-grant", removedID, nil)
+			grantHolding(t, "capability-future-grant", removedID, &future)
+			count, err := grants.CountActiveGrantsReferencingCapability(ctx, removedID)
+			require.NoError(t, err)
+			assert.Equal(t, 2, count)
+
+			requireStorageKind(t, storage.ErrorKindConflict, repo.Update(ctx, dropRemoved(group)))
+			deleted, err := repo.Delete(ctx, group.ID)
+			requireStorageKind(t, storage.ErrorKindConflict, err)
+			assert.False(t, deleted)
+			requireUnchanged(t, group)
+		})
+
+		t.Run("only expired grants holding it does not block", func(t *testing.T) {
+			group := setup(t, "expired-grant")
+			removedID := group.Capabilities[1].ID
+			grant := grantHolding(t, "capability-expired-grant", removedID, nil)
+			_, err := adapter.db.ExecContext(ctx, `UPDATE user_grants SET valid_until = $1 WHERE id = $2`, time.Now().UTC().Add(-time.Hour), grant.ID)
+			require.NoError(t, err)
+			count, err := grants.CountActiveGrantsReferencingCapability(ctx, removedID)
+			require.NoError(t, err)
+			assert.Zero(t, count)
+
+			require.NoError(t, repo.Update(ctx, dropRemoved(group)))
+			stored, err := repo.Get(ctx, group.ID)
+			require.NoError(t, err)
+			assert.Equal(t, []id.CapabilityID{group.Capabilities[0].ID}, groupCapabilityIDs(stored))
+
+			keptID := group.Capabilities[0].ID
+			grantHolding(t, "capability-expired-kept", keptID, nil)
+			_, err = adapter.db.ExecContext(ctx, `UPDATE user_grants SET valid_until = $1 WHERE granted_permission_sets @> $2::jsonb`,
+				time.Now().UTC().Add(-time.Hour), grantCapabilityFilter(keptID))
+			require.NoError(t, err)
+			deleted, err := repo.Delete(ctx, group.ID)
+			require.NoError(t, err)
+			assert.True(t, deleted)
 		})
 
 		t.Run("concurrent deletes of an unreferenced group commit once", func(t *testing.T) {

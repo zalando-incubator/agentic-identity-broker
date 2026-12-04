@@ -104,11 +104,11 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 		if !ok {
 			continue
 		}
-		contribution, included, covers := candidateContribution(set, declared, defs, serviceID)
+		contribution, granted, covers := candidateContribution(set, declared, defs, serviceID)
 		// A set is a candidate only when coverage would accept it as the sole selection: a fixed
 		// requirement without matching scopes, or requirements that leave the service out, make
 		// it supply nothing.
-		if !covers || Cover(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: set.ID, IncludedServiceIDs: included}}, sets, defs, serviceID).Failure != CoverageSatisfied {
+		if !covers || Cover(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: set.ID, GrantedCapabilityIDs: granted}}, sets, defs, serviceID).Failure != CoverageSatisfied {
 			continue
 		}
 		supplied := []string{}
@@ -140,7 +140,7 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 // serviceID in a consent for set would grant (FR-010), with the services of the agent's
 // mandatory capabilities included as consent requires. A set covers the service only when that
 // consent would grant a capability needing it.
-func candidateContribution(set *storage.PermissionSet, declared storage.AgentPermissionSetEntry, defs capability.Definitions, serviceID id.ServiceID) (map[string]bool, []id.ServiceID, bool) {
+func candidateContribution(set *storage.PermissionSet, declared storage.AgentPermissionSetEntry, defs capability.Definitions, serviceID id.ServiceID) (map[string]bool, []id.CapabilityID, bool) {
 	effective := capability.Effective(set, declared)
 	included := []id.ServiceID{serviceID}
 	for _, candidate := range effective {
@@ -169,5 +169,5 @@ func candidateContribution(set *storage.PermissionSet, declared storage.AgentPer
 			contribution[value] = true
 		}
 	}
-	return contribution, included, covers
+	return contribution, granted, covers
 }

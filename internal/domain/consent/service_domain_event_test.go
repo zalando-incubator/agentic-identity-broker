@@ -58,7 +58,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			*grants.deleted.ValidUntil = validUntil.Add(time.Hour)
 			grants.deleted.UpdatedAt = time.Now()
 			grants.deleted.GrantedPermissionSets[0].PermissionSetID = id.NewPermissionSetID()
-			grants.deleted.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+			grants.deleted.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 			var events []map[string]any
 			var audit slog.Record
 			for i, record := range capture.JSONRecords(t) {
@@ -85,8 +85,8 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			assert.Equal(t, validUntil.Format(time.RFC3339Nano), attributes["valid_until"])
 			assert.Equal(t, grant.UpdatedAt.Format(time.RFC3339Nano), attributes["updated_at"])
 			assert.Equal(t, []any{map[string]any{
-				"permission_set_id":    grant.GrantedPermissionSets[0].PermissionSetID.String(),
-				"included_service_ids": []any{grant.GrantedPermissionSets[0].IncludedServiceIDs[0].String()},
+				"permission_set_id":      grant.GrantedPermissionSets[0].PermissionSetID.String(),
+				"granted_capability_ids": []any{grant.GrantedPermissionSets[0].GrantedCapabilityIDs[0].String()},
 			}}, attributes["granted_permission_sets"])
 			require.IsType(t, "", attributes["revoked_at"])
 			revokedAt, err := time.Parse(time.RFC3339Nano, attributes["revoked_at"].(string))

@@ -261,6 +261,10 @@ type UserGrantRepository interface {
 	// Used for permission set deletion protection — blocks deletion if count > 0.
 	// Returns the count of user grants referencing this permission set.
 	CountGrantsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (int, error)
+
+	// CountActiveGrantsReferencingCapability counts active user grants that hold the capability
+	// in any granted permission-set entry. Used for capability deletion protection.
+	CountActiveGrantsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (int, error)
 }
 
 // UserSessionRepository stores and retrieves user OAuth2 sessions.
@@ -395,7 +399,7 @@ type PermissionSetCanonicalIDRepository interface {
 // group, its capabilities and their service scopes in one transaction; capability canonical-ID
 // unique violations are ErrorKindValidation. Update deletes stored capabilities omitted from
 // the group, and Update and Delete return ErrorKindConflict when a removed capability is
-// included by a permission set.
+// included by a permission set or held by an active grant.
 type CapabilityGroupRepository interface {
 	Create(ctx context.Context, group *storage.CapabilityGroup) error
 	Get(ctx context.Context, id id.CapabilityGroupID) (*storage.CapabilityGroup, error)

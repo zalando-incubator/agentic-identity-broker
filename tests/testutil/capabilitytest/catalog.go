@@ -102,10 +102,13 @@ func (c *Catalog) Set(setID id.PermissionSetID, name string, scopes ...ServiceSc
 	return &storage.PermissionSet{ID: setID, Name: name, Description: name, Capabilities: c.Entries(setID, scopes...)}
 }
 
-// Grant returns a grant entry of setID that includes services, which grants setID's capabilities
-// on them.
+// Grant returns a grant entry holding setID's capabilities on services.
 func (c *Catalog) Grant(setID id.PermissionSetID, services ...id.ServiceID) storage.GrantedPermissionSetEntry {
-	return storage.GrantedPermissionSetEntry{PermissionSetID: setID, IncludedServiceIDs: append([]id.ServiceID{}, services...)}
+	granted := make([]id.CapabilityID, len(services))
+	for i, serviceID := range services {
+		granted[i] = c.ID(setID, serviceID)
+	}
+	return storage.GrantedPermissionSetEntry{PermissionSetID: setID, GrantedCapabilityIDs: granted}
 }
 
 // Definitions returns a copy of every definition.

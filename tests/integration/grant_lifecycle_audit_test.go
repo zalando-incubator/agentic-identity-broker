@@ -98,6 +98,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				ID: psID, Name: "race permission set", Description: "PRIVATE_PS_DESCRIPTION_SENTINEL",
 				Capabilities: capabilities.Entries(psID, capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}),
 			}))
+			capabilityID := capabilities.ID(psID, serviceID)
 			require.NoError(t, sessions.Create(ctx, fixtures.SessionForServiceWithScopes(principal.String(), serviceID.String(), []string{"read"})))
 			psService := permissionset.NewPermissionSetService(permissionSets, grants, logger)
 			t.Cleanup(psService.Close)
@@ -186,7 +187,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				assert.Equal(t, snapshot.UpdatedAt.UTC().Format(time.RFC3339Nano), record["updated_at"])
 				assert.Equal(t, snapshot.ValidUntil.UTC().Format(time.RFC3339Nano), record["valid_until"])
 				delete(expectedByEvent, event)
-				assert.Equal(t, []any{map[string]any{"permission_set_id": psID.String(), "included_service_ids": []any{serviceID.String()}}}, record["granted_permission_sets"])
+				assert.Equal(t, []any{map[string]any{"permission_set_id": psID.String(), "granted_capability_ids": []any{capabilityID.String()}}}, record["granted_permission_sets"])
 				for key := range record {
 					assert.False(t, strings.HasPrefix(key, "previous_observed_"), "neither raced initial write observed a before-snapshot")
 				}
@@ -242,7 +243,7 @@ func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
 				ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
 				ValidUntil: &validUntil, UpdatedAt: validUntil.Add(-time.Hour),
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
-					PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()},
+					PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()},
 				}},
 			}
 			require.NoError(t, grants.Create(ctx, grant))

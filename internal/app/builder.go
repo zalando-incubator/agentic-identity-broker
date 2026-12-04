@@ -531,6 +531,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		app.CapabilityService = capability.NewService(
 			b.storage.CapabilityGroups(),
 			b.storage.Capabilities(),
+			b.storage.UserGrants(),
 			app.ProviderService,
 			b.logger,
 		)

@@ -245,7 +245,7 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 		}
 	}
 
-	consentStatus, err := consent.CheckConsent(ctx, s.grantRepo, s.sessionRepo, principal, agent)
+	consentStatus, err := consent.CheckConsent(ctx, s.grantRepo, s.sessionRepo, s.capabilities, principal, agent)
 	if err != nil {
 		if s.logger != nil {
 			if consentStatus.ServiceID.IsZero() {

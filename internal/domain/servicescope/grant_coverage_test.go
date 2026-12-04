@@ -50,11 +50,11 @@ func TestCover(t *testing.T) {
 		assert.Equal(t, CoveragePermissionSetMissing, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(id.NewPermissionSetID(), githubID)}, sets, defs, githubID).Failure)
 		assert.Equal(t, CoverageServiceOmitted, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(identitySetID, identityID)}, sets, defs, githubID).Failure)
 		assert.Equal(t, CoverageServiceOmitted, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID)}, sets, defs, githubID).Failure)
-		assert.Equal(t, CoverageServiceDefinitionMissing, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(identitySetID, identityID, githubID)}, sets, defs, githubID).Failure,
-			"an included service that no capability of the set needs is not defined")
+		assert.Equal(t, CoveragePermissionSetMissing, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(identitySetID, identityID, githubID)}, sets, defs, githubID).Failure,
+			"a granted capability the set no longer includes fails closed")
 		withoutDefinitions := capability.Definitions{}
-		assert.Equal(t, CoverageServiceDefinitionMissing, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, withoutDefinitions, githubID).Failure,
-			"a capability without a definition grants nothing")
+		assert.Equal(t, CoveragePermissionSetMissing, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, withoutDefinitions, githubID).Failure,
+			"a granted capability without a definition fails closed")
 
 		agent := castAgent()
 		agent.ServiceRequirements = agent.ServiceRequirements[1:]
@@ -68,25 +68,28 @@ func TestCover(t *testing.T) {
 	})
 
 	t.Run("undeclared permission sets are detected before resolution", func(t *testing.T) {
-		assert.True(t, UndeclaredPermissionSet(castAgent(), []storage.GrantedPermissionSetEntry{entry(id.NewPermissionSetID(), githubID)}))
-		assert.False(t, UndeclaredPermissionSet(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}))
+		assert.True(t, UndeclaredPermissionSet(castAgent(), []storage.GrantedPermissionSetEntry{entry(id.NewPermissionSetID(), githubID)}, sets))
+		assert.False(t, UndeclaredPermissionSet(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets))
 	})
 
-	t.Run("an included service only the agent's narrowed entry leaves out is not covered", func(t *testing.T) {
+	t.Run("a granted capability outside the agent's effective list is undeclared", func(t *testing.T) {
 		twoCapabilities := map[id.PermissionSetID]*storage.PermissionSet{}
 		twoDefs := capability.Definitions{}
 		withSet(twoCapabilities, twoDefs, readSetID, githubID, "repo")
-		jiraCapability := capabilityFor(readSetID, jiraID)
 		twoCapabilities[readSetID].Capabilities = append(twoCapabilities[readSetID].Capabilities,
-			storage.CapabilityEntry{CapabilityID: jiraCapability, RequirementType: storage.RequirementTypeOptional})
-		twoDefs[jiraCapability] = storage.Capability{ID: jiraCapability, ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: jiraID, Scopes: []string{"read:jira-work"}}}}
+			storage.CapabilityEntry{CapabilityID: capabilityFor(readSetID, jiraID), RequirementType: storage.RequirementTypeOptional})
 		agent := castAgent()
-		agent.ServiceRequirements = nil
 		agent.PermissionSets[1].Capabilities = []storage.CapabilityEntry{{CapabilityID: capabilityFor(readSetID, githubID), RequirementType: storage.RequirementTypeOptional}}
 		grant := []storage.GrantedPermissionSetEntry{entry(readSetID, githubID, jiraID)}
-		assert.Equal(t, []id.CapabilityID{capabilityFor(readSetID, githubID)}, GrantedCapabilities(agent, twoCapabilities[readSetID], grant[0], twoDefs))
-		assert.Equal(t, CoverageSatisfied, Cover(agent, grant, twoCapabilities, twoDefs, githubID).Failure)
-		assert.Equal(t, CoverageServiceDefinitionMissing, Cover(agent, grant, twoCapabilities, twoDefs, jiraID).Failure)
+		undeclared, found := FirstUndeclaredCapability(agent, grant, twoCapabilities)
+		assert.True(t, found)
+		assert.Equal(t, capabilityFor(readSetID, jiraID), undeclared)
+
+		stale := []storage.GrantedPermissionSetEntry{entry(readSetID, salesforceID)}
+		assert.False(t, UndeclaredPermissionSet(agent, stale, twoCapabilities), "a capability no longer in the set is stale, not undeclared")
+		staleID, isStale := FirstStaleCapability(stale, twoCapabilities, twoDefs)
+		assert.True(t, isStale)
+		assert.Equal(t, capabilityFor(readSetID, salesforceID), staleID)
 	})
 
 	t.Run("a two-service capability covers both services with its own scopes", func(t *testing.T) {
@@ -97,7 +100,7 @@ func TestCover(t *testing.T) {
 			{ServiceID: githubID, Scopes: []string{"repo"}}, {ServiceID: jiraID, Scopes: []string{"read:jira-work"}},
 		}}}
 		agent := &storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID, RequirementType: storage.RequirementTypeOptional}}}
-		grant := []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{githubID, jiraID}}}
+		grant := []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{capabilityID}}}
 		assert.Equal(t, []string{"repo"}, Cover(agent, grant, twoService, twoDefs, githubID).EffectiveScopes)
 		assert.Equal(t, []string{"read:jira-work"}, Cover(agent, grant, twoService, twoDefs, jiraID).EffectiveScopes)
 	})

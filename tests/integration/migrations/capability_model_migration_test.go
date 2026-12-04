@@ -50,15 +50,12 @@ const legacyGrantScopes = `
 	JOIN permission_set_service_scopes s
 	  ON s.permission_set_id = (entry ->> 'permission_set_id')::uuid AND s.service_id = inc.service_id::uuid`
 
-// Effective scopes per grant and service after migration 056: the scopes of the set's
-// capabilities for every included service.
 const capabilityGrantScopes = `
 	SELECT jsonb_agg(jsonb_build_object('grant', g.id, 'service', css.service_id, 'scopes', css.scopes) ORDER BY g.id, css.service_id)::text
 	FROM user_grants g
 	CROSS JOIN LATERAL jsonb_array_elements(g.granted_permission_sets) AS entry
-	CROSS JOIN LATERAL jsonb_array_elements_text(entry -> 'included_service_ids') AS inc(service_id)
-	JOIN permission_set_capabilities psc ON psc.permission_set_id = (entry ->> 'permission_set_id')::uuid
-	JOIN capability_service_scopes css ON css.capability_id = psc.capability_id AND css.service_id = inc.service_id::uuid`
+	CROSS JOIN LATERAL jsonb_array_elements_text(entry -> 'granted_capability_ids') AS cap(capability_id)
+	JOIN capability_service_scopes css ON css.capability_id = cap.capability_id::uuid`
 
 const grantSnapshot = `SELECT jsonb_agg(jsonb_build_object('id', id, 'sets', granted_permission_sets, 'updated_at', updated_at) ORDER BY id)::text FROM user_grants`
 
@@ -91,16 +88,16 @@ func queryRows(t *testing.T, f *MigrationTestFramework, query string) [][]string
 	return result
 }
 
-func TestCapabilityMigrationsConvertsSetsWithoutBroadening(t *testing.T) {
+func TestCapabilityMigrationsConvertsSetsAndGrantsWithoutBroadening(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	seedJourney2(t, f)
 	scopesBefore, err := f.QuerySQL(t, legacyGrantScopes)
 	require.NoError(t, err)
-	grantsBefore, err := f.QuerySQL(t, grantSnapshot)
+	updatedBefore, err := f.QuerySQL(t, `SELECT jsonb_agg(updated_at ORDER BY id)::text FROM user_grants`)
 	require.NoError(t, err)
 
-	require.NoError(t, f.Up(t, 56))
+	require.NoError(t, f.Up(t, 57))
 
 	groups := queryRows(t, f, `SELECT coalesce(g.canonical_id, ''), g.name, g.description FROM capability_groups g ORDER BY g.name`)
 	assert.Equal(t, [][]string{{"ops-tools", "Ops tools", "GitHub and Slack"}, {"", "Tickets", "Jira"}}, groups)
@@ -117,13 +114,38 @@ func TestCapabilityMigrationsConvertsSetsWithoutBroadening(t *testing.T) {
 		{"ops-tools-slack", "Slack", "false", `["chat:write", "channels:read"]`, "optional", "1"},
 	}, capabilities)
 
-	grantsAfter, err := f.QuerySQL(t, grantSnapshot)
+	grantCapabilities := queryRows(t, f, `
+		SELECT g.id::text, string_agg(c.canonical_id, ',' ORDER BY cap.ordinality)
+		FROM user_grants g
+		CROSS JOIN LATERAL jsonb_array_elements(g.granted_permission_sets) AS entry
+		CROSS JOIN LATERAL jsonb_array_elements_text(entry -> 'granted_capability_ids') WITH ORDINALITY AS cap(capability_id, ordinality)
+		JOIN capabilities c ON c.id = cap.capability_id::uuid
+		WHERE entry ->> 'permission_set_id' = '55000000-0000-0000-0000-000000000010'
+		GROUP BY g.id ORDER BY g.id`)
+	assert.Equal(t, [][]string{
+		{"55000000-0000-0000-0000-000000000030", "ops-tools-github-production"},
+		{"55000000-0000-0000-0000-000000000031", "ops-tools-slack,ops-tools-github-production"},
+	}, grantCapabilities)
+
+	legacyKeys, err := f.QuerySQL(t, `SELECT COUNT(*) FROM user_grants, jsonb_array_elements(granted_permission_sets) e WHERE e ? 'included_service_ids'`)
 	require.NoError(t, err)
-	assert.JSONEq(t, grantsBefore, grantsAfter, "grants keep their included services and updated_at")
+	assert.Equal(t, "0", legacyKeys)
+
+	updatedAfter, err := f.QuerySQL(t, `SELECT jsonb_agg(updated_at ORDER BY id)::text FROM user_grants`)
+	require.NoError(t, err)
+	assert.Equal(t, updatedBefore, updatedAfter, "grant updated_at feeds ExchangeResultBinding and must not change")
 
 	scopesAfter, err := f.QuerySQL(t, capabilityGrantScopes)
 	require.NoError(t, err)
 	assert.JSONEq(t, scopesBefore, scopesAfter, "no grant may gain or lose effective scopes")
+
+	viewRows := queryRows(t, f, `SELECT grant_id::text, service_id::text FROM user_grant_included_services ORDER BY grant_id, service_id`)
+	assert.Equal(t, [][]string{
+		{"55000000-0000-0000-0000-000000000030", "55000000-0000-0000-0000-000000000001"},
+		{"55000000-0000-0000-0000-000000000031", "55000000-0000-0000-0000-000000000001"},
+		{"55000000-0000-0000-0000-000000000031", "55000000-0000-0000-0000-000000000002"},
+		{"55000000-0000-0000-0000-000000000031", "55000000-0000-0000-0000-000000000003"},
+	}, viewRows)
 
 	agents, err := f.QuerySQL(t, `SELECT permission_sets::text FROM agents WHERE id = '55000000-0000-0000-0000-000000000020'`)
 	require.NoError(t, err)
@@ -155,7 +177,7 @@ func TestCapabilityMigrationsGeneratedCanonicalIDsAreValidAndUnique(t *testing.T
 			('56000000-0000-0000-0000-000000000012', '56000000-0000-0000-0000-000000000003', '["x"]', 'optional'),
 			('56000000-0000-0000-0000-000000000012', '56000000-0000-0000-0000-000000000004', '["x"]', 'optional');
 	`))
-	require.NoError(t, f.Up(t, 56))
+	require.NoError(t, f.Up(t, 57))
 
 	rows := queryRows(t, f, `
 		SELECT psc.permission_set_id::text || '/' || css.service_id::text, c.canonical_id
@@ -191,7 +213,7 @@ func TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition(t *testing.T)
 	before, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
 
-	err = f.Up(t, 56)
+	err = f.Up(t, 57)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "revoke those grants")
 	assert.NotContains(t, err.Error(), "carol@example.com")
@@ -221,7 +243,7 @@ func TestCapabilityMigrationsDownRestoresPreUpgradeShape(t *testing.T) {
 	grantsBefore, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
 
-	require.NoError(t, f.Up(t, 56))
+	require.NoError(t, f.Up(t, 57))
 	canonicalSnapshot := `SELECT jsonb_agg(jsonb_build_object('set', psc.permission_set_id, 'canonical', c.canonical_id) ORDER BY c.canonical_id)::text
 		FROM capabilities c JOIN permission_set_capabilities psc ON psc.capability_id = c.id`
 	firstUp, err := f.QuerySQL(t, canonicalSnapshot)
@@ -240,7 +262,7 @@ func TestCapabilityMigrationsDownRestoresPreUpgradeShape(t *testing.T) {
 		assert.False(t, exists, table)
 	}
 
-	require.NoError(t, f.Up(t, 56))
+	require.NoError(t, f.Up(t, 57))
 	secondUp, err := f.QuerySQL(t, canonicalSnapshot)
 	require.NoError(t, err)
 	assert.JSONEq(t, firstUp, secondUp)
@@ -251,6 +273,7 @@ func TestCapabilityMigrationsDownRefusesUnrepresentableData(t *testing.T) {
 		('57000000-0000-0000-0000-000000000001', 'extra', 'Extra', 'ex', decode('0102', 'hex'), 'stored', 'standard', 'https://extra.example.test', '[]');`
 	const opsSet = `'55000000-0000-0000-0000-000000000010'`
 	githubCapability := `(SELECT id FROM capabilities WHERE canonical_id = 'ops-tools-github-production')`
+	slackCapability := `(SELECT id FROM capabilities WHERE canonical_id = 'ops-tools-slack')`
 	groupID := `(SELECT id FROM capability_groups WHERE canonical_id = 'ops-tools')`
 	tests := []struct {
 		name    string
@@ -266,22 +289,32 @@ func TestCapabilityMigrationsDownRefusesUnrepresentableData(t *testing.T) {
 		{"agent entry with capabilities", `UPDATE agents SET permission_sets = jsonb_build_array(jsonb_build_object('permission_set_id', '55000000-0000-0000-0000-000000000010', 'requirement_type', 'mandatory', 'capabilities', jsonb_build_array(jsonb_build_object('capability_id', ` + githubCapability + `, 'requirement_type', 'mandatory'))))`, "list capabilities"},
 		{"set without capabilities", `
 			INSERT INTO permission_sets (id, canonical_id, name, description) VALUES ('57000000-0000-0000-0000-000000000010', 'empty', 'Empty', 'No entries')`, "no capability entries"},
+		{"grant capability outside its set", `
+			DELETE FROM permission_set_capabilities WHERE capability_id = ` + slackCapability + `;
+			INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type) VALUES ('55000000-0000-0000-0000-000000000011', ` + slackCapability + `, 7, 'optional')`, "missing from their permission set"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := NewMigrationTestFramework(t)
 			defer f.Cleanup(t)
 			seedJourney2(t, f)
-			require.NoError(t, f.Up(t, 56))
+			require.NoError(t, f.Up(t, 57))
 			require.NoError(t, f.ExecuteSQL(t, tt.mutate))
+			// A grant guard refuses 057 down; a permission-set guard refuses 056 down after 057
+			// down has restored the grants.
+			refused := uint(57)
+			if !strings.Contains(tt.message, "missing from their permission set") {
+				require.NoError(t, f.Down(t, 56))
+				refused = 56
+			}
 			before, err := f.QuerySQL(t, grantSnapshot)
 			require.NoError(t, err)
 
-			err = f.Down(t, 55)
+			err = f.Down(t, refused-1)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.message)
 
-			require.NoError(t, f.Force(t, 56))
+			require.NoError(t, f.Force(t, refused))
 			after, err := f.QuerySQL(t, grantSnapshot)
 			require.NoError(t, err)
 			assert.Equal(t, before, after)

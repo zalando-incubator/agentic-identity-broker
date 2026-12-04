@@ -383,7 +383,7 @@ func (s *Service) checkServiceScopes(ctx context.Context, scopes []string, categ
 			return invalidScope(serviceScopeNotPermittedDescription)
 		}
 	}
-	if servicescope.UndeclaredPermissionSet(agent, selection) {
+	if servicescope.UndeclaredPermissionSet(agent, selection, nil) {
 		return invalidScope("grant references a permission set the agent no longer declares; interactive authorization required")
 	}
 	services, err := s.serviceScopes.Resolve(ctx, strings.Join(requested, " "), agent, nil)
