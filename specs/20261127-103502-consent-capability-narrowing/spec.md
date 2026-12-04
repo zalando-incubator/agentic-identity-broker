@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: [Issue #580 — Read-only mode and capability-level choice on the consent screen](https://github.com/zalando-incubator/agentic-identity-broker/issues/580), part 2 of 2 of [issue #285](https://github.com/zalando-incubator/agentic-identity-broker/issues/285). It depends on Feature 1, [Capability Model for Permission Sets](https://github.com/zalando-incubator/agentic-identity-broker/blob/speckit/issue-579/specs/20261127-140720-capability-model/spec.md).
+**Input**: [Issue #580 — Read-only mode and capability-level choice on the consent screen](https://github.com/zalando-incubator/agentic-identity-broker/issues/580), part 2 of 2 of [issue #285](https://github.com/zalando-incubator/agentic-identity-broker/issues/285). It depends on Feature 1, [Capability Model for Permission Sets](../20261127-140720-capability-model/spec.md).
 
 Users can narrow what an agent may do on the consent screen. They can switch on one read-only switch or choose individual capabilities inside a permission set. They never see an OAuth2 service or scope.
 The grant stores the user's choice, and the accounts to connect follow from it.
