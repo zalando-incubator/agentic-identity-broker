@@ -31,7 +31,7 @@ No service or scope appears on a permission-set row.
 - a per-set selection object in the grant request, with the service array kept as deprecated;
 - `capability_selections` in the grant response.
 
-The SPA turns `/agents/:agentId` into a delegation summary with **Change permissions** when a grant exists, and adds a `SegmentedControl` design-system primitive.
+The SPA keeps `/agents/:agentId` as the consent screen, adds a delegation detail at `/delegations/:agentId` with **Change permissions**, and adds a `SegmentedControl` design-system primitive.
 
 ## Technical Context
 
@@ -104,7 +104,7 @@ No technical unknowns remain. Phase 0 recorded every design choice in [research.
 | D2 | Full intent resolves to the agent's effective capabilities *within its service requirements*, in Go and in the `058` view. `058` down refuses while any Full entry exists | research R2–R4, [contracts/migration-058.md](contracts/migration-058.md) |
 | D3 | A missing mandatory capability returns the existing `grant_permission_set_missing` response; OAuth2 authorize and impersonation treat it as consent required | research R7 |
 | D4 | Requested-service groups keep naming the requested service above the permission-set rows, as an explicit exception added to FR-001 | research R9 |
-| D5 | `/agents/:agentId` shows the delegation summary when a grant exists, and editing (including the end date) moves behind **Change permissions** | research R10 |
+| D5 | A new SPA route `/delegations/:agentId` shows the delegation detail (State E), and My Agent Delegations links there. `/agents/:agentId` stays the consent screen for every entry point (`error_uri`, `session_token`, login return), and **Change permissions** opens it | research R10 |
 | D6 | The global switch stays a boolean switch, with a visible "Partly" badge instead of a tri-state control | research R10 |
 | D7 | Per-service include switches are removed; their Playwright tests are migrated to capability checkboxes or replaced by the US1.5 test | research R15 |
 | D8 | ADR `…-consent-capability-selection` moves from Proposed to Accepted | `adrs/` |
@@ -158,8 +158,10 @@ internal/app/builder.go                                  # inject GroupNames int
 web/src/design-system/components/inputs/SegmentedControl/  # new primitive, story, tests
 web/src/components/consent/capabilitySelection.ts (+ .test.ts)   # derived views and request body
 web/src/components/consent/PermissionSetsList.tsx, PermissionSetCard.tsx   # global switch, presets, checkboxes
-web/src/components/consent/DelegationSummary.tsx (new)   # State E
-web/src/pages/AgentGrantDetailPage.tsx                   # summary and form modes, Connect Your Accounts
+web/src/components/consent/DelegationSummary.tsx (new)   # State E body
+web/src/pages/DelegationDetailPage.tsx (new)             # /delegations/:agentId, revoke, Change permissions
+web/src/pages/AgentGrantDetailPage.tsx                   # consent form from capability selections, Connect Your Accounts
+web/src/pages/ConsentOverviewPage.tsx, web/src/App.tsx   # card link and route
 web/src/types/consent.ts, services/api/consent.ts, services/storage/session.ts
 
 docs/api/enduser-api.md, docs/reference/api.md, docs/concepts/delegation-and-consent.md
@@ -171,7 +173,9 @@ tests/e2e/consent_capability_selection_test.go (new)     # API-level scenarios
 tests/e2e/capability_policy_journey_test.go              # US3.x and US5.x policy cases
 tests/e2e/frontend/capability_selection_test.go (new)    # UI scenarios and screenshots
 tests/e2e/frontend/permission_sets_frontend_test.go, selection_preservation_test.go   # migrated (R15)
-tests/e2e/pages/consent_page.go                          # capability, preset and summary helpers
+tests/e2e/pages/consent_page.go                          # capability and preset helpers
+tests/e2e/pages/delegation_detail_page.go (new)          # State E page object
+tests/e2e/frontend/revoke_grant_flow_test.go             # revoke from /delegations/:agentId (D5)
 tests/e2e/fixtures/capabilities.go                       # Workspace Assistant and Ops Copilot casts
 ```
 
@@ -189,7 +193,7 @@ tests/e2e/fixtures/capabilities.go                       # Workspace Assistant a
    - the pure selection module;
    - card and list rewrite;
    - Connect Your Accounts from the selection;
-   - summary mode and Change permissions;
+   - the delegation detail route and Change permissions;
    - selection preservation across login.
 7. **Documentation**: the ADR, ARCHITECTURE.md, the API docs and the consent concept page.
 
@@ -276,7 +280,7 @@ Each state also asserts SC-002: no permission-set row contains a service display
 - **Storage**: `UserGrant.Validate` for both forms and `Copy`; the memory adapter's Full resolution.
 - **Handlers**: decoding of both request forms and every `400`; response key sets (contracts/enduser-api.md § 5).
 - **SPA**:
-  - Vitest for `capabilitySelection.ts`, `SegmentedControl`, `PermissionSetCard`, `PermissionSetsList`, `DelegationSummary` and the page's two modes;
+  - Vitest for `capabilitySelection.ts`, `SegmentedControl`, `PermissionSetCard`, `PermissionSetsList`, `DelegationSummary`, `DelegationDetailPage` and the overview link;
   - accessibility checks for the switch's Partly description, the locked checkboxes and keyboard operation of the preset control.
 
 ### Integration tests

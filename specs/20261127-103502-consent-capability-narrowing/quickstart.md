@@ -70,7 +70,7 @@ On every state, no permission-set row shows a service name or scope (SC-002).
 1. Start `just dev`, then create the Journey 1 cast (Google service, the three capability groups, the Google Workspace set and Workspace Assistant) through the Admin API 4.0.0, using the bodies in `specs/20261127-140720-capability-model/contracts/admin-api.md`.
 2. Open `/agents/550e8400-e29b-41d4-a716-446655440000` as `alice@example.com`, switch Read-only mode on, connect Google and approve.
 3. `GET /api/consent/agents/550e8400-e29b-41d4-a716-446655440000/grants`: `capability_selections` holds the three read-only IDs with `full: false`.
-4. Reopen the agent from My Agent Delegations and choose **Change permissions**: the three capabilities are checked and *View events* is locked.
+4. Open the agent from My Agent Delegations: `/delegations/550e8400-e29b-41d4-a716-446655440000` shows State E. Choose **Change permissions**: `/agents/550e8400-e29b-41d4-a716-446655440000` opens with the three capabilities checked and *View events* locked.
 
 ## 6. Full gate
 
