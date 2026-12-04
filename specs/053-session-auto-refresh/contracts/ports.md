@@ -54,7 +54,7 @@ const (
 	SessionHealthExpiryUnknown  SessionHealthExpiry = "unknown"
 )
 
-// SessionHealthKey identifies one oauth2_sessions series of a service.
+// SessionHealthKey identifies one oauth2session.sessions series of a service.
 type SessionHealthKey struct {
 	Expiry      SessionHealthExpiry
 	Refreshable bool
@@ -63,7 +63,7 @@ type SessionHealthKey struct {
 // ClassifySessionHealth maps a query group to its gauge series (FR-018).
 func ClassifySessionHealth(group storage.SessionExpiryGroup) (SessionHealthKey, error)
 
-// NewSessionHealthMetrics registers the oauth2_sessions observable gauge on the global meter.
+// NewSessionHealthMetrics registers the oauth2session.sessions observable gauge on the global meter.
 func NewSessionHealthMetrics(
 	repo ports.UserSessionHealthRepository,
 	lookahead, queryTimeout time.Duration,
@@ -96,13 +96,13 @@ Unit tests (`health_metrics_test.go`, ManualReader pattern from `sweep_test.go:2
 
 ## 4. Sweep service (`internal/domain/oauth2session/sweep.go`)
 
-- Add `skippedCounter metric.Int64Counter`, named `session_sweep_skipped_total` (unit `{refresh}`, description "Admin sweep candidates skipped because they were already refreshed or deleted"), created beside the existing counters at `:55-65`.
+- Add `skippedCounter metric.Int64Counter`, named `oauth2session.sweep.skipped` (unit `{refresh}`, description "Admin sweep candidates skipped because they were already refreshed or deleted"), created beside the existing counters at `:55-65`.
 - Call `s.skippedCounter.Add(ctx, 1, sweepMetricAttributes)` at both real-sweep `result.Skipped++` sites (deleted candidate, not refreshed). Dry runs do not count.
 - No signature change.
 
 ## 5. Sweep handler (`internal/adapters/http/handlers/admin/session_sweep_handler.go`)
 
-- `NewSessionSweepHandler` creates `session_sweep_duration_seconds`: `Float64Histogram`, unit `s`, description "Duration of admin session sweep requests by outcome", buckets `1, 5, 10, 30, 60, 120, 300, 600, 1200, 1800, 3600`, on `otel.Meter("oauth2session")`.
+- `NewSessionSweepHandler` creates `oauth2session.sweep.duration`: `Float64Histogram`, unit `s`, description "Duration of admin session sweep requests by outcome", buckets `1, 5, 10, 30, 60, 120, 300, 600, 1200, 1800, 3600`, on `otel.Meter("oauth2session")`.
 - In the existing deferred block, after the audit log, record `time.Since(started).Seconds()` with the attributes `outcome` and `dry_run` (`strconv.FormatBool(request.DryRun)`).
 - The missing-principal early return stays before `started`, so it records nothing.
 - No signature change. The builder call site is unchanged.

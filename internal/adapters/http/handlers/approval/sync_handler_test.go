@@ -10,6 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
 	domainapproval "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -125,7 +129,7 @@ func TestSyncHandler_ImmediateReturn(t *testing.T) {
 		queries := &testQueryRepo{}
 		broadcaster := domainapproval.NewApprovalSyncBroadcaster(0)
 		svc := newTestSyncService(queries, syncState, broadcaster)
-		handler := NewSyncHandler(svc)
+		handler := NewSyncHandler(svc, slog.New(slog.DiscardHandler))
 
 		req := httptest.NewRequest(http.MethodGet, "/api/approvals", nil)
 		rec := httptest.NewRecorder()
@@ -150,7 +154,7 @@ func TestSyncHandler_ImmediateReturn(t *testing.T) {
 
 	t.Run("forwards active agent sessions", func(t *testing.T) {
 		queries := &testQueryRepo{}
-		handler := NewSyncHandler(newTestSyncService(queries, newTestSyncStateRepo(1), nil))
+		handler := NewSyncHandler(newTestSyncService(queries, newTestSyncStateRepo(1), nil), slog.New(slog.DiscardHandler))
 		req := httptest.NewRequest(http.MethodGet, "/api/approvals?agent_session_id=session-1&agent_session_id=session-2", nil)
 		rec := httptest.NewRecorder()
 
@@ -169,7 +173,7 @@ func TestSyncHandler_ImmediateReturn(t *testing.T) {
 		queries := &testQueryRepo{}
 		broadcaster := domainapproval.NewApprovalSyncBroadcaster(0)
 		svc := newTestSyncService(queries, syncState, broadcaster)
-		handler := NewSyncHandler(svc)
+		handler := NewSyncHandler(svc, slog.New(slog.DiscardHandler))
 
 		req := httptest.NewRequest(http.MethodGet, "/api/approvals", nil)
 		req.Header.Set("If-None-Match", `"v5"`)
@@ -189,7 +193,7 @@ func TestSyncHandler_ImmediateReturn(t *testing.T) {
 		syncState := newTestSyncStateRepo(5)
 		queries := &testQueryRepo{}
 		broadcaster := domainapproval.NewApprovalSyncBroadcaster(0)
-		handler := NewSyncHandler(newTestSyncService(queries, syncState, broadcaster))
+		handler := NewSyncHandler(newTestSyncService(queries, syncState, broadcaster), slog.New(slog.DiscardHandler))
 
 		req := httptest.NewRequest(http.MethodGet, "/api/approvals", nil)
 		req.Header.Set("If-None-Match", `"v10"`)
@@ -215,7 +219,7 @@ func TestSyncHandler_ChangeDuringVersionCheck(t *testing.T) {
 		syncState.version.Store(6)
 		broadcaster.Broadcast()
 	}
-	handler := NewSyncHandler(newTestSyncService(queries, syncState, broadcaster))
+	handler := NewSyncHandler(newTestSyncService(queries, syncState, broadcaster), slog.New(slog.DiscardHandler))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/approvals", nil)
 	req.Header.Set("If-None-Match", `"v5"`)
@@ -238,7 +242,7 @@ func TestSyncHandler_LongPollTimeout(t *testing.T) {
 		queries := &testQueryRepo{}
 		broadcaster := domainapproval.NewApprovalSyncBroadcaster(0)
 		svc := newTestSyncService(queries, syncState, broadcaster)
-		handler := NewSyncHandler(svc)
+		handler := NewSyncHandler(svc, slog.New(slog.DiscardHandler))
 
 		req := httptest.NewRequest(http.MethodGet, "/api/approvals", nil)
 		req.Header.Set("If-None-Match", `"v5"`)
@@ -254,7 +258,7 @@ func TestSyncHandler_LongPollTimeout(t *testing.T) {
 
 	t.Run("returns 304 when the initial version matches v0", func(t *testing.T) {
 		syncState := newTestSyncStateRepo(0)
-		handler := NewSyncHandler(newTestSyncService(&testQueryRepo{}, syncState, domainapproval.NewApprovalSyncBroadcaster(0)))
+		handler := NewSyncHandler(newTestSyncService(&testQueryRepo{}, syncState, domainapproval.NewApprovalSyncBroadcaster(0)), slog.New(slog.DiscardHandler))
 
 		req := httptest.NewRequest(http.MethodGet, "/api/approvals", nil)
 		req.Header.Set("If-None-Match", `"v0"`)
@@ -287,7 +291,7 @@ func TestSyncHandler_WakeOnChange(t *testing.T) {
 		queries := &testQueryRepo{approvals: []*storage.ToolApproval{approval}}
 		broadcaster := domainapproval.NewApprovalSyncBroadcaster(0)
 		svc := newTestSyncService(queries, syncState, broadcaster)
-		handler := NewSyncHandler(svc)
+		handler := NewSyncHandler(svc, slog.New(slog.DiscardHandler))
 
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -336,7 +340,7 @@ func TestSyncHandler_LongPollOutlivesServerWriteTimeout(t *testing.T) {
 
 	longPoll := func(t *testing.T, syncState *testSyncStateRepo, broadcaster *domainapproval.ApprovalSyncBroadcaster, timeout string) <-chan *http.Response {
 		t.Helper()
-		server := httptest.NewUnstartedServer(NewSyncHandler(newTestSyncService(&testQueryRepo{}, syncState, broadcaster)))
+		server := httptest.NewUnstartedServer(NewSyncHandler(newTestSyncService(&testQueryRepo{}, syncState, broadcaster), slog.New(slog.DiscardHandler)))
 		server.Config.WriteTimeout = writeTimeout
 		server.Start()
 		t.Cleanup(server.Close)
@@ -407,7 +411,7 @@ func TestSyncHandler_ClientDisconnect(t *testing.T) {
 		queries := &testQueryRepo{}
 		broadcaster := domainapproval.NewApprovalSyncBroadcaster(0)
 		svc := newTestSyncService(queries, syncState, broadcaster)
-		handler := NewSyncHandler(svc)
+		handler := NewSyncHandler(svc, slog.New(slog.DiscardHandler))
 
 		ctx, cancel := context.WithCancel(context.Background())
 		req := httptest.NewRequest(http.MethodGet, "/api/approvals", nil).WithContext(ctx)
@@ -422,6 +426,81 @@ func TestSyncHandler_ClientDisconnect(t *testing.T) {
 
 		handler.ServeHTTP(rec, req)
 	})
+}
+
+// approval.long_poll.connections counts the long polls that wait for a change. It has no attributes.
+func TestSyncHandler_LongPollConnectionsMetric(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	previous := otel.GetMeterProvider()
+	otel.SetMeterProvider(provider)
+	t.Cleanup(func() {
+		otel.SetMeterProvider(previous)
+		_ = provider.Shutdown(context.Background())
+	})
+
+	syncState := newTestSyncStateRepo(5)
+	broadcaster := domainapproval.NewApprovalSyncBroadcaster(0)
+	handler := NewSyncHandler(newTestSyncService(&testQueryRepo{}, syncState, broadcaster), slog.New(slog.DiscardHandler))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/approvals", nil).WithContext(ctx)
+	req.Header.Set("If-None-Match", `"v5"`)
+	req.Header.Set("X-Long-Poll-Timeout", "5")
+	done := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+		close(done)
+	}()
+
+	waiting := waitForLongPollConnections(ctx, t, reader, 1)
+	if waiting.Description != "Number of active long-poll connections" || waiting.Unit != "{connection}" {
+		t.Fatalf("unexpected description %q or unit %q", waiting.Description, waiting.Unit)
+	}
+
+	syncState.version.Store(6)
+	broadcaster.Broadcast()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("long poll did not wake after the version changed")
+	}
+	waitForLongPollConnections(ctx, t, reader, 0)
+}
+
+// waitForLongPollConnections collects until approval.long_poll.connections has the value want, and
+// fails the test if that data point has any attribute.
+func waitForLongPollConnections(ctx context.Context, t *testing.T, reader *sdkmetric.ManualReader, want int64) metricdata.Metrics {
+	t.Helper()
+	for {
+		var resourceMetrics metricdata.ResourceMetrics
+		if err := reader.Collect(ctx, &resourceMetrics); err != nil {
+			t.Fatalf("collect metrics: %v", err)
+		}
+		for _, scopeMetrics := range resourceMetrics.ScopeMetrics {
+			for _, metric := range scopeMetrics.Metrics {
+				if metric.Name != "approval.long_poll.connections" {
+					continue
+				}
+				sum, ok := metric.Data.(metricdata.Sum[int64])
+				if !ok || len(sum.DataPoints) != 1 {
+					t.Fatalf("approval.long_poll.connections must be an Int64 up-down counter with one series, got %#v", metric.Data)
+				}
+				if attrs := sum.DataPoints[0].Attributes; attrs.Len() != 0 {
+					t.Fatalf("approval.long_poll.connections must have no attributes, got %v", attrs.ToSlice())
+				}
+				if sum.DataPoints[0].Value == want {
+					return metric
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("approval.long_poll.connections did not reach %d", want)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 }
 
 func TestToSummaryIncludesApprovalPatterns(t *testing.T) {

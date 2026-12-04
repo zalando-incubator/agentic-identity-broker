@@ -74,7 +74,7 @@ type TokenRefreshSweepConfig struct {
 	DefaultPageSize int `mapstructure:"default_page_size"`
 }
 
-// TokenRefreshHealthMetricsConfig controls the oauth2_sessions gauge.
+// TokenRefreshHealthMetricsConfig controls the oauth2session.sessions gauge.
 type TokenRefreshHealthMetricsConfig struct {
 	Enabled      bool          `mapstructure:"enabled"`
 	QueryTimeout time.Duration `mapstructure:"query_timeout"`

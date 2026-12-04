@@ -33,9 +33,21 @@ func (r failingQueryRepo) ListPermanentByPrincipal(context.Context, id.Principal
 	return nil, r.err
 }
 
+// principalSpans are the approval spans that act for one principal and carry it under the
+// reserved approval.principal key (OPENTELEMETRY.md section 4.3).
+var principalSpans = map[string]bool{
+	"approval.created":        true,
+	"approval.review":         true,
+	"approval.approve":        true,
+	"approval.deny":           true,
+	"approval.list_pending":   true,
+	"approval.list_permanent": true,
+}
+
 // TestService_SpanStatus asserts the kind, the status and error.type of each approval span
 // (OPENTELEMETRY.md sections 3.3 and 3.4): every error that the operation returns is a failure,
-// except caller cancellation.
+// except caller cancellation. It also asserts the principal of the spans that carry one. The span
+// pipeline renders that value through the principal policy at export.
 func TestService_SpanStatus(t *testing.T) {
 	principal := id.Principal("user@example.com")
 	agentID := id.NewAgentID()
@@ -247,14 +259,22 @@ func TestService_SpanStatus(t *testing.T) {
 			if span.SpanKind() != trace.SpanKindInternal {
 				t.Errorf("kind = %s, want internal", span.SpanKind())
 			}
-			errorType := ""
+			errorType, spanPrincipal := "", ""
 			for _, attr := range span.Attributes() {
-				if attr.Key == "error.type" {
+				switch attr.Key {
+				case "error.type":
 					errorType = attr.Value.AsString()
+				case "approval.principal":
+					spanPrincipal = attr.Value.AsString()
 				}
 			}
 			if errorType != tt.errorType {
 				t.Errorf("error.type = %q, want %q", errorType, tt.errorType)
+			}
+			if wantPrincipal := principalSpans[tt.span]; wantPrincipal && spanPrincipal != principal.String() {
+				t.Errorf("approval.principal = %q, want %q", spanPrincipal, principal)
+			} else if !wantPrincipal && spanPrincipal != "" {
+				t.Errorf("approval.principal = %q on a span without one principal", spanPrincipal)
 			}
 			wantStatus := codes.Unset
 			if tt.errorType != "" {

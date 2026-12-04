@@ -71,7 +71,7 @@ Key assertions to look for in `-v` output:
 | Valid near-expiry token with an absent refresh token | The stored access token returns unchanged, with zero provider lookups and zero background admissions. |
 | Valid near-expiry token with a provider-rejected refresh token | The exchange is refused with `refresh_rejected`, with zero provider lookups and zero background admissions (ADR 046). |
 | Background refresh: session deleted mid-flight | No error and no row re-created (L2) |
-| Background refresh: upstream 503 | The caller's token is unaffected; `proactive_refresh_failed_total` +1; the row is unchanged |
+| Background refresh: upstream 503 | The caller's token is unaffected; `oauth2session.proactive_refresh.failed` +1; the row is unchanged |
 | `SessionSweepService` | `refreshed+skipped+failed == total_evaluated` for unique IDs; a refreshed row that moves forward within the fixed threshold is not evaluated twice; nil or non-increasing cursor tuples abort; provider-unavailable → `failed`; repository-unavailable → abort; cancellation is checked between sessions |
 | Real sweep after a delayed lock | A session whose new expiry falls between the original and recomputed cutoffs is skipped without an upstream request or token changes. The lock delay uses virtual time. |
 | `parseISO8601Duration` table | Accepts `PT5M`, `P1D`, `PT1.5S`; rejects `P1Y`, `P1W`, `PT`, `P`, `5m`, overflow, and zero |
@@ -189,8 +189,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$ADMIN/api/sessions/sweep" -H
 
 With `telemetry.enabled=true` and `telemetry.metrics.enabled=true` exporting to a local collector,
 trigger an exchange for a session inside the window and run one sweep. The collector shows:
-- `proactive_refresh_triggered_total{triggered_by="background"}` ≥ 1
-- `session_sweep_refreshed_total{triggered_by="sweep"}` equal to the sweep's `refreshed`
+- `oauth2session.proactive_refresh.triggered{triggered_by="background"}` ≥ 1
+- `oauth2session.sweep.refreshed{triggered_by="sweep"}` equal to the sweep's `refreshed`
 - a root span `oauth2session.background_refresh`, linked to the exchange's request span
 
 No metric carries `service_id`, `session_id`, or principal ([contracts/observability.md](contracts/observability.md)).

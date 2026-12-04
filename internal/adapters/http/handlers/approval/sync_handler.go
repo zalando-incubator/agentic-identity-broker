@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -86,12 +87,15 @@ type SyncHandler struct {
 }
 
 // NewSyncHandler creates a handler for syncing approval state.
-func NewSyncHandler(service *domainapproval.Service) *SyncHandler {
+func NewSyncHandler(service *domainapproval.Service, logger *slog.Logger) *SyncHandler {
 	meter := otel.Meter("approval")
-	longPollActive, _ := meter.Int64UpDownCounter("long_poll_connections_active",
+	longPollActive, err := meter.Int64UpDownCounter("approval.long_poll.connections",
 		metric.WithDescription("Number of active long-poll connections"),
 		metric.WithUnit("{connection}"),
 	)
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "approval.long_poll.connections", "error", err)
+	}
 	return &SyncHandler{service: service, longPollActive: longPollActive}
 }
 
