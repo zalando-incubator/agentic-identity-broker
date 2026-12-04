@@ -22,8 +22,8 @@ go test -v ./tests/integration/storage/...
 This package uses the memory adapter in [lifecycle_test.go](lifecycle_test.go).
 `just test-integration` runs the wider self-contained integration suite ([recipe](../../../justfile)).
 
-For PostgreSQL-backed storage tests, provide an accessible Docker or Podman runtime.
-The [runtime helper](../bootstrap/postgres.go) checks `docker ps`, then `podman ps`.
+For PostgreSQL-backed storage tests, provide an accessible Docker runtime.
+The [runtime helper](../bootstrap/postgres.go) checks `docker ps`.
 
 ```bash
 go test -count=1 -tags=integration -v ./tests/integration/storage/infra/...
@@ -105,7 +105,7 @@ When `CI` is nonempty, those paths fail the test instead.
 The helper also skips in short mode, so do not use `-short` as evidence of infrastructure coverage.
 The [standalone adapter lifecycle test](infra/postgres_test.go#L288-L342) uses the same local-versus-CI distinction.
 
-For runtime errors, inspect the relevant runtime with `docker ps` or `podman ps` ([runtime helper](../bootstrap/postgres.go)).
+For runtime errors, inspect the Docker runtime with `docker ps` ([runtime helper](../bootstrap/postgres.go)).
 Then rerun the storage command with `-count=1 -tags=integration -v`, as shown in [the infrastructure recipe](../../../justfile).
 
 For image or startup errors, inspect the [container request](../bootstrap/postgres.go).

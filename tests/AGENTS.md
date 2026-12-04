@@ -20,8 +20,8 @@ Before you change behavior, read the governing feature's `spec.md`, `plan.md`, a
 For HTTP assertions, read the relevant operation in `api/enduser/openapi.yaml` or `api/admin/openapi.yaml`.
 
 ExtProc agentgateway E2E tests and the backend agentgateway scenario use Docker.
-The backend ledger scenarios use PostgreSQL and require Docker or Podman.
-Infra-backed integration tests use PostgreSQL and an AWS emulator. They require Docker or Podman.
+The backend ledger scenarios use PostgreSQL and require Docker.
+Infra-backed integration tests use PostgreSQL and an AWS emulator. They require Docker.
 
 ## Choose the Suite
 

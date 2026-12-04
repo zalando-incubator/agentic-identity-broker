@@ -47,7 +47,7 @@ just test-e2e-coverage
 
 Backend functional recipes exclude the `performance` and `docker` labels and build frontend assets first.
 The Docker-tagged backend recipe starts Agentgateway for the policy scenario and PostgreSQL for the ledger scenarios.
-The ledger scenarios require Docker or Podman. See [the E2E test instructions](AGENTS.md#running-e2e-tests).
+The ledger scenarios require Docker. See [the E2E test instructions](AGENTS.md#running-e2e-tests).
 `AGENTGATEWAY_IMAGE` overrides its pinned image.
 The backend coverage recipe writes `coverage/e2e-backend.html`. It does not open a browser.
 The [recipes](../../justfile) define both behaviors.

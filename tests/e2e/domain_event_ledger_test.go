@@ -59,7 +59,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 		postgres, db, store, server = nil, nil, nil, nil
 		failing = false
 		validUntil = nil
-		Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "ledger acceptance journeys require Docker or Podman")
+		Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "ledger acceptance journeys require Docker")
 		var err error
 		postgres, err = bootstrap.NewPostgresFixture(context.Background())
 		Expect(err).NotTo(HaveOccurred())

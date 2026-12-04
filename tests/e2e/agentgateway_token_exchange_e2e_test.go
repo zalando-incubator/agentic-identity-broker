@@ -45,7 +45,7 @@ type mcpAuthorizationKey struct{}
 var _ = Describe("agentgateway oauthTokenExchange with an inline client-assertion key set", Label("docker"), func() {
 	BeforeEach(func() {
 		if err := bootstrap.CanAccessContainerRuntime(); err != nil {
-			Expect(os.Getenv("CI")).To(BeEmpty(), "agentgateway E2E scenarios need Docker or Podman in CI")
+			Expect(os.Getenv("CI")).To(BeEmpty(), "agentgateway E2E scenarios need Docker in CI")
 			Skip("Skipping agentgateway E2E scenario: " + err.Error())
 		}
 	})
@@ -170,7 +170,10 @@ func startAgentgatewayWithTokenExchange(ctx context.Context, brokerURL string, m
 				{Reader: strings.NewReader(signingKey.PrivatePEM()), ContainerFilePath: agentgatewayKeyPath, FileMode: 0o644},
 				{Reader: strings.NewReader(brokerJWKS(brokerURL)), ContainerFilePath: agentgatewayJWKSPath, FileMode: 0o644},
 			},
-			WaitingFor: wait.ForListeningPort("4000/tcp").WithStartupTimeout(time.Minute),
+			WaitingFor: wait.ForHTTP("/").
+				WithPort("4000/tcp").
+				WithStatusCodeMatcher(func(status int) bool { return status > 0 }).
+				WithStartupTimeout(time.Minute),
 		},
 		Started: true,
 	})

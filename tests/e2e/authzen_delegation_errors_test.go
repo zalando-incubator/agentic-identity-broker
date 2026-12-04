@@ -145,7 +145,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 		)
 
 		BeforeEach(func() {
-			Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "US2.19 requires a Docker or Podman runtime")
+			Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "US2.19 requires a Docker runtime")
 			ctx := context.Background()
 			var err error
 			postgres, err = bootstrap.NewPostgresFixture(ctx)
