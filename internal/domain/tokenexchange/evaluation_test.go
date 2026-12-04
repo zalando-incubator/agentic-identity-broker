@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sort"
 	"testing"
 	"time"
 
@@ -223,6 +224,15 @@ func TestAccessEvaluation_PermitProjectsCredentialFreeContext(t *testing.T) {
 	assert.Equal(t, 1, f.canonical.calls, "canonical IDs must be read in one batch")
 	assert.ElementsMatch(t, []id.ServiceID{f.otherSvcID, f.service.ID}, f.canonical.asked)
 
+	granted := []GrantEntityRef{
+		{ID: testCapabilities.ID(f.writerPSID, f.otherSvcID).String(), CanonicalID: "cap-" + f.writerPSID.String() + "-" + f.otherSvcID.String()},
+		{ID: testCapabilities.ID(f.writerPSID, f.service.ID).String(), CanonicalID: "cap-" + f.writerPSID.String() + "-" + f.service.ID.String()},
+		{ID: testCapabilities.ID(f.readerPSID, f.service.ID).String(), CanonicalID: "cap-" + f.readerPSID.String() + "-" + f.service.ID.String()},
+	}
+	sort.Slice(granted, func(i, j int) bool { return granted[i].CanonicalID < granted[j].CanonicalID })
+	grantedJSON, err := json.Marshal(granted)
+	require.NoError(t, err)
+
 	raw, err := json.Marshal(decision.Context)
 	require.NoError(t, err)
 	expected := `{
@@ -237,7 +247,8 @@ func TestAccessEvaluation_PermitProjectsCredentialFreeContext(t *testing.T) {
 				{"id": "` + f.service.ID.String() + `", "canonical_id": "repo-api", "scopes": ["read:repo", "write:repo"]}]},
 			{"id": "` + f.readerPSID.String() + `", "canonical_id": "repo-reader", "services": [
 				{"id": "` + f.service.ID.String() + `", "canonical_id": "repo-api", "scopes": ["read:repo"]}]}
-		]}`
+		],
+		"granted_capabilities": ` + string(grantedJSON) + `}`
 	assert.JSONEq(t, expected, string(raw))
 	assert.NotContains(t, string(raw), "null")
 	assert.Equal(t, SuccessDiagnostic(ExchangeThirdParty), decision.Diagnostic)
@@ -644,8 +655,9 @@ func TestAccessEvaluation_DecisionCarriesResolvedPrincipal(t *testing.T) {
 	}
 }
 
-// FR-015: each set's services in the permit are the union over its granted capabilities.
-func TestAccessEvaluation_PermitSetServicesUnionGrantedCapabilities(t *testing.T) {
+// US3.3, FR-014, FR-015: the permit lists every granted capability once, across sets, sorted
+// bytewise by canonical ID, and each set's services are the union over its granted capabilities.
+func TestAccessEvaluation_PermitProjectsGrantedCapabilities(t *testing.T) {
 	t.Parallel()
 	f := newEvaluationFixture(t)
 	serviceID := f.service.ID
@@ -670,6 +682,11 @@ func TestAccessEvaluation_PermitSetServicesUnionGrantedCapabilities(t *testing.T
 	decision := f.newService(t).Evaluate(context.Background(), f.request(t), f.token(t, nil))
 
 	require.Equal(t, DecisionPermit, decision.Kind)
+	assert.Equal(t, []GrantEntityRef{
+		{ID: browse.ID.String(), CanonicalID: "Other-browse"},
+		{ID: edit.ID.String(), CanonicalID: "repo-edit"},
+		{ID: view.ID.String(), CanonicalID: "repo-view"},
+	}, decision.Context.GrantedCapabilities, "one entry per capability across sets, sorted bytewise by canonical ID")
 	assert.Equal(t, []string{"meta:repo", "read:repo", "write:repo"}, decision.Context.Resource.Scopes)
 	require.Len(t, decision.Context.PermissionSets, 2)
 	assert.Equal(t, []GrantService{
@@ -692,5 +709,14 @@ func TestAccessEvaluation_UngrantedCapabilityContributesNothing(t *testing.T) {
 	decision := f.newService(t).Evaluate(context.Background(), f.request(t), f.token(t, nil))
 
 	require.Equal(t, DecisionPermit, decision.Kind)
+	refs := make([]string, 0, len(decision.Context.GrantedCapabilities))
+	for _, ref := range decision.Context.GrantedCapabilities {
+		refs = append(refs, ref.ID)
+	}
+	assert.ElementsMatch(t, []string{
+		testCapabilities.ID(f.writerPSID, f.otherSvcID).String(),
+		testCapabilities.ID(f.readerPSID, f.service.ID).String(),
+	}, refs)
+	assert.NotContains(t, refs, testCapabilities.ID(f.writerPSID, f.service.ID).String())
 	assert.Equal(t, []GrantService{{ID: f.otherSvcID.String(), Scopes: []string{}}}, decision.Context.PermissionSets[0].Services)
 }

@@ -40,6 +40,9 @@ type GrantContext struct {
 	Resource       GrantResource        `json:"resource"`
 	Grant          GrantDetails         `json:"grant"`
 	PermissionSets []GrantPermissionSet `json:"permission_sets"`
+	// GrantedCapabilities holds one reference per granted capability across all granted sets,
+	// de-duplicated and sorted by canonical ID, without set attribution (FR-014).
+	GrantedCapabilities []GrantEntityRef `json:"granted_capabilities"`
 }
 
 type GrantSubject struct {
@@ -331,7 +334,8 @@ func (s *AccessEvaluationService) project(ctx context.Context, d *ResolvedGrant)
 			ID:        d.Grant.ID.String(),
 			UpdatedAt: d.Grant.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		},
-		PermissionSets: make([]GrantPermissionSet, 0, len(d.Grant.GrantedPermissionSets)),
+		PermissionSets:      make([]GrantPermissionSet, 0, len(d.Grant.GrantedPermissionSets)),
+		GrantedCapabilities: grantedCapabilityRefs(d.Grant.GrantedPermissionSets, d.Capabilities),
 	}
 	if d.Grant.ValidUntil != nil {
 		result.Grant.ValidUntil = d.Grant.ValidUntil.UTC().Format(time.RFC3339Nano)
@@ -362,6 +366,24 @@ func (s *AccessEvaluationService) project(ctx context.Context, d *ResolvedGrant)
 		result.PermissionSets = append(result.PermissionSets, projected)
 	}
 	return result, nil
+}
+
+// grantedCapabilityRefs returns one reference per granted capability, de-duplicated by ID
+// and sorted bytewise by canonical ID.
+func grantedCapabilityRefs(entries []storage.GrantedPermissionSetEntry, defs capability.Definitions) []GrantEntityRef {
+	refs := make([]GrantEntityRef, 0)
+	seen := make(map[id.CapabilityID]bool)
+	for _, entry := range entries {
+		for _, capabilityID := range entry.GrantedCapabilityIDs {
+			if seen[capabilityID] {
+				continue
+			}
+			seen[capabilityID] = true
+			refs = append(refs, GrantEntityRef{ID: capabilityID.String(), CanonicalID: defs[capabilityID].CanonicalID})
+		}
+	}
+	sort.Slice(refs, func(i, j int) bool { return refs[i].CanonicalID < refs[j].CanonicalID })
+	return refs
 }
 
 func deref(value *string) string {
