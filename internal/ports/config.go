@@ -828,6 +828,22 @@ type ImpersonationConfig struct {
 	Rules []ImpersonationRuleConfig `mapstructure:"rules"`
 }
 
+// ImpersonationOPAEngineConfig is oauth2_authorization_server.impersonation.opa. Defaults are
+// applied at use, not by the loader.
+type ImpersonationOPAEngineConfig struct {
+	Policy ImpersonationOPAPolicyLocation `mapstructure:"policy"`
+	// StartupTimeout bounds readiness of the first admitted revision (default 30s, 1s-5m).
+	StartupTimeout time.Duration `mapstructure:"startup_timeout"`
+}
+
+// ImpersonationOPAPolicyLocation selects managed or local mode. Exactly one member is set.
+type ImpersonationOPAPolicyLocation struct {
+	// ConfigFile is the absolute path of the restricted OPA bootstrap file (managed bundles).
+	ConfigFile string `mapstructure:"config_file"`
+	// Path is the absolute path of a local bundle directory read once at startup.
+	Path string `mapstructure:"path"`
+}
+
 // ImpersonationRuleConfig is a self-contained, atomically reviewable impersonation rule (CR-002/CR-003).
 type ImpersonationRuleConfig struct {
 	// AllowedSubjectCategories defaults to human only when omitted.
