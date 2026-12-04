@@ -1,0 +1,26 @@
+# Contract: Observability and Audit
+
+**Standards**: `coding-standards/LOGGING.md`, `coding-standards/OPENTELEMETRY.md` (Principle XV) | **Spec**: SR-004, FR-012 | **Research**: R13
+
+## Spans and metrics
+
+None added, changed or renamed. Migration `058` adds no repository method, so no storage span is added. `just telemetry-doc` still runs after the Go changes, because the reference page lists files that start spans, and the regenerated `docs/reference/telemetry.md` is committed if it changes.
+
+## Audit log events
+
+| Event | Change |
+|---|---|
+| `consent.grant.created`, `consent.grant.updated` | `granted_permission_sets` and `previous_observed_granted_permission_sets` serialize the stored entries, so a Full entry appears as `{"permission_set_id": "…", "full": true}`. This records Full intent as such (SR-004). No field is added |
+| `consent.grant.revoked` | Same serialization |
+| `agents.agent.updated` | Unchanged. It is the audit record of the operator change that widens Full intent grants (ADR in research R11) |
+
+No event carries a token, a provider scope value or a credential. Principals appear only as `id.Principal` under `principal`.
+
+## Diagnostics
+
+An FR-012 failure uses the existing grant-authorization diagnostic: detail `grant_permission_set_missing` with `Diagnostic.WithCapability` set to the missing mandatory capability's UUID. The AuthZEN evaluation log record carries it as the existing `capability_id` attribute. Nothing new is added.
+
+## Required tests
+
+- Buffer-logger tests through `consent.NewService` assert that a Full selection logs `full: true` with no `granted_capability_ids`, and that an explicit selection equal to Full also logs `full: true` (Q2).
+- `TestLoggedPrincipalsAreTyped` stays green.

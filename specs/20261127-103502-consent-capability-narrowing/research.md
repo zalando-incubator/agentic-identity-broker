@@ -1,0 +1,187 @@
+# Research: Read-Only Mode and Capability-Level Consent
+
+**Feature**: `specs/20261127-103502-consent-capability-narrowing` | **Spec**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md)
+
+## Sources read
+
+- This feature's spec, its clarifications (2026-11-27, 2026-12-04) and the capability model in this tree: `specs/20261127-140720-capability-model/` (spec, plan, research R4–R7 and R18, data-model, migration and observability contracts) and ADR `20261127-190555-capability-model` (Accepted).
+- Backend: `internal/domain/storage/user_grant.go`, `internal/domain/capability/rules.go`, `internal/domain/consent/` (`service.go`, `check.go`, `requested_services.go`), `internal/domain/servicescope/grant_coverage.go`, `internal/domain/tokenexchange/grant_resolver.go`, `evaluation.go`, `service.go`, `internal/domain/oauth2/service.go`, `internal/adapters/storage/{memory,postgres}/user_grants.go`, `migrations/057_user_grant_capabilities.*.sql`, `migrations/005_add_agent_service_requirements.up.sql`.
+- End-user API: `api/enduser/openapi.yaml` (2.2.0), `internal/adapters/http/handlers/consent/`, `docs/api/enduser-api.md`, `docs/reference/api.md`, `docs/concepts/delegation-and-consent.md`.
+- Frontend: `web/src/pages/AgentGrantDetailPage.tsx`, `web/src/components/consent/`, `web/src/types/consent.ts`, `web/src/services/api/consent.ts`, the design-system components and docs (`INDEX.md`, `DECISION_TREES.md`, `COMMON_MISTAKES.md`, `DESIGN_PRINCIPLES.md`), `tests/e2e/frontend/` and `tests/e2e/pages/consent_page.go`.
+- ADRs `20261106-141214-service-session-recovery-return`, `20261106-141214-virtual-service-scopes` and its revisions, `048-authzen-delegation-pip`, `012-extproc-in-memory-token-cache`.
+
+## R1. Storing Full intent (FR-004, DB-001)
+
+**Decision**: `storage.GrantedPermissionSetEntry` gains `Full bool` with JSON `full,omitempty`. An entry holds exactly one of two forms:
+
+- `{"permission_set_id": "…", "full": true}`, with no `granted_capability_ids`;
+- `{"permission_set_id": "…", "granted_capability_ids": ["…"]}`, with at least one ID and `full` absent.
+
+`UserGrant.Validate` and `ValidateForCreate` enforce this. `Copy` copies the flag. The column `user_grants.granted_permission_sets` stays JSONB, so no table changes.
+
+**Rationale**: A boolean is the smallest form of the one stored preset, and absent-when-false keeps every existing row valid without a data rewrite (Q3: no migration converts explicit entries). The two forms cannot mix, so a reader never has to choose between them.
+
+**Alternatives considered**:
+
+- A `selection` enum (`full`, `explicit`) would add a value with no meaning of its own, because Read-only and Custom are never stored (FR-004).
+- Storing Full intent *and* a resolved snapshot would let readers skip resolution, but the snapshot would contradict the intent as soon as the agent changes, and readers would disagree on which form wins.
+
+## R2. One resolution rule for Full intent (FR-011)
+
+**Decision**: Full intent resolves to the capabilities the consent screen offered as Full: the agent's effective capabilities for that set (capability-model R4), minus those that need a service outside the agent's service requirements. This is exactly what `consent.effectiveWithinRequirements` computes today.
+
+- **Phase 0 move**: `effectiveWithinRequirements` moves unchanged into `internal/domain/capability/rules.go` as `EffectiveWithinRequirements(agent, set, agentEntry, defs)`. Consent calls it from there. This is behavior-neutral.
+- **New pure rule** `capability.ResolveGrantEntries(agent, entries, sets, defs) []storage.GrantedPermissionSetEntry`: it returns every entry in explicit form. An explicit entry is returned unchanged. A Full entry becomes the IDs of `EffectiveWithinRequirements` for its set in set order. A Full entry whose set is missing or no longer declared is returned with no IDs, so the existing undeclared and missing checks still reject it.
+- **Every reader resolves first**: `servicescope.Cover`, `FirstUndeclaredCapability` and `FirstStaleCapability` callers (token exchange and every Virtual Service Scope consumer), `tokenexchange.project` (permit and `granted_capabilities`), `consent.CheckConsent`, the consent read models (`IncludedServices`, grant response) and the memory adapter's `grantReferencesService`. Each passes the resolved entries to the unchanged checks.
+- **Definitions**: `capability.ReferencedIDs(sets, entries)` already returns every capability of the resolved sets, so one `GetByIDs` call still covers Full entries. `resolveGrantCoverage` resolves definitions before the undeclared check, because resolution needs them.
+
+**Rationale**: Full must mean the same set of capabilities on the consent screen, at exchange, in policy and in SQL (Q2: "Full" means one thing wherever Alice sees it). One owner in `capability/rules.go` follows the capability model's rule-ownership table. A resolved Full entry is by construction inside the effective list, so it can never be undeclared or stale while its set is declared.
+
+**Alternatives considered**:
+
+- Resolve to `capability.Effective` without the service-requirement filter. Rejected: an agent with requirements would then receive capabilities that the consent screen never showed as part of Full.
+- Resolve to every capability the *set* offers, as ADR `20261127-190555-capability-model` § 1 sketched ("every capability the set offers"). Rejected by the spec: Full is "every capability that the agent's entry lists" (FR-003, FR-011). The new ADR records the difference (R11).
+
+## R3. SQL readers of included services (FR-011, DB-001)
+
+**Decision**: Migration `058_user_grant_full_intent` replaces the view `user_grant_included_services` with one that also resolves Full entries in SQL, using the same rule as R2:
+
+- explicit entries: as in `057`;
+- Full entries: the agent's entry for the set (`agents.permission_sets` element with the same `permission_set_id`); its `capabilities[].capability_id` restricted to `permission_set_capabilities` of the set, or every `permission_set_capabilities` row of the set when the agent entry has no list; then, when `agents.service_requirements` is a non-empty array, minus every capability that has a `capability_service_scopes.service_id` outside it.
+
+The three readers keep reading only the view: `CountAgentsByPrincipalAndServiceID`, `ListByPrincipalAndServiceID` and the dependent-agents query in `postgres/thirdparty_provider.go`.
+
+**Rationale**: The view is the only SQL form of derived included services (capability-model data-model § Rule ownership). Changing it keeps every reader correct with one definition. A parity integration test compares the view with `capability.IncludedServices(ResolveGrantEntries(…))` over the same fixtures, so the Go and SQL forms cannot drift unnoticed.
+
+**Alternatives considered**: Moving those readers to Go would load every grant of a principal to answer a count, and it would change three repository methods that are not about Full intent.
+
+**Capability deletion**: `CountActiveGrantsReferencingCapability` still matches explicit IDs only, and that is correct. A capability can be deleted only after no set includes it (`RESTRICT` on `permission_set_capabilities`), and a Full entry then resolves without it (spec edge case "Operator removes a capability"). No change is needed.
+
+## R4. Down migration (DB-001)
+
+**Decision**: `058` down refuses, with `RAISE EXCEPTION` and a count-only message, when any `user_grants.granted_permission_sets` element has `"full": true`. Otherwise it restores the `057` view.
+
+**Rationale**: This rule came from planning, not from a clarification answer, so it is decision D2 and needs explicit approval. Converting intent to its current resolution would freeze a widening contract into a fixed list, and dropping the entry would narrow. Either would silently change a grant, so the down migration refuses, as capability-model D6 does for unrepresentable data. The remediation (revoke the affected grants, or have users approve again) goes in the upgrade notes.
+
+## R5. End-user API version and request shape (FR-008, FR-009, API-001)
+
+**Decision**: End-user API `2.2.0` → `2.3.0`, additive. The full contract is in [contracts/enduser-api.md](contracts/enduser-api.md).
+
+- **Grant request**: each value of `granted_permission_sets` is either the existing array of service IDs (deprecated, keeps capability-model FR-010 meaning including both rules) or a new `CapabilitySelection` object, `{"full": true}` or `{"granted_capability_ids": [...]}`. A request that mixes the two forms across sets is rejected with `400`.
+- **Grant response**: `UserGrant.granted_permission_sets` keeps its meaning (derived included services, now with Full resolved). A new required member `capability_selections` maps each granted set to `{full, granted_capability_ids}`, where the IDs are the resolved capabilities.
+- **Agent detail**: `PermissionSetWithRequirement` gains `capabilities[]`. Each entry has `id`, `name`, `description`, `read_only`, `requirement_type` (effective, for this agent), `group` (`id`, `name`) and `service_ids`, in set order. Only capabilities that the agent may request are listed (FR-001, FR-010).
+- **Requested-service coverage**: `CoveringPermissionSet` gains `covering_capabilities[]` of `{capability_id, supplied_required_scopes}`, so the SPA's Save gate can judge a capability selection (R9).
+- **Errors**: a new `error` value `invalid capability selection`, `400`, whose `message` names the permission set and the offending capability ID (US2.4). The envelope is the existing `ErrorResponse`, not RFC 7807, so the spec's US2.4 says "error response".
+
+**Rationale**: Every change is a new member or a new alternative of an existing value, so 2.2.0 clients keep working. ARCHITECTURE.md § 5 and the 2.1.0 and 2.2.0 precedents treat that as a minor bump. Keeping the array form costs one branch in the handler. It is safe because capability-model FR-010 never grants a capability that needs an excluded service, so dropping it would be API tidiness only (spec FR-009).
+
+**Alternatives considered**:
+
+- **3.0.0**, replacing the array form: clean, but breaks any client that still posts service IDs, with no security gain.
+- **Allow mixing forms per set**: makes the stored grant depend on two validators in one request and gives no client a benefit, because the SPA sends one form.
+- **Expose canonical IDs in the consent API**: unnecessary. The SPA needs UUIDs only, and canonical IDs are policy keys (capability model).
+
+## R6. Selection validation and storage (FR-004, FR-008, SR-003)
+
+**Decision**: `consent.Service.GrantConsent` takes a per-set selection union. Selection-form requests are validated in the domain, before every existing check (mandatory sets, requested services, active sessions):
+
+1. The set must be declared by the agent (existing `ErrGrantValidation`).
+2. `effective := capability.EffectiveWithinRequirements(...)`.
+3. Explicit IDs must be non-empty, have no duplicates, be a subset of `effective`, and include every capability in `effective` that is mandatory. Otherwise the request fails with `ErrInvalidCapabilitySelection`, naming the set and the first offending ID.
+4. When the explicit IDs equal `effective` as a set, the stored entry is Full intent (Q2). `{"full": true}` is always stored as Full intent.
+5. An optional set with no entry in the request is switched off. A mandatory set must be present (existing `ErrMissingMandatoryPS`).
+
+The included services that later checks need (`ValidateSubmission`, `validateRequestedServices`) are taken from the resolved selection, through `capability.IncludedServices`. `grantMatchesRequest` compares the stored forms, so re-approving an unchanged Full selection is still a no-op.
+
+**Rationale**: The rules are domain invariants (Principle VI). Placing them in `consent` next to the existing derivation keeps the handler a decoder. The pure parts — equality to Full and subset and mandatory checks — go in `capability/rules.go` as `ValidateSelection` and `IsFullSelection`, so the SPA's logic has one server-side owner to mirror in tests.
+
+## R7. Missing mandatory capability (FR-012)
+
+**Decision**:
+
+- **Exchange and permit**: a new pure check `servicescope.FirstMissingMandatoryCapability(agent, resolvedEntries, sets, defs)` returns the first capability that is mandatory in `EffectiveWithinRequirements` and absent from an explicit entry. `Cover` treats it like a stale capability: `CoveragePermissionSetMissing`. `resolveGrantCoverage` maps it to the existing `access_denied` with detail `grant_permission_set_missing`, the consent `error_uri` and `Diagnostic.WithCapability(missing ID)`.
+- **OAuth2 authorize and impersonation**: `consent.CheckConsent` runs the same check after the undeclared check and returns a new internal reason `ports.ConsentMandatoryCapabilityMissing`. `oauth2.Service` handles it like `ConsentPermissionSetUndeclared`, so the user goes to the consent screen. Impersonation treats it as consent required, as for an undeclared set.
+
+**Rationale**: FR-012 requires the stale-capability response. Reusing `grant_permission_set_missing` keeps the AuthZEN denial enum and the `/oauth2/token` contract unchanged, which is the capability model's R7 precedent. A Full entry never trips the check, because it resolves to the current effective list.
+
+**Alternatives considered**: A new detail code (`grant_capability_required_missing`) would extend the AuthZEN denial enum and ExtProc's denial mapping, an end-user API change the spec does not ask for.
+
+## R8. A Full-intent service without a session (FR-013)
+
+**Decision**: No new code path. After R2, coverage succeeds for every service of the resolved grant. Exchange for a service without a usable session already fails at token-exchange step 10 with `invalid_grant` and `oauth2session.ServiceAuthorizeURL(service)`, under ADR `20261106-141214-service-session-recovery-return`, which governs the return target since it superseded the fixed `/sessions` return of ADR `044-service-specific-session-recovery-url`. Exchange for other services is unaffected, because coverage and session checks are per requested service.
+
+- `CheckConsent` reports `ConsentIncludedSessionMissing` for the new service once Full resolves to it. The OAuth2 authorize flow already treats that as a login to complete, not as new consent. This matches FR-013, which forbids requiring new consent but not a login.
+- The delegation detail lists every service of the resolved capabilities and marks those without an active session "Not connected" with a Login action (FR-007), reusing the consent page's login flow.
+
+**Spec correction**: FR-013 and its edge case cited ADR `044-service-specific-session-recovery-url`. They now cite `20261106-141214-service-session-recovery-return`.
+
+## R9. Requested services (Virtual Service Scopes) on a capability screen
+
+**Context**: When an agent asks for a service through a Virtual Service Scope, the consent page groups the permission-set rows under "{agent} is asking for {service}". The Save gate needs the selected covering sets' `supplied_required_scopes`. Both ADR `20261106-141214-virtual-service-scopes` and its revisions are Accepted.
+
+**Decision**:
+
+- The requested-service group keeps its heading, which names the requested service. That is the agent's own request and the user must know which login it needs. It is an explicit exception to FR-001's "no service names on the permissions card", which applies to permission-set rows and capability checkboxes. The exception needs approval (decision D4), and FR-001 then gets one sentence naming it.
+- Coverage moves to capability granularity. The broker computes `covering_capabilities[].supplied_required_scopes` with the same `ForIncludedServices` contribution rule per capability. The SPA's gate unions the supplied scopes of the checked capabilities in included covering sets. The server-side `validateRequestedServices` stays authoritative and evaluates the resolved selection (R6).
+
+**Rationale**: Removing the heading would hide which login the agent requested. Keeping per-set coverage would let a user uncheck the one capability that supplies the requested scope while the gate still showed "Permission set on".
+
+## R10. Consent screen and delegation detail in the SPA (FR-001–FR-007)
+
+**Decision**:
+
+- **One page, two modes**: `/agents/:agentId` (`AgentGrantDetailPage`) renders the delegation detail (State E) when an active grant exists, and the consent form otherwise. **Change permissions** switches to the form, rebuilt from `capability_selections` (FR-007, US4.2). The validity control moves into the form. This changes today's behavior, where a granted agent opens straight into the editable form (decision D5).
+- **Selection state**: a pure module `web/src/components/consent/capabilitySelection.ts` computes the presets, the derived row state (Read-only, Full, Custom), the global state (on, off, Partly), Read-only mode on and off, "Keeps write access", the services needed and the request body. Vitest covers it table-driven, mirroring the server rules of R6.
+- **Global switch**: the design-system `Switch` stays boolean. When the derived state is Partly, the switch shows off, and a visible `Badge` "Partly" with an icon is linked through `aria-describedby`. Switching it on applies Read-only mode. ARIA `role="switch"` does not support `aria-checked="mixed"`, so this is the "equivalent pattern" the spec allows. No tri-state primitive is added (decision D6).
+- **Preset control**: a new design-system primitive `SegmentedControl` in `web/src/design-system/components/inputs/` with radiogroup semantics, roving focus, arrow keys, CVA variants, a Storybook story that passes the a11y addon, and Vitest tests. No existing primitive fits: `Tabs` has tab semantics, and `Radio` has no group. It is reusable beyond consent, so Principle XI puts it in the design system.
+- **Capabilities**: the existing `Accordion` for the expand control; the design-system `Checkbox` per capability under a group heading (`h4`). A locked mandatory capability is a disabled checkbox with the description "Required by this agent", announced through `aria-describedby`. The include toggle of optional sets moves from the hand-rolled switch to the design-system `Switch`, keeping the accessible name "Toggle {set}" that the page objects use.
+- **Removed from the card**: the service chips and per-service include switches (FR-001). `components/consent/ScopeList.tsx` is already unused, so it is left alone (scope rule).
+- **Selection preservation**: `saveConsentSelections` and `loadConsentState` store the capability selection instead of the included-service map, so a selection survives the OAuth login round trip.
+
+## R11. Architecture decision record
+
+**Decision**: A new ADR `adrs/YYYYMMDD-HHMMSS-consent-capability-selection.md`, created in Phase 2a with status Proposed and Accepted in this feature's PR (Principle II). It records:
+
+- the Full intent marker and its resolution rule (R2), which differs from the "every capability the set offers" sketch in ADR `20261127-190555-capability-model` § 1;
+- the exception to the capability model's "no user gains access they did not grant": the operator's change to an agent's entry is the authorizing act for Full intent grants, and grant audit events record Full intent (SR-004);
+- the fail-closed rule for a missing mandatory capability (R7);
+- end-user API 2.3.0, the deprecated service-array form and the mixing rule (R5);
+- the guarded down migration (R4);
+- the consent-screen claims bound to the capability model's gateway-enforcement assumption (SR-002).
+
+It extends ADR `20261127-190555-capability-model` and supersedes nothing in it. That ADR states that #580 may add the marker.
+
+## R12. Caches and widening latency (FR-011)
+
+**Decision**: No cache change. A Full intent widening reaches policy and the upstream token within the existing bounds:
+
+- the capability resolver and permission-set caches (60 s TTL);
+- the ExtProc permit freshness (≤60 s, ADR `048-authzen-delegation-pip`);
+- the ExtProc token cache entry lifetime (ADR `012-extproc-in-memory-token-cache`).
+
+`ExchangeResultBinding` includes the resource scope set, so a widened scope set never reuses a narrower result. The grant's `updated_at` does not change on a widening, because the stored grant does not change. The spec's "next token exchange" wording means the first exchange after these caches expire.
+
+## R13. Observability and audit (SR-004, Principle XV)
+
+**Decision**: [contracts/observability.md](contracts/observability.md).
+
+- `consent.grant.created`, `.updated` and `.revoked` already log the stored `granted_permission_sets`. A Full entry serializes as `{"permission_set_id", "full": true}`, which records Full intent as such (SR-004). No new event.
+- A rejected selection is not logged, matching other consent validation failures.
+- FR-012 failures use the existing grant-authorization diagnostic with `capability_id`.
+- No new span, span attribute or metric. Migration `058` adds no repository method.
+
+## R14. Configuration
+
+**Decision**: No configuration parameter, so `internal/ports/config.go`, `docs/configuration.md`, `examples/config/`, `configs/` and the Helm chart do not change.
+
+## R15. Tests that exercise retired UI
+
+**Decision**: Playwright tests and page-object methods that drive per-service include switches move to capability checkboxes. The affected tests are in `permission_sets_frontend_test.go` ("Mixed Service Requirements", "ServiceScope requirement_type overrides optional SR") and `selection_preservation_test.go`, with `ExcludePermissionSetService` and `IsPermissionSetServiceExcluded` in `tests/e2e/pages/consent_page.go`. Each rewritten test keeps its spec reference and states the capability equivalent of the behavior it covered. A test whose behavior no longer exists, such as excluding one service of a set, is replaced by the US1.5 test, and its spec reference names this spec (decision D7).
+
+## Deferred findings (not tasks of this feature)
+
+These predate the feature. Under Feature Scope rules, ask the user whether to file issues.
+
+- `agent_detail_handler.go` emits snake_case agent metadata, `service_requirements[]` and no `available_services`, while `api/enduser/openapi.yaml` documents camelCase fields and `available_services` (end-user API report, 2026-12-04).
+- `Checkbox.tsx` claims indeterminate support in its header comment but implements none.
+- The empty-object grant revoke documented in the OpenAPI has no handler branch (already deferred by the capability model).

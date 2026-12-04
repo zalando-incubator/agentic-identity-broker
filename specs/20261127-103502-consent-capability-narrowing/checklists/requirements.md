@@ -24,7 +24,7 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
@@ -32,6 +32,7 @@
 ## Notes
 
 - `/speckit-clarify` resolved FR-004: Full is stored as Full intent (FR-004, FR-011). Feature 1 is already implemented (migrations `055`–`057`), so this feature adds the grant field itself in a new migration (DB-001). Existing explicit-ID grants are not migrated to Full intent.
-- FR-011, FR-012 and FR-013 (later operator changes to an agent's entry) are covered in Edge Cases only; no numbered acceptance scenario or E2E mapping tests them yet. Add scenarios before `/speckit-tasks`.
+- `/speckit-plan` added User Story 5 (US5.1–US5.4) and Journey 4 for FR-011–FR-013 (plan decision D9).
+- FR-001 may gain one exception for requested-service group headings once plan decision D4 is approved.
 - This feature depends on [Capability Model for Permission Sets](../../20261127-140720-capability-model/spec.md). The capability model, migration, Admin API, token-exchange scope derivation and policy input are specified there.
 - The HTTP exchange and policy-input examples are named on purpose. Constitution XIII–XIV require concrete journeys. Exact schemas are left to `/speckit-plan` (API-001).
