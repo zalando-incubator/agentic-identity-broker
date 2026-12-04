@@ -24,7 +24,7 @@ After approval, users can review what they granted and withheld, and change it.
 
 - Q: A grant made before this feature, under #579, stores explicit capability IDs that may happen to equal the agent's Full list. Should it stay a fixed list until Alice approves again, or become Full intent when this feature ships? → A: It stays fixed (option A). No migration converts it. The rebuilt consent screen shows **Full**, and approving there stores Full intent. Until then, the delegation detail shows **Full** with the note "Fixed at approval. New capabilities need your approval".
 - Q: If an operator later makes a capability mandatory for an agent, or adds a new mandatory one, and Alice's stored grant is a fixed list that lacks it, what happens when the agent next uses that grant? → A: Fail closed (option A). Token exchange and permit resolution deny the grant with the same response and consent-page error URI as for a stale capability. Alice approves again with the new mandatory capability locked on. Full intent entries are unaffected, because they resolve to the current list (FR-011).
-- Q: If Alice's Full intent grant picks up a newly added capability that needs a service she has never connected, what happens to the grant and to that service? → A: The grant stays valid, and the new service waits for a login (option A). Exchange for services she already connected works as before. Exchange for the new service fails with the existing missing-session response and its session-recovery `error_uri` (ADR `044-service-specific-session-recovery-url`). The delegation detail lists the service as "Not connected" with a Login action.
+- Q: If Alice's Full intent grant picks up a newly added capability that needs a service she has never connected, what happens to the grant and to that service? → A: The grant stays valid, and the new service waits for a login (option A). Exchange for services she already connected works as before. Exchange for the new service fails with the existing missing-session response and its session-recovery `error_uri` (ADR `20261106-141214-service-session-recovery-return`). The delegation detail lists the service as "Not connected" with a Login action.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -73,7 +73,7 @@ The screen shows that her selection is custom, and the agent can do exactly what
 1. **US2.1 — Group headings and locked mandatory entries**: **Given** the consent screen for Workspace Assistant, **When** Alice expands the Google Workspace row, **Then** she sees the headings Calendar, Drive and Chat, each with its capabilities as checkboxes. *View events* is checked, disabled, and marked required, because the agent's entry made it mandatory.
 2. **US2.2 — Custom and Partly states**: **Given** Read-only mode is on, **When** Alice additionally checks *Create and edit events*, **Then** the row shows **Custom** and the global switch shows **Partly**. Approving stores four capability IDs: *View events*, *Create and edit events*, *View and download files*, and *Read messages*.
 3. **US2.3 — Presets are derived, not stored**: **Given** Alice checks, in a custom selection, exactly the capabilities of the set's read-only preset, **When** the screen recomputes, **Then** the row shows **Read-only** instead of **Custom**. The stored grant is identical to one approved through the preset. Likewise, a hand-checked selection equal to the Full preset shows **Full** and is stored as Full intent (FR-004).
-4. **US2.4 — Invalid selections are rejected**: **Given** a grant request that omits a capability mandatory for the agent, includes a capability that the set does not include, or repeats a capability, **When** the broker receives it, **Then** the broker rejects it with `400` and a problem detail that names the offending entry. The previous grant remains unchanged.
+4. **US2.4 — Invalid selections are rejected**: **Given** a grant request that omits a capability mandatory for the agent, includes a capability that the set does not include, or repeats a capability, **When** the broker receives it, **Then** the broker rejects it with `400` and an error response whose message names the offending entry. The previous grant remains unchanged.
 
 ### User Story 3 - Withheld Capabilities Are Denied at the Gateway (Priority: P1)
 
@@ -103,12 +103,27 @@ Alice reopens an agent from *My Agent Delegations*. She sees what the agent may 
 1. **US4.1 — Complete summary**: **Given** Alice approved the grant from US2.2, **When** she opens Workspace Assistant from My Agent Delegations, **Then** she sees, under *Google Workspace* marked **Custom**: Calendar "View events · Create and edit events", Drive "View and download files", and Chat "Read messages". A "Not granted" line lists *Delete events*, *Create and edit files*, *Share files*, and *Send messages*. Connected accounts appear in their own section.
 2. **US4.2 — Change permissions restores the selection**: **Given** the same page, **When** Alice chooses Change permissions, **Then** the consent screen opens with the same four capabilities checked. It shows the Custom and Partly states, and *View events* stays locked.
 
+### User Story 5 - A Grant Follows Later Changes to the Agent as Alice Chose (Priority: P2)
+
+An operator changes an agent's entry after Alice consented. A set that Alice approved at Full follows the change. A fixed selection does not widen, and a new mandatory capability that it lacks sends her back to the consent screen.
+
+**Why this priority**: Full intent widens grants without the user acting (SR-004). These scenarios pin the widening and every fail-closed path that FR-011 to FR-013 define.
+
+**Independent Test**: Approve Workspace Assistant at Full and at Read-only for two users, change the agent's entry through the Admin API, then exchange tokens and open the delegation detail for both.
+
+**Acceptance Scenarios**:
+
+1. **US5.1 — Full intent picks up an added capability**: **Given** Alice approved Google Workspace at Full, so the grant holds Full intent, **When** the operator adds *Manage spaces* (`google-chat-spaces`, `read_only: false`, scope `chat.spaces`) to the set and to Workspace Assistant's entry, **Then** the next token exchange for Google also requests `chat.spaces`, policy receives a `google-chat-spaces` reference, and the delegation detail lists *Manage spaces* under Chat. Alice took no action (FR-011).
+2. **US5.2 — A fixed list does not widen**: **Given** Bob's grant from Feature 1 explicitly holds the eight capability IDs, **When** he opens the delegation detail, **Then** it shows **Full** with the note "Fixed at approval. New capabilities need your approval". **When** the operator then adds *Manage spaces* as in US5.1, **Then** Bob's exchange requests no `chat.spaces`, policy receives no `google-chat-spaces` reference, and the delegation detail shows **Custom** with *Manage spaces* under "Not granted" (FR-004, FR-007).
+3. **US5.3 — A missing mandatory capability fails closed**: **Given** Carol's Read-only grant, approved as Alice's is in US1.2, **When** the operator makes *Create and edit events* mandatory in Workspace Assistant's entry, **Then** token exchange for Google returns `403` `access_denied` with the consent-page `error_uri`. The consent screen shows *Create and edit events* checked and locked, and after Carol approves, exchange succeeds again (FR-012).
+4. **US5.4 — Full intent waits for a new login**: **Given** Alice's Full intent grant from US5.1, **When** the operator adds *Join meetings* (`zoom-meetings-join`), which needs service *Zoom*, to the set, the agent's entry and the agent's service requirements, **Then** exchange for Google still succeeds, exchange for Zoom returns `400` `invalid_grant` with the session-recovery `error_uri`, and the delegation detail lists Zoom as "Not connected" with a Login action (FR-013).
+
 ### Edge Cases
 
 - **Operator adds a capability to the agent's entry after Alice consented**: If Alice's entry for that set is stored as Full intent, the new capability is granted at the next token exchange, without new consent, even if it writes. Its scopes are requested, and policy receives its canonical ID. If the entry holds explicit IDs (Read-only or Custom), the new capability is not granted. See FR-004 and FR-011.
 - **Operator removes a capability from the agent's entry or the set after Alice consented to Full**: A Full intent entry resolves without it, and token exchange does not fail closed. An explicit-ID entry that references it fails closed, as Feature 1 specifies for stale IDs.
 - **Operator makes a capability mandatory for the agent after Alice consented**: This covers tightening a listed capability to mandatory and adding a new mandatory one. A Full intent entry picks it up at the next read (FR-011). An explicit-ID entry that lacks it fails closed at token exchange and permit resolution, with the consent-page error URI. The rebuilt consent screen shows the capability checked and locked, and approving restores the grant (FR-012).
-- **Full intent picks up a capability that needs a service Alice never connected**: The grant stays valid. Exchange for services she already connected works as before. Exchange for the new service fails with the existing missing-session response and its session-recovery `error_uri` (ADR `044-service-specific-session-recovery-url`). The delegation detail lists that service as "Not connected" with a Login action (FR-007, FR-013).
+- **Full intent picks up a capability that needs a service Alice never connected**: The grant stays valid. Exchange for services she already connected works as before. Exchange for the new service fails with the existing missing-session response and its session-recovery `error_uri` (ADR `20261106-141214-service-session-recovery-return`). The delegation detail lists that service as "Not connected" with a Login action (FR-007, FR-013).
 - **A capability that is mandatory and writes, inside a mandatory set**: Read-only mode cannot remove it, and the set cannot be switched off. The row shows **Keeps write access**, and the global switch shows **Partly** instead of on (FR-002, FR-005).
 - **Every optional capability of a set is unchecked**: The set's entry still contains its mandatory capabilities. An optional set with no mandatory capabilities and nothing checked counts as switched off and has no entry.
 - **A capability needs two services**: Both services appear in Connect Your Accounts while the capability is checked.
@@ -118,11 +133,12 @@ Alice reopens an agent from *My Agent Delegations*. She sees what the agent may 
 
 ## Concrete Example Journeys *(mandatory)*
 
-All IDs, tokens and accounts are synthetic. All times are 2026-11-27 UTC.
+All IDs, tokens and accounts are synthetic. Journeys 1–3 take place on 2026-11-27 and Journey 4 on 2026-11-28, all times UTC.
 
 **Cast** (used by every journey):
 
 - User Alice, `alice@example.com`, asserted by the pre-authentication proxy as `X-Remote-User`. Her Google account is `alice@gmail.com`.
+- Users Bob (`bob@example.com`) and Carol (`carol@example.com`) appear only in User Story 5 and Journey 4. Bob consented to Workspace Assistant before this feature shipped, and Carol approved it in read-only mode.
 - Agent *Workspace Assistant* `550e8400-e29b-41d4-a716-446655440000` (canonical `workspace-assistant`). Its mandatory entry for *Google Workspace* lists all eight capabilities and tightens *View events* to mandatory.
 - Agent *Ops Copilot* `550e8400-e29b-41d4-a716-446655440001`. It has entries for *GitHub Repositories* (mandatory), *Incident Timeline* (optional), and *Slack Notifications* (optional).
 - Service *Google* `880e8400-e29b-41d4-a716-446655440010` (canonical `google`).
@@ -480,6 +496,46 @@ annotation "Disappears if Alice switches\nSlack Notifications off." target="slac
 
 **Observable result**: The grant has entries for GitHub Repositories and Incident Timeline only. Policy receives `"granted_capabilities": [{ "id": "9a7e0000-0000-4000-8000-000000000011", "canonical_id": "github-repo-read" }, { "id": "9a7e0000-0000-4000-8000-000000000012", "canonical_id": "pagerduty-incidents-view" }]`. The broker never requests Slack scopes for this grant.
 
+### Journey 4 — An operator changes Workspace Assistant after Alice consented (User Story 5, Scenarios US5.1, US5.3)
+
+**Cast additions**: Capability *Manage spaces* `9a7e0000-0000-4000-8000-000000000009` (`google-chat-spaces`, group Chat, `read_only: false`, scope `chat.spaces`).
+
+**Step 1 — 2026-11-28 09:00:00: Alice approves Google Workspace at Full**. The request carries the Full marker, and the broker stores Full intent (FR-004):
+
+```http
+POST /api/consent/agents/550e8400-e29b-41d4-a716-446655440000/grants HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+Content-Type: application/json
+
+{ "granted_permission_sets": { "770e8400-e29b-41d4-a716-446655440001": { "full": true } } }
+```
+
+**Step 2 — 10:00:00: the operator adds *Manage spaces* to the set and to the agent's entry** through the Admin API 4.0.0.
+
+**Step 3 — 10:05:00: the agent exchanges a token for Google (US5.1)**. The broker requests `calendar.readonly calendar.events drive.readonly drive.file drive chat.messages.readonly chat.messages.create chat.spaces`, capped by the service-requirement ceiling. Policy receives nine references, including `{ "id": "9a7e0000-0000-4000-8000-000000000009", "canonical_id": "google-chat-spaces" }`. Alice did nothing.
+
+**Step 4 — 11:00:00: the operator makes *Create and edit events* mandatory in the agent's entry (US5.3)**. Alice's Full intent entry already holds it. Carol's Read-only grant, stored as explicit IDs, does not:
+
+```http
+POST /oauth2/token HTTP/1.1
+Host: broker.example.com
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=eyJ...carol&...
+
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+
+{
+  "error": "access_denied",
+  "error_description": "grant references a missing permission set; re-consent required",
+  "error_uri": "https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+**Observable result**: Carol opens the `error_uri`, sees *Create and edit events* checked and locked, and approves. Her next exchange succeeds.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -497,11 +553,11 @@ annotation "Disappears if Alice switches\nSlack Notifications off." target="slac
 **Grant**
 
 - **FR-008**: The end-user grant request MUST carry the per-set capability selection, as explicit capability IDs or a Full marker. The broker MUST store it as Feature 1's granted capabilities, with Full intent where FR-004 requires it. The broker MUST reject, with `400` and no change, a grant that omits a capability mandatory for the agent, includes a capability outside the agent entry's list, or repeats a capability.
-- **FR-009**: Whether Feature 1's included-service request shape remains accepted next to the new shape MUST be decided with the end-user API version in `/speckit-plan`. This is a question of API tidiness and versioning, not security: Feature 1's FR-010 never grants a capability that needs an excluded service. If the shape remains, it keeps Feature 1's FR-010 meaning, including both rules: a service counts as required when a capability mandatory for the agent needs it, and including a service grants every listed capability whose services are all included.
+- **FR-009**: Whether Feature 1's included-service request shape remains accepted next to the new shape MUST be decided with the end-user API version in `/speckit-plan` (decision D1 in plan.md). This is a question of API tidiness and versioning, not security: Feature 1's FR-010 never grants a capability that needs an excluded service. If the shape remains, it keeps Feature 1's FR-010 meaning, including both rules: a service counts as required when a capability mandatory for the agent needs it, and including a service grants every listed capability whose services are all included.
 - **FR-010**: The agent detail returned to the consent screen MUST expose, for each set, the capability entries that the agent may request, with group name, capability name, description, effective requirement, read-only flag, and the services each capability needs.
 - **FR-011**: Every reader of a Full intent entry MUST resolve it to the capabilities that the agent's entry lists at the time of reading. This covers token exchange, permit resolution, policy input, the delegation detail and the consent screen. An agent entry without a capability list resolves to every capability in the set, as Feature 1 specifies. Capabilities added later are therefore granted without new consent, and capabilities removed later drop out without failing closed.
 - **FR-012**: Token exchange and permit resolution MUST fail closed when an explicit-ID grant entry lacks a capability that is now mandatory for the agent. The response and consent-page error URI MUST be the same as Feature 1 uses for a stale capability. The broker MUST NOT add the missing capability to the grant on its own.
-- **FR-013**: When Full intent resolves to a capability that needs a service the user has not connected, the grant MUST remain valid for every other service. Token exchange for that service MUST fail with the existing missing-session response and session-recovery `error_uri` (ADR `044-service-specific-session-recovery-url`). It MUST NOT require new consent.
+- **FR-013**: When Full intent resolves to a capability that needs a service the user has not connected, the grant MUST remain valid for every other service. Token exchange for that service MUST fail with the existing missing-session response and session-recovery `error_uri` (ADR `20261106-141214-service-session-recovery-return`). It MUST NOT require new consent.
 
 ### Domain Model
 
