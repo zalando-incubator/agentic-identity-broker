@@ -13,7 +13,6 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
@@ -166,18 +165,17 @@ func classifySpanError(err error) spanErrorType {
 // Service implements the business logic for tool approval operations.
 // It depends on ports (repository interfaces), never on concrete adapter types.
 type Service struct {
-	approvals    ports.ToolApprovalRepository
-	queries      ports.ToolApprovalQueryRepository
-	metrics      ports.ToolApprovalMetricsRepository
-	syncState    ports.ApprovalSyncStateRepository
-	agents       ports.AgentRepository
-	rateLimiter  *ApprovalRateLimiter
-	creationMu   sync.Mutex
-	broadcaster  *ApprovalSyncBroadcaster
-	pendingTTL   time.Duration
-	publicURL    string
-	logger       *slog.Logger
-	pendingGauge metric.Int64UpDownCounter
+	approvals   ports.ToolApprovalRepository
+	queries     ports.ToolApprovalQueryRepository
+	metrics     ports.ToolApprovalMetricsRepository
+	syncState   ports.ApprovalSyncStateRepository
+	agents      ports.AgentRepository
+	rateLimiter *ApprovalRateLimiter
+	creationMu  sync.Mutex
+	broadcaster *ApprovalSyncBroadcaster
+	pendingTTL  time.Duration
+	publicURL   string
+	logger      *slog.Logger
 }
 
 // NewService creates a new approval service with the given dependencies.
@@ -193,23 +191,17 @@ func NewService(
 	publicURL string,
 	logger *slog.Logger,
 ) *Service {
-	meter := otel.Meter("approval")
-	pendingGauge, _ := meter.Int64UpDownCounter("approvals_pending_total",
-		metric.WithDescription("Number of pending tool approvals"),
-		metric.WithUnit("{approval}"),
-	)
 	return &Service{
-		approvals:    approvals,
-		queries:      queries,
-		metrics:      metrics,
-		syncState:    syncState,
-		agents:       agents,
-		rateLimiter:  rateLimiter,
-		broadcaster:  broadcaster,
-		pendingTTL:   pendingTTL,
-		publicURL:    publicURL,
-		logger:       logger,
-		pendingGauge: pendingGauge,
+		approvals:   approvals,
+		queries:     queries,
+		metrics:     metrics,
+		syncState:   syncState,
+		agents:      agents,
+		rateLimiter: rateLimiter,
+		broadcaster: broadcaster,
+		pendingTTL:  pendingTTL,
+		publicURL:   publicURL,
+		logger:      logger,
 	}
 }
 
@@ -272,7 +264,7 @@ func (s *Service) GetApproval(ctx context.Context, approvalID id.ApprovalID, act
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
 			attribute.String("approval.id", approvalID.String()),
-			attribute.String("approval.principal", string(actingPrincipal)),
+			actingPrincipal.SpanAttribute("approval.principal"),
 		),
 	)
 	defer func() { endSpan(ctx, span, err) }()
@@ -317,7 +309,7 @@ func (s *Service) ApproveApproval(ctx context.Context, approvalID id.ApprovalID,
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
 			attribute.String("approval.id", approvalID.String()),
-			attribute.String("approval.principal", string(actingPrincipal)),
+			actingPrincipal.SpanAttribute("approval.principal"),
 			attribute.String("approval.tool_name", approval.ToolName),
 			attribute.String("approval.persistence", string(req.Persistence)),
 		),
@@ -347,7 +339,6 @@ func (s *Service) ApproveApproval(ctx context.Context, approvalID id.ApprovalID,
 	if err != nil {
 		return nil, s.resolveApprovalMutationError(ctx, approvalID, err)
 	}
-	s.pendingGauge.Add(ctx, -1, metric.WithAttributes(attribute.String("agent_id", result.AgentID.String())))
 	if err := s.syncApprovalMutation(ctx); err != nil {
 		return nil, err
 	}
@@ -435,7 +426,7 @@ func (s *Service) DenyApproval(ctx context.Context, approvalID id.ApprovalID, ac
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
 			attribute.String("approval.id", approvalID.String()),
-			attribute.String("approval.principal", string(actingPrincipal)),
+			actingPrincipal.SpanAttribute("approval.principal"),
 		),
 	)
 	defer func() { endSpan(ctx, span, err) }()
@@ -455,11 +446,6 @@ func (s *Service) DenyApproval(ctx context.Context, approvalID id.ApprovalID, ac
 	if err != nil {
 		return nil, s.resolveApprovalMutationError(ctx, approvalID, err)
 	}
-
-	// Track pending approval resolution
-	s.pendingGauge.Add(ctx, -1, metric.WithAttributes(
-		attribute.String("agent_id", result.AgentID.String()),
-	))
 
 	if err := s.syncApprovalMutation(ctx); err != nil {
 		return nil, err
@@ -487,7 +473,7 @@ func (s *Service) CreatePendingApproval(ctx context.Context, req CreateApprovalR
 	ctx, span := startLifecycleSpan(ctx, "approval.created", req.OpenTelemetryTraceparent,
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
-			attribute.String("approval.principal", string(req.Principal)),
+			req.Principal.SpanAttribute("approval.principal"),
 			attribute.String("approval.agent_id", req.AgentID.String()),
 			attribute.String("approval.tool_name", req.ToolName),
 		),
@@ -581,11 +567,6 @@ func (s *Service) CreatePendingApproval(ctx context.Context, req CreateApprovalR
 	isNew := result.ID == approvalID
 
 	if isNew {
-		// Track pending approval creation
-		s.pendingGauge.Add(ctx, 1, metric.WithAttributes(
-			attribute.String("agent_id", req.AgentID.String()),
-		))
-
 		if err := s.syncApprovalMutation(ctx); err != nil {
 			return nil, err
 		}
@@ -894,7 +875,7 @@ func (s *Service) ListPendingApprovals(ctx context.Context, principal id.Princip
 	ctx, span := otel.Tracer("approval").Start(ctx, "approval.list_pending",
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
-			attribute.String("approval.principal", string(principal)),
+			principal.SpanAttribute("approval.principal"),
 		),
 	)
 	defer func() { endSpan(ctx, span, err) }()
@@ -923,7 +904,7 @@ func (s *Service) ListPermanentApprovals(ctx context.Context, principal id.Princ
 	ctx, span := otel.Tracer("approval").Start(ctx, "approval.list_permanent",
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(
-			attribute.String("approval.principal", string(principal)),
+			principal.SpanAttribute("approval.principal"),
 		),
 	)
 	defer func() { endSpan(ctx, span, err) }()

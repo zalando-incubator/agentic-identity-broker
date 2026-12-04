@@ -99,7 +99,7 @@ stateDiagram-v2
 
 ## Existing domain event, extended
 
-`SessionSweepRun` is the existing `session sweep` audit log record (`session_sweep_handler.go:61-71`). Its fields are unchanged. The same deferred block now also records `session_sweep_duration_seconds{outcome, dry_run}`.
+`SessionSweepRun` is the existing `session sweep` audit log record (`session_sweep_handler.go:61-71`). Its fields are unchanged. The same deferred block now also records `oauth2session.sweep.duration{outcome, dry_run}`.
 
 ## Chart-side concept
 
@@ -108,5 +108,5 @@ stateDiagram-v2
 ## Glossary additions (`ARCHITECTURE.md`, Third-Party OAuth2 Session Management)
 
 - **Session Health State**: The classification of a stored session by access-token expiry (`valid`, `expiring`, `expired`, or `unknown`) and refresh-token usability (`refreshable`). It is derived from the stored expiries, the current time, and the refresh lookahead, and is never stored.
-- **Session Health Snapshot**: Per-service counts of sessions in each Session Health State, computed once per metric export cycle and published as the `oauth2_sessions` gauge.
+- **Session Health Snapshot**: Per-service counts of sessions in each Session Health State, computed once per metric export cycle and published as the `oauth2session.sessions` gauge.
 - **Session Sweep Schedule**: The optional chart-managed CronJob that calls `POST /api/sessions/sweep` on a schedule with operator-supplied request credentials.

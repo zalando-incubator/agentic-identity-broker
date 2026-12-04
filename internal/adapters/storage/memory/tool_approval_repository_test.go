@@ -155,6 +155,37 @@ func TestToolApprovalRepository_RejectsExpiredPendingResolution(t *testing.T) {
 	require.ErrorIs(t, err, ports.ErrNotFound)
 }
 
+func TestToolApprovalRepository_CountPendingByAgent(t *testing.T) {
+	repo := NewToolApprovalRepository()
+	now := time.Now()
+	agentID := id.NewAgentID()
+	otherAgentID := id.NewAgentID()
+	add := func(principal id.Principal, agent id.AgentID, status storage.ApprovalStatus, expiresAt time.Time) {
+		approval := &storage.ToolApproval{
+			ID:          id.NewApprovalID(),
+			Principal:   principal,
+			AgentID:     agent,
+			ToolName:    "read_file",
+			Status:      status,
+			ApprovalURL: "https://broker.example.com/approvals/test",
+			CreatedAt:   now.Add(-time.Minute),
+			ExpiresAt:   expiresAt,
+		}
+		repo.approvals[approval.ID] = approval
+	}
+	add("alice@example.com", agentID, storage.ApprovalStatusPending, now.Add(time.Hour))
+	add("bob@example.com", agentID, storage.ApprovalStatusPending, now.Add(time.Hour))
+	add("alice@example.com", agentID, storage.ApprovalStatusPending, now.Add(-time.Minute))
+	add("alice@example.com", agentID, storage.ApprovalStatusApproved, now.Add(time.Hour))
+	add("alice@example.com", agentID, storage.ApprovalStatusDenied, now.Add(time.Hour))
+	add("alice@example.com", otherAgentID, storage.ApprovalStatusPending, now.Add(time.Hour))
+	add("carol@example.com", id.NewAgentID(), storage.ApprovalStatusPending, now.Add(-time.Minute))
+
+	counts, err := repo.CountPendingByAgent(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, map[id.AgentID]int{agentID: 2, otherAgentID: 1}, counts)
+}
+
 func TestToolApprovalRepository_ListAllActiveOmitsInactiveSessionApproval(t *testing.T) {
 	repo := NewToolApprovalRepository()
 	now := time.Now()

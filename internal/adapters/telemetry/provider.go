@@ -327,11 +327,12 @@ func buildHTTPProviders(ctx context.Context, cfg ports.TelemetryConfig, res *res
 	return tp, mp, lp, nil
 }
 
-// buildTracerProvider constructs a TracerProvider with sampling and batching.
+// buildTracerProvider constructs a TracerProvider with sampling and batching. Principals in span
+// attributes go through the principal policy before export.
 func buildTracerProvider(exp sdktrace.SpanExporter, res *resource.Resource, cfg ports.TelemetryConfig) *sdktrace.TracerProvider {
 	sampler := sdktrace.ParentBased(sdktrace.TraceIDRatioBased(cfg.Traces.SamplingRate))
 	return sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(exp),
+		sdktrace.WithBatcher(newPrincipalSpanExporter(exp, principalPolicy)),
 		sdktrace.WithResource(res),
 		sdktrace.WithSampler(sampler),
 	)

@@ -67,7 +67,7 @@ go test ./tests/integration/ -run 'TestHelmTemplate_SessionSweep' -v
 ginkgo -v --focus-file session_metrics_test.go ./tests/e2e/
 ```
 
-Expected: every scenario in the plan's mapping table passes. The chart render checks need `helm` on `PATH` and skip otherwise. The metrics suite reads `oauth2_sessions`, `session_sweep_duration_seconds`, and `session_sweep_skipped_total` from a ManualReader.
+Expected: every scenario in the plan's mapping table passes. The chart render checks need `helm` on `PATH` and skip otherwise. The metrics suite reads `oauth2session.sessions`, `oauth2session.sweep.duration`, and `oauth2session.sweep.skipped` from a ManualReader.
 
 The run-time behavior of the rendered script is verified by hand. Render the CronJob (step 3), write a token to a file, and run the container command with the default image against a local echo server or the admin server:
 
@@ -89,7 +89,7 @@ kubectl -n <ns> create job --from=cronjob/<fullname>-session-sweep sweep-manual
 kubectl -n <ns> logs job/sweep-manual
 ```
 
-Expected: one JSON summary line and a `Complete` job. The broker logs one `session sweep` audit record with `outcome=completed` and your configured operator principal. Within one export cycle the backend shows `session_sweep_duration_seconds_count` +1 and `oauth2_sessions` series for each service.
+Expected: one JSON summary line and a `Complete` job. The broker logs one `session sweep` audit record with `outcome=completed` and your configured operator principal. Within one export cycle the backend shows the `oauth2session.sweep.duration` count +1 and `oauth2session.sessions` series for each service.
 
 ## 7. Full gate
 

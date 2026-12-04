@@ -69,7 +69,7 @@ oauth2session.background_refresh
 
 - Use lowercase `snake_case` segments separated by dots.
 - Use a constant string. Do not put IDs, URLs, principals, tool names, or other values in a span name. Put values in attributes (section 4).
-- A span name is a contract for trace queries. A rename is a breaking change. Record it in the changelog.
+- A span name is a contract for trace queries. A rename is a breaking change. Record it under `Breaking changes` in the pull request description, as for event identifiers (`LOGGING.md` section 2.2).
 - Exception: the span in the `telemetryhttp` scope is named `http.request`. It describes a protocol call, not a domain operation, and a rename would break existing trace queries.
 
 ### 3.3 Kind
@@ -175,8 +175,6 @@ if err != nil {
 
 A principal is personal data (`coding-standards/LOGGING.md` section 5). Spec 017 SR-001, as amended, permits it on spans only under these rules. Span attributes go through the same central principal policy as log records, so a change to redaction or pseudonymisation reaches both signals in one change.
 
-> **Until #356 lands:** `id.Principal.SpanAttribute` and the span principal policy do not exist yet. Do not add a new principal span attribute until they do. The existing `approval.principal` attributes change in #349. The `telemetrylint` `principal-key` rule rejects each new one (section 9).
-
 1. Set a principal on a span only with `id.Principal.SpanAttribute(key)`. Do not use `attribute.String` with `p.String()` or `string(p)`.
 2. Use a key that ends in `.principal`, for example `approval.principal`. Keys that end in `.principal` are reserved for principals.
 3. The span pipeline that `telemetry.NewProvider` builds renders the value of each reserved key with the principal policy before export. It uses the same policy function as the log handler. It is the only component that renders a principal on a span.
@@ -204,7 +202,7 @@ span.SetAttributes(attribute.String("approval.owner", string(approval.Principal)
 | Set `metric.WithDescription` and `metric.WithUnit` on each instrument. Use UCUM units: `s`, `ms`, `By`, `{request}`, `{session}`. | Units drive exporter naming and dashboards. |
 | Choose the instrument by semantics: `Counter` for a monotonic count, `UpDownCounter` for a value that goes up and down, `Histogram` for a distribution, an observable gauge for a value read from storage. | The instrument kind decides the aggregation. |
 | Record with `context.WithoutCancel(ctx)` when the request can already be canceled. | A canceled context must not drop the measurement. |
-| An observable gauge that queries storage runs one query per export cycle. If the query fails, export no points for that cycle and log at `Warn`. | Precedent: `oauth2_sessions`. |
+| An observable gauge that queries storage runs one query per export cycle. If the query fails, export no points for that cycle and log at `Warn`. | Precedent: `oauth2session.sessions`. |
 
 ### 5.2 Names
 
@@ -219,7 +217,9 @@ approval.pending
 
 - Use lowercase `snake_case` segments separated by dots. Start with the scope.
 - Do not add a unit suffix (`_seconds`) or a `_total` suffix. The unit goes in `WithUnit`. The Prometheus exporter or collector adds suffixes.
-- A metric name is a contract for dashboards and alerts. A rename is a breaking change. Record it in the changelog, and emit the old and the new name for one release.
+- A metric name is a contract for dashboards and alerts, so a rename is a breaking change. Record it under `Breaking changes` in the pull request description, as for event identifiers (`LOGGING.md` section 2.2). List each old and new name in the observability contract, or in the spec when the feature has no contract.
+- Rename in one change, and do not emit the old name next to the new one. Before the pull request merges, change each dashboard and alert that uses the metric to query both names. Each instance emits only one of them, so the result stays correct while old and new instances run side by side. Remove the old name from the queries once the metric backend no longer retains its data.
+- A change of an instrument's kind, unit, or meaning is not a rename. Treat it as removing the old metric and adding a new one, and do not combine the two in one query.
 
 ### 5.3 Attributes
 
@@ -227,7 +227,7 @@ approval.pending
 - Exception: when a reference document defines an attribute family for spans and metrics together, the metric uses the same namespaced key, for example `token_exchange.outcome` (`docs/reference/token-exchange.md#diagnostic-attributes`).
 - Each attribute has a closed, documented value set.
 - Do not use these as metric attributes: principal, `session_id`, `grant_id`, `approval_id`, tool name, URL, `client_id`, or any value supplied by a caller.
-- `service_id` and `agent_id` are permitted only when the observability contract states that operators bound the set. Precedent: the `oauth2_sessions` gauge.
+- `service_id` and `agent_id` are permitted only when the observability contract states that operators bound the set. Precedent: the `oauth2session.sessions` gauge.
 
 ### 5.4 Contract
 
@@ -315,7 +315,7 @@ These data classes are prohibited in span names, span attributes, span events, s
 
 `forbidigo` also rejects the `otelhttp` client transports (section 1).
 
-A finding that the code cannot avoid carries `//nolint:<linter> // <reason>` at the call. `.golangci.yml` excludes existing violations by path and names the issue that fixes them (#349, #352, #353). Remove the exclusion in the change that fixes the violations, so the rule then holds for the whole repository.
+A finding that the code cannot avoid carries `//nolint:<linter> // <reason>` at the call. `.golangci.yml` excludes existing violations by path, with a comment on each exclusion that names the issue that fixes it or says why it stays. Remove the exclusion in the change that fixes the violations, so the rule then holds for the whole repository.
 
 ## 10. Telemetry Reference
 
