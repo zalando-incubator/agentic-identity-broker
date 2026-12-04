@@ -30,7 +30,7 @@ func contractService(t *testing.T, st *storageadapter.Adapter) id.ServiceID {
 		ClientID:    id.ClientID("contract-" + serviceID.String()),
 		Secret:      model.NewEncryptedSecret([]byte("opaque service secret")),
 		IssuerURI:   "https://issuer.example.test",
-		Endpoints: model.OAuth2Endpoints{
+		Endpoints: model.OAuth2Endpoints{ // #nosec G101 -- deterministic test endpoint URLs, not credentials.
 			TokenEndpoint:     "https://issuer.example.test/token",
 			AuthorizeEndpoint: "https://issuer.example.test/authorize",
 		},
