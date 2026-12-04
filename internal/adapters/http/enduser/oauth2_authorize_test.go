@@ -319,7 +319,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_ActiveGrantRedirectsToUpstream(t *test
 		},
 		nil,
 		newTestSessionTokenSvc(),
-	).WithCapabilities(testCapabilities)
+	).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 	handler := &OAuth2AuthorizeHandler{
 		Service:        svc,
@@ -383,7 +383,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_PreservesOAuth2Parameters(t *testing.T
 		},
 		nil,
 		newTestSessionTokenSvc(),
-	).WithCapabilities(testCapabilities)
+	).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 	handler := &OAuth2AuthorizeHandler{
 		Service:        svc,

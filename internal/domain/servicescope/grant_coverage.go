@@ -132,7 +132,7 @@ func Cover(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, se
 	if _, stale := FirstStaleCapability(entries, sets, defs); stale {
 		return Coverage{Failure: CoveragePermissionSetMissing}
 	}
-	if capabilityID, undeclared := FirstUndeclaredCapability(agent, entries, sets); undeclared && !capabilityID.IsZero() {
+	if _, undeclared := FirstUndeclaredCapability(agent, entries, sets); undeclared {
 		return Coverage{Failure: CoveragePermissionSetMissing}
 	}
 	// A persisted grant can repeat a permission set; its final entry decides inclusion.

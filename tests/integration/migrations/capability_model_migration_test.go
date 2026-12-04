@@ -311,6 +311,49 @@ func TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition(t *testing.T)
 	assert.True(t, exists)
 }
 
+func TestCapabilityMigrationsAbortsOnPartlyCoveredGrantService(t *testing.T) {
+	f := NewMigrationTestFramework(t)
+	defer f.Cleanup(t)
+	seedJourney2(t, f)
+	require.NoError(t, f.Up(t, 56))
+	// GitHub's capability also needs Slack, so Alice's GitHub-only grant has no capability to hold.
+	require.NoError(t, f.ExecuteSQL(t, `INSERT INTO capability_service_scopes (capability_id, service_id, position, scopes)
+		VALUES ((SELECT id FROM capabilities WHERE canonical_id = 'ops-tools-github-production'), '55000000-0000-0000-0000-000000000002', 1, '["chat:write"]')`))
+	before, err := f.QuerySQL(t, grantSnapshot)
+	require.NoError(t, err)
+
+	err = f.Up(t, 57)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "revoke those grants")
+	assert.NotContains(t, err.Error(), "alice@example.com")
+
+	require.NoError(t, f.Force(t, 56))
+	after, err := f.QuerySQL(t, grantSnapshot)
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "migration 057 aborts before converting any grant")
+}
+
+func TestCapabilityMigrationsDownAllowsCapabilitiesTheAgentEntryExcludes(t *testing.T) {
+	f := NewMigrationTestFramework(t)
+	defer f.Cleanup(t)
+	seedJourney2(t, f)
+	require.NoError(t, f.Up(t, 57))
+	require.NoError(t, f.ExecuteSQL(t, `
+		INSERT INTO capabilities (id, group_id, position, canonical_id, name, description, read_only)
+			VALUES ('57100000-0000-0000-0000-000000000002', (SELECT id FROM capability_groups WHERE canonical_id = 'ops-tools'), 9, 'github-admin', 'Admin', 'Admin', false);
+		INSERT INTO capability_service_scopes (capability_id, service_id, position, scopes)
+			VALUES ('57100000-0000-0000-0000-000000000002', '55000000-0000-0000-0000-000000000001', 0, '["admin"]');
+		INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type)
+			VALUES ('55000000-0000-0000-0000-000000000010', '57100000-0000-0000-0000-000000000002', 9, 'optional');
+		UPDATE agents SET permission_sets = jsonb_build_array(jsonb_build_object(
+			'permission_set_id', '55000000-0000-0000-0000-000000000010', 'requirement_type', 'mandatory',
+			'capabilities', jsonb_build_array(
+				jsonb_build_object('capability_id', (SELECT id FROM capabilities WHERE canonical_id = 'ops-tools-github-production'), 'requirement_type', 'mandatory'),
+				jsonb_build_object('capability_id', (SELECT id FROM capabilities WHERE canonical_id = 'ops-tools-slack'), 'requirement_type', 'optional'))))`))
+
+	require.NoError(t, f.Down(t, 56), "the agent entry excludes the admin capability, so rolling back gains nothing")
+}
+
 func TestCapabilityMigrationsDownRestoresPreUpgradeShape(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
@@ -356,19 +399,20 @@ func TestCapabilityMigrationsDownRefusesUnrepresentableData(t *testing.T) {
 		name    string
 		mutate  string
 		message string
+		refused uint
 	}{
-		{"capability with two services", service + `INSERT INTO capability_service_scopes (capability_id, service_id, position, scopes) VALUES (` + githubCapability + `, '57000000-0000-0000-0000-000000000001', 1, '["x"]')`, "more or fewer than one service"},
-		{"capability in two sets", `INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type) VALUES ('55000000-0000-0000-0000-000000000011', ` + githubCapability + `, 5, 'optional')`, "other than one"},
+		{"capability with two services", service + `INSERT INTO capability_service_scopes (capability_id, service_id, position, scopes) VALUES (` + githubCapability + `, '57000000-0000-0000-0000-000000000001', 1, '["x"]')`, "more or fewer than one service", 56},
+		{"capability in two sets", `INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type) VALUES ('55000000-0000-0000-0000-000000000011', ` + githubCapability + `, 5, 'optional')`, "other than one", 56},
 		{"two capabilities for one service in a set", `
 			INSERT INTO capabilities (id, group_id, position, canonical_id, name, description, read_only) VALUES ('57000000-0000-0000-0000-000000000002', ` + groupID + `, 9, 'github-admin', 'Admin', 'Admin', false);
 			INSERT INTO capability_service_scopes (capability_id, service_id, position, scopes) VALUES ('57000000-0000-0000-0000-000000000002', '55000000-0000-0000-0000-000000000001', 0, '["admin"]');
-			INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type) VALUES (` + opsSet + `, '57000000-0000-0000-0000-000000000002', 9, 'optional')`, "more than one capability"},
-		{"agent entry with capabilities", `UPDATE agents SET permission_sets = jsonb_build_array(jsonb_build_object('permission_set_id', '55000000-0000-0000-0000-000000000010', 'requirement_type', 'mandatory', 'capabilities', jsonb_build_array(jsonb_build_object('capability_id', ` + githubCapability + `, 'requirement_type', 'mandatory'))))`, "list capabilities"},
+			INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type) VALUES (` + opsSet + `, '57000000-0000-0000-0000-000000000002', 9, 'optional')`, "would be gained by rolling back", 57},
+		{"agent entry with capabilities", `UPDATE agents SET permission_sets = jsonb_build_array(jsonb_build_object('permission_set_id', '55000000-0000-0000-0000-000000000010', 'requirement_type', 'mandatory', 'capabilities', jsonb_build_array(jsonb_build_object('capability_id', ` + githubCapability + `, 'requirement_type', 'mandatory'))))`, "list capabilities", 56},
 		{"set without capabilities", `
-			INSERT INTO permission_sets (id, canonical_id, name, description) VALUES ('57000000-0000-0000-0000-000000000010', 'empty', 'Empty', 'No entries')`, "no capability entries"},
+			INSERT INTO permission_sets (id, canonical_id, name, description) VALUES ('57000000-0000-0000-0000-000000000010', 'empty', 'Empty', 'No entries')`, "no capability entries", 56},
 		{"grant capability outside its set", `
 			DELETE FROM permission_set_capabilities WHERE capability_id = ` + slackCapability + `;
-			INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type) VALUES ('55000000-0000-0000-0000-000000000011', ` + slackCapability + `, 7, 'optional')`, "missing from their permission set"},
+			INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type) VALUES ('55000000-0000-0000-0000-000000000011', ` + slackCapability + `, 7, 'optional')`, "missing from their permission set", 57},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -379,10 +423,9 @@ func TestCapabilityMigrationsDownRefusesUnrepresentableData(t *testing.T) {
 			require.NoError(t, f.ExecuteSQL(t, tt.mutate))
 			// A grant guard refuses 057 down; a permission-set guard refuses 056 down after 057
 			// down has restored the grants.
-			refused := uint(57)
-			if !strings.Contains(tt.message, "missing from their permission set") {
+			refused := tt.refused
+			if refused == 56 {
 				require.NoError(t, f.Down(t, 56))
-				refused = 56
 			}
 			before, err := f.QuerySQL(t, grantSnapshot)
 			require.NoError(t, err)

@@ -12,9 +12,14 @@ BEGIN
         JOIN capability_service_scopes css ON css.capability_id = psc.capability_id
         WHERE psc.permission_set_id = (entry ->> 'permission_set_id')::uuid
           AND css.service_id = included.service_id::uuid
+          AND NOT EXISTS (
+              SELECT 1 FROM capability_service_scopes needed
+              WHERE needed.capability_id = psc.capability_id
+                AND NOT (coalesce(entry -> 'included_service_ids', '[]'::jsonb) ? needed.service_id::text)
+          )
     );
     IF unmapped > 0 THEN
-        RAISE EXCEPTION 'migration 057 aborted: % grant service reference(s) name a service their permission set does not define; revoke those grants before upgrading', unmapped;
+        RAISE EXCEPTION 'migration 057 aborted: % grant service reference(s) name a service that no capability of their permission set grants with the included services; revoke those grants before upgrading', unmapped;
     END IF;
 END
 $$;
