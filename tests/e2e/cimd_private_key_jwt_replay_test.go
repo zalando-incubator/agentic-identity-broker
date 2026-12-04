@@ -182,14 +182,13 @@ var _ = Describe("CIMD private_key_jwt assertion replay protection", func() {
 			PermissionSets: fixtures.DefaultPermissionSets(),
 		}
 		Expect(storageA.Services().Create(ctx, fixtures.ServiceWithID(fixtures.PlaceholderServiceID.String()))).To(Succeed())
-		Expect(storageA.PermissionSets().Create(ctx, &domainstorage.PermissionSet{
+		Expect(fixtures.SeedPermissionSet(ctx, storageA, &domainstorage.PermissionSet{
 			ID:          fixtures.PlaceholderPermissionSetID,
 			Name:        "Replay E2E Permission Set",
 			Description: "Permission set for shared PostgreSQL replay test",
-			ServiceScopes: []domainstorage.ServiceScope{{
-				ServiceID:       fixtures.PlaceholderServiceID,
-				RequirementType: domainstorage.RequirementTypeMandatory,
-			}},
+		}, fixtures.SetService{
+			ServiceID:       fixtures.PlaceholderServiceID,
+			RequirementType: domainstorage.RequirementTypeMandatory,
 		})).To(Succeed())
 		Expect(storageA.UserSessions().Create(ctx, &domainstorage.UserSession{
 			ID:                   id.NewSessionID(),
