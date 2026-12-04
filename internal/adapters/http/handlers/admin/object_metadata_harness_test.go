@@ -71,15 +71,15 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	agentRepo := memory.NewAgentRepository()
 	capabilityRepo := memory.NewCapabilityRepository()
 	setRepo := memory.NewPermissionSetRepository().WithAgentRepository(agentRepo).WithCapabilityRepository(capabilityRepo)
-	grantRepo := memory.NewUserGrantRepository().WithPermissionSetRepository(setRepo)
-	capabilityRepo.WithReferences(setRepo)
+	grantRepo := memory.NewUserGrantRepository().WithCapabilityRepository(capabilityRepo)
+	capabilityRepo.WithReferences(setRepo, grantRepo)
 	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
 	providers := thirdparty.NewThirdpartyOAuth2ProviderService(serviceRepo,
 		countingEncryption{EncryptionPort: newTestEncryption(), calls: sideEffects},
 		countingBranchKeys{calls: sideEffects}, nil, false, logger).
 		WithCIMDPublicURL(testConfig().Server.EndUser.PublicURL).
 		WithCIMDKeyReadiness(readyCIMDKeyReadiness{})
-	capabilities := capability.NewService(capabilityRepo, capabilityRepo, providers, logger)
+	capabilities := capability.NewService(capabilityRepo, capabilityRepo, grantRepo, providers, logger)
 	sets := permissionset.NewPermissionSetService(setRepo, grantRepo, logger).WithCapabilities(capabilities, agentRepo)
 	t.Cleanup(sets.Close)
 	agentHandler := NewAgentsHandler(agents.NewService(agentRepo, providers, logger, true, sets).WithCapabilities(capabilities), providers, sets, logger).WithCapabilities(capabilities)

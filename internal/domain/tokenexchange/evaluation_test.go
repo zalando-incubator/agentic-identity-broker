@@ -507,10 +507,15 @@ func TestAccessEvaluation_ClassifiesOutcomes(t *testing.T) {
 		{name: "omitted service denies", setup: func(f *evaluationFixture) {
 			f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(f.writerPSID, f.otherSvcID)}
 		}, kind: DecisionDeny, detail: DetailGrantServiceOmitted},
-		{name: "missing service definition denies", setup: func(f *evaluationFixture) {
+		{name: "capability removed from its set denies as missing", setup: func(f *evaluationFixture) {
 			f.psRepo.psMap[f.readerPSID].Capabilities = nil
-			f.psRepo.psMap[f.writerPSID].Capabilities = nil
-		}, kind: DecisionDeny, detail: DetailGrantServiceDefinitionMissing},
+		}, kind: DecisionDeny, detail: DetailGrantPermissionSetMissing},
+		{name: "granted capability without a definition denies as missing", setup: func(f *evaluationFixture) {
+			undefined := id.NewCapabilityID()
+			f.psRepo.psMap[f.readerPSID].Capabilities = append(f.psRepo.psMap[f.readerPSID].Capabilities,
+				storagedomain.CapabilityEntry{CapabilityID: undefined, RequirementType: storagedomain.RequirementTypeOptional})
+			f.grant.GrantedPermissionSets[1].GrantedCapabilityIDs = append(f.grant.GrantedPermissionSets[1].GrantedCapabilityIDs, undefined)
+		}, kind: DecisionDeny, detail: DetailGrantPermissionSetMissing},
 		{name: "excluded service requirement denies", setup: func(f *evaluationFixture) {
 			f.agent.ServiceRequirements = f.agent.ServiceRequirements[1:]
 		}, kind: DecisionDeny, detail: DetailGrantServiceRequirementExcluded},
@@ -657,8 +662,8 @@ func TestAccessEvaluation_PermitSetServicesUnionGrantedCapabilities(t *testing.T
 	f.psRepo.psMap[f.writerPSID].Capabilities = []storagedomain.CapabilityEntry{entry(view.ID), entry(edit.ID), entry(browse.ID)}
 	f.psRepo.psMap[f.readerPSID].Capabilities = []storagedomain.CapabilityEntry{entry(view.ID)}
 	f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{
-		{PermissionSetID: f.writerPSID, IncludedServiceIDs: []id.ServiceID{serviceID, f.otherSvcID}},
-		{PermissionSetID: f.readerPSID, IncludedServiceIDs: []id.ServiceID{serviceID}},
+		{PermissionSetID: f.writerPSID, GrantedCapabilityIDs: []id.CapabilityID{view.ID, edit.ID, browse.ID}},
+		{PermissionSetID: f.readerPSID, GrantedCapabilityIDs: []id.CapabilityID{view.ID}},
 	}
 	f.agent.ServiceRequirements = nil
 

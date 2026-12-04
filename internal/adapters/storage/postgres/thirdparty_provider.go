@@ -363,11 +363,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context,
 const activeProviderGrantReferenceQuery = `
 	SELECT EXISTS(
 		SELECT 1
-		FROM user_grants
-		WHERE granted_permission_sets @> jsonb_build_array(
-			jsonb_build_object('included_service_ids', jsonb_build_array($1::text))
-		)
-		  AND (valid_until IS NULL OR valid_until > NOW())
+		FROM user_grants ug
+		JOIN user_grant_included_services ugis ON ugis.grant_id = ug.id
+		WHERE ugis.service_id = $1::uuid
+		  AND (ug.valid_until IS NULL OR ug.valid_until > NOW())
 	)
 `
 

@@ -67,6 +67,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.count_pending.tool_approval`](#storagecount_pendingtool_approval) | Client | `storage` | Yes | Counts the pending approvals of a principal and agent pair that are not expired. |
 | [`storage.count_pending_by_agent.tool_approval`](#storagecount_pending_by_agenttool_approval) | Client | `storage` | Yes | Counts the pending approvals of each agent that are not expired, for the `approval.pending` gauge. It runs at each metric export, in a new trace. |
 | [`storage.count_referencing_agents.permission_set`](#storagecount_referencing_agentspermission_set) | Client | `storage` | Yes | Counts the agents that reference a permission set. |
+| [`storage.count_referencing_capability.user_grant`](#storagecount_referencing_capabilityuser_grant) | Client | `storage` | Yes | Counts the user grants that are not expired and hold a capability. |
 | [`storage.count_referencing_permission_set.user_grant`](#storagecount_referencing_permission_setuser_grant) | Client | `storage` | Yes | Counts the user grants that are not expired and include a permission set. |
 | [`storage.count_referencing_permission_sets.capability`](#storagecount_referencing_permission_setscapability) | Client | `storage` | Yes | Counts the permission sets that include a capability. |
 | [`storage.create.agent`](#storagecreateagent) | Client | `storage` | Yes | Inserts an agent with its client URIs, after it checks that its permission sets and required services exist. |
@@ -87,7 +88,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.create_successor.refresh_token_session`](#storagecreate_successorrefresh_token_session) | Client | `storage` | Yes | Inserts the refresh token session that replaces a used one, in a `storage.create.refresh_token_session` child span. It requires the token rotation transaction. |
 | [`storage.current_time.domain_event`](#storagecurrent_timedomain_event) | Client | `storage` | Yes | Reads the PostgreSQL clock to compute a fixed cutoff for a retention run. |
 | [`storage.delete.agent`](#storagedeleteagent) | Client | `storage` | Yes | Deletes an agent with its grants and client URIs. Deleting a missing agent succeeds. |
-| [`storage.delete.capability_group`](#storagedeletecapability_group) | Client | `storage` | Yes | Deletes a capability group with its capabilities unless a permission set includes one of them, in a serializable transaction that it tries up to three times. Deleting a missing group succeeds. |
+| [`storage.delete.capability_group`](#storagedeletecapability_group) | Client | `storage` | Yes | Deletes a capability group with its capabilities unless a permission set includes or an active user grant holds one of them, in a serializable transaction that it tries up to three times. Deleting a missing group succeeds. |
 | [`storage.delete.client_credential`](#storagedeleteclient_credential) | Client | `storage` | Yes | Deletes the client credential of an agent. |
 | [`storage.delete.permission_set`](#storagedeletepermission_set) | Client | `storage` | Yes | Deletes a permission set that no agent and no active user grant references, in a serializable transaction that it tries up to three times. Deleting a missing permission set succeeds. |
 | [`storage.delete.pkce_session`](#storagedeletepkce_session) | Client | `storage` | Yes | Deletes a PKCE session by its signature. |
@@ -177,7 +178,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.set_current.signing_key`](#storageset_currentsigning_key) | Client | `storage` | Yes | Makes a signing key the current key of its domain from an activation time, and demotes the previous current key. |
 | [`storage.set_public_jwk.signing_key`](#storageset_public_jwksigning_key) | Client | `storage` | Yes | Stores the public JWK of a signing key that has none. |
 | [`storage.update.agent`](#storageupdateagent) | Client | `storage` | Yes | Updates an agent and replaces its client URIs, in a transaction that also checks that its permission sets and required services exist. |
-| [`storage.update.capability_group`](#storageupdatecapability_group) | Client | `storage` | Yes | Replaces a capability group and its capabilities, in a serializable transaction that it tries up to three times. Removing a capability that a permission set includes is a `conflict`. |
+| [`storage.update.capability_group`](#storageupdatecapability_group) | Client | `storage` | Yes | Replaces a capability group and its capabilities, in a serializable transaction that it tries up to three times. Removing a capability that a permission set includes or an active user grant holds is a `conflict`. |
 | [`storage.update.permission_set`](#storageupdatepermission_set) | Client | `storage` | Yes | Updates a permission set and replaces its capability entries, in a serializable transaction that it tries up to three times. It first checks that the agents that declare the set are unchanged; a changed agent is a `conflict`. |
 | [`storage.update.service_account`](#storageupdateservice_account) | Client | `storage` | Yes | Updates a service account and increments its version, optionally only at an expected version. |
 | [`storage.update.thirdparty_provider`](#storageupdatethirdparty_provider) | Client | `storage` | Yes | Updates a third-party service, optionally only at an expected version. Changing the issuer or the resource of a service that has user sessions is a `conflict`. |
@@ -700,6 +701,19 @@ Started in `internal/adapters/storage/postgres/permission_set_repository.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.count_referencing_capability.user_grant
+
+Counts the user grants that are not expired and hold a capability.
+
+Started in `internal/adapters/storage/postgres/user_grants.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `CountActiveGrantsReferencingCapability` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.count_referencing_permission_set.user_grant
 
 Counts the user grants that are not expired and include a permission set.
@@ -962,7 +976,7 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 
 ### storage.delete.capability_group
 
-Deletes a capability group with its capabilities unless a permission set includes one of them, in a serializable transaction that it tries up to three times. Deleting a missing group succeeds.
+Deletes a capability group with its capabilities unless a permission set includes or an active user grant holds one of them, in a serializable transaction that it tries up to three times. Deleting a missing group succeeds.
 
 Started in `internal/adapters/storage/postgres/capability_repository.go`.
 
@@ -2132,7 +2146,7 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 
 ### storage.update.capability_group
 
-Replaces a capability group and its capabilities, in a serializable transaction that it tries up to three times. Removing a capability that a permission set includes is a `conflict`.
+Replaces a capability group and its capabilities, in a serializable transaction that it tries up to three times. Removing a capability that a permission set includes or an active user grant holds is a `conflict`.
 
 Started in `internal/adapters/storage/postgres/capability_repository.go`.
 
@@ -2650,11 +2664,11 @@ Created in `internal/domain/oauth2session/sweep.go`.
 | `grant_empty` | The user's grant for the agent has no permission set entries. |
 | `grant_expired` | The user's grant for the agent has passed its expiry time, so the user must renew it on the agent's consent page. |
 | `grant_missing` | The user has not granted the agent access or has revoked the grant, so the user must consent on the agent's consent page. |
-| `grant_permission_set_missing` | The grant references a permission set that no longer exists, even one unrelated to the requested service. |
-| `grant_permission_set_undeclared` | The grant references a permission set that the agent no longer declares. |
+| `grant_permission_set_missing` | The grant references a permission set or capability that no longer exists, or a capability its permission set no longer includes, even one unrelated to the requested service. |
+| `grant_permission_set_undeclared` | The grant references a permission set that the agent no longer declares, or holds a capability that the agent's entry for that set no longer declares. |
 | `grant_repository_unavailable` | The broker could not read the user's grant, or the permission sets that it references, from storage. |
 | `grant_scope_intersection_empty` | None of the scopes granted for the service is in the agent's required scopes for it, so check those required scopes. |
-| `grant_service_definition_missing` | The grant includes the requested service, but none of the capabilities that its included services grant needs that service. |
+| `grant_service_definition_missing` | No longer emitted: a service included by a grant is always defined by one of its capabilities. It remains a recognized value so that existing consumers keep parsing it. |
 | `grant_service_omitted` | None of the grant's permission set entries includes the requested service. |
 | `grant_service_requirement_excluded` | The grant covers the requested service, but the agent declares service requirements that do not list it, so check those requirements. |
 | `internal_unclassified` | The broker has no specific classification for the failure, and the failure stage shows where it happened. |

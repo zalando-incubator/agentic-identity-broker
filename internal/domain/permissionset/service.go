@@ -357,7 +357,7 @@ func (s *Service) uncoveredAfterUpdate(ctx context.Context, agent *storage.Agent
 		sets[set.ID] = set
 		resolved = append(resolved, set)
 	}
-	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolved))
+	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolved, nil))
 	if err != nil {
 		return nil, err
 	}

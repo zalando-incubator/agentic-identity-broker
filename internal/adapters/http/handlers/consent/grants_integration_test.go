@@ -399,7 +399,7 @@ func TestGrantsIntegration_SessionToken_CreateGrantWithRedirect(t *testing.T) {
 	require.NotNil(t, storedGrant)
 	require.Len(t, storedGrant.GrantedPermissionSets, 1)
 	assert.Equal(t, permissionSetID, storedGrant.GrantedPermissionSets[0].PermissionSetID)
-	assert.Equal(t, []id.ServiceID{serviceID}, storedGrant.GrantedPermissionSets[0].IncludedServiceIDs)
+	assert.Equal(t, []id.CapabilityID{testCapabilities.ID(permissionSetID, serviceID)}, storedGrant.GrantedPermissionSets[0].GrantedCapabilityIDs)
 }
 
 // TestGrantsIntegration_OptionalOnlyAgent verifies that agents with only optional service

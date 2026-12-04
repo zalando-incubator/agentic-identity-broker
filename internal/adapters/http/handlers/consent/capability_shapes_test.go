@@ -55,8 +55,8 @@ func TestCreateGrant_CapabilityModelKeepsRequestAndResponseShape(t *testing.T) {
 	stored := &storage.UserGrant{
 		ID: id.NewGrantID(), Principal: "user@example.com", AgentID: agentID, ValidUntil: &validUntil,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
-			{PermissionSetID: firstSet, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}},
-			{PermissionSetID: secondSet, IncludedServiceIDs: []id.ServiceID{id.NewServiceID(), id.NewServiceID()}},
+			{PermissionSetID: firstSet, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}},
+			{PermissionSetID: secondSet, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID(), id.NewCapabilityID()}},
 		},
 		CreatedAt: validUntil.Add(-2 * time.Hour), UpdatedAt: validUntil.Add(-time.Hour),
 	}
@@ -107,7 +107,7 @@ func TestGetGrant_CapabilityModelKeepsResponseShape(t *testing.T) {
 	serviceA, serviceB := id.NewServiceID(), id.NewServiceID()
 	grant := &storage.UserGrant{
 		ID: id.NewGrantID(), Principal: "user@example.com", AgentID: agentID,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(), UpdatedAt: time.Now(),
 	}
 	service := &mockConsentService{
@@ -137,7 +137,7 @@ func TestGrantHandlers_IncludedServicesFailureIsInternalError(t *testing.T) {
 	t.Parallel()
 	agentID := id.NewAgentID()
 	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: "user@example.com", AgentID: agentID,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}}}
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}}}
 	newService := func() *mockConsentService {
 		return &mockConsentService{
 			grantConsentFunc: func(context.Context, *consent.GrantRequest) (*storage.UserGrant, error) { return grant, nil },

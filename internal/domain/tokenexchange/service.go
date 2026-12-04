@@ -316,8 +316,9 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	if len(grant.GrantedPermissionSets) > 0 {
 		psMap := make(map[string][]string, len(grant.GrantedPermissionSets))
 		for _, entry := range grant.GrantedPermissionSets {
-			svcIDs := make([]string, len(entry.IncludedServiceIDs))
-			for i, svcID := range entry.IncludedServiceIDs {
+			included := capability.IncludedServices(entry.GrantedCapabilityIDs, resolved.Capabilities)
+			svcIDs := make([]string, len(included))
+			for i, svcID := range included {
 				svcIDs[i] = svcID.String()
 			}
 			psMap[entry.PermissionSetID.String()] = svcIDs

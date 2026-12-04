@@ -14,6 +14,7 @@ import (
 
 	"github.com/lestrrat-go/jwx/v4/jwk"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/sessiontoken"
@@ -46,7 +47,7 @@ func newTestSessionTokenService() *sessiontoken.Service {
 // newTestAuthorizationService connects every service, as FR-020 guarantees for included
 // services at consent time. Tests of session state use newTestAuthorizationServiceWithSessions.
 func newTestAuthorizationService(agentRepo ports.AgentRepository, grantRepo ports.UserGrantRepository, cfg *OAuth2Config) ports.OAuth2Service {
-	return NewAuthorizationService(grantRepo, newConnectedSessionRepository(), NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), cfg, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+	return NewAuthorizationService(grantRepo, newConnectedSessionRepository(), NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), cfg, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 }
 
 func newConnectedSessionRepository() *MockSessionRepository {
@@ -58,7 +59,7 @@ func newConnectedSessionRepository() *MockSessionRepository {
 }
 
 func newTestAuthorizationServiceWithSessions(agentRepo ports.AgentRepository, grantRepo ports.UserGrantRepository, sessionRepo ports.UserSessionRepository, cfg *OAuth2Config) ports.OAuth2Service {
-	return NewAuthorizationService(grantRepo, sessionRepo, NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), cfg, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+	return NewAuthorizationService(grantRepo, sessionRepo, NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), cfg, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 }
 
 type MockAgentRepository struct {
@@ -264,7 +265,7 @@ func (m *MockGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Con
 			continue
 		}
 		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range entry.IncludedServiceIDs {
+			for _, svcID := range capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions()) {
 				if svcID == serviceID {
 					agents[grant.AgentID] = true
 				}
@@ -281,7 +282,7 @@ func (m *MockGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, p
 			continue
 		}
 		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range entry.IncludedServiceIDs {
+			for _, svcID := range capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions()) {
 				if svcID == serviceID {
 					agents[grant.AgentID] = true
 				}
@@ -307,6 +308,10 @@ func (m *MockGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, p
 }
 
 func (m *MockGrantRepository) CountGrantsReferencingPermissionSet(_ context.Context, _ id.PermissionSetID) (int, error) {
+	return 0, nil
+}
+
+func (m *MockGrantRepository) CountActiveGrantsReferencingCapability(_ context.Context, _ id.CapabilityID) (int, error) {
 	return 0, nil
 }
 
@@ -573,6 +578,50 @@ func TestService_HandleAuthorization_RemovedPermissionSetRequiresConsent(t *test
 	assert.Zero(t, sessionLookups, "stale grants must be rejected before checking sessions")
 }
 
+func TestService_HandleAuthorization_StaleGrantedCapabilityRequiresConsent(t *testing.T) {
+	agentID := id.NewAgentID()
+	serviceA := id.NewServiceID()
+	setID := id.NewPermissionSetID()
+	principal := id.NewPrincipal("user@example.com")
+	agent := &storage.Agent{
+		ID:             agentID,
+		ClientID:       ptr.To(id.ClientID("upstream-client")),
+		RedirectURIs:   []string{"https://client.example.com/callback"},
+		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID, RequirementType: storage.RequirementTypeOptional}},
+	}
+	agentRepo := NewMockAgentRepository()
+	require.NoError(t, agentRepo.Create(context.Background(), agent))
+	entry := grantedEntry(setID, serviceA)
+	entry.GrantedCapabilityIDs = append(entry.GrantedCapabilityIDs, id.NewCapabilityID())
+	grantRepo := NewMockGrantRepository()
+	require.NoError(t, grantRepo.Create(context.Background(), &storage.UserGrant{
+		ID: id.NewGrantID(), Principal: principal, AgentID: agentID,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{entry},
+	}))
+	sessionLookups := 0
+	sessionRepo := NewMockSessionRepository()
+	sessionRepo.findFunc = func(_ context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error) {
+		sessionLookups++
+		return &storage.UserSession{ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, TokenType: "Bearer"}, nil
+	}
+	svc := newTestAuthorizationServiceWithSessions(agentRepo, grantRepo, sessionRepo, &OAuth2Config{
+		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
+		PublicURL:                 "https://broker.example.com",
+		ModeStrategy:              NewProxyModeStrategy(),
+	})
+
+	decision, err := svc.HandleAuthorization(context.Background(), &ports.AuthorizationRequest{
+		ClientID:     id.ClientID(agentID.String()),
+		RedirectURI:  "https://client.example.com/callback",
+		ResponseType: "code",
+		OriginalURL:  "https://broker.example.com/oauth2/authorize?client_id=" + agentID.String(),
+	}, principal)
+	require.NoError(t, err)
+	require.Equal(t, "redirect_to_consent", decision.Action, "token exchange would refuse a capability the set no longer includes")
+	assert.Contains(t, decision.RedirectURL, "https://broker.example.com/agents/"+agentID.String()+"?session_token=")
+	assert.Zero(t, sessionLookups)
+}
+
 func TestService_HandleAuthorization_AllowsOfflineAccessReservedScope(t *testing.T) {
 	agentID := id.NewAgentID()
 	agentRepo := NewMockAgentRepository()
@@ -802,7 +851,7 @@ func TestService_HandleAuthorization_PreservesParameters(t *testing.T) {
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
 		ModeStrategy:              NewProxyModeStrategy(),
-	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 	authReq := &ports.AuthorizationRequest{
 		ClientID:            id.ClientID(agentID.String()),
@@ -909,7 +958,7 @@ func TestService_HandleAuthorization_UUIDResolution(t *testing.T) {
 				PublicURL:                 "https://broker.example.com",
 				ModeStrategy:              NewProxyModeStrategy(),
 				SupportedResponseTypes:    []string{"code"},
-			}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+			}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 			req := &ports.AuthorizationRequest{
 				ClientID:     tt.clientID,
@@ -965,7 +1014,7 @@ func TestService_HandleAuthorization_UUIDResolution_UpstreamClientID(t *testing.
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
 		ModeStrategy:              NewProxyModeStrategy(),
-	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 	req := &ports.AuthorizationRequest{
 		ClientID:     id.ClientID(agentID.String()),
@@ -1000,7 +1049,7 @@ func TestService_GenerateMetadata(t *testing.T) {
 		SupportedGrantTypes:       []string{"authorization_code", "refresh_token"},
 	}
 
-	svc := NewAuthorizationService(grantRepo, newConnectedSessionRepository(), NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), config, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+	svc := NewAuthorizationService(grantRepo, newConnectedSessionRepository(), NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), config, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 	tests := []struct {
 		name string
@@ -1089,7 +1138,7 @@ func TestService_HandleAuthorization_MultiAgentParamInjection(t *testing.T) {
 				AgentIDParamName: "x_agent_id",
 				AgentIDClaimName: "x_agent_id",
 			},
-		}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+		}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 		decision, err := svc.HandleAuthorization(context.Background(), req, id.NewPrincipal("user@example.com"))
 		require.NoError(t, err)
@@ -1105,7 +1154,7 @@ func TestService_HandleAuthorization_MultiAgentParamInjection(t *testing.T) {
 			PublicURL:                 "https://broker.example.com",
 			ModeStrategy:              NewProxyModeStrategy(),
 			MultiAgentClient:          ports.MultiAgentClientConfig{Enabled: false},
-		}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+		}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 		decision, err := svc.HandleAuthorization(context.Background(), req, id.NewPrincipal("user@example.com"))
 		require.NoError(t, err)
@@ -1360,7 +1409,7 @@ func TestService_GenerateMetadata_RFC8414Compliance(t *testing.T) {
 		SupportedGrantTypes:       []string{"authorization_code"},
 	}
 
-	svc := NewAuthorizationService(grantRepo, newConnectedSessionRepository(), NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), config, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+	svc := NewAuthorizationService(grantRepo, newConnectedSessionRepository(), NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), config, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 	metadata, err := svc.GenerateMetadata(context.Background())
 
 	require.NoError(t, err)
@@ -1414,7 +1463,7 @@ func TestService_HandleAuthorization_GrantLookupError(t *testing.T) {
 	svc := NewAuthorizationService(grantRepo, newConnectedSessionRepository(), NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &OAuth2Config{
 		PublicURL:    "https://broker.example.com",
 		ModeStrategy: NewProxyModeStrategy(),
-	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 	req := &ports.AuthorizationRequest{
 		ClientID:     id.ClientID(agentID.String()),
@@ -1633,7 +1682,7 @@ func TestService_HandleAuthorization_InvalidUpstreamAuthorizeURL(t *testing.T) {
 		UpstreamAuthorizeEndpoint: "%",
 		PublicURL:                 "https://broker.example.com",
 		ModeStrategy:              NewProxyModeStrategy(),
-	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 	decision, err := svc.HandleAuthorization(context.Background(), &ports.AuthorizationRequest{
 		ClientID:     id.ClientID(agentID.String()),
@@ -1678,7 +1727,7 @@ func TestService_HandleAuthorization_LocalClientInHybridMode(t *testing.T) {
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
 		ModeStrategy:              NewHybridModeStrategy(),
-	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 	decision, err := svc.HandleAuthorization(context.Background(), &ports.AuthorizationRequest{
 		ClientID:     id.ClientID(agentID.String()),
@@ -1728,7 +1777,7 @@ func TestService_HandleAuthorization_CIMDClientInHybridMode(t *testing.T) {
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
 		ModeStrategy:              NewHybridModeStrategy(),
-	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+	}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 	decision, err := svc.HandleAuthorization(context.Background(), &ports.AuthorizationRequest{
 		ClientID:     id.ClientID("https://cimd.example.com/agent.json"),
@@ -1808,7 +1857,7 @@ func TestService_HandleAuthorization_CIMDPrivateUseRedirectURI(t *testing.T) {
 				UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 				PublicURL:                 "https://broker.example.com",
 				ModeStrategy:              NewHybridModeStrategy(),
-			}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+			}, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 
 			decision, err := svc.HandleAuthorization(context.Background(), &ports.AuthorizationRequest{
 				ClientID:     id.ClientID(clientURI),
@@ -2154,7 +2203,7 @@ func TestHandleAuthorizationConsentLogReasons(t *testing.T) {
 			logger := slog.New(slog.NewJSONHandler(&records, nil))
 			svc := NewAuthorizationService(grants, sessions, NewAgentClientResolver(agents, logger),
 				&OAuth2Config{ModeStrategy: NewProxyModeStrategy(), PublicURL: "https://broker.example.com"},
-				logger, newTestSessionTokenService()).WithCapabilities(testCapabilities)
+				logger, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 			decision, err := svc.HandleAuthorization(ctx, &ports.AuthorizationRequest{
 				ClientID: id.ClientID(agentID.String()), RedirectURI: "https://client.example.com/callback",
 				ResponseType: "code", OriginalURL: "https://broker.example.com/oauth2/authorize",

@@ -563,7 +563,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			// the legacy broker is running.
 			Expect(postgres.ApplyMigrationFile(ctx, "049_service_icon_svg.up.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "051_object_metadata.up.sql")).To(Succeed())
-			for _, file := range []string{"055_capability_catalogue.up.sql", "056_permission_set_capabilities.up.sql"} {
+			for _, file := range []string{"055_capability_catalogue.up.sql", "056_permission_set_capabilities.up.sql", "057_user_grant_capabilities.up.sql"} {
 				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
 			}
 			legacyStore = externalIDPostgresStorage(postgres)
@@ -598,7 +598,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			Expect(err).To(Succeed())
 		}
 		// snapshot compares grants by the services each permission set entry includes, because
-		// migration 056 stores capabilities under new IDs each time it runs.
+		// migrations 056 and 057 store granted capabilities under new IDs each time it runs.
 		snapshot := func() string {
 			var withCapabilities bool
 			Expect(db.QueryRowContext(ctx, `SELECT to_regclass('user_grant_included_services') IS NOT NULL`).Scan(&withCapabilities)).To(Succeed())
@@ -670,7 +670,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			}
 			before := snapshot()
 			Expect(postgres.RecoverExternalIDMigration(ctx)).To(Succeed())
-			for _, file := range []string{"056_permission_set_capabilities.down.sql", "055_capability_catalogue.down.sql"} {
+			for _, file := range []string{"057_user_grant_capabilities.down.sql", "056_permission_set_capabilities.down.sql", "055_capability_catalogue.down.sql"} {
 				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
 			}
 			Expect(postgres.ApplyMigrationFile(ctx, "051_object_metadata.down.sql")).To(Succeed())
@@ -689,7 +689,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		It("should preserve agents and relationships across rollback and reapply", func() {
 			setID(legacy[2], nil)
 			before := snapshot()
-			for _, file := range []string{"056_permission_set_capabilities.down.sql", "055_capability_catalogue.down.sql"} {
+			for _, file := range []string{"057_user_grant_capabilities.down.sql", "056_permission_set_capabilities.down.sql", "055_capability_catalogue.down.sql"} {
 				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
 			}
 			Expect(postgres.ApplyMigrationFile(ctx, "051_object_metadata.down.sql")).To(Succeed())

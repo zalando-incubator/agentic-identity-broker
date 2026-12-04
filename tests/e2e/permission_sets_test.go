@@ -1540,6 +1540,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			Expect(psResp.StatusCode).To(Equal(http.StatusCreated))
 			regressionPS := parsePS(psResp)
 			regressionPSID := regressionPS["id"].(string)
+			regressionCapabilityID := regressionPS["capabilities"].([]interface{})[0].(map[string]interface{})["capability_id"].(string)
 
 			// Seed an SR-only agent directly into storage — no PermissionSets declared.
 			// The admin API enforces FR-019 (all SR services must be covered by a declared PS),
@@ -1569,8 +1570,8 @@ var _ = Describe("Permission Sets (019)", func() {
 				ValidUntil: &validUntil,
 				GrantedPermissionSets: []domainstorage.GrantedPermissionSetEntry{
 					{
-						PermissionSetID:    id.MustParsePermissionSetID(regressionPSID),
-						IncludedServiceIDs: []id.ServiceID{id.MustParseServiceID(githubServiceID)},
+						PermissionSetID:      id.MustParsePermissionSetID(regressionPSID),
+						GrantedCapabilityIDs: []id.CapabilityID{id.MustParseCapabilityID(regressionCapabilityID)},
 					},
 				},
 				CreatedAt: now,
@@ -1779,7 +1780,7 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 		BeforeEach(func() {
 			googleID := env.google.ID.String()
 			env.createGroup(fixtures.CalendarGroupBody(googleID))
-			env.createGroup(fixtures.DriveGroupBody(googleID))
+			drive := env.createGroup(fixtures.DriveGroupBody(googleID))
 			env.createGroup(fixtures.CapabilityGroupBody{Name: "Slack", Description: "Team chat", Capabilities: []fixtures.CapabilityBody{
 				fixtures.NewCapabilityBody("slack-post", "Post messages", "Post to channels", false, env.slack.ID.String(), "chat:write"),
 			}})
@@ -1796,14 +1797,17 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 			}))
 			By("an agent whose Google requirement only the reader set covers")
 			env.createAgent(fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{PermissionSetID: readerSet.ID, RequirementType: "optional"}))
-			By("an agent whose grant includes Google through the files set")
+			By("an agent whose grant holds google-drive-share")
 			filesAgent := env.createAgent(fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{PermissionSetID: filesSet.ID, RequirementType: "optional"}))
 			validUntil := time.Now().Add(time.Hour)
 			Expect(env.store.UserGrants().Create(context.Background(), &domainstorage.UserGrant{
 				ID: id.NewGrantID(), Principal: env.user, AgentID: filesAgent, ValidUntil: &validUntil,
 				GrantedPermissionSets: []domainstorage.GrantedPermissionSetEntry{{
-					PermissionSetID:    id.MustParsePermissionSetID(filesSet.ID),
-					IncludedServiceIDs: []id.ServiceID{env.google.ID},
+					PermissionSetID: id.MustParsePermissionSetID(filesSet.ID),
+					GrantedCapabilityIDs: []id.CapabilityID{
+						id.MustParseCapabilityID(drive.CapabilityID(fixtures.CapabilityGoogleDriveView)),
+						id.MustParseCapabilityID(drive.CapabilityID(fixtures.CapabilityGoogleDriveShare)),
+					},
 				}},
 				CreatedAt: time.Now(), UpdatedAt: time.Now(),
 			})).To(Succeed())

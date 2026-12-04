@@ -8,6 +8,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,7 +30,7 @@ func TestUserGrantRepository_Create(t *testing.T) {
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -68,7 +69,7 @@ func TestUserGrantRepository_UpsertSemantics(t *testing.T) {
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
 		ValidUntil:            &validUntil1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: psID1, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: psID1, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -83,7 +84,7 @@ func TestUserGrantRepository_UpsertSemantics(t *testing.T) {
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
 		ValidUntil:            &validUntil2,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: psID2, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: psID2, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -128,7 +129,7 @@ func TestUserGrantRepository_Create_CommittedMetadata(t *testing.T) {
 				Principal:             testPrincipal1,
 				AgentID:               testAgentID1,
 				ValidUntil:            &validUntil,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 				CreatedAt:             createdAt.Add(time.Hour),
 				UpdatedAt:             createdAt.Add(2 * time.Hour),
 			}
@@ -150,7 +151,7 @@ func TestUserGrantRepository_Create_CommittedMetadata(t *testing.T) {
 				*upsert.ValidUntil = upsert.ValidUntil.Add(2 * time.Hour)
 			}
 			upsert.GrantedPermissionSets[0].PermissionSetID = id.NewPermissionSetID()
-			upsert.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+			upsert.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 			stored, err = repo.Get(ctx, expected.ID)
 			require.NoError(t, err)
 			assert.Equal(t, expected, stored, "upsert input must not alias persisted metadata or grants")
@@ -229,7 +230,7 @@ func TestUserGrantRepository_Get(t *testing.T) {
 	grant := &storage.UserGrant{
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -254,7 +255,7 @@ func TestUserGrantRepository_Update(t *testing.T) {
 	grant := &storage.UserGrant{
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: psID1, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: psID1, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -265,7 +266,7 @@ func TestUserGrantRepository_Update(t *testing.T) {
 	// Update grant
 	validUntil := time.Now().Add(48 * time.Hour)
 	grant.ValidUntil = &validUntil
-	grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: psID2, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}}
+	grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: psID2, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}}
 
 	err = repo.Update(ctx, grant)
 	require.NoError(t, err)
@@ -332,7 +333,7 @@ func TestUserGrantRepository_Update_NotFound(t *testing.T) {
 		ID:                    id.MustParseGrantID("d0eebc99-9c0b-4ef8-bb6d-6bb9bd380a99"),
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -354,7 +355,7 @@ func TestUserGrantRepository_Delete(t *testing.T) {
 	grant := &storage.UserGrant{
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -396,7 +397,7 @@ func TestUserGrantRepository_ListByPrincipalAndAgent(t *testing.T) {
 	grant := &storage.UserGrant{
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -421,7 +422,7 @@ func TestUserGrantRepository_ListByPrincipalAndAgent_IncludesExpired(t *testing.
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -453,7 +454,7 @@ func TestUserGrantRepository_FindByPrincipalAndAgent(t *testing.T) {
 	grant := &storage.UserGrant{
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -477,7 +478,7 @@ func TestUserGrantRepository_DeleteByAgent(t *testing.T) {
 	grant1 := &storage.UserGrant{
 		Principal:             testPrincipal2,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -485,7 +486,7 @@ func TestUserGrantRepository_DeleteByAgent(t *testing.T) {
 	grant2 := &storage.UserGrant{
 		Principal:             testPrincipal3,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -494,7 +495,7 @@ func TestUserGrantRepository_DeleteByAgent(t *testing.T) {
 	grant3 := &storage.UserGrant{
 		Principal:             testPrincipal2,
 		AgentID:               testAgentID2,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -541,7 +542,7 @@ func TestUserGrantRepository_ConcurrentAccess(t *testing.T) {
 			grant := &storage.UserGrant{
 				Principal:             testPrincipal1,
 				AgentID:               testAgentID1,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 				CreatedAt:             time.Now(),
 				UpdatedAt:             time.Now(),
 			}
@@ -571,7 +572,7 @@ func TestUserGrantRepository_DeleteByPrincipalAndAgentID(t *testing.T) {
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -589,7 +590,7 @@ func TestUserGrantRepository_DeleteByPrincipalAndAgentID(t *testing.T) {
 	require.NotNil(t, deleted.ValidUntil)
 	*deleted.ValidUntil = deleted.ValidUntil.Add(time.Hour)
 	deleted.GrantedPermissionSets[0].PermissionSetID = id.NewPermissionSetID()
-	deleted.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+	deleted.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 	assert.Equal(t, expected, grant, "deleted snapshot must not alias the input")
 	assert.Equal(t, expected, persisted, "deleted snapshot must not alias the stored row")
 
@@ -634,14 +635,14 @@ func TestUserGrantRepository_DeleteByPrincipalAndAgentID_CrossPrincipalIsolation
 	grant1 := &storage.UserGrant{
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
 	grant2 := &storage.UserGrant{
 		Principal:             testPrincipal2,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -680,14 +681,14 @@ func TestUserGrantRepository_DeleteByPrincipalAndAgentID_AgentIndexCleanup(t *te
 	grantA1 := &storage.UserGrant{
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
 	grantA2 := &storage.UserGrant{
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID2,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -723,7 +724,7 @@ func TestUserGrantRepository_DeleteByPrincipalAndAgentID_Concurrent(t *testing.T
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -782,7 +783,7 @@ func TestUserGrantRepository_DeepCopy(t *testing.T) {
 	grant := &storage.UserGrant{
 		Principal:             testPrincipal1,
 		AgentID:               testAgentID1,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -795,7 +796,7 @@ func TestUserGrantRepository_DeepCopy(t *testing.T) {
 	require.NoError(t, err)
 
 	// Modify the retrieved slice to verify deep copy prevents mutation of stored data
-	retrieved.GrantedPermissionSets = append(retrieved.GrantedPermissionSets, storage.GrantedPermissionSetEntry{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}})
+	retrieved.GrantedPermissionSets = append(retrieved.GrantedPermissionSets, storage.GrantedPermissionSetEntry{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}})
 
 	// Get again and verify original wasn't mutated
 	retrieved2, err := repo.Get(ctx, grant.ID)
@@ -806,7 +807,7 @@ func TestUserGrantRepository_DeepCopy(t *testing.T) {
 func TestUserGrantRepository_CountGrantsReferencingPermissionSet(t *testing.T) {
 	ctx := context.Background()
 	psID := id.NewPermissionSetID()
-	svcID := id.NewServiceID()
+	capabilityID := id.NewCapabilityID()
 
 	t.Run("counts active grants referencing the permission set", func(t *testing.T) {
 		repo := NewUserGrantRepository()
@@ -814,7 +815,7 @@ func TestUserGrantRepository_CountGrantsReferencingPermissionSet(t *testing.T) {
 			Principal: testPrincipal1,
 			AgentID:   testAgentID1,
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
-				{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+				{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capabilityID}},
 			},
 			CreatedAt: time.Now(),
 			UpdatedAt: time.Now(),
@@ -834,7 +835,7 @@ func TestUserGrantRepository_CountGrantsReferencingPermissionSet(t *testing.T) {
 			AgentID:    testAgentID1,
 			ValidUntil: &past,
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
-				{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+				{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capabilityID}},
 			},
 			CreatedAt: time.Now().Add(-2 * time.Hour),
 			UpdatedAt: time.Now().Add(-2 * time.Hour),
@@ -852,7 +853,7 @@ func TestUserGrantRepository_CountGrantsReferencingPermissionSet(t *testing.T) {
 			Principal: testPrincipal1,
 			AgentID:   testAgentID1,
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
-				{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+				{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capabilityID}},
 			},
 			CreatedAt: time.Now(),
 			UpdatedAt: time.Now(),
@@ -872,7 +873,7 @@ func TestUserGrantRepository_CountGrantsReferencingPermissionSet(t *testing.T) {
 			AgentID:    testAgentID1,
 			ValidUntil: &future,
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
-				{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+				{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capabilityID}},
 			},
 			CreatedAt: time.Now(),
 			UpdatedAt: time.Now(),
@@ -894,7 +895,9 @@ func TestUserGrantRepository_CountGrantsReferencingPermissionSet(t *testing.T) {
 
 func TestUserGrantRepository_ListByPrincipalAndServiceID(t *testing.T) {
 	ctx := context.Background()
-	repo := NewUserGrantRepository()
+	capabilities := NewCapabilityRepository()
+	repo := NewUserGrantRepository().WithCapabilityRepository(capabilities)
+	catalog := capabilitytest.New()
 	principalA := id.Principal("principal-a@example.com")
 	principalB := id.Principal("principal-b@example.com")
 	targetServiceID := id.NewServiceID()
@@ -905,9 +908,9 @@ func TestUserGrantRepository_ListByPrincipalAndServiceID(t *testing.T) {
 	expiredAgentID := id.NewAgentID()
 
 	for _, grant := range []*storage.UserGrant{
-		{Principal: principalA, AgentID: activeAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{targetServiceID}}}},
-		{Principal: principalB, AgentID: otherPrincipalAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{targetServiceID}}}},
-		{Principal: principalA, AgentID: nonTargetAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{nonTargetServiceID}}}},
+		{Principal: principalA, AgentID: activeAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedService(catalog, targetServiceID)}},
+		{Principal: principalB, AgentID: otherPrincipalAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedService(catalog, targetServiceID)}},
+		{Principal: principalA, AgentID: nonTargetAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedService(catalog, nonTargetServiceID)}},
 	} {
 		require.NoError(t, repo.Create(ctx, grant))
 	}
@@ -917,8 +920,10 @@ func TestUserGrantRepository_ListByPrincipalAndServiceID(t *testing.T) {
 		Principal:             principalA,
 		AgentID:               expiredAgentID,
 		ValidUntil:            &past,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{targetServiceID}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedService(catalog, targetServiceID)},
 	}
+
+	require.NoError(t, catalog.Seed(ctx, capabilities))
 
 	agentIDs, err := repo.ListByPrincipalAndServiceID(ctx, principalA, targetServiceID)
 	require.NoError(t, err)
@@ -929,7 +934,9 @@ func TestUserGrantRepository_ListByPrincipalAndServiceID(t *testing.T) {
 
 func TestUserGrantRepository_CountAgentsByPrincipalAndServiceID(t *testing.T) {
 	ctx := context.Background()
-	repo := NewUserGrantRepository()
+	capabilities := NewCapabilityRepository()
+	repo := NewUserGrantRepository().WithCapabilityRepository(capabilities)
+	catalog := capabilitytest.New()
 	principalA := id.Principal("principal-a@example.com")
 	principalB := id.Principal("principal-b@example.com")
 	targetServiceID := id.NewServiceID()
@@ -940,9 +947,9 @@ func TestUserGrantRepository_CountAgentsByPrincipalAndServiceID(t *testing.T) {
 	expiredAgentID := id.NewAgentID()
 
 	for _, grant := range []*storage.UserGrant{
-		{Principal: principalA, AgentID: activeAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{targetServiceID}}}},
-		{Principal: principalB, AgentID: otherPrincipalAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{targetServiceID}}}},
-		{Principal: principalA, AgentID: nonTargetAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{nonTargetServiceID}}}},
+		{Principal: principalA, AgentID: activeAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedService(catalog, targetServiceID)}},
+		{Principal: principalB, AgentID: otherPrincipalAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedService(catalog, targetServiceID)}},
+		{Principal: principalA, AgentID: nonTargetAgentID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedService(catalog, nonTargetServiceID)}},
 	} {
 		require.NoError(t, repo.Create(ctx, grant))
 	}
@@ -952,10 +959,81 @@ func TestUserGrantRepository_CountAgentsByPrincipalAndServiceID(t *testing.T) {
 		Principal:             principalA,
 		AgentID:               expiredAgentID,
 		ValidUntil:            &past,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{targetServiceID}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedService(catalog, targetServiceID)},
 	}
+
+	require.NoError(t, catalog.Seed(ctx, capabilities))
 
 	count, err := repo.CountAgentsByPrincipalAndServiceID(ctx, principalA, targetServiceID)
 	require.NoError(t, err)
 	assert.Equal(t, 2, count)
+}
+
+// grantedService defines a new permission set with one capability on serviceID and returns a
+// grant entry that holds it.
+func grantedService(catalog *capabilitytest.Catalog, serviceID id.ServiceID) storage.GrantedPermissionSetEntry {
+	setID := id.NewPermissionSetID()
+	catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: []string{"read"}})
+	return catalog.Grant(setID, serviceID)
+}
+
+func TestUserGrantRepository_ServiceQueriesUseGrantedCapabilities(t *testing.T) {
+	ctx := context.Background()
+	capabilities := NewCapabilityRepository()
+	repo := NewUserGrantRepository().WithCapabilityRepository(capabilities)
+	catalog := capabilitytest.New()
+	principal := id.Principal("principal@example.com")
+	includedServiceID := id.NewServiceID()
+	excludedServiceID := id.NewServiceID()
+	setID := id.NewPermissionSetID()
+	catalog.Entries(setID,
+		capabilitytest.ServiceScope{ServiceID: includedServiceID, Scopes: []string{"read"}},
+		capabilitytest.ServiceScope{ServiceID: excludedServiceID, Scopes: []string{"write"}},
+	)
+	require.NoError(t, catalog.Seed(ctx, capabilities))
+	agentID := id.NewAgentID()
+	require.NoError(t, repo.Create(ctx, &storage.UserGrant{
+		Principal: principal, AgentID: agentID,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(setID, includedServiceID)},
+	}))
+
+	agentIDs, err := repo.ListByPrincipalAndServiceID(ctx, principal, includedServiceID)
+	require.NoError(t, err)
+	assert.Equal(t, []id.AgentID{agentID}, agentIDs)
+
+	agentIDs, err = repo.ListByPrincipalAndServiceID(ctx, principal, excludedServiceID)
+	require.NoError(t, err)
+	assert.Empty(t, agentIDs, "a set service whose capability is not granted is not included")
+	count, err := repo.CountAgentsByPrincipalAndServiceID(ctx, principal, excludedServiceID)
+	require.NoError(t, err)
+	assert.Zero(t, count)
+}
+
+func TestUserGrantRepository_CountActiveGrantsReferencingCapability(t *testing.T) {
+	ctx := context.Background()
+	repo := NewUserGrantRepository()
+	capabilityID := id.NewCapabilityID()
+	otherCapabilityID := id.NewCapabilityID()
+	entry := func(capabilityIDs ...id.CapabilityID) []storage.GrantedPermissionSetEntry {
+		return []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: capabilityIDs}}
+	}
+	future := time.Now().Add(time.Hour)
+	for _, grant := range []*storage.UserGrant{
+		{Principal: testPrincipal1, AgentID: id.NewAgentID(), GrantedPermissionSets: entry(otherCapabilityID, capabilityID)},
+		{Principal: testPrincipal2, AgentID: id.NewAgentID(), ValidUntil: &future, GrantedPermissionSets: append(entry(otherCapabilityID), entry(capabilityID)...)},
+		{Principal: testPrincipal3, AgentID: id.NewAgentID(), GrantedPermissionSets: entry(otherCapabilityID)},
+	} {
+		require.NoError(t, repo.Create(ctx, grant))
+	}
+	past := time.Now().Add(-time.Hour)
+	expiredID := id.NewGrantID()
+	repo.grants[expiredID] = &storage.UserGrant{ID: expiredID, Principal: testPrincipal1, AgentID: id.NewAgentID(), ValidUntil: &past, GrantedPermissionSets: entry(capabilityID)}
+
+	count, err := repo.CountActiveGrantsReferencingCapability(ctx, capabilityID)
+	require.NoError(t, err)
+	assert.Equal(t, 2, count, "expired grants are not counted")
+
+	count, err = repo.CountActiveGrantsReferencingCapability(ctx, id.NewCapabilityID())
+	require.NoError(t, err)
+	assert.Zero(t, count)
 }

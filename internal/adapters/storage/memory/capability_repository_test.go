@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,8 +38,8 @@ type capabilityFixture struct {
 func newCapabilityFixture() capabilityFixture {
 	capabilities := NewCapabilityRepository()
 	permissionSets := NewPermissionSetRepository().WithCapabilityRepository(capabilities)
-	grants := NewUserGrantRepository().WithPermissionSetRepository(permissionSets)
-	capabilities.WithReferences(permissionSets)
+	grants := NewUserGrantRepository().WithCapabilityRepository(capabilities)
+	capabilities.WithReferences(permissionSets, grants)
 	return capabilityFixture{capabilities: capabilities, permissionSets: permissionSets, grants: grants}
 }
 
@@ -194,6 +195,35 @@ func TestCapabilityRepository_ReferenceProtection(t *testing.T) {
 		assertStorageKind(t, storage.ErrorKindConflict, err)
 		assert.False(t, deleted)
 		assertUnchanged(t, fixture, group)
+	})
+
+	t.Run("active grant holds the capability", func(t *testing.T) {
+		fixture, group := setup(t)
+		require.NoError(t, fixture.grants.Create(ctx, &storage.UserGrant{
+			Principal: testPrincipal1, AgentID: id.NewAgentID(),
+			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{group.Capabilities[1].ID}}},
+		}))
+
+		assertStorageKind(t, storage.ErrorKindConflict, fixture.capabilities.Update(ctx, dropSecond(group)))
+		deleted, err := fixture.capabilities.Delete(ctx, group.ID)
+		assertStorageKind(t, storage.ErrorKindConflict, err)
+		assert.False(t, deleted)
+		assertUnchanged(t, fixture, group)
+	})
+
+	t.Run("only an expired grant holds the capability", func(t *testing.T) {
+		fixture, group := setup(t)
+		past := time.Now().Add(-time.Hour)
+		expiredID := id.NewGrantID()
+		fixture.grants.grants[expiredID] = &storage.UserGrant{
+			ID: expiredID, Principal: testPrincipal1, AgentID: id.NewAgentID(), ValidUntil: &past,
+			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{group.Capabilities[1].ID}}},
+		}
+
+		require.NoError(t, fixture.capabilities.Update(ctx, dropSecond(group)))
+		deleted, err := fixture.capabilities.Delete(ctx, group.ID)
+		require.NoError(t, err)
+		assert.True(t, deleted)
 	})
 
 	t.Run("a referenced capability that is kept does not block the update", func(t *testing.T) {

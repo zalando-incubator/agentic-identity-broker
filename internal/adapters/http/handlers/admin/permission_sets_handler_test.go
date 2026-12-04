@@ -103,7 +103,8 @@ func (m *MockPermissionSetRepository) CountPermissionSetsForService(ctx context.
 // nopGrantRepo satisfies ports.UserGrantRepository with no-op implementations.
 // Used in tests where grant-based deletion protection is not under test.
 type nopGrantRepo struct {
-	countGrantsReferencingFunc func(ctx context.Context, id id.PermissionSetID) (int, error)
+	countGrantsReferencingFunc   func(ctx context.Context, id id.PermissionSetID) (int, error)
+	countCapabilityReferenceFunc func(ctx context.Context, id id.CapabilityID) (int, error)
 }
 
 func (n *nopGrantRepo) Create(_ context.Context, _ *storage.UserGrant) error { return nil }
@@ -134,6 +135,12 @@ func (n *nopGrantRepo) ListByPrincipalAndServiceID(_ context.Context, _ id.Princ
 func (n *nopGrantRepo) CountGrantsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (int, error) {
 	if n.countGrantsReferencingFunc != nil {
 		return n.countGrantsReferencingFunc(ctx, psID)
+	}
+	return 0, nil
+}
+func (n *nopGrantRepo) CountActiveGrantsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (int, error) {
+	if n.countCapabilityReferenceFunc != nil {
+		return n.countCapabilityReferenceFunc(ctx, capabilityID)
 	}
 	return 0, nil
 }
@@ -179,7 +186,7 @@ func newHandlerCapabilityCatalog() handlerCapabilityCatalog {
 		return &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID}, nil
 	})
 	return handlerCapabilityCatalog{
-		service:  capability.NewService(repo, repo, services, slog.New(slog.DiscardHandler)),
+		service:  capability.NewService(repo, repo, &nopGrantRepo{}, services, slog.New(slog.DiscardHandler)),
 		read:     group.Capabilities[0],
 		write:    group.Capabilities[1],
 		serviceA: serviceA,

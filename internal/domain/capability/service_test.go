@@ -116,6 +116,15 @@ func (f *fakeGroups) CountPermissionSetsReferencingCapability(_ context.Context,
 	return f.setReferences[capabilityID], nil
 }
 
+type fakeGrants struct {
+	ports.UserGrantRepository
+	references map[id.CapabilityID]int
+}
+
+func (f *fakeGrants) CountActiveGrantsReferencingCapability(_ context.Context, capabilityID id.CapabilityID) (int, error) {
+	return f.references[capabilityID], nil
+}
+
 type fakeServices struct {
 	services map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
 	err      error
@@ -134,6 +143,7 @@ func (f *fakeServices) Get(_ context.Context, serviceID id.ServiceID) (*model.Th
 
 type serviceFixture struct {
 	groups         *fakeGroups
+	grants         *fakeGrants
 	services       *fakeServices
 	logs           *bytes.Buffer
 	svc            *Service
@@ -144,6 +154,7 @@ type serviceFixture struct {
 func newServiceFixture() *serviceFixture {
 	f := &serviceFixture{
 		groups:   newFakeGroups(),
+		grants:   &fakeGrants{references: map[id.CapabilityID]int{}},
 		logs:     &bytes.Buffer{},
 		calendar: id.NewServiceID(), chat: id.NewServiceID(), unscoped: id.NewServiceID(),
 	}
@@ -159,7 +170,7 @@ func newServiceFixture() *serviceFixture {
 		f.chat:     scoped(f.chat, "chat:write"),
 		f.unscoped: scoped(f.unscoped),
 	}}
-	f.svc = NewService(f.groups, f.groups, f.services, slog.New(slog.NewJSONHandler(f.logs, nil)))
+	f.svc = NewService(f.groups, f.groups, f.grants, f.services, slog.New(slog.NewJSONHandler(f.logs, nil)))
 	return f
 }
 
@@ -434,26 +445,34 @@ func TestServiceUpdateOfMissingGroupIsNotFound(t *testing.T) {
 }
 
 func TestServiceRejectsRemovingReferencedCapability(t *testing.T) {
-	for _, operation := range []string{"update", "delete"} {
-		t.Run(operation, func(t *testing.T) {
-			f := newServiceFixture()
-			group := f.created(t)
-			before := f.groups.groups[group.ID].Copy()
-			removed := group.Capabilities[1].ID
-			f.groups.setReferences[removed] = 2
-			var err error
-			if operation == "update" {
-				group.Capabilities = group.Capabilities[:1]
-				err = f.svc.Update(context.Background(), group)
-			} else {
-				err = f.svc.Delete(context.Background(), group.ID)
-			}
-			requireKind(t, err, storage.ErrorKindConflict, removed.String()+" is included by 2 permission set(s)")
-			assert.Zero(t, f.groups.updates)
-			assert.Zero(t, f.groups.deletes)
-			assert.Equal(t, before, f.groups.groups[group.ID])
-			assert.Empty(t, f.records(t))
-		})
+	for _, reference := range []string{"permission set", "active grant"} {
+		for _, operation := range []string{"update", "delete"} {
+			t.Run(reference+"/"+operation, func(t *testing.T) {
+				f := newServiceFixture()
+				group := f.created(t)
+				before := f.groups.groups[group.ID].Copy()
+				removed := group.Capabilities[1].ID
+				message := "is included by 2 permission set(s)"
+				if reference == "permission set" {
+					f.groups.setReferences[removed] = 2
+				} else {
+					f.grants.references[removed] = 1
+					message = "is held by 1 active grant(s)"
+				}
+				var err error
+				if operation == "update" {
+					group.Capabilities = group.Capabilities[:1]
+					err = f.svc.Update(context.Background(), group)
+				} else {
+					err = f.svc.Delete(context.Background(), group.ID)
+				}
+				requireKind(t, err, storage.ErrorKindConflict, removed.String()+" "+message)
+				assert.Zero(t, f.groups.updates)
+				assert.Zero(t, f.groups.deletes)
+				assert.Equal(t, before, f.groups.groups[group.ID])
+				assert.Empty(t, f.records(t))
+			})
+		}
 	}
 }
 
@@ -461,6 +480,7 @@ func TestServiceUpdateKeepsReferencedCapabilities(t *testing.T) {
 	f := newServiceFixture()
 	group := f.created(t)
 	f.groups.setReferences[group.Capabilities[0].ID] = 1
+	f.grants.references[group.Capabilities[0].ID] = 1
 	group.Capabilities[0].ServiceScopes[0].Scopes = []string{"calendar.events"}
 	group.Capabilities = group.Capabilities[:1]
 	require.NoError(t, f.svc.Update(context.Background(), group), "a referenced capability that stays may change its scopes")

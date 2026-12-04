@@ -105,23 +105,6 @@ func ForIncludedServices(effective []EffectiveCapability, defs Definitions, incl
 	return granted, nil
 }
 
-// GrantedForIncludedServices returns the effective capabilities that a stored grant entry holds:
-// those whose services the entry includes. Grants store included services, so the granted
-// capabilities follow the current definitions. A capability without a definition is not granted.
-func GrantedForIncludedServices(effective []EffectiveCapability, defs Definitions, included []id.ServiceID) []id.CapabilityID {
-	granted := []id.CapabilityID{}
-	for _, candidate := range effective {
-		definition, ok := defs[candidate.CapabilityID]
-		if !ok {
-			continue
-		}
-		if !slices.ContainsFunc(definition.ServiceIDs(), func(serviceID id.ServiceID) bool { return !slices.Contains(included, serviceID) }) {
-			granted = append(granted, candidate.CapabilityID)
-		}
-	}
-	return granted
-}
-
 // ServiceRequirement is one service of the derived end-user view of a set for an agent.
 type ServiceRequirement struct {
 	ServiceID       id.ServiceID
@@ -208,9 +191,9 @@ func UncoveredRequirements(agent *storage.Agent, sets map[id.PermissionSetID]*st
 	return uncovered
 }
 
-// ReferencedIDs returns the distinct capability IDs that sets include, in first-seen order, for
-// one definition lookup.
-func ReferencedIDs(sets []*storage.PermissionSet) []id.CapabilityID {
+// ReferencedIDs returns the distinct capability IDs that sets include and entries grant, in
+// first-seen order, for one definition lookup.
+func ReferencedIDs(sets []*storage.PermissionSet, entries []storage.GrantedPermissionSetEntry) []id.CapabilityID {
 	var ids []id.CapabilityID
 	seen := map[id.CapabilityID]bool{}
 	add := func(capabilityID id.CapabilityID) {
@@ -225,6 +208,11 @@ func ReferencedIDs(sets []*storage.PermissionSet) []id.CapabilityID {
 		}
 		for _, entry := range set.Capabilities {
 			add(entry.CapabilityID)
+		}
+	}
+	for _, entry := range entries {
+		for _, capabilityID := range entry.GrantedCapabilityIDs {
+			add(capabilityID)
 		}
 	}
 	return ids

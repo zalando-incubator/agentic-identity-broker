@@ -13,7 +13,7 @@ func TestUserGrant_Validate(t *testing.T) {
 	future := time.Now().Add(24 * time.Hour)
 	past := time.Now().Add(-24 * time.Hour)
 	psID := id.NewPermissionSetID()
-	svcID := id.NewServiceID()
+	capID := id.NewCapabilityID()
 
 	tests := []struct {
 		name    string
@@ -28,7 +28,7 @@ func TestUserGrant_Validate(t *testing.T) {
 				AgentID:    id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
 				ValidUntil: &future,
 				GrantedPermissionSets: []GrantedPermissionSetEntry{
-					{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+					{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capID}},
 				},
 			},
 			wantErr: "",
@@ -41,7 +41,7 @@ func TestUserGrant_Validate(t *testing.T) {
 				AgentID:    id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
 				ValidUntil: nil,
 				GrantedPermissionSets: []GrantedPermissionSetEntry{
-					{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+					{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capID}},
 				},
 			},
 			wantErr: "",
@@ -53,8 +53,8 @@ func TestUserGrant_Validate(t *testing.T) {
 				Principal: id.Principal("user123@example.com"),
 				AgentID:   id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
 				GrantedPermissionSets: []GrantedPermissionSetEntry{
-					{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID(), id.NewServiceID()}},
-					{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}},
+					{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID(), id.NewCapabilityID()}},
+					{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}},
 				},
 			},
 			wantErr: "",
@@ -65,7 +65,7 @@ func TestUserGrant_Validate(t *testing.T) {
 				Principal: id.Principal("user123@example.com"),
 				AgentID:   id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
 				GrantedPermissionSets: []GrantedPermissionSetEntry{
-					{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+					{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capID}},
 				},
 			},
 			wantErr: "grant ID cannot be empty",
@@ -76,7 +76,7 @@ func TestUserGrant_Validate(t *testing.T) {
 				ID:      id.MustParseGrantID("750e8400-e29b-41d4-a716-446655440002"),
 				AgentID: id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
 				GrantedPermissionSets: []GrantedPermissionSetEntry{
-					{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+					{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capID}},
 				},
 			},
 			wantErr: "principal is required",
@@ -87,7 +87,7 @@ func TestUserGrant_Validate(t *testing.T) {
 				ID:        id.MustParseGrantID("750e8400-e29b-41d4-a716-446655440002"),
 				Principal: id.Principal("user123@example.com"),
 				GrantedPermissionSets: []GrantedPermissionSetEntry{
-					{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+					{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capID}},
 				},
 			},
 			wantErr: "agent_id is required",
@@ -100,7 +100,7 @@ func TestUserGrant_Validate(t *testing.T) {
 				AgentID:    id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
 				ValidUntil: &past,
 				GrantedPermissionSets: []GrantedPermissionSetEntry{
-					{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+					{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capID}},
 				},
 			},
 			wantErr: "valid_until must be in the future",
@@ -122,10 +122,34 @@ func TestUserGrant_Validate(t *testing.T) {
 				Principal: id.Principal("user123@example.com"),
 				AgentID:   id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
 				GrantedPermissionSets: []GrantedPermissionSetEntry{
-					{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{}},
+					{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{}},
 				},
 			},
-			wantErr: "at least one included_service_id is required",
+			wantErr: "at least one granted_capability_id is required",
+		},
+		{
+			name: "entry with duplicate granted capability",
+			grant: &UserGrant{
+				ID:        id.MustParseGrantID("750e8400-e29b-41d4-a716-446655440002"),
+				Principal: id.Principal("user123@example.com"),
+				AgentID:   id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
+				GrantedPermissionSets: []GrantedPermissionSetEntry{
+					{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capID, capID}},
+				},
+			},
+			wantErr: "duplicate capability ID",
+		},
+		{
+			name: "entry with zero granted capability",
+			grant: &UserGrant{
+				ID:        id.MustParseGrantID("750e8400-e29b-41d4-a716-446655440002"),
+				Principal: id.Principal("user123@example.com"),
+				AgentID:   id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
+				GrantedPermissionSets: []GrantedPermissionSetEntry{
+					{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{{}}},
+				},
+			},
+			wantErr: "capability ID is required",
 		},
 	}
 
@@ -185,8 +209,8 @@ func TestUserGrant_Copy(t *testing.T) {
 	future := time.Now().Add(24 * time.Hour)
 	ps1 := id.NewPermissionSetID()
 	ps2 := id.NewPermissionSetID()
-	svc1 := id.NewServiceID()
-	svc2 := id.NewServiceID()
+	cap1 := id.NewCapabilityID()
+	cap2 := id.NewCapabilityID()
 
 	original := &UserGrant{
 		ID:         id.MustParseGrantID("750e8400-e29b-41d4-a716-446655440002"),
@@ -194,8 +218,8 @@ func TestUserGrant_Copy(t *testing.T) {
 		AgentID:    id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
 		ValidUntil: &future,
 		GrantedPermissionSets: []GrantedPermissionSetEntry{
-			{PermissionSetID: ps1, IncludedServiceIDs: []id.ServiceID{svc1}},
-			{PermissionSetID: ps2, IncludedServiceIDs: []id.ServiceID{svc1, svc2}},
+			{PermissionSetID: ps1, GrantedCapabilityIDs: []id.CapabilityID{cap1}},
+			{PermissionSetID: ps2, GrantedCapabilityIDs: []id.CapabilityID{cap1, cap2}},
 		},
 	}
 
@@ -213,7 +237,7 @@ func TestUserGrant_Copy(t *testing.T) {
 
 	// Verify slice independence
 	assert.Equal(t, original.GrantedPermissionSets[0].PermissionSetID, cp.GrantedPermissionSets[0].PermissionSetID)
-	assert.Equal(t, original.GrantedPermissionSets[1].IncludedServiceIDs, cp.GrantedPermissionSets[1].IncludedServiceIDs)
+	assert.Equal(t, original.GrantedPermissionSets[1].GrantedCapabilityIDs, cp.GrantedPermissionSets[1].GrantedCapabilityIDs)
 }
 
 func TestUserGrant_Copy_Nil(t *testing.T) {
@@ -225,7 +249,7 @@ func TestUserGrant_Copy_Nil(t *testing.T) {
 func TestUserGrant_ValidateForCreate(t *testing.T) {
 	future := time.Now().Add(24 * time.Hour)
 	psID := id.NewPermissionSetID()
-	svcID := id.NewServiceID()
+	capID := id.NewCapabilityID()
 
 	tests := []struct {
 		name    string
@@ -239,7 +263,7 @@ func TestUserGrant_ValidateForCreate(t *testing.T) {
 				AgentID:    id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
 				ValidUntil: &future,
 				GrantedPermissionSets: []GrantedPermissionSetEntry{
-					{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+					{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capID}},
 				},
 			},
 			wantErr: "",
@@ -249,7 +273,7 @@ func TestUserGrant_ValidateForCreate(t *testing.T) {
 			grant: &UserGrant{
 				AgentID: id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
 				GrantedPermissionSets: []GrantedPermissionSetEntry{
-					{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
+					{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capID}},
 				},
 			},
 			wantErr: "principal is required",

@@ -2,12 +2,14 @@ package consent
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
@@ -108,5 +110,39 @@ func TestService_GetAgentConsentDetailDerivesServiceView(t *testing.T) {
 		f := newCapabilityConsentFixture()
 		_, err := f.service().WithCapabilities(nil).GetAgentConsentDetail(context.Background(), f.agent.ID, f.principal)
 		require.Error(t, err)
+	})
+}
+
+// FR-015: the grant read model lists, per granted set, the union of the granted capabilities'
+// services.
+func TestService_IncludedServices(t *testing.T) {
+	t.Parallel()
+	f := newCapabilityConsentFixture()
+	otherSet := id.NewPermissionSetID()
+	grant := &storage.UserGrant{GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
+		{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{f.write, f.read}},
+		{PermissionSetID: otherSet, GrantedCapabilityIDs: []id.CapabilityID{f.audit, id.NewCapabilityID()}},
+	}}
+
+	included, err := f.service().IncludedServices(context.Background(), grant)
+	require.NoError(t, err)
+	assert.Equal(t, map[id.PermissionSetID][]id.ServiceID{
+		f.set.ID: {f.serviceA, f.serviceB},
+		otherSet: {f.serviceC},
+	}, included, "services are deduplicated in first-seen order; an undefined capability contributes nothing")
+
+	t.Run("a grant granting nothing lists no services", func(t *testing.T) {
+		t.Parallel()
+		included, err := f.service().IncludedServices(context.Background(), &storage.UserGrant{})
+		require.NoError(t, err)
+		assert.Empty(t, included)
+	})
+
+	t.Run("capability lookup failure propagates", func(t *testing.T) {
+		t.Parallel()
+		failing := capabilitytest.New()
+		failing.FailWith(assert.AnError)
+		_, err := f.service().WithCapabilities(failing).IncludedServices(context.Background(), grant)
+		require.True(t, errors.Is(err, assert.AnError))
 	})
 }

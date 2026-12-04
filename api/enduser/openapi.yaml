@@ -3528,6 +3528,10 @@ components:
               properties:
                 code:
                   type: string
+                  description: |
+                    `grant_service_definition_missing` is no longer returned, because a service
+                    that a grant includes is always defined by one of its capabilities. It stays in
+                    the enumeration for compatibility.
                   enum:
                     - grant_missing
                     - grant_expired
@@ -3625,8 +3629,9 @@ components:
               services:
                 type: array
                 description: |
-                  Grant-included services, in grant order. Scopes are this permission set's
-                  contributions, not the effective ceiling; `[]` when it defines none.
+                  Services of this permission set's granted capabilities, in grant order. Scopes are
+                  the union of those capabilities' scopes for the service, not the effective
+                  ceiling; `[]` when they define none.
                 items:
                   type: object
                   required: [id, scopes]

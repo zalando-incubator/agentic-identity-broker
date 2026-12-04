@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -35,32 +37,51 @@ func (r *consentSessionStore) FindByPrincipalAndService(_ context.Context, _ id.
 	return r.sessions[serviceID], r.err
 }
 
+// capabilityResolver returns testCapabilities, or a resolver failing with err.
+func capabilityResolver(err error) capability.Resolver {
+	if err == nil {
+		return testCapabilities
+	}
+	failing := capabilitytest.New()
+	failing.FailWith(err)
+	return failing
+}
+
 func TestCheckConsent(t *testing.T) {
 	principal := id.NewPrincipal("user@example.com")
 	serviceID, optionalID := id.NewServiceID(), id.NewServiceID()
 	permissionSetID, secondSetID := id.NewPermissionSetID(), id.NewPermissionSetID()
 	future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
+	testCapabilities.Entries(permissionSetID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	testCapabilities.Entries(secondSetID, capabilitytest.ServiceScope{ServiceID: serviceID})
 	for _, tc := range []struct {
-		name         string
-		grantMissing bool
-		grantExpiry  *time.Time
-		grantError   error
-		secondSet    bool
-		declared     bool
-		included     bool
-		mandatory    bool
-		optional     bool
-		session      *storage.UserSession
-		sessionError error
-		want         ports.ConsentReason
-		calls        int
-		wantError    error
+		name            string
+		grantMissing    bool
+		grantExpiry     *time.Time
+		grantError      error
+		secondSet       bool
+		declared        bool
+		included        bool
+		mandatory       bool
+		optional        bool
+		session         *storage.UserSession
+		sessionError    error
+		capabilityError error
+		stale           bool
+		undefined       bool
+		narrowed        bool
+		want            ports.ConsentReason
+		calls           int
+		wantError       error
 	}{
 		{name: "missing grant", grantMissing: true, want: ports.ConsentGrantMissing},
 		{name: "missing grant reported as not found", grantError: ports.ErrNotFound, want: ports.ConsentGrantMissing},
 		{name: "storage not-found grant means consent", grantError: storage.NewStorageError("find grant", storage.ErrorKindNotFound, nil, "not found"), want: ports.ConsentGrantMissing},
 		{name: "expired grant", grantExpiry: &past, want: ports.ConsentGrantExpired},
 		{name: "undeclared granted permission set", included: true, want: ports.ConsentPermissionSetUndeclared},
+		{name: "granted capability the set no longer includes needs consent", declared: true, included: true, stale: true, want: ports.ConsentCapabilityStale},
+		{name: "granted capability without a definition needs consent", declared: true, included: true, undefined: true, want: ports.ConsentCapabilityStale},
+		{name: "granted capability outside the agent entry's list needs consent", declared: true, included: true, narrowed: true, want: ports.ConsentPermissionSetUndeclared},
 		{name: "selected service needs a connection", declared: true, included: true, want: ports.ConsentIncludedSessionMissing, calls: 1},
 		{name: "selected service has no usable token", declared: true, included: true, session: &storage.UserSession{AccessTokenExpiresAt: &past}, want: ports.ConsentIncludedSessionUnusable, calls: 1},
 		{name: "provider rejected refresh while access token still valid", declared: true, included: true, session: &storage.UserSession{AccessTokenExpiresAt: &future, EncryptedRefreshToken: []byte("encrypted"), RefreshRejectedAt: &past}, want: ports.ConsentIncludedSessionUnusable, calls: 1},
@@ -71,6 +92,7 @@ func TestCheckConsent(t *testing.T) {
 		{name: "refreshable selected mandatory session is ready", declared: true, included: true, mandatory: true, secondSet: true, session: &storage.UserSession{Scope: []string{"read", "write"}, AccessTokenExpiresAt: &past, EncryptedRefreshToken: []byte("encrypted")}, calls: 1},
 		{name: "unselected optional service does not block", optional: true},
 		{name: "repository failure is not consent", grantError: assert.AnError, want: ports.ConsentGrantLookupFailed, wantError: assert.AnError},
+		{name: "capability lookup failure is not consent", declared: true, included: true, capabilityError: assert.AnError, want: ports.ConsentGrantLookupFailed, wantError: assert.AnError},
 		{name: "session repository failure is not consent", declared: true, included: true, sessionError: assert.AnError, want: ports.ConsentSessionLookupFailed, calls: 1, wantError: assert.AnError},
 		{name: "mandatory session repository failure is not consent", mandatory: true, sessionError: assert.AnError, want: ports.ConsentSessionLookupFailed, calls: 1, wantError: assert.AnError},
 	} {
@@ -80,6 +102,9 @@ func TestCheckConsent(t *testing.T) {
 				agent.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID}}
 				if tc.secondSet {
 					agent.PermissionSets = append(agent.PermissionSets, storage.AgentPermissionSetEntry{PermissionSetID: secondSetID})
+				}
+				if tc.narrowed {
+					agent.PermissionSets[0].Capabilities = []storage.CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeOptional}}
 				}
 			}
 			if tc.mandatory {
@@ -93,16 +118,23 @@ func TestCheckConsent(t *testing.T) {
 				grant.ValidUntil = tc.grantExpiry
 			}
 			if tc.included {
-				grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{serviceID}}}
+				grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{testCapabilities.Grant(permissionSetID, serviceID)}
 				if tc.secondSet {
-					grant.GrantedPermissionSets = append(grant.GrantedPermissionSets, storage.GrantedPermissionSetEntry{PermissionSetID: secondSetID, IncludedServiceIDs: []id.ServiceID{serviceID}})
+					grant.GrantedPermissionSets = append(grant.GrantedPermissionSets, testCapabilities.Grant(secondSetID, serviceID))
+				}
+				if tc.stale {
+					grant.GrantedPermissionSets[0].GrantedCapabilityIDs = []id.CapabilityID{id.NewCapabilityID()}
 				}
 			}
 			if tc.grantMissing {
 				grant = nil
 			}
 			store := &consentSessionStore{sessions: map[id.ServiceID]*storage.UserSession{serviceID: tc.session}, calls: make(map[id.ServiceID]int), err: tc.sessionError}
-			got, err := CheckConsent(context.Background(), consentGrantStore{grant: grant, err: tc.grantError}, store, principal, agent)
+			resolver := capabilityResolver(tc.capabilityError)
+			if tc.undefined {
+				resolver = capabilitytest.New()
+			}
+			got, err := CheckConsent(context.Background(), consentGrantStore{grant: grant, err: tc.grantError}, store, testCapabilities.PermissionSets(), resolver, principal, agent)
 			if tc.wantError == nil {
 				require.NoError(t, err)
 			} else {

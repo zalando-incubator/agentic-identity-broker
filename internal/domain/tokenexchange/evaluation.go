@@ -7,8 +7,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
 
@@ -298,7 +298,7 @@ func (s *AccessEvaluationService) project(ctx context.Context, d *ResolvedGrant)
 	serviceIDs := make([]id.ServiceID, 0)
 	seen := make(map[id.ServiceID]bool)
 	for _, entry := range d.Grant.GrantedPermissionSets {
-		for _, svcID := range entry.IncludedServiceIDs {
+		for _, svcID := range capability.IncludedServices(entry.GrantedCapabilityIDs, d.Capabilities) {
 			if !seen[svcID] {
 				seen[svcID] = true
 				serviceIDs = append(serviceIDs, svcID)
@@ -338,20 +338,21 @@ func (s *AccessEvaluationService) project(ctx context.Context, d *ResolvedGrant)
 	}
 	for _, entry := range d.Grant.GrantedPermissionSets {
 		ps := d.PermissionSets[entry.PermissionSetID]
+		included := capability.IncludedServices(entry.GrantedCapabilityIDs, d.Capabilities)
 		projected := GrantPermissionSet{
 			ID:       entry.PermissionSetID.String(),
-			Services: make([]GrantService, 0, len(entry.IncludedServiceIDs)),
+			Services: make([]GrantService, 0, len(included)),
 		}
-		contributions := make(map[id.ServiceID][]string)
 		if ps != nil {
 			projected.CanonicalID = deref(ps.CanonicalID)
-			for _, capabilityID := range servicescope.GrantedCapabilities(d.Agent, ps, entry, d.Capabilities) {
-				for _, ss := range d.Capabilities[capabilityID].ServiceScopes {
-					contributions[ss.ServiceID] = append(contributions[ss.ServiceID], ss.Scopes...)
-				}
+		}
+		contributions := make(map[id.ServiceID][]string)
+		for _, capabilityID := range entry.GrantedCapabilityIDs {
+			for _, ss := range d.Capabilities[capabilityID].ServiceScopes {
+				contributions[ss.ServiceID] = append(contributions[ss.ServiceID], ss.Scopes...)
 			}
 		}
-		for _, svcID := range entry.IncludedServiceIDs {
+		for _, svcID := range included {
 			projected.Services = append(projected.Services, GrantService{
 				ID:          svcID.String(),
 				CanonicalID: canonicalID(svcID),

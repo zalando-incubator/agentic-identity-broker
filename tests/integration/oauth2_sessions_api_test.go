@@ -29,6 +29,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 func TestListSessions_Success(t *testing.T) {
@@ -1708,9 +1709,13 @@ func newSessionDetailIsolationFixture(t *testing.T) sessionDetailIsolationFixtur
 	}
 	require.NoError(t, agentRepo.Create(ctx, agentA))
 	require.NoError(t, agentRepo.Create(ctx, agentB))
+	catalog := capabilitytest.New()
+	catalog.Entries(permissionSetAID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	catalog.Entries(permissionSetBID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	wireIntegrationGrantCapabilities(t, grantRepo, catalog)
 	for _, grant := range []*storage.UserGrant{
-		{Principal: principalA, AgentID: agentA.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetAID, IncludedServiceIDs: []id.ServiceID{serviceID}}}},
-		{Principal: principalB, AgentID: agentB.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetBID, IncludedServiceIDs: []id.ServiceID{serviceID}}}},
+		{Principal: principalA, AgentID: agentA.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetAID, serviceID)}},
+		{Principal: principalB, AgentID: agentB.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetBID, serviceID)}},
 	} {
 		require.NoError(t, grantRepo.Create(ctx, grant))
 	}
@@ -1752,7 +1757,7 @@ func encryptSecretForTest(t *testing.T, serviceID, secret string) []byte {
 func seedOtherPrincipalSessionAndGrants(
 	t *testing.T,
 	sessionRepo ports.UserSessionRepository,
-	grantRepo ports.UserGrantRepository,
+	grantRepo *memory.UserGrantRepository,
 	serviceID id.ServiceID,
 	principal, otherPrincipal string,
 ) {
@@ -1770,12 +1775,26 @@ func seedOtherPrincipalSessionAndGrants(
 		CreatedAt:            now,
 	}
 	require.NoError(t, sessionRepo.Create(ctx, otherSession))
+	catalog := capabilitytest.New()
+	setID, otherSetID := id.NewPermissionSetID(), id.NewPermissionSetID()
+	catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	catalog.Entries(otherSetID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	wireIntegrationGrantCapabilities(t, grantRepo, catalog)
 	for _, grant := range []*storage.UserGrant{
-		{Principal: id.Principal(principal), AgentID: id.NewAgentID(), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{serviceID}}}},
-		{Principal: id.Principal(otherPrincipal), AgentID: id.NewAgentID(), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{serviceID}}}},
+		{Principal: id.Principal(principal), AgentID: id.NewAgentID(), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(setID, serviceID)}},
+		{Principal: id.Principal(otherPrincipal), AgentID: id.NewAgentID(), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(otherSetID, serviceID)}},
 	} {
 		require.NoError(t, grantRepo.Create(ctx, grant))
 	}
+}
+
+// wireIntegrationGrantCapabilities stores the catalog's capabilities so the grant repository
+// derives the services each grant includes from them.
+func wireIntegrationGrantCapabilities(t *testing.T, grants *memory.UserGrantRepository, catalog *capabilitytest.Catalog) {
+	t.Helper()
+	capabilities := memory.NewCapabilityRepository()
+	require.NoError(t, catalog.Seed(context.Background(), capabilities))
+	grants.WithCapabilityRepository(capabilities)
 }
 
 func assertSessionError(t *testing.T, w *httptest.ResponseRecorder, status int, expectedError string) {
