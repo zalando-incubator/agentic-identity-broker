@@ -986,13 +986,18 @@ func TestUpdateAllowsChangesThatKeepDeclaringAgentsValid(t *testing.T) {
 	}
 }
 
-// grantHoldingRepository reports that active grants hold every capability.
+// grantHoldingRepository reports that grants hold every capability and reference every permission set.
 type grantHoldingRepository struct {
 	stubGrantRepository
 	calls int
 }
 
 func (r *grantHoldingRepository) CountActiveGrantsReferencingCapability(context.Context, id.CapabilityID) (int, error) {
+	r.calls++
+	return 3, nil
+}
+
+func (r *grantHoldingRepository) CountGrantsReferencingPermissionSet(context.Context, id.PermissionSetID) (int, error) {
 	r.calls++
 	return 3, nil
 }
