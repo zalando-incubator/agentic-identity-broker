@@ -507,7 +507,7 @@ func (f *grantDiagnosticsFixture) AssertLifecycleExchange(service *model.Thirdpa
 		Expect(body["granted_permission_sets"]).To(Equal(grantDiagnosticJSONValue(provenance)))
 	} else {
 		Expect(response.StatusCode).To(Equal(http.StatusForbidden))
-		Expect(len(body)).To(Equal(3))
+		expectDenialServiceScope(body, f.Config.Server.EndUser.PublicURL, service.ID, detail)
 		Expect(body["error"]).To(Equal("access_denied"))
 		Expect(body["error_description"]).To(Equal("User authorization is insufficient. Please re-consent."))
 		Expect(body["error_uri"]).To(Equal(f.Config.Server.EndUser.PublicURL + "/agents/" + f.Agent.ID.String()))
@@ -555,7 +555,7 @@ var _ = Describe("Grant Denial Classification", func() {
 			Expect(response.StatusCode).To(Equal(http.StatusForbidden))
 			var body map[string]any
 			Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
-			Expect(len(body)).To(Equal(3), "denial wire schema must contain only the established OAuth error fields")
+			expectDenialServiceScope(body, fixture.Config.Server.EndUser.PublicURL, fixture.S2.ID, detail)
 			Expect(body["error"]).To(Equal("access_denied"))
 			Expect(body["error_description"]).To(Equal("User authorization is insufficient. Please re-consent."))
 			Expect(body["error_uri"]).To(Equal(fixture.Config.Server.EndUser.PublicURL + "/agents/" + fixture.Agent.ID.String()))
@@ -635,18 +635,21 @@ var _ = Describe("Grant Observation Context", func() {
 				}))
 			case http.StatusForbidden:
 				outcome = "authorization_denied"
-				Expect(len(body)).To(Equal(3), "denial JSON must retain only the established OAuth fields")
+				Expect(len(body)).To(Equal(4), "denial JSON adds only the service scope to the established OAuth fields")
+				Expect(body["scope"]).To(Equal(fixture.Config.Server.EndUser.PublicURL + "/sessions/" + fixture.S1.ID.String()))
 				Expect(body["error"]).To(Equal("access_denied"))
 				Expect(body["error_description"]).To(Equal("User authorization is insufficient. Please re-consent."))
 				Expect(body["error_uri"]).To(Equal(fixture.Config.Server.EndUser.PublicURL + "/agents/" + fixture.Agent.ID.String()))
 			case http.StatusBadRequest:
 				outcome = "reauth_required"
-				Expect(len(body)).To(Equal(3), "missing-session JSON must retain only the established OAuth fields")
+				Expect(len(body)).To(Equal(4), "missing-session JSON adds only the service scope to the established OAuth fields")
 				Expect(body["error"]).To(Equal("invalid_grant"))
 				Expect(body["error_description"]).To(Equal("User session is unavailable. Please re-authenticate."))
 				publicURL := fixture.Config.Server.EndUser.PublicURL
-				recoveryURI := publicURL + "/api/third-party/" + fixture.S1.ID.String() + "/oauth2/authorize?redirect_uri=" + url.QueryEscape(publicURL+"/sessions")
+				serviceScope := publicURL + "/sessions/" + fixture.S1.ID.String()
+				recoveryURI := publicURL + "/api/third-party/" + fixture.S1.ID.String() + "/oauth2/authorize?redirect_uri=" + url.QueryEscape(serviceScope)
 				Expect(body["error_uri"]).To(Equal(recoveryURI))
+				Expect(body["scope"]).To(Equal(serviceScope))
 			case http.StatusInternalServerError:
 				outcome = "configuration_error"
 				Expect(len(body)).To(Equal(2), "an unregistered candidate must not add identity or recovery fields to the OAuth error")
@@ -990,3 +993,16 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		fixture.AssertAuditIdentity(records[2], fixture.Principal.String(), psTrace)
 	})
 })
+
+// expectDenialServiceScope checks that a grant denial adds only the service scope to the established
+// OAuth error fields, and omits it when the agent's requirements exclude the service.
+func expectDenialServiceScope(body map[string]any, publicURL string, serviceID id.ServiceID, detail string) {
+	GinkgoHelper()
+	if detail == "grant_service_requirement_excluded" {
+		Expect(body).NotTo(HaveKey("scope"), "a service the agent may not request has no scope to step up to")
+		Expect(body).To(HaveLen(3))
+		return
+	}
+	Expect(body).To(HaveLen(4), "denial wire schema adds only the service scope to the established OAuth error fields")
+	Expect(body["scope"]).To(Equal(publicURL + "/sessions/" + serviceID.String()))
+}
