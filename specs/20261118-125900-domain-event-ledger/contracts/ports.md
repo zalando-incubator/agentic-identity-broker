@@ -9,7 +9,7 @@ The API is in [data-model.md](../data-model.md#domain-event-definition). Contrac
 - `MustDefine` is called only in package-level `var` declarations of the emitting service package.
 - A definition is passed to the logger as the value of the key `event` and nowhere else.
 - `Definition` implements `slog.LogValuer` and `fmt.Stringer`. Both return the identifier.
-- The package imports only the standard library.
+- The package imports only the standard library and `internal/domain/id` for typed event references.
 
 A guard test (`internal/adapters/telemetry`, beside `TestLoggedPrincipalsAreTyped`) type-checks
 every `log/slog` call in `internal/` and `cmd/`, except ExtProc. It fails when a `domainevent.Definition`
@@ -34,17 +34,24 @@ type DomainEventRetention interface {
 	DeleteRecordedBefore(ctx context.Context, cutoff time.Time, limit int) (int64, error)
 }
 
+// DomainEventReferenceReader reads current operator-defined display names across
+// entity types in one storage read, bypassing domain caches and without
+// decrypting credentials. Missing IDs are omitted.
+type DomainEventReferenceReader interface {
+	GetReferences(ctx context.Context, lookup DomainEventReferenceLookup) ([]domainevent.Reference, error)
+}
 ```
 
 | Adapter | Location | Notes |
 |---|---|---|
-| Memory | `internal/adapters/storage/memory/domain_event.go` | Stores an owned JSON snapshot of the attributes and copies the principal and actor strings. |
-| PostgreSQL | `internal/adapters/storage/postgres/domain_event.go` | All methods use `a.db`, not `storageExecutor(ctx)` (research R4). `StorageTime` samples `statement_timestamp()` with the read timeout. `DeleteRecordedBefore` uses `DELETE ... WHERE id IN (SELECT id ... ORDER BY recorded_at, id LIMIT $2)`. Each method uses `startStorageSpan` ([observability.md](./observability.md#spans)). |
+| Memory | `internal/adapters/storage/memory/domain_event.go`, `domain_event_references.go` | Stores an owned JSON snapshot of the attributes and copies the principal and actor strings. `DomainEventReferenceReader` resolves display names from the in-memory agent, permission-set, and service repositories. |
+| PostgreSQL | `internal/adapters/storage/postgres/domain_event.go` | All methods use `a.db`, not `storageExecutor(ctx)` (research R4). `StorageTime` samples `statement_timestamp()` with the read timeout. `DeleteRecordedBefore` uses `DELETE ... WHERE id IN (SELECT id ... ORDER BY recorded_at, id LIMIT $2)`. `GetReferences` resolves agent, permission-set, and service names in one `UNION ALL` query with the read timeout. Each method uses `startStorageSpan` ([observability.md](./observability.md#spans)). |
 
 No port has an update operation (FR-010). The only delete operation is the one of retention.
 
 `storage.Adapter` (`internal/adapters/storage/factory.go`) gets the accessors `DomainEvents()
-ports.DomainEventAppender` and `DomainEventRetention() ports.DomainEventRetention`.
+ports.DomainEventAppender`, `DomainEventRetention() ports.DomainEventRetention`, and
+`DomainEventReferences() ports.DomainEventReferenceReader`.
 Both adapters have compile-time assertions. All errors are `storage.StorageError` values.
 Operations respect the configured storage timeouts.
 
@@ -115,7 +122,7 @@ can recognise it. It still renders all principals, including groups and `WithAtt
 fan-out. The ledger stores only those rendered strings, including `operator_principal` in the
 attribute document. It never reconstructs an `id.Principal` or reads a raw identity from context.
 
-No read port, filter, cursor, or read accessor is part of this feature. Tests observe storage
+No ledger-row read port, filter, cursor, or ledger read accessor is part of this feature. Tests observe storage
 with explicit-column SQL, adapter-private state, or test-local append capture (research R11).
 Future owner-facing readers must apply the definition visibility rule in ADR 20261118-125900-domain-events-as-typed-log-records, Decision 10.
 
@@ -131,8 +138,8 @@ func NewService(repo ports.DomainEventRetention, cfg ports.DomainEventsRetention
 func (s *Service) Run(ctx context.Context)
 ```
 
-The service is in its own package, so that `internal/domain/domainevent` keeps its standard-library
-imports (research R13). It follows `oauth2server.SessionCleanup`.
+The service is in its own package, so that `internal/domain/domainevent` imports only the standard
+library and `internal/domain/id` (research R13). It follows `oauth2server.SessionCleanup`.
 Each run samples `StorageTime` once and subtracts the configured period to fix its cutoff.
 It calls `DeleteRecordedBefore(cutoff, batch_size)` until a call returns a short batch or an error, or the context ends.
 If the clock sample fails, the run deletes nothing. Runs do not overlap. The first run starts immediately.

@@ -59,6 +59,7 @@ type Service struct {
 	psService       PermissionSetQuerier
 	sessionRepo     ports.UserSessionRepository
 	refreshRepo     ports.RefreshTokenSessionRepository
+	referenceReader ports.DomainEventReferenceReader
 	now             func() time.Time
 	logger          *slog.Logger
 
@@ -86,6 +87,13 @@ func NewService(
 		logger:          logger,
 		now:             time.Now,
 	}
+}
+
+// WithEventReferenceReader configures the single-query reader used to snapshot
+// operator-defined display names on typed audit records.
+func (s *Service) WithEventReferenceReader(reader ports.DomainEventReferenceReader) *Service {
+	s.referenceReader = reader
+	return s
 }
 
 // ServiceScopeInfo is an OAuth2 scope with its human-readable description.
@@ -663,6 +671,9 @@ func (s *Service) RevokeConsentForPrincipal(ctx context.Context, principal id.Pr
 		return fmt.Errorf("failed to revoke consent: %w", err)
 	}
 	err = s.revokeRefreshSessions(ctx, principal, agentID, "consent_revoked")
+	if !s.logger.Enabled(ctx, slog.LevelInfo) {
+		return err
+	}
 	attrs := []slog.Attr{
 		slog.Any("event", GrantRevoked),
 		slog.Any("principal", grant.Principal),
@@ -676,6 +687,7 @@ func (s *Service) RevokeConsentForPrincipal(ctx context.Context, principal id.Pr
 	if err != nil {
 		attrs = append(attrs, slog.String("refresh_cleanup", "failed"))
 	}
+	attrs = s.grantRevocationReferences(ctx, grant).AppendAttrs(attrs)
 	s.logger.LogAttrs(ctx, slog.LevelInfo, "grant revoked", attrs...)
 	return err
 }

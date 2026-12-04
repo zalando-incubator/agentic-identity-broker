@@ -530,26 +530,38 @@ func (e *ledgerLogExporter) Export(_ context.Context, records []sdklog.Record) e
 func (*ledgerLogExporter) Shutdown(context.Context) error   { return nil }
 func (*ledgerLogExporter) ForceFlush(context.Context) error { return nil }
 
-func TestLedgerHandlerIdentifierRendersInJSONAndOTel(t *testing.T) {
+func TestLedgerHandlerIdentifierAndReferencesRenderAcrossSinks(t *testing.T) {
 	exporter := &ledgerLogExporter{}
 	provider := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(exporter)))
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.Background())) })
 	var operational bytes.Buffer
 	appender := &ledgerCaptureAppender{}
 	logger := slog.New(NewPrincipalPolicyHandler(NewMultiHandler(slog.NewJSONHandler(&operational, nil), otelslog.NewHandler("ledger-test", otelslog.WithLoggerProvider(provider)), NewLedgerHandler(appender, enabledNoopHandler{}, time.Second))))
-	logger.InfoContext(context.Background(), "domain event recorded", "event", ledgerTestEvent)
+	agentID := id.NewAgentID()
+	references := domainevent.NewReferences([]domainevent.Reference{domainevent.AgentReference(agentID, "Travel Assistant")})
+	logger.LogAttrs(t.Context(), slog.LevelInfo, "domain event recorded", references.AppendAttrs([]slog.Attr{slog.Any("event", ledgerTestEvent)})...)
 	require.Len(t, appender.events, 1)
-	assert.Equal(t, ledgerTestEvent.Name(), decodeLedgerJSON(t, operational.Bytes())["event"])
+	stdout := decodeLedgerJSON(t, operational.Bytes())
+	assert.Equal(t, ledgerTestEvent.Name(), stdout["event"])
+	wantReferences := []any{map[string]any{"type": "agent", "id": agentID.String(), "display_name": "Travel Assistant"}}
+	assert.Equal(t, wantReferences, stdout["references"])
+	assert.Equal(t, wantReferences, normalizeLedgerJSON(t, appender.events[0].Attributes)["references"])
 	require.Len(t, exporter.records, 1)
+	var otelReferences []any
 	found := false
 	exporter.records[0].WalkAttributes(func(value attribute.KeyValue) bool {
 		if value.Key == "event" {
 			found = true
 			assert.Equal(t, ledgerTestEvent.Name(), value.Value.AsString())
 		}
+		if value.Key == "references" {
+			assert.Equal(t, attribute.SLICE, value.Value.Type())
+			require.NoError(t, json.Unmarshal([]byte(value.Value.String()), &otelReferences))
+		}
 		return true
 	})
 	assert.True(t, found)
+	assert.Equal(t, wantReferences, otelReferences)
 }
 
 func TestLedgerHandlerDuplicateObjectsAndImmutableDerivation(t *testing.T) {
