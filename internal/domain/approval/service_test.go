@@ -149,6 +149,16 @@ func (m *mockApprovalRepo) CountPendingByPrincipalAndAgent(_ context.Context, pr
 	return count, nil
 }
 
+func (m *mockApprovalRepo) CountPendingByAgent(context.Context) (map[id.AgentID]int, error) {
+	counts := make(map[id.AgentID]int)
+	for _, approval := range m.approvals {
+		if approval.Status == storage.ApprovalStatusPending && !approval.IsExpired(time.Now()) {
+			counts[approval.AgentID]++
+		}
+	}
+	return counts, nil
+}
+
 func (m *mockApprovalRepo) ListPermanentByPrincipal(_ context.Context, principal id.Principal) ([]*storage.ToolApproval, error) {
 	var approvals []*storage.ToolApproval
 	for _, approval := range m.approvals {

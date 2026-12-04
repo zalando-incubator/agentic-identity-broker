@@ -279,6 +279,7 @@ func TestSyncerPublishesApprovalSyncAgeGauge(t *testing.T) {
 			gauge, ok := metric.Data.(metricdata.Gauge[int64])
 			require.True(t, ok, "approval sync age must be an Int64 observable gauge")
 			require.Len(t, gauge.DataPoints, 1)
+			assert.Zero(t, gauge.DataPoints[0].Attributes.Len(), "approval sync age must have no attributes")
 			assert.Equal(t, expectedAge, gauge.DataPoints[0].Value)
 		}
 	}

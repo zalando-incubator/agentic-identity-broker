@@ -425,16 +425,16 @@ func TestSessionSweepHandlerRecordsDurationByOutcome(t *testing.T) {
 	var histogram *metricdata.Metrics
 	for _, scope := range collected.ScopeMetrics {
 		for i := range scope.Metrics {
-			if scope.Metrics[i].Name == "session_sweep_duration_seconds" {
+			if scope.Metrics[i].Name == "oauth2session.sweep.duration" {
 				histogram = &scope.Metrics[i]
 			}
 		}
 	}
-	require.NotNil(t, histogram, "session_sweep_duration_seconds must be recorded")
+	require.NotNil(t, histogram, "oauth2session.sweep.duration must be recorded")
 	assert.Equal(t, "s", histogram.Unit)
 	assert.NotEmpty(t, histogram.Description)
 	data, ok := histogram.Data.(metricdata.Histogram[float64])
-	require.True(t, ok, "session_sweep_duration_seconds must be a float64 histogram, got %T", histogram.Data)
+	require.True(t, ok, "oauth2session.sweep.duration must be a float64 histogram, got %T", histogram.Data)
 	counts := map[string]uint64{}
 	for _, point := range data.DataPoints {
 		assert.Equal(t, []float64{1, 5, 10, 30, 60, 120, 300, 600, 1200, 1800, 3600}, point.Bounds)
