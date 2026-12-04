@@ -1,10 +1,12 @@
 package servicescope
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
 
@@ -41,6 +43,26 @@ func TestEvaluate(t *testing.T) {
 			{PermissionSetID: readSetID, SuppliedRequiredScopes: []string{"repo", "user:email"}, Usability: UsabilityUnusableDefinitive},
 			{PermissionSetID: triageSetID, SuppliedRequiredScopes: []string{"repo"}, Usability: UsabilityUsable},
 		}, outcome.Candidates)
+	})
+
+	t.Run("an optional capability needing several services makes its set a candidate", func(t *testing.T) {
+		sets, defs := castPermissionSets(), castDefinitions()
+		pairSetID := id.MustParsePermissionSetID("770e8400-e29b-41d4-a716-446655440005")
+		pairID := id.MustParseCapabilityID("990e8400-e29b-41d4-a716-446655440005")
+		sets[pairSetID] = &storage.PermissionSet{ID: pairSetID, Capabilities: []storage.CapabilityEntry{{CapabilityID: pairID, RequirementType: storage.RequirementTypeOptional}}}
+		defs[pairID] = storage.Capability{ID: pairID, CanonicalID: "github-jira", ServiceScopes: []storage.CapabilityServiceScope{
+			{ServiceID: githubID, Scopes: []string{"repo"}},
+			{ServiceID: jiraID, Scopes: []string{"read:jira-work"}},
+		}}
+		agent := castAgent()
+		agent.PermissionSets = append(agent.PermissionSets, storage.AgentPermissionSetEntry{PermissionSetID: pairSetID, RequirementType: storage.RequirementTypeOptional})
+
+		for _, serviceID := range []id.ServiceID{githubID, jiraID} {
+			outcome := Evaluate(agent, nil, sets, defs, serviceID, usable)
+			assert.True(t, slices.ContainsFunc(outcome.Candidates, func(candidate Candidate) bool { return candidate.PermissionSetID == pairSetID }), "service %s", serviceID)
+			assert.Equal(t, CoverageSatisfied, Cover(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: pairSetID, GrantedCapabilityIDs: []id.CapabilityID{pairID}}}, sets, defs, serviceID).Failure,
+				"a grant of the capability covers both services")
+		}
 	})
 
 	t.Run("a partial selection does not cover fixed required scopes", func(t *testing.T) {
