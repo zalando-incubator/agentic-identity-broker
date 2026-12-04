@@ -23,12 +23,10 @@ type PostgresFixture struct {
 }
 
 func CanAccessContainerRuntime() error {
-	for _, runtime := range []string{"docker", "podman"} {
-		if err := exec.Command(runtime, "ps").Run(); err == nil { // #nosec G204 -- runtime is selected only from the fixed docker/podman list above.
-			return nil
-		}
+	if err := exec.Command("docker", "ps").Run(); err == nil {
+		return nil
 	}
-	return fmt.Errorf("neither docker nor podman is accessible")
+	return fmt.Errorf("docker is not accessible")
 }
 
 func NewPostgresFixture(ctx context.Context) (*PostgresFixture, error) {
@@ -53,9 +51,6 @@ func NewPostgresFixture(ctx context.Context) (*PostgresFixture, error) {
 	containerRequest := testcontainers.GenericContainerRequest{
 		ContainerRequest: request,
 		Started:          true,
-	}
-	if os.Getenv("DOCKER_HOST") != "" {
-		containerRequest.ProviderType = testcontainers.ProviderPodman
 	}
 
 	container, err := testcontainers.GenericContainer(ctx, containerRequest)
