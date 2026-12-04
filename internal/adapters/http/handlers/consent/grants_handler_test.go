@@ -213,7 +213,10 @@ func TestToGrantResponse(t *testing.T) {
 		UpdatedAt:             updatedAt,
 	}
 
-	response := handler.toGrantResponse(grant)
+	response, err := handler.toGrantResponse(context.Background(), grant)
+	if err != nil {
+		t.Fatalf("toGrantResponse: %v", err)
+	}
 
 	// Verify basic fields
 	if response.ID != testGrantID.String() {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
 
@@ -344,8 +345,10 @@ func (s *AccessEvaluationService) project(ctx context.Context, d *ResolvedGrant)
 		contributions := make(map[id.ServiceID][]string)
 		if ps != nil {
 			projected.CanonicalID = deref(ps.CanonicalID)
-			for _, ss := range ps.ServiceScopes {
-				contributions[ss.ServiceID] = append(contributions[ss.ServiceID], ss.Scopes...)
+			for _, capabilityID := range servicescope.GrantedCapabilities(d.Agent, ps, entry, d.Capabilities) {
+				for _, ss := range d.Capabilities[capabilityID].ServiceScopes {
+					contributions[ss.ServiceID] = append(contributions[ss.ServiceID], ss.Scopes...)
+				}
 			}
 		}
 		for _, svcID := range entry.IncludedServiceIDs {

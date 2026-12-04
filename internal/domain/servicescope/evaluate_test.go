@@ -20,10 +20,11 @@ func TestSessionSnapshotFor(t *testing.T) {
 
 func TestEvaluate(t *testing.T) {
 	sets := castPermissionSets()
+	defs := castDefinitions()
 	usable := SessionSnapshot{Usability: UsabilityUsable, Scopes: []string{"repo", "user:email"}}
 
 	t.Run("selected, covered and usable is satisfied", func(t *testing.T) {
-		outcome := Evaluate(castAgent(), []storage.GrantedPermissionSetEntry{entry(identitySetID, identityID), entry(readSetID, githubID)}, sets, githubID, usable)
+		outcome := Evaluate(castAgent(), []storage.GrantedPermissionSetEntry{entry(identitySetID, identityID), entry(readSetID, githubID)}, sets, defs, githubID, usable)
 		assert.True(t, outcome.Selected)
 		assert.True(t, outcome.RequiredScopesCovered)
 		assert.Equal(t, UsabilityUsable, outcome.Usability)
@@ -32,7 +33,7 @@ func TestEvaluate(t *testing.T) {
 	})
 
 	t.Run("every declared candidate is listed with supplied required scopes and contribution usability", func(t *testing.T) {
-		outcome := Evaluate(castAgent(), []storage.GrantedPermissionSetEntry{entry(identitySetID, identityID)}, sets, githubID, SessionSnapshot{Usability: UsabilityUsable, Scopes: []string{"repo"}})
+		outcome := Evaluate(castAgent(), []storage.GrantedPermissionSetEntry{entry(identitySetID, identityID)}, sets, defs, githubID, SessionSnapshot{Usability: UsabilityUsable, Scopes: []string{"repo"}})
 		assert.False(t, outcome.Selected)
 		assert.False(t, outcome.Satisfied)
 		assert.Equal(t, UsabilityUnusableDefinitive, outcome.Baseline, "the baseline checks the configured required scopes")
@@ -43,7 +44,7 @@ func TestEvaluate(t *testing.T) {
 	})
 
 	t.Run("a partial selection does not cover fixed required scopes", func(t *testing.T) {
-		outcome := Evaluate(castAgent(), []storage.GrantedPermissionSetEntry{entry(triageSetID, githubID)}, sets, githubID, usable)
+		outcome := Evaluate(castAgent(), []storage.GrantedPermissionSetEntry{entry(triageSetID, githubID)}, sets, defs, githubID, usable)
 		assert.True(t, outcome.Selected)
 		assert.False(t, outcome.RequiredScopesCovered)
 		assert.False(t, outcome.Satisfied)
@@ -54,7 +55,7 @@ func TestEvaluate(t *testing.T) {
 		agent := castAgent()
 		agent.ServiceRequirements[0] = storage.ServiceRequirement{ServiceID: githubID, RequirementType: storage.RequirementTypeOptional, RequireAllScopes: true}
 		for _, candidate := range []*storage.Agent{agent, {ID: agent.ID, PermissionSets: agent.PermissionSets}} {
-			outcome := Evaluate(candidate, []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, githubID, repoOnly)
+			outcome := Evaluate(candidate, []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, defs, githubID, repoOnly)
 			assert.Empty(t, outcome.RequiredScopes)
 			assert.Equal(t, UsabilityUsable, outcome.Baseline)
 			assert.True(t, outcome.RequiredScopesCovered)
@@ -63,14 +64,14 @@ func TestEvaluate(t *testing.T) {
 			assert.Equal(t, UsabilityUnusableDefinitive, outcome.Candidates[0].Usability)
 			assert.Equal(t, UsabilityUsable, outcome.Candidates[1].Usability)
 
-			outcome = Evaluate(candidate, []storage.GrantedPermissionSetEntry{entry(triageSetID, githubID)}, sets, githubID, repoOnly)
+			outcome = Evaluate(candidate, []storage.GrantedPermissionSetEntry{entry(triageSetID, githubID)}, sets, defs, githubID, repoOnly)
 			assert.True(t, outcome.Satisfied)
 		}
 	})
 
 	t.Run("every usability outcome is preserved", func(t *testing.T) {
 		for _, state := range []Usability{UsabilityMissing, UsabilityUnusableDefinitive, UsabilityUnverifiableTransient} {
-			outcome := Evaluate(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, githubID, SessionSnapshot{Usability: state})
+			outcome := Evaluate(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, defs, githubID, SessionSnapshot{Usability: state})
 			assert.Equal(t, state, outcome.Usability)
 			assert.Equal(t, state, outcome.Baseline)
 			assert.False(t, outcome.Satisfied)
@@ -86,7 +87,7 @@ func TestEvaluate(t *testing.T) {
 			"fixed requirement without required scopes": withoutRequiredScopes,
 			"service missing from the requirements":     unlisted,
 		} {
-			outcome := Evaluate(agent, []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, githubID, usable)
+			outcome := Evaluate(agent, []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, defs, githubID, usable)
 			assert.Empty(t, outcome.Candidates, name)
 			assert.False(t, outcome.Satisfied, name)
 		}
@@ -95,7 +96,7 @@ func TestEvaluate(t *testing.T) {
 	t.Run("structural coverage denials are never satisfied", func(t *testing.T) {
 		agent := castAgent()
 		agent.ServiceRequirements[0].RequiredScopes = []string{"admin:org"}
-		outcome := Evaluate(agent, []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, githubID, usable)
+		outcome := Evaluate(agent, []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, defs, githubID, usable)
 		assert.Equal(t, CoverageScopeIntersectionEmpty, outcome.Failure)
 		assert.False(t, outcome.Satisfied)
 	})

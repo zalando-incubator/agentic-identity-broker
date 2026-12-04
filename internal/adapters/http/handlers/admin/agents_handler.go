@@ -36,7 +36,14 @@ type AgentsHandler struct {
 	agentService    *agents.Service
 	providerService *thirdparty.ThirdpartyOAuth2ProviderService
 	psService       PermissionSetValidator
+	capabilities    CapabilityReferences
 	logger          *slog.Logger
+}
+
+// WithCapabilities sets the capability reference resolver for agent capability lists.
+func (h *AgentsHandler) WithCapabilities(capabilities CapabilityReferences) *AgentsHandler {
+	h.capabilities = capabilities
+	return h
 }
 
 // NewAgentsHandler creates a new agents handler.
@@ -62,8 +69,9 @@ type ServiceRequirementRequest struct {
 
 // PermissionSetRequest represents a permission set declaration in the request.
 type PermissionSetRequest struct {
-	PermissionSetID string `json:"permission_set_id"`
-	RequirementType string `json:"requirement_type"`
+	PermissionSetID string                   `json:"permission_set_id"`
+	RequirementType string                   `json:"requirement_type"`
+	Capabilities    []CapabilityEntryRequest `json:"capabilities,omitempty"`
 }
 
 // AgentRequest represents the request body for creating/updating an agent.
@@ -112,8 +120,9 @@ type ServiceRequirementResponse struct {
 
 // PermissionSetDeclarationResponse represents a permission set declaration in the response.
 type PermissionSetDeclarationResponse struct {
-	PermissionSetID string `json:"permission_set_id"`
-	RequirementType string `json:"requirement_type"`
+	PermissionSetID string                         `json:"permission_set_id"`
+	RequirementType string                         `json:"requirement_type"`
+	Capabilities    []AgentCapabilityEntryResponse `json:"capabilities,omitempty"`
 }
 
 // AgentResponse represents the response body for agent operations.
@@ -611,6 +620,15 @@ func (h *AgentsHandler) toResponseWithServiceMap(agent *storage.Agent, serviceMa
 				PermissionSetID: ps.PermissionSetID.String(),
 				RequirementType: ps.RequirementType.String(),
 			}
+			if ps.Capabilities != nil {
+				resp.PermissionSets[i].Capabilities = make([]AgentCapabilityEntryResponse, len(ps.Capabilities))
+				for j, entry := range ps.Capabilities {
+					resp.PermissionSets[i].Capabilities[j] = AgentCapabilityEntryResponse{
+						CapabilityID:    entry.CapabilityID.String(),
+						RequirementType: entry.RequirementType.String(),
+					}
+				}
+			}
 		}
 	}
 
@@ -620,6 +638,7 @@ func (h *AgentsHandler) toResponseWithServiceMap(agent *storage.Agent, serviceMa
 func (h *AgentsHandler) applyCanonicalReferences(ctx context.Context, agents []*storage.Agent, responses []*AgentResponse) error {
 	serviceIDs := make([]id.ServiceID, 0)
 	permissionSetIDs := make([]id.PermissionSetID, 0)
+	capabilityIDs := make([]id.CapabilityID, 0)
 	seenServices := make(map[id.ServiceID]struct{})
 	seenPermissionSets := make(map[id.PermissionSetID]struct{})
 	for _, agent := range agents {
@@ -634,7 +653,14 @@ func (h *AgentsHandler) applyCanonicalReferences(ctx context.Context, agents []*
 				seenPermissionSets[permissionSet.PermissionSetID] = struct{}{}
 				permissionSetIDs = append(permissionSetIDs, permissionSet.PermissionSetID)
 			}
+			for _, entry := range permissionSet.Capabilities {
+				capabilityIDs = append(capabilityIDs, entry.CapabilityID)
+			}
 		}
+	}
+	capabilityCanonical, err := capabilityCanonicalIDs(ctx, h.capabilities, capabilityIDs)
+	if err != nil {
+		return err
 	}
 	serviceCanonicalIDs, err := h.providerService.CanonicalIDs(ctx, serviceIDs)
 	if err != nil {
@@ -656,6 +682,11 @@ func (h *AgentsHandler) applyCanonicalReferences(ctx context.Context, agents []*
 		for j, permissionSet := range agent.PermissionSets {
 			if canonicalID, ok := permissionSetCanonicalIDs[permissionSet.PermissionSetID]; ok {
 				responses[i].PermissionSets[j].PermissionSetID = canonicalID // #nosec G602 -- private helper receives one response per agent in the same order.
+			}
+			for k, entry := range permissionSet.Capabilities {
+				if canonicalID, ok := capabilityCanonical[entry.CapabilityID]; ok {
+					responses[i].PermissionSets[j].Capabilities[k].CapabilityID = canonicalID // #nosec G602 -- one response entry per stored capability entry.
+				}
 			}
 		}
 	}
@@ -719,6 +750,16 @@ func (h *AgentsHandler) convertPermissionSetRequests(ctx context.Context, reqs [
 		entries[i] = storage.AgentPermissionSetEntry{
 			PermissionSetID: psID,
 			RequirementType: rt,
+		}
+		if ps.Capabilities != nil {
+			if len(ps.Capabilities) == 0 {
+				return nil, fmt.Errorf("permission_sets[%d].capabilities must contain at least one entry when present", i)
+			}
+			capabilities, err := convertCapabilityEntries(ctx, h.capabilities, ps.Capabilities, fmt.Sprintf("permission_sets[%d].capabilities", i))
+			if err != nil {
+				return nil, err
+			}
+			entries[i].Capabilities = capabilities
 		}
 	}
 	if h.psService != nil && len(entries) > 0 {

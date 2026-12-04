@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
@@ -21,7 +22,7 @@ const (
 )
 
 // Coverage is the grant-derived authorization of one service. EffectiveScopes is the union of
-// the selected permission sets' scopes for the service, intersected with an explicit fixed
+// the granted capabilities' scopes for the service, intersected with an explicit fixed
 // requirement's required_scopes. require_all_scopes and agents without requirements use the
 // full union. This is the single rule shared by exchange, authorization, consent and refresh.
 type Coverage struct {
@@ -34,13 +35,31 @@ type Coverage struct {
 // longer declares.
 func UndeclaredPermissionSet(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry) bool {
 	for _, entry := range entries {
-		if !slices.ContainsFunc(agent.PermissionSets, func(declared storage.AgentPermissionSetEntry) bool {
-			return declared.PermissionSetID == entry.PermissionSetID
-		}) {
+		if declaredEntry(agent, entry.PermissionSetID) == nil {
 			return true
 		}
 	}
 	return false
+}
+
+func declaredEntry(agent *storage.Agent, setID id.PermissionSetID) *storage.AgentPermissionSetEntry {
+	index := slices.IndexFunc(agent.PermissionSets, func(declared storage.AgentPermissionSetEntry) bool {
+		return declared.PermissionSetID == setID
+	})
+	if index < 0 {
+		return nil
+	}
+	return &agent.PermissionSets[index]
+}
+
+// GrantedCapabilities returns the capabilities a stored grant entry holds: the agent's effective
+// capabilities of the set whose services the entry includes.
+func GrantedCapabilities(agent *storage.Agent, set *storage.PermissionSet, entry storage.GrantedPermissionSetEntry, defs capability.Definitions) []id.CapabilityID {
+	declared := storage.AgentPermissionSetEntry{PermissionSetID: set.ID}
+	if found := declaredEntry(agent, set.ID); found != nil {
+		declared = *found
+	}
+	return capability.GrantedForIncludedServices(capability.Effective(set, declared), defs, entry.IncludedServiceIDs)
 }
 
 // RequiredScopes returns the service's configured required scopes and whether they form a
@@ -79,12 +98,14 @@ func effectiveContribution(agent *storage.Agent, serviceID id.ServiceID, union m
 }
 
 // Cover computes the coverage of serviceID by the selected grant entries. Every set referenced
-// by entries must be present in sets.
-func Cover(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet, serviceID id.ServiceID) Coverage {
+// by entries must be present in sets; otherwise coverage fails closed with
+// CoveragePermissionSetMissing. An entry contributes the scopes of its granted capabilities
+// (GrantedCapabilities) for the service when it includes the service.
+func Cover(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions, serviceID id.ServiceID) Coverage {
 	// A persisted grant can repeat a permission set; its final entry decides inclusion.
-	inclusion := make(map[id.PermissionSetID][]id.ServiceID, len(entries))
+	final := make(map[id.PermissionSetID]storage.GrantedPermissionSetEntry, len(entries))
 	for _, entry := range entries {
-		inclusion[entry.PermissionSetID] = entry.IncludedServiceIDs
+		final[entry.PermissionSetID] = entry
 	}
 	union := map[string]bool{}
 	included, defined := false, false
@@ -93,16 +114,18 @@ func Cover(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, se
 		if !ok {
 			return Coverage{Failure: CoveragePermissionSetMissing}
 		}
-		if !slices.Contains(inclusion[entry.PermissionSetID], serviceID) {
+		entry = final[entry.PermissionSetID]
+		if !slices.Contains(entry.IncludedServiceIDs, serviceID) {
 			continue
 		}
 		included = true
-		for _, scope := range set.ServiceScopes {
-			if scope.ServiceID != serviceID {
+		for _, capabilityID := range GrantedCapabilities(agent, set, entry, defs) {
+			scopes, needs := defs[capabilityID].ScopesFor(serviceID)
+			if !needs {
 				continue
 			}
 			defined = true
-			for _, value := range scope.Scopes {
+			for _, value := range scopes {
 				union[value] = true
 			}
 		}

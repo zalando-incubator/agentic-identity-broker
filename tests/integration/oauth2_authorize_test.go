@@ -28,13 +28,10 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func authorizeGrantEntry(setID id.PermissionSetID, serviceID id.ServiceID) storage.GrantedPermissionSetEntry {
-	return storage.GrantedPermissionSetEntry{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{serviceID}}
-}
 
 func newIntegrationJWETokenService() *domjwe.TokenService {
 	keyBytes, err := base64.StdEncoding.DecodeString("ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA=")
@@ -64,7 +61,7 @@ func TestOAuth2AuthorizeEndpoint_NonUUIDClientIDError(t *testing.T) {
 		PublicURL:                 "https://broker.example.com",
 		SupportedResponseTypes:    []string{"code"},
 		SupportedGrantTypes:       []string{"authorization_code"},
-	}, nil, newIntegrationSessionTokenSvc())
+	}, nil, newIntegrationSessionTokenSvc()).WithCapabilities(authorizeCapabilities)
 	handler := &enduser.OAuth2AuthorizeHandler{Service: svc}
 
 	req := httptest.NewRequest(
@@ -94,7 +91,7 @@ func TestOAuth2AuthorizeEndpoint_UnknownAgentUUIDDirectError(t *testing.T) {
 		PublicURL:                 "https://broker.example.com",
 		SupportedResponseTypes:    []string{"code"},
 		SupportedGrantTypes:       []string{"authorization_code"},
-	}, nil, newIntegrationSessionTokenSvc())
+	}, nil, newIntegrationSessionTokenSvc()).WithCapabilities(authorizeCapabilities)
 	handler := &enduser.OAuth2AuthorizeHandler{Service: svc}
 
 	unknownUUID := id.NewAgentID().String()
@@ -136,7 +133,7 @@ func newCIMDIntegrationOAuth2Service(t *testing.T, fetcher ports.CIMDFetcher) (*
 		SupportedResponseTypes: []string{"code"},
 		SupportedGrantTypes:    []string{"authorization_code", "refresh_token"},
 		ModeStrategy:           oauth2.NewLocalModeStrategy(),
-	}, nil, newIntegrationSessionTokenSvc())
+	}, nil, newIntegrationSessionTokenSvc()).WithCapabilities(authorizeCapabilities)
 	return service, agents
 }
 
@@ -181,7 +178,7 @@ func TestOAuth2AuthorizeEndpoint_MissingParameterError(t *testing.T) {
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
-	}, nil, newIntegrationSessionTokenSvc())
+	}, nil, newIntegrationSessionTokenSvc()).WithCapabilities(authorizeCapabilities)
 
 	handler := &enduser.OAuth2AuthorizeHandler{
 		Service: svc,
@@ -290,7 +287,7 @@ func TestOAuth2AuthorizeEndpoint_ActiveGrantRedirectsToUpstream(t *testing.T) {
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
-	}, nil, newIntegrationSessionTokenSvc())
+	}, nil, newIntegrationSessionTokenSvc()).WithCapabilities(authorizeCapabilities)
 
 	handler := &enduser.OAuth2AuthorizeHandler{
 		Service:        svc,
@@ -409,7 +406,7 @@ func TestOAuth2AuthorizeEndpoint_WithMiddleware(t *testing.T) {
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
-	}, nil, newIntegrationSessionTokenSvc())
+	}, nil, newIntegrationSessionTokenSvc()).WithCapabilities(authorizeCapabilities)
 
 	handler := &enduser.OAuth2AuthorizeHandler{
 		Service:        svc,
@@ -468,7 +465,7 @@ func TestOAuth2AuthorizeEndpoint_PKCEParametersPreserved(t *testing.T) {
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
-	}, nil, newIntegrationSessionTokenSvc())
+	}, nil, newIntegrationSessionTokenSvc()).WithCapabilities(authorizeCapabilities)
 
 	handler := &enduser.OAuth2AuthorizeHandler{
 		Service:        svc,
@@ -747,6 +744,15 @@ func (r *inMemoryGrantRepo) DeleteByPrincipalAndAgentID(ctx context.Context, pri
 
 func (r *inMemoryGrantRepo) CountGrantsReferencingPermissionSet(_ context.Context, _ id.PermissionSetID) (int, error) {
 	return 0, nil
+}
+
+// authorizeCapabilities defines the capabilities that the authorization tests' grants hold.
+var authorizeCapabilities = capabilitytest.New()
+
+// authorizeGrantEntry returns a grant entry holding setID's capability on serviceID.
+func authorizeGrantEntry(setID id.PermissionSetID, serviceID id.ServiceID) storage.GrantedPermissionSetEntry {
+	authorizeCapabilities.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	return authorizeCapabilities.Grant(setID, serviceID)
 }
 
 // newConnectedSessionRepo stores a usable session for every service the grant includes,
