@@ -10,6 +10,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -59,6 +60,14 @@ func (s *proxyTokenGrantStrategy) HandleTokenGrant(w http.ResponseWriter, r *htt
 	response, failure, err := s.outcomes.Proxy(ctx, formData, r.Header.Get("Content-Type"), resolution)
 	if err != nil {
 		switch failure {
+		case ports.TokenProxyScopeNotPermitted:
+			span.SetAttributes(attribute.String("error.type", string(proxyErrorDefinitive)), attribute.Int("http.response.status_code", http.StatusBadRequest))
+			span.SetStatus(codes.Error, "requested service scope rejected")
+			writeOAuth2ErrorJSON(w, http.StatusBadRequest, "invalid_scope", "requested service scope is not permitted")
+		case ports.TokenProxyScopeLookupFailed:
+			span.SetAttributes(attribute.String("error.type", string(proxyErrorTransient)), attribute.Int("http.response.status_code", http.StatusInternalServerError))
+			span.SetStatus(codes.Error, "requested service resolution failed")
+			writeOAuth2ErrorJSON(w, http.StatusInternalServerError, "server_error", "service scope lookup failed")
 		case ports.TokenProxyClientMissing:
 			writeOAuth2ErrorJSON(w, http.StatusInternalServerError, "server_error", "agent has no upstream client_id configured")
 		case ports.TokenProxyRequestCreationFailed:
@@ -145,6 +154,18 @@ func (s *proxyTokenGrantStrategy) HandleTokenGrant(w http.ResponseWriter, r *htt
 		}
 	}
 }
+
+type proxyErrorType string
+
+const (
+	// proxyErrorDefinitive means a broker service scope in a proxy refresh is malformed, unknown or
+	// not eligible for the agent, or a proxy client_credentials request names any broker service
+	// scope, so the broker answers invalid_scope without an upstream call.
+	proxyErrorDefinitive proxyErrorType = "definitive"
+	// proxyErrorTransient means the agent, service or permission-set lookup for a broker service scope
+	// failed, so the broker answers server_error without an upstream call.
+	proxyErrorTransient proxyErrorType = "transient"
+)
 
 // localGrantStrategy handles token grants locally using a TokenMintingStrategy.
 type localGrantStrategy struct {

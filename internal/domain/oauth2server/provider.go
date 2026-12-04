@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/oidcscope"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/urivalidation"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -36,6 +38,8 @@ type Provider struct {
 	clientAssertions clientAssertionAuthenticator
 	accessStrategy   *JWXAccessTokenStrategy
 	refreshStrategy  *RandomRefreshTokenStrategy
+	serviceScopes    *servicescope.Resolver
+	serviceEvaluator *servicescope.Evaluator
 
 	config *fosite.Config
 	logger *slog.Logger
@@ -171,6 +175,9 @@ func (p *Provider) HandleClientCredentials(ctx context.Context, clientID string,
 
 	client := &confidentialClient{clientID: clientID, agent: authClient.Agent, credential: authClient.Credential}
 	scopes := fosite.Arguments(oauth2.SplitScope(requestedScope))
+	if err := p.rejectServiceScopesWithoutUser(scopes); err != nil {
+		return nil, err
+	}
 
 	session := &fosite.DefaultSession{
 		Subject: authClient.Agent.ID.String(),
@@ -255,8 +262,11 @@ func (p *Provider) HandleAuthorize(
 	}
 
 	scopes := fosite.Arguments(oauth2.SplitScope(scope))
+	if err := p.rejectMalformedServiceScopes(scopes); err != nil {
+		return "", err
+	}
 	for _, requestedScope := range scopes {
-		if !oauth2.IsScopeAllowed(agent.AllowedScopes, requestedScope) {
+		if !p.isBrokerScope(requestedScope) && !oauth2.IsScopeAllowed(agent.AllowedScopes, requestedScope) {
 			return "", fosite.ErrInvalidScope.WithHintf("scope %q is not allowed for this client", requestedScope)
 		}
 	}
@@ -448,6 +458,13 @@ func (p *Provider) HandleRefreshToken(
 	req.Form = requestScope
 
 	if err := p.refreshHandler.HandleTokenEndpointRequest(ctx, req); err != nil {
+		return nil, err
+	}
+	ctx = context.WithValue(ctx, refreshTokenScopeContextKey{}, slices.Clone(req.GetGrantedScopes()))
+	if err := narrowRefreshScope(req, scope); err != nil {
+		return nil, err
+	}
+	if err := p.checkRequestedServiceScopes(ctx, req, scope); err != nil {
 		return nil, err
 	}
 
