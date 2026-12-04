@@ -69,7 +69,7 @@ oauth2_server.token.issued
 | Error classification | `error_kind` | Enumerated value |
 | Entity ID | `<entity>_id` | Typed ID, for example `agent_id`, `service_id`, `grant_id`, `session_id`, `approval_id` |
 | Related objects | `references` | List of Event References, each with `type`, `id`, and `display_name` |
-| Omitted references | `references_truncated` | `true` when the record has more than 64 distinct references. Omit otherwise. |
+| Omitted references | `references_truncated` | `true` when more than 64 distinct references remain before the 64-entry cap. Omit otherwise. |
 | Key ID | `kid` | String |
 | Resource owner | `principal` | `id.Principal`. Refer to section 5. |
 | Operator | `operator_principal` | `id.Principal`. Refer to section 5. |
