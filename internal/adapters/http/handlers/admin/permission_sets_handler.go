@@ -110,8 +110,20 @@ func (h *PermissionSetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	capabilities, err := convertCapabilityEntries(ctx, h.capabilities, req.Capabilities, "capabilities")
 	if err != nil {
+		var resolutionErr referenceResolutionError
+		if errors.As(err, &resolutionErr) {
+			h.handleStorageError(w, r, "Create", resolutionErr.err)
+			return
+		}
 		h.logger.WarnContext(ctx, "invalid capability entries", "error", err)
 		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", err.Error())
+		return
+	}
+	// The response's canonical IDs are resolved before the write, so that a failed lookup cannot
+	// report an error for a committed change.
+	canonicalIDs, err := capabilityCanonicalIDs(ctx, h.capabilities, capabilityEntryIDs(capabilities))
+	if err != nil {
+		h.handleStorageError(w, r, "Create", err)
 		return
 	}
 
@@ -135,11 +147,7 @@ func (h *PermissionSetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.toResponse(ctx, ps, false)
-	if err != nil {
-		h.handleStorageError(w, r, "Create", err)
-		return
-	}
+	resp := h.renderResponse(ps, false, canonicalIDs)
 	w.Header().Set("Location", fmt.Sprintf("/api/permission-sets/%s", ps.ID))
 	h.writeJSON(ctx, w, http.StatusCreated, resp)
 }
@@ -282,8 +290,20 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	capabilities, err := convertCapabilityEntries(ctx, h.capabilities, req.Capabilities, "capabilities")
 	if err != nil {
+		var resolutionErr referenceResolutionError
+		if errors.As(err, &resolutionErr) {
+			h.handleStorageError(w, r, "Update", resolutionErr.err)
+			return
+		}
 		h.logger.WarnContext(ctx, "invalid capability entries", "error", err)
 		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", err.Error())
+		return
+	}
+	// The response's canonical IDs are resolved before the write, so that a failed lookup cannot
+	// report an error for a committed change.
+	canonicalIDs, err := capabilityCanonicalIDs(ctx, h.capabilities, capabilityEntryIDs(capabilities))
+	if err != nil {
+		h.handleStorageError(w, r, "Update", err)
 		return
 	}
 
@@ -318,13 +338,7 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Return updated permission set
-	resp, err := h.toResponse(ctx, ps, false)
-	if err != nil {
-		h.handleStorageError(w, r, "Update", err)
-		return
-	}
-	h.writeJSON(ctx, w, http.StatusOK, resp)
+	h.writeJSON(ctx, w, http.StatusOK, h.renderResponse(ps, false, canonicalIDs))
 }
 
 // Delete handles DELETE /api/permission-sets/:id
@@ -396,6 +410,15 @@ func (h *PermissionSetsHandler) rejectServiceScopes(w http.ResponseWriter, r *ht
 // toResponse renders a permission set. Capability canonical IDs are always included; with
 // canonical set, capability_id carries the canonical ID too.
 func (h *PermissionSetsHandler) toResponse(ctx context.Context, ps *storage.PermissionSet, canonical bool) (PermissionSetResponse, error) {
+	canonicalIDs, err := capabilityCanonicalIDs(ctx, h.capabilities, capabilityEntryIDs(ps.Capabilities))
+	if err != nil {
+		return PermissionSetResponse{}, err
+	}
+	return h.renderResponse(ps, canonical, canonicalIDs), nil
+}
+
+// renderResponse renders ps with the canonical IDs of its capabilities.
+func (h *PermissionSetsHandler) renderResponse(ps *storage.PermissionSet, canonical bool, canonicalIDs map[id.CapabilityID]string) PermissionSetResponse {
 	resp := PermissionSetResponse{
 		ID:          ps.ID.String(),
 		CanonicalID: ps.CanonicalID,
@@ -404,14 +427,6 @@ func (h *PermissionSetsHandler) toResponse(ctx context.Context, ps *storage.Perm
 		Metadata:    objectMetadataResponse(ps.ObjectMetadata),
 		CreatedAt:   ps.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:   ps.UpdatedAt.Format(time.RFC3339),
-	}
-	ids := make([]id.CapabilityID, len(ps.Capabilities))
-	for i, entry := range ps.Capabilities {
-		ids[i] = entry.CapabilityID
-	}
-	canonicalIDs, err := capabilityCanonicalIDs(ctx, h.capabilities, ids)
-	if err != nil {
-		return PermissionSetResponse{}, err
 	}
 	resp.Capabilities = make([]CapabilityEntryResponse, len(ps.Capabilities))
 	for i, entry := range ps.Capabilities {
@@ -425,7 +440,7 @@ func (h *PermissionSetsHandler) toResponse(ctx context.Context, ps *storage.Perm
 			RequirementType: string(entry.RequirementType),
 		}
 	}
-	return resp, nil
+	return resp
 }
 
 // handleStorageError converts storage errors to HTTP responses.

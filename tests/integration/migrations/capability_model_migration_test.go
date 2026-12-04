@@ -202,6 +202,37 @@ func TestCapabilityMigrationsGeneratedCanonicalIDsAreValidAndUnique(t *testing.T
 	assert.Len(t, generated, 4)
 }
 
+func TestCapabilityMigrationsAvoidCanonicalIDsOfAnExistingCatalogue(t *testing.T) {
+	f := NewMigrationTestFramework(t)
+	defer f.Cleanup(t)
+	require.NoError(t, f.Up(t, 55))
+	require.NoError(t, f.ExecuteSQL(t, `
+		INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes) VALUES
+			('56100000-0000-0000-0000-000000000001', 'svc', 'Svc', 'svc', decode('0102', 'hex'), 'stored', 'standard', 'https://svc.example.test', '[]');
+		INSERT INTO capability_groups (id, canonical_id, name, description, created_at, updated_at) VALUES
+			('56100000-0000-0000-0000-000000000020', 'ops', 'Existing', 'Created through the Admin API', NOW(), NOW());
+		INSERT INTO capabilities (id, group_id, position, canonical_id, name, description, read_only, created_at, updated_at) VALUES
+			('56100000-0000-0000-0000-000000000021', '56100000-0000-0000-0000-000000000020', 0, 'ops-svc', 'Existing', 'Created through the Admin API', TRUE, NOW(), NOW());
+		INSERT INTO capability_service_scopes (capability_id, service_id, position, scopes) VALUES
+			('56100000-0000-0000-0000-000000000021', '56100000-0000-0000-0000-000000000001', 0, '[]');
+		INSERT INTO permission_sets (id, canonical_id, name, description) VALUES
+			('56100000-0000-0000-0000-000000000010', 'ops', 'Ops', 'shares its canonical ID with an existing group');
+		INSERT INTO permission_set_service_scopes (permission_set_id, service_id, scopes, requirement_type) VALUES
+			('56100000-0000-0000-0000-000000000010', '56100000-0000-0000-0000-000000000001', '["x"]', 'optional');
+	`))
+	require.NoError(t, f.Up(t, 56))
+
+	groups := queryRows(t, f, `SELECT name, coalesce(canonical_id, '') FROM capability_groups ORDER BY name`)
+	assert.Equal(t, [][]string{{"Existing", "ops"}, {"Ops", ""}}, groups, "the migrated group leaves the taken canonical ID to the existing group")
+	migrated, err := f.QuerySQL(t, `SELECT c.canonical_id FROM capabilities c
+		JOIN permission_set_capabilities psc ON psc.capability_id = c.id
+		WHERE psc.permission_set_id = '56100000-0000-0000-0000-000000000010'`)
+	require.NoError(t, err)
+	fallback, err := f.QuerySQL(t, `SELECT 'cap-' || md5('56100000-0000-0000-0000-000000000010:56100000-0000-0000-0000-000000000001')`)
+	require.NoError(t, err)
+	assert.Equal(t, fallback, migrated, "a candidate an existing capability uses falls back to the hash form")
+}
+
 func TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)

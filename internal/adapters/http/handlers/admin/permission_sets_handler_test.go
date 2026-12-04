@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -769,4 +770,64 @@ func TestPermissionSetsHandler_CanonicalListPresentation(t *testing.T) {
 	assert.Equal(t, "reference-id=canonical", writer.Header().Get("Preference-Applied"))
 	assert.Contains(t, writer.Header().Get("Vary"), "Prefer")
 	repo.AssertExpectations(t)
+}
+
+// failingCapabilityReferences delegates to the test catalog but fails canonical reference
+// resolution with resolveErr and canonical-ID lookups with canonicalErr when they are set.
+type failingCapabilityReferences struct {
+	CapabilityReferences
+	resolveErr, canonicalErr error
+}
+
+func (f failingCapabilityReferences) ResolveCapabilityID(ctx context.Context, value string) (id.CapabilityID, error) {
+	if _, err := id.ParseCapabilityID(value); err != nil && f.resolveErr != nil {
+		return id.CapabilityID{}, f.resolveErr
+	}
+	return f.CapabilityReferences.ResolveCapabilityID(ctx, value)
+}
+
+func (f failingCapabilityReferences) CanonicalIDs(ctx context.Context, ids []id.CapabilityID) (map[id.CapabilityID]string, error) {
+	if f.canonicalErr != nil {
+		return nil, f.canonicalErr
+	}
+	return f.CapabilityReferences.CanonicalIDs(ctx, ids)
+}
+
+func TestPermissionSetsHandler_CapabilityLookupFailuresAreServerErrors(t *testing.T) {
+	outage := storage.NewStorageError("GetCapabilityCanonicalIDs", storage.ErrorKindConnection, nil, "connection refused")
+	for _, tc := range []struct {
+		name                     string
+		resolveErr, canonicalErr error
+		status                   int
+	}{
+		{name: "unknown canonical reference", resolveErr: storage.NewStorageError("ResolveCapabilityCanonicalID", storage.ErrorKindNotFound, nil, "capability not found"), status: http.StatusBadRequest},
+		{name: "reference lookup outage", resolveErr: outage, status: http.StatusInternalServerError},
+		{name: "non-storage reference lookup failure", resolveErr: errors.New("connection refused"), status: http.StatusInternalServerError},
+		{name: "canonical ID lookup outage", canonicalErr: outage, status: http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mockRepo := new(MockPermissionSetRepository)
+			logger := slog.New(slog.DiscardHandler)
+			svc := permissionset.NewPermissionSetService(mockRepo, &nopGrantRepo{}, logger).WithCapabilities(permissionSetCapabilities.service, agentReferencesFunc(noDeclaringAgents))
+			t.Cleanup(svc.Close)
+			refs := failingCapabilityReferences{CapabilityReferences: permissionSetCapabilities.service, resolveErr: tc.resolveErr, canonicalErr: tc.canonicalErr}
+			handler := NewPermissionSetsHandler(svc, providerScopeValidatorFunc(func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+				return &model.ThirdpartyOAuth2ProviderEntity{}, nil
+			}), logger).WithCapabilities(refs)
+			body := `{"name":"Repositories","description":"Read repositories","capabilities":[{"capability_id":"repo-read","requirement_type":"optional"}]}`
+
+			create := httptest.NewRecorder()
+			handler.Create(create, httptest.NewRequest(http.MethodPost, "/api/permission-sets", strings.NewReader(body)))
+			assert.Equal(t, tc.status, create.Code, create.Body.String())
+			assert.NotContains(t, create.Body.String(), "connection refused")
+
+			psID := id.NewPermissionSetID().String()
+			update := httptest.NewRecorder()
+			handler.Update(update, withURLParam(httptest.NewRequest(http.MethodPut, "/api/permission-sets/"+psID, strings.NewReader(body)), "id", psID))
+			assert.Equal(t, tc.status, update.Code, update.Body.String())
+
+			mockRepo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+			mockRepo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }

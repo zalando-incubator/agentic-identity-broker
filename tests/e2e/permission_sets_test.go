@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -309,10 +310,16 @@ var _ = Describe("Permission Sets (019)", func() {
 					{"service_id": githubServiceID, "scopes": []string{"repo:read", "user:email"}},
 				},
 			}
+			putBody, err := io.ReadAll(capabilitySetJSON(updateBody))
+			Expect(err).ToNot(HaveOccurred())
+			var requested struct {
+				Capabilities []fixtures.CapabilityEntryBody `json:"capabilities"`
+			}
+			Expect(json.Unmarshal(putBody, &requested)).To(Succeed())
 			putResp, err := adminServer.DirectRequest(
 				"PUT", fmt.Sprintf("/api/permission-sets/%s", psID), adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				capabilitySetJSON(updateBody),
+				bytes.NewReader(putBody),
 			)
 			Expect(err).ToNot(HaveOccurred())
 			defer func() { _ = putResp.Body.Close() }()
@@ -322,10 +329,10 @@ var _ = Describe("Permission Sets (019)", func() {
 			Expect(result["description"]).To(Equal("Updated description"))
 			capabilities := result["capabilities"].([]interface{})
 			Expect(capabilities).To(HaveLen(1))
-			originalCapabilities := created["capabilities"].([]interface{})
-			Expect(capabilities[0].(map[string]interface{})["capability_id"]).NotTo(
-				Equal(originalCapabilities[0].(map[string]interface{})["capability_id"]),
-				"the set now includes the capability with both scopes")
+			Expect(requested.Capabilities).To(HaveLen(1))
+			Expect(capabilities[0].(map[string]interface{})["canonical_id"]).To(
+				Equal(requested.Capabilities[0].CapabilityID),
+				"the set now includes the requested capability with both scopes")
 		})
 
 		// US1.S4 from specs/019-permission-sets/spec.md

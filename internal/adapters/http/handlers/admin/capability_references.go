@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -34,6 +35,30 @@ type AgentCapabilityEntryResponse struct {
 	RequirementType string `json:"requirement_type"`
 }
 
+// referenceResolutionError is a failure to resolve a reference other than an unknown or invalid
+// reference, such as a storage outage.
+type referenceResolutionError struct{ err error }
+
+func (e referenceResolutionError) Error() string { return e.err.Error() }
+
+func (e referenceResolutionError) Unwrap() error { return e.err }
+
+// unknownReference reports whether a resolver error means that the reference is unknown or
+// invalid, as opposed to a failure to look it up.
+func unknownReference(err error) bool {
+	var storageErr *storage.StorageError
+	return errors.As(err, &storageErr) && (storageErr.Kind == storage.ErrorKindNotFound || storageErr.Kind == storage.ErrorKindValidation)
+}
+
+// capabilityEntryIDs returns the capability IDs of entries in order.
+func capabilityEntryIDs(entries []storage.CapabilityEntry) []id.CapabilityID {
+	ids := make([]id.CapabilityID, len(entries))
+	for i, entry := range entries {
+		ids[i] = entry.CapabilityID
+	}
+	return ids
+}
+
 func convertCapabilityEntries(ctx context.Context, refs CapabilityReferences, reqs []CapabilityEntryRequest, path string) ([]storage.CapabilityEntry, error) {
 	entries := make([]storage.CapabilityEntry, len(reqs))
 	seen := make(map[id.CapabilityID]int, len(reqs))
@@ -51,6 +76,9 @@ func convertCapabilityEntries(ctx context.Context, refs CapabilityReferences, re
 			capabilityID, err = id.ParseCapabilityID(req.CapabilityID)
 		}
 		if err != nil {
+			if refs != nil && !unknownReference(err) {
+				return nil, referenceResolutionError{err: err}
+			}
 			return nil, fmt.Errorf("%s[%d]: unknown capability_id %q", path, i, req.CapabilityID)
 		}
 		requirement := storage.RequirementType(req.RequirementType)
