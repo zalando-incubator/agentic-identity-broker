@@ -51,6 +51,7 @@ candidate = coalesce(ps.canonical_id, ps.id::text) || '-' || coalesce(svc.canoni
   - occurs more than once among all candidates;
   - is already the canonical ID of a capability created through the Admin API.
 - **Uniqueness**: The fallback is 36 characters, not UUID-shaped, and unique per `(ps, svc)`.
+- **Taken fallback**: If an existing capability already uses the fallback, or any candidate equals it, the capability uses `'cap-' || replace(capability_uuid::text, '-', '')` instead. The capability UUID is generated during the migration, so no existing value can predict it.
 - **Constraint**: The `uq_capabilities_canonical_id` constraint guarantees uniqueness. If it were ever violated, migration `056` would roll back.
 
 Journey 2 example: the set `ops-tools` and the services `github-production` and `slack` produce `ops-tools-github-production` and `ops-tools-slack`.
