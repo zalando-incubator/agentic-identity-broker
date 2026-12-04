@@ -2609,6 +2609,8 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `jwks_unavailable` | The broker could not fetch the signing keys that it needs to verify the subject token, an actor token or the client assertion. |
 | `jwt_configuration` | The token validation settings, such as issuers, audience or clock skew, are invalid, which stops the broker at startup instead of failing a request. |
 | `none` | The exchange or access evaluation succeeded, and broker spans and logs then leave out the failure detail. |
+| `opa_decision_invalid` | An impersonation rule's OPA decision was undefined for the request or was not exactly one allow or deny object. Give the policy a default decision. Later rules are not tried. |
+| `opa_evaluation_failed` | An impersonation rule's OPA policy failed, raised a built-in error, or timed out while it ran. The request fails without trying later rules. |
 | `provider_client_rejected` | The provider answered the refresh with `invalid_client` or `unauthorized_client`, so fix the client credentials or registration of the service. |
 | `provider_rejected` | The provider refused the refresh with a 4xx error that is neither a client rejection nor `invalid_grant`. |
 | `provider_response_invalid` | The provider answered the refresh with a success status but a malformed or oversized body, or one without an access token. |
