@@ -23,6 +23,7 @@ After approval, users can review what they granted and withheld, and change it.
 ### Session 2026-12-04
 
 - Q: A grant made before this feature, under #579, stores explicit capability IDs that may happen to equal the agent's Full list. Should it stay a fixed list until Alice approves again, or become Full intent when this feature ships? → A: It stays fixed (option A). No migration converts it. The rebuilt consent screen shows **Full**, and approving there stores Full intent. Until then, the delegation detail shows **Full** with the note "Fixed at approval. New capabilities need your approval".
+- Q: If an operator later makes a capability mandatory for an agent, or adds a new mandatory one, and Alice's stored grant is a fixed list that lacks it, what happens when the agent next uses that grant? → A: Fail closed (option A). Token exchange and permit resolution deny the grant with the same response and consent-page error URI as for a stale capability. Alice approves again with the new mandatory capability locked on. Full intent entries are unaffected, because they resolve to the current list (FR-011).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -105,6 +106,7 @@ Alice reopens an agent from *My Agent Delegations*. She sees what the agent may 
 
 - **Operator adds a capability to the agent's entry after Alice consented**: If Alice's entry for that set is stored as Full intent, the new capability is granted at the next token exchange, without new consent, even if it writes. Its scopes are requested, and policy receives its canonical ID. If the entry holds explicit IDs (Read-only or Custom), the new capability is not granted. See FR-004 and FR-011.
 - **Operator removes a capability from the agent's entry or the set after Alice consented to Full**: A Full intent entry resolves without it, and token exchange does not fail closed. An explicit-ID entry that references it fails closed, as Feature 1 specifies for stale IDs.
+- **Operator makes a capability mandatory for the agent after Alice consented**: This covers tightening a listed capability to mandatory and adding a new mandatory one. A Full intent entry picks it up at the next read (FR-011). An explicit-ID entry that lacks it fails closed at token exchange and permit resolution, with the consent-page error URI. The rebuilt consent screen shows the capability checked and locked, and approving restores the grant (FR-012).
 - **A capability that is mandatory and writes, inside a mandatory set**: Read-only mode cannot remove it, and the set cannot be switched off. The row shows **Keeps write access**, and the global switch shows **Partly** instead of on (FR-002, FR-005).
 - **Every optional capability of a set is unchecked**: The set's entry still contains its mandatory capabilities. An optional set with no mandatory capabilities and nothing checked counts as switched off and has no entry.
 - **A capability needs two services**: Both services appear in Connect Your Accounts while the capability is checked.
@@ -496,6 +498,7 @@ annotation "Disappears if Alice switches\nSlack Notifications off." target="slac
 - **FR-009**: Whether Feature 1's included-service request shape remains accepted next to the new shape MUST be decided with the end-user API version in `/speckit-plan`. This is a question of API tidiness and versioning, not security: Feature 1's FR-010 never grants a capability that needs an excluded service. If the shape remains, it keeps Feature 1's FR-010 meaning, including both rules: a service counts as required when a capability mandatory for the agent needs it, and including a service grants every listed capability whose services are all included.
 - **FR-010**: The agent detail returned to the consent screen MUST expose, for each set, the capability entries that the agent may request, with group name, capability name, description, effective requirement, read-only flag, and the services each capability needs.
 - **FR-011**: Every reader of a Full intent entry MUST resolve it to the capabilities that the agent's entry lists at the time of reading. This covers token exchange, permit resolution, policy input, the delegation detail and the consent screen. An agent entry without a capability list resolves to every capability in the set, as Feature 1 specifies. Capabilities added later are therefore granted without new consent, and capabilities removed later drop out without failing closed.
+- **FR-012**: Token exchange and permit resolution MUST fail closed when an explicit-ID grant entry lacks a capability that is now mandatory for the agent. The response and consent-page error URI MUST be the same as Feature 1 uses for a stale capability. The broker MUST NOT add the missing capability to the grant on its own.
 
 ### Domain Model
 
