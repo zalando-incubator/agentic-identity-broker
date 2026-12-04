@@ -122,6 +122,35 @@ func (c *Catalog) Definitions() capability.Definitions {
 	return defs
 }
 
+// PermissionSets returns a lookup serving each set the catalog defined, with its capability
+// entries; the entries carry no requirement types.
+func (c *Catalog) PermissionSets() PermissionSetLookup { return PermissionSetLookup{catalog: c} }
+
+// PermissionSetLookup serves a catalog's permission sets.
+type PermissionSetLookup struct{ catalog *Catalog }
+
+// GetByIDs returns the catalog's sets among ids; unknown IDs are absent.
+func (l PermissionSetLookup) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+	l.catalog.mu.Lock()
+	defer l.catalog.mu.Unlock()
+	if l.catalog.err != nil {
+		return nil, l.catalog.err
+	}
+	sets := make([]*storage.PermissionSet, 0, len(ids))
+	for _, setID := range ids {
+		capabilities, ok := l.catalog.sets[setID]
+		if !ok {
+			continue
+		}
+		entries := make([]storage.CapabilityEntry, len(capabilities))
+		for i, capabilityID := range capabilities {
+			entries[i] = storage.CapabilityEntry{CapabilityID: capabilityID, RequirementType: storage.RequirementTypeOptional}
+		}
+		sets = append(sets, &storage.PermissionSet{ID: setID, Capabilities: entries})
+	}
+	return sets, nil
+}
+
 // FailWith makes GetByIDs return err.
 func (c *Catalog) FailWith(err error) {
 	c.mu.Lock()
