@@ -28,7 +28,11 @@ The user story phases then add the consent-screen behavior, enforcement checks, 
 - If a finding blocks safe or compliant delivery, only the minimum necessary correction is included. For unrelated findings, ask the user before filing an issue, and record only user-approved issue URLs in the non-checkbox Future Work note below.
 - Expanding scope requires explicit user approval and updates to `spec.md` and `tasks.md` before implementation.
 
-**Future Work** (not tasks): none approved yet. research.md § Deferred findings lists three pre-existing findings that await the user's decision on filing issues: the agent-detail handler's field casing and missing `available_services` versus the OpenAPI, the `Checkbox.tsx` header comment claiming indeterminate support, and the empty-object grant revoke that the OpenAPI documents but no handler implements.
+**Future Work** (not tasks): the user approved filing the pre-existing findings of research.md § Deferred findings as issues:
+
+- https://github.com/zalando-incubator/agentic-identity-broker/issues/646: the agent-detail response does not match the end-user OpenAPI (field casing, `available_services`, `service_requirements`)
+- https://github.com/zalando-incubator/agentic-identity-broker/issues/647: the design-system `Checkbox` claims indeterminate support it does not implement
+- https://github.com/zalando-incubator/agentic-identity-broker/issues/648: the empty-object grant revoke documented in the end-user OpenAPI is not implemented
 
 **Implementation gate**: Principles IV and X require stakeholder confirmation of D1–D9 (T014) before any task after Phase 2 starts.
 
