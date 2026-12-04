@@ -227,7 +227,10 @@ func startMetadataGatewayContainer(
 				FileMode:          0644,
 			},
 		},
-		WaitingFor: wait.ForListeningPort("4000/tcp").WithStartupTimeout(30 * time.Second),
+		WaitingFor: wait.ForHTTP("/").
+			WithPort("4000/tcp").
+			WithStatusCodeMatcher(func(status int) bool { return status > 0 }).
+			WithStartupTimeout(30 * time.Second),
 	}
 
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
