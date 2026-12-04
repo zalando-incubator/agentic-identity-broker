@@ -106,7 +106,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		Expect(err).To(Succeed())
 		canonical := "github-read"
 		permission.CanonicalID = &canonical
-		Expect(store.PermissionSets().Update(ctx, permission)).To(Succeed())
+		Expect(fixtures.UpdatePermissionSet(ctx, store, permission)).To(Succeed())
 		application, err := bootstrap.NewServerFactory(fixtures.LocalConfig(), logger).BuildApp(store)
 		Expect(err).To(Succeed())
 		server, err = bootstrap.NewAdminTestServer(application, logger)

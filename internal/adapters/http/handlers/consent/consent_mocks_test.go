@@ -7,8 +7,15 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/mock"
 )
+
+var testCapabilities = capabilitytest.New()
+
+func grantEntry(setID id.PermissionSetID, services ...id.ServiceID) storage.GrantedPermissionSetEntry {
+	return testCapabilities.Grant(setID, services...)
+}
 
 var _ ConsentService = (*mockConsentService)(nil)
 

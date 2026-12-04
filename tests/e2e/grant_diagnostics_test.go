@@ -123,10 +123,9 @@ func newGrantDiagnosticsFixture() *grantDiagnosticsFixture {
 		Principal:  f.Principal,
 		AgentID:    f.Agent.ID,
 		ValidUntil: &validUntil,
-		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{{
-			PermissionSetID:    f.PermissionSet.ID,
-			IncludedServiceIDs: []id.ServiceID{f.S1.ID, f.S2.ID, f.S0.ID},
-		}},
+		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
+			fixtures.GrantEntry(f.PermissionSet.ID, f.S1.ID, f.S2.ID, f.S0.ID),
+		},
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -580,7 +579,7 @@ var _ = Describe("Grant Denial Classification", func() {
 			}
 		},
 		Entry("when consent omits S2", func(f *grantDiagnosticsFixture) {
-			f.Grant.GrantedPermissionSets[0].IncludedServiceIDs = []id.ServiceID{f.S1.ID, f.S0.ID}
+			f.Grant.GrantedPermissionSets[0] = fixtures.GrantEntry(f.PermissionSet.ID, f.S1.ID, f.S0.ID)
 			Expect(f.Storage.UserGrants().Update(context.Background(), f.Grant)).To(Succeed())
 		}, "grant_service_omitted"),
 		Entry("when nonempty agent requirements exclude included and defined S2", func(f *grantDiagnosticsFixture) {

@@ -200,12 +200,11 @@ var _ = Describe("Service icons", func() {
 			ID:          permissionSetID,
 			Name:        "Atlas Files access",
 			Description: "Read the synthetic Atlas profile",
-			ServiceScopes: []storagedomain.ServiceScope{{
-				ServiceID: svcID, Scopes: []string{"profile"}, RequirementType: storagedomain.RequirementTypeMandatory,
-			}},
 		}
 		ctx := context.Background()
-		Expect(store.PermissionSets().Create(ctx, permissionSet)).To(Succeed())
+		Expect(fixtures.SeedPermissionSet(ctx, store, permissionSet, fixtures.SetService{
+			ServiceID: svcID, Scopes: []string{"profile"}, RequirementType: storagedomain.RequirementTypeMandatory,
+		})).To(Succeed())
 		agent = fixtures.ValidAgent()
 		agent.PermissionSets = []storagedomain.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storagedomain.RequirementTypeMandatory}}
 		agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: svcID, RequirementType: storagedomain.RequirementTypeMandatory, RequiredScopes: []string{"profile"}}}
@@ -213,7 +212,7 @@ var _ = Describe("Service icons", func() {
 		session = fixtures.SessionForServiceWithScopes(principal, serviceID, []string{"profile"})
 		Expect(store.UserSessions().Create(ctx, session)).To(Succeed())
 		grant = fixtures.ActiveGrant(principal, agent.ID.String(), serviceID, []string{"profile"})
-		grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{svcID}}}
+		grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{fixtures.GrantEntry(permissionSetID, svcID)}
 		Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
 	})
 

@@ -10,6 +10,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 )
 
 // Each denial row changes one condition of the known valid delegation before the broker
@@ -76,8 +77,7 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 		f.Agent.PermissionSets = append(f.Agent.PermissionSets, storagedomain.AgentPermissionSetEntry{
 			PermissionSetID: missing, RequirementType: storagedomain.RequirementTypeOptional})
 		f.SaveAgent()
-		f.Grant.GrantedPermissionSets = append(f.Grant.GrantedPermissionSets, storagedomain.GrantedPermissionSetEntry{
-			PermissionSetID: missing, IncludedServiceIDs: []id.ServiceID{f.Repo.ID}})
+		f.Grant.GrantedPermissionSets = append(f.Grant.GrantedPermissionSets, fixtures.GrantEntry(missing, f.Repo.ID))
 		f.SaveGrant()
 		Expect(bootstrap.ExecSQL(context.Background(), f.Storage, "DELETE FROM permission_sets WHERE id = $1", missing.String())).To(Succeed())
 		f.Boot(nil)
@@ -86,8 +86,7 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 
 	// Scenario US2.7 from specs/054-authzen-delegation-pip/spec.md
 	It("denies with grant_service_omitted", func() {
-		f.Grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{
-			{PermissionSetID: f.Writer.ID, IncludedServiceIDs: []id.ServiceID{f.Wiki.ID}}}
+		f.Grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{fixtures.GrantEntry(f.Writer.ID, f.Wiki.ID)}
 		f.SaveGrant()
 		f.Boot(nil)
 		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_service_omitted")

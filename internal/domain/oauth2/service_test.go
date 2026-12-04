@@ -20,9 +20,16 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+var testCapabilities = capabilitytest.New()
+
+func grantedEntry(setID id.PermissionSetID, services ...id.ServiceID) storage.GrantedPermissionSetEntry {
+	return testCapabilities.Grant(setID, services...)
+}
 
 // newServiceTestJWETokenService returns a JWE token service backed by a deterministic test key.
 func newServiceTestJWETokenService() *domjwe.TokenService {
@@ -420,7 +427,7 @@ func TestService_HandleAuthorization(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               testAgentID,
 					ValidUntil:            nil,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedEntry(permissionSetID, id.NewServiceID())},
 				}
 				_ = r.Create(context.Background(), grant)
 			},
@@ -452,7 +459,7 @@ func TestService_HandleAuthorization(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               testAgentID,
 					ValidUntil:            &expiredTime,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedEntry(id.NewPermissionSetID(), id.NewServiceID())},
 				}
 				_ = r.Create(context.Background(), grant)
 			},
@@ -523,8 +530,8 @@ func TestService_HandleAuthorization_RemovedPermissionSetRequiresConsent(t *test
 		Principal: principal,
 		AgentID:   agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
-			{PermissionSetID: declaredSet, IncludedServiceIDs: []id.ServiceID{serviceA}},
-			{PermissionSetID: removedSet, IncludedServiceIDs: []id.ServiceID{serviceB}},
+			grantedEntry(declaredSet, serviceA),
+			grantedEntry(removedSet, serviceB),
 		},
 	}))
 	sessionLookups := 0
@@ -606,7 +613,7 @@ func TestService_HandleAuthorization_SessionExpiry(t *testing.T) {
 			ID:                    id.NewGrantID(),
 			Principal:             id.Principal("user@example.com"),
 			AgentID:               agentID,
-			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{serviceID}}},
+			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedEntry(permissionSetID, serviceID)},
 		}
 		_ = r.Create(context.Background(), grant)
 	}
@@ -780,7 +787,7 @@ func TestService_HandleAuthorization_PreservesParameters(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedEntry(permissionSetID, id.NewServiceID())},
 	}
 	_ = grantRepo.Create(context.Background(), grant)
 
@@ -840,7 +847,7 @@ func TestService_HandleAuthorization_UUIDResolution(t *testing.T) {
 			Principal: id.Principal("user@example.com"),
 			AgentID:   agentID,
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
-				{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{serviceID}},
+				grantedEntry(permissionSetID, serviceID),
 			},
 		}
 		_ = r.Create(context.Background(), grant)
@@ -942,7 +949,7 @@ func TestService_HandleAuthorization_UUIDResolution_UpstreamClientID(t *testing.
 		Principal: id.Principal("user@example.com"),
 		AgentID:   agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
-			{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{serviceID}},
+			grantedEntry(permissionSetID, serviceID),
 		},
 	}
 	_ = grantRepo.Create(context.Background(), grant)
@@ -1050,7 +1057,7 @@ func TestService_HandleAuthorization_MultiAgentParamInjection(t *testing.T) {
 			Principal: id.Principal("user@example.com"),
 			AgentID:   agentID,
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
-				{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{serviceID}},
+				grantedEntry(permissionSetID, serviceID),
 			},
 		}
 		_ = grantRepo.Create(context.Background(), grant)
@@ -2149,8 +2156,7 @@ func TestHandleAuthorizationConsentLogReasons(t *testing.T) {
 			require.NoError(t, agents.Create(ctx, agent))
 			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agentID, Principal: principal}
 			if tc.included {
-				grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID,
-					IncludedServiceIDs: []id.ServiceID{serviceID}}}
+				grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{grantedEntry(permissionSetID, serviceID)}
 			}
 			require.NoError(t, grants.Create(ctx, grant))
 			sessions := NewMockSessionRepository()

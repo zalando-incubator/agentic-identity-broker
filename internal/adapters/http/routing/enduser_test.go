@@ -214,15 +214,7 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 			ID: fixtures.PlaceholderServiceID, DisplayName: "Router test provider", ClientID: "router-test-client",
 			Secret: model.NewEncryptedSecret([]byte("opaque-credential")), IssuerURI: "https://provider.example.test",
 		},
-		set: &domainstorage.PermissionSet{
-			ID:          fixtures.PlaceholderPermissionSetID,
-			Name:        "Router Permission Set",
-			Description: "Permission set for consent route tests",
-			ServiceScopes: []domainstorage.ServiceScope{{
-				ServiceID:       fixtures.PlaceholderServiceID,
-				RequirementType: domainstorage.RequirementTypeOptional,
-			}},
-		},
+		set: placeholderPermissionSet("Router Permission Set", "Permission set for consent route tests"),
 		session: &domainstorage.UserSession{
 			ID:                   id.NewSessionID(),
 			Principal:            id.Principal("user@example.com"),
@@ -264,6 +256,15 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 	)
 
 	return router, testAgent.ID.String()
+}
+
+// placeholderPermissionSet returns the placeholder permission set, which includes the
+// placeholder service as optional.
+func placeholderPermissionSet(name, description string) *domainstorage.PermissionSet {
+	return &domainstorage.PermissionSet{
+		ID: fixtures.PlaceholderPermissionSetID, Name: name, Description: description,
+		ServiceScopes: []domainstorage.ServiceScope{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: domainstorage.RequirementTypeOptional}},
+	}
 }
 
 func newGrantRequest(t *testing.T, agentID string) *http.Request {

@@ -715,7 +715,7 @@ func TestFailedPermissionSetMutationsEmitNoSuccessfulAudit(t *testing.T) {
 	}
 }
 
-func TestDeleteAuditCarriesContextAndNoInventedIdentity(t *testing.T) {
+func TestDeleteAuditCarriesContextAndOperatorPrincipal(t *testing.T) {
 	psID := id.NewPermissionSetID()
 	present := true
 	repo := &mockPermissionSetRepository{deleteFunc: func(context.Context, id.PermissionSetID) (bool, error) {
