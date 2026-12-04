@@ -532,6 +532,10 @@ stateDiagram-v2
 - **API-002**: The Admin API 4.0.0, the token-exchange response and the permit are unchanged from Feature 1. The permit carries the resolved capabilities of a Full intent entry and does not expose the marker.
 - **API-003**: All API changes MUST follow the Zalando RESTful API Guidelines and receive stakeholder approval before implementation (Constitution IV, X).
 
+### Database Requirements
+
+- **DB-001**: This feature MUST add the Full intent marker to stored grant entries in a new atomic `migrations/NNN_*.{up,down}.sql` pair after Feature 1's migrations `055`–`057`. The up migration MUST leave every existing entry as explicit capability IDs (FR-004). The down migration MUST fail, and change nothing, while any entry holds Full intent, because explicit IDs cannot represent it without widening or narrowing the grant.
+
 ### Security Requirements
 
 - **SR-001**: Unchecked optional capabilities MUST NOT be granted, so their scopes are not requested and policy denies their tools.
