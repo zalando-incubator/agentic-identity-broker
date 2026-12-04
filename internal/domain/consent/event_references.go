@@ -16,7 +16,7 @@ import (
 const referenceReadTimeout = 250 * time.Millisecond
 
 func (s *Service) grantRevocationReferences(ctx context.Context, grant *storage.UserGrant) domainevent.References {
-	readCtx, cancel := context.WithTimeout(ctx, referenceReadTimeout)
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), referenceReadTimeout)
 	defer cancel()
 
 	var refs []domainevent.Reference
