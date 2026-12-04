@@ -23,7 +23,7 @@ Broker principals are `id.Principal` under the reserved `principal` key; never r
 Closed reason sets:
 
 - Focused consent: `not_selected`, `required_scopes_uncovered`, `missing`, `unusable_definitive`.
-- Submission rejection: `binding_mismatch`, `unsatisfied`.
+- Submission rejection: `binding_mismatch`, `unsatisfied`, `unevaluable` (requested services submitted while the resolver or evaluator is not wired).
 - Scope rejection: `malformed_scope`, `unknown_service`, `service_not_eligible`, `binding_mismatch`, `user_required` (proxy `client_credentials`).
   Map typed/sentinel permission errors; never use `err.Error()` or echo the requested scope.
 - Resolution/evaluation failure: `dependency_failed`. This safe coarse classification is sufficient;

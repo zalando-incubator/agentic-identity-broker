@@ -68,7 +68,7 @@ func TestRequestedServiceSubmissionSecurityRecord(t *testing.T) {
 		"synthetic-PKCE-verifier", "synthetic-state", "synthetic-sealed-JWE",
 		"synthetic-query", "synthetic-fragment",
 	}
-	for _, name := range []string{"unsatisfied", "binding_mismatch", "binding_mismatch_with_untrusted_scope"} {
+	for _, name := range []string{"unsatisfied", "binding_mismatch", "binding_mismatch_with_untrusted_scope", "unevaluable"} {
 		t.Run(name, func(t *testing.T) {
 			reason := name
 			if name == "binding_mismatch_with_untrusted_scope" {
@@ -77,8 +77,10 @@ func TestRequestedServiceSubmissionSecurityRecord(t *testing.T) {
 			f := newRequestedConsentFixture(t)
 			var logs bytes.Buffer
 			svc := f.svc
-			service := NewService(svc.agentRepo, nil, svc.grantRepo, svc.sessionRepo, svc.refreshRepo, svc.psService, slog.New(slog.NewJSONHandler(&logs, nil))).
-				WithRequestedServices(svc.requestedServices, svc.serviceEvaluator)
+			service := NewService(svc.agentRepo, nil, svc.grantRepo, svc.sessionRepo, svc.refreshRepo, svc.psService, slog.New(slog.NewJSONHandler(&logs, nil)))
+			if reason != "unevaluable" {
+				service = service.WithRequestedServices(svc.requestedServices, svc.serviceEvaluator)
+			}
 			req := f.request()
 			if reason == "binding_mismatch" {
 				req.ServiceScopeBindings[requestedGitHubScope] = id.NewServiceID()
