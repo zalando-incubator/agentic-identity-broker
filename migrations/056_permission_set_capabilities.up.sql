@@ -35,6 +35,7 @@ CREATE TEMPORARY TABLE capability_migration_map (
     group_id          UUID NOT NULL,
     position          INTEGER NOT NULL,
     candidate         TEXT NOT NULL,
+    fallback          TEXT NOT NULL,
     PRIMARY KEY (permission_set_id, service_id)
 );
 
@@ -57,13 +58,14 @@ SELECT gm.group_id,
 FROM capability_group_migration_map gm
 JOIN permission_sets ps ON ps.id = gm.permission_set_id;
 
-INSERT INTO capability_migration_map (permission_set_id, service_id, capability_id, group_id, position, candidate)
+INSERT INTO capability_migration_map (permission_set_id, service_id, capability_id, group_id, position, candidate, fallback)
 SELECT psss.permission_set_id,
        psss.service_id,
        gen_random_uuid(),
        gm.group_id,
        (row_number() OVER (PARTITION BY psss.permission_set_id ORDER BY psss.service_id) - 1)::INTEGER,
-       coalesce(ps.canonical_id, ps.id::text) || '-' || coalesce(svc.canonical_id, svc.id::text)
+       coalesce(ps.canonical_id, ps.id::text) || '-' || coalesce(svc.canonical_id, svc.id::text),
+       'cap-' || md5(psss.permission_set_id::text || ':' || psss.service_id::text)
 FROM permission_set_service_scopes psss
 JOIN permission_sets ps ON ps.id = psss.permission_set_id
 JOIN thirdparty_oauth2_services svc ON svc.id = psss.service_id
@@ -74,13 +76,16 @@ SELECT cm.capability_id,
        cm.group_id,
        cm.position,
        CASE
-           WHEN length(cm.candidate) > 128
+           WHEN NOT (length(cm.candidate) > 128
              OR cm.candidate COLLATE "C" !~ '^[A-Za-z0-9._-]{1,128}$'
              OR cm.candidate COLLATE "C" ~ '^([0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$'
              OR (SELECT COUNT(*) FROM capability_migration_map other WHERE other.candidate = cm.candidate) > 1
-             OR EXISTS (SELECT 1 FROM capabilities existing WHERE existing.canonical_id = cm.candidate)
-           THEN 'cap-' || md5(cm.permission_set_id::text || ':' || cm.service_id::text)
-           ELSE cm.candidate
+             OR EXISTS (SELECT 1 FROM capabilities existing WHERE existing.canonical_id = cm.candidate))
+           THEN cm.candidate
+           WHEN EXISTS (SELECT 1 FROM capabilities existing WHERE existing.canonical_id = cm.fallback)
+             OR EXISTS (SELECT 1 FROM capability_migration_map other WHERE other.candidate = cm.fallback)
+           THEN 'cap-' || replace(cm.capability_id::text, '-', '')
+           ELSE cm.fallback
        END,
        svc.display_name,
        'Migrated from permission set ' || ps.name,

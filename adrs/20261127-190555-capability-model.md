@@ -48,7 +48,7 @@ ADR `048-authzen-delegation-pip` makes the AuthZEN permit the source of enabled-
 8. **Migration.**
    - Three atomic migrations run in order. `055_capability_catalogue` creates the capability tables. `056_permission_set_capabilities` converts each permission set into a group of the same name, with one capability per former service scope. Each capability keeps its scopes and requirement type and gets `read_only: false`. `057_user_grant_capabilities` rewrites each grant's included services to the capabilities of its set whose services it includes, so no grant is broadened.
    - Each migration is atomic on its own. Migration `054` is not used: Feature 055 withdrew it before merge, and some development databases may have applied it.
-   - Canonical IDs are `<set key>-<service key>`, with a deterministic `cap-<md5>` fallback.
+   - Canonical IDs are `<set key>-<service key>`, with a deterministic `cap-<md5>` fallback. When that fallback is already taken, the capability's own generated UUID, without hyphens, follows `cap-`.
    - Migrations `056` and `057` abort, changing nothing, when a grant includes a service that its permission set no longer defines; operators revoke such grants before upgrading. `056` checks before converting any permission set, so the upgrade stops at `055`.
    - The down migration refuses data whose rollback would change what a grant allows.
 9. **APIs.**

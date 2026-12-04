@@ -233,6 +233,52 @@ func TestCapabilityMigrationsAvoidCanonicalIDsOfAnExistingCatalogue(t *testing.T
 	assert.Equal(t, fallback, migrated, "a candidate an existing capability uses falls back to the hash form")
 }
 
+func TestCapabilityMigrationsAvoidTakenFallbackIDs(t *testing.T) {
+	f := NewMigrationTestFramework(t)
+	defer f.Cleanup(t)
+	require.NoError(t, f.Up(t, 55))
+	require.NoError(t, f.ExecuteSQL(t, `
+		INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes) VALUES
+			('56200000-0000-0000-0000-000000000001', 'svc', 'Svc', 'svc', decode('0102', 'hex'), 'stored', 'standard', 'https://svc.example.test', '[]'),
+			('56200000-0000-0000-0000-000000000002', md5('56200000-0000-0000-0000-000000000010:56200000-0000-0000-0000-000000000001'), 'Hashed', 'hashed', decode('0102', 'hex'), 'stored', 'standard', 'https://hashed.example.test', '[]');
+		INSERT INTO capability_groups (id, canonical_id, name, description, created_at, updated_at) VALUES
+			('56200000-0000-0000-0000-000000000020', 'existing', 'Existing', 'Created through the Admin API', NOW(), NOW());
+		INSERT INTO capabilities (id, group_id, position, canonical_id, name, description, read_only, created_at, updated_at) VALUES
+			('56200000-0000-0000-0000-000000000021', '56200000-0000-0000-0000-000000000020', 0, 'ops-svc', 'Ops', 'Created through the Admin API', TRUE, NOW(), NOW()),
+			('56200000-0000-0000-0000-000000000022', '56200000-0000-0000-0000-000000000020', 1, 'tools-svc', 'Tools', 'Created through the Admin API', TRUE, NOW(), NOW()),
+			('56200000-0000-0000-0000-000000000023', '56200000-0000-0000-0000-000000000020', 2, 'cap-' || md5('56200000-0000-0000-0000-000000000012:56200000-0000-0000-0000-000000000001'), 'Hashed', 'Created through the Admin API', TRUE, NOW(), NOW());
+		INSERT INTO capability_service_scopes (capability_id, service_id, position, scopes) VALUES
+			('56200000-0000-0000-0000-000000000021', '56200000-0000-0000-0000-000000000001', 0, '[]'),
+			('56200000-0000-0000-0000-000000000022', '56200000-0000-0000-0000-000000000001', 0, '[]'),
+			('56200000-0000-0000-0000-000000000023', '56200000-0000-0000-0000-000000000001', 0, '[]');
+		INSERT INTO permission_sets (id, canonical_id, name, description) VALUES
+			('56200000-0000-0000-0000-000000000010', 'ops', 'Ops', 'its fallback equals the candidate of the cap set'),
+			('56200000-0000-0000-0000-000000000011', 'cap', 'Cap', 'its candidate equals the fallback of the ops set'),
+			('56200000-0000-0000-0000-000000000012', 'tools', 'Tools', 'an existing capability uses its fallback');
+		INSERT INTO permission_set_service_scopes (permission_set_id, service_id, scopes, requirement_type) VALUES
+			('56200000-0000-0000-0000-000000000010', '56200000-0000-0000-0000-000000000001', '["x"]', 'optional'),
+			('56200000-0000-0000-0000-000000000011', '56200000-0000-0000-0000-000000000002', '["x"]', 'optional'),
+			('56200000-0000-0000-0000-000000000012', '56200000-0000-0000-0000-000000000001', '["x"]', 'optional');
+	`))
+	require.NoError(t, f.Up(t, 56))
+
+	migrated := queryRows(t, f, `SELECT ps.canonical_id, c.canonical_id, 'cap-' || replace(c.id::text, '-', '')
+		FROM capabilities c
+		JOIN permission_set_capabilities psc ON psc.capability_id = c.id
+		JOIN permission_sets ps ON ps.id = psc.permission_set_id
+		ORDER BY ps.canonical_id`)
+	require.Len(t, migrated, 3)
+	hashed, err := f.QuerySQL(t, `SELECT 'cap-' || md5('56200000-0000-0000-0000-000000000010:56200000-0000-0000-0000-000000000001')`)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"cap", hashed}, migrated[0][:2], "a candidate keeps its value when it is free")
+	assert.Equal(t, migrated[1][2], migrated[1][1], "a fallback that another candidate uses gives way to the capability UUID")
+	assert.Equal(t, migrated[2][2], migrated[2][1], "a fallback that an existing capability uses gives way to the capability UUID")
+	for _, row := range migrated {
+		value := row[1]
+		assert.NoError(t, storage.ValidateCanonicalID(&value), value)
+	}
+}
+
 func TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
