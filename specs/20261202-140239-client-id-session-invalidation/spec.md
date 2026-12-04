@@ -33,6 +33,7 @@ service. Sessions for other services and all user delegations stay unchanged.
 
 - Q: When the client ID later returns to the value that established an invalidated session, does that session become usable again? → A: No. An invalidated session stays unusable until the user reconnects or terminates it.
 - Q: Must ExtProc stop injecting provider tokens it cached before a client-ID change? → A: No. Those tokens run out within the existing ExtProc cache lifetime, bounded by `cache.max_ttl`. ExtProc is not changed.
+- Q: When a session on a filesystem-sourced service has no recorded client ID (a legacy session, or one created before a stored-to-filesystem transition), what happens at its next use? → A: The broker treats it as a mismatch. It invalidates the session, writes the per-session audit record, returns the recovery `error_uri`, and releases no token.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -86,6 +87,7 @@ and secret pair, then run a token exchange while the stored access token is stil
 2. **US2.2 — Detection is recorded**: **Given** the session invalidated in US2.1, **When** the user lists their sessions, **Then** that session reports `requires_reauthentication: true`, and the broker has written a credential-free audit record for the invalidation.
 3. **US2.3 — Unreadable file fails closed**: **Given** a session on a filesystem-sourced service with an unexpired access token, **When** the client-ID file is missing or unreadable and an agent requests a token, **Then** the broker releases no token and answers with the existing `credential_source_unavailable` server error. The session is not invalidated.
 4. **US2.4 — Same-identity rotation continues**: **Given** a session established with file client ID A, **When** the operator publishes a new secret with the same client ID A, **Then** the agent receives the stored token, and later refreshes use the new secret.
+5. **US2.5 — No recorded client ID**: **Given** a session on a filesystem-sourced service that has no recorded client ID and holds an unexpired access token, **When** an agent requests a token, **Then** the broker answers as in US2.1, does not return the stored access token, and the session reports `requires_reauthentication: true`.
 
 ---
 
@@ -128,7 +130,8 @@ the failed exchange, complete the provider login, and repeat the agent's request
   before any token request for a session, the broker never observes B for that session, and the
   session stays usable with A. The broker detects file changes at use; it does not watch files.
 - **Source transitions**: A stored-to-filesystem transition does not read files and invalidates
-  nothing at commit. The first use compares sessions with the file's client ID. A
+  nothing at commit. The first use compares sessions with the file's client ID. A session without a
+  recorded client ID is invalidated at that first use (FR-005). A
   filesystem-to-stored transition invalidates, at commit, every session whose recorded client ID
   differs from the supplied stored client ID, including sessions with no recorded client ID.
 - **ExtProc token cache**: ExtProc can hold a provider token that it received from the broker
@@ -390,7 +393,7 @@ invalidated, writes one credential-free audit record (service, session, reason
 
 **Invalidation through credential files**
 
-- **FR-005**: Before the broker releases a stored access token or refreshes a session of a filesystem-sourced service, it MUST read the current client ID under the existing credential-file rules and compare it with the session's recorded client ID. On a difference, the broker MUST invalidate the session. (US2.1, US2.2)
+- **FR-005**: Before the broker releases a stored access token or refreshes a session of a filesystem-sourced service, it MUST read the current client ID under the existing credential-file rules and compare it with the session's recorded client ID. On a difference, or when the session has no recorded client ID, the broker MUST invalidate the session. (US2.1, US2.2, US2.5)
 - **FR-006**: If the client ID cannot be read, the broker MUST release no token, MUST return the existing `credential_source_unavailable` infrastructure failure without a recovery URI, and MUST NOT invalidate the session. (US2.3)
 - **FR-007**: A matching client ID MUST let the operation continue, including after a secret-only rotation. (US2.4)
 
