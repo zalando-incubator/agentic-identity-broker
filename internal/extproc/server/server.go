@@ -154,15 +154,16 @@ type requestTraceIDKey struct{}
 func NewServer(cfg *extprocconfig.Config, exchanger Exchanger, logger *slog.Logger) *Server {
 	meter := otel.GetMeterProvider().Meter("extproc")
 	requestCounter, err := meter.Int64Counter("extproc.token_exchange.requests",
-		metric.WithDescription("Total number of token exchange requests processed by ExtProc"))
+		metric.WithDescription("Total number of token exchange requests processed by ExtProc"),
+		metric.WithUnit("{request}"))
 	if err != nil {
-		logger.Warn("failed to create request counter instrument")
+		logger.Warn("failed to create request counter instrument", "error", err)
 	}
 	requestDuration, err := meter.Float64Histogram("extproc.token_exchange.duration",
 		metric.WithDescription("Duration of token exchange requests in seconds"),
 		metric.WithUnit("s"))
 	if err != nil {
-		logger.Warn("failed to create request duration instrument")
+		logger.Warn("failed to create request duration instrument", "error", err)
 	}
 	return &Server{
 		cfg:             cfg,

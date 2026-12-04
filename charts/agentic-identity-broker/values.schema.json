@@ -1339,11 +1339,11 @@
             "healthMetrics": {
               "type": "object",
               "additionalProperties": false,
-              "description": "Session-health gauge (oauth2_sessions) configuration",
+              "description": "Session-health gauge (oauth2session.sessions) configuration",
               "properties": {
                 "enabled": {
                   "type": "boolean",
-                  "description": "Publish the oauth2_sessions gauge when telemetry metrics are enabled"
+                  "description": "Publish the oauth2session.sessions gauge when telemetry metrics are enabled"
                 },
                 "queryTimeout": {
                   "type": "string",

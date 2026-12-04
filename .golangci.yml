@@ -170,33 +170,12 @@ linters:
       # Existing violations. Remove each rule when the change that fixes it lands, so that the
       # rule then holds for the whole repository.
 
-      # #349: approval spans set approval.principal as a plain string until #356 provides
-      # id.Principal.SpanAttribute.
-      - path: ^internal/domain/approval/service\.go$
-        linters:
-          - gocritic
-          - telemetrylint
-        text: (principal rendered as a string attribute|principal-key:)
       # OPENTELEMETRY.md section 3.2: a span rename is a breaking change for trace queries and
       # needs a changelog entry, so these names change in their own pull request.
       - path: ^internal/(telemetryhttp/transport|adapters/http/enduser/token_grant_strategy)\.go$
         linters:
           - telemetrylint
         text: 'span-name: span name "(http\.request|oauth2\.token_proxy)"'
-      # #352: metric names outside the <scope>.<noun>[.<qualifier>] scheme.
-      - path: ^internal/(domain/oauth2session/(background_refresh|health_metrics|sweep)|domain/approval/service|adapters/http/handlers/(admin/session_sweep_handler|approval/sync_handler)|extproc/approval/gate)\.go$
-        linters:
-          - telemetrylint
-        text: "metric-name:"
-      # #353: instruments without a description or unit, or with a discarded constructor error.
-      - path: ^internal/extproc/(approval/gate|server/server)\.go$
-        linters:
-          - telemetrylint
-        text: "metric-metadata:"
-      - path: ^internal/(adapters/http/handlers/(admin/session_sweep_handler|approval/sync_handler)|domain/approval/service|domain/oauth2session/(background_refresh|sweep))\.go$
-        linters:
-          - gocritic
-        text: instrument constructor error discarded
 
 issues:
   max-issues-per-linter: 0

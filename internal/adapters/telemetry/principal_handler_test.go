@@ -250,3 +250,15 @@ func (enabledNoopHandler) Enabled(context.Context, slog.Level) bool  { return tr
 func (enabledNoopHandler) Handle(context.Context, slog.Record) error { return nil }
 func (h enabledNoopHandler) WithAttrs([]slog.Attr) slog.Handler      { return h }
 func (h enabledNoopHandler) WithGroup(string) slog.Handler           { return h }
+
+// The log handler and the span pipeline render principals with the same policy.
+func TestNewPrincipalPolicyHandler_UsesThePrincipalPolicy(t *testing.T) {
+	usePrincipalPolicy(t, redactPolicy)
+
+	base := newCaptureContextHandler()
+	slog.New(NewPrincipalPolicyHandler(base)).Info("grant created", "owner", id.NewPrincipal("alice@example.com"))
+
+	records := *base.records
+	require.Len(t, records, 1)
+	assert.Equal(t, "redacted:alice@example.com", records[0].attrs["owner"])
+}

@@ -41,6 +41,7 @@ spans:
   storage.count_by_service.permission_set: Counts the permission sets with a scope of a service.
   storage.count_by_service.user_session: Counts the sessions of a service.
   storage.count_pending.tool_approval: Counts the pending approvals of a principal and agent pair that are not expired.
+  storage.count_pending_by_agent.tool_approval: Counts the pending approvals of each agent that are not expired, for the `approval.pending` gauge. It runs at each metric export, in a new trace.
   storage.count_referencing_agents.permission_set: Counts the agents that reference a permission set.
   storage.count_referencing_permission_set.user_grant: Counts the user grants that are not expired and include a permission set.
   storage.create.agent: Inserts an agent with its client URIs, after it checks that its permission sets and required services exist.
@@ -154,7 +155,7 @@ spans:
 attributes:
   access_evaluation.decision: Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant. `error` is a failed request, with the status in `http.response.status_code`.
   access_evaluation.max_age: Number of seconds for which the caller can reuse the permit, as in the `Cache-Control` response header. Set only on a permit. The broker caps it at 60 seconds and at the grant expiry.
-  agent_id: ID of the agent that requested the approvals.
+  agent_id: ID of the agent that requested the approvals. Operators bound the set, because only the Admin API registers agents and each approval references a registered agent.
   approval.agent_id: ID of the agent that asked to call the tool.
   approval.count: Number of approvals in the list that the call returns.
   approval.id: ID of the tool approval.
