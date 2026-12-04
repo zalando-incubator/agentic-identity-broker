@@ -135,6 +135,10 @@ What does not transfer:
    resolves to a list of string maps, not structs. The OpenTelemetry slog bridge renders a struct
    in a slice as a formatted string. A map renders as a structured log attribute. JSON stdout
    (`log.format=json`) and the ledger encode the same list as JSON. Text stdout formats the list as text.
+   This decision covers `references` only. The bridge also renders other attributes of the same
+   record without structure, for example typed IDs as byte lists and `granted_permission_sets`
+   entries as Go syntax. This ADR does not change that. Issue
+   [#643](https://github.com/zalando-incubator/agentic-identity-broker/issues/643) tracks it.
 
 8. **A recorded name never changes.** The ledger row is immutable (Decision 9 of the ledger ADR). A
    later rename or deletion of the object does not change the entry. Rows stored before this
