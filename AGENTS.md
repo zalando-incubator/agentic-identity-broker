@@ -209,7 +209,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 041 | `adrs/041-oauth2-client-secret-file-overrides.md` | Explicit stored/filesystem credentials and established client identity |
 | 042 | `adrs/042-agent-allowlisted-private-use-redirect-uris.md` | Private-use (custom-scheme) redirect URIs only when the Agent allowlists them; CIMD also needs the document entry |
 | 043 | `adrs/043-inbound-cimd-private-key-jwt.md` | Inbound CIMD client assertion validation, replay protection, and refresh authentication strength |
-| 044 | `adrs/044-service-specific-session-recovery-url.md` | Recoverable session `error_uri` starts resolved service OAuth2 with encoded same-origin `/sessions` return URI |
+| 044 | `adrs/044-service-specific-session-recovery-url.md` | Recoverable session `error_uri` starts resolved service OAuth2 with encoded same-origin `/sessions/<identifier>` return URI under `20261106-141214-service-session-recovery-return` (current canonical ID or UUID) |
 | 044 | `adrs/044-client-registration-independent-of-authentication.md` | Independent static/CIMD registration and token-endpoint method, keyless CIMD public clients, guarded migrations |
 | 045 | `adrs/045-agent-subject-impersonation.md` | Signed self-agent issuance without user delegation; target-derived subject; configurable third-party detection |
 | 046 | `adrs/046-observed-refresh-token-rejection.md` | Observed provider refresh rejection replaces predicted refresh expiry; `requires_reauthentication`; no schema change |
@@ -219,6 +219,10 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261125-154231 | `adrs/20261125-154231-service-accounts-stored-jwt.md` | Service accounts on third-party services: stored JWT checked for form only and never verified (not a Principle I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050` |
 | 20261127-130441 | `adrs/20261127-130441-object-labels-annotations.md` | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts; strict `jsontext` decoding, reserved `agenticidentitybroker.dev` prefix, per-resource write semantics, migrations `051` and `052`, no runtime effect; extends `047-unique-agent-external-id-reconcile` |
 | 20261118-125900-domain-events-as-typed-log-records | `adrs/20261118-125900-domain-events-as-typed-log-records.md` | Typed audit records for selected domain events enter the ledger after commit |
+| 20261106-141214 | `adrs/20261106-141214-service-session-recovery-return.md` | Service-page recovery return (`/sessions/<identifier>`); rejected sessions follow ADR 046 (Feature 055) |
+| 20261106-141214 | `adrs/20261106-141214-virtual-service-scopes.md` | Virtual service scopes, shared usability/coverage in `domain/servicescope/` and access-token-only refresh narrowing (Feature 055) |
+| 20261107-143056 | `adrs/20261107-143056-virtual-service-scopes-revision-1.md` | Proxy refresh pre-forward syntax/existence/eligibility checks; dot-segment canonical-ID limitation deferred to #446 |
+| 20261122-103452 | `adrs/20261122-103452-virtual-service-scopes-revision-2.md` | Optional `aib.tokenexchange.resource_metadata_url` challenge field; body-path grant-context denial adds the service-scope `insufficient_scope` challenge; local impersonation applies virtual-scope checks (agent subjects rejected) |
 
 ## Domain Glossary
 
@@ -262,6 +266,10 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Ceiling** | Non-empty set of unique scopes bounding what a Service Account may ever obtain; never compared with the stored credential. |
 | **Narrowing** | Whether the broker can ask for less than the Ceiling; derived from Kind and Credential Format, never settable; `none` for `signed_jwt`. |
 | **Credential Summary** | Non-secret recognition data shown instead of a Service Account credential: format, use, unverified `iss`/`sub`/`kid`/`exp`, and a `SHA256:` fingerprint. Display and status only, never authorization. |
+| **Virtual Service Scope** | Broker-only `<public URL>/sessions/<canonical-id-or-UUID>` requesting a usable, grant-covered third-party session; never a provider scope or an implicit permission selection. |
+| **Requested Service Set** | Deduplicated services named by the virtual scopes of an authorization or refresh request, without changing permanent Agent requirements. |
+| **Service-Scope Binding** | Scope-string-to-service-UUID map sealed in the `session_token` continuation; pins service identity through consent re-entry. Never persisted on codes or refresh tokens. |
+| **Session Usability** | Verified effective provider scopes and established client identity with valid or successfully refreshed access: usable, missing, definitively unusable, or transiently unverifiable. Stored refreshability alone is not verification. |
 
 ## Development Workflow
 

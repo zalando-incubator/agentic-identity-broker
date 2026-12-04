@@ -39,6 +39,10 @@ func (m *mockAgentDetailService) GetAgentConsentDetail(ctx context.Context, agen
 	return &consent.AgentConsentDetail{Agent: &storage.Agent{}}, nil
 }
 
+func (m *mockAgentDetailService) RequestedServiceCoverage(context.Context, id.Principal, id.AgentID, []id.ServiceID) ([]consent.RequestedServiceStatus, error) {
+	return []consent.RequestedServiceStatus{}, nil
+}
+
 func (m *mockAgentDetailService) GrantConsent(ctx context.Context, req *consent.GrantRequest) (*storage.UserGrant, error) {
 	return nil, errors.New("not implemented")
 }
