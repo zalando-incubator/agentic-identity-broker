@@ -169,6 +169,39 @@ func placeholderEntryForService(serviceID string) storagedomain.GrantedPermissio
 	return placeholderEntry(parsedServiceID)
 }
 
+// SeedPlaceholderPermissionSet stores the placeholder permission set with one capability per
+// service, creating missing services, so that a placeholder grant (ActiveGrant) holds defined
+// capabilities of a stored set as authorization requires. It does nothing when the set exists.
+func SeedPlaceholderPermissionSet(ctx context.Context, store *storageadapter.Adapter, services ...id.ServiceID) error {
+	if _, err := store.PermissionSets().Get(ctx, PlaceholderPermissionSetID); err == nil {
+		return nil
+	} else if !ports.IsNotFoundErr(err) {
+		return err
+	}
+	setServices := []SetService{}
+	for _, serviceID := range append([]id.ServiceID{PlaceholderServiceID}, services...) {
+		if slices.ContainsFunc(setServices, func(existing SetService) bool { return existing.ServiceID == serviceID }) {
+			continue
+		}
+		if _, err := store.Services().Get(ctx, serviceID); err != nil {
+			if !ports.IsNotFoundErr(err) {
+				return err
+			}
+			svc := ServiceWithID(serviceID.String())
+			svc.ProtectedResources = nil
+			if err := store.Services().Create(ctx, svc); err != nil {
+				return err
+			}
+		}
+		setServices = append(setServices, SetService{ServiceID: serviceID, RequirementType: storagedomain.RequirementTypeOptional})
+	}
+	return SeedPermissionSet(ctx, store, &storagedomain.PermissionSet{
+		ID:          PlaceholderPermissionSetID,
+		Name:        "Placeholder Permission Set",
+		Description: "Test fixture permission set — seeded by SeedPlaceholderPermissionSet",
+	}, setServices...)
+}
+
 // SeedPlaceholderGrantData inserts the placeholder service, permission set, and
 // their FK relationship into storage. Covered services must already exist because
 // permission_set_service_scopes.service_id references thirdparty_oauth2_services.

@@ -103,6 +103,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 					[]string{"read"},
 				)
 				Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
+				Expect(fixtures.SeedPlaceholderPermissionSet(context.Background(), testStorage, fixtures.GitHubService().ID)).To(Succeed())
 				Expect(fixtures.SeedGrantSessions(context.Background(), testStorage, grant)).To(Succeed())
 
 				// When: Authorization request using agent internal ID as client_id
@@ -131,6 +132,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 					[]string{"read"},
 				)
 				Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
+				Expect(fixtures.SeedPlaceholderPermissionSet(context.Background(), testStorage, fixtures.GitHubService().ID)).To(Succeed())
 				Expect(fixtures.SeedGrantSessions(context.Background(), testStorage, grant)).To(Succeed())
 
 				// When: Authorization request uses agent.ID (UUID) as client_id
@@ -392,6 +394,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 					[]string{"read"},
 				)
 				Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
+				Expect(fixtures.SeedPlaceholderPermissionSet(context.Background(), testStorage, fixtures.GitHubService().ID)).To(Succeed())
 				Expect(fixtures.SeedGrantSessions(context.Background(), testStorage, grant)).To(Succeed())
 
 				// When: Authorization request using agent.ID as client_id (still UUID-based)
@@ -451,6 +454,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 					[]string{"repo", "user"},
 				)
 				Expect(testStorage.UserGrants().Create(ctx, grant)).ToNot(HaveOccurred())
+				Expect(fixtures.SeedPlaceholderPermissionSet(ctx, testStorage, fixtures.GitHubService().ID)).To(Succeed())
 				Expect(fixtures.SeedGrantSessions(ctx, testStorage, grant)).To(Succeed())
 
 				// Create active session for default principal — token exchange requires an active session.
@@ -625,6 +629,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 					[]string{"repo", "user"},
 				)
 				Expect(testStorage.UserGrants().Create(ctx, grant)).ToNot(HaveOccurred())
+				Expect(fixtures.SeedPlaceholderPermissionSet(ctx, testStorage, fixtures.GitHubService().ID)).To(Succeed())
 				Expect(fixtures.SeedGrantSessions(ctx, testStorage, grant)).To(Succeed())
 
 				// Create active session for default principal — token exchange requires an active session.
@@ -774,6 +779,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				[]string{"read"},
 			)
 			Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderPermissionSet(context.Background(), testStorage, fixtures.GitHubService().ID)).To(Succeed())
 			Expect(fixtures.SeedGrantSessions(context.Background(), testStorage, grant)).To(Succeed())
 
 			// Authorize with agent.ID (UUID) — should proxy to upstream normally

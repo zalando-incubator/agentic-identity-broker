@@ -1,6 +1,7 @@
 package servicescope
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -55,6 +56,10 @@ func TestCover(t *testing.T) {
 		withoutDefinitions := capability.Definitions{}
 		assert.Equal(t, CoveragePermissionSetMissing, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, withoutDefinitions, githubID).Failure,
 			"a granted capability without a definition fails closed")
+		undeclaredSet := castAgent()
+		undeclaredSet.PermissionSets = slices.DeleteFunc(undeclaredSet.PermissionSets, func(declared storage.AgentPermissionSetEntry) bool { return declared.PermissionSetID == readSetID })
+		assert.Equal(t, CoveragePermissionSetMissing, Cover(undeclaredSet, []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, defs, githubID).Failure,
+			"a grant of a permission set the agent no longer declares fails closed")
 
 		agent := castAgent()
 		agent.ServiceRequirements = agent.ServiceRequirements[1:]

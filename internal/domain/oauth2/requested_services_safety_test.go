@@ -101,7 +101,7 @@ func TestRequestedServiceSecurityRecords(t *testing.T) {
 				}
 			}
 			svc := NewAuthorizationService(f.grants, newConnectedSessionRepository(), NewAgentClientResolver(agents, logger), f.svc.config, logger, f.svc.sessionTokenService).
-				WithCapabilities(testCapabilities).
+				WithCapabilities(testCapabilities, testCapabilities.PermissionSets()).
 				WithRequestedServices(servicescope.NewResolver(services, requestedPermissionSets{}, testCapabilities, requestedPublicURL), servicescope.NewEvaluator(permissions, testCapabilities, f.snapshots))
 			grant, err := f.grants.FindByPrincipalAndAgent(context.Background(), requestedPrincipal, f.agent.ID)
 			require.NoError(t, err)

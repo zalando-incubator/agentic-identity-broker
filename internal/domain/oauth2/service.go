@@ -75,11 +75,13 @@ type AuthorizationService struct {
 	requestedServices   *servicescope.Resolver
 	serviceEvaluator    *servicescope.Evaluator
 	capabilities        capability.Resolver
+	permissionSets      servicescope.PermissionSetLookup
 }
 
-// WithCapabilities sets the capability resolver for the consent check.
-func (s *AuthorizationService) WithCapabilities(capabilities capability.Resolver) *AuthorizationService {
+// WithCapabilities sets the capability resolver and permission-set lookup for the consent check.
+func (s *AuthorizationService) WithCapabilities(capabilities capability.Resolver, permissionSets servicescope.PermissionSetLookup) *AuthorizationService {
 	s.capabilities = capabilities
+	s.permissionSets = permissionSets
 	return s
 }
 
@@ -244,7 +246,7 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 		}
 	}
 
-	consentStatus, err := consent.CheckConsent(ctx, s.grantRepo, s.sessionRepo, s.capabilities, principal, agent)
+	consentStatus, err := consent.CheckConsent(ctx, s.grantRepo, s.sessionRepo, s.permissionSets, s.capabilities, principal, agent)
 	if err != nil {
 		if s.logger != nil {
 			if consentStatus.ServiceID.IsZero() {
@@ -263,7 +265,7 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 
 	switch consentStatus.Reason {
 	case ports.ConsentReady:
-	case ports.ConsentGrantMissing, ports.ConsentGrantExpired, ports.ConsentPermissionSetUndeclared:
+	case ports.ConsentGrantMissing, ports.ConsentGrantExpired, ports.ConsentPermissionSetUndeclared, ports.ConsentCapabilityStale:
 	case ports.ConsentIncludedSessionMissing, ports.ConsentIncludedSessionUnusable:
 		if s.logger != nil {
 			reason := "session_missing"
