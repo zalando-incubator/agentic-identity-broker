@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwtclaims"
@@ -50,6 +51,7 @@ type ResolvedGrant struct {
 	ResourceURI     string
 	Grant           *storage.UserGrant
 	PermissionSets  map[id.PermissionSetID]*storage.PermissionSet
+	Capabilities    capability.Definitions
 	EffectiveScopes []string
 }
 
@@ -62,6 +64,7 @@ type GrantResolver struct {
 	providerService      *thirdparty.ThirdpartyOAuth2ProviderService
 	consentService       *consent.Service
 	permissionSetService *permissionset.Service
+	capabilities         capability.Resolver
 	agentRepository      ports.AgentRepository
 	consentBaseURL       string
 	// serviceScope names the resolved service's Virtual Service Scope on recoverable errors.
@@ -106,6 +109,12 @@ func NewGrantResolver(
 		agentRepository:      agentRepository,
 		consentBaseURL:       consentBaseURL,
 	}, nil
+}
+
+// WithCapabilities sets the capability resolver. Grant coverage fails closed without it.
+func (r *GrantResolver) WithCapabilities(capabilities capability.Resolver) *GrantResolver {
+	r.capabilities = capabilities
+	return r
 }
 
 // Resolve runs exchange steps 2–9a. Every error is a *TokenExchangeError that carries the
@@ -268,7 +277,7 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 		return nil, NewAccessDeniedError("grant has no permission set entries; re-consent required").
 			WithErrorURI(r.agentConsentURL(agent.ID)).WithDiagnostic(NewDiagnostic(stage, DetailGrantEmpty))
 	}
-	effectiveScopes, psIndex, coverageDetail, err := r.resolveGrantCoverage(ctx, grant, agent, service.ID)
+	effectiveScopes, psIndex, defs, coverageDetail, err := r.resolveGrantCoverage(ctx, grant, agent, service.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -284,6 +293,7 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 		ResourceURI:     normalizedResource,
 		Grant:           grant,
 		PermissionSets:  psIndex,
+		Capabilities:    defs,
 		EffectiveScopes: effectiveScopes[service.ID],
 	}, nil
 }
@@ -295,7 +305,7 @@ func (r *GrantResolver) eligibleServiceScope(ctx context.Context, agent *storage
 	if r.serviceScope == nil || agent == nil || service == nil {
 		return ""
 	}
-	eligible, err := servicescope.EligibleServices(ctx, r.permissionSetService, agent)
+	eligible, err := servicescope.EligibleServices(ctx, r.permissionSetService, r.capabilities, agent)
 	if err != nil || !eligible[service.ID] {
 		return ""
 	}
@@ -325,17 +335,18 @@ func authorizationRef(principal id.Principal, agentID id.AgentID, grant *storage
 	return ref
 }
 
-// resolveGrantCoverage resolves the grant's permission sets and applies the shared
-// servicescope coverage rule for the requested service (FR-013). Structural failures return
-// an error; coverage failures return their diagnostic detail.
+// resolveGrantCoverage resolves the grant's permission sets and capability definitions and
+// applies the shared servicescope coverage rule for the requested service (FR-011, FR-012).
+// A permission set the agent no longer declares, or one that no longer exists, fails closed.
+// Structural failures return an error; coverage failures return their diagnostic detail.
 func (r *GrantResolver) resolveGrantCoverage(
 	ctx context.Context,
 	grant *storage.UserGrant,
 	agent *storage.Agent,
 	requestedServiceID id.ServiceID,
-) (map[id.ServiceID][]string, map[id.PermissionSetID]*storage.PermissionSet, FailureDetail, error) {
+) (map[id.ServiceID][]string, map[id.PermissionSetID]*storage.PermissionSet, capability.Definitions, FailureDetail, error) {
 	if servicescope.UndeclaredPermissionSet(agent, grant.GrantedPermissionSets) {
-		return nil, nil, DetailNone, NewAccessDeniedError("grant references a permission set not declared by the agent; re-consent required").
+		return nil, nil, nil, DetailNone, NewAccessDeniedError("grant references a permission set not declared by the agent; re-consent required").
 			WithErrorURI(r.agentConsentURL(agent.ID)).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantPermissionSetUndeclared))
 	}
 
@@ -345,11 +356,15 @@ func (r *GrantResolver) resolveGrantCoverage(
 	}
 	resolvedSets, err := r.permissionSetService.GetByIDs(ctx, psIDs)
 	if err != nil {
-		return nil, nil, DetailNone, NewServerErrorWithCause("failed to resolve permission sets", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
+		return nil, nil, nil, DetailNone, NewServerErrorWithCause("failed to resolve permission sets", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
 	}
 	psIndex := make(map[id.PermissionSetID]*storage.PermissionSet, len(resolvedSets))
 	for _, ps := range resolvedSets {
 		psIndex[ps.ID] = ps
+	}
+	defs, err := capability.Resolve(ctx, r.capabilities, capability.ReferencedIDs(resolvedSets))
+	if err != nil {
+		return nil, nil, nil, DetailNone, NewServerErrorWithCause("failed to resolve capabilities", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
 	}
 
 	effectiveScopes := make(map[id.ServiceID][]string)
@@ -358,26 +373,26 @@ func (r *GrantResolver) resolveGrantCoverage(
 			if _, seen := effectiveScopes[serviceID]; seen {
 				continue
 			}
-			if coverage := servicescope.Cover(agent, grant.GrantedPermissionSets, psIndex, serviceID); coverage.Failure == servicescope.CoverageSatisfied {
+			if coverage := servicescope.Cover(agent, grant.GrantedPermissionSets, psIndex, defs, serviceID); coverage.Failure == servicescope.CoverageSatisfied {
 				effectiveScopes[serviceID] = coverage.EffectiveScopes
 			}
 		}
 	}
 
-	switch servicescope.Cover(agent, grant.GrantedPermissionSets, psIndex, requestedServiceID).Failure {
+	switch servicescope.Cover(agent, grant.GrantedPermissionSets, psIndex, defs, requestedServiceID).Failure {
 	case servicescope.CoverageSatisfied:
-		return effectiveScopes, psIndex, DetailNone, nil
+		return effectiveScopes, psIndex, defs, DetailNone, nil
 	case servicescope.CoveragePermissionSetMissing:
 		// Fail closed: any PS referenced by a stored grant must still exist.
-		return nil, nil, DetailNone, NewAccessDeniedError("grant references a missing permission set; re-consent required").
+		return nil, nil, nil, DetailNone, NewAccessDeniedError("grant references a missing permission set; re-consent required").
 			WithErrorURI(r.agentConsentURL(agent.ID)).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantPermissionSetMissing))
 	case servicescope.CoverageServiceOmitted:
-		return effectiveScopes, psIndex, DetailGrantServiceOmitted, nil
+		return effectiveScopes, psIndex, defs, DetailGrantServiceOmitted, nil
 	case servicescope.CoverageServiceDefinitionMissing:
-		return effectiveScopes, psIndex, DetailGrantServiceDefinitionMissing, nil
+		return effectiveScopes, psIndex, defs, DetailGrantServiceDefinitionMissing, nil
 	case servicescope.CoverageServiceRequirementExcluded:
-		return effectiveScopes, psIndex, DetailGrantServiceRequirementExcluded, nil
+		return effectiveScopes, psIndex, defs, DetailGrantServiceRequirementExcluded, nil
 	default:
-		return effectiveScopes, psIndex, DetailGrantScopeIntersectionEmpty, nil
+		return effectiveScopes, psIndex, defs, DetailGrantScopeIntersectionEmpty, nil
 	}
 }

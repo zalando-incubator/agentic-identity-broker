@@ -334,7 +334,7 @@ Grant coverage denials use the first applicable detail below. Scope unions, agen
 | `grant_permission_set_undeclared` | A referenced permission set is no longer declared by the agent. |
 | `grant_permission_set_missing` | A referenced permission-set definition is missing, including unrelated stale references. |
 | `grant_service_omitted` | The grant's effective inclusion entries omit the requested service. |
-| `grant_service_definition_missing` | No capability of the granting permission sets needs the included service. |
+| `grant_service_definition_missing` | No capability of the granting permission sets that the agent uses needs the included service. |
 | `grant_service_requirement_excluded` | Nonempty agent service requirements exclude the included, defined service. |
 | `grant_scope_intersection_empty` | The explicit agent ceiling removes every scope from a nonempty permission-set union. |
 

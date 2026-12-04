@@ -29,13 +29,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var testCapabilities = capabilitytest.New()
-
-// definedGrantEntry returns a grant entry of setID that includes serviceID.
-func definedGrantEntry(setID id.PermissionSetID, serviceID id.ServiceID) storage.GrantedPermissionSetEntry {
-	return testCapabilities.Grant(setID, serviceID)
-}
-
 func newTestJWETokenService() *domjwe.TokenService {
 	keyBytes, err := base64.StdEncoding.DecodeString("ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA=")
 	if err != nil {
@@ -324,7 +317,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_ActiveGrantRedirectsToUpstream(t *test
 		},
 		nil,
 		newTestSessionTokenSvc(),
-	)
+	).WithCapabilities(testCapabilities)
 
 	handler := &OAuth2AuthorizeHandler{
 		Service:        svc,
@@ -388,7 +381,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_PreservesOAuth2Parameters(t *testing.T
 		},
 		nil,
 		newTestSessionTokenSvc(),
-	)
+	).WithCapabilities(testCapabilities)
 
 	handler := &OAuth2AuthorizeHandler{
 		Service:        svc,
@@ -625,6 +618,15 @@ func (m *mockAgentRepository) GetByClientURI(ctx context.Context, uri string) (*
 
 func (m *mockAgentRepository) ExistsOtherWithClientID(_ context.Context, _ id.ClientID, _ *id.AgentID) (bool, error) {
 	return false, nil
+}
+
+// testCapabilities defines the capabilities of every fixture permission set in this package.
+var testCapabilities = capabilitytest.New()
+
+// definedGrantEntry defines setID's capability on serviceID and returns a grant entry holding it.
+func definedGrantEntry(setID id.PermissionSetID, serviceID id.ServiceID) storage.GrantedPermissionSetEntry {
+	testCapabilities.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	return testCapabilities.Grant(setID, serviceID)
 }
 
 type mockGrantRepository struct {

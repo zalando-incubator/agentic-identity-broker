@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -59,15 +60,16 @@ func (s *RequestedServiceSet) ServiceIDs() []id.ServiceID {
 type Resolver struct {
 	services       ServiceLookup
 	permissionSets PermissionSetLookup
+	capabilities   capability.Resolver
 	publicURL      string
 }
 
 // NewResolver creates a Resolver for the configured end-user public URL.
-func NewResolver(services ServiceLookup, permissionSets PermissionSetLookup, publicURL string) *Resolver {
-	if services == nil || permissionSets == nil {
+func NewResolver(services ServiceLookup, permissionSets PermissionSetLookup, capabilities capability.Resolver, publicURL string) *Resolver {
+	if services == nil || permissionSets == nil || capabilities == nil {
 		panic("servicescope.NewResolver: lookups must not be nil")
 	}
-	return &Resolver{services: services, permissionSets: permissionSets, publicURL: strings.TrimRight(publicURL, "/")}
+	return &Resolver{services: services, permissionSets: permissionSets, capabilities: capabilities, publicURL: strings.TrimRight(publicURL, "/")}
 }
 
 // PublicURL returns the configured origin used for parsing and emission.
@@ -187,13 +189,13 @@ func (r *Resolver) lookup(ctx context.Context, parsed VirtualServiceScope) (*mod
 
 // eligibleServices returns the services the agent may request.
 func (r *Resolver) eligibleServices(ctx context.Context, agent *storage.Agent) (map[id.ServiceID]bool, error) {
-	return EligibleServices(ctx, r.permissionSets, agent)
+	return EligibleServices(ctx, r.permissionSets, r.capabilities, agent)
 }
 
 // EligibleServices returns the services an agent may request as Virtual Service Scopes: those
-// in its service requirements when it declares any, otherwise those covered by its declared
-// permission sets.
-func EligibleServices(ctx context.Context, permissionSets PermissionSetLookup, agent *storage.Agent) (map[id.ServiceID]bool, error) {
+// in its service requirements when it declares any, otherwise those needed by the effective
+// capabilities of its declared permission sets.
+func EligibleServices(ctx context.Context, permissionSets PermissionSetLookup, capabilities capability.Resolver, agent *storage.Agent) (map[id.ServiceID]bool, error) {
 	eligible := map[id.ServiceID]bool{}
 	if len(agent.ServiceRequirements) > 0 {
 		for _, requirement := range agent.ServiceRequirements {
@@ -212,9 +214,23 @@ func EligibleServices(ctx context.Context, permissionSets PermissionSetLookup, a
 	if err != nil {
 		return nil, fmt.Errorf("resolve declared permission sets: %w", err)
 	}
+	defs, err := capability.Resolve(ctx, capabilities, capability.ReferencedIDs(sets))
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[id.PermissionSetID]*storage.PermissionSet, len(sets))
 	for _, set := range sets {
-		for _, scope := range set.ServiceScopes {
-			eligible[scope.ServiceID] = true
+		byID[set.ID] = set
+	}
+	for _, declared := range agent.PermissionSets {
+		set, ok := byID[declared.PermissionSetID]
+		if !ok {
+			continue
+		}
+		for _, effective := range capability.Effective(set, declared) {
+			for _, serviceID := range defs[effective.CapabilityID].ServiceIDs() {
+				eligible[serviceID] = true
+			}
 		}
 	}
 	return eligible, nil

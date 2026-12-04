@@ -43,7 +43,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			grants.err = tc.deleteErr
 			refreshRepo := &mockConsentRefreshRepo{err: tc.cleanupErr}
 			capture := &grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, nil)}
-			service := NewService(nil, nil, grants, nil, refreshRepo, nil, slog.New(capture))
+			service := newTestService(nil, nil, grants, nil, refreshRepo, nil, slog.New(capture))
 			err := service.RevokeConsentForPrincipal(ctx, grant.Principal, grant.AgentID)
 			require.ErrorIs(t, err, tc.wantErr)
 			if !tc.wantEvent {

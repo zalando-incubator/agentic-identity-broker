@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
@@ -37,6 +38,10 @@ func (m *mockAgentDetailService) GetAgentConsentDetail(ctx context.Context, agen
 		return m.getAgentConsentDetailFunc(ctx, agentID, p)
 	}
 	return &consent.AgentConsentDetail{Agent: &storage.Agent{}}, nil
+}
+
+func (m *mockAgentDetailService) IncludedServices(_ context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
+	return includedServices(grant), nil
 }
 
 func (m *mockAgentDetailService) RequestedServiceCoverage(context.Context, id.Principal, id.AgentID, []id.ServiceID) ([]consent.RequestedServiceStatus, error) {
@@ -639,11 +644,11 @@ func TestGetAgentDetail_PermissionSetsIncluded(t *testing.T) {
 							ID:          psID,
 							Name:        "Core Access",
 							Description: "Core permissions",
-							ServiceScopes: []storage.ServiceScope{
-								{ServiceID: svcID, RequirementType: storage.RequirementTypeMandatory},
-							},
 						},
 						RequirementType: storage.RequirementTypeMandatory,
+						Services: []capability.ServiceRequirement{
+							{ServiceID: svcID, RequirementType: storage.RequirementTypeMandatory},
+						},
 					},
 				},
 				ActiveSessionServiceIDs: []id.ServiceID{svcID},

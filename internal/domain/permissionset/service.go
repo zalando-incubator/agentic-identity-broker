@@ -163,9 +163,8 @@ func (s *Service) Get(ctx context.Context, psID id.PermissionSetID) (*storage.Pe
 	// Check cache first
 	s.mu.RLock()
 	if entry, exists := s.cache[psID]; exists && time.Now().Before(entry.expiresAt) {
-		ps := entry.ps.Copy()
-		s.mu.RUnlock()
-		return s.withServiceScopes(ctx, ps)
+		defer s.mu.RUnlock()
+		return entry.ps.Copy(), nil
 	}
 	s.mu.RUnlock()
 
@@ -183,7 +182,7 @@ func (s *Service) Get(ctx context.Context, psID id.PermissionSetID) (*storage.Pe
 	}
 	s.mu.Unlock()
 
-	return s.withServiceScopes(ctx, ps.Copy())
+	return ps.Copy(), nil
 }
 
 // GetByIDs retrieves multiple permission sets by IDs.
@@ -223,9 +222,6 @@ func (s *Service) GetByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*st
 		if ps, ok := cached[psID]; ok {
 			result = append(result, ps)
 		}
-	}
-	if err := s.fillServiceScopes(ctx, result...); err != nil {
-		return nil, err
 	}
 	return result, nil
 }
@@ -430,41 +426,7 @@ func (s *Service) Delete(ctx context.Context, psID id.PermissionSetID) error {
 // List returns all permission sets, optionally filtered by service ID.
 // Results are NOT cached.
 func (s *Service) List(ctx context.Context, serviceID id.ServiceID) ([]*storage.PermissionSet, error) {
-	sets, err := s.repo.List(ctx, serviceID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.fillServiceScopes(ctx, sets...); err != nil {
-		return nil, err
-	}
-	return sets, nil
-}
-
-func (s *Service) withServiceScopes(ctx context.Context, ps *storage.PermissionSet) (*storage.PermissionSet, error) {
-	if err := s.fillServiceScopes(ctx, ps); err != nil {
-		return nil, err
-	}
-	return ps, nil
-}
-
-// fillServiceScopes sets each set's ServiceScopes to the services its capabilities need. It
-// does nothing without a capability resolver.
-func (s *Service) fillServiceScopes(ctx context.Context, sets ...*storage.PermissionSet) error {
-	if s.capabilities == nil {
-		return nil
-	}
-	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(sets))
-	if err != nil {
-		return err
-	}
-	for _, set := range sets {
-		view := capability.ServiceView(capability.Effective(set, storage.AgentPermissionSetEntry{}), defs)
-		set.ServiceScopes = make([]storage.ServiceScope, len(view))
-		for i, requirement := range view {
-			set.ServiceScopes[i] = storage.ServiceScope{ServiceID: requirement.ServiceID, Scopes: requirement.Scopes, RequirementType: requirement.RequirementType}
-		}
-	}
-	return nil
+	return s.repo.List(ctx, serviceID)
 }
 
 // ValidateIDs checks that all permission set IDs exist.

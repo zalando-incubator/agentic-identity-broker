@@ -3,6 +3,7 @@ package servicescope
 import (
 	"slices"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
@@ -89,9 +90,9 @@ func (o Outcome) Reason() OutcomeReason {
 }
 
 // Evaluate checks one requested service against the selected grant entries and a session
-// snapshot. sets must contain every selected and declared permission set the caller resolved;
-// declared sets absent from sets are not candidates.
-func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet, serviceID id.ServiceID, snapshot SessionSnapshot) Outcome {
+// snapshot. sets must contain every selected and declared permission set the caller resolved,
+// and defs every capability they reference; declared sets absent from sets are not candidates.
+func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions, serviceID id.ServiceID, snapshot SessionSnapshot) Outcome {
 	required, fixed := RequiredScopes(agent, serviceID)
 	outcome := Outcome{ServiceID: serviceID, RequiredScopes: slices.Clone(required)}
 	if outcome.RequiredScopes == nil {
@@ -103,21 +104,11 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 		if !ok {
 			continue
 		}
-		contribution := map[string]bool{}
-		covers := false
-		for _, scope := range set.ServiceScopes {
-			if scope.ServiceID != serviceID {
-				continue
-			}
-			covers = true
-			for _, value := range scope.Scopes {
-				contribution[value] = true
-			}
-		}
+		contribution, included, covers := candidateContribution(set, declared, defs, serviceID)
 		// A set is a candidate only when coverage would accept it as the sole selection: a fixed
 		// requirement without matching scopes, or requirements that leave the service out, make
 		// it supply nothing.
-		if !covers || Cover(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: set.ID, IncludedServiceIDs: []id.ServiceID{serviceID}}}, sets, serviceID).Failure != CoverageSatisfied {
+		if !covers || Cover(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: set.ID, IncludedServiceIDs: included}}, sets, defs, serviceID).Failure != CoverageSatisfied {
 			continue
 		}
 		supplied := []string{}
@@ -135,7 +126,7 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 		})
 	}
 
-	coverage := Cover(agent, selection, sets, serviceID)
+	coverage := Cover(agent, selection, sets, defs, serviceID)
 	outcome.Failure = coverage.Failure
 	outcome.Selected = coverage.Failure != CoverageServiceOmitted && coverage.Failure != CoveragePermissionSetMissing
 	outcome.RequiredScopesCovered = coverage.Failure == CoverageSatisfied && coverage.RequiredScopesCovered
@@ -143,4 +134,41 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 	outcome.Usability = snapshot.For(coverage.EffectiveScopes)
 	outcome.Satisfied = outcome.Selected && outcome.RequiredScopesCovered && outcome.Usability == UsabilityUsable
 	return outcome
+}
+
+// candidateContribution returns the scopes for serviceID of the capabilities that a consent for
+// set would grant (FR-010). That consent includes serviceID, every other service of a capability
+// needing serviceID, and the services of the agent's mandatory capabilities, as consent requires.
+// A set covers the service only when that consent would grant a capability needing it.
+func candidateContribution(set *storage.PermissionSet, declared storage.AgentPermissionSetEntry, defs capability.Definitions, serviceID id.ServiceID) (map[string]bool, []id.ServiceID, bool) {
+	effective := capability.Effective(set, declared)
+	included := []id.ServiceID{serviceID}
+	for _, candidate := range effective {
+		services := defs[candidate.CapabilityID].ServiceIDs()
+		if !candidate.RequirementType.IsMandatory() && !slices.Contains(services, serviceID) {
+			continue
+		}
+		for _, needed := range services {
+			if !slices.Contains(included, needed) {
+				included = append(included, needed)
+			}
+		}
+	}
+	granted, err := capability.ForIncludedServices(effective, defs, included)
+	if err != nil {
+		return nil, nil, false
+	}
+	contribution := map[string]bool{}
+	covers := false
+	for _, capabilityID := range granted {
+		scopes, needs := defs[capabilityID].ScopesFor(serviceID)
+		if !needs {
+			continue
+		}
+		covers = true
+		for _, value := range scopes {
+			contribution[value] = true
+		}
+	}
+	return contribution, included, covers
 }

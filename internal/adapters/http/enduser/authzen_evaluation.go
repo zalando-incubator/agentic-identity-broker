@@ -290,6 +290,9 @@ func (h *AuthZENEvaluationHandler) observe(ctx context.Context, span trace.Span,
 		logIDs = append(logIDs, slog.Any("grant_id", authorization.GrantID))
 		attrs = append(attrs, attribute.String("token_exchange.grant.updated_at", authorization.GrantUpdatedAt.UTC().Format(time.RFC3339Nano)))
 	}
+	if capabilityID := diagnostic.CapabilityID(); !capabilityID.IsZero() {
+		logIDs = append(logIDs, slog.Any("capability_id", capabilityID))
+	}
 	span.SetAttributes(append(attrs, spanIDs...)...)
 	if h.Logger != nil {
 		principal := authorization.Principal

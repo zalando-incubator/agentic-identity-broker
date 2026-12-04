@@ -14,6 +14,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 const requestedGitHubScope = "https://broker.example.com/sessions/github"
@@ -81,9 +82,9 @@ func newRequestedConsentFixture(t *testing.T) *requestedConsentFixture {
 		},
 	}}}
 	sets := &mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{
-		f.other:     {ID: f.other, ServiceScopes: []storage.ServiceScope{{ServiceID: identity, Scopes: []string{"profile"}, RequirementType: storage.RequirementTypeOptional}}},
-		f.readSet:   {ID: f.readSet, ServiceScopes: []storage.ServiceScope{{ServiceID: f.github, Scopes: []string{"repo", "user:email"}, RequirementType: storage.RequirementTypeOptional}}},
-		f.triageSet: {ID: f.triageSet, ServiceScopes: []storage.ServiceScope{{ServiceID: f.github, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional}}},
+		f.other:     {ID: f.other, Capabilities: testCapabilities.Entries(f.other, capabilitytest.ServiceScope{ServiceID: identity, Scopes: []string{"profile"}, RequirementType: storage.RequirementTypeOptional})},
+		f.readSet:   {ID: f.readSet, Capabilities: testCapabilities.Entries(f.readSet, capabilitytest.ServiceScope{ServiceID: f.github, Scopes: []string{"repo", "user:email"}, RequirementType: storage.RequirementTypeOptional})},
+		f.triageSet: {ID: f.triageSet, Capabilities: testCapabilities.Entries(f.triageSet, capabilitytest.ServiceScope{ServiceID: f.github, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional})},
 	}}
 	sessions := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{
 		id.NewSessionID(): {Principal: "alice@example.com", ServiceID: identity, AccessTokenExpiresAt: &f.future},
@@ -91,19 +92,19 @@ func newRequestedConsentFixture(t *testing.T) *requestedConsentFixture {
 	}}
 	f.grants = &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}
 	existing := &storage.UserGrant{ID: id.NewGrantID(), Principal: "alice@example.com", AgentID: f.agentID, ValidUntil: &f.future,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: f.other, IncludedServiceIDs: []id.ServiceID{identity}}}}
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(f.other, identity)}}
 	f.grants.grants[existing.ID] = existing
 	f.snapshots = requestedSnapshotReader{identity: {Usability: servicescope.UsabilityUsable, Scopes: []string{"profile"}}}
 	f.services = &requestedServiceLookup{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{f.github: {ID: f.github, CanonicalID: &canonical, DisplayName: "GitHub Production", IconSVG: &requestedGitHubIcon}}}
-	f.svc = NewService(agents, nil, f.grants, sessions, &mockConsentRefreshRepo{}, sets, slog.New(slog.DiscardHandler)).
-		WithRequestedServices(servicescope.NewResolver(f.services, sets, "https://broker.example.com"), servicescope.NewEvaluator(sets, f.snapshots))
+	f.svc = newTestService(agents, nil, f.grants, sessions, &mockConsentRefreshRepo{}, sets, slog.New(slog.DiscardHandler)).
+		WithRequestedServices(servicescope.NewResolver(f.services, sets, testCapabilities, "https://broker.example.com"), servicescope.NewEvaluator(sets, testCapabilities, f.snapshots))
 	return f
 }
 
 func (f *requestedConsentFixture) request(sets ...id.PermissionSetID) *GrantRequest {
-	entries := []storage.GrantedPermissionSetEntry{{PermissionSetID: f.other, IncludedServiceIDs: f.grants.firstGrant().GrantedPermissionSets[0].IncludedServiceIDs}}
+	entries := []ServiceInclusion{{PermissionSetID: f.other, IncludedServiceIDs: grantedServiceIDs(f.grants.firstGrant().GrantedPermissionSets[0])}}
 	for _, set := range sets {
-		entries = append(entries, storage.GrantedPermissionSetEntry{PermissionSetID: set, IncludedServiceIDs: []id.ServiceID{f.github}})
+		entries = append(entries, ServiceInclusion{PermissionSetID: set, IncludedServiceIDs: []id.ServiceID{f.github}})
 	}
 	return &GrantRequest{
 		Principal: "alice@example.com", AgentID: f.agentID, ValidUntil: &f.future, GrantedPermissionSets: entries,

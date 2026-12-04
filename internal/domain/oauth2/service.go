@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/oidcscope"
@@ -73,6 +74,13 @@ type AuthorizationService struct {
 	logger              *slog.Logger
 	requestedServices   *servicescope.Resolver
 	serviceEvaluator    *servicescope.Evaluator
+	capabilities        capability.Resolver
+}
+
+// WithCapabilities sets the capability resolver for the consent check.
+func (s *AuthorizationService) WithCapabilities(capabilities capability.Resolver) *AuthorizationService {
+	s.capabilities = capabilities
+	return s
 }
 
 // WithRequestedServices enables Virtual Service Scopes: each requested service is required for
