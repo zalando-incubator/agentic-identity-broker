@@ -267,9 +267,8 @@ func (h *CapabilityGroupsHandler) toDomain(ctx context.Context, req *CapabilityG
 			}
 			serviceID, err := h.services.ResolveID(ctx, scope.ServiceID)
 			if err != nil {
-				var storageErr *storage.StorageError
-				if !errors.As(err, &storageErr) || (storageErr.Kind != storage.ErrorKindNotFound && storageErr.Kind != storage.ErrorKindValidation) {
-					return nil, serviceResolutionError{err: err}
+				if !unknownReference(err) {
+					return nil, referenceResolutionError{err: err}
 				}
 				return nil, fmt.Errorf("capabilities[%d].service_scopes[%d]: unknown service_id %q", i, j, scope.ServiceID)
 			}
@@ -280,18 +279,10 @@ func (h *CapabilityGroupsHandler) toDomain(ctx context.Context, req *CapabilityG
 	return group, nil
 }
 
-// serviceResolutionError is a failure to resolve a service reference other than an unknown
-// reference, such as a storage outage.
-type serviceResolutionError struct{ err error }
-
-func (e serviceResolutionError) Error() string { return e.err.Error() }
-
-func (e serviceResolutionError) Unwrap() error { return e.err }
-
 // writeRequestError answers a request that toDomain rejected: 400 for invalid content, and the
 // storage error's status when a service reference could not be resolved.
 func (h *CapabilityGroupsHandler) writeRequestError(w http.ResponseWriter, r *http.Request, operation string, err error) {
-	var resolutionErr serviceResolutionError
+	var resolutionErr referenceResolutionError
 	if errors.As(err, &resolutionErr) {
 		h.handleError(w, r, operation, resolutionErr.err)
 		return

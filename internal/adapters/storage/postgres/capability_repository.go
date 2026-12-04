@@ -130,8 +130,8 @@ func (r *CapabilityRepository) List(ctx context.Context) (_ []*storage.Capabilit
 }
 
 // Update replaces the group in a serializable transaction. Capabilities with a stored ID are
-// updated, new ones inserted, and omitted ones deleted. It tries up to three times on
-// serialization failure.
+// updated, new ones inserted, and omitted ones deleted unless a permission set includes them.
+// It tries up to three times on serialization failure.
 func (r *CapabilityRepository) Update(ctx context.Context, group *storage.CapabilityGroup) (err error) {
 	const operation = "UpdateCapabilityGroup"
 	ctx, endSpan := startStorageSpan(ctx, "storage.update.capability_group", operation)
@@ -185,6 +185,9 @@ func (r *CapabilityRepository) updateInSerializableTx(ctx context.Context, group
 		if kept[capabilityID] {
 			continue
 		}
+		if err := checkCapabilityUnreferenced(ctx, tx, operation, capabilityID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM capabilities WHERE id = $1`, capabilityID); err != nil {
 			return capabilityStorageError(operation, err)
 		}
@@ -221,8 +224,8 @@ func (r *CapabilityRepository) updateInSerializableTx(ctx context.Context, group
 	return nil
 }
 
-// Delete removes the group and its capabilities in a serializable transaction. It tries up to
-// three times on serialization failure. Deleting a missing group is false, nil.
+// Delete removes the group and its capabilities in a serializable transaction unless a
+// permission set includes one of them. It tries up to three times on serialization failure. Deleting a missing group is false, nil.
 func (r *CapabilityRepository) Delete(ctx context.Context, groupID id.CapabilityGroupID) (_ bool, err error) {
 	const operation = "DeleteCapabilityGroup"
 	ctx, endSpan := startStorageSpan(ctx, "storage.delete.capability_group", operation)
@@ -252,6 +255,15 @@ func (r *CapabilityRepository) deleteInSerializableTx(ctx context.Context, group
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	stored, err := capabilityIDsOfGroup(ctx, tx, operation, groupID)
+	if err != nil {
+		return false, err
+	}
+	for capabilityID := range stored {
+		if err := checkCapabilityUnreferenced(ctx, tx, operation, capabilityID); err != nil {
+			return false, err
+		}
+	}
 	result, err := tx.ExecContext(ctx, `DELETE FROM capability_groups WHERE id = $1`, groupID)
 	if err != nil {
 		return false, capabilityStorageError(operation, err)
@@ -302,6 +314,24 @@ func (r *CapabilityRepository) GetByIDs(ctx context.Context, ids []id.Capability
 		}
 	}
 	return result, nil
+}
+
+// CountPermissionSetsReferencingCapability counts the permission sets that include the capability.
+func (r *CapabilityRepository) CountPermissionSetsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (_ int, err error) {
+	const operation = "CountPermissionSetsReferencingCapability"
+	ctx, endSpan := startStorageSpan(ctx, "storage.count_referencing_permission_sets.capability", operation)
+	defer func() { endSpan(err) }()
+
+	if r.adapter.db == nil {
+		return 0, storage.NewStorageError(operation, storage.ErrorKindConnection, nil, "database not initialized")
+	}
+	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
+	defer cancel()
+	var count int
+	if err := r.adapter.db.QueryRowContext(ctxTimeout, `SELECT COUNT(*) FROM permission_set_capabilities WHERE capability_id = $1`, capabilityID).Scan(&count); err != nil {
+		return 0, capabilityStorageError(operation, err)
+	}
+	return count, nil
 }
 
 // ResolveGroupCanonicalID returns the ID of the group with canonicalID, or not found.
@@ -534,6 +564,17 @@ func capabilityIDsOfGroup(ctx context.Context, tx *sql.Tx, operation string, gro
 	return stored, nil
 }
 
+func checkCapabilityUnreferenced(ctx context.Context, tx *sql.Tx, operation string, capabilityID id.CapabilityID) error {
+	var sets int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM permission_set_capabilities WHERE capability_id = $1`, capabilityID).Scan(&sets); err != nil {
+		return capabilityStorageError(operation, err)
+	}
+	if sets > 0 {
+		return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, fmt.Sprintf("capability %s is included by %d permission set(s)", capabilityID, sets))
+	}
+	return nil
+}
+
 func assignCapabilityIDs(group *storage.CapabilityGroup) {
 	for i := range group.Capabilities {
 		if group.Capabilities[i].ID.IsZero() {
@@ -562,6 +603,9 @@ func capabilityStorageError(operation string, err error) error {
 			}
 			return storage.NewStorageError(operation, storage.ErrorKindConflict, err, fmt.Sprintf("conflict: %s", pgErr.Detail))
 		case "23503":
+			if pgErr.ConstraintName == "fk_permission_set_capabilities_capability" {
+				return storage.NewStorageError(operation, storage.ErrorKindConflict, err, "capability is included by a permission set")
+			}
 			return storage.NewStorageError(operation, storage.ErrorKindValidation, err, "referenced service does not exist")
 		}
 	}

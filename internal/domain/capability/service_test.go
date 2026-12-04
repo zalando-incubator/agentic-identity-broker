@@ -28,12 +28,13 @@ type fakeGroups struct {
 	creates, updates    int
 	deletes             int
 	capabilityLookups   int
+	setReferences       map[id.CapabilityID]int
 	deleteReportsAbsent bool
 	duringLookup        func()
 }
 
 func newFakeGroups() *fakeGroups {
-	return &fakeGroups{groups: map[id.CapabilityGroupID]*storage.CapabilityGroup{}}
+	return &fakeGroups{groups: map[id.CapabilityGroupID]*storage.CapabilityGroup{}, setReferences: map[id.CapabilityID]int{}}
 }
 
 func (f *fakeGroups) assign(group *storage.CapabilityGroup) {
@@ -91,7 +92,8 @@ func (f *fakeGroups) List(context.Context) ([]*storage.CapabilityGroup, error) {
 	return result, nil
 }
 
-// GetByIDs implements ports.CapabilityRepository over the stored groups.
+// GetByIDs and CountPermissionSetsReferencingCapability implement ports.CapabilityRepository
+// over the stored groups.
 func (f *fakeGroups) GetByIDs(_ context.Context, ids []id.CapabilityID) ([]storage.Capability, error) {
 	f.capabilityLookups++
 	result := []storage.Capability{}
@@ -108,6 +110,10 @@ func (f *fakeGroups) GetByIDs(_ context.Context, ids []id.CapabilityID) ([]stora
 		f.duringLookup()
 	}
 	return result, nil
+}
+
+func (f *fakeGroups) CountPermissionSetsReferencingCapability(_ context.Context, capabilityID id.CapabilityID) (int, error) {
+	return f.setReferences[capabilityID], nil
 }
 
 type fakeServices struct {
@@ -425,6 +431,40 @@ func TestServiceUpdateOfMissingGroupIsNotFound(t *testing.T) {
 	err := f.svc.Update(context.Background(), group)
 	assert.ErrorIs(t, err, ports.ErrNotFound)
 	assert.Zero(t, f.groups.updates)
+}
+
+func TestServiceRejectsRemovingReferencedCapability(t *testing.T) {
+	for _, operation := range []string{"update", "delete"} {
+		t.Run(operation, func(t *testing.T) {
+			f := newServiceFixture()
+			group := f.created(t)
+			before := f.groups.groups[group.ID].Copy()
+			removed := group.Capabilities[1].ID
+			f.groups.setReferences[removed] = 2
+			var err error
+			if operation == "update" {
+				group.Capabilities = group.Capabilities[:1]
+				err = f.svc.Update(context.Background(), group)
+			} else {
+				err = f.svc.Delete(context.Background(), group.ID)
+			}
+			requireKind(t, err, storage.ErrorKindConflict, removed.String()+" is included by 2 permission set(s)")
+			assert.Zero(t, f.groups.updates)
+			assert.Zero(t, f.groups.deletes)
+			assert.Equal(t, before, f.groups.groups[group.ID])
+			assert.Empty(t, f.records(t))
+		})
+	}
+}
+
+func TestServiceUpdateKeepsReferencedCapabilities(t *testing.T) {
+	f := newServiceFixture()
+	group := f.created(t)
+	f.groups.setReferences[group.Capabilities[0].ID] = 1
+	group.Capabilities[0].ServiceScopes[0].Scopes = []string{"calendar.events"}
+	group.Capabilities = group.Capabilities[:1]
+	require.NoError(t, f.svc.Update(context.Background(), group), "a referenced capability that stays may change its scopes")
+	assert.Equal(t, 1, f.groups.updates)
 }
 
 func TestServiceDeleteAudits(t *testing.T) {

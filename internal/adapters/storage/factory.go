@@ -61,6 +61,7 @@ type Adapter struct {
 	capabilityGroups       ports.CapabilityGroupRepository
 	capabilities           ports.CapabilityRepository
 	capabilityCanonicalIDs ports.CapabilityCanonicalIDRepository
+	agentReferences        ports.AgentPermissionSetReferenceRepository
 	brokerCredentials      ports.ClientCredentialRepository
 	signingKeys            signingKeyAdapter
 	refreshTokenSessions   ports.RefreshTokenSessionRepository
@@ -106,9 +107,10 @@ func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
 		return nil, err
 	}
 	agentRepo := memory.NewAgentRepository()
-	permissionSets := memory.NewPermissionSetRepository().WithAgentRepository(agentRepo)
-	userGrants := memory.NewUserGrantRepository().WithPermissionSetRepository(permissionSets)
 	capabilities := memory.NewCapabilityRepository()
+	permissionSets := memory.NewPermissionSetRepository().WithAgentRepository(agentRepo).WithCapabilityRepository(capabilities)
+	userGrants := memory.NewUserGrantRepository().WithPermissionSetRepository(permissionSets)
+	capabilities.WithReferences(permissionSets)
 	toolApprovalRepo := memory.NewToolApprovalRepository()
 	signingKeys := memory.NewSigningKeyStore()
 	sessions := memory.NewInMemoryUserSessionRepository()
@@ -134,6 +136,7 @@ func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
 		capabilityGroups:       capabilities,
 		capabilities:           capabilities,
 		capabilityCanonicalIDs: capabilities,
+		agentReferences:        agentRepo,
 		brokerCredentials:      memory.NewClientCredentialStore(),
 		signingKeys:            signingKeys,
 		authorizationCodes:     memory.NewAuthorizationCodeStore(),
@@ -162,11 +165,12 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 	sessions := postgres.NewUserSessionRepository(pgAdapter)
 	providerRepo := postgres.NewPostgresThirdpartyOAuth2ProviderRepository(pgAdapter)
 	capabilities := postgres.NewCapabilityRepository(pgAdapter)
+	agents := postgres.NewAgentRepository(pgAdapter)
 
 	return &Adapter{
 		lifecycle:              pgAdapter,
 		users:                  pgAdapter,
-		agents:                 postgres.NewAgentRepository(pgAdapter),
+		agents:                 agents,
 		providers:              providerRepo,
 		discoveryStatusWriter:  providerRepo,
 		userGrants:             postgres.NewUserGrantRepository(pgAdapter),
@@ -182,6 +186,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		capabilityGroups:       capabilities,
 		capabilities:           capabilities,
 		capabilityCanonicalIDs: capabilities,
+		agentReferences:        agents,
 		brokerCredentials:      postgres.NewClientCredentialRepo(pgAdapter),
 		signingKeys:            signingKeys,
 		authorizationCodes:     postgres.NewAuthorizationCodeRepo(pgAdapter),
@@ -329,6 +334,11 @@ func (a *Adapter) Capabilities() ports.CapabilityRepository {
 // CapabilityCanonicalIDs returns the capability canonical-ID resolver.
 func (a *Adapter) CapabilityCanonicalIDs() ports.CapabilityCanonicalIDRepository {
 	return a.capabilityCanonicalIDs
+}
+
+// AgentPermissionSetReferences returns the repository that lists agents declaring a set.
+func (a *Adapter) AgentPermissionSetReferences() ports.AgentPermissionSetReferenceRepository {
+	return a.agentReferences
 }
 
 // BrokerCredentials returns the ClientCredentialRepository interface implementation.

@@ -633,7 +633,7 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 			return err
 		}},
 		{"storage.update.permission_set", func(ctx context.Context) error {
-			return permissionSets.Update(ctx, &storage.PermissionSet{ID: permissionSetID})
+			return permissionSets.Update(ctx, &storage.PermissionSet{ID: permissionSetID}, nil)
 		}},
 		{"storage.delete.permission_set", func(ctx context.Context) error {
 			_, err := permissionSets.Delete(ctx, permissionSetID)
@@ -661,6 +661,10 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 			_, err := capabilities.GetByIDs(ctx, []id.CapabilityID{id.NewCapabilityID()})
 			return err
 		}},
+		{"storage.count_referencing_permission_sets.capability", func(ctx context.Context) error {
+			_, err := capabilities.CountPermissionSetsReferencingCapability(ctx, id.NewCapabilityID())
+			return err
+		}},
 		{"storage.resolve_canonical_id.capability_group", func(ctx context.Context) error {
 			_, err := capabilities.ResolveGroupCanonicalID(ctx, "group")
 			return err
@@ -671,6 +675,10 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 		}},
 		{"storage.get_canonical_ids.capability", func(ctx context.Context) error {
 			_, err := capabilities.CanonicalIDs(ctx, []id.CapabilityID{id.NewCapabilityID()})
+			return err
+		}},
+		{"storage.list_by_permission_set.agent", func(ctx context.Context) error {
+			_, err := agents.ListByPermissionSet(ctx, permissionSetID)
 			return err
 		}},
 		{"storage.list.permission_set", func(ctx context.Context) error {

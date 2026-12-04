@@ -29,11 +29,17 @@ func memoryCapabilityGroup(canonicalID string, capabilities ...storage.Capabilit
 }
 
 type capabilityFixture struct {
-	capabilities *CapabilityRepository
+	capabilities   *CapabilityRepository
+	permissionSets *PermissionSetRepository
+	grants         *UserGrantRepository
 }
 
 func newCapabilityFixture() capabilityFixture {
-	return capabilityFixture{capabilities: NewCapabilityRepository()}
+	capabilities := NewCapabilityRepository()
+	permissionSets := NewPermissionSetRepository().WithCapabilityRepository(capabilities)
+	grants := NewUserGrantRepository().WithPermissionSetRepository(permissionSets)
+	capabilities.WithReferences(permissionSets)
+	return capabilityFixture{capabilities: capabilities, permissionSets: permissionSets, grants: grants}
 }
 
 func capabilityIDs(group *storage.CapabilityGroup) []id.CapabilityID {
@@ -148,6 +154,55 @@ func TestCapabilityRepository_UniqueCanonicalIDs(t *testing.T) {
 		update := third.Copy()
 		update.Capabilities = append(update.Capabilities, first.Capabilities[0])
 		assertStorageKind(t, storage.ErrorKindValidation, repo.Update(ctx, update))
+	})
+}
+
+func TestCapabilityRepository_ReferenceProtection(t *testing.T) {
+	ctx := context.Background()
+	serviceID := id.NewServiceID()
+	setup := func(t *testing.T) (capabilityFixture, *storage.CapabilityGroup) {
+		t.Helper()
+		fixture := newCapabilityFixture()
+		group := memoryCapabilityGroup("", memoryCapability("kept", serviceID), memoryCapability("removed", serviceID))
+		require.NoError(t, fixture.capabilities.Create(ctx, group))
+		return fixture, group
+	}
+	dropSecond := func(group *storage.CapabilityGroup) *storage.CapabilityGroup {
+		update := group.Copy()
+		update.Capabilities = update.Capabilities[:1]
+		return update
+	}
+	assertUnchanged := func(t *testing.T, fixture capabilityFixture, group *storage.CapabilityGroup) {
+		t.Helper()
+		stored, err := fixture.capabilities.Get(ctx, group.ID)
+		require.NoError(t, err)
+		assert.Equal(t, capabilityIDs(group), capabilityIDs(stored))
+	}
+
+	t.Run("permission set includes the capability", func(t *testing.T) {
+		fixture, group := setup(t)
+		require.NoError(t, fixture.permissionSets.Create(ctx, &storage.PermissionSet{
+			ID: id.NewPermissionSetID(), Name: "Set", Description: "Set",
+			Capabilities: []storage.CapabilityEntry{{CapabilityID: group.Capabilities[1].ID, RequirementType: storage.RequirementTypeOptional}},
+		}))
+		count, err := fixture.capabilities.CountPermissionSetsReferencingCapability(ctx, group.Capabilities[1].ID)
+		require.NoError(t, err)
+		assert.Equal(t, 1, count)
+
+		assertStorageKind(t, storage.ErrorKindConflict, fixture.capabilities.Update(ctx, dropSecond(group)))
+		deleted, err := fixture.capabilities.Delete(ctx, group.ID)
+		assertStorageKind(t, storage.ErrorKindConflict, err)
+		assert.False(t, deleted)
+		assertUnchanged(t, fixture, group)
+	})
+
+	t.Run("a referenced capability that is kept does not block the update", func(t *testing.T) {
+		fixture, group := setup(t)
+		require.NoError(t, fixture.permissionSets.Create(ctx, &storage.PermissionSet{
+			ID: id.NewPermissionSetID(), Name: "Set", Description: "Set",
+			Capabilities: []storage.CapabilityEntry{{CapabilityID: group.Capabilities[0].ID, RequirementType: storage.RequirementTypeMandatory}},
+		}))
+		require.NoError(t, fixture.capabilities.Update(ctx, dropSecond(group)))
 	})
 }
 

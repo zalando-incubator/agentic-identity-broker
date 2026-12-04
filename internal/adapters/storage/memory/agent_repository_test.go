@@ -744,3 +744,35 @@ func TestAgentRepository_GetByClientURIPattern(t *testing.T) {
 		assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 	})
 }
+
+func TestAgentRepository_ListByPermissionSet(t *testing.T) {
+	ctx := context.Background()
+	repo := NewAgentRepository()
+	setID := id.NewPermissionSetID()
+	capabilityID := id.NewCapabilityID()
+	declaring := &storage.Agent{
+		ID: id.NewAgentID(), DisplayName: "Declaring", Description: "Declaring agent",
+		PermissionSets: []storage.AgentPermissionSetEntry{
+			{PermissionSetID: id.NewPermissionSetID(), RequirementType: storage.RequirementTypeOptional},
+			{PermissionSetID: setID, RequirementType: storage.RequirementTypeMandatory, Capabilities: []storage.CapabilityEntry{{CapabilityID: capabilityID, RequirementType: storage.RequirementTypeMandatory}}},
+		},
+	}
+	other := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Other", Description: "Other agent", PermissionSets: testPermissionSets()}
+	require.NoError(t, repo.Create(ctx, declaring))
+	require.NoError(t, repo.Create(ctx, other))
+
+	agents, err := repo.ListByPermissionSet(ctx, setID)
+	require.NoError(t, err)
+	require.Len(t, agents, 1)
+	assert.Equal(t, declaring.ID, agents[0].ID)
+	assert.Equal(t, []storage.CapabilityEntry{{CapabilityID: capabilityID, RequirementType: storage.RequirementTypeMandatory}}, agents[0].PermissionSets[1].Capabilities)
+
+	agents[0].PermissionSets[1].Capabilities[0].RequirementType = storage.RequirementTypeOptional
+	stored, err := repo.Get(ctx, declaring.ID)
+	require.NoError(t, err)
+	assert.Equal(t, storage.RequirementTypeMandatory, stored.PermissionSets[1].Capabilities[0].RequirementType, "ListByPermissionSet returns copies")
+
+	agents, err = repo.ListByPermissionSet(ctx, id.NewPermissionSetID())
+	require.NoError(t, err)
+	assert.Empty(t, agents)
+}

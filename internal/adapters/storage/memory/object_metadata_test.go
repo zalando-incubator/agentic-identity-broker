@@ -11,6 +11,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 func memoryMetadata(t *testing.T, tier string) model.ObjectMetadata {
@@ -65,16 +66,20 @@ func TestMemoryAgentObjectMetadata(t *testing.T) {
 
 func TestMemoryPermissionSetObjectMetadata(t *testing.T) {
 	ctx := context.Background()
-	repo := NewPermissionSetRepository()
+	capabilities := NewCapabilityRepository()
+	repo := NewPermissionSetRepository().WithCapabilityRepository(capabilities)
 	metadata := memoryMetadata(t, "gold")
 	serviceID := id.NewServiceID()
+	catalog := capabilitytest.New()
 	newSet := func(name string) *storage.PermissionSet {
+		setID := id.NewPermissionSetID()
 		return &storage.PermissionSet{
-			ID: id.NewPermissionSetID(), Name: name, Description: name, ObjectMetadata: metadata,
-			ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory}},
+			ID: setID, Name: name, Description: name, ObjectMetadata: metadata,
+			Capabilities: catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory}),
 		}
 	}
 	first, second := newSet("first"), newSet("second")
+	require.NoError(t, catalog.Seed(ctx, capabilities))
 	require.NoError(t, repo.Create(ctx, first))
 	require.NoError(t, repo.Create(ctx, second))
 	stored, err := repo.Get(ctx, first.ID)
@@ -96,7 +101,7 @@ func TestMemoryPermissionSetObjectMetadata(t *testing.T) {
 	updated := first.Copy()
 	updated.ObjectMetadata = model.ObjectMetadata{}
 	updated.UpdatedAt = time.Now().UTC()
-	require.NoError(t, repo.Update(ctx, updated))
+	require.NoError(t, repo.Update(ctx, updated, nil))
 	storedFirst, err := repo.Get(ctx, first.ID)
 	require.NoError(t, err)
 	storedSecond, err := repo.Get(ctx, second.ID)

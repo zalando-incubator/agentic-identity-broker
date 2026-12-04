@@ -27,6 +27,7 @@ import (
 	domainstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 )
@@ -264,14 +265,19 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 	return router, testAgent.ID.String()
 }
 
-// createPlaceholderPermissionSet stores the placeholder permission set with the placeholder
-// service as an optional service.
+// createPlaceholderPermissionSet stores the placeholder permission set with one optional
+// capability on the placeholder service, and that capability's group.
 func createPlaceholderPermissionSet(t *testing.T, storage *storageadapter.Adapter, name, description string) {
 	t.Helper()
-	require.NoError(t, storage.PermissionSets().Create(context.Background(), &domainstorage.PermissionSet{
-		ID: fixtures.PlaceholderPermissionSetID, Name: name, Description: description,
-		ServiceScopes: []domainstorage.ServiceScope{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: domainstorage.RequirementTypeOptional}},
-	}))
+	ctx := context.Background()
+	catalog := capabilitytest.New()
+	permissionSet := catalog.Set(fixtures.PlaceholderPermissionSetID, name, capabilitytest.ServiceScope{
+		ServiceID:       fixtures.PlaceholderServiceID,
+		RequirementType: domainstorage.RequirementTypeOptional,
+	})
+	permissionSet.Description = description
+	require.NoError(t, catalog.Seed(ctx, storage.CapabilityGroups()))
+	require.NoError(t, storage.PermissionSets().Create(ctx, permissionSet))
 }
 
 func newGrantRequest(t *testing.T, agentID string) *http.Request {

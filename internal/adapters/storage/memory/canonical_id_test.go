@@ -45,7 +45,7 @@ func TestCanonicalIndexesInMemoryRepositories(t *testing.T) {
 	t.Run("permission sets isolate canonical IDs and batch lookup", func(t *testing.T) {
 		repo := NewPermissionSetRepository()
 		canonicalID := "read-repository"
-		permissionSet := &storage.PermissionSet{ID: id.NewPermissionSetID(), CanonicalID: &canonicalID, Name: "Read", Description: "Read repository", ServiceScopes: []storage.ServiceScope{{ServiceID: id.NewServiceID(), RequirementType: storage.RequirementTypeOptional}}}
+		permissionSet := &storage.PermissionSet{ID: id.NewPermissionSetID(), CanonicalID: &canonicalID, Name: "Read", Description: "Read repository", Capabilities: []storage.CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeOptional}}}
 		require.NoError(t, repo.Create(ctx, permissionSet))
 		resolved, err := repo.GetByCanonicalID(ctx, canonicalID)
 		require.NoError(t, err)
