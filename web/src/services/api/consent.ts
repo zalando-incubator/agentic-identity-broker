@@ -134,6 +134,7 @@ export class ConsentApiService {
       service_requirements: responseData.service_requirements,
       requested_service_ids: responseData.requested_service_ids ?? [],
       requested_service_coverage: responseData.requested_service_coverage ?? [],
+      consent_granularity: responseData.consent_granularity,
     };
 
     const rawServices = responseData.services ?? [];

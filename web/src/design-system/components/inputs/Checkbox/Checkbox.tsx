@@ -14,7 +14,7 @@
  * - WCAG 2.1 AA compliant
  */
 
-import React from 'react';
+import React, { useId } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@design-system/utils';
 
@@ -89,10 +89,18 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
       id,
       disabled = false,
       checked,
+      'aria-describedby': ariaDescribedBy,
       ...props
     },
     ref,
   ) => {
+    const generatedId = useId();
+    const messageId = `${id ?? generatedId}-message`;
+    const hasMessage = Boolean(description || errorMessage || successMessage);
+    const describedBy =
+      [ariaDescribedBy, hasMessage ? messageId : undefined].filter(Boolean).join(' ') ||
+      undefined;
+
     // Determine variant based on error/success state
     const variant = errorMessage
       ? 'error'
@@ -110,6 +118,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
             type="checkbox"
             checked={checked}
             disabled={disabled}
+            aria-describedby={describedBy}
             className={cn(
               checkboxVariants({ size, variant }),
               'accent-current',
@@ -138,17 +147,19 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
             )}
 
             {description && !errorMessage && !successMessage && (
-              <p className="text-xs text-neutral-600">{description}</p>
+              <p id={messageId} className="text-xs text-neutral-600">
+                {description}
+              </p>
             )}
 
             {errorMessage && (
-              <p className="text-xs text-error-primary font-medium">
+              <p id={messageId} className="text-xs text-error-primary font-medium">
                 {errorMessage}
               </p>
             )}
 
             {successMessage && !errorMessage && (
-              <p className="text-xs text-success-primary font-medium">
+              <p id={messageId} className="text-xs text-success-primary font-medium">
                 {successMessage}
               </p>
             )}

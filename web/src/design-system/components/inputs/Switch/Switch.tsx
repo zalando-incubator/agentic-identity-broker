@@ -59,7 +59,10 @@ const switchThumbVariants = cva(
 
 export interface SwitchProps
   extends
-    Omit<React.HTMLAttributes<HTMLDivElement>, 'onChange'>,
+    Omit<
+      React.HTMLAttributes<HTMLDivElement>,
+      'onChange' | 'aria-label'
+    >,
     VariantProps<typeof switchContainerVariants> {
   /** Whether the switch is checked */
   checked: boolean;
@@ -73,6 +76,13 @@ export interface SwitchProps
   disabled?: boolean;
   /** Unique identifier for form association */
   id?: string;
+  /** Accessible name of the switch control when there is no visible label */
+  'aria-label'?: string;
+  /**
+   * Status shown before the control and announced as its description, such as a "Partly"
+   * badge for a state the boolean switch cannot express (ARIA switches have no mixed state)
+   */
+  status?: React.ReactNode;
 }
 
 /**
@@ -108,6 +118,8 @@ export const Switch = React.forwardRef<HTMLDivElement, SwitchProps>(
       disabled = false,
       id,
       className,
+      'aria-label': ariaLabel,
+      status,
       ...props
     },
     ref,
@@ -119,6 +131,12 @@ export const Switch = React.forwardRef<HTMLDivElement, SwitchProps>(
           className={cn('flex items-start gap-3', className)}
           {...props}
         >
+          {status && (
+            <HeadlessSwitch.Description as="span" className="flex items-center pt-0.5">
+              {status}
+            </HeadlessSwitch.Description>
+          )}
+
           {/* Switch control */}
           <div className="flex items-center pt-0.5">
             <HeadlessSwitch
@@ -126,6 +144,7 @@ export const Switch = React.forwardRef<HTMLDivElement, SwitchProps>(
               onChange={onChange}
               disabled={disabled}
               id={id}
+              aria-label={ariaLabel}
               data-checked={checked}
               className={cn(
                 switchContainerVariants({ size, variant }),
@@ -156,7 +175,9 @@ export const Switch = React.forwardRef<HTMLDivElement, SwitchProps>(
               )}
 
               {description && (
-                <p className="text-xs text-neutral-600">{description}</p>
+                <HeadlessSwitch.Description as="p" className="text-xs text-neutral-600">
+                  {description}
+                </HeadlessSwitch.Description>
               )}
             </div>
           )}

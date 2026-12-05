@@ -12,6 +12,7 @@ import { useState, useCallback } from 'react';
 import { isAxiosError } from 'axios';
 import type {
   CreateOrUpdateGrantRequest,
+  GrantedPermissionSetsRequest,
   GrantResult,
 } from '../types/consent';
 import { consentApi } from '../services/api/consent';
@@ -35,7 +36,7 @@ interface UseToggleGrantReturn extends UseToggleGrantState {
   submit: (
     validUntil?: string | null,
     submitOptions?: { sessionToken?: string },
-    grantedPermissionSets?: Record<string, string[]>,
+    grantedPermissionSets?: GrantedPermissionSetsRequest,
   ) => Promise<GrantResult | undefined>;
   /** Reset state */
   reset: () => void;
@@ -78,7 +79,7 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
     async (
       validUntil?: string | null,
       submitOptions?: { sessionToken?: string },
-      grantedPermissionSets?: Record<string, string[]>,
+      grantedPermissionSets?: GrantedPermissionSetsRequest,
     ): Promise<GrantResult | undefined> => {
       // Set submitting state
       setState((prev) => ({
