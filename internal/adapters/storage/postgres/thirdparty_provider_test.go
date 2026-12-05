@@ -1087,3 +1087,23 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteRestrictedByServiceAcc
 	_, err = providers.Get(ctx, service.ID)
 	require.NoError(t, err, "the service is unchanged")
 }
+
+func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByFullIntentGrant(t *testing.T) {
+	adapter, cleanup := setupMigratedAdapter(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	repo := NewPostgresThirdpartyOAuth2ProviderRepository(adapter)
+	provider := newTestEntity()
+	provider.ID = id.NewServiceID()
+	provider.ProtectedResources = nil
+	require.NoError(t, repo.Create(ctx, provider))
+
+	agent, entry := newFullIntentAgent(t, adapter, NewAgentRepository(adapter), "provider-full-reference", provider.ID)
+	require.NoError(t, NewUserGrantRepository(adapter).Create(ctx, newUserGrant(id.Principal("full-user@example.com"), agent.ID, entry)))
+
+	err := repo.Delete(ctx, provider.ID)
+	var storageErr *storage.StorageError
+	require.ErrorAs(t, err, &storageErr)
+	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind, "a Full intent grant needing the service blocks its deletion")
+}

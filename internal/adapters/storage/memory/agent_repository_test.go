@@ -776,3 +776,34 @@ func TestAgentRepository_ListByPermissionSet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, agents)
 }
+
+func TestAgentRepository_ConsentGranularityRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	repo := NewAgentRepository()
+	explicit := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Ops Copilot", Description: "Incidents",
+		PermissionSets: testPermissionSets(), ConsentGranularity: storage.ConsentGranularityCapabilities}
+	omitted := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Docs Helper", Description: "Docs", PermissionSets: testPermissionSets()}
+	require.NoError(t, repo.Create(ctx, explicit))
+	require.NoError(t, repo.Create(ctx, omitted))
+
+	got, err := repo.Get(ctx, explicit.ID)
+	require.NoError(t, err)
+	assert.Equal(t, storage.ConsentGranularityCapabilities, got.ConsentGranularity)
+	got, err = repo.Get(ctx, omitted.ID)
+	require.NoError(t, err)
+	assert.Equal(t, storage.ConsentGranularityServices, got.ConsentGranularity, "an omitted value is derived")
+
+	got.ConsentGranularity = storage.ConsentGranularityCapabilities
+	require.NoError(t, repo.Update(ctx, got))
+	listed, err := repo.List(ctx)
+	require.NoError(t, err)
+	for _, agent := range listed {
+		assert.Equal(t, storage.ConsentGranularityCapabilities, agent.ConsentGranularity)
+	}
+	byIDs, err := repo.GetByIDs(ctx, []id.AgentID{explicit.ID, omitted.ID})
+	require.NoError(t, err)
+	require.Len(t, byIDs, 2)
+	for _, agent := range byIDs {
+		assert.Equal(t, storage.ConsentGranularityCapabilities, agent.ConsentGranularity)
+	}
+}
