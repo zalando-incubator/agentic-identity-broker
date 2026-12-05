@@ -418,11 +418,11 @@ The domain mutation service emits one operational audit record after a committed
 
 | `event` | Purpose-limited fields |
 |---|---|
-| `consent.grant.created`, `consent.grant.updated` | Owner `principal`, `agent_id`, committed `grant_id`, `valid_until`, `created_at`, `updated_at`, and typed `{permission_set_id, granted_capability_ids}` entries. |
+| `consent.grant.created`, `consent.grant.updated` | Owner `principal`, `agent_id`, committed `grant_id`, `valid_until`, `created_at`, `updated_at`, and typed entries as stored: `{permission_set_id, granted_capability_ids}`, or `{permission_set_id, full: true}` for a set approved with Full intent. |
 | `consent.grant.revoked` | Deleted grant's owner, IDs, validity, update time, and granted entries. Includes `revoked_at` and available related names in `references`. Failed refresh cleanup adds `refresh_cleanup=failed`. |
-| `agents.agent.created`, `agents.agent.updated` | Registered `agent_id`, typed `permission_sets`, and `service_requirements` with service ID, requirement type, required scopes and all-scopes flag. |
+| `agents.agent.created`, `agents.agent.updated` | Registered `agent_id`, typed `permission_sets`, `service_requirements` with service ID, requirement type, required scopes and all-scopes flag, and the stored `consent_granularity`. Updates add `previous_observed_consent_granularity`. An update is the audit record of an operator change that widens Full intent grants for the agent. |
 | `agents.agent.deleted` | The primary agent ID actually deleted; no inferred grant cascade count or per-grant revocation claim. |
-| `permissionset.permission_set.created`, `permissionset.permission_set.updated` | `permission_set_id` and typed `capabilities` entries `{capability_id, requirement_type}`. |
+| `permissionset.permission_set.created`, `permissionset.permission_set.updated` | `permission_set_id` and typed `capabilities` entries `{capability_id, requirement_type}`. An update that adds a capability is the audit record of the widening of Full intent grants whose agent entry for the set lists no capabilities. |
 | `permissionset.permission_set.deleted` | The permission-set ID actually deleted. |
 | `capability.capability_group.created`, `capability.capability_group.updated` | `capability_group_id`, the group `canonical_id` when set, and `capabilities` with each capability's `id`, `canonical_id`, `read_only` and service scopes. |
 | `capability.capability_group.deleted` | The capability-group ID actually deleted and its `canonical_id` when set. |
