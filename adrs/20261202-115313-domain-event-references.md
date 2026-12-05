@@ -75,7 +75,7 @@ What does not transfer:
    |---|---|
    | `type` | Closed enumeration: `agent`, `service`, `permission_set` |
    | `id` | The object's typed entity ID as a string |
-   | `display_name` | The operator-defined name of the object when the event occurred |
+   | `display_name` | The operator-defined name of the object when the emitting service reads it (Decision 6) |
 
    The `display_name` member has the same key for every type, although the permission set field is
    `Name`. A new type is added to the enumeration in `internal/domain/domainevent` before an event
@@ -119,9 +119,10 @@ What does not transfer:
 
 6. **The emitting domain service resolves the names in one read.** It reads current operator-defined
    names through the `ports.DomainEventReferenceReader` port during the operation, at the latest
-   before it writes the audit record. The port reads only IDs and operator-defined display names in
-   one query across all requested entity types, bypassing domain caches and without decrypting
-   credentials or loading child tables. The ledger handler does not resolve names, so that stdout,
+   before it writes the audit record. The PostgreSQL adapter reads only IDs and operator-defined
+   display names in one query across all requested entity types, bypassing domain caches and without
+   decrypting credentials or loading child tables. The in-memory adapter, for development and tests,
+   reads the entities through its existing repositories. The ledger handler does not resolve names, so that stdout,
    OpenTelemetry, and the ledger row carry the same fact (Decision 1 of the ledger ADR). A related
    object that is already deleted gives no entry for that object. A read that fails omits all
    references for that record. For grant revocation, the read runs after commit under a 250 ms
@@ -193,10 +194,10 @@ A `consent.grant.revoked` ledger row `attributes` document after this decision:
 - A new related entity type, for example a service account, needs a new `type` value only. It
   needs no new attribute key and no ledger column.
 - The activity page stays understandable after a rename or deletion, and it shows the name that
-  was in effect when the event occurred.
+  the emitting service read when it wrote the record.
 - No migration and no change to the ledger handler. One narrow read-only port
-  (`DomainEventReferenceReader`) resolves all referenced entity types in a single query without
-  loading child tables or encrypted credentials.
+  (`DomainEventReferenceReader`) resolves all referenced entity types. Its PostgreSQL adapter uses a
+  single query without loading child tables or encrypted credentials.
 - The existing `<entity>_id` contract, the agent index, and current dashboards stay valid.
 - A consumer allow-lists one attribute with a closed `type` set, not one key for each entity type
   and role.
