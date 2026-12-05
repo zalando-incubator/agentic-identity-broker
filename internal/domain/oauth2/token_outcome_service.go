@@ -46,6 +46,7 @@ func (s *TokenOutcomeService) Proxy(ctx context.Context, form url.Values, conten
 		case ports.TokenProxyScopeLookupFailed:
 			s.logger.ErrorContext(ctx, "requested service resolution failed", "event", "oauth2.requested_service.resolution_failed",
 				"agent_id", resolution.AgentID, "reason", reasonDependencyFailed, "error_kind", errorKindTransient)
+		default:
 		}
 	}()
 

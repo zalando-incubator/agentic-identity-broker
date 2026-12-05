@@ -97,6 +97,7 @@ func (r *Resolver) Resolve(ctx context.Context, scope string, agent *storage.Age
 			return nil, ErrMalformedScope
 		case KindVirtual:
 			requested = append(requested, parsed)
+		case KindOrdinary:
 		}
 	}
 	if len(requested) == 0 {

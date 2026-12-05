@@ -1708,6 +1708,7 @@ func (b *Builder) resolveTrustAnchorSources() (trustAnchorSources, error) {
 			}
 		case trustanchor.SourceFile:
 			sources.usesFile = true
+		case trustanchor.SourceImplicit, trustanchor.SourceRemote:
 		}
 		return resolved, nil
 	}

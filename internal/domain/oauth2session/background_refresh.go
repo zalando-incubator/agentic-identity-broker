@@ -144,6 +144,7 @@ func (p *backgroundRefresher) refresh(key string, principal id.Principal, servic
 		if metadata.Dependency() == DependencyProvider {
 			level = slog.LevelWarn
 		}
+	case KindInternal:
 	}
 	attrs := []slog.Attr{
 		slog.String("event", "session.oauth2.refresh_failed"),

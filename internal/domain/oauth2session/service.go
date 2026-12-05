@@ -2152,6 +2152,7 @@ func usabilityFromError(err error) servicescope.Usability {
 		if errors.As(err, &sourceErr) && (sourceErr.Reason == model.CredentialSourceReasonIdentityMismatch || sourceErr.Reason == model.CredentialSourceReasonIdentityMissing) {
 			return servicescope.UsabilityUnusableDefinitive
 		}
+	default:
 	}
 	return servicescope.UsabilityUnverifiableTransient
 }

@@ -13,6 +13,7 @@ linters:
     - bodyclose
     - depguard
     - errorlint
+    - exhaustive
     - forbidigo
     - gocritic
     - nilerr
@@ -73,6 +74,11 @@ linters:
     # each call.
     errorlint:
       errorf: false
+    # A switch on an enum of this repository names each member or has a default branch. Enums of
+    # other modules are out of scope, because a switch on them usually examines some members only.
+    exhaustive:
+      default-signifies-exhaustive: true
+      ignore-types: ^(log/slog\.Kind|github\.com/google/cel-go/common/ast\.ExprKind)$
     forbidigo:
       analyze-types: true
       forbid:
@@ -195,6 +201,7 @@ linters:
         linters:
           - bodyclose
           - errorlint
+          - exhaustive
           - nilerr
 
       # Existing violations. Remove each rule when the change that fixes it lands, so that the
