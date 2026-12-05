@@ -407,3 +407,41 @@ func TestThirdpartyOAuth2ProviderEntity_TokenEndpointResourceQueryIsDiscoveryOnl
 		})
 	}
 }
+
+func TestThirdpartyOAuth2ProviderEntity_ValidateForUpdate_RetainedCiphertext(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		secret  Secret
+		wantErr string
+	}{
+		{
+			name:    "rejects empty retained ciphertext",
+			secret:  NewEncryptedSecret([]byte{}),
+			wantErr: "client_secret is required",
+		},
+		{
+			name:   "accepts non-empty retained ciphertext",
+			secret: NewEncryptedSecret([]byte("persisted-ciphertext")),
+		},
+		{
+			name:    "rejects absent secret even when retained flag is set",
+			secret:  NewAbsentSecret(),
+			wantErr: "client_secret is required",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			entity := validEndpointSchemeEntity()
+			entity.Secret = tc.secret
+			entity.ClientSecretRetained = true
+
+			err := entity.ValidateForUpdate(false)
+			if tc.wantErr != "" {
+				require.EqualError(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
