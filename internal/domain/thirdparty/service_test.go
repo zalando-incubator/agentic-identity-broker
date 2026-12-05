@@ -1761,22 +1761,34 @@ func TestThirdpartyOAuth2ProviderService_Update_BranchKeyProvisioningFailure_Abo
 }
 
 func TestThirdpartyOAuth2ProviderService_Update_EncryptedSecretFails(t *testing.T) {
-	mockRepo := new(MockRepository)
-	mockEnc := new(MockEncryption)
-	svc := NewThirdpartyOAuth2ProviderService(mockRepo, mockEnc, newNoopBranchKeyManager(), nil, false, slog.Default())
+	for _, tc := range []struct {
+		name                 string
+		clientSecretRetained bool
+	}{
+		{name: "default flag"},
+		{name: "caller sets ClientSecretRetained", clientSecretRetained: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mockRepo := new(MockRepository)
+			mockEnc := new(MockEncryption)
+			svc := NewThirdpartyOAuth2ProviderService(mockRepo, mockEnc, newNoopBranchKeyManager(), nil, false, slog.Default())
 
-	ctx := context.Background()
-	// Passing an already-encrypted secret must be rejected — callers must always supply
-	// plaintext so re-encryption always runs (prevents silent bypass during key rotation).
-	entity := minimalValidEntity(id.NewServiceID(), model.NewEncryptedSecret([]byte("existing-ciphertext")))
+			ctx := context.Background()
+			// Passing an already-encrypted secret must be rejected — callers must always supply
+			// plaintext so re-encryption always runs (prevents silent bypass during key rotation).
+			entity := minimalValidEntity(id.NewServiceID(), model.NewEncryptedSecret([]byte("existing-ciphertext")))
+			entity.ClientSecretRetained = tc.clientSecretRetained
 
-	err := svc.Update(ctx, entity, nil)
+			err := svc.Update(ctx, entity, nil)
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "provider validation failed")
-	assert.Contains(t, err.Error(), "client_secret is required for update")
-	mockEnc.AssertNotCalled(t, "Encrypt")
-	mockRepo.AssertNotCalled(t, "Update")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "provider validation failed")
+			assert.Contains(t, err.Error(), "client_secret is required for update")
+			assert.False(t, entity.ClientSecretRetained)
+			mockEnc.AssertNotCalled(t, "Encrypt")
+			mockRepo.AssertNotCalled(t, "Update")
+		})
+	}
 }
 
 func TestThirdpartyOAuth2ProviderService_Update_PublicClient_ProvisionsBranchKeyAndStoresAbsentSecret(t *testing.T) {
