@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,7 +88,8 @@ func OpenDir(path string) (*Dir, error) {
 }
 
 // ReadFile opens name relative to the root, checks on the same descriptor that it is a regular
-// file, and reads at most max bytes. A larger file fails with ReasonFileTooLarge.
+// file, and reads at most max bytes. A larger file fails with ReasonFileTooLarge; nothing fits a
+// negative max.
 func (d *Dir) ReadFile(name string, max int64) ([]byte, error) {
 	file, err := d.root.OpenFile(name, openFlags, 0)
 	if err != nil {
@@ -102,7 +104,12 @@ func (d *Dir) ReadFile(name string, max int64) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, &Error{Reason: ReasonNotRegular, Name: name}
 	}
-	data, err := io.ReadAll(io.LimitReader(file, max+1))
+	// One byte past max detects a larger file; at math.MaxInt64 that byte would overflow.
+	limit := max
+	if limit < math.MaxInt64 {
+		limit++
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit))
 	if err != nil {
 		return nil, &Error{Reason: ReasonUnreadable, Name: name, Err: err}
 	}
