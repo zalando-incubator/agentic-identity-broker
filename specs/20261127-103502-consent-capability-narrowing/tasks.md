@@ -34,7 +34,7 @@ The story phases then add the capability screen, enforcement checks, the delegat
 - https://github.com/zalando-incubator/agentic-identity-broker/issues/647: the design-system `Checkbox` claims indeterminate support it does not implement
 - https://github.com/zalando-incubator/agentic-identity-broker/issues/648: the empty-object grant revoke documented in the end-user OpenAPI is not implemented
 
-**Implementation gate**: Principles IV and X require stakeholder confirmation of D1–D11 (T016) before any task after Phase 2 starts.
+**Implementation gate**: Principles IV and X require stakeholder confirmation of D1–D11 (T016) before any task after Phase 2 starts. The maintainer confirmed D1–D11 on 2026-12-05.
 
 ---
 
@@ -141,7 +141,7 @@ The story phases then add the capability screen, enforcement checks, the delegat
       - `400 validation failed` for `null` and unknown values;
       - the `Agent` response key set with `consent_granularity`.
       (contracts/admin-api.md §§ 2, 5, FR-014; `data-model.md` `Agent.ConsentGranularity`)
-- [ ] T016 Obtain and record stakeholder confirmation of D1–D11 in plan.md § Stakeholder decisions and the PR description. Spec FR-001 and SC-002 already state the D4 exception for requested-service group headings. If D4 is not approved, remove that exception from FR-001 and SC-002, the heading from T082 and T086, and the allowance from T030 before Phase 2.5 starts. Likewise, spec FR-003, FR-008, FR-011 and the Domain Model already bound Full by the agent's service requirements (D2); if D2 is not approved, revise them, data-model.md § Pure rules and T040 together (Principles IV, X; research R9; plan.md gate)
+- [X] T016 Obtain and record stakeholder confirmation of D1–D11 in plan.md § Stakeholder decisions and the PR description. Spec FR-001 and SC-002 already state the D4 exception for requested-service group headings. If D4 is not approved, remove that exception from FR-001 and SC-002, the heading from T082 and T086, and the allowance from T030 before Phase 2.5 starts. Likewise, spec FR-003, FR-008, FR-011 and the Domain Model already bound Full by the agent's service requirements (D2); if D2 is not approved, revise them, data-model.md § Pure rules and T040 together (Principles IV, X; research R9; plan.md gate)
 
 **Checkpoint**: OpenAPI 2.3.0 and Admin 4.1.0 designed, contract tests red, D1–D11 confirmed.
 
