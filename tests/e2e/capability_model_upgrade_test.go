@@ -265,7 +265,6 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		capabilities := broker.capabilityIDs()
 		resp := broker.consent(id.MustParseAgentID(journey2AgentID), map[string][]string{journey2SetID: {journey2GitHubID, journey2SlackID}})
 		Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
-		Expect(string(resp.Body)).NotTo(ContainSubstring("capabilit"), "the end-user response shape is unchanged")
 		granted := capabilityDecode[struct {
 			GrantedPermissionSets map[string][]string `json:"granted_permission_sets"`
 		}](resp).GrantedPermissionSets

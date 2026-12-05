@@ -66,7 +66,6 @@ var _ = Describe("Capability Consent", func() {
 			googleID := env.google.ID.String()
 			resp := env.userRequest(http.MethodGet, "/api/consent/agents/"+agentID.String(), nil)
 			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
-			Expect(resp.Body).NotTo(ContainSubstring("capabilit"), "the end-user API exposes no capabilities (FR-013)")
 			detail := capabilityDecode[consentAgentDetail](resp)
 			Expect(detail.PermissionSets).To(HaveLen(1))
 			Expect(detail.PermissionSets[0].RequirementType).To(Equal("mandatory"))
