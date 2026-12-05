@@ -205,7 +205,8 @@ func TestCredentialSourceStoredRequiresInlineCredentialsBeforeMutation(t *testin
 		invalidate func(*model.ThirdpartyOAuth2ProviderEntity)
 	}{
 		{"missing client ID", func(e *model.ThirdpartyOAuth2ProviderEntity) { e.ClientID = ""; e.ClientIDProvided = false }},
-		{"absent secret", func(e *model.ThirdpartyOAuth2ProviderEntity) {
+		{"absent secret for a different client", func(e *model.ThirdpartyOAuth2ProviderEntity) {
+			e.ClientID = "replacement-client"
 			e.Secret = model.NewAbsentSecret()
 			e.ClientSecretProvided = false
 		}},

@@ -46,6 +46,7 @@ func providerEntityCopy(entity *model.ThirdpartyOAuth2ProviderEntity) (*model.Th
 	copy.CredentialSourceProvided = false
 	copy.ClientIDProvided = false
 	copy.ClientSecretProvided = false
+	copy.ClientSecretRetained = false
 	if entity.Secret.IsAbsent() {
 		copy.Secret = model.NewAbsentSecret()
 	} else {

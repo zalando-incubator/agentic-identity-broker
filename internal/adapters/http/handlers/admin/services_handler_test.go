@@ -252,6 +252,33 @@ func TestServicesHandler_CreateService(t *testing.T) {
 		mockRepo.AssertExpectations(t)
 	})
 
+	t.Run("literal REDACTED is a valid confidential client secret", func(t *testing.T) {
+		repo := new(MockProviderRepository)
+		handler := setupHandler(t, repo)
+		request := ServiceRequest{
+			DisplayName:  "Provider",
+			ClientID:     "provider-client-id",
+			ClientSecret: "REDACTED",
+			IssuerURI:    "https://provider.example.com",
+			Endpoints: &OAuth2EndpointsRequest{
+				TokenEndpoint:     "https://provider.example.com/token",
+				AuthorizeEndpoint: "https://provider.example.com/authorize",
+			},
+		}
+		repo.On("Create", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			entity := args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity)
+			ciphertext, err := entity.Secret.GetCiphertext()
+			require.NoError(t, err)
+			plaintext, err := newTestEncryption().Decrypt(t.Context(), ciphertext, map[string]string{"service_id": entity.ID.String()})
+			require.NoError(t, err)
+			require.Equal(t, "REDACTED", string(plaintext))
+		}).Return(nil).Once()
+		response := httptest.NewRecorder()
+		handler.CreateService(response, adminDiscoveryRequest(t, http.MethodPost, "", request))
+		require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+		repo.AssertExpectations(t)
+	})
+
 	t.Run("creates a scope-less service when scopes are omitted", func(t *testing.T) {
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
@@ -1199,18 +1226,22 @@ func TestServicesHandler_UpdateService(t *testing.T) {
 		mockRepo.AssertNotCalled(t, "Update")
 	})
 
-	t.Run("missing client_secret returns 400", func(t *testing.T) {
+	t.Run("missing client_secret for a public service returns 400", func(t *testing.T) {
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
 
 		serviceID := id.NewServiceID()
+		mockRepo.On("Get", mock.Anything, serviceID).Return(&model.ThirdpartyOAuth2ProviderEntity{
+			ID: serviceID, ClientID: "github-client-id", IssuerURI: "https://github.com",
+			TokenEndpointAuthMethod: model.TokenEndpointAuthMethodNone, Secret: model.NewAbsentSecret(),
+			CredentialSource: model.CredentialSourceStored, Version: 1,
+		}, nil).Once()
 		reqBody := ServiceRequest{
-			DisplayName:  "GitHub Updated",
-			ClientID:     "github-client-id",
-			ClientSecret: "", // Missing — must be rejected per OpenAPI contract
-			IssuerURI:    "https://github.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
-			Scopes:       []OAuthScopeRequest{{ScopeValue: "repo", Description: "Repository access"}},
+			DisplayName: "GitHub Updated",
+			ClientID:    "github-client-id",
+			IssuerURI:   "https://github.com",
+			Discovery:   DiscoveryConfigRequest{EnableDiscovery: false},
+			Scopes:      []OAuthScopeRequest{{ScopeValue: "repo", Description: "Repository access"}},
 		}
 		bodyBytes, _ := json.Marshal(reqBody)
 
@@ -1232,9 +1263,8 @@ func TestServicesHandler_UpdateService(t *testing.T) {
 		assert.Equal(t, "validation failed", resp.Error)
 		assert.Contains(t, resp.Message, "client_secret is required")
 
-		// No repo calls must have been made
-		mockRepo.AssertNotCalled(t, "Get")
 		mockRepo.AssertNotCalled(t, "Update")
+		mockRepo.AssertExpectations(t)
 	})
 
 	t.Run("service not found returns 404", func(t *testing.T) {
@@ -1598,15 +1628,71 @@ func TestServicesHandler_UpdateCIMDConfidentialService(t *testing.T) {
 	repo.AssertExpectations(t)
 }
 
-func TestServicesHandler_UpdateServiceTokenEndpointAuthMethodMapping(t *testing.T) {
-	tests := []struct {
+func TestServicesHandler_UpdateServiceKeepsStoredSecret(t *testing.T) {
+	for _, tc := range []struct {
 		name          string
-		includeMethod bool
-		method        any
 		includeSecret bool
 		secret        any
-		wantPublic    bool
-		wantError     string
+	}{
+		{name: "omitted"},
+		{name: "null", includeSecret: true},
+		{name: "empty", includeSecret: true, secret: ""},
+		{name: "literal REDACTED rotates", includeSecret: true, secret: "REDACTED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := new(MockProviderRepository)
+			handler := setupHandler(t, repo)
+			serviceID := id.NewServiceID()
+			persisted := expectStoredProviderForUpdate(repo, serviceID, 1)
+			request := map[string]any{
+				"display_name": "Updated Provider",
+				"client_id":    persisted.ClientID,
+				"issuer_uri":   persisted.IssuerURI,
+				"discovery":    map[string]any{"enable_discovery": false},
+				"endpoints": map[string]any{
+					"token_endpoint":     persisted.Endpoints.TokenEndpoint,
+					"authorize_endpoint": persisted.Endpoints.AuthorizeEndpoint,
+				},
+			}
+			if tc.includeSecret {
+				request["client_secret"] = tc.secret
+			}
+			repo.On("Update", mock.Anything, mock.Anything, &persisted.Version).Run(func(args mock.Arguments) {
+				entity := args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity)
+				ciphertext, err := entity.Secret.GetCiphertext()
+				require.NoError(t, err)
+				if tc.secret == "REDACTED" {
+					plaintext, err := newTestEncryption().Decrypt(t.Context(), ciphertext, map[string]string{"service_id": serviceID.String()})
+					require.NoError(t, err)
+					require.Equal(t, "REDACTED", string(plaintext))
+				} else {
+					want, err := persisted.Secret.GetCiphertext()
+					require.NoError(t, err)
+					require.Equal(t, want, ciphertext)
+				}
+			}).Return(nil).Once()
+			response := httptest.NewRecorder()
+			handler.UpdateService(response, adminDiscoveryRequest(t, http.MethodPut, serviceID.String(), request))
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			var body ServiceResponse
+			require.NoError(t, json.NewDecoder(response.Body).Decode(&body))
+			require.NotNil(t, body.ClientSecret)
+			require.Equal(t, "REDACTED", *body.ClientSecret)
+			repo.AssertExpectations(t)
+		})
+	}
+}
+
+func TestServicesHandler_UpdateServiceTokenEndpointAuthMethodMapping(t *testing.T) {
+	tests := []struct {
+		name            string
+		includeMethod   bool
+		method          any
+		includeSecret   bool
+		secret          any
+		persistedPublic bool
+		wantPublic      bool
+		wantError       string
 	}{
 		{
 			name:          "omitted method with a secret keeps the service confidential",
@@ -1621,14 +1707,16 @@ func TestServicesHandler_UpdateServiceTokenEndpointAuthMethodMapping(t *testing.
 			secret:        "confidential-secret",
 		},
 		{
-			name:      "public service update omitting method and secret is rejected",
-			wantError: "client_secret is required",
+			name:            "public service update omitting method and secret is rejected",
+			persistedPublic: true,
+			wantError:       "client_secret is required",
 		},
 		{
-			name:          "null method without a secret is rejected",
-			includeMethod: true,
-			method:        nil,
-			wantError:     "client_secret is required",
+			name:            "public service update with a null method and no secret is rejected",
+			includeMethod:   true,
+			persistedPublic: true,
+			method:          nil,
+			wantError:       "client_secret is required",
 		},
 		{
 			name:          "none method with an omitted secret makes the service public",
@@ -1683,6 +1771,13 @@ func TestServicesHandler_UpdateServiceTokenEndpointAuthMethodMapping(t *testing.
 			mockRepo := new(MockProviderRepository)
 			handler := setupHandler(t, mockRepo)
 			serviceID := id.NewServiceID()
+			if tt.persistedPublic {
+				mockRepo.On("Get", mock.Anything, serviceID).Return(&model.ThirdpartyOAuth2ProviderEntity{
+					ID: serviceID, ClientID: "provider-client-id", IssuerURI: "https://provider.example.com",
+					TokenEndpointAuthMethod: model.TokenEndpointAuthMethodNone, Secret: model.NewAbsentSecret(),
+					CredentialSource: model.CredentialSourceStored, Version: 1,
+				}, nil)
+			}
 			requestBody := map[string]any{
 				"display_name": "Provider Updated",
 				"client_id":    "provider-client-id",
