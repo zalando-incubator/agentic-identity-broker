@@ -20,7 +20,8 @@ import (
 )
 
 func desiredAgent() *storage.Agent {
-	return &storage.Agent{DisplayName: "Research", Description: "Definition", PermissionSets: testPermissionSets()}
+	return &storage.Agent{DisplayName: "Research", Description: "Definition", PermissionSets: testPermissionSets(),
+		ConsentGranularity: storage.ConsentGranularityServices}
 }
 
 func TestReconcileLifecycle(t *testing.T) {
@@ -228,6 +229,7 @@ func TestReconcileDefinitionEquality(t *testing.T) {
 			a.AllowedScopes[0], a.AllowedScopes[1] = a.AllowedScopes[1], a.AllowedScopes[0]
 		}, false},
 		{"display name", func(a *storage.Agent) { a.DisplayName = "Changed" }, false},
+		{"consent granularity", func(a *storage.Agent) { a.ConsentGranularity = storage.ConsentGranularityCapabilities }, false},
 		{"description", func(a *storage.Agent) { a.Description = "Changed" }, false},
 		{"canonical", func(a *storage.Agent) { a.CanonicalID = nil }, false},
 		{"client", func(a *storage.Agent) { a.ClientID = nil }, false},
@@ -273,6 +275,7 @@ func TestSameDefinitionCoversEveryAgentField(t *testing.T) {
 		"ClientID":             func(a *storage.Agent) { a.ClientID = ptr.To(id.ClientID("upstream")) },
 		"ExternalID":           func(a *storage.Agent) { a.ExternalID = ptr.To(id.ExternalID("registry")) },
 		"DisplayName":          func(a *storage.Agent) { a.DisplayName = "Changed" },
+		"ConsentGranularity":   func(a *storage.Agent) { a.ConsentGranularity = storage.ConsentGranularityCapabilities },
 		"Description":          func(a *storage.Agent) { a.Description = "Changed" },
 		"GovernanceURL":        func(a *storage.Agent) { a.GovernanceURL = ptr.To("https://example.com/gov") },
 		"UserDocumentationURL": func(a *storage.Agent) { a.UserDocumentationURL = ptr.To("https://example.com/docs") },

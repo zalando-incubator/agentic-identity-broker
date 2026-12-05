@@ -149,19 +149,19 @@ The story phases then add the capability screen, enforcement checks, the delegat
 
 **Constitution Reference**: Principle IX
 
-- [ ] T017 Create `migrations/058_user_grant_full_intent.up.sql` and `.down.sql` per [contracts/migration-058.md](contracts/migration-058.md):
+- [X] T017 Create `migrations/058_user_grant_full_intent.up.sql` and `.down.sql` per [contracts/migration-058.md](contracts/migration-058.md):
       - up replaces `user_grant_included_services` with the two-branch view and rewrites no data;
       - down raises a count-only exception while any `granted_permission_sets` element has `"full": true`, and otherwise restores the `057` view exactly;
       - both are atomic, with no `-- migrate:no-transaction` and explicit columns.
       (DB-001, FR-004, FR-011, research R3, R4, D2; `data-model.md` `GrantedPermissionSetEntry.Full`)
-- [ ] T018 [P] Write `tests/integration/migrations/full_intent_migration_test.go` with:
+- [X] T018 [P] Write `tests/integration/migrations/full_intent_migration_test.go` with:
       - `TestMigration058KeepsExplicitGrants`;
       - `TestMigration058ViewResolvesFullIntent`, a Go/SQL parity test against `capability.IncludedServices(capability.ResolveGrantEntries(…))` for an entry with a capability list, one without, service requirements that exclude a capability's service, an undeclared set, and a capability added to a set whose agent entry lists none (US5.5);
       - `TestMigration058DownRefusesFullIntent`;
       - `TestMigration058DownUpRoundTrip`.
       (contracts/migration-058.md § Integration tests, DB-001)
-- [ ] T019 Create `migrations/059_agent_consent_granularity.up.sql` and `.down.sql` per [contracts/migration-059.md](contracts/migration-059.md): add the column, backfill it with the derivation rule, then set `NOT NULL` and the `CHECK`. Down drops the column. Both are atomic (DB-002, FR-014, D10; `data-model.md` `Agent.ConsentGranularity`)
-- [ ] T020 [P] Write `tests/integration/migrations/agent_consent_granularity_migration_test.go` with `TestMigration059DerivesExistingAgents` (Go/SQL parity against `agents.DeriveConsentGranularity`), `TestMigration059RejectsUnknownValues` and `TestMigration059DownUpRoundTrip` (contracts/migration-059.md § Integration tests, DB-002)
+- [X] T019 Create `migrations/059_agent_consent_granularity.up.sql` and `.down.sql` per [contracts/migration-059.md](contracts/migration-059.md): add the column, backfill it with the derivation rule, then set `NOT NULL` and the `CHECK`. Down drops the column. Both are atomic (DB-002, FR-014, D10; `data-model.md` `Agent.ConsentGranularity`)
+- [X] T020 [P] Write `tests/integration/migrations/agent_consent_granularity_migration_test.go` with `TestMigration059DerivesExistingAgents` (Go/SQL parity against `agents.DeriveConsentGranularity`), `TestMigration059RejectsUnknownValues` and `TestMigration059DownUpRoundTrip` (contracts/migration-059.md § Integration tests, DB-002)
 - [X] T021 [P] Document the schema changes in the ADR from T004 and the `ARCHITECTURE.md` storage section from T005: the `full` JSONB member, the replaced view, the refusing `058` down migration, and the `agents.consent_granularity` column (DB-001, DB-002, research R1, R16)
 
 **Checkpoint**: Migrations `058` and `059` written and their tests red.
@@ -235,7 +235,7 @@ The story phases then add the capability screen, enforcement checks, the delegat
       - rejected selections are not logged.
       (SR-004, research R13, R16)
 - [ ] T036 [P] Write buffer-logger tests through `consent.NewService` in `internal/domain/consent/service_domain_event_test.go`. They assert that a `{"full": true}` selection and an explicit selection equal to Full both log `full: true` with no `granted_capability_ids`, that an included-service request equal to Full logs explicit IDs, and that `TestLoggedPrincipalsAreTyped` stays green (contracts/observability.md § Required tests, SR-004, FR-004, FR-015)
-- [ ] T037 [P] Write buffer-logger tests in `internal/domain/agents/service_test.go` asserting `consent_granularity` on `agents.agent.created`, and `consent_granularity` with `previous_observed_consent_granularity` on `agents.agent.updated` (contracts/observability.md, research R16)
+- [X] T037 [P] Write buffer-logger tests in `internal/domain/agents/service_test.go` asserting `consent_granularity` on `agents.agent.created`, and `consent_granularity` with `previous_observed_consent_granularity` on `agents.agent.updated` (contracts/observability.md, research R16)
 
 **Checkpoint**: Audit behavior confirmed, logging tests red.
 
@@ -282,7 +282,7 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
       - `CapabilitySelectionView` with resolved IDs (`data-model.md` `CapabilitySelectionView.Full`, `CapabilitySelectionView.GrantedCapabilityIDs`);
       - the agent's Consent Granularity in the agent detail (`data-model.md` `Agent.ConsentGranularity`).
 - [ ] T046 [P] Add `GroupNames` tests in `internal/domain/capability/service_test.go`: names for the requested group IDs come from `CapabilityGroupRepository.Get` on a miss, a repeat request is served from the existing capability cache, and a group rename is visible after the group update's existing invalidation (data-model.md § Read models)
-- [ ] T047 [P] Add tests in `internal/domain/agents/service_test.go` and `reconcile_test.go`:
+- [X] T047 [P] Add tests in `internal/domain/agents/service_test.go` and `reconcile_test.go`:
       - `DeriveConsentGranularity` returns `capabilities` when any entry lists capabilities, and `services` otherwise, including for no entries;
       - create and replace store an explicit value and derive an omitted one;
       - the reconcile no-op comparison includes the value, and a changed value is an update.
@@ -293,12 +293,12 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
       - `ErrInvalidCapabilitySelection` maps to `400 invalid capability selection`;
       - `capability_selections`, `capabilities[]` and `consent_granularity` are rendered.
 - [ ] T049 [P] Add a Full-intent case to `internal/adapters/storage/memory/user_grants_test.go` for `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` (FR-011, research R3)
-- [ ] T050 [P] Add Full-intent cases to `internal/adapters/storage/postgres/user_grants_test.go` and `thirdparty_provider_test.go` (contracts/migration-058.md, research R3):
+- [X] T050 [P] Add Full-intent cases to `internal/adapters/storage/postgres/user_grants_test.go` and `thirdparty_provider_test.go` (contracts/migration-058.md, research R3):
       - a `full` round-trip case;
       - `CountAgentsByPrincipalAndServiceID`;
       - `ListByPrincipalAndServiceID`;
       - the dependent-agents query of `thirdparty_provider.go`.
-- [ ] T051 [P] Add `consent_granularity` round-trip cases through `Create`, `Update` and every read path to `internal/adapters/storage/memory/agent_repository_test.go` and `internal/adapters/storage/postgres/agent_repository_test.go` (contracts/migration-059.md, DB-002; `data-model.md` `Agent.ConsentGranularity`)
+- [X] T051 [P] Add `consent_granularity` round-trip cases through `Create`, `Update` and every read path to `internal/adapters/storage/memory/agent_repository_test.go` and `internal/adapters/storage/postgres/agent_repository_test.go` (contracts/migration-059.md, DB-002; `data-model.md` `Agent.ConsentGranularity`)
 
 ### Implementation
 
@@ -317,10 +317,10 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
       - included services from the resolved selection;
       - `grantMatchesRequest` comparing stored forms.
 - [ ] T060 Implement the read models `CapabilityOffer` and `CapabilitySelectionView` and expose the agent's Consent Granularity in the agent-detail read model in `internal/domain/consent/service.go`. Compute `IncludedServices` and the grant response from resolved entries (`data-model.md` `CapabilityOffer.ServiceIDs`, `CapabilityOffer.RequirementType`, `CapabilitySelectionView.GrantedCapabilityIDs`, `Agent.ConsentGranularity`; FR-010, FR-016, API-001)
-- [ ] T061 Implement `DeriveConsentGranularity` in the `agents` domain. Apply it in `internal/domain/agents/service.go` and `reconcile.go` when the value is omitted on create or replace, include the value in the no-op comparison, and add `consent_granularity` and `previous_observed_consent_granularity` to the `agents.agent.created` and `.updated` records (FR-014, research R16, contracts/observability.md; `data-model.md` `Agent.ConsentGranularity`)
+- [X] T061 Implement `DeriveConsentGranularity` in the `agents` domain. Apply it in `internal/domain/agents/service.go` and `reconcile.go` when the value is omitted on create or replace, include the value in the no-op comparison, and add `consent_granularity` and `previous_observed_consent_granularity` to the `agents.agent.created` and `.updated` records (FR-014, research R16, contracts/observability.md; `data-model.md` `Agent.ConsentGranularity`)
 - [ ] T062 Resolve Full entries in `grantReferencesService` in `internal/adapters/storage/memory/user_grants.go` through `capability.ResolveGrantEntries`. Give the memory `UserGrantRepository` `WithAgentRepository(ports.AgentRepository)` and `WithPermissionSetRepository(ports.PermissionSetRepository)`, and wire them in `newMemoryAdapter` in `internal/adapters/storage/factory.go` as the memory `PermissionSetRepository` is wired (FR-011, research R2, R3)
-- [ ] T063 Encode and decode the `full` member in `internal/adapters/storage/postgres/user_grants.go` without changing any query (`data-model.md` `GrantedPermissionSetEntry.Full`; research R1, R3)
-- [ ] T064 Store and read `consent_granularity` in `internal/adapters/storage/memory/agent_repository.go` and `internal/adapters/storage/postgres/agent_repository.go`, listing the column explicitly in every agent query (DB-002, AGENTS.md explicit SQL columns; `data-model.md` `Agent.ConsentGranularity`)
+- [X] T063 Encode and decode the `full` member in `internal/adapters/storage/postgres/user_grants.go` without changing any query (`data-model.md` `GrantedPermissionSetEntry.Full`; research R1, R3)
+- [X] T064 Store and read `consent_granularity` in `internal/adapters/storage/memory/agent_repository.go` and `internal/adapters/storage/postgres/agent_repository.go`, listing the column explicitly in every agent query (DB-002, AGENTS.md explicit SQL columns; `data-model.md` `Agent.ConsentGranularity`)
 - [ ] T065 Decode the three-state `consent_granularity` member and render it in `internal/adapters/http/handlers/admin/agents_handler.go`, mapping `null` and unknown values to `400 validation failed` (contracts/admin-api.md, FR-014, Principle VI)
 - [ ] T066 Update the end-user consent handlers. Handlers decode and render only (contracts/enduser-api.md §§ 1–3, Principle VI):
       - `internal/adapters/http/handlers/consent/grants_handler.go`: decode both request forms, reject mixed or malformed objects, map `ErrInvalidCapabilitySelection` to `400 invalid capability selection`, and render `capability_selections`;

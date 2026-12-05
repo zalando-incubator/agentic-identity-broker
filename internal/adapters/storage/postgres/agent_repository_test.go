@@ -1499,3 +1499,53 @@ func TestAgentRepository_ListByPermissionSet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, agents)
 }
+
+func TestAgentRepository_ConsentGranularity(t *testing.T) {
+	adapter, cleanup := setupAgentTestDB(t)
+	defer cleanup()
+	repo := NewAgentRepository(adapter)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	newAgent := func(name string, granularity storage.ConsentGranularity) *storage.Agent {
+		agent := &storage.Agent{DisplayName: name, Description: "Consent granularity", ConsentGranularity: granularity,
+			ExternalID: ptr.To(id.ExternalID("granularity-" + name)), CreatedAt: now, UpdatedAt: now}
+		attachTestPermissionSet(t, adapter, agent)
+		require.NoError(t, repo.Create(ctx, agent))
+		return agent
+	}
+	explicit := newAgent("explicit", storage.ConsentGranularityCapabilities)
+	omitted := newAgent("omitted", "")
+
+	read := func(agentID id.AgentID) []storage.ConsentGranularity {
+		t.Helper()
+		var values []storage.ConsentGranularity
+		got, err := repo.Get(ctx, agentID)
+		require.NoError(t, err)
+		values = append(values, got.ConsentGranularity)
+		byIDs, err := repo.GetByIDs(ctx, []id.AgentID{agentID})
+		require.NoError(t, err)
+		require.Len(t, byIDs, 1)
+		values = append(values, byIDs[0].ConsentGranularity)
+		byExternalID, err := repo.GetByExternalID(ctx, *got.ExternalID)
+		require.NoError(t, err)
+		values = append(values, byExternalID.ConsentGranularity)
+		listed, err := repo.List(ctx)
+		require.NoError(t, err)
+		for _, agent := range listed {
+			if agent.ID == agentID {
+				values = append(values, agent.ConsentGranularity)
+			}
+		}
+		return values
+	}
+	capabilities := storage.ConsentGranularityCapabilities
+	services := storage.ConsentGranularityServices
+	assert.Equal(t, []storage.ConsentGranularity{capabilities, capabilities, capabilities, capabilities}, read(explicit.ID))
+	assert.Equal(t, []storage.ConsentGranularity{services, services, services, services}, read(omitted.ID), "an omitted value is derived")
+
+	updated, err := repo.Get(ctx, omitted.ID)
+	require.NoError(t, err)
+	updated.ConsentGranularity = storage.ConsentGranularityCapabilities
+	require.NoError(t, repo.Update(ctx, updated))
+	assert.Equal(t, []storage.ConsentGranularity{capabilities, capabilities, capabilities, capabilities}, read(omitted.ID))
+}

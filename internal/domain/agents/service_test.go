@@ -557,11 +557,12 @@ func TestCreateAuditContainsOnlyDefensiveTypedDefinitions(t *testing.T) {
 	agent.ServiceRequirements[0].RequiredScopes[0] = "mutated"
 	agent.ServiceRequirements[1].RequireAllScopes = false
 	fields := agentAuditFields(t, capture.records[0])
-	require.Len(t, fields, 4)
+	require.Len(t, fields, 5)
 	assert.Equal(t, "agents.agent.created", fields["event"])
 	assert.Equal(t, want.ID, fields["agent_id"])
 	assert.Equal(t, want.PermissionSets, fields["permission_sets"])
 	assert.Equal(t, want.ServiceRequirements, fields["service_requirements"])
+	assert.Equal(t, storage.ConsentGranularityServices, fields["consent_granularity"], "derived when omitted")
 }
 
 func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
@@ -606,7 +607,7 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 	agent.PermissionSets[0].PermissionSetID = id.NewPermissionSetID()
 	agent.ServiceRequirements[0].RequiredScopes[0] = "mutated"
 	fields := agentAuditFields(t, capture.records[0])
-	require.Len(t, fields, 7)
+	require.Len(t, fields, 9)
 	assert.Equal(t, "agents.agent.updated", fields["event"])
 	assert.Equal(t, previous.ID, fields["agent_id"])
 	assert.Equal(t, wantNew.PermissionSets, fields["permission_sets"])
@@ -614,6 +615,8 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 	assert.Equal(t, wantPrevious.PermissionSets, fields["previous_observed_permission_sets"])
 	assert.Equal(t, wantPrevious.ServiceRequirements, fields["previous_observed_service_requirements"])
 	assert.Equal(t, wantPrevious.UpdatedAt.UTC().Format(time.RFC3339Nano), fields["previous_observed_updated_at"])
+	assert.Equal(t, storage.ConsentGranularityServices, fields["consent_granularity"])
+	assert.Equal(t, storage.ConsentGranularity(""), fields["previous_observed_consent_granularity"])
 }
 
 func TestUpdateAuditsSuccessfulUnchangedDefinition(t *testing.T) {
@@ -1087,4 +1090,53 @@ func TestReconcileReadsAgentUnderCapabilityModelWriteLock(t *testing.T) {
 	assert.Equal(t, "ops-copilot", *agent.CanonicalID)
 	require.NotNil(t, repo.agents[existing.ID].CanonicalID)
 	assert.Equal(t, "ops-copilot", *repo.agents[existing.ID].CanonicalID)
+}
+
+func TestDeriveConsentGranularity(t *testing.T) {
+	listed := storage.AgentPermissionSetEntry{PermissionSetID: id.NewPermissionSetID(),
+		Capabilities: []storage.CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeOptional}}}
+	whole := storage.AgentPermissionSetEntry{PermissionSetID: id.NewPermissionSetID()}
+	empty := storage.AgentPermissionSetEntry{PermissionSetID: id.NewPermissionSetID(), Capabilities: []storage.CapabilityEntry{}}
+
+	assert.Equal(t, storage.ConsentGranularityServices, DeriveConsentGranularity(nil))
+	assert.Equal(t, storage.ConsentGranularityServices, DeriveConsentGranularity([]storage.AgentPermissionSetEntry{whole, empty}))
+	assert.Equal(t, storage.ConsentGranularityCapabilities, DeriveConsentGranularity([]storage.AgentPermissionSetEntry{whole, listed}))
+}
+
+func TestCreateAndUpdateConsentGranularity(t *testing.T) {
+	listed := []storage.AgentPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), RequirementType: storage.RequirementTypeMandatory,
+		Capabilities: []storage.CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeMandatory}}}}
+	newAgent := func(granularity storage.ConsentGranularity, sets []storage.AgentPermissionSetEntry) *storage.Agent {
+		return &storage.Agent{DisplayName: "Workspace Assistant", Description: "Calendar", PermissionSets: sets, ConsentGranularity: granularity}
+	}
+
+	t.Run("create derives an omitted value", func(t *testing.T) {
+		repo := newMockAgentRepo()
+		svc := newTestService(repo, true)
+		agent := newAgent("", testPermissionSets())
+		require.NoError(t, svc.Create(context.Background(), agent))
+		assert.Equal(t, storage.ConsentGranularityServices, repo.agents[agent.ID].ConsentGranularity)
+	})
+	t.Run("create keeps an explicit value", func(t *testing.T) {
+		repo := newMockAgentRepo()
+		svc := newTestService(repo, true)
+		agent := newAgent(storage.ConsentGranularityCapabilities, testPermissionSets())
+		require.NoError(t, svc.Create(context.Background(), agent))
+		assert.Equal(t, storage.ConsentGranularityCapabilities, repo.agents[agent.ID].ConsentGranularity)
+	})
+	t.Run("replace derives an omitted value again", func(t *testing.T) {
+		repo := newMockAgentRepo()
+		existing := newAgent(storage.ConsentGranularityCapabilities, testPermissionSets())
+		existing.ID = id.NewAgentID()
+		repo.agents[existing.ID] = existing.Copy()
+		svc := newTestService(repo, true)
+		replacement := newAgent("", testPermissionSets())
+		require.NoError(t, svc.Update(context.Background(), existing.ID, replacement, UpdateInput{}))
+		assert.Equal(t, storage.ConsentGranularityServices, repo.agents[existing.ID].ConsentGranularity)
+	})
+	t.Run("an agent with capability lists derives capabilities", func(t *testing.T) {
+		agent := newAgent("", listed)
+		applyConsentGranularity(agent)
+		assert.Equal(t, storage.ConsentGranularityCapabilities, agent.ConsentGranularity)
+	})
 }
