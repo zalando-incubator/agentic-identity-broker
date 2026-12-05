@@ -120,7 +120,7 @@ An operator changes an agent's entry after Alice consented. A set that Alice app
 
 **Acceptance Scenarios**:
 
-1. **US5.1 — Full intent picks up an added capability**: **Given** Alice approved Google Workspace at Full, so the grant holds Full intent, **When** the operator adds *Manage spaces* (`google-chat-spaces`, `read_only: false`, scope `chat.spaces`) to the set and to Workspace Assistant's entry, **Then** the next token exchange for Google also requests `chat.spaces`, policy receives a `google-chat-spaces` reference, and the delegation detail lists *Manage spaces* under Chat. Alice took no action (FR-011).
+1. **US5.1 — Full intent picks up an added capability**: **Given** Alice approved Google Workspace at Full, so the grant holds Full intent, **When** the operator adds *Manage spaces* (`google-chat-spaces`, `read_only: false`, scope `chat.spaces`) to the set and to Workspace Assistant's entry, **Then** the next token exchange for Google also requests `chat.spaces`, policy receives a `google-chat-spaces` reference, and Alice's grant, read through the end-user API, lists *Manage spaces* in the set's capability selection. Alice took no action (FR-011).
 2. **US5.2 — A fixed list does not widen**: **Given** Bob's grant from Feature 1 explicitly holds the eight capability IDs, **When** he opens the delegation detail, **Then** it shows **Full** with the note "Fixed at approval. New capabilities need your approval". **When** the operator then adds *Manage spaces* as in US5.1, **Then** Bob's exchange requests no `chat.spaces`, policy receives no `google-chat-spaces` reference, and the delegation detail shows **Custom** with *Manage spaces* under "Not granted" (FR-004, FR-007).
 3. **US5.3 — A missing mandatory capability fails closed**: **Given** Carol's Read-only grant, approved as Alice's is in US1.2, **When** the operator makes *Create and edit events* mandatory in Workspace Assistant's entry, **Then** token exchange for Google returns `403` `access_denied` with the consent-page `error_uri`. The consent screen shows *Create and edit events* checked and locked, and after Carol approves, exchange succeeds again (FR-012).
 4. **US5.4 — Full intent waits for a new login**: **Given** Alice's Full intent grant from US5.1, **When** the operator adds *Join meetings* (`zoom-meetings-join`), which needs service *Zoom*, to the set, the agent's entry and the agent's service requirements, **Then** exchange for Google still succeeds, exchange for Zoom returns `400` `invalid_grant` with the session-recovery `error_uri`, and the delegation detail lists Zoom as "Not connected" with a Login action (FR-013).
@@ -148,12 +148,13 @@ An agent defined with capability lists gets the capability screen without extra 
 - **Operator removes a capability from the agent's entry or the set after Alice consented to Full**: A Full intent entry resolves without it, and token exchange does not fail closed. An explicit-ID entry that references it fails closed, as Feature 1 specifies for stale IDs.
 - **Operator makes a capability mandatory for the agent after Alice consented**: This covers tightening a listed capability to mandatory and adding a new mandatory one. A Full intent entry picks it up at the next read (FR-011). An explicit-ID entry that lacks it fails closed at token exchange and permit resolution, with the consent-page error URI. The rebuilt consent screen shows the capability checked and locked, and approving restores the grant (FR-012).
 - **Full intent picks up a capability that needs a service Alice never connected**: The grant stays valid. Exchange for services she already connected works as before. Exchange for the new service fails with the existing missing-session response and its session-recovery `error_uri` (ADR `20261106-141214-service-session-recovery-return`). The delegation detail lists that service as "Not connected" with a Login action (FR-007, FR-013).
-- **A capability that is mandatory and writes, inside a mandatory set**: Read-only mode cannot remove it, and the set cannot be switched off. The row shows **Keeps write access**, and the global switch shows **Partly** instead of on (FR-002, FR-005).
+- **A capability that is mandatory and writes, inside a mandatory set**: Read-only mode cannot remove it, and the set cannot be switched off. The row shows **Keeps write access**. The global switch still shows on, because the read-only preset includes mandatory capabilities, so the set is at its read-only preset (FR-002, FR-003, FR-005).
 - **Every optional capability of a set is unchecked**: The set's entry still contains its mandatory capabilities. An optional set with no mandatory capabilities and nothing checked counts as switched off and has no entry.
 - **A capability needs two services**: Both services appear in Connect Your Accounts while the capability is checked.
 - **A grant from before this feature**: Its stored capabilities, from Feature 1, rebuild the screen like any other grant. If they match neither preset, the row shows **Custom**. If they equal the Full preset, they stay explicit IDs and do not pick up capabilities added later. The row shows **Full**, and approving stores Full intent (FR-004). The delegation detail shows **Full** with the note "Fixed at approval. New capabilities need your approval" (FR-007).
 - **A grant from the old screen where a mandatory capability forced an optional one on the same service**: Under Feature 1's FR-010, the old screen showed the service as required, so the optional capability was granted with it. On this feature's screen, the row shows **Full** or **Custom**, and Alice can uncheck the optional capability.
 - **A capability the agent entry does not list**: It is not shown and cannot be granted for this agent.
+- **A listed capability that needs a service outside the agent's service requirements**: It is not shown, is not part of the Full preset and cannot be granted. A Full intent entry picks it up once the operator adds the service to the agent's service requirements, as in US5.4 (FR-003, FR-011).
 - **An agent upgraded from Feature 1**: The upgrade derives its Consent Style with the same rule as for a new agent. Feature 1's migration adds no capability lists to agent entries, so every agent that an operator has not since redefined with capability lists keeps the per-service screen (DB-002).
 - **An operator replaces an agent without `consent_granularity`**: The style is derived again from the new definition, as other omitted optional fields are reset on replace. A style that was set explicitly does not survive a replace that omits it (FR-014).
 - **An agent in the `services` style**: Its consent screen, its card in My Agent Delegations and its validation are today's. FR-001 to FR-007 do not apply to it, and an approval through it never stores Full intent (FR-015, FR-016).
@@ -526,9 +527,9 @@ annotation "Disappears if Alice switches\nSlack Notifications off." target="slac
 
 **Observable result**: The grant has entries for GitHub Repositories and Incident Timeline only. Policy receives `"granted_capabilities": [{ "id": "9a7e0000-0000-4000-8000-000000000011", "canonical_id": "github-repo-read" }, { "id": "9a7e0000-0000-4000-8000-000000000012", "canonical_id": "pagerduty-incidents-view" }]`. The broker never requests Slack scopes for this grant.
 
-### Journey 4 — An operator changes Workspace Assistant after Alice consented (User Story 5, Scenarios US5.1, US5.3)
+### Journey 4 — An operator changes Workspace Assistant after Alice consented (User Story 5, Scenarios US5.1, US5.3, US5.4)
 
-**Cast additions**: Capability *Manage spaces* `9a7e0000-0000-4000-8000-000000000009` (`google-chat-spaces`, group Chat, `read_only: false`, scope `chat.spaces`).
+**Cast additions**: Capability *Manage spaces* `9a7e0000-0000-4000-8000-000000000009` (`google-chat-spaces`, group Chat, `read_only: false`, scope `chat.spaces`). Service *Zoom* `880e8400-e29b-41d4-a716-446655440011` (canonical `zoom`) and its capability *Join meetings* `9a7e0000-0000-4000-8000-000000000010` (`zoom-meetings-join`, group Meetings, `read_only: false`). Alice has never connected Zoom.
 
 **Step 1 — 2026-11-28 09:00:00: Alice approves Google Workspace at Full**. The request carries the Full marker, and the broker stores Full intent (FR-004):
 
@@ -565,6 +566,27 @@ Content-Type: application/json
 ```
 
 **Observable result**: Carol opens the `error_uri`, sees *Create and edit events* checked and locked, and approves. Her next exchange succeeds.
+
+**Step 5 — 12:00:00: the operator adds *Join meetings* to the set, to Workspace Assistant's entry and to its service requirements for Zoom (US5.4)**. Alice's Full intent entry now resolves to ten capabilities. Her next exchange for Google succeeds as in Step 3. Her exchange for Zoom finds no session:
+
+```http
+POST /oauth2/token HTTP/1.1
+Host: broker.example.com
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=eyJ...alice&resource=...zoom...&...
+
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{
+  "error": "invalid_grant",
+  "error_description": "provider session is missing or unusable; re-authentication required",
+  "error_uri": "https://broker.example.com/api/third-party/880e8400-e29b-41d4-a716-446655440011/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fzoom"
+}
+```
+
+**Observable result**: Alice's grant is unchanged and needs no new consent. Her delegation detail lists Zoom as "Not connected" with a Login action. After she logs in through the `error_uri`, her Zoom exchange succeeds.
 
 ### Journey 5 — An operator creates agents in both consent styles (User Story 6, Scenarios US6.1–US6.3)
 
@@ -614,9 +636,9 @@ For Workspace Assistant, whose entry lists capabilities, the same create request
 
 FR-001 to FR-007 apply to agents whose Consent Style is `capabilities` (FR-016).
 
-- **FR-001**: The permissions card MUST NOT show OAuth2 service names or scopes. It shows permission sets and, in the expanded row, capability names under group-name headings. It shows only the capabilities that the agent's entry lists.
-- **FR-002**: The consent screen MUST provide one global **Read-only mode** switch. Switching it on unchecks every optional capability that is not read-only in every included set. Switching it off restores each set's Full preset. Its displayed state is derived: on when every included set is exactly at its read-only preset, off when every included set is at its Full preset, and **Partly** otherwise.
-- **FR-003**: Each included set MUST show a **Read-only / Full** preset control. The read-only preset is the read-only capabilities plus the mandatory ones. The Full preset is every capability that the agent's entry lists. The control shows **Custom** when the selection matches neither preset. Optional sets keep today's include toggle, and switching a set off withholds all its capabilities, mandatory ones included.
+- **FR-001**: The permissions card MUST NOT show OAuth2 service names or scopes. It shows permission sets and, in the expanded row, capability names under group-name headings. It shows only the capabilities that the agent's entry lists. The one exception is the heading of a requested-service group, which names the service that the agent asked for through a Virtual Service Scope (plan decision D4).
+- **FR-002**: The consent screen MUST provide one global **Read-only mode** switch. Switching it on sets every included set to its read-only preset: it unchecks every optional capability that is not read-only and checks every read-only one. Switching it off restores each set's Full preset. Its displayed state is derived: on when every included set is exactly at its read-only preset, off when every included set is at its Full preset, and **Partly** otherwise.
+- **FR-003**: Each included set MUST show a **Read-only / Full** preset control. The read-only preset is the read-only capabilities plus the mandatory ones. The Full preset is every capability that the agent's entry lists, except a capability that needs a service outside the agent's service requirements (plan decision D2). The control shows **Custom** when the selection matches neither preset. Optional sets keep today's include toggle, and switching a set off withholds all its capabilities, mandatory ones included.
 - **FR-004**: On first consent, the capabilities in the agent entry's list MUST start checked, and mandatory ones MUST be locked on. When an approved set's selection equals its Full preset, the grant MUST store that set's entry as Full intent, not as explicit capability IDs. This holds whether the request carries a Full marker or the explicit IDs, and however the user reached the selection. Any other selection, including Read-only, MUST be stored as explicit capability IDs. FR-015 is the one exception to storing a Full-equal selection as Full intent. No migration converts stored explicit-ID entries to Full intent. They change only when the user approves again.
 - **FR-005**: When a mandatory capability that writes remains granted under Read-only mode, its set's row MUST show **Keeps write access** and name that capability.
 - **FR-006**: Connect Your Accounts MUST list exactly the services in the union of the selected capabilities' service scopes. Approve MUST require a connection only for those services.
@@ -624,10 +646,10 @@ FR-001 to FR-007 apply to agents whose Consent Style is `capabilities` (FR-016).
 
 **Grant**
 
-- **FR-008**: The end-user grant request MUST carry the per-set capability selection, as explicit capability IDs or a Full marker. The broker MUST store it as Feature 1's granted capabilities, with Full intent where FR-004 requires it. The broker MUST reject, with `400` and no change, a grant that omits a capability mandatory for the agent, includes a capability outside the agent entry's list, or repeats a capability.
+- **FR-008**: The end-user grant request MUST carry the per-set capability selection, as explicit capability IDs or a Full marker. The broker MUST store it as Feature 1's granted capabilities, with Full intent where FR-004 requires it. The broker MUST reject, with `400` and no change, a grant that omits a capability mandatory for the agent, includes a capability outside the agent entry's list or one that needs a service outside the agent's service requirements, or repeats a capability.
 - **FR-009**: Feature 1's included-service request shape MUST remain accepted next to the new shape, for agents of either Consent Style, because the per-service consent screen of the `services` style sends it (FR-016). It keeps Feature 1's FR-010 meaning, including both rules: a service counts as required when a capability mandatory for the agent needs it, and including a service grants every listed capability whose services are all included.
 - **FR-010**: The agent detail returned to the consent screen MUST expose, for each set, the capability entries that the agent may request, with group name, capability name, description, effective requirement, read-only flag, and the services each capability needs.
-- **FR-011**: Every reader of a Full intent entry MUST resolve it to the capabilities that the agent's entry lists at the time of reading. This covers token exchange, permit resolution, policy input, the delegation detail and the consent screen. An agent entry without a capability list resolves to every capability in the set, as Feature 1 specifies. Capabilities added later are therefore granted without new consent, and capabilities removed later drop out without failing closed.
+- **FR-011**: Every reader of a Full intent entry MUST resolve it to the capabilities that the agent's entry lists at the time of reading, within the agent's service requirements at that time (FR-003). This covers token exchange, permit resolution, policy input, the delegation detail and the consent screen. An agent entry without a capability list resolves to every capability in the set, as Feature 1 specifies. Capabilities added later are therefore granted without new consent, and capabilities removed later drop out without failing closed.
 - **FR-012**: Token exchange and permit resolution MUST fail closed when an explicit-ID grant entry lacks a capability that is now mandatory for the agent. The response and consent-page error URI MUST be the same as Feature 1 uses for a stale capability. The broker MUST NOT add the missing capability to the grant on its own.
 - **FR-013**: When Full intent resolves to a capability that needs a service the user has not connected, the grant MUST remain valid for every other service. Token exchange for that service MUST fail with the existing missing-session response and session-recovery `error_uri` (ADR `20261106-141214-service-session-recovery-return`). It MUST NOT require new consent.
 
@@ -644,7 +666,7 @@ This feature adds no entity. It uses Feature 1's Capability, Capability Group, C
 **Value Objects**:
 
 - **Capability Preset** (Read-only, Full, Custom): Derived per set from the read-only flags, the effective requirements and the selection. Read-only and Custom are never stored. Full is stored as Full intent (FR-004).
-- **Full intent**: A granted set entry's marker meaning "every capability that the agent's entry lists". It resolves at read time (FR-011).
+- **Full intent**: A granted set entry's marker meaning "every capability that the agent's entry lists, within the agent's service requirements". It resolves at read time (FR-011).
 - **Read-only Mode state** (on, off, Partly): Derived across all included sets.
 - **Consent Style** (`services`, `capabilities`): An agent attribute that selects the consent screen. It is derived from the agent's definition unless an operator sets it (FR-014). It does not change what a grant means.
 
@@ -694,7 +716,7 @@ stateDiagram-v2
 ### Measurable Outcomes
 
 - **SC-001**: A user can restrict a multi-set agent to read-only access in one action: one switch, then Approve.
-- **SC-002**: For agents in the `capabilities` style, no consent-screen permissions card shows an OAuth2 scope string or service name. Each state in the E2E suite verifies this.
+- **SC-002**: For agents in the `capabilities` style, no consent-screen permissions card shows an OAuth2 scope string, or a service name outside a requested-service group heading (FR-001). Each state in the E2E suite verifies this.
 - **SC-003**: In the ExtProc E2E suite, every tool mapped to a capability that the user withheld is denied and every tool mapped to a granted capability is allowed (100% of mapped tools).
 - **SC-004**: Every wireframed state (A–E) has a passing Playwright test and a screenshot.
 
