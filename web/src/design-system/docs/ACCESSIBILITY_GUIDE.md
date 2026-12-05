@@ -237,6 +237,63 @@ All colors meet WCAG AA contrast requirements:
 // - Enter/Space to toggle
 ```
 
+### Segmented Control
+
+```tsx
+<SegmentedControl
+  aria-label="Preset for Google Workspace"
+  options={[{ value: 'read-only', label: 'Read-only' }, { value: 'full', label: 'Full' }]}
+  value={preset}
+  onChange={setPreset}
+/>
+
+// ✓ Features:
+// - role="radiogroup" with an accessible name; each option is role="radio" with aria-checked
+// - One tab stop: the selected option, or the first enabled one when value is null
+// - Arrow keys move focus and select, wrapping; Home and End jump to the ends
+// - Disabled options are skipped; a disabled group sets aria-disabled
+// - The selected option has a ring-trust outline, so the state does not rely on fill alone
+```
+
+### Switch With a Mixed State
+
+ARIA `role="switch"` has no `aria-checked="mixed"`. When a switch summarises several settings that disagree, show it off and pass a visible status to the `Switch`:
+
+```tsx
+<Switch
+  checked={false}
+  onChange={turnOn}
+  label="Read-only mode"
+  status={<Badge variant="warning" size="sm" shape="rounded" iconBefore={<PartlyIcon />}>Partly</Badge>}
+/>
+
+// ✓ The status renders as the switch's Headless UI Description, so the switch is announced
+//   "Read-only mode, switch, off, Partly" through aria-describedby
+// ✓ Turning it on applies the setting everywhere; the status disappears with the mixed state
+// ✗ Avoid passing aria-describedby to Switch: Headless UI sets it from its own descriptions
+```
+
+### Locked Checkbox
+
+A checkbox that the user cannot change, because something else requires it, stays checked and disabled and says why in its description:
+
+```tsx
+<Checkbox
+  id="capability-workspace-view-events"
+  label="View events"
+  description="Required by this agent. See your calendars and events"
+  checked
+  disabled
+/>
+
+// ✓ The description is linked through aria-describedby, so the reason is announced
+// ✓ The label stays the capability name, which is its accessible name
+```
+
+### Keyboard Reachability
+
+Every control of a consent screen is reachable with Tab in reading order: the global switch, then per row the preset group (one stop), the details toggle, each enabled checkbox and the include switch. Disabled checkboxes are skipped by Tab, and their reason is part of the visible description.
+
 ## Testing for Accessibility
 
 ### Keyboard Navigation Testing

@@ -6,9 +6,16 @@
  * covering permission set's supplied required scopes and contribution usability, all from one
  * verified session snapshot. This recombines them for the current unsaved selection. The server
  * re-evaluates the submitted selection afresh on Save.
+ *
+ * The per-service screen counts a covering set once it includes the service. The capability
+ * screen counts only the checked covering capabilities of included sets (research R9).
  */
 
-import type { RequestedServiceCoverage, RequestedServiceUsability } from '../../types/consent';
+import type {
+  CoveringPermissionSet,
+  RequestedServiceCoverage,
+  RequestedServiceUsability,
+} from '../../types/consent';
 
 /** Whether the selection turns on covering sets that together supply every required scope */
 export type RequestedServiceSelection = 'none' | 'incomplete' | 'on';
@@ -27,18 +34,61 @@ export interface RequestedServiceResult {
 
 const loginPrecedence: RequestedServiceUsability[] = ['unavailable', 'missing', 'unusable'];
 
+type Unit = 'permission set' | 'capability';
+
+/** The required scopes a covering set supplies under the selection, or undefined when it supplies none */
+type Contribution = (
+  service: RequestedServiceCoverage,
+  candidate: CoveringPermissionSet,
+) => string[] | undefined;
+
+/** Per-service screen: selection maps each set to its included service IDs. */
 export function evaluateRequestedServices(
   coverage: RequestedServiceCoverage[],
   selection: Record<string, string[]>,
   serviceNames: Record<string, string>,
 ): RequestedServiceResult[] {
+  return evaluate(coverage, serviceNames, 'permission set', (service, candidate) =>
+    selection[candidate.permission_set_id]?.includes(service.service_id)
+      ? candidate.supplied_required_scopes
+      : undefined,
+  );
+}
+
+/** Capability screen: selection maps each included set to its checked capability IDs. */
+export function evaluateRequestedServicesByCapability(
+  coverage: RequestedServiceCoverage[],
+  selection: Record<string, string[]>,
+  serviceNames: Record<string, string>,
+): RequestedServiceResult[] {
+  return evaluate(coverage, serviceNames, 'capability', (_service, candidate) => {
+    const checked = new Set(selection[candidate.permission_set_id] ?? []);
+    const covering = (candidate.covering_capabilities ?? []).filter((capability) =>
+      checked.has(capability.capability_id),
+    );
+    return covering.length > 0
+      ? covering.flatMap((capability) => capability.supplied_required_scopes)
+      : undefined;
+  });
+}
+
+function evaluate(
+  coverage: RequestedServiceCoverage[],
+  serviceNames: Record<string, string>,
+  unit: Unit,
+  contribution: Contribution,
+): RequestedServiceResult[] {
   return coverage.map((service) => {
     const name = serviceNames[service.service_id] ?? service.service_id;
 
-    const selected = service.covering_permission_sets.filter((candidate) =>
-      selection[candidate.permission_set_id]?.includes(service.service_id),
-    );
-    const supplied = new Set(selected.flatMap((candidate) => candidate.supplied_required_scopes));
+    const contributions = service.covering_permission_sets.map((candidate) => ({
+      candidate,
+      scopes: contribution(service, candidate),
+    }));
+    const selected = contributions
+      .filter((entry) => entry.scopes !== undefined)
+      .map((entry) => entry.candidate);
+    const supplied = new Set(contributions.flatMap((entry) => entry.scopes ?? []));
     const missingScopes =
       selected.length === 0 ? [] : service.required_scopes.filter((scope) => !supplied.has(scope));
     const selectionState: RequestedServiceSelection =
@@ -55,7 +105,9 @@ export function evaluateRequestedServices(
       login,
       selection: selectionState,
       missingScopes,
-      reason: satisfied ? '' : unmetSentence(service, name, login, selectionState, missingScopes),
+      reason: satisfied
+        ? ''
+        : unmetSentence(service, name, login, selectionState, missingScopes, unit),
     };
   });
 }
@@ -66,6 +118,7 @@ function unmetSentence(
   login: RequestedServiceUsability,
   selection: RequestedServiceSelection,
   missingScopes: string[],
+  unit: Unit,
 ): string {
   if (service.covering_permission_sets.length === 0) {
     return `To save: ask an administrator to add a permission set that allows ${name}.`;
@@ -77,9 +130,10 @@ function unmetSentence(
     steps.push(`retry the ${name} check`);
   }
   if (selection === 'none') {
-    steps.push(`turn on a permission set that allows ${steps.length > 0 ? 'it' : name}`);
+    steps.push(`turn on a ${unit} that allows ${steps.length > 0 ? 'it' : name}`);
   } else if (selection === 'incomplete') {
-    steps.push(`turn on permission sets that together give ${name} ${missingScopes.join(', ')}`);
+    const units = unit === 'capability' ? 'capabilities' : 'permission sets';
+    steps.push(`turn on ${units} that together give ${name} ${missingScopes.join(', ')}`);
   }
   return `To save: ${steps.join(' and ')}.`;
 }

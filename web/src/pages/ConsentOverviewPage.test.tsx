@@ -12,17 +12,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ConsentOverviewPage } from './ConsentOverviewPage';
 import { ToastProvider } from '@components/ui/Toast';
 import * as useConsentModule from '@hooks/useConsent';
 import * as consentApiModule from '@services/api/consent';
-import type { AgentDelegation } from '../types/consent';
+import type { AgentDelegation, AgentDetail } from '../types/consent';
 
 vi.mock('@hooks/useConsent');
 vi.mock('@services/api/consent', () => ({
   consentApi: {
     deleteGrant: vi.fn(),
+    getAgentDetail: vi.fn(),
   },
   ConsentApiService: vi.fn(),
 }));
@@ -209,5 +210,61 @@ describe('ConsentOverviewPage — revoke flow', () => {
     });
 
     expect(mockRefetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('ConsentOverviewPage — card link target', () => {
+  const detail = (granularity: AgentDetail['consent_granularity']) => ({
+    agent: {
+      agentId: 'agent-123',
+      displayName: 'Research Assistant',
+      description: 'Research',
+      consent_granularity: granularity,
+    },
+    services: [],
+  });
+
+  const renderOverview = () =>
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/delegations']}>
+          <Routes>
+            <Route path="/delegations" element={<ConsentOverviewPage />} />
+            <Route path="/delegations/:agentId" element={<p>Delegation detail</p>} />
+            <Route path="/agents/:agentId" element={<p>Consent screen</p>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(useConsentModule, 'useConsent').mockReturnValue({
+      delegations: [makeDelegation()],
+      userInfo: null,
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+  });
+
+  it.each([
+    ['capabilities', 'Delegation detail'],
+    ['services', 'Consent screen'],
+  ] as const)('opens a %s agent at its screen', async (granularity, page) => {
+    const user = userEvent.setup();
+    vi.mocked(consentApiModule.consentApi.getAgentDetail).mockResolvedValue(detail(granularity));
+    renderOverview();
+    await user.click(screen.getByRole('heading', { name: 'Research Assistant' }));
+    expect(await screen.findByText(page)).toBeInTheDocument();
+    expect(consentApiModule.consentApi.getAgentDetail).toHaveBeenCalledWith('agent-123');
+  });
+
+  it('opens the consent screen when the agent cannot be loaded', async () => {
+    const user = userEvent.setup();
+    vi.mocked(consentApiModule.consentApi.getAgentDetail).mockRejectedValue(new Error('down'));
+    renderOverview();
+    await user.click(screen.getByRole('heading', { name: 'Research Assistant' }));
+    expect(await screen.findByText('Consent screen')).toBeInTheDocument();
   });
 });
