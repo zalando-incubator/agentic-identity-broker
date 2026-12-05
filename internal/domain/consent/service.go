@@ -298,7 +298,7 @@ func (s *Service) resolvePermissionSets(ctx context.Context, agent *storage.Agen
 			result = append(result, ResolvedPermissionSetEntry{
 				PermissionSet:   ps,
 				RequirementType: declared.RequirementType,
-				Services:        capability.ServiceView(capability.EffectiveForAgent(agent, ps, declared, defs), defs),
+				Services:        capability.ServiceView(capability.EffectiveWithinRequirements(agent, ps, declared, defs), defs),
 			})
 		}
 	}
@@ -702,7 +702,7 @@ func (s *Service) validateGrantStructureWithResolved(_ context.Context, agent *s
 	psMandatoryServices := make(map[id.PermissionSetID][]id.ServiceID, len(resolvedSets))
 	for _, ps := range resolvedSets {
 		validServices := make(map[id.ServiceID]bool)
-		for _, ss := range capability.ServiceView(capability.EffectiveForAgent(agent, ps, declaredEntries[ps.ID], defs), defs) {
+		for _, ss := range capability.ServiceView(capability.EffectiveWithinRequirements(agent, ps, declaredEntries[ps.ID], defs), defs) {
 			// When the agent has no service_requirements, all PS ServiceScopes are valid.
 			// When the agent has SR, only services in the intersection (PS ∩ SR) are valid.
 			if len(agentSRServiceIDs) == 0 || agentSRServiceIDs[ss.ServiceID] {
@@ -766,7 +766,7 @@ func deriveGrantedCapabilities(agent *storage.Agent, entries []ServiceInclusion,
 		if index < 0 {
 			return nil, fmt.Errorf("%w: permission set %s is not declared by the agent", ErrGrantValidation, entry.PermissionSetID)
 		}
-		capabilityIDs, err := capability.ForIncludedServices(capability.EffectiveForAgent(agent, set, agent.PermissionSets[index], defs), defs, entry.IncludedServiceIDs)
+		capabilityIDs, err := capability.ForIncludedServices(capability.EffectiveWithinRequirements(agent, set, agent.PermissionSets[index], defs), defs, entry.IncludedServiceIDs)
 		if err != nil {
 			return nil, fmt.Errorf("%w: permission set %s: %w", ErrInvalidServiceInclusion, entry.PermissionSetID, err)
 		}

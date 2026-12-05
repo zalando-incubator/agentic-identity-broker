@@ -229,3 +229,31 @@ func TestReferencedIDs(t *testing.T) {
 	got := ReferencedIDs([]*storage.PermissionSet{ps, nil}, []storage.GrantedPermissionSetEntry{{GrantedCapabilityIDs: []id.CapabilityID{f.edit.ID, f.post.ID}}})
 	assert.Equal(t, []id.CapabilityID{f.view.ID, f.edit.ID, f.post.ID}, got)
 }
+
+func TestEffectiveWithinRequirements(t *testing.T) {
+	f := newFixture()
+	ps := set(entry(f.view, mandatory), entry(f.edit, optional), entry(f.post, optional))
+	all := []EffectiveCapability{effective(f.view, mandatory), effective(f.edit, optional), effective(f.post, optional)}
+
+	tests := []struct {
+		name     string
+		services []id.ServiceID
+		want     []EffectiveCapability
+	}{
+		{"no service requirements keep every effective capability", nil, all},
+		{"capabilities needing an unrequired service are left out", []id.ServiceID{f.google},
+			[]EffectiveCapability{effective(f.view, mandatory), effective(f.edit, optional)}},
+		{"every needed service required", []id.ServiceID{f.google, f.slack}, all},
+		{"no needed service required", []id.ServiceID{f.github}, []EffectiveCapability{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agent := &storage.Agent{}
+			for _, serviceID := range tt.services {
+				agent.ServiceRequirements = append(agent.ServiceRequirements, storage.ServiceRequirement{ServiceID: serviceID})
+			}
+			got := EffectiveWithinRequirements(agent, ps, storage.AgentPermissionSetEntry{PermissionSetID: ps.ID}, f.defs)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
