@@ -160,7 +160,7 @@ func (f serviceScopeFixture) impersonate(t *testing.T, scope string) serviceScop
 	verifier := &recordingConsentChecker{selection: f.selection}
 	svc, err := NewService(cfg, func(ports.TrustedTokenIssuerConfig) (tokenexchange.JWKSProvider, error) {
 		return configurableJWKSProvider{set: keySet}, nil
-	}, stubAgentRepository{}, issuer, 0, nil, verifier, scopePublicURL+"/")
+	}, stubAgentRepository{}, issuer, 0, nil, verifier, scopePublicURL+"/", nil, "")
 	require.NoError(t, err)
 	if !f.unconfigured {
 		svc.WithServiceScopes(
