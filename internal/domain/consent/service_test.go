@@ -2670,22 +2670,21 @@ func assertGrantMutationAudit(t *testing.T, record map[string]any, event string,
 	}
 }
 
-// GrantConsent returns, for each stored set, the services that its granted capabilities need,
-// derived from the definitions it validated the grant against. A caller renders them without a
-// lookup after the write.
-func TestService_GrantConsentReturnsIncludedServices(t *testing.T) {
+// GrantConsent returns the grant's read model, derived from the definitions it validated the
+// grant against, so a caller renders it without a lookup after the write. It equals GrantView.
+func TestService_GrantConsentReturnsGrantView(t *testing.T) {
 	t.Parallel()
 	repo := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}}
 	svc, request := newGrantAuditFixture(t, repo, slog.New(slog.DiscardHandler))
 	ctx := context.Background()
-	assertIncluded := func(t *testing.T, grant *storage.UserGrant, included map[id.PermissionSetID][]id.ServiceID) {
+	assertIncluded := func(t *testing.T, grant *storage.UserGrant, view GrantView) {
 		t.Helper()
-		lookedUp, err := svc.IncludedServices(ctx, grant)
+		lookedUp, err := svc.GrantView(ctx, grant)
 		require.NoError(t, err)
-		assert.Equal(t, lookedUp, included)
-		require.Len(t, included, len(request.GrantedPermissionSets))
+		assert.Equal(t, lookedUp, view)
+		require.Len(t, view.IncludedServices, len(request.GrantedPermissionSets))
 		for _, inclusion := range request.GrantedPermissionSets {
-			assert.ElementsMatch(t, inclusion.IncludedServiceIDs, included[inclusion.PermissionSetID])
+			assert.ElementsMatch(t, inclusion.IncludedServiceIDs, view.IncludedServices[inclusion.PermissionSetID])
 		}
 	}
 

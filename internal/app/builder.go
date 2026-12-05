@@ -665,6 +665,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.logger,
 		).WithEventReferenceReader(b.storage.DomainEventReferences()).
 			WithCapabilities(app.CapabilityService).
+			WithGroupNames(app.CapabilityService).
 			WithWriteLock(b.storage.CapabilityModelWriteLock(), b.storage.PermissionSets())
 	}
 

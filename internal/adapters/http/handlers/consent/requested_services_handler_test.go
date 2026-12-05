@@ -57,7 +57,7 @@ func TestCreateGrantRequestedServices(t *testing.T) {
 			return &storage.UserGrant{ID: id.NewGrantID(), AgentID: agentID, Principal: "alice@example.com", CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil
 		}}, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 		rr := httptest.NewRecorder()
-		handler.CreateGrant(rr, routedRequest(http.MethodPost, path, agentID.String(), "alice@example.com", GrantRequest{GrantedPermissionSets: map[string][]string{}}))
+		handler.CreateGrant(rr, routedRequest(http.MethodPost, path, agentID.String(), "alice@example.com", GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})}))
 		require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
 		var body map[string]any
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
@@ -72,7 +72,7 @@ func TestCreateGrantRequestedServices(t *testing.T) {
 			return nil, fmt.Errorf("%w: requested services must be selected, cover required scopes and have a usable session: %s", consent.ErrRequestedServiceNotSatisfied, serviceID)
 		}}, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 		rr := httptest.NewRecorder()
-		handler.CreateGrant(rr, routedRequest(http.MethodPost, path, agentID.String(), "alice@example.com", GrantRequest{GrantedPermissionSets: map[string][]string{}}))
+		handler.CreateGrant(rr, routedRequest(http.MethodPost, path, agentID.String(), "alice@example.com", GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})}))
 		require.Equal(t, http.StatusBadRequest, rr.Code)
 		var body map[string]any
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))

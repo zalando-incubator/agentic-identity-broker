@@ -113,8 +113,8 @@ func TestService_GetAgentConsentDetailDerivesServiceView(t *testing.T) {
 }
 
 // FR-015: the grant read model lists, per granted set, the union of the granted capabilities'
-// services.
-func TestService_IncludedServices(t *testing.T) {
+// services and the capability selection.
+func TestService_GrantView(t *testing.T) {
 	t.Parallel()
 	f := newCapabilityConsentFixture()
 	otherSet := id.NewPermissionSetID()
@@ -123,25 +123,80 @@ func TestService_IncludedServices(t *testing.T) {
 		{PermissionSetID: otherSet, GrantedCapabilityIDs: []id.CapabilityID{f.audit, id.NewCapabilityID()}},
 	}}
 
-	included, err := f.service().IncludedServices(context.Background(), grant)
+	view, err := f.service().GrantView(context.Background(), grant)
 	require.NoError(t, err)
 	assert.Equal(t, map[id.PermissionSetID][]id.ServiceID{
 		f.set.ID: {f.serviceA, f.serviceB},
 		otherSet: {f.serviceC},
-	}, included, "services are deduplicated in first-seen order; an undefined capability contributes nothing")
+	}, view.IncludedServices, "services are deduplicated in first-seen order; an undefined capability contributes nothing")
+	assert.Equal(t, CapabilitySelectionView{GrantedCapabilityIDs: []id.CapabilityID{f.write, f.read}}, view.CapabilitySelections[f.set.ID])
+
+	t.Run("a Full entry is resolved and keeps its flag", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		full := &storage.UserGrant{AgentID: f.agent.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, Full: true}}}
+		view, err := f.service().GrantView(context.Background(), full)
+		require.NoError(t, err)
+		assert.Equal(t, CapabilitySelectionView{Full: true, GrantedCapabilityIDs: []id.CapabilityID{f.read, f.write, f.audit}}, view.CapabilitySelections[f.set.ID])
+		assert.Equal(t, []id.ServiceID{f.serviceA, f.serviceB, f.serviceC}, view.IncludedServices[f.set.ID])
+		assert.Empty(t, full.GrantedPermissionSets[0].GrantedCapabilityIDs, "the stored grant is not changed")
+	})
 
 	t.Run("a grant granting nothing lists no services", func(t *testing.T) {
 		t.Parallel()
-		included, err := f.service().IncludedServices(context.Background(), &storage.UserGrant{})
+		view, err := f.service().GrantView(context.Background(), &storage.UserGrant{})
 		require.NoError(t, err)
-		assert.Empty(t, included)
+		assert.Empty(t, view.IncludedServices)
+		assert.Empty(t, view.CapabilitySelections)
 	})
 
 	t.Run("capability lookup failure propagates", func(t *testing.T) {
 		t.Parallel()
 		failing := capabilitytest.New()
 		failing.FailWith(assert.AnError)
-		_, err := f.service().WithCapabilities(failing).IncludedServices(context.Background(), grant)
+		_, err := f.service().WithCapabilities(failing).GrantView(context.Background(), grant)
 		require.ErrorIs(t, err, assert.AnError)
 	})
+}
+
+type staticGroupNames map[id.CapabilityGroupID]string
+
+func (n staticGroupNames) GroupNames(_ context.Context, groupIDs []id.CapabilityGroupID) (map[id.CapabilityGroupID]string, error) {
+	names := map[id.CapabilityGroupID]string{}
+	for _, groupID := range groupIDs {
+		names[groupID] = n[groupID]
+	}
+	return names, nil
+}
+
+// FR-001, FR-010, FR-016: the agent detail offers, per set, the capabilities the agent may
+// request, in set order, with their group and services, and carries the Consent Granularity.
+func TestService_GetAgentConsentDetailOffersCapabilities(t *testing.T) {
+	t.Parallel()
+	f := newCapabilityConsentFixture()
+	calendar, chat := id.NewCapabilityGroupID(), id.NewCapabilityGroupID()
+	for capabilityID, groupID := range map[id.CapabilityID]id.CapabilityGroupID{f.read: calendar, f.write: calendar, f.audit: chat} {
+		definition := f.defs[capabilityID]
+		definition.GroupID = groupID
+		definition.Description = definition.Name + " description"
+		definition.ReadOnly = capabilityID != f.write
+		f.defs[capabilityID] = definition
+	}
+	f.agent.ConsentGranularity = storage.ConsentGranularityCapabilities
+	f.agent.PermissionSets[0].Capabilities = []storage.CapabilityEntry{
+		{CapabilityID: f.audit, RequirementType: storage.RequirementTypeOptional},
+		{CapabilityID: f.read, RequirementType: storage.RequirementTypeMandatory},
+	}
+
+	detail, err := f.service().WithGroupNames(staticGroupNames{calendar: "Calendar", chat: "Chat"}).GetAgentConsentDetail(context.Background(), f.agent.ID, f.principal)
+
+	require.NoError(t, err)
+	assert.Equal(t, storage.ConsentGranularityCapabilities, detail.Agent.ConsentGranularity)
+	require.Len(t, detail.ResolvedPermissionSets, 1)
+	assert.Equal(t, []CapabilityOffer{
+		{ID: f.read, Name: "Read", Description: "Read description", ReadOnly: true, RequirementType: storage.RequirementTypeMandatory,
+			GroupID: calendar, GroupName: "Calendar", ServiceIDs: []id.ServiceID{f.serviceA}},
+		{ID: f.audit, Name: "Audit", Description: "Audit description", ReadOnly: true, RequirementType: storage.RequirementTypeMandatory,
+			GroupID: chat, GroupName: "Chat", ServiceIDs: []id.ServiceID{f.serviceC}},
+	}, detail.ResolvedPermissionSets[0].Capabilities, "write is not listed by the agent entry and is never offered")
 }

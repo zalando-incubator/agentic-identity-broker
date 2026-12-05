@@ -2,6 +2,7 @@
 package consent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,10 +52,26 @@ type DelegatedTokenRequest struct {
 	Scopes                    []string `json:"scopes"`
 }
 
-// GrantRequest represents the request body for creating/updating a grant.
+// GrantRequest represents the request body for creating/updating a grant. Each value of
+// granted_permission_sets is an array of included service IDs or a CapabilitySelection object;
+// one request uses one form.
 type GrantRequest struct {
-	ValidUntil            *time.Time          `json:"valid_until,omitempty"`
-	GrantedPermissionSets map[string][]string `json:"granted_permission_sets"`
+	ValidUntil            *time.Time                 `json:"valid_until,omitempty"`
+	GrantedPermissionSets map[string]json.RawMessage `json:"granted_permission_sets"`
+}
+
+// CapabilitySelectionRequest is the object form of a permission-set selection: exactly one of
+// full (true) and granted_capability_ids.
+type CapabilitySelectionRequest struct {
+	Full                 *bool     `json:"full"`
+	GrantedCapabilityIDs *[]string `json:"granted_capability_ids"`
+}
+
+// CapabilitySelectionResponse is a granted set's capability selection, with Full intent
+// resolved.
+type CapabilitySelectionResponse struct {
+	Full                 bool     `json:"full"`
+	GrantedCapabilityIDs []string `json:"granted_capability_ids"`
 }
 
 // GrantResponse represents a user grant in the response.
@@ -63,9 +80,10 @@ type GrantResponse struct {
 	Principal             string              `json:"principal"`
 	AgentID               string              `json:"agent_id"`
 	ValidUntil            *time.Time          `json:"valid_until,omitempty"`
-	GrantedPermissionSets map[string][]string `json:"granted_permission_sets"`
-	CreatedAt             string              `json:"created_at"`
-	UpdatedAt             string              `json:"updated_at"`
+	GrantedPermissionSets map[string][]string                    `json:"granted_permission_sets"`
+	CapabilitySelections  map[string]CapabilitySelectionResponse `json:"capability_selections"`
+	CreatedAt             string                                 `json:"created_at"`
+	UpdatedAt             string                                 `json:"updated_at"`
 }
 
 // GetGrant handles GET /api/consent/agent/:agent-id/grants.
@@ -90,13 +108,13 @@ func (h *GrantsHandler) GetGrant(w http.ResponseWriter, r *http.Request) {
 
 	var response *GrantResponse
 	if len(grants) > 0 {
-		included, err := h.consentService.IncludedServices(r.Context(), grants[0])
+		view, err := h.consentService.GrantView(r.Context(), grants[0])
 		if err != nil {
 			h.logger.ErrorContext(r.Context(), "failed to derive granted services", "agent_id", agentID, "principal", principalValue, "error", err)
 			h.writeError(r.Context(), w, http.StatusInternalServerError, "internal server error", "")
 			return
 		}
-		grantResponse := toGrantResponse(grants[0], included)
+		grantResponse := toGrantResponse(grants[0], view)
 		response = &grantResponse
 	}
 
@@ -184,34 +202,13 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Parse permission set entries from map — sort for deterministic order
-	entries := make([]consent.SetSelection, 0, len(req.GrantedPermissionSets))
-	for psStr, svcStrs := range req.GrantedPermissionSets {
-		psID, err := id.ParsePermissionSetID(psStr)
-		if err != nil {
-			h.logger.WarnContext(r.Context(), "invalid permission set id format",
-				"permission_set_id", psStr,
-				"principal", principalValue,
-				"agent_id", agentID)
-			h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request", fmt.Sprintf("permission set ID %q must be a valid UUID", psStr))
-			return
-		}
-		svcIDs := make([]id.ServiceID, len(svcStrs))
-		for i, svcStr := range svcStrs {
-			svcID, err := id.ParseServiceID(svcStr)
-			if err != nil {
-				h.logger.WarnContext(r.Context(), "invalid service id format",
-					"service_id", svcStr,
-					"principal", principalValue,
-					"agent_id", agentID)
-				h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request", fmt.Sprintf("service ID %q must be a valid UUID", svcStr))
-				return
-			}
-			svcIDs[i] = svcID
-		}
-		entries = append(entries, consent.SetSelection{
-			PermissionSetID:    psID,
-			IncludedServiceIDs: svcIDs,
-		})
+	entries, err := decodeSetSelections(req.GrantedPermissionSets)
+	if err != nil {
+		h.logger.WarnContext(r.Context(), "invalid permission set selection",
+			"principal", principalValue,
+			"agent_id", agentID)
+		h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request", err.Error())
+		return
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].PermissionSetID.String() < entries[j].PermissionSetID.String()
@@ -264,6 +261,15 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if errors.Is(err, consent.ErrInvalidCapabilitySelection) {
+			h.logger.WarnContext(r.Context(), "invalid capability selection",
+				"agent_id", agentID,
+				"principal", principalValue)
+			h.writeError(r.Context(), w, http.StatusBadRequest, "invalid capability selection",
+				strings.TrimPrefix(err.Error(), consent.ErrInvalidCapabilitySelection.Error()+": "))
+			return
+		}
+
 		if errors.Is(err, consent.ErrInvalidServiceInclusion) {
 			h.logger.WarnContext(r.Context(), "invalid service inclusion in grant",
 				"agent_id", agentID,
@@ -305,7 +311,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
-	grant, included, err := h.consentService.GrantConsent(r.Context(), grantReq)
+	grant, view, err := h.consentService.GrantConsent(r.Context(), grantReq)
 	if err != nil {
 		handleGrantError(err)
 		return
@@ -317,7 +323,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := map[string]interface{}{"data": toGrantResponse(grant, included)}
+	resp := map[string]interface{}{"data": toGrantResponse(grant, view)}
 	if sessionRedirectURI != "" {
 		// The protected continuation carries the same JWE; authorize re-entry revalidates it.
 		separator := "?"
@@ -368,17 +374,23 @@ func (h *GrantsHandler) extractPrincipalAndAgent(w http.ResponseWriter, r *http.
 	return id.Principal(principalValue), agentID, true
 }
 
-// toGrantResponse renders a UserGrant with the services the consent service derived for each of
-// its sets.
-func toGrantResponse(grant *storage.UserGrant, included map[id.PermissionSetID][]id.ServiceID) GrantResponse {
+// toGrantResponse renders a UserGrant from the consent service's read model.
+func toGrantResponse(grant *storage.UserGrant, view consent.GrantView) GrantResponse {
 	psMap := make(map[string][]string, len(grant.GrantedPermissionSets))
+	selections := make(map[string]CapabilitySelectionResponse, len(grant.GrantedPermissionSets))
 	for _, entry := range grant.GrantedPermissionSets {
-		services := included[entry.PermissionSetID]
+		services := view.IncludedServices[entry.PermissionSetID]
 		svcIDs := make([]string, len(services))
 		for i, svcID := range services {
 			svcIDs[i] = svcID.String()
 		}
 		psMap[entry.PermissionSetID.String()] = svcIDs
+		selection := view.CapabilitySelections[entry.PermissionSetID]
+		capabilityIDs := make([]string, len(selection.GrantedCapabilityIDs))
+		for i, capabilityID := range selection.GrantedCapabilityIDs {
+			capabilityIDs[i] = capabilityID.String()
+		}
+		selections[entry.PermissionSetID.String()] = CapabilitySelectionResponse{Full: selection.Full, GrantedCapabilityIDs: capabilityIDs}
 	}
 
 	return GrantResponse{
@@ -387,9 +399,84 @@ func toGrantResponse(grant *storage.UserGrant, included map[id.PermissionSetID][
 		AgentID:               grant.AgentID.String(),
 		ValidUntil:            grant.ValidUntil,
 		GrantedPermissionSets: psMap,
+		CapabilitySelections:  selections,
 		CreatedAt:             grant.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:             grant.UpdatedAt.Format(time.RFC3339),
 	}
+}
+
+// decodeSetSelections decodes granted_permission_sets. Every value is an array of included
+// service IDs or a CapabilitySelection object, and one request uses one form.
+func decodeSetSelections(raw map[string]json.RawMessage) ([]consent.SetSelection, error) {
+	entries := make([]consent.SetSelection, 0, len(raw))
+	var objectForm, arrayForm bool
+	for psStr, value := range raw {
+		psID, err := id.ParsePermissionSetID(psStr)
+		if err != nil {
+			return nil, fmt.Errorf("permission set ID %q must be a valid UUID", psStr)
+		}
+		trimmed := bytes.TrimSpace(value)
+		switch {
+		case len(trimmed) > 0 && trimmed[0] == '[':
+			arrayForm = true
+			var svcStrs []string
+			if err := json.Unmarshal(trimmed, &svcStrs); err != nil {
+				return nil, fmt.Errorf("permission set %s: included services must be an array of service IDs", psStr)
+			}
+			svcIDs := make([]id.ServiceID, len(svcStrs))
+			for i, svcStr := range svcStrs {
+				svcID, err := id.ParseServiceID(svcStr)
+				if err != nil {
+					return nil, fmt.Errorf("service ID %q must be a valid UUID", svcStr)
+				}
+				svcIDs[i] = svcID
+			}
+			entries = append(entries, consent.SetSelection{PermissionSetID: psID, IncludedServiceIDs: svcIDs})
+		case len(trimmed) > 0 && trimmed[0] == '{':
+			objectForm = true
+			entry, err := decodeCapabilitySelection(psID, trimmed)
+			if err != nil {
+				return nil, err
+			}
+			entries = append(entries, entry)
+		default:
+			return nil, fmt.Errorf("permission set %s: the selection must be an array of service IDs or a capability selection object", psStr)
+		}
+		if objectForm && arrayForm {
+			return nil, errors.New("granted_permission_sets must not mix included-service arrays and capability selection objects")
+		}
+	}
+	return entries, nil
+}
+
+func decodeCapabilitySelection(psID id.PermissionSetID, value []byte) (consent.SetSelection, error) {
+	var selection CapabilitySelectionRequest
+	decoder := json.NewDecoder(bytes.NewReader(value))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&selection); err != nil {
+		return consent.SetSelection{}, fmt.Errorf("permission set %s: the capability selection must hold only full or granted_capability_ids", psID)
+	}
+	switch {
+	case selection.Full != nil && selection.GrantedCapabilityIDs != nil, selection.Full == nil && selection.GrantedCapabilityIDs == nil:
+		return consent.SetSelection{}, fmt.Errorf("permission set %s: the capability selection must hold exactly one of full and granted_capability_ids", psID)
+	case selection.Full != nil:
+		if !*selection.Full {
+			return consent.SetSelection{}, fmt.Errorf("permission set %s: full must be true", psID)
+		}
+		return consent.SetSelection{PermissionSetID: psID, Full: true}, nil
+	}
+	if *selection.GrantedCapabilityIDs == nil {
+		return consent.SetSelection{}, fmt.Errorf("permission set %s: granted_capability_ids must be an array", psID)
+	}
+	capabilityIDs := make([]id.CapabilityID, len(*selection.GrantedCapabilityIDs))
+	for i, value := range *selection.GrantedCapabilityIDs {
+		capabilityID, err := id.ParseCapabilityID(value)
+		if err != nil {
+			return consent.SetSelection{}, fmt.Errorf("capability ID %q must be a valid UUID", value)
+		}
+		capabilityIDs[i] = capabilityID
+	}
+	return consent.SetSelection{PermissionSetID: psID, CapabilityIDs: capabilityIDs}, nil
 }
 
 // writeJSON writes a JSON response.
