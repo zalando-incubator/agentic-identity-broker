@@ -3,6 +3,8 @@ package e2e_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	extprochelpers "github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/helpers"
@@ -371,6 +374,166 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 			Expect(keys).To(ContainElements("access_token", "issued_token_type", "token_type", "granted_permission_sets", "principal", "agent_id"))
 			Expect(keys).To(HaveEach(BeElementOf("access_token", "issued_token_type", "token_type", "expires_in", "refresh_token", "scope",
 				"granted_permission_sets", "principal", "agent_id")), "the response gains no capability member")
+		})
+	})
+})
+
+// workspaceRef is the {id, canonical_id} policy reference of a Workspace Assistant capability.
+func (j *workspaceJourney) workspaceRef(canonicalID string) map[string]string {
+	return map[string]string{"id": j.capabilityIDs(canonicalID)[0], "canonical_id": canonicalID}
+}
+
+// grantedCanonicalIDs returns the canonical IDs of the permit's granted capabilities for resource.
+func (j *workspaceJourney) grantedCanonicalIDs(resource string) []string {
+	resp, err := helpers.DoAuthZENEvaluation(&http.Client{Timeout: 10 * time.Second}, j.enduser.BaseURL(), j.clientAssertion, "",
+		helpers.AuthZENEvaluationBody(j.subjectToken, resource, nil))
+	Expect(err).NotTo(HaveOccurred())
+	refs := permitContext(resp)["granted_capabilities"].([]any)
+	canonicalIDs := make([]string, len(refs))
+	for i, ref := range refs {
+		canonicalIDs[i] = ref.(map[string]any)["canonical_id"].(string)
+	}
+	return canonicalIDs
+}
+
+var _ = Describe("Capability Policy journey for a narrowed grant", Label("grant-context", "capability-selection"), func() {
+	Context("when Alice holds the custom Workspace Assistant grant (Journey 2)", func() {
+		var j *workspaceJourney
+
+		BeforeEach(func() {
+			j = newWorkspaceJourney()
+			j.customGrant()
+		})
+
+		// Scenario US3.1 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 3)
+		It("forwards calendar_create_event for the custom grant and passes its four capability references", func() {
+			sample := j.gateway(sampleCapabilityPolicy, true)
+			Expect(forwarded(j.callTool(sample, "calendar_create_event", nil))).To(BeTrue())
+
+			By("capturing the policy input")
+			capture := j.gateway("fixtures/policies/capability_input_capture.rego", true)
+			Expect(forwarded(j.callTool(capture, "calendar_create_event", expectedCapabilities(
+				j.workspaceRef(fixtures.CapabilityGoogleCalendarEdit),
+				j.workspaceRef(fixtures.CapabilityGoogleCalendarView),
+				j.workspaceRef(fixtures.CapabilityGoogleChatRead),
+				j.workspaceRef(fixtures.CapabilityGoogleDriveView),
+			)))).To(BeTrue(), "granted_capabilities holds the four selected capabilities, sorted by canonical ID")
+		})
+
+		// Scenario US3.2 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 3)
+		It("denies drive_share_file for the custom grant before it reaches the MCP target", func() {
+			expectPolicyDenied(j.callTool(j.gateway(sampleCapabilityPolicy, true), "drive_share_file", nil))
+		})
+	})
+
+	Context("when Alice approved Google Workspace at Full (Journey 4)", func() {
+		var j *workspaceJourney
+
+		BeforeEach(func() {
+			j = newWorkspaceJourney()
+			resp := j.selectCapabilities(map[string]any{"full": true})
+			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+			Expect(j.grantedCanonicalIDs(fixtures.GoogleMCPResource)).NotTo(ContainElement(fixtures.CapabilityGoogleChatSpaces))
+		})
+
+		// Scenario US5.1 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 5)
+		It("widens a Full intent grant when the operator adds a capability to the agent's entry", func() {
+			chat := j.groups["google-chat"].AsRequest()
+			chat.Capabilities = append(chat.Capabilities, fixtures.ManageSpacesCapabilityBody(j.google.ID.String()))
+			resp := j.adminRequest(http.MethodPut, "/api/capability-groups/"+j.groups["google-chat"].ID, chat)
+			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+			j.groups["google-chat"] = capabilityDecode[fixtures.CapabilityGroupResponseBody](resp)
+			set := fixtures.GoogleWorkspaceSetBody()
+			set.Capabilities = append(set.Capabilities, fixtures.Optional(fixtures.CapabilityGoogleChatSpaces))
+			resp = j.adminRequest(http.MethodPut, "/api/permission-sets/"+j.workspace.ID, set)
+			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+			j.agent.PermissionSets[0].Capabilities = append(j.agent.PermissionSets[0].Capabilities, fixtures.Optional(fixtures.CapabilityGoogleChatSpaces))
+			resp = j.adminRequest(http.MethodPut, "/api/agents/"+j.agentID.String(), j.agent)
+			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+
+			status, _ := j.exchange()
+			Expect(status).To(Equal(http.StatusOK))
+			Expect(j.permitScopes(fixtures.GoogleMCPResource)).To(ContainElement(fixtures.GoogleChatSpacesScope), "the next exchange requests chat.spaces")
+			Expect(j.grantedCanonicalIDs(fixtures.GoogleMCPResource)).To(ContainElement(fixtures.CapabilityGoogleChatSpaces))
+			selection := j.grantSelections()[j.workspace.ID]
+			Expect(selection.Full).To(BeTrue())
+			Expect(selection.GrantedCapabilityIDs).To(ContainElement(j.capabilityIDs(fixtures.CapabilityGoogleChatSpaces)[0]),
+				"Alice's grant read through the end-user API lists Manage spaces")
+		})
+	})
+
+	Context("when Alice approved Incident Timeline for Ops Copilot at Full (Journey 4)", func() {
+		var (
+			j           *workspaceJourney
+			logs        *bootstrap.BufferedLogCapture
+			ops         map[string]fixtures.PermissionSetResponseBody
+			pagerduty   *model.ThirdpartyOAuth2ProviderEntity
+			acknowledge string
+		)
+
+		BeforeEach(func() {
+			var logger *slog.Logger
+			logger, logs = bootstrap.NewBufferedJSONLogger(slog.LevelInfo)
+			j = newWorkspaceJourneyWith(newCapabilityEnvWithLogger(logger))
+			github := fixtures.OpsGitHubService(j.upstream.URL())
+			pagerduty = fixtures.PagerDutyService(j.upstream.URL())
+			for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{github, pagerduty} {
+				Expect(j.store.Services().Create(context.Background(), service)).To(Succeed())
+			}
+			for _, body := range fixtures.OpsGroupBodies(github.ID.String(), pagerduty.ID.String(), j.slack.ID.String()) {
+				if capabilityID := j.createGroup(body).CapabilityID(fixtures.CapabilityPagerDutyAcknowledge); capabilityID != "" {
+					acknowledge = capabilityID
+				}
+			}
+			ops = map[string]fixtures.PermissionSetResponseBody{}
+			for _, body := range fixtures.OpsSetBodies() {
+				ops[body.CanonicalID] = j.createSet(body)
+			}
+			j.seedSession(github, fixtures.GitHubReadScope, fixtures.GitHubRepoScope)
+			j.seedSession(pagerduty, fixtures.PagerDutyReadScope, fixtures.PagerDutyWriteScope)
+			j.agent = fixtures.AgentBody{
+				ClientID: "ops-copilot-" + id.NewAgentID().String()[:8], ConsentGranularity: "capabilities",
+				DisplayName: "Ops Copilot", Description: "Handles incidents",
+				PermissionSets: []fixtures.AgentPermissionSetBody{
+					{PermissionSetID: ops["github-repositories"].ID, RequirementType: "mandatory"},
+					{PermissionSetID: ops["incident-timeline"].ID, RequirementType: "optional"},
+					{PermissionSetID: ops["slack-notifications"].ID, RequirementType: "optional"},
+				},
+			}
+			j.agentID = j.createAgent(j.agent)
+			j.subjectToken = j.sign(map[string]any{"sub": j.user.String(), "azp": j.agentID.String()})
+			resp := j.userRequest(http.MethodPost, "/api/consent/agents/"+j.agentID.String()+"/grants", map[string]any{"granted_permission_sets": map[string]any{
+				ops["github-repositories"].ID: map[string]any{"full": true},
+				ops["incident-timeline"].ID:   map[string]any{"full": true},
+			}})
+			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+			Expect(j.permitScopes(fixtures.PagerDutyMCPResource)).To(Equal([]string{fixtures.PagerDutyReadScope}))
+			logs.Reset()
+		})
+
+		// Scenario US5.5 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 5)
+		It("widens a Full intent grant when the operator adds a capability to a set the agent entry does not list", func() {
+			timeline := fixtures.OpsSetBodies()[1]
+			timeline.Capabilities = append(timeline.Capabilities, fixtures.Optional(fixtures.CapabilityPagerDutyAcknowledge))
+			resp := j.adminRequest(http.MethodPut, "/api/permission-sets/"+ops["incident-timeline"].ID, timeline)
+			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+
+			Expect(j.permitScopes(fixtures.PagerDutyMCPResource)).To(Equal([]string{fixtures.PagerDutyReadScope, fixtures.PagerDutyWriteScope}),
+				"the next exchange for PagerDuty also requests incidents.write")
+			Expect(j.grantedCanonicalIDs(fixtures.PagerDutyMCPResource)).To(ContainElement(fixtures.CapabilityPagerDutyAcknowledge))
+
+			By("recording the authorizing act in the permission-set audit")
+			records, err := logs.Records()
+			Expect(err).NotTo(HaveOccurred())
+			var updated map[string]any
+			for _, record := range records {
+				if record["event"] == "permissionset.permission_set.updated" {
+					updated = record
+				}
+			}
+			Expect(updated).NotTo(BeNil())
+			Expect(updated["permission_set_id"]).To(Equal(ops["incident-timeline"].ID))
+			Expect(fmt.Sprint(updated["capabilities"])).To(ContainSubstring(acknowledge), "the record lists the added capability")
 		})
 	})
 })
