@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 529
+    "investigation_after": 532
   },
   "issues": [
     {
@@ -192,12 +192,6 @@
       "note": "Posted name-status/NUL rename union and exact ci.yml full override; screenshot reuse needs capture/PNG artifact, single worker and head-versus-merge provenance. Static source assessment only; maintenance-only candidate."
     },
     {
-      "number": 522,
-      "state": "resolution_recommended",
-      "updated_at": "2026-11-20",
-      "note": "Verified merged #524 at 1d637dcd allows main/release/* and recompiles workflow. Recommended closure of historical base-override rejection; #545 now owns #367. No later publication success claimed."
-    },
-    {
       "number": 516,
       "state": "commented",
       "updated_at": "2026-11-21",
@@ -226,12 +220,6 @@
       "state": "deferred",
       "updated_at": "2026-12-04",
       "note": "Assessed day-grouping dependency on #527. Define explicit timezone before locale display; preserve page order and merge boundary day. No standalone implementation or comment while timeline/API absent."
-    },
-    {
-      "number": 143,
-      "state": "commented",
-      "updated_at": "2026-12-04",
-      "note": "Dec4 run 47344045840 stops at seven root gosec findings (five G101, G304 tooling path, G117 credential serialization); posted static boundary triage. No later govulncheck/OSV result, reproduction, suppression or scanner edits."
     },
     {
       "number": 206,
@@ -274,6 +262,24 @@
       "state": "awaiting_clarification",
       "updated_at": "2026-12-04",
       "note": "Historical principal-policy compatibility remains unresolved; activity OpenAPI still absent. Main now contains domain_events ledger. Need read-port/projection contract before UI; prior identity-matching question remains in issue."
+    },
+    {
+      "number": 530,
+      "state": "commented",
+      "note": "Current identifiers already strings; only revoked typed. Posted actual upsert/replay/concurrent winner onboarding tests; coordinate #615 references and #632 representation. Baseline race tests pass; no implementation.",
+      "updated_at": "2026-12-05"
+    },
+    {
+      "number": 531,
+      "state": "commented",
+      "note": "Posted committed establishment/deletion marker sites. Reconnect retains ID/InitiatedAt; CreateIfAbsent can return winner, so carry actual committed outcome before reconnect projection. Baseline race tests pass; no onboarding.",
+      "updated_at": "2026-12-05"
+    },
+    {
+      "number": 532,
+      "state": "awaiting_clarification",
+      "note": "Asked first committed terminal rejection vs completed transient failures/repeat policy. Sweep repeats unrefreshable diagnostics; shared flight/rejection rereads need exclusion. Use RefreshRejectedAt commit for attention; preserve retry exclusion.",
+      "updated_at": "2026-12-05"
     }
   ],
   "fixes": [
@@ -319,11 +325,11 @@
     },
     {
       "issue": 606,
-      "pr": null,
-      "branch": "repo-assist/fix-issue-606-agent-label-claims",
+      "pr": 640,
+      "branch": "repo-assist/fix-issue-606-agent-label-claims-fee8e5fe0a701387",
       "status": "open",
-      "updated_at": "2026-12-04",
-      "note": "Command-mode implementation: Agent labels in shared local minting CEL, ADR/spec amendments and six E2E journeys. Draft publication pending. check/build/test/focused E2E passed; verify blocked by unchanged security findings and fixture import errors; docs lint has no added-line errors."
+      "updated_at": "2026-12-05",
+      "note": "Verified published draft #640, actual suffixed branch and head 0e41edbe. Prior command-mode validation retained in PR; no current check/status pass claimed. Do not duplicate."
     }
   ],
   "checks": [
@@ -364,39 +370,39 @@
       "follow_up": null
     },
     {
-      "area": "code",
-      "checked_at": "2026-12-04",
-      "result": "Reviewed #314 credential provenance and #527-529 timeline sources. Current main contains domain_events/consent.grant.revoked but no activity API. Posted concrete route/story/accessibility and revocation-projection constraints; #615 owns proposed historical names.",
-      "follow_up": null
-    },
-    {
-      "area": "tests",
-      "checked_at": "2026-12-04",
-      "result": "Maintained just test package override passed uncached race-enabled domain/domainevent/... and domain/consent on main. No frontend node_modules, browser audit, new API tests, build/static/full-gate or scanner run.",
-      "follow_up": null
-    },
-    {
       "area": "ci",
       "checked_at": "2026-12-04",
       "result": "Dec4 Security 47344045840 fails root gosec: seven findings. Fail-fast script prevents later govulncheck/OSV stages. Posted static triage without vulnerability reproduction or scanner/suppression changes.",
       "follow_up": "Maintainer review of finding boundaries and complete Security rerun still needed."
     },
     {
+      "area": "code",
+      "checked_at": "2026-12-05",
+      "result": "Assessed #314 provenance backlog and #530-532 typed ledger gaps against checkout 6efa684d. Submitted three producer/outcome investigations; grant changes overlap #615/#632 and refresh repeat policy needs decision.",
+      "follow_up": null
+    },
+    {
+      "area": "tests",
+      "checked_at": "2026-12-05",
+      "result": "Maintained just test package override passed uncached race-enabled consent, oauth2session and domainevent/retention packages. No source edits, build/static/full-gate, new onboarding or browser tests.",
+      "follow_up": null
+    },
+    {
       "area": "dependencies",
-      "checked_at": "2026-12-04",
-      "result": "Inspected open dependency-update inventory: grouped Go/docs/web security changes already merged; multiple further Dependabot PRs remain. Did not bundle cross-ecosystem/major changes without compatibility evidence or duplicate security updates.",
+      "checked_at": "2026-12-05",
+      "result": "Read monthly Dependabot grouping, live inventory and #592 workflow pins/#605 web diff. Existing ecosystem bundles cover updates; no compatibility-tested cross-ecosystem/major bundle justified.",
       "follow_up": null
     },
     {
       "area": "release",
-      "checked_at": "2026-12-04",
-      "result": "Latest release v0.2.7 published Dec4 12:32 UTC. Recent dependency changes already feed the active release process; no additional speculative release PR.",
+      "checked_at": "2026-12-05",
+      "result": "Live latest v0.2.11 published Dec4 17:36 UTC, containing merged #642 scanner restoration. No additional release PR or fresh complete Security result claimed.",
       "follow_up": null
     },
     {
       "area": "repo_assist_prs",
-      "checked_at": "2026-12-04",
-      "result": "Six open Repo Assist PRs remain; #461/#490 closed and removed from pending actions/memory. Preserved #432 known publication blocker. This run did not reread all check runs/statuses or claim current validation.",
+      "checked_at": "2026-12-05",
+      "result": "Seven live open Repo Assist PRs; command-mode #606 published as draft #640 with actual suffixed branch. No PR maintenance or check/status validation this run.",
       "follow_up": null
     }
   ],
@@ -408,6 +414,10 @@
     {
       "key": "close_issue:21",
       "completed_at": "2026-11-04"
+    },
+    {
+      "key": "close_issue:522",
+      "completed_at": "2026-12-05"
     }
   ],
   "priorities": [
@@ -418,8 +428,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #529",
-      "note": "Continue #530-#542 ledger/activity slices. Main now has domain_events; coordinate proposed historical references with #615 and #526 identity policy. Account for new #206 human tool-context requirement; avoid duplicate active stacks."
+      "item": "Resume oldest-first investigation after #532",
+      "note": "Continue #533-542; #530/#531 have producer/outcome plans and #532 awaits terminal/transient repeat policy. Coordinate #615/#632 and #526 identity/projection contract; do not duplicate active stacks."
     },
     {
       "task": 3,
