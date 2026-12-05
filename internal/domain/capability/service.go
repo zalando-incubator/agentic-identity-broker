@@ -44,7 +44,14 @@ type ServiceLookup interface {
 
 type cacheEntry struct {
 	capability storage.Capability
-	expiresAt  time.Time
+	// groupName is the name of the capability's group once GroupNames has loaded it.
+	groupName string
+	expiresAt time.Time
+}
+
+// GroupNames returns capability group names for the consent read models.
+type GroupNames interface {
+	GroupNames(ctx context.Context, groupIDs []id.CapabilityGroupID) (map[id.CapabilityGroupID]string, error)
 }
 
 const defaultCacheTTL = 60 * time.Second
@@ -281,6 +288,52 @@ func (s *Service) GetByIDs(ctx context.Context, ids []id.CapabilityID) ([]storag
 		}
 	}
 	return result, nil
+}
+
+// GroupNames returns the names of groupIDs. A name is served from the cached capabilities of its
+// group; on a miss the group is loaded and its name kept on those cache entries, which the
+// group's update invalidates.
+func (s *Service) GroupNames(ctx context.Context, groupIDs []id.CapabilityGroupID) (map[id.CapabilityGroupID]string, error) {
+	names := make(map[id.CapabilityGroupID]string, len(groupIDs))
+	now := time.Now()
+	var missing []id.CapabilityGroupID
+	s.mu.RLock()
+	generation := s.generation
+	for _, groupID := range groupIDs {
+		if _, done := names[groupID]; done || slices.Contains(missing, groupID) {
+			continue
+		}
+		found := false
+		for _, entry := range s.cache {
+			if entry.capability.GroupID == groupID && entry.groupName != "" && now.Before(entry.expiresAt) {
+				names[groupID] = entry.groupName
+				found = true
+				break
+			}
+		}
+		if !found {
+			missing = append(missing, groupID)
+		}
+	}
+	s.mu.RUnlock()
+	for _, groupID := range missing {
+		group, err := s.groups.Get(ctx, groupID)
+		if err != nil {
+			return nil, err
+		}
+		names[groupID] = group.Name
+		s.mu.Lock()
+		if s.generation == generation {
+			for capabilityID, entry := range s.cache {
+				if entry.capability.GroupID == groupID {
+					entry.groupName = group.Name
+					s.cache[capabilityID] = entry
+				}
+			}
+		}
+		s.mu.Unlock()
+	}
+	return names, nil
 }
 
 func (s *Service) invalidate(capabilities []storage.Capability) {

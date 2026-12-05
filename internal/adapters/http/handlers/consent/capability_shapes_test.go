@@ -23,7 +23,7 @@ import (
 )
 
 // grantResponseKeys are the members of the end-user GrantResponse (api/enduser/openapi.yaml).
-var grantResponseKeys = []string{"agent_id", "created_at", "granted_permission_sets", "id", "principal", "updated_at", "valid_until"}
+var grantResponseKeys = []string{"agent_id", "capability_selections", "created_at", "granted_permission_sets", "id", "principal", "updated_at", "valid_until"}
 
 func sortedKeys(object map[string]any) []string {
 	keys := make([]string, 0, len(object))
@@ -42,7 +42,7 @@ func withAgentRoute(req *http.Request, agentID id.AgentID, principalValue string
 }
 
 // API-003, US2.3: the grant request keeps its included-service map and the response renders
-// the included services the consent service derives, never capability IDs.
+// the included services the consent service derives.
 func TestCreateGrant_CapabilityModelKeepsRequestAndResponseShape(t *testing.T) {
 	t.Parallel()
 	agentID := id.NewAgentID()
@@ -67,9 +67,9 @@ func TestCreateGrant_CapabilityModelKeepsRequestAndResponseShape(t *testing.T) {
 			captured = req
 			return stored, nil
 		},
-		includedServicesFunc: func(_ context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
+		grantViewFunc: func(_ context.Context, grant *storage.UserGrant) (consent.GrantView, error) {
 			renderedGrant = grant
-			return map[id.PermissionSetID][]id.ServiceID{firstSet: {serviceA}, secondSet: {serviceB, serviceC}}, nil
+			return consent.GrantView{IncludedServices: map[id.PermissionSetID][]id.ServiceID{firstSet: {serviceA}, secondSet: {serviceB, serviceC}}}, nil
 		},
 	}
 	handler := NewGrantsHandler(service, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
@@ -97,7 +97,6 @@ func TestCreateGrant_CapabilityModelKeepsRequestAndResponseShape(t *testing.T) {
 		firstSet.String():  []any{serviceA.String()},
 		secondSet.String(): []any{serviceB.String(), serviceC.String()},
 	}, data["granted_permission_sets"])
-	assert.NotContains(t, rr.Body.String(), "capabilit")
 }
 
 func TestGetGrant_CapabilityModelKeepsResponseShape(t *testing.T) {
@@ -114,8 +113,8 @@ func TestGetGrant_CapabilityModelKeepsResponseShape(t *testing.T) {
 		getUserGrantsFunc: func(context.Context, id.Principal, id.AgentID) ([]*storage.UserGrant, error) {
 			return []*storage.UserGrant{grant}, nil
 		},
-		includedServicesFunc: func(context.Context, *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
-			return map[id.PermissionSetID][]id.ServiceID{setID: {serviceA, serviceB}}, nil
+		grantViewFunc: func(context.Context, *storage.UserGrant) (consent.GrantView, error) {
+			return consent.GrantView{IncludedServices: map[id.PermissionSetID][]id.ServiceID{setID: {serviceA, serviceB}}}, nil
 		},
 	}
 	handler := NewGrantsHandler(service, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
@@ -127,13 +126,12 @@ func TestGetGrant_CapabilityModelKeepsResponseShape(t *testing.T) {
 	var envelope map[string]map[string]any
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
 	data := envelope["data"]
-	assert.Equal(t, []string{"agent_id", "created_at", "granted_permission_sets", "id", "principal", "updated_at"}, sortedKeys(data),
+	assert.Equal(t, []string{"agent_id", "capability_selections", "created_at", "granted_permission_sets", "id", "principal", "updated_at"}, sortedKeys(data),
 		"an indefinite grant omits valid_until as before")
 	assert.Equal(t, map[string]any{setID.String(): []any{serviceA.String(), serviceB.String()}}, data["granted_permission_sets"])
-	assert.NotContains(t, rr.Body.String(), "capabilit")
 }
 
-func TestGrantHandlers_IncludedServicesFailureIsInternalError(t *testing.T) {
+func TestGrantHandlers_GrantViewFailureIsInternalError(t *testing.T) {
 	t.Parallel()
 	agentID := id.NewAgentID()
 	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: "user@example.com", AgentID: agentID,
@@ -144,8 +142,8 @@ func TestGrantHandlers_IncludedServicesFailureIsInternalError(t *testing.T) {
 			getUserGrantsFunc: func(context.Context, id.Principal, id.AgentID) ([]*storage.UserGrant, error) {
 				return []*storage.UserGrant{grant}, nil
 			},
-			includedServicesFunc: func(context.Context, *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
-				return nil, assert.AnError
+			grantViewFunc: func(context.Context, *storage.UserGrant) (consent.GrantView, error) {
+				return consent.GrantView{}, assert.AnError
 			},
 		}
 	}
@@ -207,7 +205,7 @@ func TestGetAgentDetail_CapabilityModelKeepsServiceScopesShape(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
 	require.Len(t, envelope.Data.PermissionSets, 1)
 	entry := envelope.Data.PermissionSets[0]
-	assert.Equal(t, []string{"permission_set", "requirement_type"}, sortedKeys(entry))
+	assert.Equal(t, []string{"capabilities", "permission_set", "requirement_type"}, sortedKeys(entry))
 	assert.Equal(t, "optional", entry["requirement_type"])
 	set, ok := entry["permission_set"].(map[string]any)
 	require.True(t, ok)
@@ -220,5 +218,4 @@ func TestGetAgentDetail_CapabilityModelKeepsServiceScopesShape(t *testing.T) {
 		{"service_id": serviceA.String(), "requirement_type": "optional"},
 		{"service_id": serviceB.String(), "requirement_type": "optional"},
 	}, envelope.Data.ServiceRequirements, "without agent requirements, eligibility lists the view's services with the set's requirement")
-	assert.NotContains(t, rr.Body.String(), "capabilit")
 }

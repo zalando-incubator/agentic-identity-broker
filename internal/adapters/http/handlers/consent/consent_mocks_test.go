@@ -1,6 +1,7 @@
 package consent
 
 import (
+	"encoding/json"
 	"context"
 	"testing"
 
@@ -28,15 +29,19 @@ func grantEntry(setID id.PermissionSetID, services ...id.ServiceID) storage.Gran
 	return testCapabilities.Grant(setID, services...)
 }
 
-// includedServices derives a grant's included services from testCapabilities, as
-// consent.Service.IncludedServices does from the capability store.
-func includedServices(grant *storage.UserGrant) map[id.PermissionSetID][]id.ServiceID {
+// grantView derives a grant's read model from testCapabilities, as consent.Service.GrantView
+// does from the capability store, for grants without Full intent.
+func grantView(grant *storage.UserGrant) consent.GrantView {
 	defs := testCapabilities.Definitions()
-	result := make(map[id.PermissionSetID][]id.ServiceID, len(grant.GrantedPermissionSets))
-	for _, entry := range grant.GrantedPermissionSets {
-		result[entry.PermissionSetID] = capability.IncludedServices(entry.GrantedCapabilityIDs, defs)
+	view := consent.GrantView{
+		IncludedServices:     make(map[id.PermissionSetID][]id.ServiceID, len(grant.GrantedPermissionSets)),
+		CapabilitySelections: make(map[id.PermissionSetID]consent.CapabilitySelectionView, len(grant.GrantedPermissionSets)),
 	}
-	return result
+	for _, entry := range grant.GrantedPermissionSets {
+		view.IncludedServices[entry.PermissionSetID] = capability.IncludedServices(entry.GrantedCapabilityIDs, defs)
+		view.CapabilitySelections[entry.PermissionSetID] = consent.CapabilitySelectionView{Full: entry.Full, GrantedCapabilityIDs: entry.GrantedCapabilityIDs}
+	}
+	return view
 }
 
 type mockConsentService struct {
@@ -47,14 +52,14 @@ type mockConsentService struct {
 	getAgentDelegationsFunc       func(ctx context.Context, principal id.Principal) ([]consent.AgentDelegation, error)
 	getUserGrantsFunc             func(ctx context.Context, principal id.Principal, agentID id.AgentID) ([]*storage.UserGrant, error)
 	requestedServiceCoverageFunc  func(ctx context.Context, principal id.Principal, agentID id.AgentID, serviceIDs []id.ServiceID) ([]consent.RequestedServiceStatus, error)
-	includedServicesFunc          func(ctx context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error)
+	grantViewFunc                 func(ctx context.Context, grant *storage.UserGrant) (consent.GrantView, error)
 }
 
-func (m *mockConsentService) IncludedServices(ctx context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
-	if m.includedServicesFunc != nil {
-		return m.includedServicesFunc(ctx, grant)
+func (m *mockConsentService) GrantView(ctx context.Context, grant *storage.UserGrant) (consent.GrantView, error) {
+	if m.grantViewFunc != nil {
+		return m.grantViewFunc(ctx, grant)
 	}
-	return includedServices(grant), nil
+	return grantView(grant), nil
 }
 
 func (m *mockConsentService) RequestedServiceCoverage(ctx context.Context, principal id.Principal, agentID id.AgentID, serviceIDs []id.ServiceID) ([]consent.RequestedServiceStatus, error) {
@@ -122,4 +127,17 @@ func newMockAgentsService(t *testing.T) *mockAgentsService {
 func (m *mockAgentsService) GetAgentDelegations(ctx context.Context, principal id.Principal) ([]consent.AgentDelegation, error) {
 	args := m.Called(ctx, principal)
 	return args.Get(0).([]consent.AgentDelegation), args.Error(1)
+}
+
+// serviceSelections states included-service arrays in the grant request's raw form.
+func serviceSelections(selections map[string][]string) map[string]json.RawMessage {
+	raw := make(map[string]json.RawMessage, len(selections))
+	for setID, services := range selections {
+		encoded, err := json.Marshal(services)
+		if err != nil {
+			panic(err)
+		}
+		raw[setID] = encoded
+	}
+	return raw
 }
