@@ -29,7 +29,7 @@ func TestReconcileCanonicalNestedReferencesOnBothBranchesAndReplay(t *testing.T)
 			permissionID, fallbackPermissionID := id.NewPermissionSetID(), id.NewPermissionSetID()
 			services := []id.ServiceID{serviceID, fallbackServiceID}
 			permissionIDs := []id.PermissionSetID{permissionID, fallbackPermissionID}
-			a := &storage.Agent{ID: id.NewAgentID(), ExternalID: ptr.To(id.ExternalID("registry")), DisplayName: "Canonical Agent", Description: "Definition", CreatedAt: time.Date(2026, 1, 1, 1, 2, 3, 123456789, time.FixedZone("offset", 3600)), UpdatedAt: time.Date(2026, 1, 1, 2, 3, 4, 987654321, time.FixedZone("offset", 3600))}
+			a := &storage.Agent{ID: id.NewAgentID(), ExternalID: ptr.To(id.ExternalID("registry")), DisplayName: "Canonical Agent", Description: "Definition", ConsentGranularity: storage.ConsentGranularityServices, CreatedAt: time.Date(2026, 1, 1, 1, 2, 3, 123456789, time.FixedZone("offset", 3600)), UpdatedAt: time.Date(2026, 1, 1, 2, 3, 4, 987654321, time.FixedZone("offset", 3600))}
 			validator := canonicalPermissionSetValidator{ids: map[string]id.PermissionSetID{"canonical-permission": permissionID}, canonicalIDs: map[id.PermissionSetID]string{permissionID: "canonical-permission"}, sets: map[id.PermissionSetID]*storage.PermissionSet{}}
 			for i, service := range services {
 				a.ServiceRequirements = append(a.ServiceRequirements, storage.ServiceRequirement{ServiceID: service, RequirementType: storage.RequirementTypeOptional})
