@@ -41,6 +41,22 @@ type AgentPermissionSetEntry struct {
 	Capabilities    []CapabilityEntry  `json:"capabilities,omitempty"`
 }
 
+// ConsentGranularity selects the consent screen an agent's users see. It never changes what a
+// grant means.
+type ConsentGranularity string
+
+const (
+	// ConsentGranularityServices shows the per-service consent screen.
+	ConsentGranularityServices ConsentGranularity = "services"
+	// ConsentGranularityCapabilities shows Read-only mode, presets and capability checkboxes.
+	ConsentGranularityCapabilities ConsentGranularity = "capabilities"
+)
+
+// Valid reports whether g is a known Consent Granularity.
+func (g ConsentGranularity) Valid() bool {
+	return g == ConsentGranularityServices || g == ConsentGranularityCapabilities
+}
+
 // Agent represents an AI agent registered in the identity broker.
 // An agent can request delegated permissions from users to access third-party services.
 type Agent struct {
@@ -59,10 +75,12 @@ type Agent struct {
 	AllowedScopes        []string                  `json:"allowed_scopes" db:"allowed_scopes"`
 	// ClientURIs holds pre-registered Client ID Metadata Document URLs.
 	// Each entry must be a valid HTTPS URL, globally unique across all agents.
-	ClientURIs     []string             `json:"client_uris,omitempty" db:"-"`
-	ObjectMetadata model.ObjectMetadata `json:"-" db:"-"`
-	CreatedAt      time.Time            `json:"created_at" db:"created_at"`
-	UpdatedAt      time.Time            `json:"updated_at" db:"updated_at"`
+	ClientURIs []string `json:"client_uris,omitempty" db:"-"`
+	// ConsentGranularity is empty only before the agents domain derives it for a write.
+	ConsentGranularity ConsentGranularity   `json:"consent_granularity" db:"consent_granularity"`
+	ObjectMetadata     model.ObjectMetadata `json:"-" db:"-"`
+	CreatedAt          time.Time            `json:"created_at" db:"created_at"`
+	UpdatedAt          time.Time            `json:"updated_at" db:"updated_at"`
 }
 
 // Validate performs validation on the Agent entity.
@@ -89,6 +107,9 @@ func (a *Agent) validateFields() error {
 	}
 	if a.ClientID != nil && len(a.ClientURIs) > 0 {
 		return errors.New("agent cannot have both client_id and client_uris set: client mode must be unambiguous")
+	}
+	if a.ConsentGranularity != "" && !a.ConsentGranularity.Valid() {
+		return fmt.Errorf("consent_granularity must be %q or %q", ConsentGranularityServices, ConsentGranularityCapabilities)
 	}
 	if a.DisplayName == "" {
 		return errors.New("display_name is required")
@@ -227,12 +248,13 @@ func (a *Agent) Copy() *Agent {
 	}
 
 	copy := &Agent{
-		ID:             a.ID,
-		DisplayName:    a.DisplayName,
-		Description:    a.Description,
-		ObjectMetadata: a.ObjectMetadata,
-		CreatedAt:      a.CreatedAt,
-		UpdatedAt:      a.UpdatedAt,
+		ID:                 a.ID,
+		DisplayName:        a.DisplayName,
+		Description:        a.Description,
+		ObjectMetadata:     a.ObjectMetadata,
+		ConsentGranularity: a.ConsentGranularity,
+		CreatedAt:          a.CreatedAt,
+		UpdatedAt:          a.UpdatedAt,
 	}
 
 	if a.CanonicalID != nil {

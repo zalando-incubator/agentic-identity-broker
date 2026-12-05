@@ -157,7 +157,7 @@ func (f *evaluationFixture) newService(t *testing.T) *AccessEvaluationService {
 	providerService := newTestProviderService(f.serviceRepo)
 	psService := permissionset.NewPermissionSetService(f.psRepo, f.grantRepo, slog.Default())
 	t.Cleanup(psService.Close)
-	consentService := consent.NewService(f.agentRepo, providerService, f.grantRepo, nil, nil, nil, slog.Default())
+	consentService := consent.NewService(f.agentRepo, providerService, f.grantRepo, nil, nil, psService, slog.Default()).WithCapabilities(f.capabilities)
 	resolver, err := NewGrantResolver(jwtValidator, celEvaluator, providerService, consentService, psService, f.agentRepo, "https://broker.example.com/")
 	require.NoError(t, err)
 	svc, err := NewAccessEvaluationService(resolver.WithCapabilities(f.capabilities), f.canonical)
@@ -527,6 +527,13 @@ func TestAccessEvaluation_ClassifiesOutcomes(t *testing.T) {
 				storagedomain.CapabilityEntry{CapabilityID: undefined, RequirementType: storagedomain.RequirementTypeOptional})
 			f.grant.GrantedPermissionSets[1].GrantedCapabilityIDs = append(f.grant.GrantedPermissionSets[1].GrantedCapabilityIDs, undefined)
 		}, kind: DecisionDeny, detail: DetailGrantPermissionSetMissing},
+		{name: "explicit entry lacking a capability now mandatory denies as missing", setup: func(f *evaluationFixture) {
+			f.agent.PermissionSets[1].Capabilities = []storagedomain.CapabilityEntry{
+				{CapabilityID: testCapabilities.ID(f.writerPSID, f.service.ID), RequirementType: storagedomain.RequirementTypeOptional},
+				{CapabilityID: testCapabilities.ID(f.writerPSID, f.otherSvcID), RequirementType: storagedomain.RequirementTypeMandatory},
+			}
+			f.grant.GrantedPermissionSets[0] = testCapabilities.Grant(f.writerPSID, f.service.ID)
+		}, kind: DecisionDeny, detail: DetailGrantPermissionSetMissing},
 		{name: "excluded service requirement denies", setup: func(f *evaluationFixture) {
 			f.agent.ServiceRequirements = f.agent.ServiceRequirements[1:]
 		}, kind: DecisionDeny, detail: DetailGrantServiceRequirementExcluded},
@@ -719,4 +726,26 @@ func TestAccessEvaluation_UngrantedCapabilityContributesNothing(t *testing.T) {
 	}, refs)
 	assert.NotContains(t, refs, testCapabilities.ID(f.writerPSID, f.service.ID).String())
 	assert.Equal(t, []GrantService{{ID: f.otherSvcID.String(), Scopes: []string{}}}, decision.Context.PermissionSets[0].Services)
+}
+
+func TestAccessEvaluation_PermitResolvesFullIntent(t *testing.T) {
+	t.Parallel()
+	f := newEvaluationFixture(t)
+	f.grant.GrantedPermissionSets[0] = storagedomain.GrantedPermissionSetEntry{PermissionSetID: f.writerPSID, Full: true}
+
+	decision := f.newService(t).Evaluate(context.Background(), f.request(t), f.token(t, nil))
+
+	require.Equal(t, DecisionPermit, decision.Kind)
+	refs := make([]string, 0, len(decision.Context.GrantedCapabilities))
+	for _, ref := range decision.Context.GrantedCapabilities {
+		refs = append(refs, ref.ID)
+	}
+	assert.ElementsMatch(t, []string{
+		testCapabilities.ID(f.writerPSID, f.service.ID).String(),
+		testCapabilities.ID(f.writerPSID, f.otherSvcID).String(),
+		testCapabilities.ID(f.readerPSID, f.service.ID).String(),
+	}, refs, "a Full entry projects its resolved capabilities")
+	assert.Equal(t, []string{"read:repo"}, decision.Context.Resource.Scopes)
+	assert.True(t, f.grant.GrantedPermissionSets[0].Full)
+	assert.Empty(t, f.grant.GrantedPermissionSets[0].GrantedCapabilityIDs, "the stored grant keeps its Full form")
 }

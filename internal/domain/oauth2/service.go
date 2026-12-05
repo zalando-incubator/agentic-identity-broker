@@ -265,7 +265,8 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 
 	switch consentStatus.Reason {
 	case ports.ConsentReady:
-	case ports.ConsentGrantMissing, ports.ConsentGrantExpired, ports.ConsentPermissionSetUndeclared, ports.ConsentCapabilityStale:
+	case ports.ConsentGrantMissing, ports.ConsentGrantExpired, ports.ConsentPermissionSetUndeclared, ports.ConsentCapabilityStale,
+		ports.ConsentMandatoryCapabilityMissing:
 	case ports.ConsentIncludedSessionMissing, ports.ConsentIncludedSessionUnusable:
 		if s.logger != nil {
 			reason := "session_missing"

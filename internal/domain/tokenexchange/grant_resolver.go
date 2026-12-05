@@ -335,10 +335,11 @@ func authorizationRef(principal id.Principal, agentID id.AgentID, grant *storage
 	return ref
 }
 
-// resolveGrantCoverage resolves the grant's permission sets and capability definitions and
-// applies the shared servicescope coverage rule for the requested service (FR-011, FR-012).
-// A permission set or capability the agent no longer declares, and a granted capability its set
-// no longer includes or that has no definition, fail closed. Structural failures return an
+// resolveGrantCoverage resolves the grant's permission sets and capability definitions, resolves
+// Full intent in grant's entries in place, and applies the shared servicescope coverage rule for
+// the requested service (FR-011, FR-012). A permission set or capability the agent no longer
+// declares, a granted capability its set no longer includes or that has no definition, and an
+// explicit entry lacking a capability now mandatory for the agent fail closed. Structural failures return an
 // error; coverage failures return their diagnostic detail.
 func (r *GrantResolver) resolveGrantCoverage(
 	ctx context.Context,
@@ -370,14 +371,19 @@ func (r *GrantResolver) resolveGrantCoverage(
 	for _, ps := range resolvedSets {
 		psIndex[ps.ID] = ps
 	}
-	if capabilityID, found := servicescope.FirstUndeclaredCapability(agent, grant.GrantedPermissionSets, psIndex); found {
-		return nil, nil, nil, DetailNone, undeclared(capabilityID)
-	}
+	// Full intent resolution needs the definitions, so they load before the undeclared check.
 	defs, err := capability.Resolve(ctx, r.capabilities, capability.ReferencedIDs(resolvedSets, grant.GrantedPermissionSets))
 	if err != nil {
 		return nil, nil, nil, DetailNone, NewServerErrorWithCause("failed to resolve capabilities", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
 	}
+	grant.GrantedPermissionSets = capability.ResolveGrantEntries(agent, grant.GrantedPermissionSets, psIndex, defs)
+	if capabilityID, found := servicescope.FirstUndeclaredCapability(agent, grant.GrantedPermissionSets, psIndex); found {
+		return nil, nil, nil, DetailNone, undeclared(capabilityID)
+	}
 	if capabilityID, stale := servicescope.FirstStaleCapability(grant.GrantedPermissionSets, psIndex, defs); stale {
+		return nil, nil, nil, DetailNone, missing(capabilityID)
+	}
+	if capabilityID, absent := servicescope.FirstMissingMandatoryCapability(agent, grant.GrantedPermissionSets, psIndex, defs); absent {
 		return nil, nil, nil, DetailNone, missing(capabilityID)
 	}
 

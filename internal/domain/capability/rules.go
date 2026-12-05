@@ -170,7 +170,7 @@ func IncludedServices(grantedIDs []id.CapabilityID, defs Definitions) []id.Servi
 }
 
 // UncoveredRequirements returns the agent's required services that no capability consent can
-// grant (EffectiveForAgent) of any declared set needs. sets must hold every declared set the
+// grant (EffectiveWithinRequirements) of any declared set needs. sets must hold every declared set the
 // caller resolved.
 func UncoveredRequirements(agent *storage.Agent, sets map[id.PermissionSetID]*storage.PermissionSet, defs Definitions) []id.ServiceID {
 	if len(agent.ServiceRequirements) == 0 {
@@ -182,7 +182,7 @@ func UncoveredRequirements(agent *storage.Agent, sets map[id.PermissionSetID]*st
 		if !ok {
 			continue
 		}
-		for _, candidate := range EffectiveForAgent(agent, set, entry, defs) {
+		for _, candidate := range EffectiveWithinRequirements(agent, set, entry, defs) {
 			if definition, ok := defs[candidate.CapabilityID]; ok {
 				for _, serviceID := range definition.ServiceIDs() {
 					covered[serviceID] = true
@@ -200,7 +200,7 @@ func UncoveredRequirements(agent *storage.Agent, sets map[id.PermissionSetID]*st
 }
 
 // UngrantableMandatorySets returns the sets the agent declares as mandatory that have no
-// capability consent can grant (EffectiveForAgent). Consent requires at least one included
+// capability consent can grant (EffectiveWithinRequirements). Consent requires at least one included
 // service for a mandatory set, so such an agent could never be granted. Sets missing from sets
 // are left to the caller's existence check.
 func UngrantableMandatorySets(agent *storage.Agent, sets map[id.PermissionSetID]*storage.PermissionSet, defs Definitions) []id.PermissionSetID {
@@ -210,7 +210,7 @@ func UngrantableMandatorySets(agent *storage.Agent, sets map[id.PermissionSetID]
 		if !ok || !entry.RequirementType.IsMandatory() {
 			continue
 		}
-		if len(EffectiveForAgent(agent, set, entry, defs)) == 0 {
+		if len(EffectiveWithinRequirements(agent, set, entry, defs)) == 0 {
 			ungrantable = append(ungrantable, set.ID)
 		}
 	}
@@ -264,4 +264,110 @@ func EffectiveWithinRequirements(agent *storage.Agent, set *storage.PermissionSe
 		}
 	}
 	return within
+}
+
+var (
+	// ErrEmptySelection means a capability selection lists no capability.
+	ErrEmptySelection = errors.New("no capability is selected")
+	// ErrDuplicateCapability means a capability selection lists a capability twice.
+	ErrDuplicateCapability = errors.New("capability is selected more than once")
+	// ErrCapabilityNotOffered means a capability selection lists a capability the agent may
+	// not request in the set.
+	ErrCapabilityNotOffered = errors.New("capability is not offered")
+	// ErrMandatoryCapabilityNotSelected means a capability selection leaves out a capability
+	// mandatory for the agent.
+	ErrMandatoryCapabilityNotSelected = errors.New("mandatory capability is not selected")
+)
+
+// SelectionError names the capability that makes a selection invalid.
+type SelectionError struct {
+	CapabilityID id.CapabilityID
+	Err          error
+}
+
+func (e *SelectionError) Error() string {
+	if e.CapabilityID.IsZero() {
+		return e.Err.Error()
+	}
+	return e.Err.Error() + ": " + e.CapabilityID.String()
+}
+
+func (e *SelectionError) Unwrap() error { return e.Err }
+
+// ValidateSelection checks an explicit capability selection against the capabilities offered
+// for a set (FR-008): non-empty, no duplicates, only offered capabilities, and every mandatory
+// one. It reports the first offending capability.
+func ValidateSelection(offered []EffectiveCapability, ids []id.CapabilityID) error {
+	if len(ids) == 0 {
+		return &SelectionError{Err: ErrEmptySelection}
+	}
+	seen := make(map[id.CapabilityID]bool, len(ids))
+	for _, capabilityID := range ids {
+		if seen[capabilityID] {
+			return &SelectionError{CapabilityID: capabilityID, Err: ErrDuplicateCapability}
+		}
+		seen[capabilityID] = true
+		if !Contains(offered, capabilityID) {
+			return &SelectionError{CapabilityID: capabilityID, Err: ErrCapabilityNotOffered}
+		}
+	}
+	if missing, ok := MissingMandatory(offered, ids); ok {
+		return &SelectionError{CapabilityID: missing, Err: ErrMandatoryCapabilityNotSelected}
+	}
+	return nil
+}
+
+// IsFullSelection reports whether ids equals the offered capabilities as a set (FR-004).
+func IsFullSelection(offered []EffectiveCapability, ids []id.CapabilityID) bool {
+	if len(offered) == 0 || len(ids) != len(offered) {
+		return false
+	}
+	seen := make(map[id.CapabilityID]bool, len(ids))
+	for _, capabilityID := range ids {
+		if seen[capabilityID] || !Contains(offered, capabilityID) {
+			return false
+		}
+		seen[capabilityID] = true
+	}
+	return true
+}
+
+// MissingMandatory returns the first offered capability mandatory for the agent that ids
+// lacks (FR-012).
+func MissingMandatory(offered []EffectiveCapability, ids []id.CapabilityID) (id.CapabilityID, bool) {
+	for _, candidate := range offered {
+		if candidate.RequirementType.IsMandatory() && !slices.Contains(ids, candidate.CapabilityID) {
+			return candidate.CapabilityID, true
+		}
+	}
+	return id.CapabilityID{}, false
+}
+
+// ResolveGrantEntries returns copies of the stored grant entries with Full intent resolved
+// (FR-011). An explicit entry keeps its capability IDs. A Full entry keeps Full and lists the
+// agent's offered capabilities of the set in set order, or none when the agent no longer
+// declares the set or the set is missing, so callers fail closed as for an undeclared set.
+// Resolved entries are for reading only and must never be written back.
+func ResolveGrantEntries(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet, defs Definitions) []storage.GrantedPermissionSetEntry {
+	resolved := make([]storage.GrantedPermissionSetEntry, 0, len(entries))
+	for _, entry := range entries {
+		out := storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, Full: entry.Full}
+		if !entry.Full {
+			out.GrantedCapabilityIDs = slices.Clone(entry.GrantedCapabilityIDs)
+			resolved = append(resolved, out)
+			continue
+		}
+		out.GrantedCapabilityIDs = []id.CapabilityID{}
+		set, found := sets[entry.PermissionSetID]
+		index := slices.IndexFunc(agent.PermissionSets, func(declared storage.AgentPermissionSetEntry) bool {
+			return declared.PermissionSetID == entry.PermissionSetID
+		})
+		if found && set != nil && index >= 0 {
+			for _, candidate := range EffectiveWithinRequirements(agent, set, agent.PermissionSets[index], defs) {
+				out.GrantedCapabilityIDs = append(out.GrantedCapabilityIDs, candidate.CapabilityID)
+			}
+		}
+		resolved = append(resolved, out)
+	}
+	return resolved
 }

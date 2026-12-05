@@ -121,3 +121,64 @@ func TestCoverDuplicateEntryUsesFinalInclusion(t *testing.T) {
 	entries := []storage.GrantedPermissionSetEntry{entry(readSetID, githubID), entry(readSetID, jiraID)}
 	assert.Equal(t, CoverageServiceOmitted, Cover(castAgent(), entries, sets, defs, githubID).Failure)
 }
+
+func TestCoverResolvedFullIntent(t *testing.T) {
+	defs := castDefinitions()
+
+	t.Run("a resolved Full entry covers like the explicit entry it resolves to", func(t *testing.T) {
+		sets := castPermissionSets()
+		resolved := capability.ResolveGrantEntries(castAgent(), []storage.GrantedPermissionSetEntry{{PermissionSetID: readSetID, Full: true}}, sets, defs)
+		assert.Equal(t, Cover(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, sets, defs, githubID),
+			Cover(castAgent(), resolved, sets, defs, githubID))
+	})
+
+	t.Run("a Full entry for a set the agent no longer declares fails closed", func(t *testing.T) {
+		sets := castPermissionSets()
+		agent := castAgent()
+		agent.PermissionSets = slices.DeleteFunc(agent.PermissionSets, func(e storage.AgentPermissionSetEntry) bool { return e.PermissionSetID == readSetID })
+		resolved := capability.ResolveGrantEntries(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: readSetID, Full: true}}, sets, defs)
+		_, undeclared := FirstUndeclaredCapability(agent, resolved, sets)
+		assert.True(t, undeclared)
+		assert.Equal(t, CoveragePermissionSetMissing, Cover(agent, resolved, sets, defs, githubID).Failure)
+	})
+
+	t.Run("a Full entry drops a capability removed from its set without failing closed", func(t *testing.T) {
+		sets := castPermissionSets()
+		removed := id.NewCapabilityID()
+		sets[readSetID] = &storage.PermissionSet{ID: readSetID, Capabilities: []storage.CapabilityEntry{
+			{CapabilityID: capabilityFor(readSetID, githubID), RequirementType: storage.RequirementTypeOptional},
+		}}
+		stored := []storage.GrantedPermissionSetEntry{{PermissionSetID: readSetID, Full: true}}
+		resolved := capability.ResolveGrantEntries(castAgent(), stored, sets, defs)
+		assert.NotContains(t, resolved[0].GrantedCapabilityIDs, removed)
+		_, stale := FirstStaleCapability(resolved, sets, defs)
+		assert.False(t, stale)
+		assert.Equal(t, CoverageSatisfied, Cover(castAgent(), resolved, sets, defs, githubID).Failure)
+	})
+}
+
+func TestFirstMissingMandatoryCapability(t *testing.T) {
+	defs := castDefinitions()
+	sets := castPermissionSets()
+	mandatoryCapability := id.NewCapabilityID()
+	defs[mandatoryCapability] = storage.Capability{ID: mandatoryCapability, CanonicalID: "github-issues-write",
+		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: githubID, Scopes: []string{"repo"}}}}
+	sets[readSetID] = &storage.PermissionSet{ID: readSetID, Capabilities: []storage.CapabilityEntry{
+		{CapabilityID: capabilityFor(readSetID, githubID), RequirementType: storage.RequirementTypeOptional},
+		{CapabilityID: mandatoryCapability, RequirementType: storage.RequirementTypeMandatory},
+	}}
+	explicit := []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}
+
+	missing, ok := FirstMissingMandatoryCapability(castAgent(), explicit, sets, defs)
+	assert.True(t, ok)
+	assert.Equal(t, mandatoryCapability, missing)
+	assert.Equal(t, CoveragePermissionSetMissing, Cover(castAgent(), explicit, sets, defs, githubID).Failure)
+
+	full := capability.ResolveGrantEntries(castAgent(), []storage.GrantedPermissionSetEntry{{PermissionSetID: readSetID, Full: true}}, sets, defs)
+	_, ok = FirstMissingMandatoryCapability(castAgent(), full, sets, defs)
+	assert.False(t, ok, "a Full entry never lacks a mandatory capability")
+
+	withMandatory := []storage.GrantedPermissionSetEntry{{PermissionSetID: readSetID, GrantedCapabilityIDs: []id.CapabilityID{capabilityFor(readSetID, githubID), mandatoryCapability}}}
+	_, ok = FirstMissingMandatoryCapability(castAgent(), withMandatory, sets, defs)
+	assert.False(t, ok)
+}
