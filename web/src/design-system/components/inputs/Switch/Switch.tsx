@@ -28,15 +28,24 @@ const switchContainerVariants = cva(
         lg: 'h-7 w-14 focus:ring-offset-2',
       },
       variant: {
-        primary:
-          'focus:ring-trust-deep data-[checked=true]:bg-trust-deep data-[checked=false]:bg-neutral-300',
-        success:
-          'focus:ring-success-primary data-[checked=true]:bg-success-primary data-[checked=false]:bg-neutral-300',
+        primary: 'focus:ring-trust-deep',
+        success: 'focus:ring-success-primary',
+      },
+      // Headless UI replaces a data-checked prop with its own empty attribute, so the track
+      // colour follows the checked prop instead of a data selector.
+      checked: {
+        true: '',
+        false: 'bg-neutral-300',
       },
     },
+    compoundVariants: [
+      { variant: 'primary', checked: true, class: 'bg-trust-deep' },
+      { variant: 'success', checked: true, class: 'bg-success-primary' },
+    ],
     defaultVariants: {
       size: 'md',
       variant: 'primary',
+      checked: false,
     },
   },
 );
@@ -145,9 +154,8 @@ export const Switch = React.forwardRef<HTMLDivElement, SwitchProps>(
               disabled={disabled}
               id={id}
               aria-label={ariaLabel}
-              data-checked={checked}
               className={cn(
-                switchContainerVariants({ size, variant }),
+                switchContainerVariants({ size, variant, checked }),
                 disabled && 'opacity-50 cursor-not-allowed',
               )}
             >
