@@ -3,8 +3,8 @@ version: "2"
 # Enforces the lint-checkable rules of coding-standards/LOGGING.md and
 # coding-standards/OPENTELEMETRY.md (issue #357). `just lint` runs this configuration with the
 # custom binary from .custom-gcl.yml, which adds the telemetrylint module plugin.
-# `just lint-rules` proves that a deliberate violation of each rule fails the lint
-# (tools/lintrules/testdata).
+# It then proves that a deliberate violation of each rule fails the lint
+# (tools/lintrules, with the fixtures in tools/lintrules/testdata).
 #
 # It also enables code-quality linters that are not part of a coding standard (issue #653).
 
