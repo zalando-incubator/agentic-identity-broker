@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -166,6 +167,24 @@ func consentToken(t *testing.T, decision *ports.AuthorizationDecision) string {
 	return consent.Query().Get("session_token")
 }
 
+// tamperedToken changes one character in the middle of a compact JWE's ciphertext. A character
+// there carries six significant bits, unlike the last one, whose padding bits a decoder ignores.
+func tamperedToken(t *testing.T, token string) string {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	require.Len(t, parts, 5, "the session token is a compact JWE")
+	ciphertext := []byte(parts[3])
+	require.NotEmpty(t, ciphertext)
+	i := len(ciphertext) / 2
+	if ciphertext[i] == 'A' {
+		ciphertext[i] = 'B'
+	} else {
+		ciphertext[i] = 'A'
+	}
+	parts[3] = string(ciphertext)
+	return strings.Join(parts, ".")
+}
+
 // Authorization with requested services from specs/055-incremental-service-authorization
 // (FR-002–FR-003, FR-007–FR-008, FR-019; SR-001–SR-003).
 func TestHandleAuthorizationRequestedServices(t *testing.T) {
@@ -248,7 +267,7 @@ func TestHandleAuthorizationRequestedServices(t *testing.T) {
 		token := consentToken(t, f.authorize(t, req))
 		tampered := f.continuation(f.request("openid profile "+requestedGitHub), token)
 		requireAuthorizationError(t, f.authorize(t, tampered), "access_denied", "authorization session is invalid or expired")
-		requireAuthorizationError(t, f.authorize(t, f.continuation(req, token[:len(token)-2]+"xx")), "access_denied", "authorization session is invalid or expired")
+		requireAuthorizationError(t, f.authorize(t, f.continuation(req, tamperedToken(t, token))), "access_denied", "authorization session is invalid or expired")
 
 		decision, err := f.svc.HandleAuthorization(context.Background(), f.continuation(req, token), id.Principal("mallory@example.com"))
 		require.NoError(t, err)
