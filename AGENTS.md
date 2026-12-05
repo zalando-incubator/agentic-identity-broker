@@ -219,6 +219,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261125-154231 | `adrs/20261125-154231-service-accounts-stored-jwt.md` | Service accounts on third-party services: stored JWT checked for form only and never verified (not a Principle I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050` |
 | 20261127-130441 | `adrs/20261127-130441-object-labels-annotations.md` | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts; strict `jsontext` decoding, reserved `agenticidentitybroker.dev` prefix, per-resource write semantics, migrations `051` and `052`, no runtime effect; extends `047-unique-agent-external-id-reconcile` |
 | 20261127-190555 | `adrs/20261127-190555-capability-model.md` | Capability groups and capabilities compose permission sets; agent entries tighten; grants store capability IDs; fail-closed exchange; required permit/OPA member `granted_capabilities` (partly supersedes `048-authzen-delegation-pip` §§ 4–5); migration `055`; Admin API 4.0.0, End-User API 2.2.0 |
+| 20261205-134251 | `adrs/20261205-134251-consent-capability-selection.md` | Proposed: capability selection on consent; Full Intent resolved at read time, widened only by audited operator changes; missing mandatory capability fails closed; per-agent Consent Granularity; `/delegations/:agentId`; migrations `058`/`059`; End-User API 2.3.0, Admin API 4.1.0; extends `20261127-190555-capability-model`, superseding its § 4 marker sketch and "until #580" limit |
 | 20261118-125900-domain-events-as-typed-log-records | `adrs/20261118-125900-domain-events-as-typed-log-records.md` | Typed audit records for selected domain events enter the ledger after commit |
 | 20261106-141214 | `adrs/20261106-141214-service-session-recovery-return.md` | Service-page recovery return (`/sessions/<identifier>`); rejected sessions follow ADR 046 (Feature 055) |
 | 20261106-141214 | `adrs/20261106-141214-virtual-service-scopes.md` | Virtual service scopes, shared usability/coverage in `domain/servicescope/` and access-token-only refresh narrowing (Feature 055) |
@@ -231,7 +232,7 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 
 | Term | Definition |
 |---|---|
-| **Agent** | AI agent with optional client ID and client metadata document URLs. |
+| **Agent** | AI agent with optional client ID and client metadata document URLs, and a Consent Granularity. |
 | **External ID** | Optional nonempty, globally unique Agent governance identifier, matched literally; collection PUT reconciles by it without changing UUID identity. |
 | **Agent Reconciliation** | Reconcile is the canonical term for applying an Agent definition by External ID while preserving UUID identity; upsert and create-or-update are aliases for this operation. The `ReconcileUnchanged` outcome means no-op/replay: no write or mutation audit, with stored timestamps preserved. |
 | **Subject Category** | `agent` only for a raw `sub` exactly equal to the audience-selected target UUID that is signed and verified, or unverified with a predicate binding `subject_token.sub`; another registered agent's UUID is a rejected cross-agent request; otherwise `human`. |
@@ -239,12 +240,19 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Agent-Subject Token** | Impersonated broker token from self-agent issuance: reserved `sub == agent_id == target UUID`, no category claim. Detected by the boolean CEL detector `agent_subject_expression` (a replacement must reference `subject_token.sub`); rejected by third-party exchange and subject-token approval authentication before human-state access. |
 | **ThirdpartyOAuth2Service** | External OAuth2 provider with credentials and scopes. |
 | **Capability Group** | Aggregate root owning Capabilities; the operator's catalogue unit with no runtime meaning. |
-| **Capability** | One thing an agent may do: required, globally unique canonical ID (the policy key), `read_only` classification, and Capability Service Scopes; canonical ID and services are fixed at creation. |
+| **Capability** | One thing an agent may do: required, globally unique canonical ID (the policy key), unverified `read_only` classification that Read-only Mode acts on, and Capability Service Scopes; canonical ID and services are fixed at creation. |
 | **Capability Service Scope** | A Capability's `{service_id, scopes[]}`; scopes may be empty only for a scope-less service. Replaces the permission-set ServiceScope. |
 | **Capability Entry** | `{capability_id, requirement_type}` in a Permission Set or an agent's permission-set entry. |
 | **Effective Capability** | The agent entry's capability list, or every set entry when it lists none; mandatory if either entry says so. Owned by `capability.Effective`. |
+| **Offered Capability** | Effective Capability needing no service outside the agent's service requirements; owned by `capability.EffectiveWithinRequirements`. Consent offers these, the Full preset is all of them, and Full Intent resolves to them. |
 | **PermissionSet** | Bundle of Capability Entries that agents declare and users consent to; scopes per service are the union of its capabilities' scopes. |
-| **UserGrant** | User delegation of permission sets to an agent, storing explicit granted capability IDs per set. One per user-agent pair. |
+| **UserGrant** | User delegation of permission sets to an agent, storing per set either explicit granted capability IDs or Full Intent, never both. One per user-agent pair. Users see it as a **Delegation**. |
+| **GrantedPermissionSetEntry** | One granted set: explicit `granted_capability_ids` or `"full": true`. `grant_permission_set_missing` also fires when an explicit entry lacks a now-mandatory capability. Readers resolve Full Intent and never write the resolved copy back. |
+| **Capability Selection** | User's per-set choice, `{"full": true}` or `{"granted_capability_ids": [...]}`; non-empty, unique, offered, includes every mandatory capability, else `400 invalid capability selection`. Not permission-set inclusion, not the SPA's preserved consent selection. |
+| **Full Intent** | Stored widening contract: every Offered Capability, resolved at read time. Operator additions to the agent entry, or to a set whose entry lists none, widen it, attributed by their audit records. Stored for `{"full": true}` or a capability-form selection equal to Full; never for the included-service form. |
+| **Capability Preset** | Derived per-set screen state Read-only, Full or Custom; never stored. The Full preset is a selection, distinct from Full Intent. |
+| **Read-only Mode** | Global consent switch applying each set's Read-only preset (read-only plus mandatory); state on, off or Partly. Keeps mandatory write capabilities and names them. |
+| **Consent Granularity** | Agent attribute `services` or `capabilities` selecting the consent screen; derived when omitted (`capabilities` if any entry lists capabilities). Never changes grant meaning. |
 | **AuthorizationSessionClaims** | JWE-sealed authorization context with a 10-minute TTL. |
 | **UserSession** | Authenticated OAuth2 session with encrypted tokens. |
 | **Principal** | Authenticated user identity from the configured pre-authentication source. |
