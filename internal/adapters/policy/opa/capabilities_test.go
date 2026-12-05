@@ -42,6 +42,17 @@ func TestRestrictedCapabilitiesRejectEveryRemovedBuiltin(t *testing.T) {
 	}
 }
 
+func TestRemovedBuiltinInsidePrintRejectsTheCandidate(t *testing.T) {
+	_, rej := compileSources(t, map[string]string{
+		"/decision.rego": "package aib.broker.impersonation\n\nimport rego.v1\n\ndefault result := {\"action\": \"deny\"}\n\n" +
+			"result := {\"action\": \"allow\"} if {\n\tprint(http.send({\"method\": \"GET\", \"url\": \"http://127.0.0.1:1\"}))\n\ttrue\n}\n",
+	})
+	require.NotNil(t, rej, "print statements are erased before the compiler checks functions")
+	assert.Equal(t, reasonProhibitedBuiltin, rej.reason)
+	assert.Equal(t, "http.send", rej.builtin)
+	assert.Equal(t, "/decision.rego", rej.module)
+}
+
 func TestRestrictedCapabilitiesKeepClockBuiltins(t *testing.T) {
 	compiled, rej := compileSources(t, map[string]string{
 		"/decision.rego": "package aib.broker.impersonation\n\nimport rego.v1\n\n" +

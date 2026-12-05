@@ -57,7 +57,13 @@ func TestBundleDownloadsAreTraced(t *testing.T) {
 			for _, span := range requests {
 				assert.Equal(t, trace.SpanKindClient, span.SpanKind())
 				assert.False(t, ids[span.Parent().SpanID()], "a download is wrapped once")
-				for _, attr := range span.Attributes() {
+				assert.NotContains(t, span.Status().Description, "SYNTHETIC")
+				attrs := span.Attributes()
+				for _, event := range span.Events() {
+					assert.NotContains(t, event.Name, "SYNTHETIC")
+					attrs = append(attrs, event.Attributes...)
+				}
+				for _, attr := range attrs {
 					assert.NotContains(t, attr.Value.String(), "SYNTHETIC")
 				}
 			}

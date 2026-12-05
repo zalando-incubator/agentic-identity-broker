@@ -1,6 +1,7 @@
 package opa
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/open-policy-agent/opa/v1/ast"
@@ -51,12 +52,47 @@ type candidateCompilation struct {
 // disabled. A call to a removed built-in in any module, reachable or not, is prohibited_builtin.
 func compileCandidate(modules map[string]*ast.Module) (*candidateCompilation, *rejection) {
 	caps, removed := restrictedCapabilities()
+	if rej := removedBuiltinCall(modules, removed); rej != nil {
+		return nil, rej
+	}
 	compiler := ast.NewCompiler().WithCapabilities(caps).WithEnablePrintStatements(false)
 	compiler.Compile(modules)
 	if compiler.Failed() {
 		return nil, classifyCompileErrors(compiler.Errors, removed)
 	}
 	return &candidateCompilation{compiler: compiler}, nil
+}
+
+// removedBuiltinCall finds a call to a removed built-in before the compiler erases print
+// statements, which would drop a call nested in a print argument unchecked.
+func removedBuiltinCall(modules map[string]*ast.Module, removed map[string]bool) *rejection {
+	paths := make([]string, 0, len(modules))
+	for path := range modules {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		var name string
+		ast.NewGenericVisitor(func(x any) bool {
+			operator := ""
+			switch node := x.(type) {
+			case *ast.Expr:
+				if node.IsCall() {
+					operator = node.Operator().String()
+				}
+			case ast.Call:
+				operator = node[0].String()
+			}
+			if removed[operator] {
+				name = operator
+			}
+			return name != ""
+		}).Walk(modules[path])
+		if name != "" {
+			return &rejection{reason: reasonProhibitedBuiltin, builtin: name, module: path}
+		}
+	}
+	return nil
 }
 
 func classifyCompileErrors(errs ast.Errors, removed map[string]bool) *rejection {
