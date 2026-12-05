@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -40,8 +41,10 @@ func TestEvaluate(t *testing.T) {
 		assert.False(t, outcome.Satisfied)
 		assert.Equal(t, UsabilityUnusableDefinitive, outcome.Baseline, "the baseline checks the configured required scopes")
 		assert.Equal(t, []Candidate{
-			{PermissionSetID: readSetID, SuppliedRequiredScopes: []string{"repo", "user:email"}, Usability: UsabilityUnusableDefinitive},
-			{PermissionSetID: triageSetID, SuppliedRequiredScopes: []string{"repo"}, Usability: UsabilityUsable},
+			{PermissionSetID: readSetID, SuppliedRequiredScopes: []string{"repo", "user:email"}, Usability: UsabilityUnusableDefinitive,
+				Capabilities: []CoveringCapability{{CapabilityID: capabilityFor(readSetID, githubID), SuppliedRequiredScopes: []string{"repo", "user:email"}}}},
+			{PermissionSetID: triageSetID, SuppliedRequiredScopes: []string{"repo"}, Usability: UsabilityUsable,
+				Capabilities: []CoveringCapability{{CapabilityID: capabilityFor(triageSetID, githubID), SuppliedRequiredScopes: []string{"repo"}}}},
 		}, outcome.Candidates)
 	})
 
@@ -140,4 +143,28 @@ func TestEvaluate(t *testing.T) {
 		assert.Equal(t, CoverageScopeIntersectionEmpty, outcome.Failure)
 		assert.False(t, outcome.Satisfied)
 	})
+}
+
+func TestEvaluateCoveringCapabilities(t *testing.T) {
+	sets, defs := castPermissionSets(), castDefinitions()
+	setID := id.MustParsePermissionSetID("770e8400-e29b-41d4-a716-446655440009")
+	view, write, other := id.NewCapabilityID(), id.NewCapabilityID(), id.NewCapabilityID()
+	defs[view] = storage.Capability{ID: view, CanonicalID: "github-view", ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: githubID, Scopes: []string{"user:email"}}}}
+	defs[write] = storage.Capability{ID: write, CanonicalID: "github-write", ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: githubID, Scopes: []string{"repo", "admin:org"}}}}
+	defs[other] = storage.Capability{ID: other, CanonicalID: "jira-read", ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: jiraID, Scopes: []string{"read:jira-work"}}}}
+	sets[setID] = &storage.PermissionSet{ID: setID, Capabilities: []storage.CapabilityEntry{
+		{CapabilityID: view, RequirementType: storage.RequirementTypeOptional},
+		{CapabilityID: write, RequirementType: storage.RequirementTypeOptional},
+		{CapabilityID: other, RequirementType: storage.RequirementTypeOptional},
+	}}
+	agent := castAgent()
+	agent.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: setID, RequirementType: storage.RequirementTypeOptional}}
+
+	outcome := Evaluate(agent, nil, sets, defs, githubID, SessionSnapshot{Usability: UsabilityMissing})
+
+	require.Len(t, outcome.Candidates, 1)
+	assert.Equal(t, []CoveringCapability{
+		{CapabilityID: view, SuppliedRequiredScopes: []string{"user:email"}},
+		{CapabilityID: write, SuppliedRequiredScopes: []string{"repo"}},
+	}, outcome.Candidates[0].Capabilities, "each capability needing the service supplies its share of the required scopes; jira-read does not need GitHub")
 }

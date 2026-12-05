@@ -41,6 +41,15 @@ type Candidate struct {
 	PermissionSetID        id.PermissionSetID
 	SuppliedRequiredScopes []string
 	Usability              Usability
+	// Capabilities are the set's capabilities that need the service, each with the required
+	// scopes it supplies, so a capability screen can gate on the checked ones.
+	Capabilities []CoveringCapability
+}
+
+// CoveringCapability is one capability of a candidate set that needs a requested service.
+type CoveringCapability struct {
+	CapabilityID           id.CapabilityID
+	SuppliedRequiredScopes []string
 }
 
 // Outcome is the evaluation of one requested service against a grant selection.
@@ -123,6 +132,7 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 			PermissionSetID:        set.ID,
 			SuppliedRequiredScopes: supplied,
 			Usability:              snapshot.For(effectiveContribution(agent, serviceID, contribution)),
+			Capabilities:           coveringCapabilities(granted, defs, serviceID, required, fixed),
 		})
 	}
 
@@ -134,6 +144,28 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 	outcome.Usability = snapshot.For(coverage.EffectiveScopes)
 	outcome.Satisfied = outcome.Selected && outcome.RequiredScopesCovered && outcome.Usability == UsabilityUsable
 	return outcome
+}
+
+// coveringCapabilities lists the granted capabilities that need serviceID with the fixed required
+// scopes each supplies, by the contribution rule of candidateContribution.
+func coveringCapabilities(granted []id.CapabilityID, defs capability.Definitions, serviceID id.ServiceID, required []string, fixed bool) []CoveringCapability {
+	var covering []CoveringCapability
+	for _, capabilityID := range granted {
+		scopes, needs := defs[capabilityID].ScopesFor(serviceID)
+		if !needs {
+			continue
+		}
+		supplied := []string{}
+		if fixed {
+			for _, scope := range required {
+				if slices.Contains(scopes, scope) {
+					supplied = append(supplied, scope)
+				}
+			}
+		}
+		covering = append(covering, CoveringCapability{CapabilityID: capabilityID, SuppliedRequiredScopes: supplied})
+	}
+	return covering
 }
 
 // candidateContribution returns the scopes for serviceID of the capabilities that a consent for

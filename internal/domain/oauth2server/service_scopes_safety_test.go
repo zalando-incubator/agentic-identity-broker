@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
-	dstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -180,7 +179,7 @@ func TestRefreshScopeNarrowingResolvesFullIntent(t *testing.T) {
 	grants := f.provider.fositeStorage.verifier.(*testConsentVerifier).grants
 	grant, err := grants.FindByPrincipalAndAgent(context.Background(), id.Principal("user@example.com"), f.agent.ID)
 	require.NoError(t, err)
-	grant.GrantedPermissionSets[0] = dstorage.GrantedPermissionSetEntry{PermissionSetID: grant.GrantedPermissionSets[0].PermissionSetID, Full: true}
+	grant.GrantedPermissionSets[0] = storage.GrantedPermissionSetEntry{PermissionSetID: grant.GrantedPermissionSets[0].PermissionSetID, Full: true}
 	require.NoError(t, grants.Update(context.Background(), grant))
 
 	refreshed, err := f.refresh(issued.RefreshToken, "read offline_access "+githubScope)

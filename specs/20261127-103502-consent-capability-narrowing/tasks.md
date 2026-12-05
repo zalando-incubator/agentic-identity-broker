@@ -405,11 +405,11 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
       - the capability-level gate unions `covering_capabilities[].supplied_required_scopes` over the checked capabilities in included covering sets;
       - the per-set gate of the `services` screen is unchanged;
       - the group heading still names the requested service.
-- [ ] T083 [P] [US2] Add covering-capability tests to `internal/domain/consent/service_requested_services_test.go` and `internal/domain/servicescope/evaluate_test.go`: per-capability `supplied_required_scopes` follow the `ForIncludedServices` contribution rule, and `validateRequestedServices` evaluates the resolved selection (`data-model.md` `CoveringCapability.CapabilityID`, `CoveringCapability.SuppliedRequiredScopes`; research R9)
+- [X] T083 [P] [US2] Add covering-capability tests to `internal/domain/consent/service_requested_services_test.go` and `internal/domain/servicescope/evaluate_test.go`: per-capability `supplied_required_scopes` follow the `ForIncludedServices` contribution rule, and `validateRequestedServices` evaluates the resolved selection (`data-model.md` `CoveringCapability.CapabilityID`, `CoveringCapability.SuppliedRequiredScopes`; research R9)
 
 ### Implementation for User Story 2
 
-- [ ] T084 [US2] Compute covering capabilities in `internal/domain/servicescope/evaluate.go` and `internal/domain/consent/requested_services.go`, and render `covering_capabilities` in the requested-services coverage of `internal/adapters/http/handlers/consent/agent_detail_handler.go` (`data-model.md` `CoveringCapability.CapabilityID`, `CoveringCapability.SuppliedRequiredScopes`; research R9, D1)
+- [X] T084 [US2] Compute covering capabilities in `internal/domain/servicescope/evaluate.go` and `internal/domain/consent/requested_services.go`, and render `covering_capabilities` in the requested-services coverage of `internal/adapters/http/handlers/consent/agent_detail_handler.go` (`data-model.md` `CoveringCapability.CapabilityID`, `CoveringCapability.SuppliedRequiredScopes`; research R9, D1)
 - [ ] T085 [US2] Add the expanded row to `web/src/components/consent/CapabilitySetCard.tsx`: the `Accordion` expand control ("Show what {preset} includes" / "Hide details"), group headings, capability checkboxes with locked mandatory entries, and the Custom badge (FR-001, FR-003, US2.1, US2.2)
 - [ ] T086 [US2] Add the capability-level gate to `web/src/components/consent/requestedServiceGate.ts` next to the per-set gate, use it on the capability screen, and keep the requested-service heading in `RequestedServiceGroup.tsx` (research R9, D4)
 - [ ] T087 [US2] Run the web tests and the US2 E2E scenarios, and confirm that US2.1–US2.4 pass with the State C screenshot (SC-004)
@@ -426,11 +426,11 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T088 [P] [US3] Add a narrowed-grant case to `internal/domain/tokenexchange/evaluation_test.go`. For the US2.2 explicit IDs, the requested Google scopes are `calendar.readonly calendar.events drive.readonly chat.messages.readonly`, capped by the service-requirement ceiling, and `granted_capabilities` holds the four references sorted by canonical ID (US3.1, US3.3, SR-001)
+- [X] T088 [P] [US3] Add a narrowed-grant case to `internal/domain/tokenexchange/evaluation_test.go`. For the US2.2 explicit IDs, the requested Google scopes are `calendar.readonly calendar.events drive.readonly chat.messages.readonly`, capped by the service-requirement ceiling, and `granted_capabilities` holds the four references sorted by canonical ID (US3.1, US3.3, SR-001)
 
 ### Implementation for User Story 3
 
-- [ ] T089 [US3] Correct `internal/domain/tokenexchange/` only if T088 fails after Phase 2.5. Keep the permit, OPA input and token-exchange response shapes unchanged (API-002, SR-001)
+- [X] T089 [US3] Correct `internal/domain/tokenexchange/` only if T088 fails after Phase 2.5. Keep the permit, OPA input and token-exchange response shapes unchanged (API-002, SR-001)
 - [ ] T090 [US3] Run `ginkgo -v --label-filter='capability-selection && grant-context' ./tests/e2e/` and `--label-filter='capability-selection'`. Confirm that US3.1–US3.3 pass, with every mapped tool of a withheld capability denied and every granted one allowed (SC-003, quickstart.md § 3)
 
 **Checkpoint**: Enforcement is verified at the gateway, and US3.1–US3.3 pass.
