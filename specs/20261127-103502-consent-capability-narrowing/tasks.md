@@ -42,8 +42,8 @@ The story phases then add the capability screen, enforcement checks, the delegat
 
 **Purpose**: Give Full intent resolution one owner before feature work (plan.md, Design and Implementation Approach step 1; research R2). Commit this phase separately, ahead of the feature commits.
 
-- [ ] T001 Move `effectiveWithinRequirements` from `internal/domain/consent/service.go` into `internal/domain/capability/rules.go` as exported `EffectiveWithinRequirements(agent, set, agentEntry, defs)`, unchanged in behavior, update its callers in `internal/domain/consent/`, and move its existing tests into `internal/domain/capability/rules_test.go` (research R2, data-model.md § Pure rules)
-- [ ] T002 Run `just check` and `just test` and confirm that no existing test changed beyond the import move; commit as a behavior-neutral refactor (Phase 0 review discipline)
+- [X] T001 Move `effectiveWithinRequirements` from `internal/domain/consent/service.go` into `internal/domain/capability/rules.go` as exported `EffectiveWithinRequirements(agent, set, agentEntry, defs)`, unchanged in behavior, update its callers in `internal/domain/consent/`, and move its existing tests into `internal/domain/capability/rules_test.go` (research R2, data-model.md § Pure rules)
+- [X] T002 Run `just check` and `just test` and confirm that no existing test changed beyond the import move; commit as a behavior-neutral refactor (Phase 0 review discipline)
 
 **Checkpoint**: Refactor committed on its own, all existing tests pass, no behavior change.
 

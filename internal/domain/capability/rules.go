@@ -217,3 +217,25 @@ func ReferencedIDs(sets []*storage.PermissionSet, entries []storage.GrantedPermi
 	}
 	return ids
 }
+
+// EffectiveWithinRequirements returns the agent's effective capabilities of set. An agent with
+// service requirements can only be granted services among them, so capabilities that need
+// any other service are left out, as consent ignored set services outside the requirements
+// before capabilities existed.
+func EffectiveWithinRequirements(agent *storage.Agent, set *storage.PermissionSet, entry storage.AgentPermissionSetEntry, defs Definitions) []EffectiveCapability {
+	effective := Effective(set, entry)
+	if len(agent.ServiceRequirements) == 0 {
+		return effective
+	}
+	required := make(map[id.ServiceID]bool, len(agent.ServiceRequirements))
+	for _, requirement := range agent.ServiceRequirements {
+		required[requirement.ServiceID] = true
+	}
+	within := make([]EffectiveCapability, 0, len(effective))
+	for _, candidate := range effective {
+		if !slices.ContainsFunc(defs[candidate.CapabilityID].ServiceIDs(), func(serviceID id.ServiceID) bool { return !required[serviceID] }) {
+			within = append(within, candidate)
+		}
+	}
+	return within
+}
