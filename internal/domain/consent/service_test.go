@@ -3126,3 +3126,28 @@ func TestService_GrantConsentAuditCarriesGrantedCapabilityIDs(t *testing.T) {
 	assert.NotContains(t, logs.String(), "PRIVATE_TOKEN_SENTINEL", "no credential reaches the audit buffer")
 	assert.NotContains(t, logs.String(), "refresh")
 }
+
+func TestService_VerifyAgentAccessResolvesFullIntent(t *testing.T) {
+	principal := id.Principal("alice@example.com")
+	google, zoom := id.NewServiceID(), id.NewServiceID()
+	setID := id.NewPermissionSetID()
+	set := testCapabilities.Set(setID, "Google Workspace", capabilitytest.ServiceScope{ServiceID: google}, capabilitytest.ServiceScope{ServiceID: zoom})
+	agent := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Workspace Assistant", Description: "d",
+		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID, RequirementType: storage.RequirementTypeMandatory}}}
+	stored := &storage.UserGrant{ID: id.NewGrantID(), Principal: principal, AgentID: agent.ID,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, Full: true}}}
+	repo := &mockGrantRepo{findByPrincipalAndAgentFunc: func(context.Context, id.Principal, id.AgentID) (*storage.UserGrant, error) {
+		return stored, nil
+	}}
+	agents := &mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agent.ID: agent}}
+	sets := &mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{setID: set}}
+	service := newTestService(agents, nil, repo, nil, nil, sets, nil)
+
+	grant, err := service.VerifyAgentAccess(context.Background(), principal, agent.ID)
+
+	require.NoError(t, err)
+	require.Len(t, grant.GrantedPermissionSets, 1)
+	assert.True(t, grant.GrantedPermissionSets[0].Full)
+	assert.Equal(t, []id.CapabilityID{testCapabilities.ID(setID, google), testCapabilities.ID(setID, zoom)}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
+	assert.Empty(t, stored.GrantedPermissionSets[0].GrantedCapabilityIDs, "the stored grant keeps its Full form")
+}

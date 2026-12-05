@@ -30,8 +30,13 @@ type testConsentVerifier struct {
 
 func newTestGrantVerifier(agents ports.AgentRepository) *testConsentVerifier {
 	grants := memory.NewUserGrantRepository()
-	return &testConsentVerifier{consent.NewService(agents, nil, grants, nil, memory.NewRefreshTokenSessionStore(), nil, testSlogger()).WithCapabilities(scopeCatalog), grants}
+	return &testConsentVerifier{consent.NewService(agents, nil, grants, nil, memory.NewRefreshTokenSessionStore(), scopePermissionSetQuerier{}, testSlogger()).WithCapabilities(scopeCatalog), grants}
 }
+
+// scopePermissionSetQuerier serves scopePermissionSets to consent, which resolves Full intent.
+type scopePermissionSetQuerier struct{ scopePermissionSets }
+
+func (scopePermissionSetQuerier) ValidateIDs(context.Context, []id.PermissionSetID) error { return nil }
 
 func seedTestGrant(t *testing.T, verifier grantVerifier, agentID id.AgentID, principal id.Principal) {
 	t.Helper()

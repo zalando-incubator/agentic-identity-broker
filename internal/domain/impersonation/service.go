@@ -304,7 +304,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, req *Req
 			detail = tokenexchange.DetailGrantExpired
 		case ports.ConsentPermissionSetUndeclared:
 			detail = tokenexchange.DetailGrantPermissionSetUndeclared
-		case ports.ConsentCapabilityStale:
+		case ports.ConsentCapabilityStale, ports.ConsentMandatoryCapabilityMissing:
 			detail = tokenexchange.DetailGrantPermissionSetMissing
 		case ports.ConsentIncludedSessionMissing:
 			detail = tokenexchange.DetailConsentIncludedSessionMissing

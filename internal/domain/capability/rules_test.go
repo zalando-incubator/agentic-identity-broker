@@ -205,3 +205,132 @@ func TestEffectiveWithinRequirements(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateSelection(t *testing.T) {
+	f := newFixture()
+	offered := []EffectiveCapability{effective(f.view, mandatory), effective(f.edit, optional)}
+	other := id.NewCapabilityID()
+
+	tests := []struct {
+		name    string
+		ids     []id.CapabilityID
+		wantErr error
+		wantID  id.CapabilityID
+	}{
+		{"valid subset with every mandatory capability", []id.CapabilityID{f.view.ID}, nil, id.CapabilityID{}},
+		{"valid full selection in any order", []id.CapabilityID{f.edit.ID, f.view.ID}, nil, id.CapabilityID{}},
+		{"empty", nil, ErrEmptySelection, id.CapabilityID{}},
+		{"duplicate", []id.CapabilityID{f.view.ID, f.view.ID}, ErrDuplicateCapability, f.view.ID},
+		{"outside the offered capabilities", []id.CapabilityID{f.view.ID, other}, ErrCapabilityNotOffered, other},
+		{"capability needing a service outside the requirements is not offered", []id.CapabilityID{f.view.ID, f.post.ID}, ErrCapabilityNotOffered, f.post.ID},
+		{"missing mandatory", []id.CapabilityID{f.edit.ID}, ErrMandatoryCapabilityNotSelected, f.view.ID},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateSelection(offered, tt.ids)
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, tt.wantErr)
+			var selectionErr *SelectionError
+			require.ErrorAs(t, err, &selectionErr)
+			assert.Equal(t, tt.wantID, selectionErr.CapabilityID)
+		})
+	}
+}
+
+func TestIsFullSelection(t *testing.T) {
+	f := newFixture()
+	offered := []EffectiveCapability{effective(f.view, mandatory), effective(f.edit, optional)}
+
+	assert.True(t, IsFullSelection(offered, []id.CapabilityID{f.view.ID, f.edit.ID}))
+	assert.True(t, IsFullSelection(offered, []id.CapabilityID{f.edit.ID, f.view.ID}))
+	assert.False(t, IsFullSelection(offered, []id.CapabilityID{f.view.ID}))
+	assert.False(t, IsFullSelection(offered, []id.CapabilityID{f.view.ID, f.edit.ID, f.post.ID}))
+	assert.False(t, IsFullSelection(offered, []id.CapabilityID{f.view.ID, f.view.ID}))
+	assert.False(t, IsFullSelection(nil, nil))
+}
+
+func TestMissingMandatory(t *testing.T) {
+	f := newFixture()
+	offered := []EffectiveCapability{effective(f.view, optional), effective(f.edit, mandatory), effective(f.post, mandatory)}
+
+	missing, ok := MissingMandatory(offered, []id.CapabilityID{f.view.ID})
+	assert.True(t, ok)
+	assert.Equal(t, f.edit.ID, missing)
+
+	missing, ok = MissingMandatory(offered, []id.CapabilityID{f.edit.ID, f.view.ID})
+	assert.True(t, ok)
+	assert.Equal(t, f.post.ID, missing)
+
+	_, ok = MissingMandatory(offered, []id.CapabilityID{f.post.ID, f.edit.ID})
+	assert.False(t, ok)
+}
+
+func TestResolveGrantEntries(t *testing.T) {
+	f := newFixture()
+	calendar := set(entry(f.view, mandatory), entry(f.edit, optional), entry(f.post, optional))
+	undeclared := set(entry(f.view, optional))
+	sets := map[id.PermissionSetID]*storage.PermissionSet{calendar.ID: calendar, undeclared.ID: undeclared}
+	explicit := storage.GrantedPermissionSetEntry{PermissionSetID: calendar.ID, GrantedCapabilityIDs: []id.CapabilityID{f.edit.ID, f.view.ID}}
+	full := storage.GrantedPermissionSetEntry{PermissionSetID: calendar.ID, Full: true}
+
+	tests := []struct {
+		name    string
+		agent   *storage.Agent
+		entries []storage.GrantedPermissionSetEntry
+		want    []storage.GrantedPermissionSetEntry
+	}{
+		{"explicit entry is unchanged",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{explicit},
+			[]storage.GrantedPermissionSetEntry{explicit}},
+		{"full without an agent capability list resolves to the set in set order",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{full},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, Full: true, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.edit.ID, f.post.ID}}}},
+		{"full with an agent capability list resolves to the listed capabilities",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID,
+				Capabilities: []storage.CapabilityEntry{entry(f.post, optional), entry(f.view, mandatory)}}}},
+			[]storage.GrantedPermissionSetEntry{full},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, Full: true, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.post.ID}}}},
+		{"full within service requirements leaves out capabilities needing another service",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}},
+				ServiceRequirements: []storage.ServiceRequirement{{ServiceID: f.google}}},
+			[]storage.GrantedPermissionSetEntry{full},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, Full: true, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.edit.ID}}}},
+		{"full for an undeclared set resolves to no capabilities",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: undeclared.ID, Full: true}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: undeclared.ID, Full: true, GrantedCapabilityIDs: []id.CapabilityID{}}}},
+		{"full for a missing set resolves to no capabilities",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: id.MustParsePermissionSetID("00000000-0000-4000-8000-000000000009"), Full: true}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: id.MustParsePermissionSetID("00000000-0000-4000-8000-000000000009"), Full: true, GrantedCapabilityIDs: []id.CapabilityID{}}}},
+		{"entry order is kept",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: undeclared.ID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}}, full},
+			[]storage.GrantedPermissionSetEntry{
+				{PermissionSetID: undeclared.ID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}},
+				{PermissionSetID: calendar.ID, Full: true, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.edit.ID, f.post.ID}}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ResolveGrantEntries(tt.agent, tt.entries, sets, f.defs)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestResolveGrantEntriesDoesNotAliasStoredEntries(t *testing.T) {
+	f := newFixture()
+	calendar := set(entry(f.view, mandatory))
+	stored := []storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}}}
+	agent := &storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}}
+
+	resolved := ResolveGrantEntries(agent, stored, map[id.PermissionSetID]*storage.PermissionSet{calendar.ID: calendar}, f.defs)
+	resolved[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
+
+	assert.Equal(t, f.view.ID, stored[0].GrantedCapabilityIDs[0])
+}

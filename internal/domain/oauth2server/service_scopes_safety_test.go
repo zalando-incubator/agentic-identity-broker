@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	dstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -168,4 +169,22 @@ func TestRefreshScopeSecurityRecordClassifications(t *testing.T) {
 			require.NoError(t, err, "every refusal leaves the same credential valid for retry")
 		})
 	}
+}
+
+func TestRefreshScopeNarrowingResolvesFullIntent(t *testing.T) {
+	f := newServiceScopeFixture(t, slog.New(slog.DiscardHandler))
+	code, err := f.authorize(t, "read offline_access "+githubScope)
+	require.NoError(t, err)
+	issued, err := f.exchange(code)
+	require.NoError(t, err)
+	grants := f.provider.fositeStorage.verifier.(*testConsentVerifier).grants
+	grant, err := grants.FindByPrincipalAndAgent(context.Background(), id.Principal("user@example.com"), f.agent.ID)
+	require.NoError(t, err)
+	grant.GrantedPermissionSets[0] = dstorage.GrantedPermissionSetEntry{PermissionSetID: grant.GrantedPermissionSets[0].PermissionSetID, Full: true}
+	require.NoError(t, grants.Update(context.Background(), grant))
+
+	refreshed, err := f.refresh(issued.RefreshToken, "read offline_access "+githubScope)
+
+	require.NoError(t, err, "a Full entry covers the service its resolved capabilities need")
+	require.NotNil(t, refreshed)
 }
