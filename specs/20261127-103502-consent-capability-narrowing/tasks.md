@@ -134,7 +134,7 @@ The story phases then add the capability screen, enforcement checks, the delegat
       - the 2.3.0 key sets of `UserGrant` (with `capability_selections`), the agent detail (with `consent_granularity`), `CapabilityOffer` and `CoveringPermissionSet`;
       - the decoding of `CapabilitySelection`, including every `400` row of contracts/enduser-api.md § 2.
       (contracts/enduser-api.md § 5, US2.4)
-- [ ] T015 [P] Add Admin contract tests to `internal/adapters/http/handlers/admin/agents_handler_test.go` and `agents_reconcile_test.go`:
+- [X] T015 [P] Add Admin contract tests to `internal/adapters/http/handlers/admin/agents_handler_test.go` and `agents_reconcile_test.go`:
       - the derived value for a definition with and without capability lists;
       - the explicit value;
       - re-derivation when a `PUT` omits the member;
@@ -321,7 +321,7 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
 - [X] T062 Resolve Full entries in `grantReferencesService` in `internal/adapters/storage/memory/user_grants.go` through `capability.ResolveGrantEntries`. Give the memory `UserGrantRepository` `WithAgentRepository(ports.AgentRepository)` and `WithPermissionSetRepository(ports.PermissionSetRepository)`, and wire them in `newMemoryAdapter` in `internal/adapters/storage/factory.go` as the memory `PermissionSetRepository` is wired (FR-011, research R2, R3)
 - [X] T063 Encode and decode the `full` member in `internal/adapters/storage/postgres/user_grants.go` without changing any query (`data-model.md` `GrantedPermissionSetEntry.Full`; research R1, R3)
 - [X] T064 Store and read `consent_granularity` in `internal/adapters/storage/memory/agent_repository.go` and `internal/adapters/storage/postgres/agent_repository.go`, listing the column explicitly in every agent query (DB-002, AGENTS.md explicit SQL columns; `data-model.md` `Agent.ConsentGranularity`)
-- [ ] T065 Decode the three-state `consent_granularity` member and render it in `internal/adapters/http/handlers/admin/agents_handler.go`, mapping `null` and unknown values to `400 validation failed` (contracts/admin-api.md, FR-014, Principle VI)
+- [X] T065 Decode the three-state `consent_granularity` member and render it in `internal/adapters/http/handlers/admin/agents_handler.go`, mapping `null` and unknown values to `400 validation failed` (contracts/admin-api.md, FR-014, Principle VI)
 - [X] T066 Update the end-user consent handlers. Handlers decode and render only (contracts/enduser-api.md §§ 1–3, Principle VI):
       - `internal/adapters/http/handlers/consent/grants_handler.go`: decode both request forms, reject mixed or malformed objects, map `ErrInvalidCapabilitySelection` to `400 invalid capability selection`, and render `capability_selections`;
       - `agent_detail_handler.go`: render `capabilities[]` and `consent_granularity`.
