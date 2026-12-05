@@ -44,7 +44,7 @@ Expected, mapped to the spec:
 
 - **US2.4**: a selection that omits *View events*, adds a capability outside the agent's list, or repeats one returns `400 invalid capability selection`, and the previous grant is unchanged.
 - **US3.1–US3.3**: for the US2.2 grant, `calendar_create_event` is forwarded and `drive_share_file` is denied before the MCP target. The Google exchange requests `calendar.readonly calendar.events drive.readonly chat.messages.readonly`.
-- **US5.1–US5.4**: after the Admin API changes of Journey 4, the Full grant widens, the fixed grant does not, the missing-mandatory grant returns `403 access_denied` with the consent `error_uri`, and the Zoom exchange returns `400 invalid_grant` with the session-recovery `error_uri`.
+- **US5.1–US5.5**: after the Admin API changes of Journey 4, or a capability added to Ops Copilot's *Incident Timeline* set, the Full grant widens, the fixed grant does not, the missing-mandatory grant returns `403 access_denied` with the consent `error_uri`, and the Zoom exchange returns `400 invalid_grant` with the session-recovery `error_uri`.
 - **US6.4–US6.5**: a per-service approval of every service for Docs Helper stores explicit IDs that do not widen, and switching Docs Helper to `capabilities` keeps the grant valid.
 
 ## 4. Consent screen in a browser

@@ -1,8 +1,8 @@
-# Contract: Admin API 4.1.0 — Agent Consent Style
+# Contract: Admin API 4.1.0 — Agent Consent Granularity
 
 **Target files**: `api/admin/openapi.yaml` (`4.0.0` → `4.1.0`), `docs/reference/api.md` | **Spec**: FR-014, FR-016, API-002, US6 | **Research**: R16
 
-The change is additive: one optional member on agent writes and one required member on agent responses. A 4.0.0 client that never sends the member keeps working. Its agents get the derived style.
+The change is additive: one optional member on agent writes and one required member on agent responses. A 4.0.0 client that never sends the member keeps working. Its agents get the derived granularity.
 
 ## 1. Schemas
 

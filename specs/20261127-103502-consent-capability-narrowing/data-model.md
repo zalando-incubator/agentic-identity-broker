@@ -30,7 +30,7 @@ Existing rows have no `full` member and stay explicit (clarification 2026-12-04,
 
 | Form | Field | Source |
 |---|---|---|
-| Service inclusion | `IncludedServiceIDs []id.ServiceID` | API array form, sent by the `services` style; capability-model FR-010 derivation; never Full intent (FR-015) |
+| Service inclusion | `IncludedServiceIDs []id.ServiceID` | API array form, sent by the `services` granularity; capability-model FR-010 derivation; never Full intent (FR-015) |
 | Full | `Full bool` | API `{"full": true}` |
 | Explicit | `CapabilityIDs []id.CapabilityID` | API `{"granted_capability_ids": [...]}` |
 
@@ -45,7 +45,7 @@ Every rule below is pure and has one owner. Consumers never re-implement one.
 | `EffectiveWithinRequirements(agent, set, agentEntry, defs)` | The agent's effective capabilities for the set, minus those that need a service outside the agent's service requirements. Moved unchanged from `consent` (Phase 0) | `consent`, `ResolveGrantEntries`, `ValidateSelection`, `servicescope` |
 | `ValidateSelection(effective, ids) error` | Non-empty, no duplicates, subset of `effective`, includes every mandatory capability of `effective` (FR-008) | `consent.GrantConsent` |
 | `IsFullSelection(effective, ids) bool` | `ids` equals `effective` as a set (FR-004, Q2). Applied to the explicit form only (FR-015) | `consent.GrantConsent` |
-| `ResolveGrantEntries(agent, entries, sets, defs)` | Returns every entry in explicit form; a Full entry becomes `EffectiveWithinRequirements` in set order (FR-011) | `servicescope`, `tokenexchange`, `consent` (check, read models), memory adapter |
+| `ResolveGrantEntries(agent, entries, sets, defs)` | Returns every entry in explicit form; a Full entry becomes `EffectiveWithinRequirements` in set order (FR-011) | `consent.Service.VerifyAgentAccess` (feeds token exchange, the OAuth2 storage and refresh-scope narrowing), `servicescope.Evaluator.Evaluate`, `consent` (check, read models), memory adapter |
 | `MissingMandatory(effective, ids) (id.CapabilityID, bool)` | First mandatory capability of `effective` absent from `ids` (FR-012) | `servicescope.FirstMissingMandatoryCapability`, `consent.CheckConsent` |
 
 `servicescope.FirstMissingMandatoryCapability(agent, resolvedEntries, sets, defs)` applies `MissingMandatory` to each explicit entry of a declared set. `Cover` returns `CoveragePermissionSetMissing` when it fires (research R7).
@@ -102,5 +102,5 @@ stateDiagram-v2
 
 ## Glossary (`ARCHITECTURE.md`)
 
-- **Add**: Read-only Mode, Capability Preset, Full Intent, Consent Style.
-- **Revise**: GrantedPermissionSetEntry (explicit IDs or Full intent), Effective Capability (the within-requirements form used by consent and Full intent).
+- **Add**: Read-only Mode, Capability Preset, Full Intent, Consent Granularity.
+- **Revise**: GrantedPermissionSetEntry (explicit IDs or Full intent), Effective Capability (the within-requirements form used by consent and Full intent), Capability (`read_only` stays unverified, but Read-only Mode acts on it and withholds optional write capabilities only).
