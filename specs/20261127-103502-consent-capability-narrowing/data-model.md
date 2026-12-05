@@ -2,7 +2,7 @@
 
 **Feature**: `specs/20261127-103502-consent-capability-narrowing` | **Spec**: [spec.md](spec.md) | **Research**: [research.md](research.md)
 
-This feature adds no entity and no typed ID. It changes one value object of the capability model (`specs/20261127-140720-capability-model/data-model.md`), adds pure rules, and defines derived views used by the SPA.
+This feature adds no entity and no typed ID. It changes one value object of the capability model (`specs/20261127-140720-capability-model/data-model.md`), adds one attribute to `Agent`, adds pure rules, and defines derived views used by the SPA.
 
 ## GrantedPermissionSetEntry (changed, `internal/domain/storage/user_grant.go`)
 
@@ -16,13 +16,21 @@ This feature adds no entity and no typed ID. It changes one value object of the 
 
 Existing rows have no `full` member and stay explicit (clarification 2026-12-04, Q3).
 
+## Agent (changed, `internal/domain/storage/agent.go`)
+
+| Field | Type | JSON / column | Rules |
+|---|---|---|---|
+| `ConsentGranularity` | `storage.ConsentGranularity` | `consent_granularity` / `agents.consent_granularity` | **New.** Required, one of `services` and `capabilities` (database `CHECK`). Set as given when supplied; derived by `agents.DeriveConsentGranularity` when omitted on create or replace; `null` or another value is `400 validation failed` (FR-014). Selects the consent screen only and never changes grant meaning (FR-016) |
+
+`agents.DeriveConsentGranularity(entries []AgentPermissionSetEntry)` is pure: `capabilities` when any entry's `Capabilities` is non-empty, otherwise `services`. Migration `059` applies the same rule to existing rows (DB-002). `Agent.Copy` copies the field, and the reconcile no-op comparison includes it.
+
 ## Selection (domain input, `internal/domain/consent`)
 
 `consent.GrantRequest.GrantedPermissionSets` becomes a list of `SetSelection`. Each has a `PermissionSetID` and exactly one of:
 
 | Form | Field | Source |
 |---|---|---|
-| Service inclusion (deprecated) | `IncludedServiceIDs []id.ServiceID` | API array form; capability-model FR-010 derivation |
+| Service inclusion | `IncludedServiceIDs []id.ServiceID` | API array form, sent by the `services` style; capability-model FR-010 derivation; never Full intent (FR-015) |
 | Full | `Full bool` | API `{"full": true}` |
 | Explicit | `CapabilityIDs []id.CapabilityID` | API `{"granted_capability_ids": [...]}` |
 
@@ -36,7 +44,7 @@ Every rule below is pure and has one owner. Consumers never re-implement one.
 |---|---|---|
 | `EffectiveWithinRequirements(agent, set, agentEntry, defs)` | The agent's effective capabilities for the set, minus those that need a service outside the agent's service requirements. Moved unchanged from `consent` (Phase 0) | `consent`, `ResolveGrantEntries`, `ValidateSelection`, `servicescope` |
 | `ValidateSelection(effective, ids) error` | Non-empty, no duplicates, subset of `effective`, includes every mandatory capability of `effective` (FR-008) | `consent.GrantConsent` |
-| `IsFullSelection(effective, ids) bool` | `ids` equals `effective` as a set (FR-004, Q2) | `consent.GrantConsent` |
+| `IsFullSelection(effective, ids) bool` | `ids` equals `effective` as a set (FR-004, Q2). Applied to the explicit form only (FR-015) | `consent.GrantConsent` |
 | `ResolveGrantEntries(agent, entries, sets, defs)` | Returns every entry in explicit form; a Full entry becomes `EffectiveWithinRequirements` in set order (FR-011) | `servicescope`, `tokenexchange`, `consent` (check, read models), memory adapter |
 | `MissingMandatory(effective, ids) (id.CapabilityID, bool)` | First mandatory capability of `effective` absent from `ids` (FR-012) | `servicescope.FirstMissingMandatoryCapability`, `consent.CheckConsent` |
 
@@ -78,14 +86,15 @@ stateDiagram-v2
   Custom --> Full: selection equals Full preset
 ```
 
-## PostgreSQL (migration `058_user_grant_full_intent`)
+## PostgreSQL (migrations `058_user_grant_full_intent` and `059_agent_consent_granularity`)
 
-No table changes. The view `user_grant_included_services` is replaced so that Full entries resolve in SQL with the rule of `ResolveGrantEntries`. The SQL and the down guard are in [contracts/migration-058.md](contracts/migration-058.md).
+`059` adds `agents.consent_granularity` ([contracts/migration-059.md](contracts/migration-059.md)). `058` changes no table. The view `user_grant_included_services` is replaced so that Full entries resolve in SQL with the rule of `ResolveGrantEntries`. The SQL and the down guard are in [contracts/migration-058.md](contracts/migration-058.md).
 
 ## Error mapping
 
 | Condition | Domain error | HTTP |
 |---|---|---|
+| Admin agent write with `consent_granularity` `null` or not `services`/`capabilities` | Admin validation error | `400`, `error: "validation failed"` |
 | Selection empty, duplicated, outside the offered capabilities, or missing a mandatory capability | `consent.ErrInvalidCapabilitySelection` | `400`, `error: "invalid capability selection"` |
 | Request mixes the array and object forms, or an object has both or neither of `full` and `granted_capability_ids`, or `full` is not `true` | handler decode error | `400`, `error: "invalid request"` |
 | Explicit entry lacks a capability now mandatory for the agent (exchange, permit) | `access_denied`, detail `grant_permission_set_missing` | `403` or AuthZEN deny with consent URL |
@@ -93,5 +102,5 @@ No table changes. The view `user_grant_included_services` is replaced so that Fu
 
 ## Glossary (`ARCHITECTURE.md`)
 
-- **Add**: Read-only Mode, Capability Preset, Full Intent.
+- **Add**: Read-only Mode, Capability Preset, Full Intent, Consent Style.
 - **Revise**: GrantedPermissionSetEntry (explicit IDs or Full intent), Effective Capability (the within-requirements form used by consent and Full intent).

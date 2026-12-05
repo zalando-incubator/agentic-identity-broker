@@ -1,10 +1,21 @@
 # Contract: End-User API 2.3.0 — Capability Selection
 
-**Target files**: `api/enduser/openapi.yaml` (`2.2.0` → `2.3.0`), `docs/api/enduser-api.md`, `docs/reference/api.md` | **Spec**: FR-001, FR-004, FR-006–FR-010, API-001–API-003, US1–US5 | **Research**: R5, R6, R9
+**Target files**: `api/enduser/openapi.yaml` (`2.2.0` → `2.3.0`), `docs/api/enduser-api.md`, `docs/reference/api.md` | **Spec**: FR-001, FR-004, FR-006–FR-010, FR-015, FR-016, API-001–API-003, US1–US6 | **Research**: R5, R6, R9, R16
 
 Every change is additive: a new member, or a new alternative for an existing value. A 2.2.0 client keeps working unchanged. Field names are snake_case, as in the existing consent schemas. Stakeholder approval is decision D1 in [plan.md](../plan.md).
 
 ## 1. Agent detail — `GET /api/consent/agents/{agent-id}`
+
+`GetAgentDetailResponse.data` gains one required member, which the SPA uses to choose the consent screen (FR-016):
+
+```yaml
+    consent_granularity:
+      type: string
+      enum: [services, capabilities]
+      description: >
+        The agent's Consent Style. services shows the per-service consent screen; capabilities shows
+        Read-only mode, presets and capability checkboxes. It does not change what a grant means.
+```
 
 `PermissionSetWithRequirement` gains one member. Existing members, including the derived `permission_set.service_scopes`, are unchanged.
 
@@ -92,13 +103,13 @@ CreateOrUpdateGrantRequest:
       type: object
       additionalProperties:
         oneOf:
-          - type: array            # deprecated since 2.3.0
-            deprecated: true
+          - type: array            # included-service form, sent by the services Consent Style
             items: { type: string, format: uuid }
             description: >
               Included service IDs. Keeps the meaning of capability-model FR-010: a service counts as
               required when a capability mandatory for the agent needs it, and including a service grants
-              every listed capability whose services are all included.
+              every listed capability whose services are all included. Never stored as Full intent,
+              even when the derived capabilities equal every offered capability (FR-015).
           - $ref: '#/components/schemas/CapabilitySelection'
       description: >
         Keys are permission set UUIDs. All values of one request use the same form; a request that mixes
@@ -122,7 +133,7 @@ CapabilitySelection:
       items: { type: string, format: uuid }
       description: >
         Explicit selection. It must include every capability mandatory for the agent and only offered capabilities.
-        A selection equal to all offered capabilities is stored as Full intent.
+        A selection equal to all offered capabilities is stored as Full intent. Either form is accepted for an agent of either Consent Style (FR-009).
 ```
 
 The empty-object and empty-array revoke semantics are unchanged.
@@ -185,10 +196,10 @@ Example after Journey 2 Step 2:
 
 ## 4. Unchanged
 
-- Admin API 4.0.0, the token-exchange response, the AuthZEN permit and the OPA input (API-002). The permit's `granted_capabilities` lists a Full entry's resolved capabilities and never the marker.
+- The token-exchange response, the AuthZEN permit and the OPA input (API-002). The Admin API change is in [admin-api.md](admin-api.md). The permit's `granted_capabilities` lists a Full entry's resolved capabilities and never the marker.
 - `DELETE …/grants`, `GET /api/consent/agents` and every other end-user path.
 
 ## 5. Contract tests
 
 - `tests/integration/incremental_authorization_contract_test.go` asserts `info.version` `2.3.0`.
-- A new `internal/adapters/http/handlers/consent/capability_selection_shapes_test.go` replaces the capability model's pin that grant responses never carry capability IDs (`capability_shapes_test.go`), asserting the 2.3.0 key sets of `UserGrant`, `CapabilityOffer` and `CapabilitySelection` decoding, including every `400` row above.
+- A new `internal/adapters/http/handlers/consent/capability_selection_shapes_test.go` replaces the capability model's pin that grant responses never carry capability IDs (`capability_shapes_test.go`), asserting the 2.3.0 key sets of `UserGrant`, `CapabilityOffer`, agent detail `consent_granularity` and `CapabilitySelection` decoding, including every `400` row above.

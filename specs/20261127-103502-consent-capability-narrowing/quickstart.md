@@ -28,10 +28,10 @@ Expected:
 ## 2. Migration `058` against PostgreSQL
 
 ```bash
-go test -count=1 -tags=integration ./tests/integration/migrations/... -run 'TestMigration058'
+go test -count=1 -tags=integration ./tests/integration/migrations/... -run 'TestMigration05[89]'
 ```
 
-Expected: every test in [contracts/migration-058.md](contracts/migration-058.md) passes, including the Go/SQL parity test and the refused down migration.
+Expected: every test in [contracts/migration-058.md](contracts/migration-058.md) and [contracts/migration-059.md](contracts/migration-059.md) passes, including both Go/SQL parity tests and the refused `058` down migration.
 
 ## 3. Backend and ExtProc acceptance
 
@@ -45,6 +45,7 @@ Expected, mapped to the spec:
 - **US2.4**: a selection that omits *View events*, adds a capability outside the agent's list, or repeats one returns `400 invalid capability selection`, and the previous grant is unchanged.
 - **US3.1–US3.3**: for the US2.2 grant, `calendar_create_event` is forwarded and `drive_share_file` is denied before the MCP target. The Google exchange requests `calendar.readonly calendar.events drive.readonly chat.messages.readonly`.
 - **US5.1–US5.4**: after the Admin API changes of Journey 4, the Full grant widens, the fixed grant does not, the missing-mandatory grant returns `403 access_denied` with the consent `error_uri`, and the Zoom exchange returns `400 invalid_grant` with the session-recovery `error_uri`.
+- **US6.4–US6.5**: a per-service approval of every service for Docs Helper stores explicit IDs that do not widen, and switching Docs Helper to `capabilities` keeps the grant valid.
 
 ## 4. Consent screen in a browser
 
@@ -52,7 +53,7 @@ Expected, mapped to the spec:
 E2E_CAPTURE_SCREENSHOTS=true ginkgo -v ./tests/e2e/frontend/ --label-filter='capability-selection'
 ```
 
-Expected: the Playwright tests for States A–E and US5.2 pass, and the screenshots in `tests/e2e/frontend/coverage/screenshots/` match the wireframes:
+Expected: the Playwright tests for States A–E, US5.2 and US6.1–US6.3 pass, and the screenshots in `tests/e2e/frontend/coverage/screenshots/` match the wireframes:
 
 | State | Screenshot |
 |---|---|
