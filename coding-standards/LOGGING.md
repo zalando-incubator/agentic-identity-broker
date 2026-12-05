@@ -212,7 +212,6 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 - If an audit record reports a state change, write it after the mutation commits. Do not write a success record for an operation that changed nothing.
 - Do not write an audit record inside a storage transaction. The record can reach the sinks before commit. If the transaction rolls back, the record reports a change that did not happen.
 - Each audit record contains `event`, the IDs of the affected resources, and `principal` or `operator_principal`.
-- A typed audit record names its related objects through `references`. The emitting service reads operator-defined names through `ports.DomainEventReferenceReader`. Keep the affected resource IDs, IDs that readers group or filter by, and event-specific relationships in their existing attributes.
 - Use a `*Context` method. The context supplies `trace_id`, `actor`, and `calling_peer`.
 - Use the prefix `previous_observed_` for state that the operation read before the write.
 - Write an audit record for each security-critical operation (Constitution Principle I). These include create, update, and delete of credentials, grants, and keys; token issuance; and authentication and authorization failures.

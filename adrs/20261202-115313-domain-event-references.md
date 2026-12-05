@@ -81,8 +81,8 @@ What does not transfer:
    `Name`. A new type is added to the enumeration in `internal/domain/domainevent` before an event
    uses it.
 
-2. **References go under the canonical key `references`.** A typed audit record with related
-   objects adds the key `references` with a list of Event References. Existing `<entity>_id` keys
+2. **References go under the canonical key `references`.** An event that records the names of
+   related objects adds `references` with a list of Event References. Existing `<entity>_id` keys
    and event-specific attributes stay unchanged. The list names objects. It is not a relationship
    model: a relationship between objects, such as the services that a permission set includes,
    stays in an event-specific attribute.
@@ -188,7 +188,7 @@ A `consent.grant.revoked` ledger row `attributes` document after this decision:
 
 **Positive**
 
-- Every event type records names in the same shape. A consumer renders related objects with one
+- Every event that records names uses the same shape. A consumer renders related objects with one
   code path and selects them by `type`.
 - A new related entity type, for example a service account, needs a new `type` value only. It
   needs no new attribute key and no ledger column.
@@ -260,5 +260,4 @@ A `consent.grant.revoked` ledger row `attributes` document after this decision:
 - Principle IX: No schema change. `DomainEventReferenceReader` is defined in
   `internal/ports/storage.go` and implemented by both PostgreSQL and in-memory adapters.
 - Principle XV: The implementing pull request amends `coding-standards/LOGGING.md` section 2.3 with
-  the `references` key and the Event Reference shape, and section 8 with the rule that a typed
-  audit record names its related objects through `references`.
+  the `references` key and the Event Reference shape.
