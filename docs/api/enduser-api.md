@@ -196,6 +196,91 @@ API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical
 - `POST /oauth2/token` impersonation (local mode): virtual scopes are exempt from the target's `allowed_scopes`. After the human consent check, a human subject's virtual scope must name an existing, eligible service covered by the subject's grant; otherwise `400 invalid_scope`, or `500 server_error` when lookup or usability cannot be verified. A covered service without a usable session fails the consent check first, with `400 invalid_grant` and the consent `error_uri`. An agent subject with a virtual scope returns `400 invalid_scope` (`service scopes require a user authorization`).
 - `GET /api/third-party/sessions/{service}` returns the service, the caller's session (or `null`) and the caller's dependent agents for a canonical ID or UUID, and `404` for an unknown service.
 
+## Capability Selection
+
+API version 2.3.0 lets users choose individual capabilities of a permission set. Every change is additive, so a 2.2.0 client keeps working. [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.
+
+### Agent detail
+
+`GET /api/consent/agents/{agent-id}` adds:
+
+- `consent_granularity`: `services` or `capabilities`. It selects the consent screen. `services` shows the per-service screen. `capabilities` shows Read-only mode, the Read-only and Full presets and capability checkboxes. It does not change what a grant means.
+- `permission_sets[].capabilities[]`: the capabilities the agent may request in that set, in the set's order. Each entry has `id`, `name`, `description`, `read_only`, `requirement_type` (effective for this agent: mandatory if the set or the agent's entry says so), `group` (`id`, `name`) and `service_ids`. A capability that needs a service outside the agent's service requirements is not listed. Full means all listed capabilities.
+- `requested_service_coverage[].covering_permission_sets[].covering_capabilities[]`: the offered capabilities of that set that need the requested service, each with `capability_id` and the `supplied_required_scopes` it contributes.
+
+`permission_set.service_scopes` is unchanged. It is a projection of the same capabilities, kept for the per-service screen.
+
+### Grant request
+
+Each value of `granted_permission_sets` in `POST /api/consent/agents/{agent-id}/grants` takes one of two forms:
+
+| Form | Value | Stored as |
+|---|---|---|
+| Included services | `["<service-id>", ...]` | The capabilities whose services are all included, as a fixed list. Never Full intent. |
+| Full | `{"full": true}` | Full intent: every capability the agent's entry lists, within its service requirements, now and after later changes. |
+| Selected capabilities | `{"granted_capability_ids": ["<capability-id>", ...]}` | A fixed list, or Full intent when it equals every offered capability. |
+
+```http
+POST /api/consent/agents/550e8400-e29b-41d4-a716-446655440000/grants HTTP/1.1
+Content-Type: application/json
+
+{
+  "granted_permission_sets": {
+    "770e8400-e29b-41d4-a716-446655440001": {
+      "granted_capability_ids": [
+        "9a7e0000-0000-4000-8000-000000000001",
+        "9a7e0000-0000-4000-8000-000000000004",
+        "9a7e0000-0000-4000-8000-000000000007"
+      ]
+    }
+  }
+}
+```
+
+- All values of one request use one form. Both forms are accepted for agents of either Consent Granularity.
+- A Full intent grant picks up capabilities that an operator later adds to the agent's entry, or to the set when the agent's entry lists none, without new consent. A fixed list does not.
+- The included-service form never stores Full intent, even when it includes every service. A user who wants later capabilities approves again on the capability screen.
+- An optional set without a key is not granted. The empty-object and empty-array revoke behavior is unchanged.
+
+### Grant response
+
+`GET` and `POST /api/consent/agents/{agent-id}/grants` return `capability_selections`, the authoritative view of a grant. Each key is a granted permission set ID:
+
+```json
+"capability_selections": {
+  "770e8400-e29b-41d4-a716-446655440001": {
+    "full": false,
+    "granted_capability_ids": [
+      "9a7e0000-0000-4000-8000-000000000001", "9a7e0000-0000-4000-8000-000000000002",
+      "9a7e0000-0000-4000-8000-000000000004", "9a7e0000-0000-4000-8000-000000000007"
+    ]
+  }
+}
+```
+
+`full` is `true` when the set holds Full intent. `granted_capability_ids` lists the capabilities the grant holds now, with Full intent resolved. For a Full intent set, send `{"full": true}` to keep it; sending these IDs back stores a fixed list, or Full intent only while they still equal every offered capability. `granted_permission_sets` keeps its meaning: the services of the granted capabilities per set.
+
+### Errors
+
+| Condition | Status | `error` |
+|---|---|---|
+| The request mixes arrays and objects; an object has both, neither or an unknown member; `full` is `false` | `400` | `invalid request` |
+| A selection is empty, repeats a capability, contains a capability that is not offered, or omits a capability mandatory for the agent | `400` | `invalid capability selection` |
+
+The `invalid capability selection` message names the permission set and the capability. The grant is unchanged.
+
+```http
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{
+  "error": "invalid capability selection",
+  "message": "permission set 770e8400-e29b-41d4-a716-446655440001: mandatory capability 9a7e0000-0000-4000-8000-000000000001 is not selected"
+}
+```
+
+The token-exchange response, the AuthZEN permit and policy input are unchanged. The permit's `granted_capabilities` lists the resolved capabilities of a Full intent set.
+
 ## Service Icons
 
 The approved icon contract extends existing service, consent, and session JSON responses.
