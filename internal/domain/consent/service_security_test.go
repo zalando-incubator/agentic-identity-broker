@@ -24,17 +24,17 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 
 	tests := []struct {
 		name                  string
-		grantedPermissionSets []ServiceInclusion
+		grantedPermissionSets []SetSelection
 		serviceRequirements   []storage.ServiceRequirement
 		seedExistingGrant     bool
 	}{
 		{
 			name:                  "unrelated set without service requirements",
-			grantedPermissionSets: []ServiceInclusion{{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{additionalServiceID}}},
+			grantedPermissionSets: []SetSelection{{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{additionalServiceID}}},
 		},
 		{
 			name: "mixed upsert with service requirements",
-			grantedPermissionSets: []ServiceInclusion{
+			grantedPermissionSets: []SetSelection{
 				{PermissionSetID: declaredSetID, IncludedServiceIDs: []id.ServiceID{declaredServiceID}},
 				{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{declaredServiceID}},
 			},
@@ -47,7 +47,7 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 		},
 		{
 			name: "undeclared empty entry alongside valid declared entry",
-			grantedPermissionSets: []ServiceInclusion{
+			grantedPermissionSets: []SetSelection{
 				{PermissionSetID: declaredSetID, IncludedServiceIDs: []id.ServiceID{declaredServiceID}},
 				{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{}},
 			},

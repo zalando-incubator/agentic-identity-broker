@@ -169,7 +169,7 @@ func TestService_ExpiredGrantRenewalInvalidatesRefreshSessions(t *testing.T) {
 			}
 			var logs bytes.Buffer
 			svc := NewService(agents, nil, grants, sessions, refreshRepo, psService, slog.New(slog.NewJSONHandler(&logs, nil))).WithCapabilities(capabilities)
-			inclusions := []ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}}
+			inclusions := []SetSelection{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}}
 			grant, _, err := svc.GrantConsent(ctx, &GrantRequest{Principal: principal, AgentID: agentID, GrantedPermissionSets: inclusions})
 			if tc.fail {
 				require.ErrorIs(t, err, failureErr)

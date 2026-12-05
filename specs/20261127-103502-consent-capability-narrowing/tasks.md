@@ -234,7 +234,7 @@ The story phases then add the capability screen, enforcement checks, the delegat
       - FR-012 failures use the existing diagnostic with `capability_id`;
       - rejected selections are not logged.
       (SR-004, research R13, R16)
-- [ ] T036 [P] Write buffer-logger tests through `consent.NewService` in `internal/domain/consent/service_domain_event_test.go`. They assert that a `{"full": true}` selection and an explicit selection equal to Full both log `full: true` with no `granted_capability_ids`, that an included-service request equal to Full logs explicit IDs, and that `TestLoggedPrincipalsAreTyped` stays green (contracts/observability.md § Required tests, SR-004, FR-004, FR-015)
+- [X] T036 [P] Write buffer-logger tests through `consent.NewService` in `internal/domain/consent/service_domain_event_test.go`. They assert that a `{"full": true}` selection and an explicit selection equal to Full both log `full: true` with no `granted_capability_ids`, that an included-service request equal to Full logs explicit IDs, and that `TestLoggedPrincipalsAreTyped` stays green (contracts/observability.md § Required tests, SR-004, FR-004, FR-015)
 - [X] T037 [P] Write buffer-logger tests in `internal/domain/agents/service_test.go` asserting `consent_granularity` on `agents.agent.created`, and `consent_granularity` with `previous_observed_consent_granularity` on `agents.agent.updated` (contracts/observability.md, research R16)
 
 **Checkpoint**: Audit behavior confirmed, logging tests red.
@@ -266,7 +266,7 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
 - [X] T041 [P] Add cases to `internal/domain/servicescope/grant_coverage_test.go` and `evaluate_test.go`: `Cover`, `FirstUndeclaredCapability` and `FirstStaleCapability` over resolved Full entries, an undeclared Full entry, and a Full entry whose resolution drops a removed capability without failing closed. Add `internal/domain/servicescope/evaluator_test.go` cases asserting that `Evaluator.Evaluate` resolves a Full selection itself and passes an already resolved one through unchanged, and a Full-entry case to `internal/domain/oauth2server/service_scopes_safety_test.go` for refresh-scope narrowing (FR-011, research R2, spec Edge Cases "Operator removes a capability")
 - [X] T042 [P] Add cases to `internal/domain/tokenexchange/grant_resolver_test.go` and `evaluation_test.go`: a Full entry is resolved before coverage checks, definitions are loaded before the undeclared check, and `project` lists the resolved capabilities in `granted_capabilities` without exposing the marker (FR-011, API-002, research R2)
 - [X] T043 [P] Add cases to `internal/domain/consent/check_test.go` for `CheckConsent` with Full entries, including `ConsentIncludedSessionMissing` when Full resolves to a service without a session. Add `VerifyAgentAccess` cases to `internal/domain/consent/service_test.go`: a Full entry comes back resolved, the stored grant keeps `full: true`, and a later re-approval compares against the stored form (FR-011, FR-013, research R2, R8)
-- [ ] T044 [P] Add consent selection tests in `internal/domain/consent/service_test.go`:
+- [X] T044 [P] Add consent selection tests in `internal/domain/consent/service_test.go`:
       - the three forms of `SetSelection`, exactly one per entry (`data-model.md` `SetSelection.IncludedServiceIDs`, `SetSelection.Full`, `SetSelection.CapabilityIDs`);
       - validation runs before every existing check;
       - `ErrInvalidCapabilitySelection` names the set and the first offending ID;
@@ -309,7 +309,7 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
 - [X] T056 Resolve grant entries in `internal/domain/tokenexchange/grant_resolver.go` and `evaluation.go` before coverage checks and before projection, loading definitions first in `resolveGrantCoverage` (FR-011, API-002, research R2)
 - [X] T057 Return resolved entries from `consent.Service.VerifyAgentAccess` in `internal/domain/consent/service.go`, and resolve them in `consent.CheckConsent` in `internal/domain/consent/check.go`. Keep every grant write on the stored grant read from the repository (FR-011, FR-013, research R2, R8)
 - [ ] T058 Implement `GroupNames(ctx, []id.CapabilityGroupID)` in `internal/domain/capability/service.go` from the existing capability cache entries, with no second cache, declare the narrow `capability.GroupNames` interface, and inject it into `consent.Service` in `internal/app/builder.go` (data-model.md § Read models, Principle XII)
-- [ ] T059 Implement the per-set selection union in `internal/domain/consent/service.go` (FR-004, FR-008, FR-009, FR-015, SR-003, research R6):
+- [X] T059 Implement the per-set selection union in `internal/domain/consent/service.go` (FR-004, FR-008, FR-009, FR-015, SR-003, research R6):
       - `SetSelection` with exactly one form (`data-model.md` `SetSelection.IncludedServiceIDs`, `SetSelection.Full`, `SetSelection.CapabilityIDs`);
       - `ErrInvalidCapabilitySelection`, with validation before every existing check;
       - Full-equal storage as Full intent for the capability form only;

@@ -386,3 +386,14 @@ func TestResolveGrantEntriesDoesNotAliasStoredEntries(t *testing.T) {
 
 	assert.Equal(t, f.view.ID, stored[0].GrantedCapabilityIDs[0])
 }
+
+func TestSelectionErrorNamesTheCapability(t *testing.T) {
+	capabilityID := id.MustParseCapabilityID("9a7e0000-0000-4000-8000-000000000001")
+	assert.Equal(t, "mandatory capability 9a7e0000-0000-4000-8000-000000000001 is not selected",
+		(&SelectionError{CapabilityID: capabilityID, Err: ErrMandatoryCapabilityNotSelected}).Error())
+	assert.Equal(t, "capability 9a7e0000-0000-4000-8000-000000000001 is not offered",
+		(&SelectionError{CapabilityID: capabilityID, Err: ErrCapabilityNotOffered}).Error())
+	assert.Equal(t, "capability 9a7e0000-0000-4000-8000-000000000001 is selected more than once",
+		(&SelectionError{CapabilityID: capabilityID, Err: ErrDuplicateCapability}).Error())
+	assert.Equal(t, "no capability is selected", (&SelectionError{Err: ErrEmptySelection}).Error())
+}
