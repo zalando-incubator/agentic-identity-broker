@@ -2,6 +2,7 @@ package opa
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -351,6 +352,9 @@ func (v *bootstrapValidator) s3Signing(path string, value any) {
 	}
 	if metadata, ok := signing["metadata_credentials"]; ok {
 		v.members(path+".metadata_credentials", metadata, "iam_role", "aws_region")
+		if metadataReadsTokenFile() {
+			v.fail(reasonLocalFileUnsupported, path+".metadata_credentials")
+		}
 	}
 	if assume, ok := signing["assume_role_credentials"]; ok {
 		member := path + ".assume_role_credentials"
@@ -359,6 +363,14 @@ func (v *bootstrapValidator) s3Signing(path string, value any) {
 			v.s3Signing(member+".aws_signing", nested)
 		}
 	}
+}
+
+// metadataReadsTokenFile reports whether OPA's AWS metadata provider would read its container
+// authorization token from a file, outside the trust containment.
+func metadataReadsTokenFile() bool {
+	_, fullURI := os.LookupEnv("AWS_CONTAINER_CREDENTIALS_FULL_URI")
+	_, tokenFile := os.LookupEnv("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE")
+	return fullURI && tokenFile
 }
 
 func (v *bootstrapValidator) bundle(path string, value any) {

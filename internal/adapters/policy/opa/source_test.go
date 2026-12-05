@@ -82,7 +82,9 @@ func TestManagedSourceKeepsTheActiveRevision(t *testing.T) {
 		"fetch failure": func() { server.set(func(s *bundleServer) { s.failing = true }) },
 	} {
 		t.Run(name, func(t *testing.T) {
+			server.mu.Lock()
 			before := server.requests
+			server.mu.Unlock()
 			publish()
 			require.Eventually(t, func() bool {
 				server.mu.Lock()

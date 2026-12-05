@@ -177,6 +177,17 @@ func TestReadBootstrapRejectsEveryOtherMember(t *testing.T) {
 	}
 }
 
+func TestReadBootstrapRejectsMetadataCredentialsThatReadATokenFile(t *testing.T) {
+	content := servicesWith("credentials:\n      s3_signing:\n        metadata_credentials: {aws_region: eu-central-1}")
+	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", "http://127.0.0.1:1/creds")
+	_, err := readBootstrap(writeBootstrapFile(t, t.TempDir(), content))
+	require.NoError(t, err, "a token from the environment reads no file")
+
+	t.Setenv("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", filepath.Join(t.TempDir(), "token"))
+	_, err = readBootstrap(writeBootstrapFile(t, t.TempDir(), content))
+	expectBootstrapError(t, err, reasonLocalFileUnsupported, "services.governance.credentials.s3_signing.metadata_credentials")
+}
+
 func servicesWith(member string) string {
 	return "services:\n  governance:\n    url: https://a.example.com\n    " + member + "\nbundles:\n  impersonation:\n    service: governance\n    resource: r\n"
 }
