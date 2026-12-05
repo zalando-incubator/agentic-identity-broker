@@ -64,7 +64,7 @@ No technical unknowns remain. Phase 0 recorded every design choice in [research.
 - [x] **Helm Deployment Contract**: No chart-managed parameter changes.
 - [x] **API Design First**: [contracts/enduser-api.md](contracts/enduser-api.md) goes into `api/enduser/openapi.yaml`, and [contracts/admin-api.md](contracts/admin-api.md) into `api/admin/openapi.yaml`, in Phase 2c, before handlers.
 - [x] **API Documentation**: `api/enduser/openapi.yaml` (2.3.0), `api/admin/openapi.yaml` (4.1.0), `docs/api/enduser-api.md` (2.3.0 section), `docs/reference/api.md` (new error code and the agent member).
-- [ ] **API Changes**: Stakeholder confirmation of D1 and D10 is pending (see Stakeholder decisions).
+- [x] **API Changes**: The maintainer confirmed D1–D11, including D1 and D10, on 2026-12-05 (see Stakeholder decisions).
 - [x] **Database Design**: `058_user_grant_full_intent.{up,down}.sql` ([contracts/migration-058.md](contracts/migration-058.md)) and `059_agent_consent_granularity.{up,down}.sql` ([contracts/migration-059.md](contracts/migration-059.md)) use go-migrate naming.
 - [x] **E2E Acceptance Tests**: Every scenario from US1.1 to US6.5 is written before implementation (Phase 2f).
 - [x] **E2E Test Mapping**: Each scenario maps 1:1 to one `It()` (table below).
@@ -89,7 +89,7 @@ No technical unknowns remain. Phase 0 recorded every design choice in [research.
   - Group names reach consent through a narrow domain interface wired in `internal/app/builder.go`.
 - [x] **Persistence Patterns**: No new repository. The changed JSONB shape is handled in both adapters and integration-tested.
 
-**Gate result**: Every design gate passes except stakeholder confirmation of the API contracts and decisions D1–D11. Principles IV and X require that confirmation **before implementation**, not before planning. Planning may continue to `/speckit-tasks`, but implementation must not start until confirmation is recorded.
+**Gate result**: Every design gate passes. The maintainer confirmed the API contracts and decisions D1–D11 on 2026-12-05, as Principles IV and X require before implementation.
 
 ### Post-design re-check
 
@@ -115,6 +115,8 @@ No technical unknowns remain. Phase 0 recorded every design choice in [research.
 | D9 | Spec additions made during planning: User Story 5 (US5.1–US5.4) and Journey 4 for FR-011–FR-013; FR-013 cites ADR `20261106-141214-service-session-recovery-return`; US2.4 says "error response"; User Story 6, Journey 5 and FR-014–FR-016 after the 2026-12-05 clarification; the D4 exception in FR-001 and SC-002; the global switch shows on for a mandatory write capability (Edge Cases); US5.1 observes the widened grant through the end-user API; FR-003, FR-008, FR-011 and the Domain Model bound Full by the service requirements (D2); FR-002 defines switching on as applying each read-only preset; Journey 4 Step 5 shows the US5.4 exchange; US5.5 and SR-004 name a permission-set capability addition as a second authorizing act; the Consent Style term is renamed Consent Granularity | spec.md |
 | D10 | Admin API 4.1.0 `consent_granularity`: optional on writes, required on responses; derived again when omitted on any create or replace; `null` and unknown values `400`; migration `059` backfills with the same rule | [contracts/admin-api.md](contracts/admin-api.md), [contracts/migration-059.md](contracts/migration-059.md), research R16 |
 | D11 | An included-service approval never stores Full intent (FR-015), so no per-grant granularity field is stored | spec FR-015, research R16 |
+
+**Confirmation**: The maintainer approved D1–D11 as written on 2026-12-05.
 
 ## Project Structure
 
