@@ -140,10 +140,17 @@ func (j *opaImpersonation) writeBootstrap(credentials string, bundleNames ...str
 	return j.writeFile("bootstrap.yaml", b.String())
 }
 
+// writeFile replaces the file atomically, so a concurrent bundle poll never reads a truncated
+// token file and spends the rate-limited token_unavailable warning a later step waits for.
 func (j *opaImpersonation) writeFile(name, content string) string {
 	path := filepath.Join(j.dir, name)
 	Expect(os.MkdirAll(filepath.Dir(path), 0o700)).To(Succeed())
-	Expect(os.WriteFile(path, []byte(content), 0o600)).To(Succeed())
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
+	Expect(err).NotTo(HaveOccurred())
+	_, err = tmp.WriteString(content)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(tmp.Close()).To(Succeed())
+	Expect(os.Rename(tmp.Name(), path)).To(Succeed())
 	return path
 }
 
