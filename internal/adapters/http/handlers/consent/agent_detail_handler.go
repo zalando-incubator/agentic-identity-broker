@@ -121,9 +121,10 @@ type RequestedServiceCoverage struct {
 
 // CoveringPermissionSet is a declared permission set that covers a requested service.
 type CoveringPermissionSet struct {
-	PermissionSetID        string   `json:"permission_set_id"`
-	SuppliedRequiredScopes []string `json:"supplied_required_scopes"`
-	Usability              string   `json:"usability"`
+	PermissionSetID        string               `json:"permission_set_id"`
+	SuppliedRequiredScopes []string             `json:"supplied_required_scopes"`
+	Usability              string               `json:"usability"`
+	CoveringCapabilities   []CoveringCapability `json:"covering_capabilities"`
 }
 
 // publicUsability maps domain usability onto the API enum.
@@ -149,10 +150,19 @@ func toRequestedServiceCoverage(outcomes []consent.RequestedServiceStatus) []Req
 			if supplied == nil {
 				supplied = []string{}
 			}
+			covering := make([]CoveringCapability, len(candidate.Capabilities))
+			for k, capability := range candidate.Capabilities {
+				scopes := capability.SuppliedRequiredScopes
+				if scopes == nil {
+					scopes = []string{}
+				}
+				covering[k] = CoveringCapability{CapabilityID: capability.CapabilityID.String(), SuppliedRequiredScopes: scopes}
+			}
 			candidates[j] = CoveringPermissionSet{
 				PermissionSetID:        candidate.PermissionSetID.String(),
 				SuppliedRequiredScopes: supplied,
 				Usability:              publicUsability(candidate.Usability),
+				CoveringCapabilities:   covering,
 			}
 		}
 		required := outcome.RequiredScopes
@@ -169,6 +179,13 @@ func toRequestedServiceCoverage(outcomes []consent.RequestedServiceStatus) []Req
 		}
 	}
 	return coverage
+}
+
+// CoveringCapability is one capability of a covering set that needs the requested service, with
+// the agent-required scopes it supplies.
+type CoveringCapability struct {
+	CapabilityID           string   `json:"capability_id"`
+	SuppliedRequiredScopes []string `json:"supplied_required_scopes"`
 }
 
 // AgentMetadata is the agent metadata portion of the unified response.

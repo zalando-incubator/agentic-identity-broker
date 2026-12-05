@@ -76,10 +76,10 @@ type CapabilitySelectionResponse struct {
 
 // GrantResponse represents a user grant in the response.
 type GrantResponse struct {
-	ID                    string              `json:"id"`
-	Principal             string              `json:"principal"`
-	AgentID               string              `json:"agent_id"`
-	ValidUntil            *time.Time          `json:"valid_until,omitempty"`
+	ID                    string                                 `json:"id"`
+	Principal             string                                 `json:"principal"`
+	AgentID               string                                 `json:"agent_id"`
+	ValidUntil            *time.Time                             `json:"valid_until,omitempty"`
 	GrantedPermissionSets map[string][]string                    `json:"granted_permission_sets"`
 	CapabilitySelections  map[string]CapabilitySelectionResponse `json:"capability_selections"`
 	CreatedAt             string                                 `json:"created_at"`

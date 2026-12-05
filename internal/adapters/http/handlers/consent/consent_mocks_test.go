@@ -1,8 +1,8 @@
 package consent
 
 import (
-	"encoding/json"
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
