@@ -12,7 +12,7 @@ Users can narrow what an agent may do on the consent screen. They can switch on 
 The grant stores the user's choice, and the accounts to connect follow from it.
 Feature 1's model then requests only the chosen capabilities' scopes and gives ExtProc policy a reference to each of them, with its UUID and canonical ID, so tools behind withheld capabilities are denied at the gateway.
 After approval, users can review what they granted and withheld, and change it.
-Operators choose this screen per agent with the agent's Consent Style. Agents keep today's per-service screen until they are defined with capability lists or are switched explicitly.
+Operators choose this screen per agent with the agent's Consent Granularity. Agents keep today's per-service screen until they are defined with capability lists or are switched explicitly.
 
 ## Clarifications
 
@@ -29,8 +29,8 @@ Operators choose this screen per agent with the agent's Consent Style. Agents ke
 
 ### Session 2026-12-05
 
-- Q: Does the new consent screen always apply, or is it steered per agent? → A: Per agent. Each agent has a **Consent Style**, `services` or `capabilities`. `capabilities` shows this feature's screen. `services` keeps today's per-service consent screen. The end-user API accepts both grant forms, so both styles share one grant model (FR-014, FR-016).
-- Q: What is an agent's Consent Style when the operator does not set it? → A: It follows how the agent is defined. It is `capabilities` when at least one of the agent's permission-set entries lists capabilities, and `services` otherwise. An operator can set it explicitly. Existing agents get the same rule when the feature ships (FR-014, DB-002).
+- Q: Does the new consent screen always apply, or is it steered per agent? → A: Per agent. Each agent has a **Consent Granularity**, `services` or `capabilities`. `capabilities` shows this feature's screen. `services` keeps today's per-service consent screen. The end-user API accepts both grant forms, so both granularities share one grant model (FR-014, FR-016).
+- Q: What is an agent's Consent Granularity when the operator does not set it? → A: It follows how the agent is defined. It is `capabilities` when at least one of the agent's permission-set entries lists capabilities, and `services` otherwise. An operator can set it explicitly. Existing agents get the same rule when the feature ships (FR-014, DB-002).
 - Q: When an operator switches an agent from `capabilities` back to `services`, should the broker warn users or block the switch, given that approving again on the per-service screen can include capabilities a user withheld? → A: Neither. The switch is the operator's call, and the screen shows no warning.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -46,7 +46,7 @@ The *Google Workspace* permission set includes eight optional capabilities in th
 - Drive: *View and download files* (read-only), *Create and edit files*, and *Share files*.
 - Chat: *Read messages* (read-only) and *Send messages*.
 
-Agent *Workspace Assistant* lists all eight capabilities and makes *View events* mandatory. Because its entry lists capabilities, its Consent Style is `capabilities` by default.
+Agent *Workspace Assistant* lists all eight capabilities and makes *View events* mandatory. Because its entry lists capabilities, its Consent Granularity is `capabilities` by default.
 
 ### User Story 1 - Grant an Agent Read-Only Access with One Switch (Priority: P1)
 
@@ -112,7 +112,7 @@ Alice reopens an agent from *My Agent Delegations*. She sees what the agent may 
 
 ### User Story 5 - A Grant Follows Later Changes to the Agent as Alice Chose (Priority: P2)
 
-An operator changes an agent's entry after Alice consented. A set that Alice approved at Full follows the change. A fixed selection does not widen, and a new mandatory capability that it lacks sends her back to the consent screen.
+An operator changes an agent's entry after Alice consented, or changes a permission set that an agent entry without a capability list uses. A set that Alice approved at Full follows the change. A fixed selection does not widen, and a new mandatory capability that it lacks sends her back to the consent screen.
 
 **Why this priority**: Full intent widens grants without the user acting (SR-004). These scenarios pin the widening and every fail-closed path that FR-011 to FR-013 define.
 
@@ -124,8 +124,9 @@ An operator changes an agent's entry after Alice consented. A set that Alice app
 2. **US5.2 — A fixed list does not widen**: **Given** Bob's grant from Feature 1 explicitly holds the eight capability IDs, **When** he opens the delegation detail, **Then** it shows **Full** with the note "Fixed at approval. New capabilities need your approval". **When** the operator then adds *Manage spaces* as in US5.1, **Then** Bob's exchange requests no `chat.spaces`, policy receives no `google-chat-spaces` reference, and the delegation detail shows **Custom** with *Manage spaces* under "Not granted" (FR-004, FR-007).
 3. **US5.3 — A missing mandatory capability fails closed**: **Given** Carol's Read-only grant, approved as Alice's is in US1.2, **When** the operator makes *Create and edit events* mandatory in Workspace Assistant's entry, **Then** token exchange for Google returns `403` `access_denied` with the consent-page `error_uri`. The consent screen shows *Create and edit events* checked and locked, and after Carol approves, exchange succeeds again (FR-012).
 4. **US5.4 — Full intent waits for a new login**: **Given** Alice's Full intent grant from US5.1, **When** the operator adds *Join meetings* (`zoom-meetings-join`), which needs service *Zoom*, to the set, the agent's entry and the agent's service requirements, **Then** exchange for Google still succeeds, exchange for Zoom returns `400` `invalid_grant` with the session-recovery `error_uri`, and the delegation detail lists Zoom as "Not connected" with a Login action (FR-013).
+5. **US5.5 — Full intent follows a capability added to the set**: **Given** Alice approved *Incident Timeline* for Ops Copilot at Full, and Ops Copilot's entry for that set lists no capabilities, **When** the operator adds *Acknowledge incidents* (`pagerduty-incidents-ack`, `read_only: false`, PagerDuty scope `incidents.write`) to the *Incident Timeline* permission set, without changing Ops Copilot, **Then** the next token exchange for PagerDuty also requests `incidents.write`, policy receives a `pagerduty-incidents-ack` reference, and the `permissionset.permission_set.updated` audit record lists the added capability. Alice took no action (FR-011, SR-004).
 
-### User Story 6 - Operators Choose the Consent Style per Agent (Priority: P2)
+### User Story 6 - Operators Choose the Consent Granularity per Agent (Priority: P2)
 
 An operator decides, agent by agent, whether users see the per-service consent screen or this feature's capability screen.
 An agent defined with capability lists gets the capability screen without extra configuration. Every other agent keeps the per-service screen until the operator switches it.
@@ -138,13 +139,13 @@ An agent defined with capability lists gets the capability screen without extra 
 
 1. **US6.1 — Capability lists select the capability screen**: **Given** the operator creates Workspace Assistant, whose entry lists capabilities, without `consent_granularity`, **When** the Admin API responds and Alice opens its consent screen, **Then** the agent has `consent_granularity: capabilities`, and the screen shows the Read-only mode switch and the Google Workspace preset control (FR-014).
 2. **US6.2 — No capability lists keep the per-service screen**: **Given** the operator creates agent *Docs Helper*, whose entries list no capabilities, without `consent_granularity`, **When** Alice opens its consent screen and later its card in My Agent Delegations, **Then** the agent has `consent_granularity: services`, the screen shows the per-service consent screen with no Read-only mode switch, and the card opens `/agents/{agent-id}` (FR-014, FR-016).
-3. **US6.3 — An explicit style wins and an omitted one is derived again**: **Given** Docs Helper from US6.2, **When** the operator replaces it with `consent_granularity: capabilities`, **Then** its consent screen shows the capability screen. **When** the operator later replaces it without `consent_granularity`, **Then** it is `services` again (FR-014).
-4. **US6.4 — A per-service approval never stores Full intent**: **Given** Docs Helper in the `services` style, **When** Alice includes every service of a set and approves, **Then** the stored entry holds explicit capability IDs and no Full intent, and a capability that the operator adds to the set later is not granted (FR-015).
-5. **US6.5 — Changing the style keeps grants valid**: **Given** Alice's grant from US6.4, **When** the operator switches Docs Helper to `capabilities`, **Then** token exchange behaves as before, and the capability screen rebuilds Alice's selection from the stored IDs (FR-016).
+3. **US6.3 — An explicit granularity wins and an omitted one is derived again**: **Given** Docs Helper from US6.2, **When** the operator replaces it with `consent_granularity: capabilities`, **Then** its consent screen shows the capability screen. **When** the operator later replaces it without `consent_granularity`, **Then** it is `services` again (FR-014).
+4. **US6.4 — A per-service approval never stores Full intent**: **Given** Docs Helper in the `services` granularity, **When** Alice includes every service of a set and approves, **Then** the stored entry holds explicit capability IDs and no Full intent, and a capability that the operator adds to the set later is not granted (FR-015).
+5. **US6.5 — Changing the granularity keeps grants valid**: **Given** Alice's grant from US6.4, **When** the operator switches Docs Helper to `capabilities`, **Then** token exchange behaves as before, and the capability screen rebuilds Alice's selection from the stored IDs (FR-016).
 
 ### Edge Cases
 
-- **Operator adds a capability to the agent's entry after Alice consented**: If Alice's entry for that set is stored as Full intent, the new capability is granted at the next token exchange, without new consent, even if it writes. Its scopes are requested, and policy receives its canonical ID. If the entry holds explicit IDs (Read-only or Custom), the new capability is not granted. See FR-004 and FR-011.
+- **Operator adds a capability to the agent's entry, or to a set whose agent entry lists no capabilities, after Alice consented**: If Alice's entry for that set is stored as Full intent, the new capability is granted at the next token exchange, without new consent, even if it writes. Its scopes are requested, and policy receives its canonical ID. If the entry holds explicit IDs (Read-only or Custom), the new capability is not granted. A capability added to a shared set therefore reaches the Full grants of every agent whose entry for that set lists no capabilities. See FR-004, FR-011 and SR-004.
 - **Operator removes a capability from the agent's entry or the set after Alice consented to Full**: A Full intent entry resolves without it, and token exchange does not fail closed. An explicit-ID entry that references it fails closed, as Feature 1 specifies for stale IDs.
 - **Operator makes a capability mandatory for the agent after Alice consented**: This covers tightening a listed capability to mandatory and adding a new mandatory one. A Full intent entry picks it up at the next read (FR-011). An explicit-ID entry that lacks it fails closed at token exchange and permit resolution, with the consent-page error URI. The rebuilt consent screen shows the capability checked and locked, and approving restores the grant (FR-012).
 - **Full intent picks up a capability that needs a service Alice never connected**: The grant stays valid. Exchange for services she already connected works as before. Exchange for the new service fails with the existing missing-session response and its session-recovery `error_uri` (ADR `20261106-141214-service-session-recovery-return`). The delegation detail lists that service as "Not connected" with a Login action (FR-007, FR-013).
@@ -155,10 +156,10 @@ An agent defined with capability lists gets the capability screen without extra 
 - **A grant from the old screen where a mandatory capability forced an optional one on the same service**: Under Feature 1's FR-010, the old screen showed the service as required, so the optional capability was granted with it. On this feature's screen, the row shows **Full** or **Custom**, and Alice can uncheck the optional capability.
 - **A capability the agent entry does not list**: It is not shown and cannot be granted for this agent.
 - **A listed capability that needs a service outside the agent's service requirements**: It is not shown, is not part of the Full preset and cannot be granted. A Full intent entry picks it up once the operator adds the service to the agent's service requirements, as in US5.4 (FR-003, FR-011).
-- **An agent upgraded from Feature 1**: The upgrade derives its Consent Style with the same rule as for a new agent. Feature 1's migration adds no capability lists to agent entries, so every agent that an operator has not since redefined with capability lists keeps the per-service screen (DB-002).
-- **An operator replaces an agent without `consent_granularity`**: The style is derived again from the new definition, as other omitted optional fields are reset on replace. A style that was set explicitly does not survive a replace that omits it (FR-014).
-- **An agent in the `services` style**: Its consent screen, its card in My Agent Delegations and its validation are today's. FR-001 to FR-007 do not apply to it, and an approval through it never stores Full intent (FR-015, FR-016).
-- **An operator switches an agent from `capabilities` to `services`**: Stored grants keep working unchanged. The per-service screen shows each set's derived services. If the user approves there again, the grant is replaced by the per-service derivation of Feature 1's FR-010, which can include capabilities that the user withheld on the capability screen, because the per-service screen cannot show them. Until the user approves again, nothing widens (FR-016). The broker does not warn the user or block the switch. Choosing a style is the operator's responsibility (clarification 2026-12-05).
+- **An agent upgraded from Feature 1**: The upgrade derives its Consent Granularity with the same rule as for a new agent. Feature 1's migration adds no capability lists to agent entries, so every agent that an operator has not since redefined with capability lists keeps the per-service screen (DB-002).
+- **An operator replaces an agent without `consent_granularity`**: The granularity is derived again from the new definition, as other omitted optional fields are reset on replace. A granularity that was set explicitly does not survive a replace that omits it (FR-014).
+- **An agent in the `services` granularity**: Its consent screen, its card in My Agent Delegations and its validation are today's. FR-001 to FR-007 do not apply to it, and an approval through it never stores Full intent (FR-015, FR-016).
+- **An operator switches an agent from `capabilities` to `services`**: Stored grants keep working unchanged. The per-service screen shows each set's derived services. If the user approves there again, the grant is replaced by the per-service derivation of Feature 1's FR-010, which can include capabilities that the user withheld on the capability screen, because the per-service screen cannot show them. Until the user approves again, nothing widens (FR-016). The broker does not warn the user or block the switch. Choosing a granularity is the operator's responsibility (clarification 2026-12-05).
 - **An optional set approved on the per-service screen with every service included**: The derived capabilities equal the Full preset but are stored as explicit IDs, so later additions are not granted. After a switch to `capabilities`, the delegation detail shows the "Fixed at approval" note (FR-007, FR-015).
 
 ## Concrete Example Journeys *(mandatory)*
@@ -588,9 +589,9 @@ Content-Type: application/json
 
 **Observable result**: Alice's grant is unchanged and needs no new consent. Her delegation detail lists Zoom as "Not connected" with a Login action. After she logs in through the `error_uri`, her Zoom exchange succeeds.
 
-### Journey 5 — An operator creates agents in both consent styles (User Story 6, Scenarios US6.1–US6.3)
+### Journey 5 — An operator creates agents in both consent granularitys (User Story 6, Scenarios US6.1–US6.3)
 
-**Step 1 — 2026-11-28 12:00:00: the operator creates Docs Helper without a capability list or `consent_granularity` (US6.2)**. The Admin API 4.1.0 derives the style. Response abbreviated:
+**Step 1 — 2026-11-28 12:00:00: the operator creates Docs Helper without a capability list or `consent_granularity` (US6.2)**. The Admin API 4.1.0 derives the granularity. Response abbreviated:
 
 ```http
 POST /api/agents HTTP/1.1
@@ -634,7 +635,7 @@ For Workspace Assistant, whose entry lists capabilities, the same create request
 
 **Consent screen**
 
-FR-001 to FR-007 apply to agents whose Consent Style is `capabilities` (FR-016).
+FR-001 to FR-007 apply to agents whose Consent Granularity is `capabilities` (FR-016).
 
 - **FR-001**: The permissions card MUST NOT show OAuth2 service names or scopes. It shows permission sets and, in the expanded row, capability names under group-name headings. It shows only the capabilities that the agent's entry lists. The one exception is the heading of a requested-service group, which names the service that the agent asked for through a Virtual Service Scope (plan decision D4).
 - **FR-002**: The consent screen MUST provide one global **Read-only mode** switch. Switching it on sets every included set to its read-only preset: it unchecks every optional capability that is not read-only and checks every read-only one. Switching it off restores each set's Full preset. Its displayed state is derived: on when every included set is exactly at its read-only preset, off when every included set is at its Full preset, and **Partly** otherwise.
@@ -647,17 +648,17 @@ FR-001 to FR-007 apply to agents whose Consent Style is `capabilities` (FR-016).
 **Grant**
 
 - **FR-008**: The end-user grant request MUST carry the per-set capability selection, as explicit capability IDs or a Full marker. The broker MUST store it as Feature 1's granted capabilities, with Full intent where FR-004 requires it. The broker MUST reject, with `400` and no change, a grant that omits a capability mandatory for the agent, includes a capability outside the agent entry's list or one that needs a service outside the agent's service requirements, or repeats a capability.
-- **FR-009**: Feature 1's included-service request shape MUST remain accepted next to the new shape, for agents of either Consent Style, because the per-service consent screen of the `services` style sends it (FR-016). It keeps Feature 1's FR-010 meaning, including both rules: a service counts as required when a capability mandatory for the agent needs it, and including a service grants every listed capability whose services are all included.
+- **FR-009**: Feature 1's included-service request shape MUST remain accepted next to the new shape, for agents of either Consent Granularity, because the per-service consent screen of the `services` granularity sends it (FR-016). It keeps Feature 1's FR-010 meaning, including both rules: a service counts as required when a capability mandatory for the agent needs it, and including a service grants every listed capability whose services are all included.
 - **FR-010**: The agent detail returned to the consent screen MUST expose, for each set, the capability entries that the agent may request, with group name, capability name, description, effective requirement, read-only flag, and the services each capability needs.
-- **FR-011**: Every reader of a Full intent entry MUST resolve it to the capabilities that the agent's entry lists at the time of reading, within the agent's service requirements at that time (FR-003). This covers token exchange, permit resolution, policy input, the delegation detail and the consent screen. An agent entry without a capability list resolves to every capability in the set, as Feature 1 specifies. Capabilities added later are therefore granted without new consent, and capabilities removed later drop out without failing closed.
+- **FR-011**: Every reader of a Full intent entry MUST resolve it to the capabilities that the agent's entry lists at the time of reading, within the agent's service requirements at that time (FR-003). This covers token exchange, permit resolution, policy input, the delegation detail and the consent screen. An agent entry without a capability list resolves to every capability in the set, as Feature 1 specifies. Capabilities added later, to the agent's entry or, when the entry lists none, to the set, are therefore granted without new consent, and capabilities removed later drop out without failing closed.
 - **FR-012**: Token exchange and permit resolution MUST fail closed when an explicit-ID grant entry lacks a capability that is now mandatory for the agent. The response and consent-page error URI MUST be the same as Feature 1 uses for a stale capability. The broker MUST NOT add the missing capability to the grant on its own.
 - **FR-013**: When Full intent resolves to a capability that needs a service the user has not connected, the grant MUST remain valid for every other service. Token exchange for that service MUST fail with the existing missing-session response and session-recovery `error_uri` (ADR `20261106-141214-service-session-recovery-return`). It MUST NOT require new consent.
 
-**Consent Style**
+**Consent Granularity**
 
-- **FR-014**: Every agent MUST have a Consent Style, `services` or `capabilities`, which the Admin API exposes as `consent_granularity`. On create and on replace, an explicit value MUST be stored as given. An omitted value MUST be derived from the request: `capabilities` when at least one permission-set entry lists capabilities, and `services` otherwise. `null` and any other value MUST be rejected with `400`.
+- **FR-014**: Every agent MUST have a Consent Granularity, `services` or `capabilities`, which the Admin API exposes as `consent_granularity`. On create and on replace, an explicit value MUST be stored as given. An omitted value MUST be derived from the request: `capabilities` when at least one permission-set entry lists capabilities, and `services` otherwise. `null` and any other value MUST be rejected with `400`. The Consent Granularity is presentation-only (FR-016).
 - **FR-015**: A grant request in the included-service form MUST NOT produce Full intent. Its derived capabilities MUST be stored as explicit IDs, even when they equal the Full preset.
-- **FR-016**: The Consent Style MUST select the consent screen only. `capabilities` shows this feature's screen and opens the delegation detail from My Agent Delegations. `services` shows today's per-service screen and opens it from My Agent Delegations. The end-user agent detail MUST expose the style. Changing it MUST NOT change any stored grant, token exchange or policy input, and the consent screen MUST rebuild an existing grant in either style from its stored capabilities.
+- **FR-016**: The Consent Granularity MUST select the consent screen only. `capabilities` shows this feature's screen and opens the delegation detail from My Agent Delegations. `services` shows today's per-service screen and opens it from My Agent Delegations. The end-user agent detail MUST expose the granularity. Changing it MUST NOT change any stored grant, token exchange or policy input, and the consent screen MUST rebuild an existing grant in either granularity from its stored capabilities.
 
 ### Domain Model
 
@@ -668,7 +669,7 @@ This feature adds no entity. It uses Feature 1's Capability, Capability Group, C
 - **Capability Preset** (Read-only, Full, Custom): Derived per set from the read-only flags, the effective requirements and the selection. Read-only and Custom are never stored. Full is stored as Full intent (FR-004).
 - **Full intent**: A granted set entry's marker meaning "every capability that the agent's entry lists, within the agent's service requirements". It resolves at read time (FR-011).
 - **Read-only Mode state** (on, off, Partly): Derived across all included sets.
-- **Consent Style** (`services`, `capabilities`): An agent attribute that selects the consent screen. It is derived from the agent's definition unless an operator sets it (FR-014). It does not change what a grant means.
+- **Consent Granularity** (`services`, `capabilities`): An agent attribute that selects the consent screen. It is derived from the agent's definition unless an operator sets it (FR-014). Despite its name, it only chooses the screen: it never changes how a grant is stored or what it means (FR-015, FR-016).
 
 ```mermaid
 stateDiagram-v2
@@ -681,7 +682,7 @@ stateDiagram-v2
   Custom --> Full: selection equals Full preset
 ```
 
-*New glossary terms for `ARCHITECTURE.md`: Read-only Mode, Capability Preset, Full intent, Consent Style.*
+*New glossary terms for `ARCHITECTURE.md`: Read-only Mode, Capability Preset, Full intent, Consent Granularity.*
 
 ### API Requirements
 
@@ -692,18 +693,18 @@ stateDiagram-v2
 ### Database Requirements
 
 - **DB-001**: This feature MUST add the Full intent marker to stored grant entries in a new atomic `migrations/NNN_*.{up,down}.sql` pair after Feature 1's migrations `055`–`057`. The up migration MUST leave every existing entry as explicit capability IDs (FR-004). The down migration MUST fail, and change nothing, while any entry holds Full intent, because explicit IDs cannot represent it without widening or narrowing the grant.
-- **DB-002**: A separate atomic migration MUST store each agent's Consent Style as a required column restricted to `services` and `capabilities`. It MUST set existing agents with the rule of FR-014. Its down migration drops the column.
+- **DB-002**: A separate atomic migration MUST store each agent's Consent Granularity as a required column restricted to `services` and `capabilities`. It MUST set existing agents with the rule of FR-014. Its down migration drops the column.
 
 ### Security Requirements
 
 - **SR-001**: Unchecked optional capabilities MUST NOT be granted, so their scopes are not requested and policy denies their tools.
 - **SR-002**: The consent screen's claims, such as "Read-only mode", MUST NOT exceed what Feature 1's ADR states about the deployment controls behind gateway enforcement.
 - **SR-003**: Every validation failure in FR-008 MUST fail closed. The broker MUST NOT widen a selection to "all capabilities" on bad data. Only a Full marker or a capability-form selection equal to the Full preset at request time produces Full intent. An included-service request never does (FR-015).
-- **SR-004**: Full intent lets a grant widen when an operator changes an agent's entry, without the user acting. This feature's ADR MUST record that exception to Feature 1's "no user gains access they did not grant" and make the operator's agent-entry change the authorizing act. Grant audit events MUST record Full intent as such.
+- **SR-004**: Full intent lets a grant widen without the user acting. This feature's ADR MUST record that exception to Feature 1's "no user gains access they did not grant" and name the two operator changes that are the authorizing acts: a change to the agent's entry, and, for an agent entry without a capability list, a capability added to the permission set. Each authorizing act MUST have an audit record that identifies the operator and the change (`agents.agent.updated`, `permissionset.permission_set.updated`). Grant audit events MUST record Full intent as such.
 
 ### Frontend/Design System Requirements
 
-- The `capabilities` screen uses new application-specific components next to `PermissionSetsList` and `PermissionSetCard` in `web/src/components/consent/`, plus the delegation detail view. Its cards show no service chips. Agents in the `services` style keep `PermissionSetsList` and `PermissionSetCard` unchanged (FR-016).
+- The `capabilities` screen uses new application-specific components next to `PermissionSetsList` and `PermissionSetCard` in `web/src/components/consent/`, plus the delegation detail view. Its cards show no service chips. Agents in the `services` granularity keep `PermissionSetsList` and `PermissionSetCard` unchanged (FR-016).
 - The segmented preset control, the indeterminate (**Partly**) switch state and grouped checkboxes MUST use design-system primitives. A missing primitive, such as a segmented control, is a design-system contribution with Storybook stories.
 - The design MUST meet WCAG 2.1 AA. The global switch exposes its mixed state to assistive technology (`aria-checked="mixed"` or an equivalent pattern). Locked mandatory checkboxes announce why they are locked. All controls are reachable by keyboard.
 
@@ -716,7 +717,7 @@ stateDiagram-v2
 ### Measurable Outcomes
 
 - **SC-001**: A user can restrict a multi-set agent to read-only access in one action: one switch, then Approve.
-- **SC-002**: For agents in the `capabilities` style, no consent-screen permissions card shows an OAuth2 scope string, or a service name outside a requested-service group heading (FR-001). Each state in the E2E suite verifies this.
+- **SC-002**: For agents in the `capabilities` granularity, no consent-screen permissions card shows an OAuth2 scope string, or a service name outside a requested-service group heading (FR-001). Each state in the E2E suite verifies this.
 - **SC-003**: In the ExtProc E2E suite, every tool mapped to a capability that the user withheld is denied and every tool mapped to a granted capability is allowed (100% of mapped tools).
 - **SC-004**: Every wireframed state (A–E) has a passing Playwright test and a screenshot.
 

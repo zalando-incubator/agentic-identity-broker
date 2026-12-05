@@ -29,12 +29,12 @@ No service or scope appears on a permission-set row.
 
 - capability offers in the agent detail;
 - a per-set selection object in the grant request, with the service array kept for the per-service screen;
-- the agent's Consent Style in the agent detail.
+- the agent's Consent Granularity in the agent detail.
 - `capability_selections` in the grant response.
 
 The SPA keeps `/agents/:agentId` as the consent screen, adds a delegation detail at `/delegations/:agentId` with **Change permissions**, and adds a `SegmentedControl` design-system primitive.
 
-**Consent Style per agent** (clarification 2026-12-05, research R16): each agent has `consent_granularity`, `services` or `capabilities`. An operator may set it, and when it is omitted it is derived from whether any permission-set entry lists capabilities. `capabilities` agents get the new screen and the delegation detail. `services` agents keep today's per-service screen. Admin API moves to `4.1.0`, and migration `059` stores and backfills the column. An included-service approval never stores Full intent (FR-015), so the grant needs no style field.
+**Consent Granularity per agent** (clarification 2026-12-05, research R16): each agent has `consent_granularity`, `services` or `capabilities`. An operator may set it, and when it is omitted it is derived from whether any permission-set entry lists capabilities. `capabilities` agents get the new screen and the delegation detail. `services` agents keep today's per-service screen. Admin API moves to `4.1.0`, and migration `059` stores and backfills the column. An included-service approval never stores Full intent (FR-015), so the grant needs no granularity field.
 
 ## Technical Context
 
@@ -57,9 +57,9 @@ No technical unknowns remain. Phase 0 recorded every design choice in [research.
 **Design Preconditions (BLOCKING)**:
 
 - [x] **Domain Model**: The changed value object, the selection input, the pure rules, the read models and the SPA's derived views are in [data-model.md](data-model.md) and the spec's Domain Model.
-- [x] **Domain Concepts**: Read-only Mode, Capability Preset, Full Intent and Consent Style are added to the `ARCHITECTURE.md` glossary. GrantedPermissionSetEntry and Effective Capability are revised (Phase 2a).
+- [x] **Domain Concepts**: Read-only Mode, Capability Preset, Full Intent and Consent Granularity are added to the `ARCHITECTURE.md` glossary. GrantedPermissionSetEntry and Effective Capability are revised (Phase 2a).
 - [x] **Entity IDs**: No new entity, so no typed ID (ADR `013-strongly-typed-entity-ids`).
-- [x] **Configuration Design**: No new parameter (research R14). The Consent Style is agent data managed through the Admin API, not configuration (R16).
+- [x] **Configuration Design**: No new parameter (research R14). The Consent Granularity is agent data managed through the Admin API, not configuration (R16).
 - [x] **Config Examples**: Not applicable; no parameter.
 - [x] **Helm Deployment Contract**: No chart-managed parameter changes.
 - [x] **API Design First**: [contracts/enduser-api.md](contracts/enduser-api.md) goes into `api/enduser/openapi.yaml`, and [contracts/admin-api.md](contracts/admin-api.md) into `api/admin/openapi.yaml`, in Phase 2c, before handlers.
@@ -76,7 +76,7 @@ No technical unknowns remain. Phase 0 recorded every design choice in [research.
 
 - [x] **Security-First**: The selection is validated in the domain before any existing check, with no widening on bad data. Full intent is the only widening path and is an explicit user choice recorded in audit. A missing mandatory capability fails closed. The down migration refuses Full intent rather than rewrite it.
 - [x] **Architecture Docs**: `ARCHITECTURE.md` changes the glossary, the GrantedPermissionSetEntry storage shape, the derived-included-services view and the end-user API version.
-- [x] **ADRs**: A new ADR `YYYYMMDD-HHMMSS-consent-capability-selection` (Proposed) is created in Phase 2a and Accepted in this feature's PR (research R11). It extends ADR `20261127-190555-capability-model` and supersedes nothing.
+- [x] **ADRs**: A new ADR `YYYYMMDD-HHMMSS-consent-capability-selection` (Proposed) is created in Phase 2a and Accepted in this feature's PR (research R11). It extends ADR `20261127-190555-capability-model` and supersedes its § 4 marker sketch and its "until #580" limit on the included-service form in part (research R11).
 - [x] **Library-First Security**: No cryptography is added.
 - [x] **Zalando Guidelines**: snake_case members, additive minor versions of both APIs, the existing error envelopes.
 - [x] **End-User Docs**: `docs/concepts/delegation-and-consent.md` explains Read-only mode, presets, Full intent and Change permissions. The API docs are as above.
@@ -97,14 +97,14 @@ No technical unknowns remain. Phase 0 recorded every design choice in [research.
 - [x] The permit, OPA input and token-exchange response keep their shape. Full intent is resolved before projection (research R2, contracts/enduser-api.md § 4).
 - [x] Migrations `058` and `059` are atomic, with no ADR `039-concurrent-session-expiry-index` exception.
 - [x] Every new failure path reuses an existing wire response, except the one new `400` error value, which is documented in the contract.
-- [x] No span, span attribute or metric is added. Two agent audit records gain the Consent Style ([contracts/observability.md](contracts/observability.md)).
+- [x] No span, span attribute or metric is added. Two agent audit records gain the Consent Granularity ([contracts/observability.md](contracts/observability.md)).
 - [x] Re-check after the 2026-12-05 clarification: the Admin API gains one additive member (API-002 amended). The token-exchange response, permit and OPA input are unchanged, and ExtProc does not change.
 
 ## Stakeholder decisions before implementation
 
 | # | Decision for approval | Where |
 |---|---|---|
-| D1 | End-user API 2.3.0: capability offers and `consent_granularity` in the agent detail; per-set `CapabilitySelection` in the grant request, with the service array kept (not deprecated, because the `services` style sends it) and mixed forms rejected; `capability_selections` in the grant response; `covering_capabilities` in requested-service coverage; the new `invalid capability selection` error (resolves FR-009) | [contracts/enduser-api.md](contracts/enduser-api.md), research R5 |
+| D1 | End-user API 2.3.0: capability offers and `consent_granularity` in the agent detail; per-set `CapabilitySelection` in the grant request, with the service array kept (not deprecated, because the `services` granularity sends it) and mixed forms rejected; `capability_selections` in the grant response; `covering_capabilities` in requested-service coverage; the new `invalid capability selection` error (resolves FR-009) | [contracts/enduser-api.md](contracts/enduser-api.md), research R5 |
 | D2 | Full intent resolves to the agent's effective capabilities *within its service requirements*, in Go and in the `058` view. `058` down refuses while any Full entry exists | research R2–R4, [contracts/migration-058.md](contracts/migration-058.md) |
 | D3 | A missing mandatory capability returns the existing `grant_permission_set_missing` response; OAuth2 authorize and impersonation treat it as consent required | research R7 |
 | D4 | Requested-service groups keep naming the requested service above the permission-set rows, as the one exception that spec FR-001 and SC-002 now state | research R9 |
@@ -112,9 +112,9 @@ No technical unknowns remain. Phase 0 recorded every design choice in [research.
 | D6 | The global switch stays a boolean switch, with a visible "Partly" badge instead of a tri-state control | research R10 |
 | D7 | Revised 2026-12-05: per-service include switches are removed only from the `capabilities` screen. The per-service screen and its Playwright tests stay for `services` agents | research R15, R16 |
 | D8 | ADR `…-consent-capability-selection` moves from Proposed to Accepted | `adrs/` |
-| D9 | Spec additions made during planning: User Story 5 (US5.1–US5.4) and Journey 4 for FR-011–FR-013; FR-013 cites ADR `20261106-141214-service-session-recovery-return`; US2.4 says "error response"; User Story 6, Journey 5 and FR-014–FR-016 after the 2026-12-05 clarification; the D4 exception in FR-001 and SC-002; the global switch shows on for a mandatory write capability (Edge Cases); US5.1 observes the widened grant through the end-user API; FR-003, FR-008, FR-011 and the Domain Model bound Full by the service requirements (D2); FR-002 defines switching on as applying each read-only preset; Journey 4 Step 5 shows the US5.4 exchange | spec.md |
+| D9 | Spec additions made during planning: User Story 5 (US5.1–US5.4) and Journey 4 for FR-011–FR-013; FR-013 cites ADR `20261106-141214-service-session-recovery-return`; US2.4 says "error response"; User Story 6, Journey 5 and FR-014–FR-016 after the 2026-12-05 clarification; the D4 exception in FR-001 and SC-002; the global switch shows on for a mandatory write capability (Edge Cases); US5.1 observes the widened grant through the end-user API; FR-003, FR-008, FR-011 and the Domain Model bound Full by the service requirements (D2); FR-002 defines switching on as applying each read-only preset; Journey 4 Step 5 shows the US5.4 exchange; US5.5 and SR-004 name a permission-set capability addition as a second authorizing act; the Consent Style term is renamed Consent Granularity | spec.md |
 | D10 | Admin API 4.1.0 `consent_granularity`: optional on writes, required on responses; derived again when omitted on any create or replace; `null` and unknown values `400`; migration `059` backfills with the same rule | [contracts/admin-api.md](contracts/admin-api.md), [contracts/migration-059.md](contracts/migration-059.md), research R16 |
-| D11 | An included-service approval never stores Full intent (FR-015), so no per-grant style field is stored | spec FR-015, research R16 |
+| D11 | An included-service approval never stores Full intent (FR-015), so no per-grant granularity field is stored | spec FR-015, research R16 |
 
 ## Project Structure
 
@@ -158,6 +158,9 @@ internal/domain/capability/rules.go                      # EffectiveWithinRequir
 internal/domain/capability/service.go                    # GroupNames (cached)
 internal/domain/consent/service.go                       # selection forms, ErrInvalidCapabilitySelection, read models
 internal/domain/consent/check.go                         # resolve entries, ConsentMandatoryCapabilityMissing
+internal/domain/oauth2server/service_scopes.go           # receives resolved entries from VerifyAgentAccess (test only)
+internal/domain/servicescope/evaluator.go                # Evaluate resolves its selection
+internal/adapters/storage/factory.go                     # agent and permission-set ports for the memory grant repository
 internal/domain/consent/requested_services.go            # coverage per capability, resolved selection
 internal/domain/servicescope/grant_coverage.go           # resolve entries, FirstMissingMandatoryCapability
 internal/domain/servicescope/evaluate.go                 # covering capabilities
@@ -175,9 +178,9 @@ web/src/components/consent/CapabilitySetsList.tsx, CapabilitySetCard.tsx (new)  
 web/src/components/consent/requestedServiceGate.ts      # capability-level gate next to the per-set gate
 web/src/components/consent/DelegationSummary.tsx (new)   # State E body
 web/src/pages/DelegationDetailPage.tsx (new)             # /delegations/:agentId, revoke, Change permissions
-web/src/pages/AgentGrantDetailPage.tsx                   # branch on Consent Style; capability form, Connect Your Accounts
-web/src/pages/ConsentOverviewPage.tsx, web/src/App.tsx   # card link by Consent Style and route
-web/src/components/consent/DelegationCard.tsx            # link target by Consent Style
+web/src/pages/AgentGrantDetailPage.tsx                   # branch on Consent Granularity; capability form, Connect Your Accounts
+web/src/pages/ConsentOverviewPage.tsx, web/src/App.tsx   # card link by Consent Granularity and route
+web/src/components/consent/DelegationCard.tsx            # link target by Consent Granularity
 web/src/types/consent.ts, services/api/consent.ts, services/storage/session.ts
 
 docs/api/enduser-api.md, docs/reference/api.md, docs/concepts/delegation-and-consent.md
@@ -211,7 +214,7 @@ tests/e2e/fixtures/capabilities.go                       # Workspace Assistant, 
    - Connect Your Accounts from the selection;
    - the delegation detail route and Change permissions;
    - selection preservation across login.
-7. **Consent Style (US6)**: the agent field, derivation and audit; migration `059`; Admin API 4.1.0; the SPA branch between the per-service and capability screens and the card link. The field and migration land in Phase 2.5, because the SPA branch of every story reads it.
+7. **Consent Granularity (US6)**: the agent field, derivation and audit; migration `059`; Admin API 4.1.0; the SPA branch between the per-service and capability screens and the card link. The field and migration land in Phase 2.5, because the SPA branch of every story reads it.
 8. **Documentation**: the ADR, ARCHITECTURE.md, the API docs and the consent concept page.
 
 ## Implementation Phase Overview
@@ -222,13 +225,13 @@ tests/e2e/fixtures/capabilities.go                       # Workspace Assistant, 
 | **Phase 1** | Setup | None beyond the existing toolchain |
 | **Phase 2** | Design Preconditions | **MANDATORY**: 2a (ADR, glossary), 2b (no-config confirmation), 2c (OpenAPI 2.3.0), 2d (migration `058`), 2e (design-system review, SegmentedControl), 2f (E2E red phase), 2g (audit-field tests) |
 | **Phase 2.7** | Entity boilerplate | **Skip.** There is no new entity |
-| **Phase 2.5** | Foundational infrastructure | Storage shape, both adapters, migrations `058` and `059`, `ResolveGrantEntries`, readers switched to resolve first, the agent Consent Style and the selection backend. Every user story depends on these |
+| **Phase 2.5** | Foundational infrastructure | Storage shape, both adapters, migrations `058` and `059`, `ResolveGrantEntries`, readers switched to resolve first, the agent Consent Granularity and the selection backend. Every user story depends on these |
 | **Phase 3** | User Story 1: Read-only mode (P1) | |
 | **Phase 4** | User Story 2: individual capabilities (P1) | |
 | **Phase 5** | User Story 3: gateway enforcement (P1) | |
 | **Phase 6** | User Story 4: review and change (P2) | |
 | **Phase 7** | User Story 5: later agent changes (P2) | |
-| **Phase 8** | User Story 6: Consent Style per agent (P2) | |
+| **Phase 8** | User Story 6: Consent Granularity per agent (P2) | |
 | **Phase N** | Constitution compliance verification | **MANDATORY** |
 
 - [x] Phase 0 (refactoring): include, as above.
@@ -261,18 +264,19 @@ tests/e2e/fixtures/capabilities.go                       # Workspace Assistant, 
 | US5.1 | `tests/e2e/capability_policy_journey_test.go` | `It("widens a Full intent grant when the operator adds a capability to the agent's entry")` |
 | US5.2 | `tests/e2e/frontend/capability_selection_test.go` | `It("keeps a fixed Full-equal grant, notes it and shows the added capability as not granted")` |
 | US5.3 | `tests/e2e/frontend/capability_selection_test.go` | `It("fails closed with the consent error URI when a fixed grant lacks a newly mandatory capability, shows it locked and succeeds after re-approval")` |
+| US5.5 | `tests/e2e/capability_policy_journey_test.go` | `It("widens a Full intent grant when the operator adds a capability to a set the agent entry does not list")` |
 | US5.4 | `tests/e2e/frontend/capability_selection_test.go` | `It("keeps a Full intent grant valid, returns the session-recovery error for a new unconnected service and shows it as Not connected")` |
-| US6.1 | `tests/e2e/frontend/capability_selection_test.go` | `It("derives the capabilities style for an agent created with capability lists and shows Read-only mode")` |
-| US6.2 | `tests/e2e/frontend/capability_selection_test.go` | `It("derives the services style for an agent without capability lists and keeps the per-service screen and card link")` |
-| US6.3 | `tests/e2e/frontend/capability_selection_test.go` | `It("uses an explicit consent style and derives it again when a replace omits it")` |
+| US6.1 | `tests/e2e/frontend/capability_selection_test.go` | `It("derives the capabilities granularity for an agent created with capability lists and shows Read-only mode")` |
+| US6.2 | `tests/e2e/frontend/capability_selection_test.go` | `It("derives the services granularity for an agent without capability lists and keeps the per-service screen and card link")` |
+| US6.3 | `tests/e2e/frontend/capability_selection_test.go` | `It("uses an explicit consent granularity and derives it again when a replace omits it")` |
 | US6.4 | `tests/e2e/agent_consent_granularity_test.go` | `It("stores a per-service approval of every service as explicit IDs that do not widen")` |
-| US6.5 | `tests/e2e/frontend/capability_selection_test.go` | `It("keeps a grant valid and rebuilds it on the capability screen after the style changes")` |
+| US6.5 | `tests/e2e/frontend/capability_selection_test.go` | `It("keeps a grant valid and rebuilds it on the capability screen after the granularity changes")` |
 
 **Red phase**: Tests are written in Phase 2f against the contracts. They fail on real status codes, stored grants, policy outcomes and rendered elements. There is no `Skip`, `XIt` or `PIt`, and there are no red-phase comments.
 
 **Test data**:
 
-- `tests/e2e/fixtures/capabilities.go` gains the Docs Helper cast without capability lists, and the Workspace Assistant cast (eight capabilities in three groups, *View events* mandatory in the agent's entry), the Ops Copilot cast with the mandatory-write Slack set, *Manage spaces* and the Zoom capability for US5.
+- `tests/e2e/fixtures/capabilities.go` gains the Docs Helper cast without capability lists, and the Workspace Assistant cast (eight capabilities in three groups, *View events* mandatory in the agent's entry), the Ops Copilot cast with the mandatory-write Slack set and *Acknowledge incidents* for US5.5, *Manage spaces* and the Zoom capability for US5.
 - US5.2 seeds an explicit eight-ID grant through the storage fixture, as a grant approved before this feature would be stored.
 - The mock Google, Slack, PagerDuty and Zoom OAuth2 providers come from the existing mocks.
 
