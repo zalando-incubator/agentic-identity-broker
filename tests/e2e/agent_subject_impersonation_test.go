@@ -68,6 +68,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 		var err error
 		store, err = factory.NewTestStorage()
 		Expect(err).NotTo(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(ctx, store)).To(Succeed())
 		issuer = helpers.NewMockJWKSServer()
 		upstream = helpers.NewMockUpstreamOAuth2Server()
 		target = fixtures.ImpersonationTarget("research-agent")
@@ -139,16 +140,20 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 	}
 	seedGrant := func(principal string, expired bool) *storage.UserGrant {
 		grant := fixtures.ActiveGrant(principal, target.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"})
-		if expired {
-			grant = fixtures.ExpiredGrant(principal, target.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"})
-		}
 		Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
-		return grant
+		if expired {
+			Expect(bootstrap.SetGrantValidUntil(ctx, store, grant.ID, time.Now().UTC().Add(-time.Hour))).To(Succeed())
+		}
+		persisted, err := store.UserGrants().Get(ctx, grant.ID)
+		Expect(err).NotTo(HaveOccurred())
+		return persisted
 	}
 	seedHumanSession := func(principal string) *storage.UserSession {
 		session := fixtures.SessionForServiceWithScopes(principal, fixtures.PlaceholderServiceID.String(), []string{"read"})
 		Expect(store.UserSessions().Create(ctx, session)).To(Succeed())
-		return session
+		persisted, err := store.UserSessions().Get(ctx, session.ID)
+		Expect(err).NotTo(HaveOccurred())
+		return persisted
 	}
 	mint := func(subject string) string {
 		status, body := post(requestFor(subject))
@@ -275,10 +280,6 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 	})
 
 	Context("category eligibility and human consent", func() {
-		BeforeEach(func() {
-			Expect(fixtures.SeedPlaceholderGrantData(ctx, store)).To(Succeed())
-		})
-
 		// US2.1 from specs/054-agent-subject-impersonation/spec.md
 		It("enforces all six category-rule combinations, including same-text delegation", func() {
 			seedGrant("alice@example.com", false)
@@ -545,6 +546,11 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 					session = fixtures.GitHubSessionForPrincipal(target.ID.String())
 					Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
 					Expect(store.UserSessions().Create(ctx, session)).To(Succeed())
+					var err error
+					grant, err = store.UserGrants().Get(ctx, grant.ID)
+					Expect(err).NotTo(HaveOccurred())
+					session, err = store.UserSessions().Get(ctx, session.ID)
+					Expect(err).NotTo(HaveOccurred())
 				}
 				upstream.Reset()
 

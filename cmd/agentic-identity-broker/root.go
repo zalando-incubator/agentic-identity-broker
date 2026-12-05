@@ -37,6 +37,10 @@ func Execute() error {
 	return rootCmd.Execute()
 }
 
+var newStorageAdapter = func(cfg *ports.StorageConfig, logger *slog.Logger) (app.Storage, error) {
+	return storageAdapter.NewAdapter(cfg, logger)
+}
+
 // run is the main execution function for the application.
 func run(cmd *cobra.Command, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -66,7 +70,7 @@ func run(cmd *cobra.Command, args []string) error {
 		"log_format", cfg.Log.Format)
 
 	// Initialize storage adapter
-	storage, err := storageAdapter.NewAdapter(&cfg.Storage, logger)
+	storage, err := newStorageAdapter(&cfg.Storage, logger)
 	if err != nil {
 		return fmt.Errorf("failed to create storage adapter: %w", err)
 	}

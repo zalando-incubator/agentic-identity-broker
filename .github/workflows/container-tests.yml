@@ -1,5 +1,4 @@
-# Container tests — the suites that need Docker: infra-backed integration and
-# docker-labelled backend E2E.
+# Infrastructure integration tests and docker-labelled backend E2E scenarios.
 #
 # CI calls this workflow for every PR. The Spec Kit pipeline also dispatches it
 # on a speckit/issue-N branch after a code phase pushes, because its agents run

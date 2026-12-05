@@ -167,10 +167,8 @@ affinity: {}
 
 # Storage configuration
 storage:
-  # -- Storage type: "memory" or "postgres"
-  # memory = in-memory storage (ephemeral, for evaluation only)
-  # postgres = PostgreSQL database (persistent)
-  type: memory
+  # -- Storage type. The only supported value is postgres.
+  type: postgres
 
 # PostgreSQL configuration
 postgresql:
@@ -275,7 +273,7 @@ postgresql:
 
 # Migration Job configuration
 migration:
-  # -- Run database migrations (automatically enabled when storage.type=postgres)
+  # -- Run database migrations when external or operator PostgreSQL is enabled.
   enabled: true
 
   # Migration image configuration (separate from broker image for security)

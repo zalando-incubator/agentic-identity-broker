@@ -2,14 +2,14 @@ package fixtures
 
 import (
 	"context"
-	"slices"
-	"time"
-
+	"errors"
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"slices"
+	"time"
 )
 
 // PlaceholderPermissionSetID is the stable permission set ID used by grant fixtures
@@ -52,6 +52,11 @@ func placeholderEntryForService(serviceID string) storagedomain.GrantedPermissio
 	return placeholderEntry(parsedServiceID)
 }
 
+func isConflictError(err error) bool {
+	var storageErr *storagedomain.StorageError
+	return errors.As(err, &storageErr) && storageErr.Kind == storagedomain.ErrorKindConflict
+}
+
 // SeedPlaceholderGrantData inserts the placeholder service, permission set, and
 // their FK relationship into storage. Covered services must already exist because
 // permission_set_service_scopes.service_id references thirdparty_oauth2_services.
@@ -62,7 +67,7 @@ func SeedPlaceholderGrantData(ctx context.Context, store *storageadapter.Adapter
 	// Override scopes to match what the placeholder permission set declares.
 	svc.Scopes = []model.OAuthScope{{ScopeValue: "read", Description: "Read access"}}
 	svc.ProtectedResources = nil
-	if err := store.Services().Create(ctx, svc); err != nil {
+	if err := store.Services().Create(ctx, svc); err != nil && !isConflictError(err) {
 		return err
 	}
 
@@ -88,14 +93,21 @@ func SeedPlaceholderGrantData(ctx context.Context, store *storageadapter.Adapter
 		ServiceScopes: serviceScopes,
 	}
 	if err := store.PermissionSets().Create(ctx, ps); err != nil {
-		return err
+		if !isConflictError(err) {
+			return err
+		}
+		if len(covered) > 0 {
+			if err := store.PermissionSets().Update(ctx, ps); err != nil {
+				return err
+			}
+		}
 	}
 
 	// Seed secondary service+PS for multi-service fixtures (GrantWithMultipleServices).
 	svc2 := ServiceWithID(SecondaryPlaceholderServiceID.String())
 	svc2.Scopes = []model.OAuthScope{{ScopeValue: "write", Description: "Write access"}}
 	svc2.ProtectedResources = nil
-	if err := store.Services().Create(ctx, svc2); err != nil {
+	if err := store.Services().Create(ctx, svc2); err != nil && !isConflictError(err) {
 		return err
 	}
 
@@ -107,7 +119,10 @@ func SeedPlaceholderGrantData(ctx context.Context, store *storageadapter.Adapter
 			{ServiceID: SecondaryPlaceholderServiceID, Scopes: []string{"write"}, RequirementType: storagedomain.RequirementTypeOptional},
 		},
 	}
-	return store.PermissionSets().Create(ctx, ps2)
+	if err := store.PermissionSets().Create(ctx, ps2); err != nil && !isConflictError(err) {
+		return err
+	}
+	return nil
 }
 
 // SeedDefaultConsentData inserts a manual placeholder service, its permission set,
@@ -116,11 +131,11 @@ func SeedPlaceholderGrantData(ctx context.Context, store *storageadapter.Adapter
 func SeedDefaultConsentData(ctx context.Context, store *storageadapter.Adapter, principal id.Principal) error {
 	svc := ServiceWithID(PlaceholderServiceID.String())
 	svc.ProtectedResources = nil
-	if err := store.Services().Create(ctx, svc); err != nil {
+	if err := store.Services().Create(ctx, svc); err != nil && !isConflictError(err) {
 		return err
 	}
 
-	if err := store.PermissionSets().Create(ctx, &storagedomain.PermissionSet{
+	ps := &storagedomain.PermissionSet{
 		ID:          PlaceholderPermissionSetID,
 		Name:        "Default Test Permission Set",
 		Description: "Permission set for authorization-code test flows",
@@ -128,8 +143,14 @@ func SeedDefaultConsentData(ctx context.Context, store *storageadapter.Adapter, 
 			ServiceID:       PlaceholderServiceID,
 			RequirementType: storagedomain.RequirementTypeMandatory,
 		}},
-	}); err != nil {
-		return err
+	}
+	if err := store.PermissionSets().Create(ctx, ps); err != nil {
+		if !isConflictError(err) {
+			return err
+		}
+		if err := store.PermissionSets().Update(ctx, ps); err != nil {
+			return err
+		}
 	}
 
 	return store.UserSessions().Create(ctx, &storagedomain.UserSession{

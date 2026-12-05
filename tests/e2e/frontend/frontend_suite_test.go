@@ -5,6 +5,7 @@
 package e2e_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -160,7 +161,14 @@ func TestFrontendE2E(t *testing.T) {
 	RunSpecs(t, "Frontend E2E Tests", config, reporter)
 }
 
-// SynchronizedBeforeSuite builds the shared bundle once, then starts a browser on every worker.
+var frontendSuitePostgres *bootstrap.SharedPostgresSuite
+
+type frontendSuiteBootstrapData struct {
+	Mode     string          `json:"mode"`
+	Postgres json.RawMessage `json:"postgres"`
+}
+
+// SynchronizedBeforeSuite builds the shared bundle and starts shared PostgreSQL once, then starts a browser on every worker.
 var _ = SynchronizedBeforeSuite(func() []byte {
 	mode := os.Getenv("E2E_FRONTEND_MODE")
 	if mode == "" {
@@ -175,8 +183,21 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	if mode == "built" {
 		Expect(ensureFrontendBuilt(bootstrap.TestLogger(slog.LevelInfo))).To(Succeed(), "Failed to build frontend")
 	}
-	return []byte(mode)
-}, func(mode []byte) {
+	var pgBytes []byte
+	var err error
+	frontendSuitePostgres, pgBytes, err = bootstrap.StartSharedPostgresSuite(context.Background())
+	Expect(err).NotTo(HaveOccurred(), "start shared PostgreSQL container for frontend E2E suite")
+	payload, err := json.Marshal(frontendSuiteBootstrapData{
+		Mode:     mode,
+		Postgres: pgBytes,
+	})
+	Expect(err).NotTo(HaveOccurred())
+	return payload
+}, func(data []byte) {
+	var payload frontendSuiteBootstrapData
+	Expect(json.Unmarshal(data, &payload)).To(Succeed())
+	Expect(bootstrap.ConfigureSharedPostgresFromBytes(payload.Postgres)).To(Succeed())
+
 	SetDefaultEventuallyTimeout(30 * time.Second)
 	// Step 1: Initialize structured logger
 	logger := bootstrap.TestLogger(slog.LevelInfo)
@@ -190,7 +211,7 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	logger.Info("Starting frontend E2E test suite initialization")
 
 	// Step 2: Use the mode validated on process 1.
-	frontendMode := string(mode)
+	frontendMode := payload.Mode
 	coverageDir := os.Getenv("E2E_WEB_COVERAGE_DIR")
 	if coverageDir != "" {
 		if !filepath.IsAbs(coverageDir) {
@@ -401,8 +422,9 @@ var _ = AfterEach(func() {
 	Expect(coverageErr).NotTo(HaveOccurred(), "Failed to collect browser coverage")
 })
 
-// AfterSuite closes each worker's browser and Playwright process.
-var _ = AfterSuite(func() {
+// SynchronizedAfterSuite closes each worker's browser/Playwright and terminates shared PostgreSQL once.
+var _ = SynchronizedAfterSuite(func() {
+	bootstrap.ClearSharedPostgres()
 	if suiteCtx == nil {
 		return
 	}
@@ -417,6 +439,12 @@ var _ = AfterSuite(func() {
 		}
 	}
 	suiteCtx.Logger.Info("Frontend E2E suite completed")
+}, func() {
+	if frontendSuitePostgres != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = frontendSuitePostgres.Close(ctx)
+	}
 })
 
 // Helper Functions

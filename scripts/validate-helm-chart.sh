@@ -17,6 +17,7 @@ RELEASE_NAME="${RELEASE_NAME:-broker}"
 CHART_PATH="./charts/agentic-identity-broker"
 NAMESPACE="${NAMESPACE:-default}"
 TIMEOUT="5m"
+POSTGRES_IMAGE="postgres:15-alpine@sha256:09e4f20b14ddb3dfe3a0c825b206032aaf8f28300ba2070c0b60fc1c10c6abc7"
 
 # Cleanup function
 cleanup() {
@@ -65,6 +66,18 @@ print_success "Helm chart syntax is valid"
 print_header "Testing Template Rendering"
 helm template "${RELEASE_NAME}" "${CHART_PATH}" > /dev/null || print_error "Template rendering failed"
 print_success "Templates render successfully"
+
+if helm template "${RELEASE_NAME}" "${CHART_PATH}" --set storage.type=memory >/dev/null 2>&1; then
+    print_error "Helm accepted the removed memory storage backend"
+fi
+
+if helm template "${RELEASE_NAME}" "${CHART_PATH}" \
+    --set postgresql.external.enabled=true \
+    --set postgresql.operator.enabled=true \
+    --set postgresql.operator.teamId=test-team >/dev/null 2>&1; then
+    print_error "Helm accepted both PostgreSQL modes"
+fi
+print_success "Helm rejects unsupported storage settings"
 
 # Create Kind cluster
 print_header "Creating Kind Cluster"
@@ -146,8 +159,50 @@ extraObjects:
       enduserPort: {{ .Values.service.ports.enduser | quote }}
 EOF
 
-# Test 1: Deploy with default values (in-memory storage)
-print_header "Test 1: Deploy with In-Memory Storage (Default)"
+# Test 1: Deploy with an existing PostgreSQL database.
+print_header "Test 1: Deploy with External PostgreSQL"
+if [ "${NAMESPACE}" != default ]; then
+    kubectl create namespace "${NAMESPACE}"
+fi
+
+kubectl create secret generic broker-db-migration -n "${NAMESPACE}" \
+    --from-literal=username=broker-migration --from-literal=password=migration-test-password
+kubectl create secret generic broker-db -n "${NAMESPACE}" \
+    --from-literal=username=broker --from-literal=password=broker-test-password
+
+kubectl apply -n "${NAMESPACE}" -f - <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: broker-test-postgres
+  labels:
+    app: broker-test-postgres
+spec:
+  containers:
+    - name: postgres
+      image: ${POSTGRES_IMAGE}
+      env:
+        - name: POSTGRES_DB
+          value: broker
+        - name: POSTGRES_USER
+          valueFrom:
+            secretKeyRef:
+              name: broker-db-migration
+              key: username
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: broker-db-migration
+              key: password
+      readinessProbe:
+        exec:
+          command: [pg_isready, -h, 127.0.0.1, -U, broker-migration, -d, broker]
+EOF
+kubectl expose pod broker-test-postgres -n "${NAMESPACE}" --port=5432
+kubectl wait --for=condition=Ready pod/broker-test-postgres -n "${NAMESPACE}" --timeout="${TIMEOUT}" || print_error "PostgreSQL did not become ready"
+kubectl exec -n "${NAMESPACE}" broker-test-postgres -- psql -v ON_ERROR_STOP=1 -U broker-migration -d broker \
+    -c "CREATE ROLE broker LOGIN PASSWORD 'broker-test-password'"
+
 helm install "${RELEASE_NAME}" "${CHART_PATH}" \
     --namespace "${NAMESPACE}" \
     --set image.pullPolicy=Never \
@@ -156,10 +211,14 @@ helm install "${RELEASE_NAME}" "${CHART_PATH}" \
     --set migration.image.pullPolicy=Never \
     --set migration.image.repository=localhost/agentic-identity-broker-migrate \
     --set migration.image.tag=0.1.0 \
+    --set postgresql.external.enabled=true \
+    --set postgresql.external.host=broker-test-postgres \
+    --set postgresql.external.sslMode=disable \
+    --set "migration.grants.image=${POSTGRES_IMAGE}" \
     --values "${BROKER_VALUES}" \
     --values "${EXTRA_OBJECTS_VALUES}" \
     --wait \
-    --timeout "${TIMEOUT}" || print_error "Helm install failed (in-memory mode)"
+    --timeout "${TIMEOUT}" || print_error "Helm install failed (external PostgreSQL)"
 print_success "Chart installed successfully"
 
 # Verify deployment
@@ -251,9 +310,9 @@ GRANTS_TEMPLATE=$(helm template "${RELEASE_NAME}" "${CHART_PATH}" \
     --set postgresql.external.database=broker \
     --set postgresql.external.migrationSecretName=broker-migration \
     --set postgresql.external.brokerSecretName=broker-db)
-echo "${GRANTS_TEMPLATE}" | grep -q "grants.sql" || print_error "Grants ConfigMap not found in template output"
-echo "${GRANTS_TEMPLATE}" | grep -q "apply-grants" || print_error "apply-grants container not found in migration Job"
-echo "${GRANTS_TEMPLATE}" | grep -q "BROKER_USERNAME" || print_error "BROKER_USERNAME env var not found in migration Job"
+grep -q "grants.sql" <<< "${GRANTS_TEMPLATE}" || print_error "Grants ConfigMap not found in template output"
+grep -q "apply-grants" <<< "${GRANTS_TEMPLATE}" || print_error "apply-grants container not found in migration Job"
+grep -q "BROKER_USERNAME" <<< "${GRANTS_TEMPLATE}" || print_error "BROKER_USERNAME env var not found in migration Job"
 print_success "Grants ConfigMap and apply-grants container are present (external PostgreSQL)"
 
 # Test 4b: Verify grants ConfigMap is rendered by default (Zalando operator)
@@ -262,8 +321,8 @@ GRANTS_TEMPLATE=$(helm template "${RELEASE_NAME}" "${CHART_PATH}" \
     --set storage.type=postgres \
     --set postgresql.operator.enabled=true \
     --set postgresql.operator.teamId=test-team)
-echo "${GRANTS_TEMPLATE}" | grep -q "grants.sql" || print_error "Grants ConfigMap not found in template output"
-echo "${GRANTS_TEMPLATE}" | grep -q "apply-grants" || print_error "apply-grants container not found in migration Job"
+grep -q "grants.sql" <<< "${GRANTS_TEMPLATE}" || print_error "Grants ConfigMap not found in template output"
+grep -q "apply-grants" <<< "${GRANTS_TEMPLATE}" || print_error "apply-grants container not found in migration Job"
 print_success "Grants ConfigMap and apply-grants container are present (Zalando operator)"
 
 # Test 4c: Verify custom grants SQL is applied
@@ -276,7 +335,7 @@ CUSTOM_TEMPLATE=$(helm template "${RELEASE_NAME}" "${CHART_PATH}" \
     --set postgresql.external.migrationSecretName=broker-migration \
     --set postgresql.external.brokerSecretName=broker-db \
     --set "migration.grants.sql=GRANT SELECT ON ALL TABLES IN SCHEMA public TO :\"broker_user\";")
-echo "${CUSTOM_TEMPLATE}" | grep -q "GRANT SELECT ON ALL TABLES" || print_error "Custom grants SQL not found in ConfigMap"
+grep -q "GRANT SELECT ON ALL TABLES" <<< "${CUSTOM_TEMPLATE}" || print_error "Custom grants SQL not found in ConfigMap"
 print_success "Custom grants SQL is applied correctly"
 
 # Test 4d: Verify grants can be disabled
@@ -289,8 +348,8 @@ NO_GRANTS_TEMPLATE=$(helm template "${RELEASE_NAME}" "${CHART_PATH}" \
     --set postgresql.external.migrationSecretName=broker-migration \
     --set postgresql.external.brokerSecretName=broker-db \
     --set migration.grants.enabled=false)
-echo "${NO_GRANTS_TEMPLATE}" | grep -q "grants.sql" && print_error "Grants ConfigMap should not be present when disabled"
-echo "${NO_GRANTS_TEMPLATE}" | grep -q "apply-grants" && print_error "apply-grants container should not be present when disabled"
+grep -q "grants.sql" <<< "${NO_GRANTS_TEMPLATE}" && print_error "Grants ConfigMap should not be present when disabled"
+grep -q "apply-grants" <<< "${NO_GRANTS_TEMPLATE}" && print_error "apply-grants container should not be present when disabled"
 print_success "Grants are correctly disabled when migration.grants.enabled=false"
 
 # Test 5: Deploy with Zalando PostgreSQL Operator
@@ -393,13 +452,13 @@ echo ""
 echo "Validated:"
 echo "  ✓ Helm chart syntax (helm lint)"
 echo "  ✓ Template rendering (helm template)"
-echo "  ✓ Kind cluster deployment (in-memory)"
+echo "  ✓ Rejection of unsupported storage settings"
+echo "  ✓ Kind cluster deployment with external PostgreSQL"
 echo "  ✓ Deployment availability"
 echo "  ✓ Service creation"
 echo "  ✓ Extra objects (map and string form)"
 echo "  ✓ Helm tests"
-echo "  ✓ Health endpoint (in-memory)"
-echo "  ✓ External PostgreSQL configuration (template only)"
+echo "  ✓ Health endpoint (external PostgreSQL)"
 echo "  ✓ Grants ConfigMap and apply-grants container (external PostgreSQL)"
 echo "  ✓ Grants ConfigMap and apply-grants container (Zalando operator)"
 echo "  ✓ Custom grants SQL configuration"

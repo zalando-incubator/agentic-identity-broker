@@ -22,7 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
@@ -2075,14 +2074,14 @@ func (batchOnlyProviderRepository) Get(context.Context, id.ServiceID) (*model.Th
 func TestListUserSessions_BatchesProvidersAndPreservesExpiredSessions(t *testing.T) {
 	ctx := context.Background()
 	principal := id.Principal("user@example.com")
-	providerRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
+	providerRepo := &testProviderRepository{}
 	provider := createTestService(id.NewServiceID())
 	provider.Secret = model.NewAbsentSecret()
 	provider.TokenEndpointAuthMethod = model.TokenEndpointAuthMethodNone
 	require.NoError(t, providerRepo.Create(ctx, provider))
 	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(
 		batchOnlyProviderRepository{providerRepo}, newTestEncryption(t), newNoopBranchKeyManager(), nil, false, slog.Default())
-	sessions := memory.NewInMemoryUserSessionRepository()
+	sessions := &testSessionRepository{}
 	for _, serviceID := range []id.ServiceID{provider.ID, id.NewServiceID()} {
 		past := time.Now().Add(-time.Minute)
 		require.NoError(t, sessions.Create(ctx, &storage.UserSession{
@@ -2093,7 +2092,7 @@ func TestListUserSessions_BatchesProvidersAndPreservesExpiredSessions(t *testing
 		}))
 	}
 	svc := oauth2session.NewOAuth2SessionService(providerService, sessions, sessions,
-		memory.NewUserGrantRepository(), nil, nil, nil, nil, oauth2session.DefaultConfig(), slog.Default())
+		&testGrantRepository{}, nil, nil, nil, nil, oauth2session.DefaultConfig(), slog.Default())
 	summaries, err := svc.ListUserSessions(ctx, principal)
 	require.NoError(t, err)
 	require.Len(t, summaries, 1, "sessions for deleted providers are omitted")
@@ -2104,7 +2103,7 @@ func TestListUserSessions_BatchesProvidersAndPreservesExpiredSessions(t *testing
 	assert.True(t, summaries[0].IsExpired)
 }
 
-func setupService(t *testing.T) (*oauth2session.OAuth2SessionService, *memory.InMemoryThirdpartyOAuth2ProviderRepository, *thirdparty.ThirdpartyOAuth2ProviderService) {
+func setupService(t *testing.T) (*oauth2session.OAuth2SessionService, *testProviderRepository, *thirdparty.ThirdpartyOAuth2ProviderService) {
 	t.Helper()
 	service, serviceRepo, _, _, _, providerService := setupServiceWithConfig(t, func(config *oauth2session.Config) {
 		config.RetryBaseDelay = 10 * time.Millisecond
@@ -2120,7 +2119,7 @@ func setupServiceWithConfig(
 	t *testing.T,
 	configure func(*oauth2session.Config),
 	sharedClient ...*http.Client,
-) (*oauth2session.OAuth2SessionService, *memory.InMemoryThirdpartyOAuth2ProviderRepository, ports.UserSessionRepository, *memory.UserGrantRepository, *memory.AgentRepository, *thirdparty.ThirdpartyOAuth2ProviderService) {
+) (*oauth2session.OAuth2SessionService, *testProviderRepository, ports.UserSessionRepository, *testGrantRepository, *testAgentRepository, *thirdparty.ThirdpartyOAuth2ProviderService) {
 	t.Helper()
 	if len(sharedClient) > 0 {
 		return setupServiceWithHTTPClient(t, configure, sharedClient[0])
@@ -2133,7 +2132,7 @@ func setupServiceWithHTTPClient(
 	configure func(*oauth2session.Config),
 	httpClient *http.Client,
 	loggers ...*slog.Logger,
-) (*oauth2session.OAuth2SessionService, *memory.InMemoryThirdpartyOAuth2ProviderRepository, ports.UserSessionRepository, *memory.UserGrantRepository, *memory.AgentRepository, *thirdparty.ThirdpartyOAuth2ProviderService) {
+) (*oauth2session.OAuth2SessionService, *testProviderRepository, ports.UserSessionRepository, *testGrantRepository, *testAgentRepository, *thirdparty.ThirdpartyOAuth2ProviderService) {
 	t.Helper()
 	logger := slog.Default()
 	if len(loggers) > 0 {
@@ -2149,11 +2148,10 @@ func setupServiceWithHTTPClient(
 	require.NoError(t, err)
 
 	// Create repositories
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo.WithUserSessionRepository(sessionRepo)
-	grantRepo := memory.NewUserGrantRepository()
-	agentRepo := memory.NewAgentRepository()
+	serviceRepo := &testProviderRepository{}
+	sessionRepo := &testSessionRepository{providers: serviceRepo}
+	grantRepo := &testGrantRepository{}
+	agentRepo := &testAgentRepository{}
 
 	// Create service
 	config := oauth2session.DefaultConfig()
@@ -2245,7 +2243,7 @@ func mappedDiscoveryTokenTLSClient(t *testing.T, server *httptest.Server) *http.
 	})}
 }
 
-func storeDiscoveredCIMDProvider(t *testing.T, repo *memory.InMemoryThirdpartyOAuth2ProviderRepository, serviceID id.ServiceID, resourceURL string) {
+func storeDiscoveredCIMDProvider(t *testing.T, repo *testProviderRepository, serviceID id.ServiceID, resourceURL string) {
 	t.Helper()
 	provider := createCIMDTestProvider(serviceID, "https://auth.example.test/token")
 	provider.ClientID = id.ClientID(cimdClientIDForService(serviceID))
@@ -2322,8 +2320,8 @@ func newStoredDCRSessionService(t *testing.T, tokenClient *http.Client, provider
 
 	encryption := newTestEncryption(t)
 	repo := &storedDCRProviderRepository{entities: make(map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity, len(providers))}
-	sessions := memory.NewInMemoryUserSessionRepository()
-	storedProviders := memory.NewInMemoryThirdpartyOAuth2ProviderRepository().WithUserSessionRepository(sessions)
+	storedProviders := &testProviderRepository{}
+	sessions := &testSessionRepository{providers: storedProviders}
 	repo.ThirdpartyOAuth2ProviderRepository = storedProviders
 	for _, provider := range providers {
 		stored := provider.Copy()
@@ -2345,7 +2343,7 @@ func newStoredDCRSessionService(t *testing.T, tokenClient *http.Client, provider
 	config.MaxRetries = 3
 	config.RetryBaseDelay = time.Millisecond
 	service := oauth2session.NewOAuth2SessionService(
-		providerService, sessions, sessions, memory.NewUserGrantRepository(), memory.NewAgentRepository(),
+		providerService, sessions, sessions, &testGrantRepository{}, &testAgentRepository{},
 		encryption, rejectingTokenHTTPClient(), domjwe.New(key), config, slog.Default(),
 	).WithDiscoveryTokenHTTPClient(tokenClient)
 	return service, repo, providerService
@@ -2905,10 +2903,10 @@ func TestHandleCallback_PKCEValidationFailure_EmitsAuditLog(t *testing.T) {
 	require.NoError(t, err)
 
 	// Create repositories
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	grantRepo := memory.NewUserGrantRepository()
-	agentRepo := memory.NewAgentRepository()
+	serviceRepo := &testProviderRepository{}
+	sessionRepo := &testSessionRepository{}
+	grantRepo := &testGrantRepository{}
+	agentRepo := &testAgentRepository{}
 	encryption := newTestEncryption(t)
 
 	// Create ThirdpartyOAuth2ProviderService to handle encryption context binding (simulates domain layer)

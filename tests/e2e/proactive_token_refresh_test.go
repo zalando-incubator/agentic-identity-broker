@@ -267,7 +267,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 					WithTokenExchangeMetadata(form.Get("subject_token"), "https://api.github.com").
 					WithAgentgatewayProtocol("mcp").BuildWithMetadata()
 				original := storedSession(principal)
-				oldExpiry := time.Now().Add(900 * time.Millisecond)
+				oldExpiry := time.Now().UTC().Truncate(time.Microsecond).Add(900 * time.Millisecond)
 				original.AccessTokenExpiresAt = &oldExpiry
 				seedSession(original)
 
@@ -275,7 +275,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 				Expect(extprochelpers.ExtractMutatedAuthorizationHeader(response)).To(Equal("Bearer github-token-xyz"))
 				Expect(time.Now()).To(BeTemporally("<", oldExpiry))
 				Eventually(func() int { return len(upstream.GetTokenRequests()) }).Should(Equal(1))
-				Expect(*storedSession(principal).AccessTokenExpiresAt).To(Equal(oldExpiry))
+				Expect(*storedSession(principal).AccessTokenExpiresAt).To(BeTemporally("==", oldExpiry))
 				release()
 				Eventually(func() bool {
 					return storedSession(principal).AccessTokenExpiresAt.After(time.Now().Add(30 * time.Minute))

@@ -1,5 +1,4 @@
-// Package storage implements storage adapters for different backends.
-// Adapters implement storage repositories and lifecycle helpers.
+// Package storage implements the PostgreSQL storage adapter and repository factory.
 package storage
 
 import (
@@ -9,7 +8,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/postgres"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -17,15 +15,6 @@ import (
 
 // Compile-time interface check
 var _ ports.StorageTransactionManager = (*Adapter)(nil)
-
-type noOpStorageTransactionManager struct{}
-
-func (noOpStorageTransactionManager) BeginTX(ctx context.Context) (context.Context, error) {
-	return ctx, nil
-}
-
-func (noOpStorageTransactionManager) Commit(context.Context) error   { return nil }
-func (noOpStorageTransactionManager) Rollback(context.Context) error { return nil }
 
 // lifecycleAdapter defines the lifecycle operations expected on storage adapters.
 type lifecycleAdapter interface {
@@ -70,74 +59,31 @@ type Adapter struct {
 	domainEventRetention   ports.DomainEventRetention
 }
 
-// NewAdapter creates a storage adapter based on configuration.
-// Returns appropriate adapter implementation (memory or PostgreSQL).
-// Factory pattern allows backend selection without domain logic knowing details.
-// - Logger is nil
+// NewAdapter creates a PostgreSQL storage adapter based on configuration.
 //
 // Returns error if:
-// - Backend type is unsupported
-// - Backend-specific initialization fails
+// - Logger is nil
+// - Backend type is unsupported (including removed "memory" backend)
+// - PostgreSQL initialization fails
 func NewAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adapter, error) {
 	if logger == nil {
 		return nil, errors.New("storage.NewAdapter: logger must not be nil")
 	}
+	if config == nil {
+		return nil, errors.New("storage.NewAdapter: config must not be nil")
+	}
 	backend := storage.StorageBackend(config.Backend)
 
 	switch backend {
-	case storage.BackendMemory:
-		return newMemoryAdapter(config)
-
 	case storage.BackendPostgres:
 		return newPostgresAdapter(config, logger)
+
+	case "memory":
+		return nil, fmt.Errorf("storage backend %q has been removed; configure storage.backend: postgres with storage.postgres.connection_url", config.Backend)
 
 	default:
 		return nil, fmt.Errorf("unsupported storage backend: %s", config.Backend)
 	}
-}
-
-// newMemoryAdapter creates an in-memory storage adapter.
-func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
-	memAdapter := memory.NewAdapter()
-	if err := initializeAdapter(context.Background(), memAdapter, config); err != nil {
-		return nil, err
-	}
-	agentRepo := memory.NewAgentRepository()
-	permissionSets := memory.NewPermissionSetRepository().WithAgentRepository(agentRepo)
-	userGrants := memory.NewUserGrantRepository().WithPermissionSetRepository(permissionSets)
-	toolApprovalRepo := memory.NewToolApprovalRepository()
-	signingKeys := memory.NewSigningKeyStore()
-	sessions := memory.NewInMemoryUserSessionRepository()
-	providerRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository().WithUserSessionRepository(sessions)
-	serviceAccounts := memory.NewServiceAccountRepository().WithProviderRepository(providerRepo)
-	providerRepo.WithServiceAccountRepository(serviceAccounts)
-	return &Adapter{
-		lifecycle:              memAdapter,
-		users:                  memAdapter,
-		agents:                 agentRepo,
-		providers:              providerRepo,
-		discoveryStatusWriter:  providerRepo,
-		userGrants:             userGrants,
-		userSessions:           sessions,
-		sessionRefresh:         sessions,
-		sessionExpiry:          sessions,
-		sessionHealth:          sessions,
-		toolApprovals:          toolApprovalRepo,
-		toolApprovalQueries:    toolApprovalRepo,
-		toolApprovalMetrics:    toolApprovalRepo,
-		approvalSyncState:      memory.NewApprovalSyncStateRepository(),
-		permissionSets:         permissionSets,
-		brokerCredentials:      memory.NewClientCredentialStore(),
-		signingKeys:            signingKeys,
-		authorizationCodes:     memory.NewAuthorizationCodeStore(),
-		refreshTokenSessions:   memory.NewRefreshTokenSessionStore(),
-		transactions:           noOpStorageTransactionManager{},
-		pkceSessions:           memory.NewPKCESessionStore(),
-		clientAssertionReplays: memory.NewClientAssertionReplayStore(),
-		serviceAccounts:        serviceAccounts,
-		domainEvents:           memAdapter,
-		domainEventRetention:   memAdapter,
-	}, nil
 }
 
 // newPostgresAdapter creates a PostgreSQL storage adapter.

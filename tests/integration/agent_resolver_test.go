@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"testing"
 
-	memrepo "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -26,7 +25,7 @@ func (n *noopServiceReqValidator) ValidateServiceRequirements(_ context.Context,
 // resolver fails loudly when two agents share the same client_id (a state reachable
 // when multi_agent_client was previously enabled).
 func TestResolveAgentIDByClientID_AmbiguousClientID(t *testing.T) {
-	repo := memrepo.NewAgentRepository()
+	repo := newInMemoryAgentRepo()
 	ctx := context.Background()
 
 	shared := id.ClientID("shared-client-id")
@@ -52,7 +51,7 @@ func TestResolveAgentIDByClientID_AmbiguousClientID(t *testing.T) {
 // TestResolveAgentIDByClientID_UnambiguousClientID verifies the happy path:
 // a unique client_id resolves to the registered agent's UUID.
 func TestResolveAgentIDByClientID_UnambiguousClientID(t *testing.T) {
-	repo := memrepo.NewAgentRepository()
+	repo := newInMemoryAgentRepo()
 	ctx := context.Background()
 	permissionSets := []storage.AgentPermissionSetEntry{{
 		PermissionSetID: id.NewPermissionSetID(),

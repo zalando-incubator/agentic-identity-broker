@@ -53,20 +53,11 @@ func withExternalIDPostgresBrokers(action func(*bootstrap.TestServer, *bootstrap
 	action(first, second, firstStore)
 }
 
-func withExternalIDBackend(backend string, action func(*bootstrap.TestServer, *storageadapter.Adapter)) {
-	ctx := context.Background()
-	var st *storageadapter.Adapter
-	if backend == "postgres" {
-		fixture, err := bootstrap.NewPostgresFixture(ctx)
-		Expect(err).To(Succeed())
-		defer func() { Expect(fixture.Close(ctx)).To(Succeed()) }()
-		st = externalIDPostgresStorage(fixture)
-	} else {
-		var err error
-		st, err = bootstrap.NewStorageFactory(bootstrap.TestLogger(slog.LevelWarn)).NewTestStorage()
-		Expect(err).To(Succeed())
-	}
-	defer func() { Expect(st.Close(ctx)).To(Succeed()) }()
+func withExternalIDBackend(_ string, action func(*bootstrap.TestServer, *storageadapter.Adapter)) {
+	factory := bootstrap.NewStorageFactory(bootstrap.TestLogger(slog.LevelWarn))
+	st, err := factory.NewTestStorage()
+	Expect(err).To(Succeed())
+	defer func() { Expect(factory.CloseStorage(st)).To(Succeed()) }()
 	server := externalIDAdminServer(st)
 	defer server.Close()
 	action(server, st)

@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/gomega"
 
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
-	storagememory "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -99,18 +98,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 		principal = fixtures.DefaultPrincipal().String()
 		agent = fixtures.ValidAgent()
 
-		// Store fixture data
 		ctx := context.Background()
-		err = testStorage.Agents().Create(ctx, agent)
-		Expect(err).NotTo(HaveOccurred())
-
-		// ============ PHASE 2: RFC 8693 TOKEN EXCHANGE DATA SETUP ============
-		// Generate real JWT tokens for testing RFC 8693 token exchange flows.
-		// All tokens are properly signed with the mock upstream's private key.
-		// This ensures JWT validation passes and tests move past token parsing.
-
-		tokenFixtures = generateTokenFixtures(mockUpstream, principal, agent)
-
 		// Create GitHub service with protected_resources for resource-based lookup (US2)
 		githubService := fixtures.GitHubService()
 		githubID = githubService.ID
@@ -124,6 +112,11 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 		// permission set scope resolution in the token exchange path.
 		err = fixtures.SeedPlaceholderGrantData(ctx, testStorage, githubService.ID)
 		Expect(err).NotTo(HaveOccurred())
+		err = testStorage.Agents().Create(ctx, agent)
+		Expect(err).NotTo(HaveOccurred())
+
+		// Generate signed JWTs for the RFC 8693 flows so requests reach token exchange.
+		tokenFixtures = generateTokenFixtures(mockUpstream, principal, agent)
 
 		// Create user grant allowing agent to access GitHub service (US3)
 		// This grant is required before token exchange can succeed.
@@ -581,11 +574,11 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 				err := testStorage.UserGrants().Delete(ctx, g.ID)
 				Expect(err).NotTo(HaveOccurred())
 			}
-			// Create expired grant using CreateTestGrant to bypass validation
-			revokedGrant := fixtures.ExpiredGrant(principal, agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"repo", "user"})
-			memRepo, ok := testStorage.UserGrants().(*storagememory.UserGrantRepository)
-			Expect(ok).To(BeTrue(), "test requires memory storage for CreateTestGrant method")
-			err = memRepo.CreateTestGrant(ctx, revokedGrant)
+			// Seed an active grant via production storage, then backdate valid_until in PostgreSQL.
+			revokedGrant := fixtures.ActiveGrant(principal, agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"repo", "user"})
+			err = testStorage.UserGrants().Create(ctx, revokedGrant)
+			Expect(err).NotTo(HaveOccurred())
+			err = bootstrap.SetGrantValidUntil(ctx, testStorage, revokedGrant.ID, time.Now().Add(-time.Hour))
 			Expect(err).NotTo(HaveOccurred())
 
 			data := url.Values{
@@ -661,11 +654,11 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 				err := testStorage.UserGrants().Delete(ctx, g.ID)
 				Expect(err).NotTo(HaveOccurred())
 			}
-			// Create expired grant using CreateTestGrant to bypass validation
-			expiredGrant := fixtures.ExpiredGrant(principal, agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"repo", "user"})
-			memRepo, ok := testStorage.UserGrants().(*storagememory.UserGrantRepository)
-			Expect(ok).To(BeTrue(), "test requires memory storage for CreateTestGrant method")
-			err = memRepo.CreateTestGrant(ctx, expiredGrant)
+			// Seed an active grant via production storage, then backdate valid_until in PostgreSQL.
+			expiredGrant := fixtures.ActiveGrant(principal, agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"repo", "user"})
+			err = testStorage.UserGrants().Create(ctx, expiredGrant)
+			Expect(err).NotTo(HaveOccurred())
+			err = bootstrap.SetGrantValidUntil(ctx, testStorage, expiredGrant.ID, time.Now().Add(-time.Hour))
 			Expect(err).NotTo(HaveOccurred())
 
 			data := url.Values{

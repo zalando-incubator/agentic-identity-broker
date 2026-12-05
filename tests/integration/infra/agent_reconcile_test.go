@@ -1,4 +1,6 @@
-package integration_test
+//go:build integration
+
+package integration
 
 import (
 	"context"
@@ -11,24 +13,28 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
-	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
+	e2ebootstrap "github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/integration/bootstrap"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestAgentReconcileConcurrentAndReplayJourney(t *testing.T) {
 	ctx := context.Background()
-	logger := bootstrap.TestLogger(slog.LevelWarn)
-	factory := bootstrap.NewStorageFactory(logger)
-	st, err := factory.NewTestStorage()
-	require.NoError(t, err)
-	defer func() { require.NoError(t, factory.CloseStorage(st)) }()
+	logger := e2ebootstrap.TestLogger(slog.LevelWarn)
+	pg := bootstrap.RequireSharedPostgres(t)
+	_, connStr, cleanupDB := pg.SetupMigratedDatabase(t)
+	defer cleanupDB()
+	st, cleanupStorage := newPostgresStorageAdapter(t, connStr)
+	defer cleanupStorage()
 	require.NoError(t, fixtures.SeedPlaceholderGrantData(ctx, st))
-	application, err := bootstrap.NewServerFactory(fixtures.LocalConfig(), logger).BuildApp(st)
+	config := fixtures.LocalConfig()
+	config.Storage.Postgres.ConnectionURL = connStr
+	application, err := e2ebootstrap.NewServerFactory(config, logger).BuildApp(st)
 	require.NoError(t, err)
-	server, err := bootstrap.NewAdminTestServer(application, logger)
+	server, err := e2ebootstrap.NewAdminTestServer(application, logger)
 	require.NoError(t, err)
 	defer server.Close()
 	principal := fixtures.AdminPrincipal().String()

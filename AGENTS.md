@@ -125,7 +125,7 @@ Treat `.specify/memory/constitution.md` as **BINDING**. Apply these principles:
    - **Domain packaging**: Make each new `domain/X/` a genuinely independent bounded context.
 7. **Configuration-Driven** — Use `internal/ports/config.go` for broker configuration. ExtProc has its own schema under accepted ADR 011. Update configuration documentation and examples with each parameter change. Update Helm values and templates only for workloads that the chart deploys.
 8. **TDD** — Use red-green-refactor. Write tests first. Make each test fail before implementation. Red-run evidence is not required.
-9. **Persistence Consistency** — Define ISP repos in `internal/ports/storage.go`. Use sqlx for PostgreSQL. Provide both in-memory and postgres adapters.
+9. **Persistence Consistency** — Define focused repository interfaces in `internal/ports/storage.go`. Implement them in the PostgreSQL adapter with `sqlx`. Test persistence against PostgreSQL with production migrations.
 10. **API-First** — Design APIs before implementation. Get stakeholder agreement before changes.
 11. **Design System Compliance** — Use shared semantic tokens and WCAG 2.1 AA in the single light theme; a dark theme is not required. Keep brand assets in the repository. Read the current visual direction in `web/src/design-system/docs/DESIGN_PRINCIPLES.md`. A change to that direction requires an ADR.
 12. **DI via Builder** — Put broker dependency wiring in `internal/app/builder.go`. Do not instantiate services in routing.
@@ -165,10 +165,10 @@ See Principle II in `.specify/memory/constitution.md`.
 | 002 | `adrs/002-configuration-libraries.md` | Viper + Cobra + godotenv config |
 | 003 | `adrs/003-chi-framework.md` | chi v5 HTTP router |
 | 004 | `adrs/004-dual-server-isolation.md` | errgroup dual-server :8000/:14000 |
-| 004 | `adrs/004-storage-layer-architecture.md` | Hexagonal storage, ISP repos, sqlx |
+| 004 | `adrs/004-storage-layer-architecture.md` | Hexagonal storage, segregated repository ports, and `sqlx`. `20261204-150000-postgres-only-storage` supersedes backend selection. |
 | 005 | `adrs/005-spa-serving-pattern.md` | SPA serving, with mount and build paths superseded by ADR 035 |
 | 006 | `adrs/006-frontend-stack.md` | React + Vite + Tailwind + Vitest |
-| 007 | `adrs/007-e2e-testing-with-ginkgo.md` | Ginkgo v2 BDD E2E tests |
+| 007 | `adrs/007-e2e-testing-with-ginkgo.md` | Ginkgo v2 E2E tests. `20261204-150000-postgres-only-storage` supersedes the database setup. |
 | 008 | `adrs/008-encryption-context-optimization.md` | Single-subject context: `service_id` or `kid`, as defined by its amendment |
 | 008 | `adrs/008-token-exchange-jwks-adapter-pattern.md` | JWKS adapter with jwx jwk.Cache |
 | 009 | `adrs/009-cel-for-authorization-policies.md` | cel-go for authorization + JWT claims |
@@ -219,6 +219,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261125-154231 | `adrs/20261125-154231-service-accounts-stored-jwt.md` | Service accounts on third-party services: stored JWT checked for form only and never verified (not a Principle I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050` |
 | 20261127-130441 | `adrs/20261127-130441-object-labels-annotations.md` | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts; strict `jsontext` decoding, reserved `agenticidentitybroker.dev` prefix, per-resource write semantics, migrations `051` and `052`, no runtime effect; extends `047-unique-agent-external-id-reconcile` |
 | 20261118-125900-domain-events-as-typed-log-records | `adrs/20261118-125900-domain-events-as-typed-log-records.md` | Typed audit records for selected domain events enter the ledger after commit |
+| 20261204-150000 | `adrs/20261204-150000-postgres-only-storage.md` | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. |
 
 ## Domain Glossary
 
@@ -317,4 +318,4 @@ Read `tests/integration/AGENTS.md` for migration tests.
 
 Read `go.mod` and each module's manifest for exact versions.
 The stack uses chi v5, sqlx, pgx v5, Ginkgo/Gomega, Viper/Cobra, CVA, OpenTelemetry (`otelhttp`, `otelslog`), and Envoy ExtProc.
-PostgreSQL is the production store. In-memory storage is for development and tests.
+PostgreSQL is the only broker storage backend.

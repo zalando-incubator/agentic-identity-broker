@@ -48,6 +48,7 @@ var _ = Describe("CIMD Full Authorization Flow", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 
 		clientURL = "https://" + fakeHost + "/client"
 		redirectURI = "https://" + fakeHost + "/callback"
@@ -70,7 +71,6 @@ var _ = Describe("CIMD Full Authorization Flow", func() {
 			PermissionSets: fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
-		Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 		_, err = testStorage.Services().AddProtectedResource(context.Background(), fixtures.PlaceholderServiceID, "https://api.github.com")
 		Expect(err).ToNot(HaveOccurred())
 		session, err := testStorage.UserSessions().FindByPrincipalAndService(context.Background(), id.Principal(fixtures.DefaultPrincipal().String()), fixtures.PlaceholderServiceID)

@@ -25,7 +25,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -116,9 +115,7 @@ func trustAnchorTestConfig(trustDir string) *ports.Config {
 			Admin:    ports.ServerInstanceConfig{Port: 14000, Bind: "::1", PublicURL: "http://localhost:14000", Authentication: preauth},
 			Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 		},
-		Storage: ports.StorageConfig{
-			Backend: "memory", Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		},
+		Storage: testStorageConfig(),
 		ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{
 			JWESigningKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
 		},
@@ -141,8 +138,7 @@ func withClientAssertion(cfg *ports.Config, trust ports.ClientAssertionTrustConf
 
 func buildTrustAnchorApp(t *testing.T, cfg *ports.Config) (*App, *logBuffer, error) {
 	t.Helper()
-	store, err := storage.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
+	store := newFakeAppStorage()
 	logs := &logBuffer{}
 	app, err := NewBuilder().WithConfig(cfg).WithStorage(store).
 		WithLogger(slog.New(slog.NewJSONHandler(logs, nil))).Build()

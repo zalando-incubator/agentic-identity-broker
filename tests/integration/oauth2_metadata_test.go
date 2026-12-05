@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/enduser"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/stretchr/testify/assert"
@@ -21,7 +20,7 @@ func TestOAuth2MetadataEndpoint_ReturnsValidJSON(t *testing.T) {
 	agentRepo := newInMemoryAgentRepo()
 	grantRepo := newInMemoryGrantRepo()
 
-	svc := oauth2.NewAuthorizationService(grantRepo, memory.NewInMemoryUserSessionRepository(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
+	svc := oauth2.NewAuthorizationService(grantRepo, newInMemorySessionRepo(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		UpstreamTokenEndpoint:     "https://auth.example.com/token",
@@ -54,7 +53,7 @@ func TestOAuth2MetadataEndpoint_RFC8414Schema(t *testing.T) {
 	agentRepo := newInMemoryAgentRepo()
 	grantRepo := newInMemoryGrantRepo()
 
-	svc := oauth2.NewAuthorizationService(grantRepo, memory.NewInMemoryUserSessionRepository(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
+	svc := oauth2.NewAuthorizationService(grantRepo, newInMemorySessionRepo(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		UpstreamTokenEndpoint:     "https://auth.example.com/token",
@@ -96,7 +95,7 @@ func TestOAuth2MetadataEndpoint_HTTPStatus(t *testing.T) {
 	agentRepo := newInMemoryAgentRepo()
 	grantRepo := newInMemoryGrantRepo()
 
-	svc := oauth2.NewAuthorizationService(grantRepo, memory.NewInMemoryUserSessionRepository(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
+	svc := oauth2.NewAuthorizationService(grantRepo, newInMemorySessionRepo(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		UpstreamTokenEndpoint:     "https://auth.example.com/token",
@@ -120,7 +119,7 @@ func TestOAuth2MetadataEndpoint_ContentType(t *testing.T) {
 	agentRepo := newInMemoryAgentRepo()
 	grantRepo := newInMemoryGrantRepo()
 
-	svc := oauth2.NewAuthorizationService(grantRepo, memory.NewInMemoryUserSessionRepository(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
+	svc := oauth2.NewAuthorizationService(grantRepo, newInMemorySessionRepo(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		UpstreamTokenEndpoint:     "https://auth.example.com/token",
@@ -145,7 +144,7 @@ func TestOAuth2MetadataEndpoint_IsPublic(t *testing.T) {
 	agentRepo := newInMemoryAgentRepo()
 	grantRepo := newInMemoryGrantRepo()
 
-	svc := oauth2.NewAuthorizationService(grantRepo, memory.NewInMemoryUserSessionRepository(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
+	svc := oauth2.NewAuthorizationService(grantRepo, newInMemorySessionRepo(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		UpstreamTokenEndpoint:     "https://auth.example.com/token",
@@ -171,7 +170,7 @@ func TestOAuth2MetadataEndpoint_MultipleRequests(t *testing.T) {
 	agentRepo := newInMemoryAgentRepo()
 	grantRepo := newInMemoryGrantRepo()
 
-	svc := oauth2.NewAuthorizationService(grantRepo, memory.NewInMemoryUserSessionRepository(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
+	svc := oauth2.NewAuthorizationService(grantRepo, newInMemorySessionRepo(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		UpstreamTokenEndpoint:     "https://auth.example.com/token",
@@ -221,7 +220,7 @@ func TestOAuth2MetadataEndpoint_ClientAuthenticationCapabilities(t *testing.T) {
 		{name: "hybrid with CIMD", mode: oauth2.NewHybridModeStrategy(), cimd: true, wantMethods: []string{"none", "client_secret_post", "private_key_jwt"}, wantAlgs: []string{"RS256", "ES256"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			service := oauth2.NewAuthorizationService(newInMemoryGrantRepo(), memory.NewInMemoryUserSessionRepository(), nil, &oauth2.OAuth2Config{
+			service := oauth2.NewAuthorizationService(newInMemoryGrantRepo(), newInMemorySessionRepo(), nil, &oauth2.OAuth2Config{
 				ModeStrategy:           test.mode,
 				PublicURL:              "https://broker.example.com",
 				SupportedResponseTypes: []string{"code"},

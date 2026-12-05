@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	dstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -27,12 +26,9 @@ func TestFositeStorage_GetClientPreservesCIMDAuthenticationMetadata(t *testing.T
 		return ports.NewClientResolution(agent, metadata), nil
 	}}
 	store := NewFositeStorage(
-		memory.NewAuthorizationCodeStore(),
-		memory.NewRefreshTokenSessionStore(),
-		memory.NewPKCESessionStore(),
-		memory.NewClientCredentialStore(),
+		nil, nil, nil, nil,
 		resolver,
-		newTestGrantVerifier(memory.NewAgentRepository()),
+		nil,
 		testSlogger(),
 	)
 

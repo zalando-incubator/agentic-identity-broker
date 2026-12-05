@@ -258,8 +258,8 @@ var _ = Describe("Protected Resource Subresources", func() {
 				mockUpstream = helpers.NewMockUpstreamOAuth2Server()
 				agent := fixtures.ValidAgent()
 				ctx := context.Background()
-				Expect(testStorage.Agents().Create(ctx, agent)).To(Succeed())
 				Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, id.MustParseServiceID(serviceID))).To(Succeed())
+				Expect(testStorage.Agents().Create(ctx, agent)).To(Succeed())
 				Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID.String(), serviceID, []string{"repo", "user"}))).To(Succeed())
 				Expect(testStorage.UserSessions().Create(ctx, fixtures.GitHubSessionForPrincipal(principal))).To(Succeed())
 

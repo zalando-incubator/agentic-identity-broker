@@ -236,7 +236,6 @@ func TestHelmCredentialFilesPairsAndExistingMounts(t *testing.T) {
 func TestHelmCredentialFilesTargetDeployment(t *testing.T) {
 	configuration, pod, secrets := credentialHelmConfiguration(t, renderHelmTemplate(t,
 		"-f", "../e2e/fixtures/oauth2-secret-file-values.yaml",
-		"--set", "storage.type=memory",
 		"--set", "migration.enabled=false",
 		"--set-string", "broker.thirdPartyOauth2.jweSigningKeyBase64="+testJWESigningKey,
 		"--set-string", "broker.encryption.memory.rawKey="+testEncryptionKey,
@@ -664,4 +663,27 @@ func TestHelmDomainEventsRevokeRuntimeUpdate(t *testing.T) {
 	require.GreaterOrEqual(t, grant, 0)
 	revoke := strings.Index(grants, "REVOKE UPDATE ON TABLE public.domain_events FROM %I', :'broker_user'")
 	require.Greater(t, revoke, grant, "revoke ledger UPDATE after the runtime role receives table grants")
+}
+
+func TestHelmStorageRejectsMemoryType(t *testing.T) {
+	output, err := runHelmTemplate(t, "--set", "storage.type=memory")
+	require.Error(t, err, "Helm chart schema must reject storage.type=memory")
+	require.Contains(t, output, "/storage/type")
+}
+
+func TestHelmStorageRejectsConflictingPostgresModes(t *testing.T) {
+	output, err := runHelmTemplate(t,
+		"--set", "postgresql.external.enabled=true",
+		"--set", "postgresql.operator.enabled=true",
+		"--set", "postgresql.operator.teamId=test-team",
+	)
+	require.Error(t, err, "Helm chart must reject enabling both external and operator PostgreSQL")
+	require.Contains(t, output, "postgresql")
+}
+
+func TestHelmStorageDefaultsToPostgres(t *testing.T) {
+	configuration, _, _ := credentialHelmConfiguration(t, renderHelmTemplate(t))
+	storageCfg, ok := configuration["storage"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "postgres", storageCfg["backend"])
 }

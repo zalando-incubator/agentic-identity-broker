@@ -151,7 +151,7 @@ func (l *Loader) setDefaults() {
 	l.v.SetDefault(configutil.Key("server", "shutdown", "timeout"), serverDefaults.Shutdown.Timeout)
 
 	// Storage configuration defaults
-	l.v.SetDefault(configutil.Key("storage", "backend"), "memory")
+	l.v.SetDefault(configutil.Key("storage", "backend"), "postgres")
 	l.v.SetDefault(configutil.Key("storage", "timeouts", "read"), "5s")
 	l.v.SetDefault(configutil.Key("storage", "timeouts", "write"), "10s")
 

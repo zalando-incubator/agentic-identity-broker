@@ -94,6 +94,7 @@ var _ = Describe("Session Token Grant Submission", func() {
 	}
 
 	createAgent := func() *domstorage.Agent {
+		Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(principalStr))).To(Succeed())
 		now := time.Now()
 		agent := &domstorage.Agent{
 			ID:             id.NewAgentID(),
@@ -106,7 +107,6 @@ var _ = Describe("Session Token Grant Submission", func() {
 			PermissionSets: fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
-		Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(principalStr))).To(Succeed())
 		return agent
 	}
 

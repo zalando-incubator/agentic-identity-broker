@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
@@ -248,10 +247,10 @@ func TestStateTokenSecurityTampered_WrongKeyDecryption(t *testing.T) {
 	err = key1.Set(jwk.AlgorithmKey, "A256GCM")
 	require.NoError(t, err)
 
-	serviceRepo1 := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	sessionRepo1 := memory.NewInMemoryUserSessionRepository()
-	grantRepo1 := memory.NewUserGrantRepository()
-	agentRepo1 := memory.NewAgentRepository()
+	serviceRepo1 := &testProviderRepository{}
+	sessionRepo1 := &testSessionRepository{}
+	grantRepo1 := &testGrantRepository{}
+	agentRepo1 := &testAgentRepository{}
 
 	config := oauth2session.DefaultConfig()
 	config.CallbackBaseURL = "https://broker.example.com"
@@ -287,10 +286,10 @@ func TestStateTokenSecurityTampered_WrongKeyDecryption(t *testing.T) {
 	err = key2.Set(jwk.AlgorithmKey, "A256GCM")
 	require.NoError(t, err)
 
-	serviceRepo2 := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	sessionRepo2 := memory.NewInMemoryUserSessionRepository()
-	grantRepo2 := memory.NewUserGrantRepository()
-	agentRepo2 := memory.NewAgentRepository()
+	serviceRepo2 := &testProviderRepository{}
+	sessionRepo2 := &testSessionRepository{}
+	grantRepo2 := &testGrantRepository{}
+	agentRepo2 := &testAgentRepository{}
 
 	// Create ThirdpartyOAuth2ProviderService for handling encryption/decryption of client secrets
 	providerService2 := thirdparty.NewThirdpartyOAuth2ProviderService(

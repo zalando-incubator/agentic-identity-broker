@@ -43,8 +43,9 @@ server:
     timeout: 5s
 
 storage:
-  # Development uses in-memory storage for rapid iteration
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: "postgresql://broker:broker@localhost:5432/broker?sslmode=disable"
   timeouts:
     read: 5s
     write: 10s

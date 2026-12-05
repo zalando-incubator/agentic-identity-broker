@@ -4,20 +4,18 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
 )
 
-var serviceAccountBackends = []string{"memory", "postgres"}
+var serviceAccountBackends = []string{"postgres"}
 
 func serviceAccountAdminServer(st *storageadapter.Adapter) *bootstrap.TestServer {
 	logger := bootstrap.TestLogger(slog.LevelWarn)
@@ -28,25 +26,13 @@ func serviceAccountAdminServer(st *storageadapter.Adapter) *bootstrap.TestServer
 	return server
 }
 
-// withServiceAccountBackend runs action against a fresh admin server on the named store. The
-// postgres case uses a migrated PostgreSQL container and needs a container runtime.
+// withServiceAccountBackend runs action against a fresh admin server on PostgreSQL.
 func withServiceAccountBackend(backend string, action func(*bootstrap.TestServer, *storageadapter.Adapter)) {
 	By("running on the " + backend + " store")
-	ctx := context.Background()
-	var st *storageadapter.Adapter
-	if backend == "postgres" {
-		fixture, err := bootstrap.NewPostgresFixture(ctx)
-		Expect(err).To(Succeed())
-		defer func() { Expect(fixture.Close(ctx)).To(Succeed()) }()
-		cfg := ports.StorageConfig{Backend: "postgres", Postgres: ports.PostgresConfig{ConnectionURL: fixture.ConnectionURL}, Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 10 * time.Second}}
-		st, err = storageadapter.NewAdapter(&cfg, slog.New(slog.DiscardHandler))
-		Expect(err).To(Succeed())
-	} else {
-		var err error
-		st, err = bootstrap.NewStorageFactory(bootstrap.TestLogger(slog.LevelWarn)).NewTestStorage()
-		Expect(err).To(Succeed())
-	}
-	defer func() { Expect(st.Close(ctx)).To(Succeed()) }()
+	factory := bootstrap.NewStorageFactory(bootstrap.TestLogger(slog.LevelWarn))
+	st, err := factory.NewTestStorage()
+	Expect(err).To(Succeed())
+	defer func() { Expect(factory.CloseStorage(st)).To(Succeed()) }()
 	server := serviceAccountAdminServer(st)
 	defer server.Close()
 	action(server, st)

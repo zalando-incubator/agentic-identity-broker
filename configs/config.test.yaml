@@ -1,12 +1,13 @@
 # Test Configuration
-# In-memory storage for automated test suites with isolated data
 
 log:
   level: warn
   format: text
 
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: ${IDENTITY_BROKER_STORAGE_POSTGRES_URL}
   timeouts:
     read: 5s
     write: 10s

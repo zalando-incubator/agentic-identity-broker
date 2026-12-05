@@ -53,8 +53,6 @@ var _ = Describe("Third-Party Session Reliability", func() {
 		ctx := context.Background()
 		principal = fixtures.DefaultPrincipal().String()
 		agent = fixtures.ValidAgent()
-		Expect(testStorage.Agents().Create(ctx, agent)).To(Succeed())
-		tokenFixtures = generateTokenFixtures(mockUpstream, principal, agent)
 
 		githubService := fixtures.GitHubService()
 		githubService.Endpoints.TokenEndpoint = mockUpstream.URL() + "/oauth/token"
@@ -62,6 +60,8 @@ var _ = Describe("Third-Party Session Reliability", func() {
 		githubID = githubService.ID
 		Expect(testStorage.Services().Create(ctx, githubService)).To(Succeed())
 		Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, githubID)).To(Succeed())
+		Expect(testStorage.Agents().Create(ctx, agent)).To(Succeed())
+		tokenFixtures = generateTokenFixtures(mockUpstream, principal, agent)
 		Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID.String(), githubID.String(), []string{"repo", "user"}))).To(Succeed())
 	})
 

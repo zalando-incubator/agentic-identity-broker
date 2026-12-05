@@ -1,8 +1,11 @@
 package e2e_test
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
@@ -12,7 +15,15 @@ import (
 
 const e2eUpstreamBaseURLEnv = "E2E_UPSTREAM_BASE_URL"
 
-var suiteUpstream *helpers.MockUpstreamOAuth2Server
+var (
+	suiteUpstream *helpers.MockUpstreamOAuth2Server
+	suitePostgres *bootstrap.SharedPostgresSuite
+)
+
+type e2eSuiteBootstrapData struct {
+	UpstreamURL string          `json:"upstream_url"`
+	Postgres    json.RawMessage `json:"postgres"`
+}
 
 func TestE2E(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -30,16 +41,32 @@ func TestCredentialBrokerProcess(t *testing.T) {
 
 var _ = SynchronizedBeforeSuite(func() []byte {
 	suiteUpstream = helpers.NewMockUpstreamOAuth2Server()
-	return []byte(suiteUpstream.URL())
+	var pgBytes []byte
+	var err error
+	suitePostgres, pgBytes, err = bootstrap.StartSharedPostgresSuite(context.Background())
+	Expect(err).NotTo(HaveOccurred(), "start shared PostgreSQL container for backend E2E suite")
+	payload, err := json.Marshal(e2eSuiteBootstrapData{
+		UpstreamURL: suiteUpstream.URL(),
+		Postgres:    pgBytes,
+	})
+	Expect(err).NotTo(HaveOccurred())
+	return payload
 }, func(data []byte) {
-	if err := os.Setenv(e2eUpstreamBaseURLEnv, string(data)); err != nil {
-		panic(err)
-	}
+	var payload e2eSuiteBootstrapData
+	Expect(json.Unmarshal(data, &payload)).To(Succeed())
+	Expect(os.Setenv(e2eUpstreamBaseURLEnv, payload.UpstreamURL)).To(Succeed())
+	Expect(bootstrap.ConfigureSharedPostgresFromBytes(payload.Postgres)).To(Succeed())
 })
 
 var _ = SynchronizedAfterSuite(func() {
+	bootstrap.ClearSharedPostgres()
 	_ = os.Unsetenv(e2eUpstreamBaseURLEnv)
 }, func() {
+	if suitePostgres != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = suitePostgres.Close(ctx)
+	}
 	if suiteUpstream != nil {
 		suiteUpstream.Close()
 	}

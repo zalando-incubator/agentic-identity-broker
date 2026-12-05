@@ -213,16 +213,14 @@ MUST be managed via migrations with comprehensive testing.
   - Lifecycle operations in separate interface (`StorageLifecycle`)
   - Maximum 5-7 methods per repository interface
 - Repository interfaces MUST be defined in [internal/ports/storage.go](internal/ports/storage.go)
-- Adapters MUST implement all repository interfaces:
-  - In-memory adapter in `internal/adapters/storage/memory/` (for development/testing)
-  - PostgreSQL adapter in `internal/adapters/storage/postgres/` (for production)
+- Adapters MUST implement all repository interfaces in the PostgreSQL adapter under `internal/adapters/storage/postgres/`
 - PostgreSQL adapters MUST use sqlx library (not raw database/sql or ORM)
 - All storage errors MUST be wrapped in domain `StorageError` type (never expose adapter-specific errors)
 - Storage operations MUST respect configured timeouts (5s read, 10s write defaults)
 - Adapter factory pattern MUST be used: return `*Adapter` struct with accessor methods
 - Domain services MUST depend on specific repository interfaces, NOT concrete adapters
 - All new repositories MUST include:
-  - Unit tests for both in-memory and PostgreSQL adapters
+  - Unit tests for PostgreSQL adapter validation and helper logic where applicable, and focused port fakes in domain/HTTP unit tests
   - Integration tests for PostgreSQL adapter using testcontainers
   - Table-driven tests for validation logic
 - **Database Schema Changes MUST be managed via migrations (not ad-hoc schema edits)**:
@@ -242,7 +240,7 @@ MUST be managed via migrations with comprehensive testing.
   - Integration tests MUST verify persistence behavior against real PostgreSQL
   - Integration tests MUST use the same migrations that production uses
   - Integration tests MUST validate error handling and edge cases (constraints, timeouts, etc.)
-- See [ADR 004: Storage Layer Architecture](adrs/004-storage-layer-architecture.md) for binding architectural decisions
+- See [004-storage-layer-architecture](adrs/004-storage-layer-architecture.md) and [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md) for binding architectural decisions
 
 **Rationale**: The 004-persistence-layer feature established comprehensive, battle-tested persistence
 patterns following Go best practices (small interfaces, Interface Segregation Principle, hexagonal
@@ -257,7 +255,7 @@ correctly with real PostgreSQL.
 1. Define `SessionRepository` interface in `internal/ports/storage.go`
 2. Create migration files: `004_create_sessions_table.up.sql` and `004_create_sessions_table.down.sql` (increment sequence number)
 3. Write integration test to verify migration applies and rolls back cleanly
-4. Implement methods in both memory and postgres adapters
+4. Implement methods in the PostgreSQL adapter (`internal/adapters/storage/postgres/`)
 5. Add `Sessions() SessionRepository` accessor to Adapter struct
 6. Use sqlx for PostgreSQL queries (not GORM or raw database/sql)
 7. Wrap all errors in `domain.StorageError`
@@ -837,4 +835,4 @@ Every feature's `tasks.md` file MUST include these mandatory sections from [task
 - Tasks MUST NOT include unrelated remediation or optional improvements; user-approved issue
   links MAY be recorded as future work, not as tasks for the current feature
 
-**Version**: 4.7.0 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-11-16
+**Version**: 4.8.0 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-12-04

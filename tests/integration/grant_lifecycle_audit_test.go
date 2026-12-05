@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,7 +15,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -26,7 +26,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 )
 
-// Only the read barrier is artificial; both writes run the production atomic upsert.
+// Force both consent requests to observe absence before the repository upsert.
 type absentGrantLookupBarrier struct {
 	ports.UserGrantRepository
 	arrived    chan struct{}
@@ -77,10 +77,9 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			logger, logs := bootstrap.NewBufferedJSONLogger(slog.LevelInfo)
-			agents := memory.NewAgentRepository()
-			permissionSets := memory.NewPermissionSetRepository()
-			sessions := memory.NewInMemoryUserSessionRepository()
-			grants := memory.NewUserGrantRepository()
+			agents := newInMemoryAgentRepo()
+			sessions := newInMemorySessionRepo()
+			grants := newInMemoryGrantRepo()
 			barrier := &absentGrantLookupBarrier{
 				UserGrantRepository: grants,
 				arrived:             make(chan struct{}, 2),
@@ -92,14 +91,14 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				ID: agentID, DisplayName: "PRIVATE_AGENT_PROFILE_SENTINEL", Description: "PRIVATE_AGENT_PROFILE_SENTINEL",
 				PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeMandatory}},
 			}))
-			require.NoError(t, permissionSets.Create(ctx, &storage.PermissionSet{
+			permissionSets := auditPermissionSetRepo{ps: &storage.PermissionSet{
 				ID: psID, Name: "race permission set", Description: "PRIVATE_PS_DESCRIPTION_SENTINEL",
 				ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}},
-			}))
+			}}
 			require.NoError(t, sessions.Create(ctx, fixtures.SessionForServiceWithScopes(principal.String(), serviceID.String(), []string{"read"})))
 			psService := permissionset.NewPermissionSetService(permissionSets, grants, logger)
 			t.Cleanup(psService.Close)
-			svc := consent.NewService(agents, nil, barrier, sessions, memory.NewRefreshTokenSessionStore(), psService, logger)
+			svc := consent.NewService(agents, nil, barrier, sessions, nil, psService, logger)
 			type mutationResult struct {
 				grant *storage.UserGrant
 				err   error
@@ -136,7 +135,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 					require.NotNil(t, result.grant)
 					committed = append(committed, result.grant)
 				case <-ctx.Done():
-					t.Fatal("production atomic grant writes did not complete")
+					t.Fatal("both grant writes must complete")
 				}
 			}
 			assert.Equal(t, committed[0].ID, committed[1].ID)
@@ -209,18 +208,30 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 	}
 }
 
+type auditPermissionSetRepo struct {
+	ports.PermissionSetRepository
+	ps *storage.PermissionSet
+}
+
+func (r auditPermissionSetRepo) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+	if slices.Contains(ids, r.ps.ID) {
+		return []*storage.PermissionSet{r.ps}, nil
+	}
+	return nil, nil
+}
+
 type grantAuditEventAppender func(context.Context, *model.DomainEvent) error
 
 func (f grantAuditEventAppender) Append(ctx context.Context, event *model.DomainEvent) error {
 	return f(ctx, event)
 }
 
-type grantAuditFailingRefreshRepo struct {
+type grantAuditRefreshRepo struct {
 	ports.RefreshTokenSessionRepository
 	err error
 }
 
-func (r grantAuditFailingRefreshRepo) RevokeByPrincipalAndAgent(context.Context, id.Principal, id.AgentID) (int, error) {
+func (r grantAuditRefreshRepo) RevokeByPrincipalAndAgent(context.Context, id.Principal, id.AgentID) (int, error) {
 	return 0, r.err
 }
 
@@ -234,7 +245,7 @@ func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			grants := memory.NewUserGrantRepository()
+			grants := newInMemoryGrantRepo()
 			validUntil := time.Now().Add(time.Hour).UTC()
 			grant := &storage.UserGrant{
 				ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
@@ -244,10 +255,7 @@ func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
 				}},
 			}
 			require.NoError(t, grants.Create(ctx, grant))
-			var refreshRepo ports.RefreshTokenSessionRepository = memory.NewRefreshTokenSessionStore()
-			if tc.cleanupErr != nil {
-				refreshRepo = grantAuditFailingRefreshRepo{refreshRepo, tc.cleanupErr}
-			}
+			refreshRepo := grantAuditRefreshRepo{err: tc.cleanupErr}
 			var events []*model.DomainEvent
 			appender := grantAuditEventAppender(func(ctx context.Context, event *model.DomainEvent) error {
 				_, err := grants.FindByPrincipalAndAgent(ctx, grant.Principal, grant.AgentID)

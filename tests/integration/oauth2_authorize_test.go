@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,7 +19,6 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/enduser"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/middleware"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
@@ -53,7 +54,7 @@ func TestOAuth2AuthorizeEndpoint_NonUUIDClientIDError(t *testing.T) {
 	agentRepo := newInMemoryAgentRepo()
 	grantRepo := newInMemoryGrantRepo()
 
-	svc := oauth2.NewAuthorizationService(grantRepo, memory.NewInMemoryUserSessionRepository(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
+	svc := oauth2.NewAuthorizationService(grantRepo, newInMemorySessionRepo(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
@@ -83,7 +84,7 @@ func TestOAuth2AuthorizeEndpoint_UnknownAgentUUIDDirectError(t *testing.T) {
 	agentRepo := newInMemoryAgentRepo()
 	grantRepo := newInMemoryGrantRepo()
 
-	svc := oauth2.NewAuthorizationService(grantRepo, memory.NewInMemoryUserSessionRepository(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
+	svc := oauth2.NewAuthorizationService(grantRepo, newInMemorySessionRepo(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
@@ -126,7 +127,7 @@ func newCIMDIntegrationOAuth2Service(t *testing.T, fetcher ports.CIMDFetcher) (*
 	cache, err := domaincimd.NewCIMDCache(time.Minute, time.Hour, 100)
 	require.NoError(t, err)
 	resolver := oauth2.NewAgentClientResolverWithCIMD(agents, domaincimd.NewService(fetcher, cache, nil, slog.Default()), slog.Default())
-	service := oauth2.NewAuthorizationService(newInMemoryGrantRepo(), memory.NewInMemoryUserSessionRepository(), resolver, &oauth2.OAuth2Config{
+	service := oauth2.NewAuthorizationService(newInMemoryGrantRepo(), newInMemorySessionRepo(), resolver, &oauth2.OAuth2Config{
 		PublicURL:              "https://broker.example.com",
 		SupportedResponseTypes: []string{"code"},
 		SupportedGrantTypes:    []string{"authorization_code", "refresh_token"},
@@ -172,7 +173,7 @@ func TestOAuth2AuthorizeEndpoint_MissingParameterError(t *testing.T) {
 	agentRepo := newInMemoryAgentRepo()
 	grantRepo := newInMemoryGrantRepo()
 
-	svc := oauth2.NewAuthorizationService(grantRepo, memory.NewInMemoryUserSessionRepository(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
+	svc := oauth2.NewAuthorizationService(grantRepo, newInMemorySessionRepo(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
@@ -227,7 +228,7 @@ func TestOAuth2AuthorizeEndpoint_NoGrantRedirectsToConsent(t *testing.T) {
 	}
 	_ = agentRepo.Create(context.Background(), agent)
 
-	svc := oauth2.NewAuthorizationService(grantRepo, memory.NewInMemoryUserSessionRepository(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
+	svc := oauth2.NewAuthorizationService(grantRepo, newInMemorySessionRepo(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
@@ -344,7 +345,7 @@ func TestOAuth2AuthorizeEndpoint_ExpiredGrantRedirectsToConsent(t *testing.T) {
 	}
 	_ = grantRepo.Create(context.Background(), grant)
 
-	svc := oauth2.NewAuthorizationService(grantRepo, memory.NewInMemoryUserSessionRepository(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
+	svc := oauth2.NewAuthorizationService(grantRepo, newInMemorySessionRepo(), oauth2.NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{
 		ModeStrategy:              oauth2.NewProxyModeStrategy(),
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
 		PublicURL:                 "https://broker.example.com",
@@ -590,171 +591,106 @@ func (r *inMemoryAgentRepo) GetByClientURI(ctx context.Context, uri string) (*st
 	)
 }
 
-func (r *inMemoryAgentRepo) ExistsOtherWithClientID(_ context.Context, _ id.ClientID, _ *id.AgentID) (bool, error) {
+func (r *inMemoryAgentRepo) ExistsOtherWithClientID(_ context.Context, clientID id.ClientID, excludeAgentID *id.AgentID) (bool, error) {
+	for agentID, agent := range r.agents {
+		if (excludeAgentID == nil || agentID != *excludeAgentID) && agent.ClientID != nil && *agent.ClientID == clientID {
+			return true, nil
+		}
+	}
 	return false, nil
 }
 
+type grantKey struct {
+	principal id.Principal
+	agentID   id.AgentID
+}
+
 type inMemoryGrantRepo struct {
-	grants map[id.GrantID]*storage.UserGrant
+	ports.UserGrantRepository
+	mu     sync.RWMutex
+	grants map[grantKey]*storage.UserGrant
 }
 
 func newInMemoryGrantRepo() *inMemoryGrantRepo {
-	return &inMemoryGrantRepo{
-		grants: make(map[id.GrantID]*storage.UserGrant),
-	}
+	return &inMemoryGrantRepo{grants: make(map[grantKey]*storage.UserGrant)}
 }
 
-func (r *inMemoryGrantRepo) Create(ctx context.Context, grant *storage.UserGrant) error {
+func (r *inMemoryGrantRepo) Create(_ context.Context, grant *storage.UserGrant) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := grantKey{grant.Principal, grant.AgentID}
 	persisted := grant.Copy()
-	for _, existing := range r.grants {
-		if existing.Principal == grant.Principal && existing.AgentID == grant.AgentID {
-			persisted.ID = existing.ID
-			persisted.CreatedAt = existing.CreatedAt
-			break
-		}
+	if existing := r.grants[key]; existing != nil {
+		persisted.ID = existing.ID
+		persisted.CreatedAt = existing.CreatedAt
+	} else if persisted.ID.IsZero() {
+		persisted.ID = id.NewGrantID()
 	}
-	r.grants[persisted.ID] = persisted
+	r.grants[key] = persisted
 	grant.ID = persisted.ID
 	grant.CreatedAt = persisted.CreatedAt
-	grant.UpdatedAt = persisted.UpdatedAt
-	grant.ValidUntil = nil
 	if persisted.ValidUntil != nil {
-		validUntil := *persisted.ValidUntil
-		grant.ValidUntil = &validUntil
+		grant.ValidUntil = ptr.To(*persisted.ValidUntil)
 	}
-	return nil
-}
-
-func (r *inMemoryGrantRepo) Get(ctx context.Context, grantID id.GrantID) (*storage.UserGrant, error) {
-	grant, ok := r.grants[grantID]
-	if !ok {
-		return nil, ports.ErrNotFound
-	}
-	return grant, nil
-}
-
-func (r *inMemoryGrantRepo) Update(ctx context.Context, grant *storage.UserGrant) error {
-	existing, ok := r.grants[grant.ID]
-	if !ok {
-		return ports.ErrNotFound
-	}
-	persisted := grant.Copy()
-	persisted.CreatedAt = existing.CreatedAt
-	r.grants[persisted.ID] = persisted
-	grant.ID = persisted.ID
-	grant.CreatedAt = persisted.CreatedAt
-	grant.UpdatedAt = persisted.UpdatedAt
-	grant.ValidUntil = nil
-	if persisted.ValidUntil != nil {
-		validUntil := *persisted.ValidUntil
-		grant.ValidUntil = &validUntil
-	}
-	return nil
-}
-
-func (r *inMemoryGrantRepo) Delete(ctx context.Context, grantID id.GrantID) error {
-	delete(r.grants, grantID)
 	return nil
 }
 
 func (r *inMemoryGrantRepo) ListByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) ([]*storage.UserGrant, error) {
-	var grants []*storage.UserGrant
-	for _, grant := range r.grants {
-		if grant.Principal == principal && grant.AgentID == agentID && grant.IsActive() {
-			grants = append(grants, grant)
-		}
+	grant, err := r.FindByPrincipalAndAgent(ctx, principal, agentID)
+	if errors.Is(err, ports.ErrNotFound) {
+		return nil, nil
 	}
-	return grants, nil
+	return []*storage.UserGrant{grant}, err
 }
 
-func (r *inMemoryGrantRepo) FindByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
-	for _, grant := range r.grants {
-		if grant.Principal == principal && grant.AgentID == agentID {
-			return grant, nil
-		}
+func (r *inMemoryGrantRepo) FindByPrincipalAndAgent(_ context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if grant := r.grants[grantKey{principal, agentID}]; grant != nil {
+		return grant.Copy(), nil
 	}
-	return nil, nil
-}
-
-func (r *inMemoryGrantRepo) DeleteByAgent(ctx context.Context, agentID id.AgentID) error {
-	for grantID, grant := range r.grants {
-		if grant.AgentID == agentID {
-			delete(r.grants, grantID)
-		}
-	}
-	return nil
-}
-
-func (r *inMemoryGrantRepo) ListByPrincipal(ctx context.Context, principal id.Principal) ([]storage.UserGrant, error) {
-	var grants []storage.UserGrant
-	for _, grant := range r.grants {
-		if grant.Principal == principal && grant.IsActive() {
-			grants = append(grants, *grant)
-		}
-	}
-	return grants, nil
+	return nil, ports.ErrNotFound
 }
 
 func (r *inMemoryGrantRepo) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
-	agents := make(map[id.AgentID]bool)
-	for _, grant := range r.grants {
-		if grant.Principal != principal {
-			continue
-		}
-		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range entry.IncludedServiceIDs {
-				if svcID == serviceID {
-					agents[grant.AgentID] = true
-					break
-				}
-			}
-		}
-	}
-	return len(agents), nil
+	agents, err := r.ListByPrincipalAndServiceID(ctx, principal, serviceID)
+	return len(agents), err
 }
 
-func (r *inMemoryGrantRepo) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
-	agents := make(map[id.AgentID]bool)
-	for _, grant := range r.grants {
-		if grant.Principal != principal {
+func (r *inMemoryGrantRepo) ListByPrincipalAndServiceID(_ context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var agentIDs []id.AgentID
+	for key, grant := range r.grants {
+		if key.principal != principal || !grant.IsActive() {
 			continue
 		}
 		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range entry.IncludedServiceIDs {
-				if svcID == serviceID {
-					agents[grant.AgentID] = true
-					break
-				}
+			if slices.Contains(entry.IncludedServiceIDs, serviceID) {
+				agentIDs = append(agentIDs, key.agentID)
+				break
 			}
 		}
-	}
-	var agentIDs []id.AgentID
-	for agentID := range agents {
-		agentIDs = append(agentIDs, agentID)
 	}
 	return agentIDs, nil
 }
 
-func (r *inMemoryGrantRepo) DeleteByPrincipalAndAgentID(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
-	for grantID, grant := range r.grants {
-		if grant.Principal == principal && grant.AgentID == agentID {
-			snapshot := grant.Copy()
-			delete(r.grants, grantID)
-			return snapshot, nil
-		}
+func (r *inMemoryGrantRepo) DeleteByPrincipalAndAgentID(_ context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := grantKey{principal, agentID}
+	if grant := r.grants[key]; grant != nil {
+		delete(r.grants, key)
+		return grant, nil
 	}
-	return nil, storage.NewStorageError("DeleteByPrincipalAndAgentID", storage.ErrorKindNotFound, ports.ErrNotFound, "grant not found")
-}
-
-func (r *inMemoryGrantRepo) CountGrantsReferencingPermissionSet(_ context.Context, _ id.PermissionSetID) (int, error) {
-	return 0, nil
+	return nil, ports.ErrNotFound
 }
 
 // newConnectedSessionRepo stores a usable session for every service the grant includes,
 // as consent requires (FR-020 of specs/019-permission-sets/spec.md).
 func newConnectedSessionRepo(t *testing.T, grant *storage.UserGrant) ports.UserSessionRepository {
 	t.Helper()
-	repo := memory.NewInMemoryUserSessionRepository()
+	repo := newInMemorySessionRepo()
 	for _, entry := range grant.GrantedPermissionSets {
 		for _, serviceID := range entry.IncludedServiceIDs {
 			require.NoError(t, repo.Create(context.Background(), &storage.UserSession{

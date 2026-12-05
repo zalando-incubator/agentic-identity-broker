@@ -140,16 +140,18 @@ design before implementation
 
 **Checkpoint**: APIs designed and confirmed by user/stakeholder
 
-### Phase 2d: Database Design [MANDATORY]
+### Phase 2d: PostgreSQL Schema Design [MANDATORY]
 
 **Constitution Reference**: Principle IX (Persistence Pattern Consistency & Database Migration Management)
 
+Read `adrs/20261204-150000-postgres-only-storage.md` for the backend and test requirements.
+
 **Required Tasks** (adapt descriptions to your feature):
-- [ ] T008 Design database schema and document migrations to create (or confirm no DB changes needed)
-- [ ] T008a Create migration files: `[NNN]_[description].up.sql` and `.down.sql` (per go-migrate format)
+- [ ] T008 Design the PostgreSQL schema and list the migrations, or record that no schema change is necessary
+- [ ] T008a If the schema changes, create `[NNN]_[description].up.sql` and `.down.sql` files in `migrations/`
 - [ ] T008b [P] Document all schema changes (tables, indexes, constraints)
 
-**Checkpoint**: Database schema designed, migrations documented
+**Checkpoint**: PostgreSQL schema and migration plan documented, or no schema change required
 
 ### Phase 2e: Frontend/Design System Review [MANDATORY IF FRONTEND]
 
@@ -178,9 +180,8 @@ XIV (Specification by Example & Reviewable Journeys)
 - [ ] T010f Verify E2E tests FAIL semantically (red phase): detailed expectations present and failing,
       NOT placeholder always-fail assertions (e.g., `Expect(true).To(BeFalse())` is NOT acceptable);
       no `XIt`/`PIt`/`Skip()` pending markers; no "red phase" comments in test files; red-run evidence
-      is not required: when no container runtime is available locally, container-backed suites
-      (`just test-integration-infra`, `just test-e2e-docker`) skip the local red run and first run in
-      CI on the pushed commit, which may already include the implementation
+      is not required. If no container runtime is available locally, run the container-backed suites
+      for the first time in CI on the pushed commit, which can already include the implementation.
 - [ ] T010g [IF FRONTEND] Add/amend Playwright E2E tests in `tests/e2e/frontend/` for all UI scenarios
 - [ ] T010h [IF FRONTEND] Use existing page objects in `tests/e2e/pages/` and Playwright harness
 - [ ] T010i [IF FRONTEND] Verify frontend Playwright tests capture screenshots to `tests/e2e/screenshots/`
@@ -224,7 +225,7 @@ instrument has an observability contract entry (if applicable)
 making code review significantly easier.
 
 **⚠️ WHEN TO INCLUDE**: Include when the feature introduces NEW domain entities requiring new ports,
-storage adapters, and HTTP handlers. Skip if the feature only extends existing entities.
+PostgreSQL repositories, and HTTP handlers. Skip if the feature only extends existing entities.
 
 **📝 REVIEW DISCIPLINE**: Boilerplate commits SHOULD be in a SEPARATE PR (or isolated commit batch)
 from business logic. Reviewers can quickly approve structural scaffolding (empty methods returning
@@ -244,12 +245,9 @@ from business logic. Reviewers can quickly approve structural scaffolding (empty
       domain package
 - [ ] TBPL003 Define `[EntityName]Repository` interface in `internal/ports/storage.go` (ISP — 5-7
       methods max: Create, Get, Update, Delete, List)
-- [ ] TBPL004 [P] Implement empty `[EntityName]Repository` on in-memory adapter in
-      `internal/adapters/storage/memory/` (methods compile, return zero values / not-found)
-- [ ] TBPL005 [P] Implement empty `[EntityName]Repository` on postgres adapter in
+- [ ] TBPL005 [P] Implement empty `[EntityName]Repository` on the PostgreSQL adapter in
       `internal/adapters/storage/postgres/` (methods compile, return not-implemented error)
-- [ ] TBPL006 Add `[EntityName]s() [EntityName]Repository` accessor to Adapter struct in both
-      storage adapters
+- [ ] TBPL006 Expose `[EntityName]s() [EntityName]Repository` in `internal/adapters/storage/factory.go`
 - [ ] TBPL007 [P] Create empty HTTP handler struct `[EntityName]Handler` in
       `internal/adapters/http/handlers/[entity]/handler.go` (CRUD methods return 501)
 - [ ] TBPL008 Register empty routes for `[EntityName]` CRUD in the appropriate routing file
@@ -401,7 +399,7 @@ yet — ready for incremental user story implementation
 - [ ] TXXX Verify configuration examples referenced in `examples/config/README.md` (Principle VII)
 - [ ] TXXX Verify API designs documented in `/api/enduser/openapi.yaml` or `/api/admin/openapi.yaml` (Principles IV, X)
 - [ ] TXXX Verify user/stakeholder confirmed API designs (document reference in PR) (Principle X)
-- [ ] TXXX Verify database schema design documented (migrations or confirmation of no DB changes) (Principle IX)
+- [ ] TXXX Verify the PostgreSQL schema design lists the migrations or states why no schema change is necessary (Principle IX)
 - [ ] TXXX [IF FRONTEND] Verify design system review completed and universal components identified (Principle XI)
 - [ ] TXXX Verify spec.md contains linked concrete example journeys for every distinct user-facing
       flow, with applicable configuration, HTTP exchanges, Wireloom source and rendered SVGs,
@@ -437,10 +435,11 @@ yet — ready for incremental user story implementation
 - [ ] TXXX [IF CONFIG CHANGED] Verify Helm values, templates, and README reflect all changed configuration for chart-managed workloads, or verify the accepted ADR and documented standalone deployment boundary (Principle VII)
 
 **Database & Persistence** (Principle IX):
-- [ ] TXXX [P] Create/verify database migrations in `/migrations/` follow sequential numbering (NNN format)
-- [ ] TXXX [P] Write/update integration tests verifying migrations (apply, rollback, data integrity)
-- [ ] TXXX [P] Verify all PostgreSQL-backed repositories tested in integration tests
-- [ ] TXXX Verify persistence entities follow quickstart.md patterns (if applicable)
+- [ ] TXXX [P] Use sequential numbering (NNN format) for PostgreSQL migrations in `migrations/`
+- [ ] TXXX [P] Cover migration apply, rollback, and data integrity against PostgreSQL
+- [ ] TXXX [P] Cover changed repositories against PostgreSQL with production migrations
+- [ ] TXXX Use focused repository ports in domain services and focused port fakes in domain and HTTP unit tests
+- [ ] TXXX Follow the persistence patterns in `specs/004-persistence-layer/quickstart.md` when adding an entity
 
 **Security** (Principles I, III):
 - [ ] TXXX Verify security features are enabled by default (no optional bypasses)

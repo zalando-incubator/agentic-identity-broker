@@ -25,7 +25,7 @@ var builderDomainEvent = domainevent.MustDefine("test.builder.recorded")
 func domainEventsBuilderConfig(enabled bool) *ports.Config {
 	return &ports.Config{
 		Server:           ports.ServerConfig{EndUser: ports.ServerInstanceConfig{PublicURL: "http://localhost:8000"}},
-		Storage:          ports.StorageConfig{Backend: "memory", Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second}},
+		Storage:          testStorageConfig(),
 		ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))},
 		Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 		OAuth2AuthServer: ports.OAuth2AuthServerConfig{Mode: servermode.Local, Local: ports.LocalModeConfig{TokenTTL: time.Hour}},
@@ -37,8 +37,7 @@ func TestBuilderDomainEventPipeline(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run(map[bool]string{false: "disabled", true: "enabled"}[enabled], func(t *testing.T) {
 			cfg := domainEventsBuilderConfig(enabled)
-			store, err := storage.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-			require.NoError(t, err)
+			store := newFakeAppStorage()
 			t.Cleanup(func() { assert.NoError(t, store.Close(context.Background())) })
 			var output bytes.Buffer
 			application, err := NewBuilder().WithConfig(cfg).WithStorage(store).
@@ -71,8 +70,7 @@ func TestBuilderDomainEventRetentionLifecycle(t *testing.T) {
 		t.Run(map[bool]string{false: "disabled", true: "enabled"}[enabled], func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				cfg := domainEventsBuilderConfig(enabled)
-				store, err := storage.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-				require.NoError(t, err)
+				store := newFakeAppStorage()
 				defer func() { assert.NoError(t, store.Close(context.Background())) }()
 				seed := func() {
 					require.NoError(t, store.DomainEvents().Append(t.Context(), &model.DomainEvent{ID: id.NewDomainEventID(), Event: "test.builder.recorded", OccurredAt: time.Now()}))

@@ -326,9 +326,9 @@ func restoreCredentialFailurePath(subject *credentialFailureSubject) {
 func credentialFailureTokenExchange(subject *credentialFailureSubject) url.Values {
 	GinkgoHelper()
 	ctx := context.Background()
+	Expect(fixtures.SeedPlaceholderGrantData(ctx, subject.journey.Storage, subject.serviceID)).To(Succeed())
 	agent := fixtures.ValidAgent()
 	Expect(subject.journey.Storage.Agents().Create(ctx, agent)).To(Succeed())
-	Expect(fixtures.SeedPlaceholderGrantData(ctx, subject.journey.Storage, subject.serviceID)).To(Succeed())
 	Expect(subject.journey.Storage.UserGrants().Create(ctx, fixtures.ActiveGrant(subject.journey.Principal, agent.ID.String(), subject.serviceID.String(), []string{"profile"}))).To(Succeed())
 	tokens, err := helpers.BuildTokenExchangeJWTs(subject.journey.Upstream.GetPrivateKeyPEM(), subject.journey.Upstream.URL(), "token-exchange-broker", subject.journey.Principal, agent.ID.String(), "failure-gateway", time.Now())
 	Expect(err).NotTo(HaveOccurred())

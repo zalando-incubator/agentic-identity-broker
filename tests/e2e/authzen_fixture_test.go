@@ -62,7 +62,7 @@ func newAuthZENFixture(configure func(*ports.Config)) *authzenFixture {
 	return f
 }
 
-// newAuthZENData seeds data into storage (memory when nil) without starting servers.
+// newAuthZENData seeds the given storage, or creates isolated test storage if nil.
 func newAuthZENData(storage *storageadapter.Adapter) *authzenFixture {
 	f := &authzenFixture{Principal: id.Principal("alice@example.com"), client: &http.Client{Timeout: 10 * time.Second}}
 	f.logger, f.Logs = bootstrap.NewBufferedJSONLogger(slog.LevelInfo)
@@ -77,6 +77,7 @@ func newAuthZENData(storage *storageadapter.Adapter) *authzenFixture {
 	}
 	f.Storage = storage
 	ctx := context.Background()
+	Expect(fixtures.SeedPlaceholderGrantData(ctx, storage)).To(Succeed())
 
 	f.Repo = fixtures.ServiceWithID(id.NewServiceID().String())
 	f.Repo.CanonicalID = ptr.To("repo-api")

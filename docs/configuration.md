@@ -46,6 +46,7 @@ Default values applied if no other source provides a value:
 
 - `log.level`: `info`
 - `log.format`: `text`
+- `storage.backend`: `postgres`
 
 ### 2. .env Files
 
@@ -458,17 +459,20 @@ See [the protected-resource configuration example](../examples/config/protected-
 
 #### Storage Configuration
 
-Storage configuration controls the persistence backend and steady-state timeout budgets used by storage-backed workflows.
+PostgreSQL is the only storage backend. The storage configuration also sets timeout limits for repository operations.
 
 | Option | Type | Default Value | Valid Values | Required? | Environment Variable | CLI Flag | Description |
 |--------|------|---------------|--------------|-----------|----------------------|----------|-------------|
-| `storage.backend` | enum | `memory` | `memory`, `postgres` | No | `IDENTITY_BROKER_STORAGE_BACKEND` | N/A | Selects the storage backend. Use `postgres` for persistent or multi-replica deployments. |
-| `storage.postgres.connection_url` | string | - | PostgreSQL connection URL | Yes when `storage.backend=postgres` | `IDENTITY_BROKER_STORAGE_POSTGRES_URL` | N/A | PostgreSQL connection string for the persistent storage backend. |
+| `storage.backend` | enum | `postgres` | `postgres` | No | `IDENTITY_BROKER_STORAGE_BACKEND` | N/A | Omit this option to use the default. |
+| `storage.postgres.connection_url` | string | - | URL with a `postgresql://` or `postgres://` scheme | Yes | `IDENTITY_BROKER_STORAGE_POSTGRES_URL` | N/A | Connection URL for the broker database. |
 | `storage.timeouts.read` | duration | `5s` | Positive duration | No | N/A | N/A | Timeout for steady-state storage read operations. |
 | `storage.timeouts.write` | duration | `10s` | Positive duration | No | N/A | N/A | Timeout for steady-state storage write operations. |
 
 **Storage configuration notes:**
 
+- The broker no longer supports `memory` as a storage backend and rejects it at startup.
+  If your configuration selects `memory`, remove that setting or change it to `postgres`.
+  Set `storage.postgres.connection_url` to a PostgreSQL database with the broker migrations applied.
 - `storage.timeouts.read` and `storage.timeouts.write` apply to steady-state repository
   operations.
 - `oauth2_authorization_server.local.signing_keys.bootstrap_timeout` defines the
@@ -704,14 +708,6 @@ The following configuration sections are planned for future releases. This table
 | `server.tls.enabled` | boolean | `false` | `true`, `false` | No | `IDENTITY_BROKER_SERVER_TLS_ENABLED` | `--server-tls-enabled` | Enable TLS/HTTPS for secure connections. |
 | `server.tls.cert_file` | string | - | Valid file path | Yes (if TLS enabled) | `IDENTITY_BROKER_SERVER_TLS_CERT_FILE` | `--server-tls-cert-file` | Path to TLS certificate file (PEM format). |
 | `server.tls.key_file` | string | - | Valid file path | Yes (if TLS enabled) | `IDENTITY_BROKER_SERVER_TLS_KEY_FILE` | `--server-tls-key-file` | Path to TLS private key file (PEM format). |
-| `database.type` | enum | `postgres` | `postgres`, `mysql`, `sqlite` | No | `IDENTITY_BROKER_DATABASE_TYPE` | `--database-type` | Database backend type for persistent storage. |
-| `database.host` | string | `localhost` | Valid hostname/IP | Yes | `IDENTITY_BROKER_DATABASE_HOST` | `--database-host` | Database server hostname or IP address. |
-| `database.port` | integer | `5432` | 1-65535 | No | `IDENTITY_BROKER_DATABASE_PORT` | `--database-port` | Database server port (defaults: PostgreSQL 5432, MySQL 3306). |
-| `database.name` | string | `identity_broker` | Valid database name | Yes | `IDENTITY_BROKER_DATABASE_NAME` | `--database-name` | Database name to use for broker data. |
-| `database.username` | string | - | Valid username | Yes | `IDENTITY_BROKER_DATABASE_USERNAME` | `--database-username` | Database authentication username. |
-| `database.password` | string | - | Any string | Yes | `IDENTITY_BROKER_DATABASE_PASSWORD` | N/A | Database authentication password. Sensitive - redacted in logs. |
-| `database.ssl_mode` | enum | `prefer` | `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full` | No | `IDENTITY_BROKER_DATABASE_SSL_MODE` | `--database-ssl-mode` | SSL/TLS mode for database connections. |
-| `database.max_connections` | integer | `25` | 1-1000 | No | `IDENTITY_BROKER_DATABASE_MAX_CONNECTIONS` | `--database-max-connections` | Maximum number of open database connections in pool. |
 | `auth.jwt.secret` | string | - | Base64 string (min 32 bytes) | Yes | `IDENTITY_BROKER_AUTH_JWT_SECRET` | N/A | JWT signing secret key. Sensitive - redacted in logs. |
 | `auth.jwt.expiry` | duration | `1h` | Valid duration (e.g., `30m`, `2h`) | No | `IDENTITY_BROKER_AUTH_JWT_EXPIRY` | `--auth-jwt-expiry` | JWT token expiration duration. |
 | `auth.session.timeout` | duration | `24h` | Valid duration | No | `IDENTITY_BROKER_AUTH_SESSION_TIMEOUT` | `--auth-session-timeout` | User session inactivity timeout. |
@@ -1631,7 +1627,7 @@ Grant and credential deletion precede session revocation because these repositor
 
 If refresh cleanup fails after grant deletion, the request returns the cleanup error. Retrying DELETE returns 404 because the grant is already absent.
 
-Memory storage rejects a late successor after lifecycle revocation, including renewal that retains the grant ID. Revocation also marks consumed predecessors. Successor insertion and its predecessor check share one lock. PostgreSQL retains the rotation transaction and agent lock through insertion. Neither backend retracts access tokens from a refresh that completed before revocation.
+PostgreSQL holds the agent lock through successor insertion in the rotation transaction. Revocation does not retract access tokens from a refresh that completed before revocation.
 
 **Accepted limits:**
 

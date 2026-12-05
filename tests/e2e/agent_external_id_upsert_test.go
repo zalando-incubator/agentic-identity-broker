@@ -143,7 +143,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 
 		// Scenario US1.2 from specs/055-agent-external-id-upsert/spec.md
 		It("should return 200 with an unchanged representation and timestamps on replay", Label("docker"), func() {
-			for _, backend := range []string{"memory", "postgres"} {
+			for _, backend := range []string{"postgres"} {
 				withExternalIDBackend(backend, func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 					definition["client_uris"] = []string{"https://agent.example/z.json", "https://agent.example/a.json"}
 					resp, err := helpers.ReconcileAgent(s, principal, selector, definition, "")
@@ -173,7 +173,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 
 		// Scenario US1.3 from specs/055-agent-external-id-upsert/spec.md
 		It("should update the same agent and preserve its identity and creation time when the definition changes", Label("docker"), func() {
-			for _, backend := range []string{"memory", "postgres"} {
+			for _, backend := range []string{"postgres"} {
 				withExternalIDBackend(backend, func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 					definition["display_name"] = "Research Assistant"
 					delete(definition, "client_uris")
@@ -297,6 +297,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 				selected.GovernanceURL, selected.UserDocumentationURL, selected.AgentInterfaceURL = &governance, &docs, &api
 				selected.AllowedScopes = []string{"openid"}
 				selected.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: storage.RequirementTypeMandatory}}
+				selected.UpdatedAt = time.Now().UTC().Add(-time.Second)
 				Expect(store.Agents().Update(ctx, selected)).To(Succeed())
 				selected = stored(selected.ID)
 			})

@@ -36,10 +36,10 @@ func TestConfigurationDefaults(t *testing.T) {
 		// Set environment variable
 		t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
 		t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", generateBase64EncodedString(t, 32))
+		t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 		t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Authenticated-User")
 		t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Admin-User")
 		t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")
-
 		loader := NewLoader()
 		cfg, err := loader.GetConfig(context.Background())
 
@@ -51,6 +51,7 @@ func TestConfigurationDefaults(t *testing.T) {
 	t.Run("authentication configuration is not nil", func(t *testing.T) {
 		t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
 		t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", generateBase64EncodedString(t, 32))
+		t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 		t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 		t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 		t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")
@@ -81,10 +82,10 @@ func TestConfigurationPrecedence(t *testing.T) {
 	t.Run("environment variable sets principal header", func(t *testing.T) {
 		t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
 		t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", generateBase64EncodedString(t, 32))
+		t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 		t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Custom-Header")
 		t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Admin-Header")
 		t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")
-
 		loader := NewLoader()
 		cfg, err := loader.GetConfig(context.Background())
 
@@ -96,10 +97,10 @@ func TestConfigurationPrecedence(t *testing.T) {
 	t.Run("admin and enduser can have different headers", func(t *testing.T) {
 		t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
 		t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", generateBase64EncodedString(t, 32))
+		t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 		t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-User-Header")
 		t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Admin-Header")
 		t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")
-
 		loader := NewLoader()
 		cfg, err := loader.GetConfig(context.Background())
 
@@ -113,10 +114,10 @@ func TestConfigurationSources(t *testing.T) {
 	// Set valid JWESigningKey, KeyEncryptionKey, and required principal headers
 	t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
 	t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", generateBase64EncodedString(t, 32))
+	t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 	t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 	t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 	t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")
-
 	loader := NewLoader()
 	_, err := loader.GetConfig(context.Background())
 	require.NoError(t, err)
@@ -152,6 +153,7 @@ func TestAWSKMSConfigurationEnvironmentVariables(t *testing.T) {
 	t.Run("AWS KMS configuration from environment variables", func(t *testing.T) {
 		// Set basic required env vars
 		t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
+		t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 		t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 		t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 		t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")
@@ -185,6 +187,7 @@ func TestAWSKMSConfigurationEnvironmentVariables(t *testing.T) {
 
 	t.Run("DynamoDB timeout configuration from environment variables", func(t *testing.T) {
 		t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
+		t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 		t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 		t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 		t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")
@@ -256,6 +259,7 @@ func setMinimalConfigEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
 	t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", generateBase64EncodedString(t, 32))
+	t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 	t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 	t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 	t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")
@@ -305,6 +309,7 @@ func TestConfigLoader_MissingOAuth2Mode(t *testing.T) {
 	t.Run("GetConfig fails when oauth2_authorization_server.mode is not set", func(t *testing.T) {
 		t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
 		t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", generateBase64EncodedString(t, 32))
+		t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 		t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 		t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 		// Intentionally not setting IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE
@@ -427,6 +432,7 @@ func TestConfigLoader_UpstreamTimeout(t *testing.T) {
 	t.Run("proxy upstream timeout can be configured via environment variable", func(t *testing.T) {
 		t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
 		t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", generateBase64EncodedString(t, 32))
+		t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 		t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 		t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 		t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "proxy")
@@ -447,9 +453,9 @@ func TestConfigLoader_UpstreamTimeout(t *testing.T) {
 
 		t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
 		t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", generateBase64EncodedString(t, 32))
+		t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 		t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 		t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
-
 		configPath := filepath.Join(t.TempDir(), "config.yaml")
 		require.NoError(t, os.WriteFile(configPath, []byte(`oauth2_authorization_server:
   mode: proxy

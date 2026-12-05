@@ -30,7 +30,9 @@ log:
   format: text
 
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: "postgresql://broker:broker@localhost:5432/broker?sslmode=disable"
   timeouts:
     read: 1s
     write: 2s
