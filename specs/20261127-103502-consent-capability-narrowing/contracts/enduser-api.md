@@ -13,7 +13,7 @@ Every change is additive: a new member, or a new alternative for an existing val
       type: string
       enum: [services, capabilities]
       description: >
-        The agent's Consent Style. services shows the per-service consent screen; capabilities shows
+        The agent's Consent Granularity. services shows the per-service consent screen; capabilities shows
         Read-only mode, presets and capability checkboxes. It does not change what a grant means.
 ```
 
@@ -103,7 +103,7 @@ CreateOrUpdateGrantRequest:
       type: object
       additionalProperties:
         oneOf:
-          - type: array            # included-service form, sent by the services Consent Style
+          - type: array            # included-service form, sent by the services Consent Granularity
             items: { type: string, format: uuid }
             description: >
               Included service IDs. Keeps the meaning of capability-model FR-010: a service counts as
@@ -133,7 +133,7 @@ CapabilitySelection:
       items: { type: string, format: uuid }
       description: >
         Explicit selection. It must include every capability mandatory for the agent and only offered capabilities.
-        A selection equal to all offered capabilities is stored as Full intent. Either form is accepted for an agent of either Consent Style (FR-009).
+        A selection equal to all offered capabilities is stored as Full intent. Either form is accepted for an agent of either Consent Granularity (FR-009).
 ```
 
 The empty-object and empty-array revoke semantics are unchanged.
@@ -160,7 +160,7 @@ Content-Type: application/json
 
 ## 3. Grant response — `POST` (201) and `GET /api/consent/agents/{agent-id}/grants`
 
-`UserGrant` gains one required member. `granted_permission_sets` keeps its meaning: the services of the granted capabilities per set, with Full intent resolved.
+`UserGrant` gains one required member. `capability_selections` is the authoritative view of a grant for both Consent Granularities. `granted_permission_sets` keeps its meaning as a derived projection: the services of the granted capabilities per set, with Full intent resolved, kept for the per-service screen. Likewise, the agent detail's `capabilities[]` is the authoritative offer and `service_scopes` its derived projection.
 
 ```yaml
 UserGrant:
@@ -196,7 +196,7 @@ Example after Journey 2 Step 2:
 
 ## 4. Unchanged
 
-- The token-exchange response, the AuthZEN permit and the OPA input (API-002). The Admin API change is in [admin-api.md](admin-api.md). The permit's `granted_capabilities` lists a Full entry's resolved capabilities and never the marker.
+- The token-exchange response, the AuthZEN permit and the OPA input (API-002). The Admin API change is in [admin-api.md](admin-api.md). The permit's `granted_capabilities` lists a Full entry's resolved capabilities and never the marker. The Grant Context grant version stays `grant.updated_at`, so it versions the stored grant, not its resolution: a Full grant can widen under an unchanged version. Result reuse stays safe because `ExchangeResultBinding` also binds the resource scope set (research R12).
 - `DELETE …/grants`, `GET /api/consent/agents` and every other end-user path.
 
 ## 5. Contract tests

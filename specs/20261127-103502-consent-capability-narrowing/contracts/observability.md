@@ -12,8 +12,9 @@ None added, changed or renamed. Migrations `058` and `059` add no repository met
 |---|---|
 | `consent.grant.created`, `consent.grant.updated` | `granted_permission_sets` and `previous_observed_granted_permission_sets` serialize the stored entries, so a Full entry appears as `{"permission_set_id": "…", "full": true}`. This records Full intent as such (SR-004). No field is added |
 | `consent.grant.revoked` | Same serialization |
-| `agents.agent.created` | Gains `consent_granularity`, the stored Consent Style (R16) |
-| `agents.agent.updated` | Gains `consent_granularity` and `previous_observed_consent_granularity` (R16). It remains the audit record of the operator change that widens Full intent grants (ADR in research R11) |
+| `agents.agent.created` | Gains `consent_granularity`, the stored Consent Granularity (R16) |
+| `agents.agent.updated` | Gains `consent_granularity` and `previous_observed_consent_granularity` (R16). It remains the audit record of one operator change that widens Full intent grants (ADR in research R11) |
+| `permissionset.permission_set.updated` | Unchanged. Its `capabilities` and `previous_observed_capabilities` fields are the audit record of the other authorizing act: a capability added to a set that an agent entry without a capability list uses (SR-004, US5.5) |
 
 No event carries a token, a provider scope value or a credential. Principals appear only as `id.Principal` under `principal`.
 

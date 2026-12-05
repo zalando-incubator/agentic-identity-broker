@@ -33,7 +33,7 @@ The `CASE` is the SQL form of `agents.DeriveConsentGranularity`. The column has 
 ALTER TABLE agents DROP COLUMN consent_granularity;
 ```
 
-No guard is needed. The style changes no grant, so dropping it loses only the screen choice, and the capability-model screen of `057` is the per-service one.
+No guard is needed. The granularity changes no grant, so dropping it loses only the screen choice, and the capability-model screen of `057` is the per-service one.
 
 ## Integration tests (`tests/integration/migrations/agent_consent_granularity_migration_test.go`)
 
