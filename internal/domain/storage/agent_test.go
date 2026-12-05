@@ -784,3 +784,28 @@ func TestAgentObjectMetadata(t *testing.T) {
 		assert.NoError(t, reserved.Validate())
 	})
 }
+
+func TestAgentConsentGranularity(t *testing.T) {
+	base := func(granularity ConsentGranularity) *Agent {
+		return &Agent{ID: id.NewAgentID(), DisplayName: "Workspace Assistant", Description: "Reads your calendar", ConsentGranularity: granularity,
+			PermissionSets: []AgentPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), RequirementType: RequirementTypeMandatory}}}
+	}
+
+	for _, granularity := range []ConsentGranularity{ConsentGranularityServices, ConsentGranularityCapabilities} {
+		t.Run(string(granularity), func(t *testing.T) {
+			require.NoError(t, base(granularity).Validate())
+			require.NoError(t, base(granularity).ValidateForCreate())
+		})
+	}
+	t.Run("unset is left to the agents domain to derive", func(t *testing.T) {
+		require.NoError(t, base("").Validate())
+	})
+	t.Run("unknown value", func(t *testing.T) {
+		err := base("other").Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "consent_granularity")
+	})
+	t.Run("copy", func(t *testing.T) {
+		assert.Equal(t, ConsentGranularityCapabilities, base(ConsentGranularityCapabilities).Copy().ConsentGranularity)
+	})
+}

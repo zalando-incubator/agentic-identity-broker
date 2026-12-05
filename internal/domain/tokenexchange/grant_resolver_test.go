@@ -133,6 +133,14 @@ func TestResolveGrantCoverage_FailsClosedOnStaleOrUndeclaredCapabilities(t *test
 			f.agent.PermissionSets[0].Capabilities = []storagedomain.CapabilityEntry{{CapabilityID: f.view.ID, RequirementType: storagedomain.RequirementTypeOptional}}
 			return f.edit.ID
 		}, wantDetail: DetailGrantPermissionSetUndeclared},
+		"explicit entry lacks a capability now mandatory for the agent": {mutate: func(f *capabilityCoverageFixture) id.CapabilityID {
+			f.agent.PermissionSets[0].Capabilities = []storagedomain.CapabilityEntry{
+				{CapabilityID: f.view.ID, RequirementType: storagedomain.RequirementTypeOptional},
+				{CapabilityID: f.edit.ID, RequirementType: storagedomain.RequirementTypeOptional},
+				{CapabilityID: f.admin.ID, RequirementType: storagedomain.RequirementTypeMandatory},
+			}
+			return f.admin.ID
+		}, wantDetail: DetailGrantPermissionSetMissing},
 		"granted capability without a definition": {mutate: func(f *capabilityCoverageFixture) id.CapabilityID {
 			f.capabilities = staticCapabilities{f.view, f.admin}
 			return f.edit.ID
@@ -184,4 +192,32 @@ func TestResolveGrantCoverage_CapabilityResolutionFailureIsServerError(t *testin
 			assert.True(t, tokenErr.Diagnostic().CapabilityID().IsZero())
 		})
 	}
+}
+
+func TestResolveGrantCoverage_ResolvesFullIntentBeforeCoverage(t *testing.T) {
+	t.Parallel()
+	f := newCapabilityCoverageFixture()
+	f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Full: true}}
+
+	scopes, defs, detail, err := f.resolve(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, DetailNone, detail)
+	assert.Equal(t, map[id.ServiceID][]string{f.serviceID: {"admin", "read", "write"}}, scopes)
+	assert.Contains(t, defs, f.admin.ID)
+	assert.Equal(t, []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Full: true,
+		GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.edit.ID, f.admin.ID}}}, f.grant.GrantedPermissionSets)
+}
+
+func TestResolveGrantCoverage_FullIntentFollowsTheAgentEntry(t *testing.T) {
+	t.Parallel()
+	f := newCapabilityCoverageFixture()
+	f.agent.PermissionSets[0].Capabilities = []storagedomain.CapabilityEntry{{CapabilityID: f.view.ID, RequirementType: storagedomain.RequirementTypeMandatory}}
+	f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Full: true}}
+
+	scopes, _, detail, err := f.resolve(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, DetailNone, detail)
+	assert.Equal(t, []string{"read"}, scopes[f.serviceID])
 }

@@ -169,7 +169,7 @@ func TestCheckConsentRequiresConsentForNewlyMandatoryCapability(t *testing.T) {
 		want         ports.ConsentReason
 	}{
 		{name: "an optional capability the grant lacks does not block", slack: storage.RequirementTypeOptional, want: ports.ConsentReady},
-		{name: "a capability made mandatory after consent needs consent again", slack: storage.RequirementTypeMandatory, want: ports.ConsentCapabilityStale},
+		{name: "a capability made mandatory after consent needs consent again", slack: storage.RequirementTypeMandatory, want: ports.ConsentMandatoryCapabilityMissing},
 		{name: "a mandatory capability on a service outside the agent's requirements does not block", slack: storage.RequirementTypeMandatory,
 			requirements: []storage.ServiceRequirement{{ServiceID: google, RequirementType: storage.RequirementTypeOptional}}, want: ports.ConsentReady},
 	} {
@@ -189,4 +189,56 @@ func TestCheckConsentRequiresConsentForNewlyMandatoryCapability(t *testing.T) {
 			assert.Equal(t, tc.want, got.Reason)
 		})
 	}
+}
+
+func TestCheckConsentResolvesFullIntent(t *testing.T) {
+	principal := id.NewPrincipal("alice@example.com")
+	google, zoom := id.NewServiceID(), id.NewServiceID()
+	setID := id.NewPermissionSetID()
+	catalog := capabilitytest.New()
+	catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: google}, capabilitytest.ServiceScope{ServiceID: zoom})
+	agent := &storage.Agent{ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID}}}
+	grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, Principal: principal,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, Full: true}}}
+	usable := &storage.UserSession{Scope: []string{"read"}}
+
+	t.Run("a service Full now resolves to needs a login, not new consent", func(t *testing.T) {
+		store := &consentSessionStore{sessions: map[id.ServiceID]*storage.UserSession{google: usable}, calls: map[id.ServiceID]int{}}
+		got, err := CheckConsent(context.Background(), consentGrantStore{grant: grant}, store, catalog.PermissionSets(), catalog, principal, agent)
+		require.NoError(t, err)
+		assert.Equal(t, ports.ConsentIncludedSessionMissing, got.Reason)
+		assert.Equal(t, zoom, got.ServiceID)
+	})
+
+	t.Run("a ready Full grant returns its resolved selection", func(t *testing.T) {
+		store := &consentSessionStore{sessions: map[id.ServiceID]*storage.UserSession{google: usable, zoom: usable}, calls: map[id.ServiceID]int{}}
+		got, err := CheckConsent(context.Background(), consentGrantStore{grant: grant}, store, catalog.PermissionSets(), catalog, principal, agent)
+		require.NoError(t, err)
+		assert.Equal(t, ports.ConsentReady, got.Reason)
+		require.Len(t, got.GrantedPermissionSets, 1)
+		assert.True(t, got.GrantedPermissionSets[0].Full)
+		assert.Equal(t, []id.CapabilityID{catalog.ID(setID, google), catalog.ID(setID, zoom)}, got.GrantedPermissionSets[0].GrantedCapabilityIDs)
+		assert.Empty(t, grant.GrantedPermissionSets[0].GrantedCapabilityIDs, "the stored grant is not changed")
+	})
+}
+
+func TestCheckConsentMandatoryCapabilityMissing(t *testing.T) {
+	principal := id.NewPrincipal("alice@example.com")
+	google, zoom := id.NewServiceID(), id.NewServiceID()
+	setID := id.NewPermissionSetID()
+	catalog := capabilitytest.New()
+	catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: google}, capabilitytest.ServiceScope{ServiceID: zoom})
+	agent := &storage.Agent{ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID,
+		Capabilities: []storage.CapabilityEntry{
+			{CapabilityID: catalog.ID(setID, google), RequirementType: storage.RequirementTypeOptional},
+			{CapabilityID: catalog.ID(setID, zoom), RequirementType: storage.RequirementTypeMandatory},
+		}}}}
+	grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, Principal: principal,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(setID, google)}}
+	store := &consentSessionStore{sessions: map[id.ServiceID]*storage.UserSession{google: {Scope: []string{"read"}}}, calls: map[id.ServiceID]int{}}
+
+	got, err := CheckConsent(context.Background(), consentGrantStore{grant: grant}, store, catalog.PermissionSets(), catalog, principal, agent)
+	require.NoError(t, err)
+	assert.Equal(t, ports.ConsentMandatoryCapabilityMissing, got.Reason)
+	assert.Zero(t, store.calls[google], "consent is decided before any session lookup")
 }

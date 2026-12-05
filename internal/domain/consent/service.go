@@ -916,8 +916,46 @@ func (s *Service) VerifyAgentAccess(ctx context.Context, principal id.Principal,
 	// Hard deletion is the revocation mechanism: a missing grant (ports.ErrNotFound) is treated
 	// as access denied (fail closed). No revoked status field is needed.
 
-	// Return copy to prevent external mutation
-	return grant.Copy(), nil
+	// Return a resolved copy: callers read Full intent as the capabilities it means now, and
+	// never write the copy back.
+	return s.resolveGrant(ctx, grant.Copy())
+}
+
+// resolveGrant replaces the Full entries of grant with their resolved capabilities. A grant
+// without Full entries is returned as is, without loading the agent or its sets.
+func (s *Service) resolveGrant(ctx context.Context, grant *storage.UserGrant) (*storage.UserGrant, error) {
+	if !slices.ContainsFunc(grant.GrantedPermissionSets, func(entry storage.GrantedPermissionSetEntry) bool { return entry.Full }) {
+		return grant, nil
+	}
+	agent, err := s.agentRepo.Get(ctx, grant.AgentID)
+	if err != nil {
+		return nil, fmt.Errorf("resolve grant: load agent: %w", err)
+	}
+	return s.resolveGrantFor(ctx, agent, grant)
+}
+
+// resolveGrantFor resolves grant's Full entries for agent.
+func (s *Service) resolveGrantFor(ctx context.Context, agent *storage.Agent, grant *storage.UserGrant) (*storage.UserGrant, error) {
+	if !slices.ContainsFunc(grant.GrantedPermissionSets, func(entry storage.GrantedPermissionSetEntry) bool { return entry.Full }) {
+		return grant, nil
+	}
+	setIDs := make([]id.PermissionSetID, 0, len(grant.GrantedPermissionSets))
+	for _, entry := range grant.GrantedPermissionSets {
+		if !slices.Contains(setIDs, entry.PermissionSetID) {
+			setIDs = append(setIDs, entry.PermissionSetID)
+		}
+	}
+	sets, err := resolvePermissionSets(ctx, s.psService, setIDs)
+	if err != nil {
+		return nil, fmt.Errorf("resolve grant: %w", err)
+	}
+	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(setValues(sets, setIDs), nil))
+	if err != nil {
+		return nil, fmt.Errorf("resolve grant: %w", err)
+	}
+	resolved := *grant
+	resolved.GrantedPermissionSets = capability.ResolveGrantEntries(agent, grant.GrantedPermissionSets, sets, defs)
+	return &resolved, nil
 }
 
 // validateScopeInclusionWithResolved checks that every included service of each entry is

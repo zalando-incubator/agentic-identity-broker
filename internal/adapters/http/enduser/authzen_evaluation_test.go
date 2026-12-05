@@ -612,3 +612,21 @@ func TestAuthZENConfiguration_RequestSpecificTraceResponseIsNotCached(t *testing
 		assert.Equal(t, want, rec.Header().Get("Cache-Control"), "a cache must not replay another request's traceresponse")
 	}
 }
+
+func TestAuthZENEvaluation_DenialForMissingMandatoryCapability(t *testing.T) {
+	t.Parallel()
+	missing := id.MustParseCapabilityID("9a7e0000-0000-4000-8000-000000000002")
+	evaluator := &stubEvaluator{decision: tokenexchange.GrantDecision{
+		Kind:       tokenexchange.DecisionDeny,
+		Detail:     tokenexchange.DetailGrantPermissionSetMissing,
+		ConsentURL: "https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000",
+		Diagnostic: tokenexchange.NewDiagnostic(tokenexchange.StageGrantAuthorization, tokenexchange.DetailGrantPermissionSetMissing).WithCapability(missing),
+	}}
+
+	rec, _ := serveEvaluation(t, evaluator, newEvaluationRequest(validEvaluationBody()))
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `{"decision":false,"context":{"reason_admin":{"code":"grant_permission_set_missing"},
+		"reason_user":{"consent_url":"https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"}}}`, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), missing.String(), "the missing capability stays in diagnostics")
+}

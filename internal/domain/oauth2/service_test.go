@@ -453,6 +453,44 @@ func TestService_HandleAuthorization(t *testing.T) {
 			wantAction: "proceed",
 		},
 		{
+			name: "grant lacking a capability now mandatory for the agent redirects to consent UI",
+			setupAgent: func(r *MockAgentRepository) {
+				setID := id.MustParsePermissionSetID("770e8400-e29b-41d4-a716-446655440061")
+				google, zoom := id.MustParseServiceID("880e8400-e29b-41d4-a716-446655440061"), id.MustParseServiceID("880e8400-e29b-41d4-a716-446655440062")
+				grantedEntry(setID, google, zoom)
+				agent := &storage.Agent{
+					ID:           testAgentID,
+					ClientID:     ptr.To(id.ClientID("client-1")),
+					DisplayName:  "Test Client",
+					RedirectURIs: []string{"https://client.example.com/callback"},
+					PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID, Capabilities: []storage.CapabilityEntry{
+						{CapabilityID: testCapabilities.ID(setID, google), RequirementType: storage.RequirementTypeOptional},
+						{CapabilityID: testCapabilities.ID(setID, zoom), RequirementType: storage.RequirementTypeMandatory},
+					}}},
+				}
+				_ = r.Create(context.Background(), agent)
+			},
+			setupGrant: func(r *MockGrantRepository) {
+				setID := id.MustParsePermissionSetID("770e8400-e29b-41d4-a716-446655440061")
+				grant := &storage.UserGrant{
+					ID:                    id.NewGrantID(),
+					Principal:             id.Principal("user@example.com"),
+					AgentID:               testAgentID,
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedEntry(setID, id.MustParseServiceID("880e8400-e29b-41d4-a716-446655440061"))},
+				}
+				_ = r.Create(context.Background(), grant)
+			},
+			authReq: &ports.AuthorizationRequest{
+				ClientID:     id.ClientID(testAgentID.String()),
+				RedirectURI:  "https://client.example.com/callback",
+				State:        "xyz123",
+				ResponseType: "code",
+				OriginalURL:  "https://broker.example.com/oauth2/authorize?client_id=" + testAgentID.String(),
+			},
+			principal:  id.NewPrincipal("user@example.com"),
+			wantAction: "redirect_to_consent",
+		},
+		{
 			name: "expired grant redirects to consent UI",
 			setupAgent: func(r *MockAgentRepository) {
 				agent := &storage.Agent{

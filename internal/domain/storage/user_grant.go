@@ -9,10 +9,13 @@ import (
 )
 
 // GrantedPermissionSetEntry pairs a granted permission set with the capabilities of that set
-// the grant holds. Included services are derived from the capabilities.
+// the grant holds, in exactly one of two forms: explicit capability IDs, or Full intent, which
+// resolves at read time to the agent's current effective capabilities of the set. Included
+// services are derived from the resolved capabilities.
 type GrantedPermissionSetEntry struct {
 	PermissionSetID      id.PermissionSetID `json:"permission_set_id"`
-	GrantedCapabilityIDs []id.CapabilityID  `json:"granted_capability_ids"`
+	GrantedCapabilityIDs []id.CapabilityID  `json:"granted_capability_ids,omitempty"`
+	Full                 bool               `json:"full,omitempty"`
 }
 
 // UserGrant represents a user delegating specific permissions to an agent
@@ -119,6 +122,7 @@ func (g *UserGrant) Copy() *UserGrant {
 			copy.GrantedPermissionSets[i] = GrantedPermissionSetEntry{
 				PermissionSetID:      entry.PermissionSetID,
 				GrantedCapabilityIDs: append([]id.CapabilityID(nil), entry.GrantedCapabilityIDs...),
+				Full:                 entry.Full,
 			}
 		}
 	}
@@ -127,6 +131,12 @@ func (g *UserGrant) Copy() *UserGrant {
 }
 
 func (e GrantedPermissionSetEntry) validateCapabilities(index int) error {
+	if e.Full {
+		if len(e.GrantedCapabilityIDs) > 0 {
+			return fmt.Errorf("granted_permission_sets[%d]: a full entry must not list granted_capability_ids", index)
+		}
+		return nil
+	}
 	if len(e.GrantedCapabilityIDs) == 0 {
 		return fmt.Errorf("granted_permission_sets[%d]: at least one granted_capability_id is required", index)
 	}
