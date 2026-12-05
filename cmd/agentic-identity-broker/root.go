@@ -388,10 +388,10 @@ func emitAuditLog(loader *config.Loader) {
 	sources := loader.GetSources()
 
 	// Build audit log structure
+	sourceEntries := make([]map[string]interface{}, 0, len(sources))
 	auditLog := map[string]interface{}{
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
 		"event":     "configuration_loaded",
-		"sources":   make([]map[string]interface{}, 0, len(sources)),
 	}
 
 	// Collect all keys and identify redacted ones
@@ -406,7 +406,7 @@ func emitAuditLog(loader *config.Loader) {
 			"loaded_at":  source.LoadedAt.Format(time.RFC3339),
 			"keys":       source.Keys,
 		}
-		auditLog["sources"] = append(auditLog["sources"].([]map[string]interface{}), sourceData)
+		sourceEntries = append(sourceEntries, sourceData)
 
 		// Track all keys
 		for _, key := range source.Keys {
@@ -425,6 +425,7 @@ func emitAuditLog(loader *config.Loader) {
 	sort.Strings(keysSlice)
 	sort.Strings(redactedKeys)
 
+	auditLog["sources"] = sourceEntries
 	auditLog["keys"] = keysSlice
 	auditLog["redacted_keys"] = redactedKeys
 

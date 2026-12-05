@@ -28,3 +28,7 @@ func Compared(err error) bool {
 	_, ok := err.(*notFoundError) // want errorlint `type assertion on error will fail on wrapped errors`
 	return ok
 }
+
+func Name(value any) string {
+	return value.(string) // want forcetypeassert `type assertion must be checked`
+}

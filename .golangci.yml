@@ -15,6 +15,7 @@ linters:
     - errorlint
     - exhaustive
     - forbidigo
+    - forcetypeassert
     - gocritic
     - nilerr
     - nolintlint
@@ -202,7 +203,13 @@ linters:
           - bodyclose
           - errorlint
           - exhaustive
+          - forcetypeassert
           - nilerr
+      # The telemetry reference generator stops with a panic when an invariant of go/ast or
+      # go/types does not hold. That is the correct result for a build tool.
+      - path: ^tools/telemetrydoc/
+        linters:
+          - forcetypeassert
 
       # Existing violations. Remove each rule when the change that fixes it lands, so that the
       # rule then holds for the whole repository.
