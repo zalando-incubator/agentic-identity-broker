@@ -408,6 +408,10 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 		http:              req.HTTP,
 		agent:             agent,
 	})
+	if errors.Is(err, errMalformedQuery) {
+		res.abort = invalidRequest("malformed query string")
+		return res
+	}
 	if err != nil {
 		res.abort = originError(ctx, serverError("authorization evaluation failed"), err, tokenexchange.StageClientAuthorization, authorizationFailureDetail(err))
 		return res

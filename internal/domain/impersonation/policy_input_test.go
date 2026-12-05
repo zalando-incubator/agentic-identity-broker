@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
 func samplePolicyInputs() policyInputs {
@@ -43,7 +44,7 @@ func samplePolicyInputs() policyInputs {
 func TestBuildPolicyInput(t *testing.T) {
 	publicURL, err := url.Parse("https://broker.example.com")
 	require.NoError(t, err)
-	input := buildPolicyInput(samplePolicyInputs(), publicURL)
+	input := mustPolicyInput(t, samplePolicyInputs(), publicURL)
 
 	assert.Equal(t, "impersonation", input["type"])
 	assert.Equal(t, map[string]any{"ext_authz": "v3", "encoding": "protojson"}, input["version"])
@@ -81,13 +82,27 @@ func TestBuildPolicyInput(t *testing.T) {
 	}
 }
 
+func mustPolicyInput(t *testing.T, in policyInputs, publicURL *url.URL) ports.ImpersonationPolicyInput {
+	t.Helper()
+	input, err := buildPolicyInput(in, publicURL)
+	require.NoError(t, err)
+	return input
+}
+
+func TestBuildPolicyInputRejectsAMalformedQuery(t *testing.T) {
+	in := samplePolicyInputs()
+	in.http.RawQuery = "blocked=1&bad=%zz"
+	_, err := buildPolicyInput(in, nil)
+	assert.ErrorIs(t, err, errMalformedQuery)
+}
+
 func TestBuildPolicyInputEdgeCases(t *testing.T) {
 	in := samplePolicyInputs()
 	in.clientClaims, in.actorClaims, in.subjectClaims = nil, nil, nil
 	in.http.ContentType = "application/json"
 	in.http.RawQuery = "trace=1&tag=a&tag=b"
 	in.agent = agentContext(&storage.Agent{ID: id.NewAgentID()})
-	input := buildPolicyInput(in, nil)
+	input := mustPolicyInput(t, in, nil)
 
 	assert.Nil(t, input["parsed_body"], "parsed_body is null for other content types")
 	assert.Equal(t, map[string]any{"trace": []any{"1"}, "tag": []any{"a", "b"}}, input["parsed_query"])
@@ -98,7 +113,7 @@ func TestBuildPolicyInputEdgeCases(t *testing.T) {
 	assert.NotContains(t, agent, "external_id")
 
 	in.http.ContentType = "application/x-www-form-urlencoded; charset=utf-8"
-	assert.NotNil(t, buildPolicyInput(in, nil)["parsed_body"])
+	assert.NotNil(t, mustPolicyInput(t, in, nil)["parsed_body"])
 }
 
 // envoyVector is a shared broker/ExtProc input vector in tests/testdata/opa-envoy-input.
@@ -131,7 +146,7 @@ func TestBuildPolicyInputMatchesSharedEnvoyVectors(t *testing.T) {
 			}
 			in := samplePolicyInputs()
 			in.http = RequestAttributes{Method: vector.Request.Method, Path: vector.Request.Path, RawQuery: vector.Request.RawQuery, Headers: headers}
-			input := buildPolicyInput(in, nil)
+			input := mustPolicyInput(t, in, nil)
 			http := input["attributes"].(map[string]any)["request"].(map[string]any)["http"].(map[string]any)
 
 			want := vector.Expected["attributes.request.http"].(map[string]any)

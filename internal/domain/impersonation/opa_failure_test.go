@@ -63,3 +63,21 @@ func TestOPAFailureCarriesNoPolicyOrClaimText(t *testing.T) {
 	exchangeErr := exchangeError(t, err)
 	assert.NotContains(t, exchangeErr.Description(), marker)
 }
+
+func TestOPAMalformedQueryIsInvalidRequestWithoutFallthrough(t *testing.T) {
+	h := newOPAHarness(t)
+	rev := decidingRevision("bundle=r1", func(string) (ports.ImpersonationPolicyAction, error) {
+		return ports.ImpersonationPolicyAllow, nil
+	})
+	h.source.set(rev)
+	svc := h.mustService(opaRule("governed"), celRule("permissive", "true"))
+	req := h.request(h.signed("alice@example.com", nil))
+	req.HTTP.RawQuery = "blocked=1&bad=%zz"
+	outcome, err := svc.Impersonate(context.Background(), req, h.target)
+	exchangeErr := exchangeError(t, err)
+	assert.Equal(t, "invalid_request", exchangeErr.Code())
+	assert.Equal(t, tokenexchange.DetailRequestMalformed, exchangeErr.Diagnostic().Detail())
+	assert.Equal(t, "governed", outcome.Audit.SelectedRule)
+	assert.Zero(t, rev.evaluations("governed"), "a policy never sees a query with values dropped")
+	assert.False(t, h.issuer.called, "the permissive later rule never runs")
+}
