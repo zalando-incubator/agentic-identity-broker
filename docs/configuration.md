@@ -1616,7 +1616,9 @@ oauth2_authorization_server:
   mode: "local"
   local:
     token_ttl: "1h"
-    token_claims_expression: '{"team": agent.display_name}'
+    token_claims_expression: >-
+      {"team": "team" in agent.labels
+        ? agent.labels["team"] : "unassigned"}
     signing_keys:
       bootstrap_timeout: 90s
 ```
@@ -1666,6 +1668,42 @@ Memory storage rejects a late successor after lifecycle revocation, including re
 - Old pods do not check consent or lock the agent first. Revocation can still deadlock while old binaries serve traffic during deployment.
 - Existing access tokens remain valid until `token_ttl` expires.
 
+
+### Agent labels in local token claims
+
+`oauth2_authorization_server.local.token_claims_expression` can read
+`agent.labels`, a string map from the Agent selected for issuance. It is always
+present and empty when no labels exist. For optional labels, use a membership
+guard:
+
+```yaml
+oauth2_authorization_server:
+  mode: local
+  local:
+    token_claims_expression: >-
+      {"team": "team" in agent.labels
+        ? agent.labels["team"] : "unassigned"}
+```
+
+This applies to local authorization-code, refresh and client-credentials tokens
+(also in hybrid mode), and to local-mode impersonation. Impersonation uses the
+audience-resolved target Agent's labels, not labels in the supplied credentials.
+The rule authorization and per-role extraction CEL variables are unchanged.
+Annotations and other resources' labels are not available.
+
+Keys and values are literal, including empty values and any stored
+broker-reserved keys. No label becomes a claim automatically. An unguarded
+lookup of a missing key fails issuance closed. Reserved base claims cannot be
+overridden. Labels are read with the Agent for the current request, without a
+separate label cache; a concurrent update after lookup may miss that token.
+Already-issued tokens keep old values until their configured expiry.
+
+**Security**: Admin Agent writers can influence any label-derived claims you
+configure. Keep those writes behind administrator authorization and review
+downstream trust in these claims. Existing mutation audits identify the writer,
+resource and operation but do not capture label values or reconstruct historical
+claims. Never store secrets in labels: configured values become visible to token
+recipients.
 
 ### OAuth2 User Impersonation Configuration
 

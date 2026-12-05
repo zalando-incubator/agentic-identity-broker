@@ -33,7 +33,9 @@ oauth2_authorization_server:
   local:
     issuer_uri: https://broker.example.com
     token_ttl: 1h
-    token_claims_expression: '{"aud": "https://policy.example.com"}'
+    # Labels come from the target Agent; its Admin writers influence these claims.
+    token_claims_expression: >-
+      {"aud": "https://policy.example.com", "team": "team" in agent.labels ? agent.labels["team"] : "unassigned"}
     signing_keys:
       bootstrap_timeout: 90s
   impersonation:
