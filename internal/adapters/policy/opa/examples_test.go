@@ -2,7 +2,6 @@ package opa
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -22,21 +21,18 @@ const (
 // only control on a caller-asserted subject, so it must deny every subject the broker would issue
 // for an agent the client may not represent.
 func TestExceptionalModesExampleConstrainsUnsignedSubjects(t *testing.T) {
-	examples := filepath.Join("..", "..", "..", "..", "examples", "config", "opa", "impersonation")
-	policy, err := os.ReadFile(filepath.Join(examples, "exceptional-modes.rego"))
+	dir, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "examples", "config", "opa", "impersonation", "local"))
 	require.NoError(t, err)
-	data, err := os.ReadFile(filepath.Join(examples, "local", "data.json"))
-	require.NoError(t, err)
-	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"exceptional-modes.rego": string(policy), "data.json": string(data)})
 
-	chatBridge := ports.ImpersonationPolicyDecisionRef{
-		Rule: "chat-bridge", Package: "company.impersonation.exceptional", Decision: "unsigned_subject",
-		EvaluationTimeout: time.Second,
+	// The decisions of the OPA rules in examples/config/impersonation-opa.yaml.
+	decisions := []ports.ImpersonationPolicyDecisionRef{
+		{Rule: "governed-inventory", Package: "company.impersonation", Decision: "result", EvaluationTimeout: time.Second},
+		{Rule: "chat-bridge", Package: "company.impersonation.exceptional", Decision: "unsigned_subject", EvaluationTimeout: time.Second},
+		{Rule: "audienceless-gateway", Package: "company.impersonation.exceptional", Decision: "audienceless_client", EvaluationTimeout: time.Second},
 	}
 	src, err := NewImpersonationPolicySource(
 		ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: dir}},
-		[]ports.ImpersonationPolicyDecisionRef{chatBridge}, requireDecisions("chat-bridge"), discardLogger())
+		decisions, requireDecisions("governed-inventory", "chat-bridge", "audienceless-gateway"), discardLogger())
 	require.NoError(t, err)
 	t.Cleanup(func() { src.Stop(context.Background()) })
 	require.NoError(t, awaitReady(t, src, time.Second))

@@ -57,7 +57,11 @@ func (a opaAuthorization) engine() string { return engineOPA }
 func (a opaAuthorization) bindsSubjectField(string) bool { return true }
 
 func (a opaAuthorization) evaluate(ctx context.Context, in policyInputs) (bool, error) {
-	action, err := a.revision.Evaluate(ctx, a.rule, buildPolicyInput(in, a.publicURL))
+	input, err := buildPolicyInput(in, a.publicURL)
+	if err != nil {
+		return false, err
+	}
+	action, err := a.revision.Evaluate(ctx, a.rule, input)
 	if err != nil {
 		return false, err
 	}

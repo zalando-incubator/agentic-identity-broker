@@ -4,7 +4,6 @@ package config
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -738,12 +737,11 @@ func unmarshalConfig(v *viper.Viper) (ports.Config, error) {
 		c.DecodeHook = mapstructure.ComposeDecodeHookFunc(rejectNumericDurationHook(), rejectNonSequenceSubjectCategoriesHook(), rejectUnsupportedRuleOPAKeysHook(), c.DecodeHook)
 		c.DecodeNil = true
 	}); err != nil {
-		var keyErr *unsupportedRuleOPAKeyError
-		if errors.As(err, &keyErr) {
+		if keyErr, path := findUnsupportedRuleOPAKey(err, ""); keyErr != nil {
 			return ports.Config{}, &config.ConfigError{
-				Field:    impersonationRuleField(v, err.Error()) + ".authorization.opa." + keyErr.key,
+				Field:    impersonationRuleField(v, path) + ".authorization.opa." + keyErr.key,
 				Expected: "unset; engine settings belong under oauth2_authorization_server.impersonation.opa",
-				Err:      keyErr,
+				Err:      err,
 			}
 		}
 		return ports.Config{}, &config.ConfigError{
@@ -815,6 +813,28 @@ func rejectUnsupportedRuleOPAKeysHook() mapstructure.DecodeHookFuncType {
 var impersonationRuleIndex = regexp.MustCompile(`oauth2_authorization_server\.impersonation\.rules\[(\d+)\]`)
 
 // impersonationRuleField returns the indexed "rules[<i>] (<name>)" field of the decode error.
+// findUnsupportedRuleOPAKey returns the first unsupported rule OPA key in err and the name of the
+// innermost decode error that wraps it, so that its rule is named even when other rules failed too.
+func findUnsupportedRuleOPAKey(err error, path string) (*unsupportedRuleOPAKeyError, string) {
+	if decodeErr, ok := err.(*mapstructure.DecodeError); ok {
+		path = decodeErr.Name()
+	}
+	if keyErr, ok := err.(*unsupportedRuleOPAKeyError); ok {
+		return keyErr, path
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, inner := range wrapped.Unwrap() {
+			if keyErr, found := findUnsupportedRuleOPAKey(inner, path); keyErr != nil {
+				return keyErr, found
+			}
+		}
+	case interface{ Unwrap() error }:
+		return findUnsupportedRuleOPAKey(wrapped.Unwrap(), path)
+	}
+	return nil, ""
+}
+
 func impersonationRuleField(v *viper.Viper, decodeErr string) string {
 	const base = "oauth2_authorization_server.impersonation.rules"
 	match := impersonationRuleIndex.FindStringSubmatch(decodeErr)

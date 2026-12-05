@@ -1,6 +1,7 @@
 package impersonation
 
 import (
+	"errors"
 	"mime"
 	"net/url"
 	"sort"
@@ -54,7 +55,11 @@ func (a *AgentContext) toMap() map[string]any {
 // buildPolicyInput builds the Envoy-compatible OPA input. context is built only from validated
 // values, so caller headers and form fields cannot populate or overwrite it. host and scheme come
 // from the configured public URL, not the request.
-func buildPolicyInput(in policyInputs, publicURL *url.URL) ports.ImpersonationPolicyInput {
+func buildPolicyInput(in policyInputs, publicURL *url.URL) (ports.ImpersonationPolicyInput, error) {
+	query, err := parsedQuery(in.http.RawQuery)
+	if err != nil {
+		return nil, err
+	}
 	http := map[string]any{
 		"method":   in.http.Method,
 		"path":     in.http.Path,
@@ -80,11 +85,11 @@ func buildPolicyInput(in policyInputs, publicURL *url.URL) ports.ImpersonationPo
 		"version":        map[string]any{"ext_authz": "v3", "encoding": "protojson"},
 		"attributes":     map[string]any{"request": map[string]any{"http": http}},
 		"parsed_path":    parsedPath(in.http.Path),
-		"parsed_query":   parsedQuery(in.http.RawQuery),
+		"parsed_query":   query,
 		"parsed_body":    parsedBody(in.http.ContentType, in.http.Form),
 		"truncated_body": false,
 		"context":        context,
-	}
+	}, nil
 }
 
 // policyHeaders lower-cases names, joins repeated values with ", ", and drops credential and
@@ -118,12 +123,16 @@ func parsedPath(path string) []any {
 	return out
 }
 
-func parsedQuery(raw string) map[string]any {
+// errMalformedQuery rejects a query that does not parse, because a policy shown only the pairs
+// that do parse could allow a request it would deny with the full query.
+var errMalformedQuery = errors.New("malformed query string")
+
+func parsedQuery(raw string) (map[string]any, error) {
 	values, err := url.ParseQuery(raw)
 	if err != nil {
-		return map[string]any{}
+		return nil, errMalformedQuery
 	}
-	return stringArrays(values, nil)
+	return stringArrays(values, nil), nil
 }
 
 // parsedBody returns the form fields as string arrays without credential-bearing parameters, or

@@ -1296,6 +1296,24 @@ func TestUnmarshalRejectsUnsupportedRuleOPAKeys(t *testing.T) {
 	}
 }
 
+func TestUnmarshalAttributesAnUnsupportedRuleOPAKeyToItsOwnRule(t *testing.T) {
+	document := `oauth2_authorization_server:
+  impersonation:
+    rules:
+      - name: first
+        authorization: {type: cel, cel: {expression: "true", evaluation_timeout: 5}}
+      - name: governed
+        authorization:
+          type: opa
+          opa: {policy_url: http://opa:8181}
+`
+	_, err := unmarshalYAML(t, document)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "oauth2_authorization_server.impersonation.rules[1] (governed).authorization.opa.policy_url")
+	assert.NotContains(t, err.Error(), "rules[0] (first).authorization.opa")
+	assert.Contains(t, err.Error(), "evaluation_timeout", "the other rule's decode error is kept")
+}
+
 func TestUnmarshalAcceptsRuleOPADecisionWithoutDefaults(t *testing.T) {
 	cfg, err := unmarshalYAML(t, fmt.Sprintf(opaRuleYAML, "            package: company.impersonation\n            decision: result\n            evaluation_timeout: 200ms"))
 	require.NoError(t, err)

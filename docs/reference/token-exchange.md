@@ -627,7 +627,9 @@ and `scheme` from `server.enduser.public_url`), `version`, `parsed_path`, `parse
 
 `parsed_body` is the parsed form without `client_assertion`, `actor_token`, `subject_token`,
 `client_secret`, `refresh_token`, `code`, and `code_verifier`, and `null` for any other
-content type. The `authorization`, `proxy-authorization`, and `cookie` headers are removed.
+content type. A query string that does not parse returns `400 invalid_request` when an OPA rule
+is reached, and later rules do not run. The `authorization`, `proxy-authorization`, and
+`cookie` headers are removed.
 **Other headers, `parsed_query`, and `parsed_body` are unvalidated caller data**: base identity
 and target decisions on `context`, which only validated values populate. ExtProc's grant-context
 members (`principal`, `resource`, `grant`, `permission_sets`, `granted_permission_sets*`,
@@ -651,7 +653,7 @@ policy reads. The operator's policy is the only control on:
 
 The signature, issuer, lifetime, and absence of `aud` of signed roles are still verified, and
 another registered agent's UUID is still a rejected cross-agent request.
-`examples/config/opa/impersonation/exceptional-modes.rego` shows each case.
+`examples/config/opa/impersonation/local/exceptional-modes.rego` shows each case.
 
 **Rule order.** Rules stay first-match: after an explicit OPA deny a later rule can still
 authorize the request, so apply a universal governance restriction to every rule that could

@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
@@ -31,6 +32,8 @@ const (
 	opaExceptionalPackage = "company.impersonation.exceptional"
 	opaBundleName         = "impersonation"
 	opaEvaluateSpan       = "tokenexchange.impersonation.opa_evaluate"
+	revisionAdmittedEvent = "oauth2_server.impersonation_policy.revision_admitted"
+	tokenUnavailableEvent = "oauth2_server.impersonation_policy.token_unavailable"
 	opaInternalError      = "internal server error during token exchange"
 	opaDeniedDescription  = "token exchange is not authorized"
 	opaHuman              = "alice@example.com"
@@ -175,6 +178,12 @@ func (j *opaImpersonation) buildWith(config *ports.Config, tp *sdktrace.TracerPr
 	var err error
 	var application *app.App
 	if tp != nil {
+		// The builder installs tp and its propagator globally; later specs must not inherit them.
+		previousProvider, previousPropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+		DeferCleanup(func() {
+			otel.SetTracerProvider(previousProvider)
+			otel.SetTextMapPropagator(previousPropagator)
+		})
 		application, err = factory.BuildAppWithTracerProvider(j.storage, tp)
 	} else {
 		application, err = factory.BuildApp(j.storage)
@@ -304,6 +313,32 @@ func (j *opaImpersonation) events(event string) []map[string]any {
 		}
 	}
 	return matched
+}
+
+// countEvents counts the event's records whose policy_label is label, or all of them when label
+// is empty, so that a wait can require a fresh broker-side observation.
+func (j *opaImpersonation) countEvents(event, label string) int {
+	count := 0
+	for _, record := range j.events(event) {
+		if label == "" || record["policy_label"] == label {
+			count++
+		}
+	}
+	return count
+}
+
+// awaitEvent waits until the broker logs one more event record with the label than before.
+func (j *opaImpersonation) awaitEvent(event, label string, before int, timeout time.Duration) {
+	GinkgoHelper()
+	Eventually(func() int { return j.countEvents(event, label) }, timeout, 100*time.Millisecond).Should(BeNumerically(">", before))
+}
+
+// expectRevokedOnR2 sends one exchange and expects r2's revocation to deny it.
+func (j *opaImpersonation) expectRevokedOnR2() {
+	GinkgoHelper()
+	status, body := j.exchange(j.request(j.agent))
+	expectOAuthError(status, body, http.StatusForbidden, "access_denied", opaDeniedDescription)
+	Expect(j.lastAudit()).To(HaveKeyWithValue("policy_label", "impersonation=r2"))
 }
 
 func (j *opaImpersonation) lastAudit() map[string]any {

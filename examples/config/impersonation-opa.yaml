@@ -123,7 +123,7 @@ oauth2_authorization_server:
 
       # -------- Rule 2: chat bridge (OPA, UNVERIFIED subject, ADR 031) --------
       # On an OPA rule the broker does not check statically that the policy constrains the
-      # caller-asserted subject. The policy (opa/impersonation/exceptional-modes.rego) is the only
+      # caller-asserted subject. The policy (opa/impersonation/local/exceptional-modes.rego) is the only
       # control on subject_token.sub and subject_token.email. An unsigned sub equal to the target
       # UUID is agent category here; another registered agent's UUID is always rejected.
       - name: "chat-bridge"

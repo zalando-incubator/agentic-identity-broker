@@ -271,9 +271,10 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			j.publish(opaBundleName, "r1", j.governanceData(), "governance.rego")
 			j.boot(j.managed(j.config(governed()), 10*time.Second))
 			j.expectHumanToken(j.exchange(j.request(j.agent)))
+			admitted := j.countEvents(revisionAdmittedEvent, "impersonation=r2")
 			j.publish(opaBundleName, "r2", opaFixtureData("data_revoked.json"), "governance.rego")
-			Eventually(j.status(func() url.Values { return j.request(j.agent) }), 15*time.Second, 200*time.Millisecond).Should(Equal(http.StatusForbidden))
-			Expect(j.lastAudit()).To(HaveKeyWithValue("policy_label", "impersonation=r2"))
+			j.awaitEvent(revisionAdmittedEvent, "impersonation=r2", admitted, 15*time.Second)
+			j.expectRevokedOnR2()
 
 			By("rotating the bundle token file between polls")
 			token := j.writeFile("token/token", "SYNTHETIC-BUNDLE-TOKEN-1\n")
@@ -291,15 +292,21 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			j.bundles.RequireToken("SYNTHETIC-BUNDLE-TOKEN-2")
 			j.publish(opaBundleName, "r2", opaFixtureData("data_revoked.json"), "governance.rego")
 			Consistently(j.status(func() url.Values { return j.request(j.agent) }), 2500*time.Millisecond, 250*time.Millisecond).Should(Equal(http.StatusOK))
+			admitted = j.countEvents(revisionAdmittedEvent, "impersonation=r2")
 			j.writeFile("token/token", "SYNTHETIC-BUNDLE-TOKEN-2")
-			Eventually(j.status(func() url.Values { return j.request(j.agent) }), 15*time.Second, 200*time.Millisecond).Should(Equal(http.StatusForbidden))
+			j.awaitEvent(revisionAdmittedEvent, "impersonation=r2", admitted, 15*time.Second)
+			j.expectRevokedOnR2()
 			Expect(j.bundles.AuthorizedRequests(opaBundleName)).To(BeNumerically(">=", 2))
 
 			By("keeping r2 when the token file is emptied")
+			// No token the fixture accepts remains, so a poll already carrying token 2 cannot fetch r3.
+			j.bundles.RequireToken("SYNTHETIC-BUNDLE-TOKEN-UNISSUED")
+			unavailable := j.countEvents(tokenUnavailableEvent, "")
 			j.writeFile("token/token", "")
 			j.publish(opaBundleName, "r3", j.governanceData(), "governance.rego")
 			Consistently(j.status(func() url.Values { return j.request(j.agent) }), 2500*time.Millisecond, 250*time.Millisecond).Should(Equal(http.StatusForbidden))
-			Eventually(func() []map[string]any { return j.events("oauth2_server.impersonation_policy.token_unavailable") }, 5*time.Second).ShouldNot(BeEmpty())
+			j.awaitEvent(tokenUnavailableEvent, "", unavailable, 5*time.Second)
+			j.expectRevokedOnR2()
 			Expect(j.logs.Raw()).NotTo(ContainSubstring("SYNTHETIC-BUNDLE-TOKEN"))
 		})
 
@@ -478,6 +485,9 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 				Modules: map[string]string{"/broken.rego": "package company.impersonation\n\nresult := {\"action\": \"allow\"} if { undefined_function(input) }\n"},
 				Data:    j.governanceData(), Revision: "r2",
 			})).To(Succeed())
+			// OPA's bundle plugin polls one request at a time and activates each response before the
+			// next request, so a second request after the publish means r2 was processed. The broker's
+			// download-failure log is rate-limited and already spent by the failed downloads above.
 			requests := j.bundles.Requests(opaBundleName)
 			Eventually(func() int { return j.bundles.Requests(opaBundleName) }, 10*time.Second).Should(BeNumerically(">", requests+1))
 			expectR1()
