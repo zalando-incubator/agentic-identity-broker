@@ -3,6 +3,7 @@ package fscontain
 import (
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,6 +100,18 @@ func TestReadFile(t *testing.T) {
 	assert.Equal(t, ReasonFileTooLarge, ReasonOf(err))
 	assert.NotContains(t, err.Error(), "content")
 	assert.Equal(t, "file.txt: file_too_large", err.Error())
+
+	data, err = dir.ReadFile("file.txt", math.MaxInt64)
+	require.NoError(t, err, "the largest limit does not overflow")
+	assert.Equal(t, "content", string(data))
+
+	writeFile(t, root, "empty", "")
+	data, err = dir.ReadFile("empty", 0)
+	require.NoError(t, err, "an empty file fits a zero limit")
+	assert.Empty(t, data)
+
+	_, err = dir.ReadFile("empty", -1)
+	assert.Equal(t, ReasonFileTooLarge, ReasonOf(err), "nothing fits a negative limit")
 }
 
 func TestWalk(t *testing.T) {
@@ -141,6 +154,21 @@ func TestWalk(t *testing.T) {
 		assert.Equal(t, ReasonFileTooLarge, ReasonOf(err))
 		_, _, err = collect(t, openTestDir(t, root), 10, 8, all)
 		assert.NoError(t, err)
+	})
+	t.Run("an empty file is accepted after the budget is used up", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, root, "a", "1234")
+		writeFile(t, root, "b", "")
+		got, _, err := collect(t, openTestDir(t, root), 10, 4, all)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"a": "1234", "b": ""}, got)
+	})
+	t.Run("the largest budget does not overflow", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, root, "a", "1234")
+		got, _, err := collect(t, openTestDir(t, root), 10, math.MaxInt64, all)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"a": "1234"}, got)
 	})
 	t.Run("an escaping link fails even when not accepted", func(t *testing.T) {
 		base := t.TempDir()
