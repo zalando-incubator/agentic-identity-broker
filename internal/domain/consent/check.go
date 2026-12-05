@@ -179,7 +179,7 @@ func lacksMandatoryCapability(agent *storage.Agent, entries []storage.GrantedPer
 		if index < 0 {
 			continue
 		}
-		for _, candidate := range capability.EffectiveForAgent(agent, set, agent.PermissionSets[index], defs) {
+		for _, candidate := range capability.EffectiveWithinRequirements(agent, set, agent.PermissionSets[index], defs) {
 			if candidate.RequirementType.IsMandatory() && !slices.Contains(entry.GrantedCapabilityIDs, candidate.CapabilityID) {
 				return true
 			}

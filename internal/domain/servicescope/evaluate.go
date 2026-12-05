@@ -142,7 +142,7 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 // Like consent, it considers only capabilities whose services the agent's service requirements
 // allow. A set covers the service only when that consent would grant a capability needing it.
 func candidateContribution(agent *storage.Agent, set *storage.PermissionSet, declared storage.AgentPermissionSetEntry, defs capability.Definitions, serviceID id.ServiceID) (map[string]bool, []id.CapabilityID, bool) {
-	effective := capability.EffectiveForAgent(agent, set, declared, defs)
+	effective := capability.EffectiveWithinRequirements(agent, set, declared, defs)
 	included := []id.ServiceID{serviceID}
 	for _, candidate := range effective {
 		services := defs[candidate.CapabilityID].ServiceIDs()
