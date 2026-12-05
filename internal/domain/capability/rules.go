@@ -286,10 +286,16 @@ type SelectionError struct {
 }
 
 func (e *SelectionError) Error() string {
-	if e.CapabilityID.IsZero() {
+	switch e.Err {
+	case ErrDuplicateCapability:
+		return "capability " + e.CapabilityID.String() + " is selected more than once"
+	case ErrCapabilityNotOffered:
+		return "capability " + e.CapabilityID.String() + " is not offered"
+	case ErrMandatoryCapabilityNotSelected:
+		return "mandatory capability " + e.CapabilityID.String() + " is not selected"
+	default:
 		return e.Err.Error()
 	}
-	return e.Err.Error() + ": " + e.CapabilityID.String()
 }
 
 func (e *SelectionError) Unwrap() error { return e.Err }
