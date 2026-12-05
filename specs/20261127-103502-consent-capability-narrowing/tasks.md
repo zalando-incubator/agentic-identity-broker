@@ -11,22 +11,22 @@ description: "Task list for read-only mode and capability-level consent"
 
 **Tests**: Per Constitution Principle VIII, automated tests are mandatory and written first. Each implementation phase starts with its tests. E2E tests for every acceptance scenario are written in Phase 2f.
 
-**Organization**: Tasks are grouped by user story. US1–US3 are P1 and US4–US5 are P2.
-The shared backend (Full intent storage, resolution, selection validation, read models and End-User API 2.3.0) is foundational, because US1, US2, US4 and US5 all read or write it.
-The user story phases then add the consent-screen behavior, enforcement checks, the delegation detail and the fail-closed rule.
+**Organization**: Tasks are grouped by user story. US1–US3 are P1 and US4–US6 are P2.
+The shared backend is foundational, because every story reads or writes it: Full intent storage and resolution, selection validation, read models, End-User API 2.3.0, and the agent's Consent Style with Admin API 4.1.0.
+The story phases then add the capability screen, enforcement checks, the delegation detail, the fail-closed rule and the per-agent rollout.
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: Can run in parallel (different files, no dependencies on incomplete tasks)
-- **[Story]**: User story label (US1–US5)
-- Requirement, scenario, decision (D1–D9 in plan.md) and research (R1–R15) references in parentheses give each task's traceability
+- **[Story]**: User story label (US1–US6)
+- Requirement, scenario, decision (D1–D11 in plan.md) and research (R1–R16) references in parentheses give each task's traceability
 - Constrained fields cite `data-model.md` and their exact `Entity.field`
 
 ## 🔒 Feature Scope [MANDATORY]
 
 - Every task cites an approved requirement or acceptance scenario of `spec.md`, a plan decision, or a binding constraint applicable to the affected path. Tasks include only the work that makes that path functional, secure and compliant.
 - If a finding blocks safe or compliant delivery, only the minimum necessary correction is included. For unrelated findings, ask the user before filing an issue, and record only user-approved issue URLs in the non-checkbox Future Work note below.
-- Expanding scope requires explicit user approval and updates to `spec.md` and `tasks.md` before implementation.
+- Expanding scope requires explicit user approval and updates to `spec.md` and `tasks.md` before implementation. The per-agent Consent Style (User Story 6) was approved by the user on 2026-12-05 and is reflected in both.
 
 **Future Work** (not tasks): the user approved filing the pre-existing findings of research.md § Deferred findings as issues:
 
@@ -34,7 +34,7 @@ The user story phases then add the consent-screen behavior, enforcement checks, 
 - https://github.com/zalando-incubator/agentic-identity-broker/issues/647: the design-system `Checkbox` claims indeterminate support it does not implement
 - https://github.com/zalando-incubator/agentic-identity-broker/issues/648: the empty-object grant revoke documented in the end-user OpenAPI is not implemented
 
-**Implementation gate**: Principles IV and X require stakeholder confirmation of D1–D9 (T014) before any task after Phase 2 starts.
+**Implementation gate**: Principles IV and X require stakeholder confirmation of D1–D11 (T016) before any task after Phase 2 starts.
 
 ---
 
@@ -61,16 +61,37 @@ The user story phases then add the consent-screen behavior, enforcement checks, 
 
 **Purpose**: Complete domain, configuration, API, database, design-system, spec-journey, E2E and observability design before implementation.
 
-**⚠️ CRITICAL**: No implementation code (Phase 2.5 onward) can begin until this phase is complete and T014 records stakeholder confirmation.
+**⚠️ CRITICAL**: No implementation code (Phase 2.5 onward) can begin until this phase is complete and T016 records stakeholder confirmation.
 
 ### Phase 2a: Domain Model & Glossary [MANDATORY]
 
 **Constitution Reference**: Principles II, V
 
-- [ ] T004 Create `adrs/<UTC YYYYMMDD-HHMMSS>-consent-capability-selection.md` with status Proposed, recording the Full intent marker and its resolution rule and how it differs from ADR `20261127-190555-capability-model` § 1, the SR-004 exception with the operator's agent-entry change as the authorizing act and audit of Full intent, the FR-012 fail-closed rule, End-User API 2.3.0 with the deprecated service-array form and the mixing rule, the guarded `058` down migration with its remediation (revoke affected grants or have users approve again) as upgrade notes, and the SR-002 bound on consent-screen claims; it extends the capability-model ADR and supersedes nothing (research R11, SR-002, SR-004, D2, D3)
-- [ ] T005 [P] Update `ARCHITECTURE.md`: add Read-only Mode, Capability Preset and Full Intent to the glossary; revise GrantedPermissionSetEntry (explicit IDs or Full intent, never both) and Effective Capability (the within-requirements form used by consent and Full intent); describe the replaced `user_grant_included_services` view; set the End-User API version to 2.3.0 (data-model.md § Glossary, plan.md § Constitution Check)
+- [ ] T004 Create `adrs/<UTC YYYYMMDD-HHMMSS>-consent-capability-selection.md` with status Proposed. It records:
+      - the Full intent marker and its resolution rule, and how it differs from ADR `20261127-190555-capability-model` § 1;
+      - the SR-004 exception, with the operator's agent-entry change as the authorizing act and audit of Full intent;
+      - the FR-012 fail-closed rule;
+      - End-User API 2.3.0, with the kept service-array form and the mixing rule;
+      - the per-agent Consent Style, its derivation rule, Admin API 4.1.0, migration `059`, and FR-015;
+      - the guarded `058` down migration, with its remediation (revoke affected grants or have users approve again) as upgrade notes;
+      - the SR-002 bound on consent-screen claims.
+      It extends the capability-model ADR and supersedes nothing (research R11, R16, SR-002, SR-004, D2, D3, D10, D11)
+- [ ] T005 [P] Update `ARCHITECTURE.md`:
+      - add Read-only Mode, Capability Preset, Full Intent and Consent Style to the glossary;
+      - revise GrantedPermissionSetEntry (explicit IDs or Full intent, never both) and Effective Capability (the within-requirements form used by consent and Full intent);
+      - add the agent's Consent Style to the agent description;
+      - describe the replaced `user_grant_included_services` view;
+      - set the End-User API version to 2.3.0 and the Admin API version to 4.1.0.
+      (data-model.md § Glossary, plan.md § Constitution Check)
 - [ ] T006 [P] Update the root `AGENTS.md`: add the new ADR row to the ADR Decision Index by its full file stem, and add or revise the Domain Glossary rows to match T005 (Principle V; AGENTS.md ADR naming rule)
-- [ ] T007 Document the invariants in the ADR from T004: an entry holds exactly one form (`data-model.md` `GrantedPermissionSetEntry.Full`, `GrantedPermissionSetEntry.GrantedCapabilityIDs`); Full resolves at read time for every reader; a resolved Full entry can never be undeclared or stale while its set is declared; a missing mandatory capability in an explicit entry fails closed; no migration converts explicit entries (FR-004, FR-011, FR-012, research R1, R2, R7)
+- [ ] T007 Document the invariants in the ADR from T004:
+      - an entry holds exactly one form (`data-model.md` `GrantedPermissionSetEntry.Full`, `GrantedPermissionSetEntry.GrantedCapabilityIDs`);
+      - Full resolves at read time for every reader, and a resolved Full entry can never be undeclared or stale while its set is declared;
+      - a missing mandatory capability in an explicit entry fails closed;
+      - no migration converts explicit entries;
+      - only the capability form produces Full intent;
+      - the Consent Style never changes grant meaning (`data-model.md` `Agent.ConsentGranularity`).
+      (FR-004, FR-011, FR-012, FR-015, FR-016, research R1, R2, R7, R16)
 
 **Checkpoint**: ADR Proposed, glossary and architecture updated.
 
@@ -78,7 +99,7 @@ The user story phases then add the consent-screen behavior, enforcement checks, 
 
 **Constitution Reference**: Principle VII
 
-- [ ] T008 Confirm that the feature adds no configuration parameter, so `internal/ports/config.go`, `docs/configuration.md`, `examples/config/`, `configs/` and `charts/agentic-identity-broker/` do not change; record the confirmation in the PR description (research R14, plan.md § Constitution Check)
+- [ ] T008 Confirm that the feature adds no configuration parameter. The Consent Style is agent data, not configuration. So `internal/ports/config.go`, `docs/configuration.md`, `examples/config/`, `configs/` and `charts/agentic-identity-broker/` do not change. Record the confirmation in the PR description (research R14, R16, plan.md § Constitution Check)
 
 **Checkpoint**: No configuration, example or Helm change, confirmed.
 
@@ -86,32 +107,71 @@ The user story phases then add the consent-screen behavior, enforcement checks, 
 
 **Constitution Reference**: Principles IV, X
 
-- [ ] T009 Update `api/enduser/openapi.yaml` from `2.2.0` to `2.3.0` per [contracts/enduser-api.md](contracts/enduser-api.md) §§ 1–3: add `PermissionSetWithRequirement.capabilities` and the `CapabilityOffer` schema, `CoveringPermissionSet.covering_capabilities`, the `oneOf` grant-request value with the array form marked `deprecated: true` and the new `CapabilitySelection` schema, the required `UserGrant.capability_selections`, and the `400 invalid capability selection` error with its example (API-001, API-003, FR-008–FR-010, D1)
-- [ ] T010 [P] Update `docs/api/enduser-api.md` with a 2.3.0 section: capability offers, both request forms and the mixing rule, the deprecation of the service-array form, `capability_selections`, `covering_capabilities`, and the two `400` rows (API-001, contracts/enduser-api.md § 2)
-- [ ] T011 [P] Add the `invalid capability selection` error value to `docs/reference/api.md` (contracts/enduser-api.md § 2)
-- [ ] T012 [P] Change `tests/integration/incremental_authorization_contract_test.go` to assert `info.version` `2.3.0` (contracts/enduser-api.md § 5)
-- [ ] T013 [P] Create `internal/adapters/http/handlers/consent/capability_selection_shapes_test.go`, replacing the capability-model pin in `capability_shapes_test.go` that grant responses never carry capability IDs: assert the 2.3.0 key sets of `UserGrant` (with `capability_selections`), `CapabilityOffer` and `CoveringPermissionSet`, and the decoding of `CapabilitySelection` including every `400` row of contracts/enduser-api.md § 2 (contracts/enduser-api.md § 5, US2.4)
-- [ ] T014 Obtain and record stakeholder confirmation of D1–D9 in plan.md § Stakeholder decisions and the PR description; on D4 approval add to spec.md FR-001 the sentence that a requested-service group heading names the requested service as the one exception (Principles IV, X; research R9; plan.md gate)
+- [ ] T009 Update `api/enduser/openapi.yaml` from `2.2.0` to `2.3.0` per [contracts/enduser-api.md](contracts/enduser-api.md) §§ 1–3:
+      - the required agent-detail member `consent_granularity`;
+      - `PermissionSetWithRequirement.capabilities` and the `CapabilityOffer` schema;
+      - `CoveringPermissionSet.covering_capabilities`;
+      - the `oneOf` grant-request value, with the array form kept (not deprecated) and the new `CapabilitySelection` schema;
+      - the required `UserGrant.capability_selections`;
+      - the `400 invalid capability selection` error with its example.
+      (API-001, API-003, FR-008–FR-010, FR-015, FR-016, D1)
+- [ ] T010 [P] Update `api/admin/openapi.yaml` from `4.0.0` to `4.1.0` per [contracts/admin-api.md](contracts/admin-api.md): the `ConsentGranularity` schema, the optional member on `AgentCreateRequest` and `AgentUpdateRequest`, the required member on `Agent`, the row in the reconcile `PUT /api/agents` field policy table, the `PUT /api/agents/{agent-id}` update semantics, and the two Journey 5 examples (FR-014, API-002, D10)
+- [ ] T011 [P] Update `docs/api/enduser-api.md` with a 2.3.0 section: `consent_granularity` in the agent detail, capability offers, both request forms and the mixing rule, FR-015, `capability_selections`, `covering_capabilities`, and the two `400` rows (API-001, contracts/enduser-api.md §§ 1–3)
+- [ ] T012 [P] Add the `invalid capability selection` error value and the Admin API 4.1.0 agent member `consent_granularity` to `docs/reference/api.md` (contracts/enduser-api.md § 2, contracts/admin-api.md)
+- [ ] T013 [P] Change `tests/integration/incremental_authorization_contract_test.go` to assert `info.version` `2.3.0` (contracts/enduser-api.md § 5)
+- [ ] T014 [P] Create `internal/adapters/http/handlers/consent/capability_selection_shapes_test.go`, replacing the capability-model pin in `capability_shapes_test.go` that grant responses never carry capability IDs. It asserts:
+      - the 2.3.0 key sets of `UserGrant` (with `capability_selections`), the agent detail (with `consent_granularity`), `CapabilityOffer` and `CoveringPermissionSet`;
+      - the decoding of `CapabilitySelection`, including every `400` row of contracts/enduser-api.md § 2.
+      (contracts/enduser-api.md § 5, US2.4)
+- [ ] T015 [P] Add Admin contract tests to `internal/adapters/http/handlers/admin/agents_handler_test.go` and `agents_reconcile_test.go`:
+      - the derived value for a definition with and without capability lists;
+      - the explicit value;
+      - re-derivation when a `PUT` omits the member;
+      - `400 validation failed` for `null` and unknown values;
+      - the `Agent` response key set with `consent_granularity`.
+      (contracts/admin-api.md §§ 2, 5, FR-014; `data-model.md` `Agent.ConsentGranularity`)
+- [ ] T016 Obtain and record stakeholder confirmation of D1–D11 in plan.md § Stakeholder decisions and the PR description. On D4 approval, add to spec.md FR-001 the sentence that a requested-service group heading naming the requested service is the one exception (Principles IV, X; research R9; plan.md gate)
 
-**Checkpoint**: OpenAPI 2.3.0 designed, contract tests red, D1–D9 confirmed.
+**Checkpoint**: OpenAPI 2.3.0 and Admin 4.1.0 designed, contract tests red, D1–D11 confirmed.
 
 ### Phase 2d: Database Design [MANDATORY]
 
 **Constitution Reference**: Principle IX
 
-- [ ] T015 Create `migrations/058_user_grant_full_intent.up.sql` and `.down.sql` per [contracts/migration-058.md](contracts/migration-058.md): up replaces `user_grant_included_services` with the two-branch view and rewrites no data; down raises a count-only exception while any `granted_permission_sets` element has `"full": true`, otherwise restores the `057` view exactly; both atomic, no `-- migrate:no-transaction`, explicit columns (DB-001, FR-004, FR-011, research R3, R4, D2; `data-model.md` `GrantedPermissionSetEntry.Full`)
-- [ ] T016 [P] Write `tests/integration/migrations/full_intent_migration_test.go` with `TestMigration058KeepsExplicitGrants`, `TestMigration058ViewResolvesFullIntent` (Go/SQL parity against `capability.IncludedServices(capability.ResolveGrantEntries(…))` for an entry with a capability list, one without, service requirements excluding a capability's service, and an undeclared set), `TestMigration058DownRefusesFullIntent` and `TestMigration058DownUpRoundTrip` (contracts/migration-058.md § Integration tests, DB-001)
-- [ ] T017 [P] Document the schema change (no table change, the `full` JSONB member, the replaced view, the refusing down migration) in the ADR from T004 and the `ARCHITECTURE.md` storage section from T005 (DB-001, research R1)
+- [ ] T017 Create `migrations/058_user_grant_full_intent.up.sql` and `.down.sql` per [contracts/migration-058.md](contracts/migration-058.md):
+      - up replaces `user_grant_included_services` with the two-branch view and rewrites no data;
+      - down raises a count-only exception while any `granted_permission_sets` element has `"full": true`, and otherwise restores the `057` view exactly;
+      - both are atomic, with no `-- migrate:no-transaction` and explicit columns.
+      (DB-001, FR-004, FR-011, research R3, R4, D2; `data-model.md` `GrantedPermissionSetEntry.Full`)
+- [ ] T018 [P] Write `tests/integration/migrations/full_intent_migration_test.go` with:
+      - `TestMigration058KeepsExplicitGrants`;
+      - `TestMigration058ViewResolvesFullIntent`, a Go/SQL parity test against `capability.IncludedServices(capability.ResolveGrantEntries(…))` for an entry with a capability list, one without, service requirements that exclude a capability's service, and an undeclared set;
+      - `TestMigration058DownRefusesFullIntent`;
+      - `TestMigration058DownUpRoundTrip`.
+      (contracts/migration-058.md § Integration tests, DB-001)
+- [ ] T019 Create `migrations/059_agent_consent_granularity.up.sql` and `.down.sql` per [contracts/migration-059.md](contracts/migration-059.md): add the column, backfill it with the derivation rule, then set `NOT NULL` and the `CHECK`. Down drops the column. Both are atomic (DB-002, FR-014, D10; `data-model.md` `Agent.ConsentGranularity`)
+- [ ] T020 [P] Write `tests/integration/migrations/agent_consent_granularity_migration_test.go` with `TestMigration059DerivesExistingAgents` (Go/SQL parity against `agents.DeriveConsentGranularity`), `TestMigration059RejectsUnknownValues` and `TestMigration059DownUpRoundTrip` (contracts/migration-059.md § Integration tests, DB-002)
+- [ ] T021 [P] Document the schema changes in the ADR from T004 and the `ARCHITECTURE.md` storage section from T005: the `full` JSONB member, the replaced view, the refusing `058` down migration, and the `agents.consent_granularity` column (DB-001, DB-002, research R1, R16)
 
-**Checkpoint**: Migration `058` written and its tests red.
+**Checkpoint**: Migrations `058` and `059` written and their tests red.
 
 ### Phase 2e: Frontend/Design System Review [MANDATORY IF FRONTEND]
 
 **Constitution Reference**: Principle XI
 
-- [ ] T018 Review `web/src/design-system/docs/INDEX.md`, `DECISION_TREES.md`, `COMMON_MISTAKES.md` and `DESIGN_PRINCIPLES.md`, and confirm the component choices of research R10: `Switch` for the global switch and the optional-set include toggle (accessible name "Toggle {set}" kept), `Badge` for Partly, Custom and Keeps write access, `Accordion` for the expand control, `Checkbox` under `h4` group headings, and a new `SegmentedControl` (FR-002, FR-003, FR-005, D6)
-- [ ] T019 [P] Specify the `SegmentedControl` primitive for `web/src/design-system/components/inputs/SegmentedControl/`: radiogroup semantics, roving focus, arrow keys, CVA variants, semantic tokens only, and a Storybook story under `Design System/Inputs/SegmentedControl` (research R10, spec § Frontend/Design System Requirements)
-- [ ] T020 [P] Document the accessibility patterns: the Partly badge linked to the switch through `aria-describedby` as the equivalent of `aria-checked="mixed"`, locked mandatory checkboxes described as "Required by this agent", and keyboard reachability of every control; list the semantic tokens for the success and warning accents of the wireframes (spec § Frontend/Design System Requirements, D6)
+- [ ] T022 Review `web/src/design-system/docs/INDEX.md`, `DECISION_TREES.md`, `COMMON_MISTAKES.md` and `DESIGN_PRINCIPLES.md`, and confirm the component choices of research R10 for the capability screen:
+      - `Switch` for the global switch and the optional-set include toggle, keeping the accessible name "Toggle {set}";
+      - `Badge` for Partly, Custom and Keeps write access;
+      - `Accordion` for the expand control;
+      - `Checkbox` under `h4` group headings;
+      - a new `SegmentedControl`.
+      Confirm also that the new `CapabilitySetsList` and `CapabilitySetCard` leave `PermissionSetsList` and `PermissionSetCard` unchanged for the `services` screen (FR-002, FR-003, FR-005, FR-016, D6, D7)
+- [ ] T023 [P] Specify the `SegmentedControl` primitive for `web/src/design-system/components/inputs/SegmentedControl/`: radiogroup semantics, roving focus, arrow keys, CVA variants, semantic tokens only, and a Storybook story under `Design System/Inputs/SegmentedControl` (research R10, spec § Frontend/Design System Requirements)
+- [ ] T024 [P] Document the accessibility patterns:
+      - the Partly badge linked to the switch through `aria-describedby`, as the equivalent of `aria-checked="mixed"`;
+      - locked mandatory checkboxes described as "Required by this agent";
+      - keyboard reachability of every control.
+      List the semantic tokens for the success and warning accents of the wireframes (spec § Frontend/Design System Requirements, D6)
 
 **Checkpoint**: Components chosen, one new primitive specified, accessibility patterns documented.
 
@@ -119,25 +179,49 @@ The user story phases then add the consent-screen behavior, enforcement checks, 
 
 **Constitution Reference**: Principles XIII, XIV
 
-- [ ] T021 Extend `tests/e2e/fixtures/capabilities.go` with the Workspace Assistant cast (the eight capabilities in three groups with the UUIDs and canonical IDs of spec § Concrete Example Journeys, *View events* mandatory in the agent's entry), the Ops Copilot cast with the mandatory-write *Slack Notifications* set, *Manage spaces* (`google-chat-spaces`), the Zoom capability (`zoom-meetings-join`), and a storage fixture that seeds an explicit eight-ID grant as stored before this feature (US1–US5, plan.md § Test data)
-- [ ] T022 [P] Add capability and preset helpers to `tests/e2e/pages/consent_page.go` (global switch state and Partly badge, preset control, row state, expand, check and uncheck a capability, locked state, Keeps write access text, Connect Your Accounts services) and remove `ExcludePermissionSetService` and `IsPermissionSetServiceExcluded` once T026 migrates their callers (research R15, D7)
-- [ ] T023 [P] Create `tests/e2e/pages/delegation_detail_page.go` for State E: set rows with preset state, group lines, the "Not granted" line, the "Fixed at approval" note, connected accounts with "Not connected" and Login, Revoke All Access and Change permissions (US4, US5.2, US5.4, D5)
-- [ ] T024 Write `tests/e2e/consent_capability_selection_test.go` (`Label("capability-selection")`) with one `It()` each, by the titles in plan.md § Testing Strategy, for US2.4, US3.3, US5.3 and US5.4, asserting real status codes, `error`/`error_uri` values, stored grants through `GET …/grants` and requested scopes at the mock provider (Principle XIII)
-- [ ] T025 Extend `tests/e2e/capability_policy_journey_test.go` (`Label("grant-context")`, plus `capability-selection`) with one `It()` each for US3.1, US3.2 and US5.1, asserting OPA input `granted_capabilities` sorted by canonical ID, forwarding or denial before the MCP target, and the consent error URI (US3.1, US3.2, US5.1, SC-003)
-- [ ] T026 Write `tests/e2e/frontend/capability_selection_test.go` (`Label("capability-selection")`) with one `It()` each for US1.1–US1.5, US2.1–US2.3, US4.1, US4.2 and US5.2; each asserts the stored grant through `GET …/grants` and SC-002 (no service name or scope string on any permission-set row), and captures the screenshots of plan.md § Frontend Playwright and screenshots to `tests/e2e/screenshots/` (SC-002, SC-004)
-- [ ] T027 [P] Migrate the per-service-switch tests to capability checkboxes, keeping each spec reference and stating the capability equivalent, or replace one whose behavior no longer exists by the US1.5 test with a reference to this spec: "Mixed Service Requirements" and "ServiceScope requirement_type overrides optional SR" in `tests/e2e/frontend/permission_sets_frontend_test.go`, `tests/e2e/frontend/selection_preservation_test.go`, and the `IsPermissionSetServiceExcluded` assertions in `tests/e2e/frontend/service_icons_test.go` (research R15, D7; minimum correction for the removed switches)
-- [ ] T028 [P] Change `tests/e2e/frontend/revoke_grant_flow_test.go` to follow the My Agent Delegations card to `/delegations/:agentId` and revoke there (D5, research R15)
-- [ ] T029 Review spec § Concrete Example Journeys against the scenarios and contracts: each journey links its scenarios, the HTTP exchanges match OpenAPI 2.3.0, Journey 1 and Journey 2 policy inputs match API-002, and `just render-wireframes specs/20261127-103502-consent-capability-narrowing/spec.md` reproduces `wireframes/state-{a,b,c,d,e}*.svg` (Principle XIV)
-- [ ] T030 Verify that the E2E tests from T024–T028 fail semantically where they run locally, with detailed expectations, no placeholder failures, no `XIt`/`PIt`/`Skip()` and no red-phase comments; container-backed suites may first run in CI (Principle XIII)
+- [ ] T025 Extend `tests/e2e/fixtures/capabilities.go` with the casts of spec § Concrete Example Journeys:
+      - Workspace Assistant: eight capabilities in three groups with their UUIDs and canonical IDs, *View events* mandatory in the agent's entry;
+      - Ops Copilot, created with `consent_granularity: capabilities`, including the mandatory-write *Slack Notifications* set;
+      - Docs Helper, without capability lists;
+      - *Manage spaces* (`google-chat-spaces`) and the Zoom capability (`zoom-meetings-join`);
+      - a storage fixture that seeds an explicit eight-ID grant as stored before this feature.
+      (US1–US6, plan.md § Test data)
+- [ ] T026 [P] Add capability and preset helpers to `tests/e2e/pages/consent_page.go`: global switch state and Partly badge, preset control, row state, expand, check and uncheck a capability, locked state, Keeps write access text, and Connect Your Accounts services. Keep `ExcludePermissionSetService` and `IsPermissionSetServiceExcluded` for the `services` screen (research R10, R15, D7)
+- [ ] T027 [P] Create `tests/e2e/pages/delegation_detail_page.go` for State E: set rows with preset state, group lines, the "Not granted" line, the "Fixed at approval" note, connected accounts with "Not connected" and Login, Revoke All Access, and Change permissions (US4, US5.2, US5.4, D5)
+- [ ] T028 Write `tests/e2e/consent_capability_selection_test.go` (`Label("capability-selection")`) with one `It()` each, titled as in plan.md § Testing Strategy, for US2.4, US3.3, US5.3 and US5.4. Assert real status codes, `error` and `error_uri` values, stored grants through `GET …/grants`, and the scopes requested at the mock provider (Principle XIII)
+- [ ] T029 Extend `tests/e2e/capability_policy_journey_test.go` (`Label("grant-context")`, plus `capability-selection`) with one `It()` each for US3.1, US3.2 and US5.1. Assert the OPA input `granted_capabilities` sorted by canonical ID, forwarding or denial before the MCP target, and the consent error URI (US3.1, US3.2, US5.1, SC-003)
+- [ ] T030 Write `tests/e2e/frontend/capability_selection_test.go` (`Label("capability-selection")`) with one `It()` each for US1.1–US1.5, US2.1–US2.3, US4.1, US4.2, US5.2 and US6.1–US6.3.
+      - Each test asserts the stored grant through `GET …/grants`.
+      - Each capability-screen test asserts SC-002: no service name or scope string on any permission-set row.
+      - US1.4 asserts that the selection survives the PagerDuty login round trip.
+      - US4.1 revokes from `/delegations/:agentId` after its assertions.
+      - Screenshots go to `tests/e2e/screenshots/`, as listed in plan.md § Frontend Playwright and screenshots.
+      (SC-002, SC-004, research R15)
+- [ ] T031 [P] Write `tests/e2e/agent_consent_granularity_test.go` (`Label("capability-selection")`) with one `It()` each for US6.4 and US6.5. Create Docs Helper through the Admin API, approve through the included-service form, change the set or the agent, and assert the stored entries, requested scopes and policy input (FR-015, FR-016)
+- [ ] T032 [P] Confirm that the per-service Playwright tests stay valid unchanged: `permission_sets_frontend_test.go`, `selection_preservation_test.go`, `service_icons_test.go` and `revoke_grant_flow_test.go` use agents without capability lists, so they derive `services`. Where a fixture lists capabilities, set `consent_granularity: services` explicitly instead of rewriting the test (research R15, D7)
+- [ ] T033 Review spec § Concrete Example Journeys against the scenarios and contracts:
+      - each journey links its scenarios;
+      - the HTTP exchanges match End-User 2.3.0 and Admin 4.1.0;
+      - the Journey 1 and Journey 2 policy inputs match API-002;
+      - `just render-wireframes specs/20261127-103502-consent-capability-narrowing/spec.md` reproduces `wireframes/state-{a,b,c,d,e}*.svg`.
+      (Principle XIV)
+- [ ] T034 Verify that the E2E tests from T028–T031 fail semantically where they run locally: detailed expectations, no placeholder failures, no `XIt`/`PIt`/`Skip()` and no red-phase comments. Container-backed suites may first run in CI (Principle XIII)
 
-**Checkpoint**: Every scenario US1.1–US5.4 has exactly one E2E `It()`, migrated UI tests compile, journeys reviewed.
+**Checkpoint**: Every scenario US1.1–US6.5 has exactly one E2E `It()`, per-service tests stay valid, journeys reviewed.
 
 ### Phase 2g: Observability Design [MANDATORY IF TELEMETRY]
 
 **Constitution Reference**: Principle XV
 
-- [ ] T031 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and confirm [contracts/observability.md](contracts/observability.md): no span, span attribute or metric changes; `consent.grant.created`, `.updated` and `.revoked` serialize a Full entry as `{"permission_set_id", "full": true}`; FR-012 failures use the existing diagnostic with `capability_id`; rejected selections are not logged (SR-004, research R13)
-- [ ] T032 [P] Write buffer-logger tests through `consent.NewService` in `internal/domain/consent/service_domain_event_test.go` asserting that a `{"full": true}` selection and an explicit selection equal to Full both log `full: true` with no `granted_capability_ids`, and that `TestLoggedPrincipalsAreTyped` stays green (contracts/observability.md § Required tests, SR-004, FR-004)
+- [ ] T035 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and confirm [contracts/observability.md](contracts/observability.md):
+      - no span, span attribute or metric changes;
+      - `consent.grant.created`, `.updated` and `.revoked` serialize a Full entry as `{"permission_set_id", "full": true}`;
+      - `agents.agent.created` and `.updated` gain the Consent Style fields;
+      - FR-012 failures use the existing diagnostic with `capability_id`;
+      - rejected selections are not logged.
+      (SR-004, research R13, R16)
+- [ ] T036 [P] Write buffer-logger tests through `consent.NewService` in `internal/domain/consent/service_domain_event_test.go`. They assert that a `{"full": true}` selection and an explicit selection equal to Full both log `full: true` with no `granted_capability_ids`, that an included-service request equal to Full logs explicit IDs, and that `TestLoggedPrincipalsAreTyped` stays green (contracts/observability.md § Required tests, SR-004, FR-004, FR-015)
+- [ ] T037 [P] Write buffer-logger tests in `internal/domain/agents/service_test.go` asserting `consent_granularity` on `agents.agent.created`, and `consent_granularity` with `previous_observed_consent_granularity` on `agents.agent.updated` (contracts/observability.md, research R16)
 
 **Checkpoint**: Audit behavior confirmed, logging tests red.
 
@@ -151,168 +235,273 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
 
 ## Phase 2.5: Foundational Infrastructure
 
-**Purpose**: Full intent storage and resolution in every reader, and the shared selection backend that US1, US2, US4 and US5 use.
+**Purpose**: Full intent storage and resolution in every reader, the agent's Consent Style, and the shared selection backend that every story uses.
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
 ### Tests (write first)
 
-- [ ] T033 [P] Add table tests in `internal/domain/storage/user_grant_test.go` for `UserGrant.Validate` and `ValidateForCreate` with both entry forms and every invalid combination, and for `Copy` copying `Full` (`data-model.md` `GrantedPermissionSetEntry.PermissionSetID`, `GrantedPermissionSetEntry.GrantedCapabilityIDs`, `GrantedPermissionSetEntry.Full`; research R1)
-- [ ] T034 [P] Add table tests in `internal/domain/capability/rules_test.go` for `ValidateSelection` (empty, duplicate, outside effective, missing mandatory, valid), `IsFullSelection` (set equality regardless of order) and `ResolveGrantEntries` (explicit unchanged; Full with and without an agent capability list; Full with service requirements excluding a capability's service; Full for a missing or undeclared set returns no IDs; set order) (FR-004, FR-008, FR-011, SR-003, research R2, R6)
-- [ ] T035 [P] Add cases to `internal/domain/servicescope/grant_coverage_test.go` and `evaluate_test.go`: `Cover`, `FirstUndeclaredCapability` and `FirstStaleCapability` over resolved Full entries, an undeclared Full entry, and a Full entry whose resolution drops a removed capability without failing closed (FR-011, spec Edge Cases "Operator removes a capability")
-- [ ] T036 [P] Add cases to `internal/domain/tokenexchange/grant_resolver_test.go` and `evaluation_test.go`: a Full entry is resolved before coverage checks, definitions are loaded before the undeclared check, and `project` lists the resolved capabilities in `granted_capabilities` without exposing the marker (FR-011, API-002, research R2)
-- [ ] T037 [P] Add cases to `internal/domain/consent/check_test.go` for `CheckConsent` with Full entries, including `ConsentIncludedSessionMissing` when Full resolves to a service without a session (FR-011, FR-013, research R8)
-- [ ] T038 [P] Add consent selection tests in `internal/domain/consent/service_test.go`: the three forms of `SetSelection` (`data-model.md` `SetSelection.IncludedServiceIDs`, `SetSelection.Full`, `SetSelection.CapabilityIDs`, exactly one per entry); validation before every existing check; `ErrInvalidCapabilitySelection` naming the set and the first offending ID; Full-equal explicit IDs stored as Full intent; `{full: true}` always stored as Full intent; Read-only and Custom stored as explicit IDs; an omitted optional set has no entry and an omitted mandatory set returns `ErrMissingMandatoryPS`; included services for `ValidateSubmission` and `validateRequestedServices` taken from the resolved selection; `grantMatchesRequest` treating re-approval of an unchanged Full selection as a no-op; the deprecated service form keeping capability-model FR-010 meaning (FR-004, FR-008, FR-009, SR-003, research R6; `data-model.md` `GrantedPermissionSetEntry.Full`)
-- [ ] T039 [P] Add read-model tests in `internal/domain/consent/service_read_model_test.go`: `CapabilityOffer` per effective capability within requirements in set order (`data-model.md` `CapabilityOffer.ID`, `CapabilityOffer.Name`, `CapabilityOffer.Description`, `CapabilityOffer.ReadOnly`, `CapabilityOffer.RequirementType`, `CapabilityOffer.GroupID`, `CapabilityOffer.GroupName`, `CapabilityOffer.ServiceIDs`), and `CapabilitySelectionView` with resolved IDs (`data-model.md` `CapabilitySelectionView.Full`, `CapabilitySelectionView.GrantedCapabilityIDs`); a capability the agent entry does not list is never offered (FR-001, FR-010, spec Edge Cases "A capability the agent entry does not list")
-- [ ] T040 [P] Add `GroupNames` tests in `internal/domain/capability/service_test.go`: names for requested group IDs over `CapabilityGroupRepository.Get`, served from the 60 s TTL cache on repeat (data-model.md § Read models)
-- [ ] T041 [P] Add handler tests in `internal/adapters/http/handlers/consent/grants_handler_test.go` and `agent_detail_handler_test.go`: decoding of both request forms, rejection of mixed forms, of an object with both, neither or an unknown member, and of `full: false` with `400 invalid request`; mapping of `ErrInvalidCapabilitySelection` to `400 invalid capability selection`; rendering of `capability_selections` and `capabilities[]` (contracts/enduser-api.md §§ 1–3, data-model.md § Error mapping, US2.4)
-- [ ] T042 [P] Add a Full-intent case to the memory adapter tests in `internal/adapters/storage/memory/user_grants_test.go` for `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` (FR-011, research R3)
-- [ ] T043 [P] Add a `full` round-trip case and Full-intent cases for `CountAgentsByPrincipalAndServiceID`, `ListByPrincipalAndServiceID` and the dependent-agents query of `thirdparty_provider.go` to `internal/adapters/storage/postgres/user_grants_test.go` and `thirdparty_provider_test.go` (contracts/migration-058.md, research R3)
+- [ ] T038 [P] Add table tests in `internal/domain/storage/user_grant_test.go` for `UserGrant.Validate` and `ValidateForCreate` with both entry forms and every invalid combination, and for `Copy` copying `Full` (`data-model.md` `GrantedPermissionSetEntry.PermissionSetID`, `GrantedPermissionSetEntry.GrantedCapabilityIDs`, `GrantedPermissionSetEntry.Full`; research R1)
+- [ ] T039 [P] Add tests in `internal/domain/storage/agent_test.go`: `Agent.Validate` accepts only `services` and `capabilities`, and `Copy` copies `ConsentGranularity` (`data-model.md` `Agent.ConsentGranularity`; FR-014)
+- [ ] T040 [P] Add table tests in `internal/domain/capability/rules_test.go`:
+      - `ValidateSelection`: empty, duplicate, outside effective, missing mandatory, valid;
+      - `IsFullSelection`: set equality regardless of order;
+      - `ResolveGrantEntries`: an explicit entry is unchanged; Full with and without an agent capability list; Full with service requirements that exclude a capability's service; Full for a missing or undeclared set returns no IDs; set order.
+      (FR-004, FR-008, FR-011, SR-003, research R2, R6)
+- [ ] T041 [P] Add cases to `internal/domain/servicescope/grant_coverage_test.go` and `evaluate_test.go`: `Cover`, `FirstUndeclaredCapability` and `FirstStaleCapability` over resolved Full entries, an undeclared Full entry, and a Full entry whose resolution drops a removed capability without failing closed (FR-011, spec Edge Cases "Operator removes a capability")
+- [ ] T042 [P] Add cases to `internal/domain/tokenexchange/grant_resolver_test.go` and `evaluation_test.go`: a Full entry is resolved before coverage checks, definitions are loaded before the undeclared check, and `project` lists the resolved capabilities in `granted_capabilities` without exposing the marker (FR-011, API-002, research R2)
+- [ ] T043 [P] Add cases to `internal/domain/consent/check_test.go` for `CheckConsent` with Full entries, including `ConsentIncludedSessionMissing` when Full resolves to a service without a session (FR-011, FR-013, research R8)
+- [ ] T044 [P] Add consent selection tests in `internal/domain/consent/service_test.go`:
+      - the three forms of `SetSelection`, exactly one per entry (`data-model.md` `SetSelection.IncludedServiceIDs`, `SetSelection.Full`, `SetSelection.CapabilityIDs`);
+      - validation runs before every existing check;
+      - `ErrInvalidCapabilitySelection` names the set and the first offending ID;
+      - capability-form IDs equal to Full are stored as Full intent, and `{full: true}` is always stored as Full intent;
+      - Read-only and Custom selections are stored as explicit IDs;
+      - an included-service request is stored as its derived explicit IDs, even when they equal Full, and keeps capability-model FR-010 meaning;
+      - an omitted optional set has no entry, and an omitted mandatory set returns `ErrMissingMandatoryPS`;
+      - `ValidateSubmission` and `validateRequestedServices` take included services from the resolved selection;
+      - `grantMatchesRequest` treats re-approval of an unchanged Full selection as a no-op.
+      (FR-004, FR-008, FR-009, FR-015, SR-003, research R6, R16; `data-model.md` `GrantedPermissionSetEntry.Full`)
+- [ ] T045 [P] Add read-model tests in `internal/domain/consent/service_read_model_test.go`. A capability that the agent entry does not list is never offered (FR-001, FR-010, FR-016, spec Edge Cases "A capability the agent entry does not list"). The tests cover:
+      - `CapabilityOffer` per effective capability within requirements, in set order (`data-model.md` `CapabilityOffer.ID`, `CapabilityOffer.Name`, `CapabilityOffer.Description`, `CapabilityOffer.ReadOnly`, `CapabilityOffer.RequirementType`, `CapabilityOffer.GroupID`, `CapabilityOffer.GroupName`, `CapabilityOffer.ServiceIDs`);
+      - `CapabilitySelectionView` with resolved IDs (`data-model.md` `CapabilitySelectionView.Full`, `CapabilitySelectionView.GrantedCapabilityIDs`);
+      - the agent's Consent Style in the agent detail (`data-model.md` `Agent.ConsentGranularity`).
+- [ ] T046 [P] Add `GroupNames` tests in `internal/domain/capability/service_test.go`: names for the requested group IDs come from `CapabilityGroupRepository.Get`, and a repeat request is served from the 60 s TTL cache (data-model.md § Read models)
+- [ ] T047 [P] Add tests in `internal/domain/agents/service_test.go` and `reconcile_test.go`:
+      - `DeriveConsentGranularity` returns `capabilities` when any entry lists capabilities, and `services` otherwise, including for no entries;
+      - create and replace store an explicit value and derive an omitted one;
+      - the reconcile no-op comparison includes the value, and a changed value is an update.
+      (FR-014, research R16; `data-model.md` `Agent.ConsentGranularity`)
+- [ ] T048 [P] Add handler tests in `internal/adapters/http/handlers/consent/grants_handler_test.go` and `agent_detail_handler_test.go` (contracts/enduser-api.md §§ 1–3, data-model.md § Error mapping, US2.4):
+      - both request forms decode;
+      - mixed forms, an object with both, neither or an unknown member, and `full: false` are rejected with `400 invalid request`;
+      - `ErrInvalidCapabilitySelection` maps to `400 invalid capability selection`;
+      - `capability_selections`, `capabilities[]` and `consent_granularity` are rendered.
+- [ ] T049 [P] Add a Full-intent case to `internal/adapters/storage/memory/user_grants_test.go` for `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` (FR-011, research R3)
+- [ ] T050 [P] Add Full-intent cases to `internal/adapters/storage/postgres/user_grants_test.go` and `thirdparty_provider_test.go` (contracts/migration-058.md, research R3):
+      - a `full` round-trip case;
+      - `CountAgentsByPrincipalAndServiceID`;
+      - `ListByPrincipalAndServiceID`;
+      - the dependent-agents query of `thirdparty_provider.go`.
+- [ ] T051 [P] Add `consent_granularity` round-trip cases through `Create`, `Update` and every read path to `internal/adapters/storage/memory/agent_repository_test.go` and `internal/adapters/storage/postgres/agent_repository_test.go` (contracts/migration-059.md, DB-002; `data-model.md` `Agent.ConsentGranularity`)
 
 ### Implementation
 
-- [ ] T044 Add `Full bool` with JSON `full,omitempty` to `GrantedPermissionSetEntry` in `internal/domain/storage/user_grant.go`, enforce the two-form invariant in `UserGrant.Validate` and `ValidateForCreate`, and copy it in `Copy` (`data-model.md` `GrantedPermissionSetEntry.PermissionSetID`, `GrantedPermissionSetEntry.GrantedCapabilityIDs`, `GrantedPermissionSetEntry.Full`; FR-004, research R1)
-- [ ] T045 Implement `ValidateSelection`, `IsFullSelection` and `ResolveGrantEntries` in `internal/domain/capability/rules.go` on top of `EffectiveWithinRequirements` (data-model.md § Pure rules; FR-004, FR-008, FR-011, SR-003)
-- [ ] T046 Make `internal/domain/servicescope/grant_coverage.go` and `evaluate.go` callers pass resolved entries to `Cover`, `FirstUndeclaredCapability` and `FirstStaleCapability` for token exchange and every Virtual Service Scope consumer (FR-011, research R2)
-- [ ] T047 Resolve grant entries in `internal/domain/tokenexchange/grant_resolver.go` and `evaluation.go` before coverage checks and before projection, loading definitions first in `resolveGrantCoverage` (FR-011, API-002, research R2)
-- [ ] T048 Resolve grant entries in `consent.CheckConsent` in `internal/domain/consent/check.go` (FR-011, FR-013, research R2, R8)
-- [ ] T049 Implement `GroupNames(ctx, []id.CapabilityGroupID)` with the 60 s TTL cache in `internal/domain/capability/service.go`, declare the narrow `capability.GroupNames` interface, and inject it into `consent.Service` in `internal/app/builder.go` (data-model.md § Read models, Principle XII)
-- [ ] T050 Implement the per-set selection union in `internal/domain/consent/service.go`: `SetSelection` with exactly one form (`data-model.md` `SetSelection.IncludedServiceIDs`, `SetSelection.Full`, `SetSelection.CapabilityIDs`), `ErrInvalidCapabilitySelection`, validation before every existing check, Full-equal storage as Full intent, included services from the resolved selection, and `grantMatchesRequest` comparing stored forms (FR-004, FR-008, FR-009, SR-003, research R6)
-- [ ] T051 Implement the read models `CapabilityOffer` and `CapabilitySelectionView` in `internal/domain/consent/service.go`, with `IncludedServices` and the grant response computed from resolved entries (`data-model.md` `CapabilityOffer.ServiceIDs`, `CapabilityOffer.RequirementType`, `CapabilitySelectionView.GrantedCapabilityIDs`; FR-010, API-001)
-- [ ] T052 Resolve Full entries in `grantReferencesService` in `internal/adapters/storage/memory/user_grants.go` through `capability.ResolveGrantEntries` (FR-011, research R3)
-- [ ] T053 Encode and decode the `full` member in `internal/adapters/storage/postgres/user_grants.go` without changing any query (`data-model.md` `GrantedPermissionSetEntry.Full`; research R1, R3)
-- [ ] T054 Decode both request forms and reject mixed or malformed objects in `internal/adapters/http/handlers/consent/grants_handler.go`, map `ErrInvalidCapabilitySelection` to `400 invalid capability selection`, and render `capability_selections`; render `capabilities[]` in `agent_detail_handler.go`; handlers decode and render only (contracts/enduser-api.md §§ 1–3, Principle VI)
-- [ ] T055 Run `just check`, `just test` and `go test -count=1 -tags=integration ./tests/integration/migrations/... -run 'TestMigration058'` and confirm T012, T013, T016, T032–T043 pass (quickstart.md §§ 1–2)
+- [ ] T052 Add `Full bool` with JSON `full,omitempty` to `GrantedPermissionSetEntry` in `internal/domain/storage/user_grant.go`. Enforce the two-form invariant in `UserGrant.Validate` and `ValidateForCreate`, and copy the flag in `Copy` (`data-model.md` `GrantedPermissionSetEntry.PermissionSetID`, `GrantedPermissionSetEntry.GrantedCapabilityIDs`, `GrantedPermissionSetEntry.Full`; FR-004, research R1)
+- [ ] T053 Add the `ConsentGranularity` type and the `Agent.ConsentGranularity` field to `internal/domain/storage/agent.go`, with validation in `Validate` and copying in `Copy` (`data-model.md` `Agent.ConsentGranularity`; FR-014)
+- [ ] T054 Implement `ValidateSelection`, `IsFullSelection` and `ResolveGrantEntries` in `internal/domain/capability/rules.go` on top of `EffectiveWithinRequirements` (data-model.md § Pure rules; FR-004, FR-008, FR-011, SR-003)
+- [ ] T055 Make the callers in `internal/domain/servicescope/grant_coverage.go` and `evaluate.go` pass resolved entries to `Cover`, `FirstUndeclaredCapability` and `FirstStaleCapability`, for token exchange and every Virtual Service Scope consumer (FR-011, research R2)
+- [ ] T056 Resolve grant entries in `internal/domain/tokenexchange/grant_resolver.go` and `evaluation.go` before coverage checks and before projection, loading definitions first in `resolveGrantCoverage` (FR-011, API-002, research R2)
+- [ ] T057 Resolve grant entries in `consent.CheckConsent` in `internal/domain/consent/check.go` (FR-011, FR-013, research R2, R8)
+- [ ] T058 Implement `GroupNames(ctx, []id.CapabilityGroupID)` with the 60 s TTL cache in `internal/domain/capability/service.go`, declare the narrow `capability.GroupNames` interface, and inject it into `consent.Service` in `internal/app/builder.go` (data-model.md § Read models, Principle XII)
+- [ ] T059 Implement the per-set selection union in `internal/domain/consent/service.go` (FR-004, FR-008, FR-009, FR-015, SR-003, research R6):
+      - `SetSelection` with exactly one form (`data-model.md` `SetSelection.IncludedServiceIDs`, `SetSelection.Full`, `SetSelection.CapabilityIDs`);
+      - `ErrInvalidCapabilitySelection`, with validation before every existing check;
+      - Full-equal storage as Full intent for the capability form only;
+      - included services from the resolved selection;
+      - `grantMatchesRequest` comparing stored forms.
+- [ ] T060 Implement the read models `CapabilityOffer` and `CapabilitySelectionView` and expose the agent's Consent Style in the agent-detail read model in `internal/domain/consent/service.go`. Compute `IncludedServices` and the grant response from resolved entries (`data-model.md` `CapabilityOffer.ServiceIDs`, `CapabilityOffer.RequirementType`, `CapabilitySelectionView.GrantedCapabilityIDs`, `Agent.ConsentGranularity`; FR-010, FR-016, API-001)
+- [ ] T061 Implement `DeriveConsentGranularity` in the `agents` domain. Apply it in `internal/domain/agents/service.go` and `reconcile.go` when the value is omitted on create or replace, include the value in the no-op comparison, and add `consent_granularity` and `previous_observed_consent_granularity` to the `agents.agent.created` and `.updated` records (FR-014, research R16, contracts/observability.md; `data-model.md` `Agent.ConsentGranularity`)
+- [ ] T062 Resolve Full entries in `grantReferencesService` in `internal/adapters/storage/memory/user_grants.go` through `capability.ResolveGrantEntries` (FR-011, research R3)
+- [ ] T063 Encode and decode the `full` member in `internal/adapters/storage/postgres/user_grants.go` without changing any query (`data-model.md` `GrantedPermissionSetEntry.Full`; research R1, R3)
+- [ ] T064 Store and read `consent_granularity` in `internal/adapters/storage/memory/agent_repository.go` and `internal/adapters/storage/postgres/agent_repository.go`, listing the column explicitly in every agent query (DB-002, AGENTS.md explicit SQL columns; `data-model.md` `Agent.ConsentGranularity`)
+- [ ] T065 Decode the three-state `consent_granularity` member and render it in `internal/adapters/http/handlers/admin/agents_handler.go`, mapping `null` and unknown values to `400 validation failed` (contracts/admin-api.md, FR-014, Principle VI)
+- [ ] T066 Update the end-user consent handlers. Handlers decode and render only (contracts/enduser-api.md §§ 1–3, Principle VI):
+      - `internal/adapters/http/handlers/consent/grants_handler.go`: decode both request forms, reject mixed or malformed objects, map `ErrInvalidCapabilitySelection` to `400 invalid capability selection`, and render `capability_selections`;
+      - `agent_detail_handler.go`: render `capabilities[]` and `consent_granularity`.
+- [ ] T067 [P] Add the Consent Style fields to the agent audit table in `docs/reference/token-exchange.md` (contracts/observability.md, research R16)
+- [ ] T068 Run the checks and confirm that T013–T015, T018, T020 and T036–T051 pass (quickstart.md §§ 1–2):
+      - `just check`;
+      - `just test`;
+      - `go test -count=1 -tags=integration ./tests/integration/migrations/... -run 'TestMigration05[89]'`.
 
-**Checkpoint**: Full intent stored and resolved by every reader in Go and SQL; the 2.3.0 backend accepts and validates selections. US2.4 E2E passes.
+**Checkpoint**: Full intent is stored and resolved by every reader in Go and SQL. Every agent has a stored Consent Style. The 2.3.0 and 4.1.0 backends accept and validate their inputs. The US2.4 E2E passes.
 
 ---
 
 ## Phase 3: User Story 1 - Grant an Agent Read-Only Access with One Switch (Priority: P1) 🎯 MVP
 
-**Goal**: One Read-only mode switch narrows every included set; accounts to connect follow the selection; no service or scope appears on the permissions card.
+**Goal**: For agents in the `capabilities` style, one Read-only mode switch narrows every included set, the accounts to connect follow the selection, and no service or scope appears on the permissions card. Agents in the `services` style keep today's screen.
 
-**Independent Test**: Seed the Workspace Assistant cast, open the consent screen, switch Read-only mode on, and approve. The stored grant holds the three read-only IDs and the exchange requests only their scopes (US1.1–US1.5 E2E).
+**Independent Test**: Seed the Workspace Assistant cast, open the consent screen, switch Read-only mode on, and approve. The stored grant holds the three read-only IDs, and the exchange requests only their scopes (US1.1–US1.5 E2E).
 
 ### Tests for User Story 1 ⚠️
 
-- [ ] T056 [P] [US1] Write table tests in `web/src/components/consent/capabilitySelection.test.ts` for the derived views of data-model.md § Derived views: Full and Read-only presets, row state with Full winning when presets are equal, Read-only Mode state including the all-equal case, Read-only mode on and off, Keeps write access with named capabilities, services to connect, and the explicit-ID request body (FR-002, FR-003, FR-005, FR-006)
-- [ ] T057 [P] [US1] Write Vitest tests in `web/src/design-system/components/inputs/SegmentedControl/SegmentedControl.test.tsx`: radiogroup roles, roving focus, arrow keys, selection callback, disabled state (research R10)
-- [ ] T058 [P] [US1] Extend `web/src/components/consent/PermissionSetsList.test.tsx` and `PermissionSetCard.test.tsx`: global switch on and off, Partly badge linked by `aria-describedby`, preset control per included set, include toggle as design-system `Switch` named "Toggle {set}", Keeps write access naming the capability, and no service chip or scope on a row (FR-001–FR-003, FR-005, SC-002)
-- [ ] T059 [P] [US1] Extend `web/src/pages/AgentGrantDetailPage.test.tsx`: Connect Your Accounts lists exactly the services of the selected capabilities, Approve waits only for those, a switched-off optional set sends no entry, and approval posts the explicit-ID form (FR-006, US1.4, US1.5)
-- [ ] T060 [P] [US1] Extend `web/src/services/storage/session.test.ts` and `web/src/services/api/consent.test.ts` for storing the capability selection across the login round trip and for the 2.3.0 request and response types (research R10)
+- [ ] T069 [P] [US1] Write table tests in `web/src/components/consent/capabilitySelection.test.ts` for the derived views of data-model.md § Derived views (FR-002, FR-003, FR-005, FR-006):
+      - the Full and Read-only presets;
+      - the row state, with Full winning when the presets are equal;
+      - the Read-only Mode state, including the all-equal case;
+      - switching Read-only mode on and off;
+      - Keeps write access, with the named capabilities;
+      - the services to connect;
+      - the explicit-ID request body.
+- [ ] T070 [P] [US1] Write Vitest tests in `web/src/design-system/components/inputs/SegmentedControl/SegmentedControl.test.tsx`: radiogroup roles, roving focus, arrow keys, the selection callback and the disabled state (research R10)
+- [ ] T071 [P] [US1] Write `web/src/components/consent/CapabilitySetsList.test.tsx` and `CapabilitySetCard.test.tsx` (FR-001–FR-003, FR-005, SC-002):
+      - the global switch on and off;
+      - the Partly badge linked by `aria-describedby`;
+      - the preset control per included set;
+      - the include toggle as a design-system `Switch` named "Toggle {set}";
+      - Keeps write access naming the capability;
+      - no service chip or scope on a row.
+- [ ] T072 [P] [US1] Extend `web/src/pages/AgentGrantDetailPage.test.tsx` (FR-006, FR-016, US1.4, US1.5):
+      - a `services` agent renders `PermissionSetsList` unchanged;
+      - a `capabilities` agent renders the capability screen;
+      - Connect Your Accounts lists exactly the services of the selected capabilities, and Approve waits only for those;
+      - a switched-off optional set sends no entry;
+      - approval posts the explicit-ID form.
+- [ ] T073 [P] [US1] Extend `web/src/services/storage/session.test.ts` and `web/src/services/api/consent.test.ts`: each style's selection survives the login round trip, and the 2.3.0 request and response types are covered (research R10)
 
 ### Implementation for User Story 1
 
-- [ ] T061 [P] [US1] Implement `SegmentedControl` with CVA variants and semantic tokens, a Storybook story that passes the a11y addon, and an export in the design-system index under `web/src/design-system/components/inputs/SegmentedControl/` (T019, Principle XI)
-- [ ] T062 [P] [US1] Add the 2.3.0 types (`CapabilityOffer`, `CapabilitySelection`, `capability_selections`, `covering_capabilities`) to `web/src/types/consent.ts` and the request body to `web/src/services/api/consent.ts` (API-001)
-- [ ] T063 [US1] Implement `web/src/components/consent/capabilitySelection.ts` as the pure module for every derived view of data-model.md § Derived views (FR-002–FR-006)
-- [ ] T064 [US1] Rewrite `web/src/components/consent/PermissionSetsList.tsx` with the global Read-only mode `Switch` and the Partly `Badge`, and `PermissionSetCard.tsx` with the preset `SegmentedControl`, the design-system include `Switch`, the Keeps write access badge and sentence, and no service chips or per-service switches (FR-001–FR-003, FR-005, D6, D7)
-- [ ] T065 [US1] Derive Connect Your Accounts and the Approve gate from the selection in `web/src/pages/AgentGrantDetailPage.tsx`, start first consent at each set's Full preset with mandatory capabilities locked, and post the explicit-ID form for every included set (FR-004, FR-006, US1.1)
-- [ ] T066 [US1] Store and restore the capability selection instead of the included-service map in `saveConsentSelections` and `loadConsentState` in `web/src/services/storage/session.ts` (research R10)
-- [ ] T067 [US1] Run `npm --prefix web run lint`, `npm --prefix web test -- --run` and the US1 E2E scenarios (`ginkgo -v ./tests/e2e/frontend/ --label-filter='capability-selection'`) and confirm US1.1–US1.5 pass with screenshots for States A, B and D (SC-001, SC-002, SC-004)
+- [ ] T074 [P] [US1] Implement `SegmentedControl` under `web/src/design-system/components/inputs/SegmentedControl/`, with CVA variants, semantic tokens, a Storybook story that passes the a11y addon, and an export in the design-system index (T023, Principle XI)
+- [ ] T075 [P] [US1] Add the 2.3.0 types (`consent_granularity`, `CapabilityOffer`, `CapabilitySelection`, `capability_selections`, `covering_capabilities`) to `web/src/types/consent.ts`, and the request body to `web/src/services/api/consent.ts` (API-001)
+- [ ] T076 [US1] Implement `web/src/components/consent/capabilitySelection.ts` as the pure module for every derived view of data-model.md § Derived views (FR-002–FR-006)
+- [ ] T077 [US1] Implement the capability screen in two new components, leaving `PermissionSetsList.tsx` and `PermissionSetCard.tsx` unchanged (FR-001–FR-003, FR-005, FR-016, D6, D7):
+      - `web/src/components/consent/CapabilitySetsList.tsx`: the global Read-only mode `Switch` and the Partly `Badge`;
+      - `CapabilitySetCard.tsx`: the preset `SegmentedControl`, the design-system include `Switch`, and the Keeps write access badge and sentence, with no service chips.
+- [ ] T078 [US1] Update `web/src/pages/AgentGrantDetailPage.tsx` (FR-004, FR-006, FR-016, US1.1):
+      - branch on `consent_granularity`: `services` renders today's components unchanged, and `capabilities` renders the capability screen;
+      - for `capabilities`, derive Connect Your Accounts and the Approve gate from the selection;
+      - start first consent at each set's Full preset, with mandatory capabilities locked;
+      - post the explicit-ID form for every included set.
+- [ ] T079 [US1] Store the capability selection next to the included-service map in `saveConsentSelections` and `loadConsentState` in `web/src/services/storage/session.ts`, and restore the form of the agent's style (research R10)
+- [ ] T080 [US1] Run `npm --prefix web run lint`, `npm --prefix web test -- --run` and `ginkgo -v ./tests/e2e/frontend/ --label-filter='capability-selection'`. Confirm that US1.1–US1.5 pass with screenshots for States A, B and D, and that the per-service tests of T032 stay green (SC-001, SC-002, SC-004)
 
-**Checkpoint**: Read-only mode works end to end; US1.1–US1.5 green.
+**Checkpoint**: Read-only mode works end to end for `capabilities` agents, `services` agents are unchanged, and US1.1–US1.5 pass.
 
 ---
 
 ## Phase 4: User Story 2 - Choose Individual Capabilities Inside a Permission Set (Priority: P1)
 
-**Goal**: Users choose capabilities under group headings; the row shows Custom when the selection matches neither preset; hand-checked presets are stored like the preset.
+**Goal**: Users choose capabilities under group headings. The row shows Custom when the selection matches neither preset. Hand-checked presets are stored like the preset.
 
 **Independent Test**: Expand Google Workspace, add *Create and edit events* to the read-only preset, approve, and verify four stored IDs (US2.1–US2.4 E2E).
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T068 [P] [US2] Extend `web/src/components/consent/PermissionSetCard.test.tsx` for the expanded row: `h4` group headings in set order, one `Checkbox` per offered capability, the locked mandatory capability described as "Required by this agent", Custom badge, and hand-checked presets deriving Read-only or Full (FR-001, FR-003, US2.1–US2.3)
-- [ ] T069 [P] [US2] Extend `web/src/components/consent/requestedServiceGate.test.ts` and `RequestedServiceGroup.test.tsx`: the Save gate unions `covering_capabilities[].supplied_required_scopes` over checked capabilities in included covering sets, and the group heading still names the requested service (research R9, D4)
-- [ ] T070 [P] [US2] Add covering-capability tests to `internal/domain/consent/service_requested_services_test.go` and `internal/domain/servicescope/evaluate_test.go`: per-capability `supplied_required_scopes` by the `ForIncludedServices` contribution rule, and `validateRequestedServices` evaluating the resolved selection (`data-model.md` `CoveringCapability.CapabilityID`, `CoveringCapability.SuppliedRequiredScopes`; research R9)
+- [ ] T081 [P] [US2] Extend `web/src/components/consent/CapabilitySetCard.test.tsx` for the expanded row (FR-001, FR-003, US2.1–US2.3):
+      - `h4` group headings in set order;
+      - one `Checkbox` per offered capability;
+      - the locked mandatory capability, described as "Required by this agent";
+      - the Custom badge;
+      - hand-checked presets deriving Read-only or Full.
+- [ ] T082 [P] [US2] Extend `web/src/components/consent/requestedServiceGate.test.ts` and `RequestedServiceGroup.test.tsx` (research R9, D4):
+      - the capability-level gate unions `covering_capabilities[].supplied_required_scopes` over the checked capabilities in included covering sets;
+      - the per-set gate of the `services` screen is unchanged;
+      - the group heading still names the requested service.
+- [ ] T083 [P] [US2] Add covering-capability tests to `internal/domain/consent/service_requested_services_test.go` and `internal/domain/servicescope/evaluate_test.go`: per-capability `supplied_required_scopes` follow the `ForIncludedServices` contribution rule, and `validateRequestedServices` evaluates the resolved selection (`data-model.md` `CoveringCapability.CapabilityID`, `CoveringCapability.SuppliedRequiredScopes`; research R9)
 
 ### Implementation for User Story 2
 
-- [ ] T071 [US2] Compute covering capabilities in `internal/domain/servicescope/evaluate.go` and `internal/domain/consent/requested_services.go`, and render `covering_capabilities` in the requested-services coverage of `internal/adapters/http/handlers/consent/agent_detail_handler.go` (`data-model.md` `CoveringCapability.CapabilityID`, `CoveringCapability.SuppliedRequiredScopes`; research R9, D1)
-- [ ] T072 [US2] Add the expanded row to `web/src/components/consent/PermissionSetCard.tsx`: `Accordion` expand control ("Show what {preset} includes" / "Hide details"), group headings, capability checkboxes with locked mandatory entries, and the Custom badge (FR-001, FR-003, US2.1, US2.2)
-- [ ] T073 [US2] Apply the capability-level Save gate in `web/src/components/consent/requestedServiceGate.ts` and keep the requested-service heading in `RequestedServiceGroup.tsx` (research R9, D4)
-- [ ] T074 [US2] Run the web tests and the US2 E2E scenarios and confirm US2.1–US2.4 pass with the State C screenshot (SC-004)
+- [ ] T084 [US2] Compute covering capabilities in `internal/domain/servicescope/evaluate.go` and `internal/domain/consent/requested_services.go`, and render `covering_capabilities` in the requested-services coverage of `internal/adapters/http/handlers/consent/agent_detail_handler.go` (`data-model.md` `CoveringCapability.CapabilityID`, `CoveringCapability.SuppliedRequiredScopes`; research R9, D1)
+- [ ] T085 [US2] Add the expanded row to `web/src/components/consent/CapabilitySetCard.tsx`: the `Accordion` expand control ("Show what {preset} includes" / "Hide details"), group headings, capability checkboxes with locked mandatory entries, and the Custom badge (FR-001, FR-003, US2.1, US2.2)
+- [ ] T086 [US2] Add the capability-level gate to `web/src/components/consent/requestedServiceGate.ts` next to the per-set gate, use it on the capability screen, and keep the requested-service heading in `RequestedServiceGroup.tsx` (research R9, D4)
+- [ ] T087 [US2] Run the web tests and the US2 E2E scenarios, and confirm that US2.1–US2.4 pass with the State C screenshot (SC-004)
 
-**Checkpoint**: Per-capability choice works; US2.1–US2.4 green.
+**Checkpoint**: Per-capability choice works, and US2.1–US2.4 pass.
 
 ---
 
 ## Phase 5: User Story 3 - Withheld Capabilities Are Denied at the Gateway (Priority: P1)
 
-**Goal**: The narrowed grant reaches the upstream token and policy, so tools behind withheld capabilities are denied. No ExtProc change (plan.md step 5).
+**Goal**: The narrowed grant reaches the upstream token and policy, so tools behind withheld capabilities are denied. ExtProc does not change (plan.md step 5).
 
 **Independent Test**: With the ExtProc E2E suite and Feature 1's sample policy, exchange a token for the US2.2 grant and send `calendar_create_event` and `drive_share_file`.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T075 [P] [US3] Add a narrowed-grant case to `internal/domain/tokenexchange/evaluation_test.go`: for the US2.2 explicit IDs, the requested Google scopes are `calendar.readonly calendar.events drive.readonly chat.messages.readonly` capped by the service-requirement ceiling, and `granted_capabilities` holds the four references sorted by canonical ID (US3.1, US3.3, SR-001)
+- [ ] T088 [P] [US3] Add a narrowed-grant case to `internal/domain/tokenexchange/evaluation_test.go`. For the US2.2 explicit IDs, the requested Google scopes are `calendar.readonly calendar.events drive.readonly chat.messages.readonly`, capped by the service-requirement ceiling, and `granted_capabilities` holds the four references sorted by canonical ID (US3.1, US3.3, SR-001)
 
 ### Implementation for User Story 3
 
-- [ ] T076 [US3] Correct `internal/domain/tokenexchange/` only if T075 fails after Phase 2.5, keeping the permit, OPA input and token-exchange response shapes unchanged (API-002, SR-001)
-- [ ] T077 [US3] Run `ginkgo -v --label-filter='capability-selection && grant-context' ./tests/e2e/` and `--label-filter='capability-selection'` and confirm US3.1–US3.3 pass, with every mapped tool of a withheld capability denied and every granted one allowed (SC-003, quickstart.md § 3)
+- [ ] T089 [US3] Correct `internal/domain/tokenexchange/` only if T088 fails after Phase 2.5. Keep the permit, OPA input and token-exchange response shapes unchanged (API-002, SR-001)
+- [ ] T090 [US3] Run `ginkgo -v --label-filter='capability-selection && grant-context' ./tests/e2e/` and `--label-filter='capability-selection'`. Confirm that US3.1–US3.3 pass, with every mapped tool of a withheld capability denied and every granted one allowed (SC-003, quickstart.md § 3)
 
-**Checkpoint**: Enforcement verified at the gateway; US3.1–US3.3 green.
+**Checkpoint**: Enforcement is verified at the gateway, and US3.1–US3.3 pass.
 
 ---
 
 ## Phase 6: User Story 4 - Review and Change a Delegation (Priority: P2)
 
-**Goal**: A delegation detail at `/delegations/:agentId` summarises granted and withheld capabilities by group, shows connected accounts, and **Change permissions** reopens the consent screen as left (D5).
+**Goal**: For `capabilities` agents, a delegation detail at `/delegations/:agentId` summarises granted and withheld capabilities by group and shows connected accounts. **Change permissions** reopens the consent screen as the user left it (D5).
 
 **Independent Test**: Approve the US2.2 grant, open it from My Agent Delegations, then choose Change permissions (US4.1, US4.2 E2E).
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T078 [P] [US4] Write `web/src/components/consent/DelegationSummary.test.tsx`: per set, the derived preset, group lines of granted capabilities, the "Not granted" line of withheld capabilities, and a separate connected-accounts list (FR-007, US4.1)
-- [ ] T079 [P] [US4] Write `web/src/pages/DelegationDetailPage.test.tsx`: loads agent detail and grant, renders validity, Revoke All Access and Change permissions navigating to `/agents/:agentId` (FR-007, D5)
-- [ ] T080 [P] [US4] Extend `web/src/pages/ConsentOverviewPage.test.tsx` and `web/src/components/consent/DelegationCard.test.tsx` so a card links to `/delegations/:agentId`, and `web/src/pages/AgentGrantDetailPage.test.tsx` so the screen rebuilds checkboxes, presets, Custom and Partly from `capability_selections` (US4.2, D5)
+- [ ] T091 [P] [US4] Write `web/src/components/consent/DelegationSummary.test.tsx`: per set, the derived preset, group lines of granted capabilities, the "Not granted" line of withheld capabilities, and a separate connected-accounts list (FR-007, US4.1)
+- [ ] T092 [P] [US4] Write `web/src/pages/DelegationDetailPage.test.tsx`: it loads the agent detail and grant, renders validity and Revoke All Access, and Change permissions navigates to `/agents/:agentId` (FR-007, D5)
+- [ ] T093 [P] [US4] Extend the overview and consent-screen tests (US4.2, FR-016, D5):
+      - `web/src/pages/ConsentOverviewPage.test.tsx` and `web/src/components/consent/DelegationCard.test.tsx`: a card links to `/delegations/:agentId` for a `capabilities` agent and to `/agents/:agentId` for a `services` agent;
+      - `web/src/pages/AgentGrantDetailPage.test.tsx`: the capability screen rebuilds checkboxes, presets, Custom and Partly from `capability_selections`.
 
 ### Implementation for User Story 4
 
-- [ ] T081 [P] [US4] Implement `web/src/components/consent/DelegationSummary.tsx` (State E body) using the derived views of `capabilitySelection.ts` (FR-007)
-- [ ] T082 [US4] Implement `web/src/pages/DelegationDetailPage.tsx` with revoke and Change permissions, add the `/delegations/:agentId` route in `web/src/App.tsx`, and link the cards in `web/src/pages/ConsentOverviewPage.tsx` and `web/src/components/consent/DelegationCard.tsx` (FR-007, D5)
-- [ ] T083 [US4] Rebuild the selection from `capability_selections` in `web/src/pages/AgentGrantDetailPage.tsx` (US4.2, FR-007)
-- [ ] T084 [US4] Run the web tests and the US4 E2E scenarios, including the migrated `revoke_grant_flow_test.go`, and confirm US4.1–US4.2 pass with the State E screenshot (SC-004)
+- [ ] T094 [P] [US4] Implement `web/src/components/consent/DelegationSummary.tsx` (the State E body) with the derived views of `capabilitySelection.ts` (FR-007)
+- [ ] T095 [US4] Implement `web/src/pages/DelegationDetailPage.tsx` with revoke and Change permissions, add the `/delegations/:agentId` route in `web/src/App.tsx`, and choose the card link target by Consent Style in `web/src/pages/ConsentOverviewPage.tsx` and `web/src/components/consent/DelegationCard.tsx` (FR-007, FR-016, D5)
+- [ ] T096 [US4] Rebuild the capability selection from `capability_selections` in `web/src/pages/AgentGrantDetailPage.tsx` (US4.2, FR-007)
+- [ ] T097 [US4] Run the web tests and the US4 E2E scenarios, including the unchanged `revoke_grant_flow_test.go`, and confirm that US4.1–US4.2 pass with the State E screenshot (SC-004)
 
-**Checkpoint**: Review and change work; US4.1–US4.2 green.
+**Checkpoint**: Review and change work, and US4.1–US4.2 pass.
 
 ---
 
 ## Phase 7: User Story 5 - A Grant Follows Later Changes to the Agent as Alice Chose (Priority: P2)
 
-**Goal**: Full intent widens with the agent's entry; a fixed list does not; a fixed list lacking a newly mandatory capability fails closed; a new unconnected service waits for a login.
+**Goal**: Full intent widens with the agent's entry, and a fixed list does not. A fixed list that lacks a newly mandatory capability fails closed. A new unconnected service waits for a login.
 
 **Independent Test**: Approve at Full and at Read-only for two users, change the agent's entry through the Admin API, then exchange tokens and open the delegation detail (US5.1–US5.4 E2E).
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T085 [P] [US5] Add `MissingMandatory` table tests to `internal/domain/capability/rules_test.go` (FR-012)
-- [ ] T086 [P] [US5] Add `FirstMissingMandatoryCapability` tests to `internal/domain/servicescope/grant_coverage_test.go`: explicit entries lacking a newly mandatory capability yield `CoveragePermissionSetMissing`; Full entries never trip it (FR-011, FR-012, research R7)
-- [ ] T087 [P] [US5] Add a case to `internal/domain/tokenexchange/grant_resolver_test.go` and `service_diagnostic_test.go`: the failure maps to `access_denied` with detail `grant_permission_set_missing`, the consent `error_uri` and `Diagnostic.WithCapability` set to the missing ID (FR-012, contracts/observability.md § Diagnostics)
-- [ ] T088 [P] [US5] Add cases to `internal/domain/consent/check_test.go`, `internal/domain/oauth2/service_test.go` and `internal/domain/impersonation/service_test.go`: `CheckConsent` returns `ConsentMandatoryCapabilityMissing` after the undeclared check; OAuth2 authorize sends the user to consent; impersonation treats it as consent required (FR-012, research R7, D3)
-- [ ] T089 [P] [US5] Extend `web/src/components/consent/DelegationSummary.test.tsx`: an explicit entry equal to Full shows **Full** with the note "Fixed at approval. New capabilities need your approval", the same entry after an added capability shows **Custom** with it under "Not granted", and a service without a connection shows "Not connected" with a Login action (FR-007, US5.2, US5.4)
+- [ ] T098 [P] [US5] Add `MissingMandatory` table tests to `internal/domain/capability/rules_test.go` (FR-012)
+- [ ] T099 [P] [US5] Add `FirstMissingMandatoryCapability` tests to `internal/domain/servicescope/grant_coverage_test.go`: explicit entries that lack a newly mandatory capability yield `CoveragePermissionSetMissing`, and Full entries never trip it (FR-011, FR-012, research R7)
+- [ ] T100 [P] [US5] Add a case to `internal/domain/tokenexchange/grant_resolver_test.go` and `service_diagnostic_test.go`: the failure maps to `access_denied` with detail `grant_permission_set_missing`, the consent `error_uri`, and `Diagnostic.WithCapability` set to the missing ID (FR-012, contracts/observability.md § Diagnostics)
+- [ ] T101 [P] [US5] Add cases to `internal/domain/consent/check_test.go`, `internal/domain/oauth2/service_test.go` and `internal/domain/impersonation/service_test.go`: `CheckConsent` returns `ConsentMandatoryCapabilityMissing` after the undeclared check, OAuth2 authorize sends the user to consent, and impersonation treats it as consent required (FR-012, research R7, D3)
+- [ ] T102 [P] [US5] Extend `web/src/components/consent/DelegationSummary.test.tsx` (FR-007, FR-015, US5.2, US5.4):
+      - an explicit entry equal to Full shows **Full** with the note "Fixed at approval. New capabilities need your approval";
+      - after a capability is added, the same entry shows **Custom**, with that capability under "Not granted";
+      - a service without a connection shows "Not connected" with a Login action.
 
 ### Implementation for User Story 5
 
-- [ ] T090 [US5] Implement `MissingMandatory(effective, ids)` in `internal/domain/capability/rules.go` (data-model.md § Pure rules, FR-012)
-- [ ] T091 [US5] Implement `FirstMissingMandatoryCapability` in `internal/domain/servicescope/grant_coverage.go` and treat it in `Cover` like a stale capability (FR-012, research R7)
-- [ ] T092 [US5] Map the missing-mandatory coverage result in `resolveGrantCoverage` in `internal/domain/tokenexchange/grant_resolver.go` to the existing stale-capability response with `WithCapability`; the broker never adds the capability to the grant (FR-012)
-- [ ] T093 [US5] Add `ConsentMandatoryCapabilityMissing` to `ConsentReason` in `internal/ports/oauth2.go`, return it from `CheckConsent` in `internal/domain/consent/check.go`, and handle it like `ConsentPermissionSetUndeclared` in `internal/domain/oauth2/service.go` and `internal/domain/impersonation/service.go` (FR-012, D3)
-- [ ] T094 [US5] Add the "Fixed at approval" note and the "Not connected" Login action, reusing the consent page's login flow, to `web/src/components/consent/DelegationSummary.tsx` (FR-007, FR-013, US5.2, US5.4)
-- [ ] T095 [US5] Run the unit, web and US5 E2E scenarios and confirm US5.1–US5.4 pass with the `consent_capabilities_fixed_full_note.png` screenshot (FR-011–FR-013, quickstart.md §§ 3–4)
+- [ ] T103 [US5] Implement `MissingMandatory(effective, ids)` in `internal/domain/capability/rules.go` (data-model.md § Pure rules, FR-012)
+- [ ] T104 [US5] Implement `FirstMissingMandatoryCapability` in `internal/domain/servicescope/grant_coverage.go`, and treat its result in `Cover` like a stale capability (FR-012, research R7)
+- [ ] T105 [US5] In `resolveGrantCoverage` in `internal/domain/tokenexchange/grant_resolver.go`, map the missing-mandatory coverage result to the existing stale-capability response with `WithCapability`. The broker never adds the capability to the grant (FR-012)
+- [ ] T106 [US5] Add `ConsentMandatoryCapabilityMissing` to `ConsentReason` in `internal/ports/oauth2.go`, return it from `CheckConsent` in `internal/domain/consent/check.go`, and handle it like `ConsentPermissionSetUndeclared` in `internal/domain/oauth2/service.go` and `internal/domain/impersonation/service.go` (FR-012, D3)
+- [ ] T107 [US5] Add the "Fixed at approval" note and the "Not connected" Login action to `web/src/components/consent/DelegationSummary.tsx`, reusing the consent page's login flow (FR-007, FR-013, US5.2, US5.4)
+- [ ] T108 [US5] Run the unit, web and US5 E2E scenarios, and confirm that US5.1–US5.4 pass with the `consent_capabilities_fixed_full_note.png` screenshot (FR-011–FR-013, quickstart.md §§ 3–4)
 
-**Checkpoint**: All user stories independently functional; US5.1–US5.4 green.
+**Checkpoint**: Later agent changes behave as the user chose, and US5.1–US5.4 pass.
+
+---
+
+## Phase 8: User Story 6 - Operators Choose the Consent Style per Agent (Priority: P2)
+
+**Goal**: Agents defined with capability lists get the capability screen automatically. Every other agent keeps the per-service screen until the operator switches it. Grants stay valid across a switch.
+
+**Independent Test**: Create Workspace Assistant and Docs Helper through the Admin API, open both consent screens, switch Docs Helper explicitly, approve, and switch it back (US6.1–US6.5 E2E).
+
+The style itself (field, derivation, migration, Admin API, SPA branch and card link) lands in Phase 2.5, T078 and T095, because every other story's screen depends on it. This phase verifies the rollout behavior across styles.
+
+### Tests for User Story 6 ⚠️
+
+- [ ] T109 [P] [US6] Extend `web/src/pages/AgentGrantDetailPage.test.tsx` for a style switch: a grant stored through the included-service form rebuilds on the capability screen from `capability_selections`, and a grant stored through the capability form rebuilds on the per-service screen from `granted_permission_sets` (FR-016, US6.5, spec Edge Cases "An operator switches an agent from `capabilities` to `services`")
+
+### Implementation for User Story 6
+
+- [ ] T110 [US6] Correct `web/src/pages/AgentGrantDetailPage.tsx` only if T109 fails after T078 and T096 (FR-016)
+- [ ] T111 [US6] Run `ginkgo -v --label-filter='capability-selection' ./tests/e2e/ ./tests/e2e/frontend/` and confirm that US6.1–US6.5 pass and that the per-service tests of T032 stay green (FR-014–FR-016)
+
+**Checkpoint**: All user stories work independently, and US6.1–US6.5 pass.
 
 ---
 
 ## Feature-Specific Finishing Work
 
-- [ ] T096 [P] Update `docs/concepts/delegation-and-consent.md` for end users: Read-only mode, presets and Custom, Full intent (including that Full grants pick up capabilities an operator adds later), the delegation detail and Change permissions; keep claims within SR-002 (plan.md § End-User Docs, SR-002, SR-004)
-- [ ] T097 Move the ADR from T004 to Accepted after final review, and reconcile it with the implementation (Principle II, D8)
-- [ ] T098 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` if it changed (AGENTS.md Development Workflow, contracts/observability.md)
+- [ ] T112 [P] Update `docs/concepts/delegation-and-consent.md` for end users: Read-only mode, presets and Custom, Full intent (including that Full grants pick up capabilities an operator adds later), the delegation detail, Change permissions, and that some agents show the per-service screen. Keep the claims within SR-002 (plan.md § End-User Docs, SR-002, SR-004, FR-016)
+- [ ] T113 Move the ADR from T004 to Accepted after final review, and reconcile it with the implementation (Principle II, D8)
+- [ ] T114 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` if it changed (AGENTS.md Development Workflow, contracts/observability.md)
 
 ---
 
@@ -322,70 +511,77 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
 
 ### Design Phase Verification
 
-- [ ] T099 Verify every task traces to an approved requirement, scenario, plan decision or binding constraint (Feature Scope)
-- [ ] T100 Verify Read-only Mode, Capability Preset and Full Intent are in the `ARCHITECTURE.md` glossary and revised terms match the root `AGENTS.md` glossary (Principle V)
-- [ ] T101 Verify no configuration change, so no `examples/config/` or `examples/config/README.md` entry is needed, and the PR records it (Principle VII)
-- [ ] T102 Verify `api/enduser/openapi.yaml` 2.3.0 documents every change of contracts/enduser-api.md (Principles IV, X)
-- [ ] T103 Verify the PR references the stakeholder confirmation of D1–D9 (Principle X)
-- [ ] T104 Verify migration `058` and its design are documented (Principle IX)
-- [ ] T105 Verify the design-system review was completed and `SegmentedControl` is the only new universal component (Principle XI)
-- [ ] T106 Verify spec.md links concrete journeys for every user-facing flow, with HTTP exchanges, Wireloom sources, rendered SVGs and policy inputs matching the contracts (Principle XIV)
-- [ ] T107 Verify E2E tests exist in `tests/e2e/` for US1.1–US5.4, were written before implementation with realistic expectations, and contain no placeholder failures, `XIt`/`PIt`/`Skip()` or red-phase comments (Principle XIII)
-- [ ] T108 Verify Playwright tests were added or migrated in `tests/e2e/frontend/` and screenshots captured for States A–E and US5.2 (Principle XIII, SC-004)
-- [ ] T109 Verify the observability contract holds: no new span, attribute or metric; audit events record Full intent (Principle XV, SR-004)
+- [ ] T115 Verify every task traces to an approved requirement, scenario, plan decision or binding constraint (Feature Scope)
+- [ ] T116 Verify Read-only Mode, Capability Preset, Full Intent and Consent Style are in the `ARCHITECTURE.md` glossary, and the revised terms match the root `AGENTS.md` glossary (Principle V)
+- [ ] T117 Verify there is no configuration change, so no `examples/config/` or `examples/config/README.md` entry is needed, and the PR records it (Principle VII)
+- [ ] T118 Verify `api/enduser/openapi.yaml` 2.3.0 and `api/admin/openapi.yaml` 4.1.0 document every change of contracts/enduser-api.md and contracts/admin-api.md (Principles IV, X)
+- [ ] T119 Verify the PR references the stakeholder confirmation of D1–D11 (Principle X)
+- [ ] T120 Verify migrations `058` and `059` and their design are documented (Principle IX)
+- [ ] T121 Verify the design-system review was completed and `SegmentedControl` is the only new universal component (Principle XI)
+- [ ] T122 Verify spec.md links concrete journeys for every user-facing flow, with HTTP exchanges, Wireloom sources, rendered SVGs and policy inputs matching the contracts (Principle XIV)
+- [ ] T123 Verify E2E tests exist in `tests/e2e/` for US1.1–US6.5, were written before implementation with realistic expectations, and contain no placeholder failures, `XIt`/`PIt`/`Skip()` or red-phase comments (Principle XIII)
+- [ ] T124 Verify Playwright tests were added in `tests/e2e/frontend/`, the per-service tests stay green, and screenshots were captured for States A–E and US5.2 (Principle XIII, SC-004)
+- [ ] T125 Verify the observability contract holds: no new span, attribute or metric; grant audit records Full intent; agent audit records the Consent Style (Principle XV, SR-004)
 
 ### Implementation Phase Verification
 
 **Feature Scope**:
-- [ ] T110 Verify unrelated remediation is excluded and user-approved issue URLs appear only under Future Work
+- [ ] T126 Verify unrelated remediation is excluded and user-approved issue URLs appear only under Future Work
 
 **API & Documentation** (Principles IV, X):
-- [ ] T111 [P] Verify the handlers match OpenAPI 2.3.0 exactly, including every `400` row (contract test T013 green)
-- [ ] T112 [P] Verify `docs/api/enduser-api.md` and `docs/reference/api.md` describe 2.3.0 and the deprecation
+- [ ] T127 [P] Verify the handlers match OpenAPI 2.3.0 and Admin 4.1.0 exactly, including every `400` row (contract tests T014 and T015 pass)
+- [ ] T128 [P] Verify `docs/api/enduser-api.md` and `docs/reference/api.md` describe 2.3.0 and 4.1.0
 
 **Architecture & Documentation** (Principle II):
-- [ ] T113 Verify `ARCHITECTURE.md` reflects the grant entry shape, the view and the API version
-- [ ] T114 [P] Verify the ADR is Accepted, named `YYYYMMDD-HHMMSS-consent-capability-selection.md`, referenced by full file stem, and agrees with the code
+- [ ] T129 Verify `ARCHITECTURE.md` reflects the grant entry shape, the agent's Consent Style, the view and both API versions
+- [ ] T130 [P] Verify the ADR is Accepted, named `YYYYMMDD-HHMMSS-consent-capability-selection.md`, referenced by its full file stem, and agrees with the code
 
 **Configuration** (Principle VII):
-- [ ] T115 [P] Verify no broker or ExtProc configuration and no Helm value changed
+- [ ] T131 [P] Verify that no broker or ExtProc configuration and no Helm value changed
 
 **Database & Persistence** (Principle IX):
-- [ ] T116 [P] Verify migration `058` follows sequential numbering after `057`, is atomic in both directions, and lists explicit columns
-- [ ] T117 [P] Verify the migration integration tests (apply, refused down, round trip, Go/SQL parity) pass
-- [ ] T118 [P] Verify the PostgreSQL repository paths that read the view and the `full` member are integration-tested, and the memory adapter has parity
+- [ ] T132 [P] Verify migrations `058` and `059` follow sequential numbering after `057`, are atomic in both directions, and list explicit columns
+- [ ] T133 [P] Verify the migration integration tests pass (apply, refused `058` down, round trips, both Go/SQL parity tests)
+- [ ] T134 [P] Verify the PostgreSQL repository paths for the view, the `full` member and `consent_granularity` are integration-tested, and the memory adapters match them
 
 **Security** (Principles I, III):
-- [ ] T119 Verify every invalid selection fails closed without widening, Full intent arises only from a Full marker or a Full-equal selection, and a missing mandatory capability fails closed (SR-003, FR-012)
-- [ ] T120 [P] Verify no cryptography was added
-- [ ] T121 [P] Verify grant audit events log Full intent as such, following `coding-standards/LOGGING.md` (SR-004)
+- [ ] T135 Verify fail-closed behavior (SR-003, FR-012, FR-015):
+      - every invalid selection fails closed without widening;
+      - Full intent arises only from a Full marker or a Full-equal capability-form selection, never from an included-service request;
+      - a missing mandatory capability fails closed.
+- [ ] T136 [P] Verify no cryptography was added
+- [ ] T137 [P] Verify grant and agent audit events record Full intent and the Consent Style as such, following `coding-standards/LOGGING.md` (SR-004)
 
 **Coding Standards** (Principle XV):
-- [ ] T122 Verify added or modified code follows each applicable standard in `coding-standards/` and its review checklist
-- [ ] T123 Verify the required tests exist (Full-intent logging, `TestLoggedPrincipalsAreTyped`)
-- [ ] T124 Verify no automated standard check is disabled or suppressed
+- [ ] T138 Verify added or modified code follows each applicable standard in `coding-standards/` and its review checklist
+- [ ] T139 Verify the required tests exist: Full-intent logging, Consent Style audit fields, and `TestLoggedPrincipalsAreTyped`
+- [ ] T140 Verify no automated standard check is disabled or suppressed
 
 **Architecture Patterns** (Principle VI):
-- [ ] T125 Verify the selection rules and Full resolution live only in `internal/domain/capability/rules.go`, `consent.Service` enforces the selection invariants, handlers only decode and render, and `GroupNames` is wired in `internal/app/builder.go`
+- [ ] T141 Verify the domain boundaries:
+      - selection rules and Full resolution live only in `internal/domain/capability/rules.go`, and Consent Style derivation lives only in the `agents` domain;
+      - `consent.Service` enforces the selection invariants;
+      - handlers only decode and render;
+      - `GroupNames` is wired in `internal/app/builder.go`.
 
 **Testing** (Principle VIII):
-- [ ] T126 Verify unit tests were written first in red-green cycles and drive the design
-- [ ] T127 Verify tests changed minimally during implementation
-- [ ] T128 Verify unit, integration and Vitest suites cover every rule, resolution path and derived view
-- [ ] T129 Verify no Bash script validates code correctness
+- [ ] T142 Verify unit tests were written first in red-green cycles and drive the design
+- [ ] T143 Verify tests changed minimally during implementation
+- [ ] T144 Verify the unit, integration and Vitest suites cover every rule, resolution path, derivation and derived view
+- [ ] T145 Verify no Bash script validates code correctness
 
 **E2E Acceptance Testing** (Principle XIII):
-- [ ] T130 Verify each `It()` maps to exactly one scenario and carries a comment reference to it, in a `Describe` → `Context` → `It` hierarchy following `tests/e2e/README.md`
-- [ ] T131 Verify E2E tests changed minimally during implementation (fixture adjustments only) and turned green
-- [ ] T132 Run the full E2E suite: `just test-e2e` (backend, ExtProc and frontend; all must pass)
+- [ ] T146 Verify each `It()` maps to exactly one scenario and carries a comment reference to it, in a `Describe` → `Context` → `It` hierarchy following `tests/e2e/README.md`
+- [ ] T147 Verify E2E tests changed minimally during implementation (fixture adjustments only) and now pass
+- [ ] T148 Run the full E2E suite with `just test-e2e` (backend, ExtProc and frontend; all must pass)
 
 **Frontend** (Principle XI):
-- [ ] T133 Verify the consent components use design-system primitives and semantic tokens with no custom CSS bypassing tokens
-- [ ] T134 Verify `SegmentedControl` has a Storybook story with no a11y addon violations
-- [ ] T135 Verify WCAG 2.1 AA: contrast, the Partly description, announced locked checkboxes and keyboard operation of every control
+- [ ] T149 Verify the capability-screen components use design-system primitives and semantic tokens, with no custom CSS that bypasses tokens
+- [ ] T150 Verify `SegmentedControl` has a Storybook story with no a11y addon violations
+- [ ] T151 Verify WCAG 2.1 AA: contrast, the Partly description, announced locked checkboxes, and keyboard operation of every control
 
 **Full gate**:
-- [ ] T136 Run `just verify` (quickstart.md § 6, CONTRIBUTING.md)
+- [ ] T152 Run `just verify` (quickstart.md § 6, CONTRIBUTING.md)
 
 ---
 
@@ -395,24 +591,26 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
 
 - **Phase 0** (T001–T002): first, committed separately.
 - **Phase 1** (T003): no dependencies.
-- **Phase 2** (T004–T032): after Phase 0. Sub-phases 2a–2g can proceed in parallel. T014 (stakeholder confirmation) gates every later phase.
-- **Phase 2.5** (T033–T055): after Phase 2. Blocks all user stories.
-- **US1** (T056–T067), **US2** (T068–T074), **US3** (T075–T077): after Phase 2.5. US2 extends `PermissionSetCard.tsx` from US1 (T064 before T072). US3 is independent of the SPA.
-- **US4** (T078–T084): after Phase 2.5; uses `capabilitySelection.ts` from T063.
-- **US5** (T085–T095): after Phase 2.5; T094 extends `DelegationSummary.tsx` from T081. The backend part (T085–T093) is independent of US1–US4.
-- **Finishing** (T096–T098) and **Phase N** (T099–T136): after all stories.
+- **Phase 2** (T004–T037): after Phase 0. Sub-phases 2a–2g can proceed in parallel. T016 (stakeholder confirmation) gates every later phase.
+- **Phase 2.5** (T038–T068): after Phase 2. Blocks all user stories.
+- **US1** (T069–T080), **US2** (T081–T087) and **US3** (T088–T090): after Phase 2.5. US2 extends `CapabilitySetCard.tsx` from US1, so T077 comes before T085. US3 does not depend on the SPA.
+- **US4** (T091–T097): after Phase 2.5. It uses `capabilitySelection.ts` from T076.
+- **US5** (T098–T108): after Phase 2.5. T107 extends `DelegationSummary.tsx` from T094. The backend part (T098–T106) does not depend on US1–US4.
+- **US6** (T109–T111): after US1 (T078) and US4 (T095, T096).
+- **Finishing** (T112–T114) and **Phase N** (T115–T152): after all stories.
 
 ### User Story Dependencies
 
 - **US1 (P1)**: Phase 2.5 only.
-- **US2 (P1)**: Phase 2.5; shares `PermissionSetCard.tsx` with US1.
+- **US2 (P1)**: Phase 2.5, and shares `CapabilitySetCard.tsx` with US1.
 - **US3 (P1)**: Phase 2.5 only.
-- **US4 (P2)**: Phase 2.5; reuses `capabilitySelection.ts` (US1).
-- **US5 (P2)**: Phase 2.5 for the backend; US4 for the delegation-detail UI.
+- **US4 (P2)**: Phase 2.5, and reuses `capabilitySelection.ts` from US1.
+- **US5 (P2)**: Phase 2.5 for the backend, and US4 for the delegation-detail UI.
+- **US6 (P2)**: Phase 2.5 for the style, US1 for the screen branch, and US4 for the card link and rebuild.
 
 ### Within Each Story
 
-Tests first and failing, then domain rules, services, adapters, handlers, and finally the SPA.
+Write the tests first and see them fail. Then implement in this order: domain rules, services, adapters, handlers, and finally the SPA.
 
 ---
 
@@ -420,19 +618,20 @@ Tests first and failing, then domain rules, services, adapters, handlers, and fi
 
 ```bash
 # Phase 2.5 tests (different files):
-Task: "T033 UserGrant.Validate tests in internal/domain/storage/user_grant_test.go"
-Task: "T034 rules tests in internal/domain/capability/rules_test.go"
-Task: "T041 handler tests in internal/adapters/http/handlers/consent/"
-Task: "T043 PostgreSQL Full-intent cases in internal/adapters/storage/postgres/user_grants_test.go"
+Task: "T038 UserGrant.Validate tests in internal/domain/storage/user_grant_test.go"
+Task: "T039 Agent.ConsentGranularity tests in internal/domain/storage/agent_test.go"
+Task: "T040 rules tests in internal/domain/capability/rules_test.go"
+Task: "T047 DeriveConsentGranularity tests in internal/domain/agents/"
+Task: "T050 PostgreSQL Full-intent cases in internal/adapters/storage/postgres/user_grants_test.go"
 
 # User Story 1 tests:
-Task: "T056 capabilitySelection.test.ts"
-Task: "T057 SegmentedControl.test.tsx"
-Task: "T059 AgentGrantDetailPage.test.tsx"
+Task: "T069 capabilitySelection.test.ts"
+Task: "T070 SegmentedControl.test.tsx"
+Task: "T072 AgentGrantDetailPage.test.tsx"
 
 # User Story 5 backend tests:
-Task: "T085 MissingMandatory tests"
-Task: "T088 CheckConsent, oauth2 and impersonation tests"
+Task: "T098 MissingMandatory tests"
+Task: "T101 CheckConsent, oauth2 and impersonation tests"
 ```
 
 ---
@@ -441,22 +640,25 @@ Task: "T088 CheckConsent, oauth2 and impersonation tests"
 
 ### MVP First (User Story 1)
 
-1. Phase 0 refactor in its own commit.
-2. Phase 2 design, with stakeholder confirmation (T014).
-3. Phase 2.5 backend: storage, resolution, selection, 2.3.0 handlers.
-4. Phase 3 (US1): Read-only mode on the consent screen. Stop and validate US1.1–US1.5.
+1. Commit the Phase 0 refactor on its own.
+2. Complete the Phase 2 design, including stakeholder confirmation (T016).
+3. Build the Phase 2.5 backend: storage, resolution, Consent Style, selection, and the 2.3.0 and 4.1.0 handlers.
+4. Build Phase 3 (US1): Read-only mode for `capabilities` agents, with `services` agents unchanged. Stop and validate US1.1–US1.5.
 
 ### Incremental Delivery
 
-1. Add US2 (per-capability choice) and US3 (enforcement verification): all P1 scenarios green.
+1. Add US2 (per-capability choice) and US3 (enforcement checks), so that every P1 scenario passes.
 2. Add US4 (delegation detail and Change permissions).
-3. Add US5 (fail closed on a newly mandatory capability, fixed-at-approval note, Not connected).
-4. Finishing documentation, ADR acceptance, Phase N, then `just verify`.
+3. Add US5 (fail closed on a newly mandatory capability, the fixed-at-approval note, Not connected).
+4. Verify US6 (per-agent rollout across styles).
+5. Write the finishing documentation, accept the ADR, complete Phase N, then run `just verify`.
+
+Because existing agents derive `services`, shipping after US1 changes nothing for users of upgraded agents until an operator adds capability lists or sets `consent_granularity: capabilities`.
 
 ---
 
 ## Notes
 
 - [P] tasks touch different files and depend on no incomplete task.
-- Commit after each task or logical group; Phase 0 stays a separate commit.
-- ExtProc code, the Admin API, the permit and the token-exchange response do not change (API-002).
+- Commit after each task or logical group. Phase 0 stays a separate commit.
+- ExtProc code, the permit and the token-exchange response do not change (API-002). The Admin API changes only by the additive `consent_granularity` member.
