@@ -93,11 +93,10 @@ func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) erro
 	}
 
 	// Store deep copy to prevent external mutation
-	stored := agent.Copy()
-	if stored.ConsentGranularity == "" {
-		stored.ConsentGranularity = agents.DeriveConsentGranularity(stored.PermissionSets)
+	if agent.ConsentGranularity == "" {
+		agent.ConsentGranularity = agents.DeriveConsentGranularity(agent.PermissionSets)
 	}
-	r.agents[agent.ID] = stored
+	r.agents[agent.ID] = agent.Copy()
 	if agent.ExternalID != nil {
 		r.byExternalID[*agent.ExternalID] = agent.ID
 	}
@@ -240,11 +239,10 @@ func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) erro
 	}
 
 	// Store deep copy
-	stored := agent.Copy()
-	if stored.ConsentGranularity == "" {
-		stored.ConsentGranularity = agents.DeriveConsentGranularity(stored.PermissionSets)
+	if agent.ConsentGranularity == "" {
+		agent.ConsentGranularity = agents.DeriveConsentGranularity(agent.PermissionSets)
 	}
-	r.agents[agent.ID] = stored
+	r.agents[agent.ID] = agent.Copy()
 
 	return nil
 }

@@ -30,7 +30,7 @@ func TestAgentPresentationEveryHTTPPath(t *testing.T) {
 					providers.On("GetCanonicalIDs", mock.Anything, mock.Anything).Return(map[id.ServiceID]string{}, nil).Once()
 				}
 				h := newAgentsHandlerForTest(repo, providers, slog.Default())
-				a := &storage.Agent{ID: id.NewAgentID(), ExternalID: ptr.To(id.ExternalID("registry")), DisplayName: "Research", Description: "Definition", PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), RequirementType: storage.RequirementTypeOptional}}, ClientURIs: []string{"https://example.com/z.json", "https://example.com/A.json"}, CreatedAt: time.Date(2026, 1, 1, 1, 2, 3, 123456789, time.FixedZone("offset", 3600)), UpdatedAt: time.Date(2026, 1, 1, 1, 2, 3, 123456789, time.FixedZone("offset", 3600))}
+				a := &storage.Agent{ID: id.NewAgentID(), ExternalID: ptr.To(id.ExternalID("registry")), DisplayName: "Research", Description: "Definition", PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), RequirementType: storage.RequirementTypeOptional}}, ClientURIs: []string{"https://example.com/z.json", "https://example.com/A.json"}, ConsentGranularity: storage.ConsentGranularityServices, CreatedAt: time.Date(2026, 1, 1, 1, 2, 3, 123456789, time.FixedZone("offset", 3600)), UpdatedAt: time.Date(2026, 1, 1, 1, 2, 3, 123456789, time.FixedZone("offset", 3600))}
 				original := a.Copy()
 				body := `{"display_name":"Research","description":"Definition","permission_sets":[{"permission_set_id":"` + a.PermissionSets[0].PermissionSetID.String() + `","requirement_type":"optional"}],"client_uris":["https://example.com/z.json","https://example.com/A.json"]}`
 				method, path := http.MethodGet, "/api/agents"
