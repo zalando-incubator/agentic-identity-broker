@@ -1026,11 +1026,11 @@ func (r *AgentRepository) GetByClientURI(ctx context.Context, uri string) (_ *st
 	return agent.Copy(), nil
 }
 
-// consentGranularity returns the agent's stored Consent Granularity, derived by the agents
-// domain rule when a caller writes an agent without one.
+// consentGranularity returns the agent's Consent Granularity to store. A caller that writes an
+// agent without one gets the value the agents domain derives, as the memory adapter does.
 func consentGranularity(agent *storage.Agent) storage.ConsentGranularity {
 	if agent.ConsentGranularity == "" {
-		return agents.DeriveConsentGranularity(agent.PermissionSets)
+		agent.ConsentGranularity = agents.DeriveConsentGranularity(agent.PermissionSets)
 	}
 	return agent.ConsentGranularity
 }
