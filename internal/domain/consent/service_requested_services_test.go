@@ -126,8 +126,10 @@ func TestRequestedServiceConsent(t *testing.T) {
 		assert.Equal(t, []string{"repo", "user:email"}, outcomes[0].RequiredScopes)
 		assert.Equal(t, servicescope.UsabilityUnusableDefinitive, outcomes[0].Baseline)
 		assert.Equal(t, []servicescope.Candidate{
-			{PermissionSetID: f.readSet, SuppliedRequiredScopes: []string{"repo", "user:email"}, Usability: servicescope.UsabilityUnusableDefinitive},
-			{PermissionSetID: f.triageSet, SuppliedRequiredScopes: []string{"repo"}, Usability: servicescope.UsabilityUsable},
+			{PermissionSetID: f.readSet, SuppliedRequiredScopes: []string{"repo", "user:email"}, Usability: servicescope.UsabilityUnusableDefinitive,
+				Capabilities: []servicescope.CoveringCapability{{CapabilityID: testCapabilities.ID(f.readSet, f.github), SuppliedRequiredScopes: []string{"repo", "user:email"}}}},
+			{PermissionSetID: f.triageSet, SuppliedRequiredScopes: []string{"repo"}, Usability: servicescope.UsabilityUsable,
+				Capabilities: []servicescope.CoveringCapability{{CapabilityID: testCapabilities.ID(f.triageSet, f.github), SuppliedRequiredScopes: []string{"repo"}}}},
 		}, outcomes[0].Candidates)
 	})
 
