@@ -1078,7 +1078,7 @@ func TestService_GrantConsent(t *testing.T) {
 			Principal:             id.Principal("user@example.com"),
 			AgentID:               agentID,
 			ValidUntil:            &future,
-			GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{includedServiceID}}},
+			GrantedPermissionSets: []SetSelection{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{includedServiceID}}},
 		}
 
 		grant, err := svc.GrantConsent(ctx, req)
@@ -1129,7 +1129,7 @@ func TestService_GrantConsent(t *testing.T) {
 		req := &GrantRequest{
 			Principal: id.Principal("user@example.com"),
 			AgentID:   agentID,
-			GrantedPermissionSets: []ServiceInclusion{{
+			GrantedPermissionSets: []SetSelection{{
 				PermissionSetID:    psID,
 				IncludedServiceIDs: []id.ServiceID{serviceID1},
 			}},
@@ -1183,7 +1183,7 @@ func TestService_GrantConsent(t *testing.T) {
 		req := &GrantRequest{
 			Principal:             id.Principal("user@example.com"),
 			AgentID:               agentID,
-			GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{invalidSvcID}}},
+			GrantedPermissionSets: []SetSelection{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{invalidSvcID}}},
 		}
 
 		grant, err := svc.GrantConsent(ctx, req)
@@ -1206,7 +1206,7 @@ func TestService_GrantConsent(t *testing.T) {
 		req := &GrantRequest{
 			Principal:             id.Principal("user@example.com"),
 			AgentID:               id.NewAgentID(),
-			GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+			GrantedPermissionSets: []SetSelection{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
 		}
 
 		grant, err := svc.GrantConsent(ctx, req)
@@ -1243,7 +1243,7 @@ func TestService_GrantConsent(t *testing.T) {
 		req := &GrantRequest{
 			Principal: id.Principal("user@example.com"),
 			AgentID:   agentID,
-			GrantedPermissionSets: []ServiceInclusion{
+			GrantedPermissionSets: []SetSelection{
 				{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{}},
 			},
 		}
@@ -1285,7 +1285,7 @@ func TestService_GrantConsent(t *testing.T) {
 			Principal:  id.Principal("user@example.com"),
 			AgentID:    agentID,
 			ValidUntil: &validUntil,
-			GrantedPermissionSets: []ServiceInclusion{{
+			GrantedPermissionSets: []SetSelection{{
 				PermissionSetID:    permissionSetID,
 				IncludedServiceIDs: []id.ServiceID{serviceID1},
 			}},
@@ -1334,7 +1334,7 @@ func TestService_GrantConsent_RejectsMissingPermissionSets(t *testing.T) {
 	grant, err := svc.GrantConsent(context.Background(), &GrantRequest{
 		Principal: id.Principal("user@example.com"),
 		AgentID:   agentID,
-		GrantedPermissionSets: []ServiceInclusion{{
+		GrantedPermissionSets: []SetSelection{{
 			PermissionSetID:    permissionSetID,
 			IncludedServiceIDs: []id.ServiceID{serviceID},
 		}},
@@ -1393,7 +1393,7 @@ func TestService_GrantConsent_TOCTOUPermissionSetDeleted(t *testing.T) {
 			req := &GrantRequest{
 				Principal: id.Principal("user@example.com"),
 				AgentID:   tc.agent.ID,
-				GrantedPermissionSets: []ServiceInclusion{
+				GrantedPermissionSets: []SetSelection{
 					{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
 				},
 			}
@@ -2184,7 +2184,7 @@ func TestService_ValidateSubmission(t *testing.T) {
 	t.Run("passes when all included services have active sessions", func(t *testing.T) {
 		t.Parallel()
 
-		grantedPS := []ServiceInclusion{
+		grantedPS := []SetSelection{
 			{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID1, svcID2}},
 		}
 		activeSessionServiceIDs := []id.ServiceID{svcID1, svcID2, svcID3}
@@ -2196,7 +2196,7 @@ func TestService_ValidateSubmission(t *testing.T) {
 	t.Run("fails when included service lacks active session", func(t *testing.T) {
 		t.Parallel()
 
-		grantedPS := []ServiceInclusion{
+		grantedPS := []SetSelection{
 			{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID1, svcID2}},
 		}
 		activeSessionServiceIDs := []id.ServiceID{svcID1} // svcID2 not connected
@@ -2218,7 +2218,7 @@ func TestService_ValidateSubmission(t *testing.T) {
 		t.Parallel()
 
 		psID2 := id.NewPermissionSetID()
-		grantedPS := []ServiceInclusion{
+		grantedPS := []SetSelection{
 			{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID1}},
 			{PermissionSetID: psID2, IncludedServiceIDs: []id.ServiceID{svcID2, svcID3}},
 		}
@@ -2493,7 +2493,7 @@ func TestService_GrantConsentReturnsWinningUpsertMetadata(t *testing.T) {
 		Principal:  principal,
 		AgentID:    agentID,
 		ValidUntil: &validUntil,
-		GrantedPermissionSets: []ServiceInclusion{{
+		GrantedPermissionSets: []SetSelection{{
 			PermissionSetID:    psID,
 			IncludedServiceIDs: []id.ServiceID{serviceID},
 		}},
@@ -2609,7 +2609,7 @@ func newGrantAuditFixture(t *testing.T, repo ports.UserGrantRepository, logger *
 	}}
 	request := &GrantRequest{
 		Principal: principal, AgentID: agentID, ValidUntil: &future,
-		GrantedPermissionSets: []ServiceInclusion{
+		GrantedPermissionSets: []SetSelection{
 			{PermissionSetID: secondPS, IncludedServiceIDs: []id.ServiceID{firstService}},
 			{PermissionSetID: firstPS, IncludedServiceIDs: []id.ServiceID{secondService, firstService}},
 		},
@@ -2618,7 +2618,7 @@ func newGrantAuditFixture(t *testing.T, repo ports.UserGrantRepository, logger *
 }
 
 // storedEntries returns the grant entries that inclusions store for migrated one-capability-per-service sets.
-func storedEntries(inclusions []ServiceInclusion) []storage.GrantedPermissionSetEntry {
+func storedEntries(inclusions []SetSelection) []storage.GrantedPermissionSetEntry {
 	entries := make([]storage.GrantedPermissionSetEntry, len(inclusions))
 	for i, inclusion := range inclusions {
 		entries[i] = testCapabilities.Grant(inclusion.PermissionSetID, inclusion.IncludedServiceIDs...)
@@ -2711,7 +2711,7 @@ func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 			}
 			newValidity := time.Now().Add(2*time.Hour + 123*time.Nanosecond)
 			request.ValidUntil = &newValidity
-			request.GrantedPermissionSets = []ServiceInclusion{request.GrantedPermissionSets[1]}
+			request.GrantedPermissionSets = []SetSelection{request.GrantedPermissionSets[1]}
 			request.GrantedPermissionSets[0].IncludedServiceIDs = []id.ServiceID{request.GrantedPermissionSets[0].IncludedServiceIDs[1]}
 			repo.updatedAt = repo.updatedAt.Add(time.Hour)
 			updated, err := svc.GrantConsent(ctx, request)
@@ -2884,6 +2884,7 @@ type capabilityConsentFixture struct {
 	serviceA, serviceB id.ServiceID
 	serviceC           id.ServiceID
 	read, write, audit id.CapabilityID
+	unoffered          id.CapabilityID
 	defs               definitionResolver
 	grants             *mockGrantRepo
 }
@@ -2941,7 +2942,7 @@ func (f *capabilityConsentFixture) request(included ...id.ServiceID) *GrantReque
 	return &GrantRequest{
 		Principal: f.principal,
 		AgentID:   f.agent.ID,
-		GrantedPermissionSets: []ServiceInclusion{{
+		GrantedPermissionSets: []SetSelection{{
 			PermissionSetID:    f.set.ID,
 			IncludedServiceIDs: included,
 		}},
@@ -3061,7 +3062,7 @@ func TestGrantMatchesRequestComparesCapabilityIDs(t *testing.T) {
 	serviceID := id.NewServiceID()
 	stored := id.NewCapabilityID()
 	grant := &storage.UserGrant{GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{stored}}}}
-	req := &GrantRequest{GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{serviceID}}}}
+	req := &GrantRequest{GrantedPermissionSets: []SetSelection{{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{serviceID}}}}
 
 	assert.True(t, grantMatchesRequest(grant, req, []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{stored}}}))
 	assert.False(t, grantMatchesRequest(grant, req, []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}}),

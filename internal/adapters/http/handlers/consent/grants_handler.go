@@ -183,7 +183,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Parse permission set entries from map — sort for deterministic order
-	entries := make([]consent.ServiceInclusion, 0, len(req.GrantedPermissionSets))
+	entries := make([]consent.SetSelection, 0, len(req.GrantedPermissionSets))
 	for psStr, svcStrs := range req.GrantedPermissionSets {
 		psID, err := id.ParsePermissionSetID(psStr)
 		if err != nil {
@@ -207,7 +207,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 			}
 			svcIDs[i] = svcID
 		}
-		entries = append(entries, consent.ServiceInclusion{
+		entries = append(entries, consent.SetSelection{
 			PermissionSetID:    psID,
 			IncludedServiceIDs: svcIDs,
 		})
