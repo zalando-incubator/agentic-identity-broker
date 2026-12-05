@@ -1,6 +1,6 @@
 # Capability Selection on the Consent Screen, Full Intent and Consent Granularity
 
-**Status**: Proposed
+**Status**: Accepted
 **Date**: 2026-12-05
 **Feature**: `20261127-103502-consent-capability-narrowing` (issue #580, part 2 of #285)
 **Extends**: `20261127-190555-capability-model`
@@ -58,7 +58,7 @@ The stakeholder approved decisions D1–D11 of the feature plan on 2026-12-05.
 
 7. **Consent Granularity.**
    - Every agent has a Consent Granularity, `services` or `capabilities`. `capabilities` shows the capability screen and the delegation detail. `services` shows the per-service consent screen of `20261127-190555-capability-model`.
-   - When the Admin API request omits it on create, replace or external-ID reconcile, it is derived: `capabilities` when any permission-set entry lists capabilities, `services` otherwise (`agents.DeriveConsentGranularity`). `null` and unknown values return `400 validation failed`. The reconcile no-op comparison includes the resulting value.
+   - When the Admin API request omits it on create, replace or external-ID reconcile, it is derived: `capabilities` when any permission-set entry lists capabilities, `services` otherwise (`agents.DeriveConsentGranularity`). `null` and unknown values return `400 validation failed`. The reconcile no-op comparison includes the resulting value. Both agent repositories apply the same rule to an agent written without a value, so every stored agent has one.
    - Admin API 4.1.0 adds `consent_granularity`, optional on agent writes and required on agent responses. `agents.agent.created` and `.updated` carry it, and `.updated` also carries `previous_observed_consent_granularity`.
    - The Consent Granularity selects the screen only. It never changes how a grant is stored, what it means, token exchange or policy input. Both screens rebuild any stored grant: the capability screen from `capability_selections`, the per-service screen from `granted_permission_sets`.
    - Switching an agent back to `services` is the operator's responsibility. The broker neither warns nor blocks. Stored grants keep working, but a user who approves again on the per-service screen can receive capabilities withheld on the capability screen, because that screen cannot show them.
