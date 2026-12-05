@@ -326,7 +326,7 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
       - `internal/adapters/http/handlers/consent/grants_handler.go`: decode both request forms, reject mixed or malformed objects, map `ErrInvalidCapabilitySelection` to `400 invalid capability selection`, and render `capability_selections`;
       - `agent_detail_handler.go`: render `capabilities[]` and `consent_granularity`.
 - [X] T067 [P] Add the Consent Granularity fields to the agent audit table in `docs/reference/token-exchange.md` (contracts/observability.md, research R16)
-- [ ] T068 Run the checks and confirm that T013–T015, T018, T020 and T036–T051 pass (quickstart.md §§ 1–2):
+- [X] T068 Run the checks and confirm that T013–T015, T018, T020 and T036–T051 pass (quickstart.md §§ 1–2):
       - `just check`;
       - `just test`;
       - `go test -count=1 -tags=integration ./tests/integration/migrations/... -run 'TestMigration05[89]'`.
@@ -431,7 +431,7 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
 ### Implementation for User Story 3
 
 - [X] T089 [US3] Correct `internal/domain/tokenexchange/` only if T088 fails after Phase 2.5. Keep the permit, OPA input and token-exchange response shapes unchanged (API-002, SR-001)
-- [ ] T090 [US3] Run `ginkgo -v --label-filter='capability-selection && grant-context' ./tests/e2e/` and `--label-filter='capability-selection'`. Confirm that US3.1–US3.3 pass, with every mapped tool of a withheld capability denied and every granted one allowed (SC-003, quickstart.md § 3)
+- [X] T090 [US3] Run `ginkgo -v --label-filter='capability-selection && grant-context' ./tests/e2e/` and `--label-filter='capability-selection'`. Confirm that US3.1–US3.3 pass, with every mapped tool of a withheld capability denied and every granted one allowed (SC-003, quickstart.md § 3)
 
 **Checkpoint**: Enforcement is verified at the gateway, and US3.1–US3.3 pass.
 
@@ -516,7 +516,7 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 ## Feature-Specific Finishing Work
 
 - [X] T112 [P] Update `docs/concepts/delegation-and-consent.md` for end users: Read-only mode, presets and Custom, Full intent (including that Full grants pick up capabilities an operator adds later), the delegation detail, Change permissions, and that some agents show the per-service screen. Keep the claims within SR-002 (plan.md § End-User Docs, SR-002, SR-004, FR-016)
-- [ ] T113 Move the ADR from T004 to Accepted after final review, and reconcile it with the implementation (Principle II, D8)
+- [X] T113 Move the ADR from T004 to Accepted after final review, and reconcile it with the implementation (Principle II, D8)
 - [X] T114 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` if it changed (AGENTS.md Development Workflow, contracts/observability.md)
 
 ---
@@ -527,54 +527,54 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 
 ### Design Phase Verification
 
-- [ ] T115 Verify every task traces to an approved requirement, scenario, plan decision or binding constraint (Feature Scope)
-- [ ] T116 Verify Read-only Mode, Capability Preset, Full Intent and Consent Granularity are in the `ARCHITECTURE.md` glossary, and the revised terms match the root `AGENTS.md` glossary (Principle V)
-- [ ] T117 Verify there is no configuration change, so no `examples/config/` or `examples/config/README.md` entry is needed, and the PR records it (Principle VII)
-- [ ] T118 Verify `api/enduser/openapi.yaml` 2.3.0 and `api/admin/openapi.yaml` 4.1.0 document every change of contracts/enduser-api.md and contracts/admin-api.md (Principles IV, X)
+- [X] T115 Verify every task traces to an approved requirement, scenario, plan decision or binding constraint (Feature Scope)
+- [X] T116 Verify Read-only Mode, Capability Preset, Full Intent and Consent Granularity are in the `ARCHITECTURE.md` glossary, and the revised terms match the root `AGENTS.md` glossary (Principle V)
+- [X] T117 Verify there is no configuration change, so no `examples/config/` or `examples/config/README.md` entry is needed, and the PR records it (Principle VII)
+- [X] T118 Verify `api/enduser/openapi.yaml` 2.3.0 and `api/admin/openapi.yaml` 4.1.0 document every change of contracts/enduser-api.md and contracts/admin-api.md (Principles IV, X)
 - [ ] T119 Verify the PR references the stakeholder confirmation of D1–D11 (Principle X)
-- [ ] T120 Verify migrations `058` and `059` and their design are documented (Principle IX)
-- [ ] T121 Verify the design-system review was completed and `SegmentedControl` is the only new universal component (Principle XI)
-- [ ] T122 Verify spec.md links concrete journeys for every user-facing flow, with HTTP exchanges, Wireloom sources, rendered SVGs and policy inputs matching the contracts (Principle XIV)
+- [X] T120 Verify migrations `058` and `059` and their design are documented (Principle IX)
+- [X] T121 Verify the design-system review was completed and `SegmentedControl` is the only new universal component (Principle XI)
+- [X] T122 Verify spec.md links concrete journeys for every user-facing flow, with HTTP exchanges, Wireloom sources, rendered SVGs and policy inputs matching the contracts (Principle XIV)
 - [ ] T123 Verify E2E tests exist in `tests/e2e/` for US1.1–US6.5, were written before implementation with realistic expectations, and contain no placeholder failures, `XIt`/`PIt`/`Skip()` or red-phase comments (Principle XIII)
-- [ ] T124 Verify Playwright tests were added in `tests/e2e/frontend/`, the per-service tests stay green, and screenshots were captured for States A–E and US5.2 (Principle XIII, SC-004)
-- [ ] T125 Verify the observability contract holds: no new span, attribute or metric; grant audit records Full intent; agent audit records the Consent Granularity (Principle XV, SR-004)
+- [X] T124 Verify Playwright tests were added in `tests/e2e/frontend/`, the per-service tests stay green, and screenshots were captured for States A–E and US5.2 (Principle XIII, SC-004)
+- [X] T125 Verify the observability contract holds: no new span, attribute or metric; grant audit records Full intent; agent audit records the Consent Granularity (Principle XV, SR-004)
 
 ### Implementation Phase Verification
 
 **Feature Scope**:
-- [ ] T126 Verify unrelated remediation is excluded and user-approved issue URLs appear only under Future Work
+- [X] T126 Verify unrelated remediation is excluded and user-approved issue URLs appear only under Future Work
 
 **API & Documentation** (Principles IV, X):
-- [ ] T127 [P] Verify the handlers match OpenAPI 2.3.0 and Admin 4.1.0 exactly, including every `400` row (contract tests T014 and T015 pass)
-- [ ] T128 [P] Verify `docs/api/enduser-api.md` and `docs/reference/api.md` describe 2.3.0 and 4.1.0
+- [X] T127 [P] Verify the handlers match OpenAPI 2.3.0 and Admin 4.1.0 exactly, including every `400` row (contract tests T014 and T015 pass)
+- [X] T128 [P] Verify `docs/api/enduser-api.md` and `docs/reference/api.md` describe 2.3.0 and 4.1.0
 
 **Architecture & Documentation** (Principle II):
-- [ ] T129 Verify `ARCHITECTURE.md` reflects the grant entry shape, the agent's Consent Granularity, the view and both API versions
-- [ ] T130 [P] Verify the ADR is Accepted, named `YYYYMMDD-HHMMSS-consent-capability-selection.md`, referenced by its full file stem, and agrees with the code
+- [X] T129 Verify `ARCHITECTURE.md` reflects the grant entry shape, the agent's Consent Granularity, the view and both API versions
+- [X] T130 [P] Verify the ADR is Accepted, named `YYYYMMDD-HHMMSS-consent-capability-selection.md`, referenced by its full file stem, and agrees with the code
 
 **Configuration** (Principle VII):
-- [ ] T131 [P] Verify that no broker or ExtProc configuration and no Helm value changed
+- [X] T131 [P] Verify that no broker or ExtProc configuration and no Helm value changed
 
 **Database & Persistence** (Principle IX):
-- [ ] T132 [P] Verify migrations `058` and `059` follow sequential numbering after `057`, are atomic in both directions, and list explicit columns
-- [ ] T133 [P] Verify the migration integration tests pass (apply, refused `058` down, round trips, both Go/SQL parity tests)
-- [ ] T134 [P] Verify the PostgreSQL repository paths for the view, the `full` member and `consent_granularity` are integration-tested, and the memory adapters match them
+- [X] T132 [P] Verify migrations `058` and `059` follow sequential numbering after `057`, are atomic in both directions, and list explicit columns
+- [X] T133 [P] Verify the migration integration tests pass (apply, refused `058` down, round trips, both Go/SQL parity tests)
+- [X] T134 [P] Verify the PostgreSQL repository paths for the view, the `full` member and `consent_granularity` are integration-tested, and the memory adapters match them
 
 **Security** (Principles I, III):
-- [ ] T135 Verify fail-closed behavior (SR-003, FR-012, FR-015):
+- [X] T135 Verify fail-closed behavior (SR-003, FR-012, FR-015):
       - every invalid selection fails closed without widening;
       - Full intent arises only from a Full marker or a Full-equal capability-form selection, never from an included-service request;
       - a missing mandatory capability fails closed.
-- [ ] T136 [P] Verify no cryptography was added
-- [ ] T137 [P] Verify grant and agent audit events record Full intent and the Consent Granularity as such, following `coding-standards/LOGGING.md` (SR-004)
+- [X] T136 [P] Verify no cryptography was added
+- [X] T137 [P] Verify grant and agent audit events record Full intent and the Consent Granularity as such, following `coding-standards/LOGGING.md` (SR-004)
 
 **Coding Standards** (Principle XV):
-- [ ] T138 Verify added or modified code follows each applicable standard in `coding-standards/` and its review checklist
-- [ ] T139 Verify the required tests exist: Full-intent logging, Consent Granularity audit fields, and `TestLoggedPrincipalsAreTyped`
-- [ ] T140 Verify no automated standard check is disabled or suppressed
+- [X] T138 Verify added or modified code follows each applicable standard in `coding-standards/` and its review checklist
+- [X] T139 Verify the required tests exist: Full-intent logging, Consent Granularity audit fields, and `TestLoggedPrincipalsAreTyped`
+- [X] T140 Verify no automated standard check is disabled or suppressed
 
 **Architecture Patterns** (Principle VI):
-- [ ] T141 Verify the domain boundaries:
+- [X] T141 Verify the domain boundaries:
       - selection rules and Full resolution live only in `internal/domain/capability/rules.go`, and Consent Granularity derivation lives only in the `agents` domain;
       - `consent.Service` enforces the selection invariants;
       - handlers only decode and render;
@@ -582,17 +582,17 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 
 **Testing** (Principle VIII):
 - [ ] T142 Verify unit tests were written first in red-green cycles and drive the design
-- [ ] T143 Verify tests changed minimally during implementation
-- [ ] T144 Verify the unit, integration and Vitest suites cover every rule, resolution path, derivation and derived view
-- [ ] T145 Verify no Bash script validates code correctness
+- [X] T143 Verify tests changed minimally during implementation
+- [X] T144 Verify the unit, integration and Vitest suites cover every rule, resolution path, derivation and derived view
+- [X] T145 Verify no Bash script validates code correctness
 
 **E2E Acceptance Testing** (Principle XIII):
-- [ ] T146 Verify each `It()` maps to exactly one scenario and carries a comment reference to it, in a `Describe` → `Context` → `It` hierarchy following `tests/e2e/README.md`
-- [ ] T147 Verify E2E tests changed minimally during implementation (fixture adjustments only) and now pass
+- [X] T146 Verify each `It()` maps to exactly one scenario and carries a comment reference to it, in a `Describe` → `Context` → `It` hierarchy following `tests/e2e/README.md`
+- [X] T147 Verify E2E tests changed minimally during implementation (fixture adjustments only) and now pass
 - [ ] T148 Run the full E2E suite with `just test-e2e` (backend, ExtProc and frontend; all must pass)
 
 **Frontend** (Principle XI):
-- [ ] T149 Verify the capability-screen components use design-system primitives and semantic tokens, with no custom CSS that bypasses tokens
+- [X] T149 Verify the capability-screen components use design-system primitives and semantic tokens, with no custom CSS that bypasses tokens
 - [ ] T150 Verify `SegmentedControl` has a Storybook story with no a11y addon violations
 - [ ] T151 Verify WCAG 2.1 AA: contrast, the Partly description, announced locked checkboxes, and keyboard operation of every control
 
