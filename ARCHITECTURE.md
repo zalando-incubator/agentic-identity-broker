@@ -1257,10 +1257,13 @@ Each retention run fixes its cutoff from the clock that assigns `recorded_at`. P
 
 The consent package declares `GrantRevoked` for `consent.grant.revoked`, the first stored event. Consent uses the same event whether refresh cleanup succeeds or fails. The scope is broker-only storage and retention, without a reader API, UI, or SSF delivery.
 
+Consent reads the operator-defined names of the agent, granted permission sets, and included services in one read after grant deletion. It stores the names as Event References in the audit record. Missing objects and failed reads leave no reference. Later renames and deletions do not change stored names.
+
 A process stop between commit and logging can lose the event without a failure metric. A timed-out append has an unknown outcome and can still commit. These are accepted limits, not transactional delivery guarantees.
 
 Non-functional requirements remain in the [success criteria](specs/20261118-125900-domain-event-ledger/spec.md#success-criteria-mandatory), [configuration contract](specs/20261118-125900-domain-event-ledger/contracts/configuration.md), [storage and retention contract](specs/20261118-125900-domain-event-ledger/contracts/ports.md), and [observability contract](specs/20261118-125900-domain-event-ledger/contracts/observability.md).
 [20261118-125900-domain-events-as-typed-log-records](adrs/20261118-125900-domain-events-as-typed-log-records.md) governs principal policy, post-commit persistence, and the accepted loss window.
+[20261202-115313-domain-event-references](adrs/20261202-115313-domain-event-references.md) governs reference shape, limits, and consumer disclosure.
 
 ## 5. External Integrations / APIs
 
@@ -1427,6 +1430,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261127-130441-object-labels-annotations.md](adrs/20261127-130441-object-labels-annotations.md) | Accepted | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts: strict decoding, reserved prefix, write semantics, migrations `051` and `052`, and no runtime effect. Extends ADR `047-unique-agent-external-id-reconcile` |
 | [20261202-083036-service-put-keeps-stored-client-secret.md](adrs/20261202-083036-service-put-keeps-stored-client-secret.md) | Accepted | Admin API `3.2.0` keeps an eligible stored client secret on PUT when the client ID, issuer, and resolved token endpoint stay the same. Partly supersedes `036-public-client-token-endpoint-auth` and `041-oauth2-client-secret-file-overrides` |
 | [20261118-125900-domain-events-as-typed-log-records.md](adrs/20261118-125900-domain-events-as-typed-log-records.md) | Accepted | Typed audit log records; policy-rendered post-commit ledger projection; append and retention only |
+| [20261202-115313-domain-event-references.md](adrs/20261202-115313-domain-event-references.md) | Accepted | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records` |
 
 ## 11. Project Identification
 
@@ -1748,6 +1752,8 @@ As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires,
 **Domain Event Definition**: An immutable declaration of an event identifier and its authoritative owner-visibility permission, represented by `domainevent.Definition`. The service logs the definition under `event` to make the record eligible for the ledger. For example, the consent package declares `consent.GrantRevoked` once with identifier `consent.grant.revoked` and explicit owner visibility.
 
 **Domain Event Occurrence**: One recorded instance of a domain event. `model.DomainEvent` is its ledger representation. The handler mints an `id.DomainEventID` (UUIDv7) to identify each occurrence separately from its event type.
+
+**Event Reference**: An entry in the `references` attribute of a typed audit record. It identifies a related object by type and typed ID and records its operator-defined display name. It does not describe relationships between objects or grant access to the record.
 
 **Domain Event Ledger**: The post-commit projection of audit records that carry a typed Domain Event Definition. It adds no event bus, recorder API, or transactional guarantee. The `DomainEventAppender` and `DomainEventRetention` ports expose append and retention deletion, not updates or reads. See the [ledger design](#43-domain-event-ledger) and [20261118-125900-domain-events-as-typed-log-records](adrs/20261118-125900-domain-events-as-typed-log-records.md).
 

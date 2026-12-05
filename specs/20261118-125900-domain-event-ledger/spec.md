@@ -16,7 +16,7 @@ In scope:
 
 - The domain event definition type and the ledger handler in the logger chain (ADR 20261118-125900-domain-events-as-typed-log-records).
 - One ledger table with a flexible attribute document, repository ports, and both storage adapters.
-- Append and retention ports only. Read ports belong to the future features that consume them.
+- Append and retention ledger ports only. Ledger-row read ports belong to the future features that consume them.
 - Retention: the broker deletes rows that are older than a configured period. It does not depend
   on any event type.
 - The first domain event selected for the ledger: `consent.grant.revoked`.
@@ -62,6 +62,8 @@ ledger table. The test needs no consumer API.
 1. **Given** the ledger is enabled and Alice has created a grant for an agent, **When** Alice
    revokes the grant, **Then** the ledger has exactly one row for `consent.grant.revoked`.
    The row has Alice as principal and actor, the broker's trace ID for the request, and the agent ID and grant ID as attributes.
+   The row names the agent, granted permission sets, and included services in `references`.
+   Later renames and deletions leave the row unchanged, as required by [20261202-115313-domain-event-references](../../adrs/20261202-115313-domain-event-references.md).
    The grant creation audit record has no typed definition and adds no row.
 2. **Given** the ledger is enabled and Alice has revoked her grant for an agent, **When** Alice
    revokes the grant again and receives `404`, **Then** the ledger still has exactly one row.
@@ -182,6 +184,11 @@ The record on stdout, as LOGGING.md prescribes. It is the same with the ledger o
       "included_service_ids": ["880e8400-e29b-41d4-a716-446655440002"]
     }
   ],
+  "references": [
+    {"type": "agent", "id": "550e8400-e29b-41d4-a716-446655440000", "display_name": "Data Analysis Assistant"},
+    {"type": "permission_set", "id": "770e8400-e29b-41d4-a716-446655440001", "display_name": "GitHub Read Access"},
+    {"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "GitHub"}
+  ],
   "revoked_at": "2026-11-12T10:15:00.123Z",
   "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
   "actor": "alice@example.com"
@@ -200,10 +207,13 @@ The record on stdout, as LOGGING.md prescribes. It is the same with the ledger o
 | `principal` | `alice@example.com` |
 | `actor` | `alice@example.com` |
 | `trace_id` | `4bf92f3577b34da6a3ce929d0e0e4736` |
-| `attributes` | `{"agent_id": "550e8400-…", "grant_id": "990e8400-…", "granted_permission_sets": [{"permission_set_id": "770e8400-…", "included_service_ids": ["880e8400-…"]}], "revoked_at": "2026-11-12T10:15:00.123Z"}` |
+| `attributes` | `{"agent_id": "550e8400-…", "grant_id": "990e8400-…", "granted_permission_sets": [{"permission_set_id": "770e8400-…", "included_service_ids": ["880e8400-…"]}], "references": [{"type": "agent", "id": "550e8400-…", "display_name": "Data Analysis Assistant"}, {"type": "permission_set", "id": "770e8400-…", "display_name": "GitHub Read Access"}, {"type": "service", "id": "880e8400-…", "display_name": "GitHub"}], "revoked_at": "2026-11-12T10:15:00.123Z"}` |
 
 `occurred_at` preserves the record's instant at PostgreSQL's microsecond precision: `.123456789Z`
 becomes `.123456Z` by truncation, not rounding. See [timestamp precision](./data-model.md#timestamp-precision).
+
+When an operator later renames the agent to *Research Assistant* and deletes it, the stored row
+still contains *Data Analysis Assistant* and the original agent ID.
 
 **Step 5 — 10:16:00: Alice revokes the grant again**
 
@@ -401,6 +411,11 @@ The row contains the request identities and the full deletion audit snapshot:
         "permission_set_id": "770e8400-e29b-41d4-a716-446655440001",
         "included_service_ids": ["880e8400-e29b-41d4-a716-446655440002"]
       }
+    ],
+    "references": [
+      {"type": "agent", "id": "550e8400-e29b-41d4-a716-446655440000", "display_name": "Data Analysis Assistant"},
+      {"type": "permission_set", "id": "770e8400-e29b-41d4-a716-446655440001", "display_name": "GitHub Read Access"},
+      {"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "GitHub"}
     ],
     "revoked_at": "2026-11-12T10:25:00.123456789Z",
     "refresh_cleanup": "failed"
