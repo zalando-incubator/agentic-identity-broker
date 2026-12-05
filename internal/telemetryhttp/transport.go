@@ -86,7 +86,7 @@ func (b *spanBody) Close() error {
 
 func (b *spanBody) finish(err error, kind string) {
 	b.once.Do(func() {
-		if err != nil && err != io.EOF {
+		if err != nil && !errors.Is(err, io.EOF) {
 			recordFailure(b.span, err, kind, "HTTP response failed")
 		}
 		b.span.End()

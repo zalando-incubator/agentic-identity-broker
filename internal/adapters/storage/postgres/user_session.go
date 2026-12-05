@@ -282,7 +282,7 @@ func (r *PostgresUserSessionRepository) Get(ctx context.Context, sessionID id.Se
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 	err = r.adapter.db.GetContext(queryCtx, &rec, query, sessionID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, storage.NewStorageError("Get", storage.ErrorKindNotFound, err, "session not found")
 	}
 	if err != nil {
@@ -306,7 +306,7 @@ func (r *PostgresUserSessionRepository) FindByPrincipalAndService(ctx context.Co
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 	err = r.adapter.db.GetContext(queryCtx, &rec, query, principal, serviceID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil // Not found is not an error
 	}
 	if err != nil {
@@ -426,7 +426,7 @@ func (r *PostgresUserSessionRepository) ListByPrincipal(ctx context.Context, pri
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 	err = r.adapter.db.SelectContext(queryCtx, &records, query, principal)
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, r.wrapError(err, "ListByPrincipal")
 	}
 	sessions := make([]*storage.UserSession, len(records))
@@ -505,7 +505,7 @@ func (r *PostgresUserSessionRepository) ListActiveByPrincipal(ctx context.Contex
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 	err = r.adapter.db.SelectContext(queryCtx, &records, query, principal)
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, r.wrapError(err, "ListActiveByPrincipal")
 	}
 	sessions := make([]*storage.UserSession, len(records))
@@ -643,7 +643,7 @@ func (r *PostgresUserSessionRepository) CountSessionsByExpiry(ctx context.Contex
 
 // Helper function to wrap errors into StorageError
 func (r *PostgresUserSessionRepository) wrapError(err error, operation string) error {
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return storage.NewStorageError(operation, storage.ErrorKindNotFound, err, "not found")
 	}
 	if errors.Is(err, context.DeadlineExceeded) {

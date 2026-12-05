@@ -14,3 +14,17 @@ func Unclosed(client *http.Client, request *http.Request) error {
 	_, err := client.Do(request) // want bodyclose `response body must be closed`
 	return err
 }
+
+type notFoundError struct{}
+
+func (*notFoundError) Error() string { return "not found" }
+
+var errStopped = &notFoundError{}
+
+func Compared(err error) bool {
+	if err == errStopped { // want errorlint `comparing with == will fail on wrapped errors`
+		return true
+	}
+	_, ok := err.(*notFoundError) // want errorlint `type assertion on error will fail on wrapped errors`
+	return ok
+}

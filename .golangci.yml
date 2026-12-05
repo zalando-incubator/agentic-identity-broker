@@ -12,6 +12,7 @@ linters:
   enable:
     - bodyclose
     - depguard
+    - errorlint
     - forbidigo
     - gocritic
     - nilerr
@@ -67,6 +68,11 @@ linters:
               desc: ExtProc must not import internal/adapters/telemetry (ADR 027, coding-standards/OPENTELEMETRY.md section 1).
             - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id
               desc: ExtProc must not import internal/domain/id (ADR 027, coding-standards/LOGGING.md section 5.1).
+    # Compare and convert errors with errors.Is and errors.AsType. The %w check is off: a change
+    # from %v to %w makes the cause a part of the API of the error, and that is a decision for
+    # each call.
+    errorlint:
+      errorf: false
     forbidigo:
       analyze-types: true
       forbid:
@@ -188,6 +194,7 @@ linters:
       - path: (^(tests|mocks)/|_test\.go$)
         linters:
           - bodyclose
+          - errorlint
           - nilerr
 
       # Existing violations. Remove each rule when the change that fixes it lands, so that the

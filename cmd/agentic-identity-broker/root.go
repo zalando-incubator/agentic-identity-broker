@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -281,7 +282,7 @@ func run(cmd *cobra.Command, args []string) error {
 
 	// Wait for servers to finish
 	<-done
-	if startErr != nil && startErr != context.Canceled {
+	if startErr != nil && !errors.Is(startErr, context.Canceled) {
 		logger.Error("server error", "error", startErr)
 		return fmt.Errorf("server error: %w", startErr)
 	}
