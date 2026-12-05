@@ -96,6 +96,7 @@ The three readers keep reading only the view: `CountAgentsByPrincipalAndServiceI
 3. Explicit IDs must be non-empty, have no duplicates, be a subset of `effective`, and include every capability in `effective` that is mandatory. Otherwise the request fails with `ErrInvalidCapabilitySelection`, naming the set and the first offending ID.
 4. When capability-form IDs equal `effective` as a set, the stored entry is Full intent (Q2). `{"full": true}` is always stored as Full intent. An included-service request is stored as its derived explicit IDs, even when they equal `effective` (FR-015, R16).
 5. An optional set with no entry in the request is switched off. A mandatory set must be present (existing `ErrMissingMandatoryPS`).
+6. The included-service form derives its explicit IDs with the capability model's FR-010 rule and then passes them through the same `ValidateSelection`. Its form-specific code only decodes and derives, so the subset and mandatory invariant has one grant-time implementation for both forms.
 
 The included services that later checks need (`ValidateSubmission`, `validateRequestedServices`) are taken from the resolved selection, through `capability.IncludedServices`. `grantMatchesRequest` compares the stored forms, so re-approving an unchanged Full selection is still a no-op.
 
@@ -107,6 +108,8 @@ The included services that later checks need (`ValidateSubmission`, `validateReq
 
 - **Exchange and permit**: a new pure check `servicescope.FirstMissingMandatoryCapability(agent, resolvedEntries, sets, defs)` returns the first capability that is mandatory in `EffectiveWithinRequirements` and absent from an explicit entry. `Cover` treats it like a stale capability: `CoveragePermissionSetMissing`. `resolveGrantCoverage` maps it to the existing `access_denied` with detail `grant_permission_set_missing`, the consent `error_uri` and `Diagnostic.WithCapability(missing ID)`.
 - **OAuth2 authorize and impersonation**: `consent.CheckConsent` runs the same check after the undeclared check and returns a new internal reason `ports.ConsentMandatoryCapabilityMissing`. `oauth2.Service` handles it like `ConsentPermissionSetUndeclared`, so the user goes to the consent screen. Impersonation treats it as consent required, as for an undeclared set.
+
+**Wire meaning**: `grant_permission_set_missing` now means "a grant entry no longer satisfies its set": a capability has left the set, or an explicit entry lacks a capability that is now mandatory. The GrantedPermissionSetEntry glossary entry lists both triggers (T005).
 
 **Rationale**: FR-012 requires the stale-capability response. Reusing `grant_permission_set_missing` keeps the AuthZEN denial enum and the `/oauth2/token` contract unchanged, which is the capability model's R7 precedent. A Full entry never trips the check, because it resolves to the current effective list.
 
@@ -130,6 +133,8 @@ The included services that later checks need (`ValidateSubmission`, `validateReq
 - The requested-service group keeps its heading, which names the requested service. That is the agent's own request and the user must know which login it needs. It is an explicit exception to FR-001's "no service names on the permissions card", which applies to permission-set rows and capability checkboxes. The exception needs approval (decision D4), and FR-001 then gets one sentence naming it.
 - Coverage moves to capability granularity. The broker computes `covering_capabilities[].supplied_required_scopes` with the same `ForIncludedServices` contribution rule per capability. The SPA's gate unions the supplied scopes of the checked capabilities in included covering sets. The server-side `validateRequestedServices` stays authoritative and evaluates the resolved selection (R6).
 
+- **Candidate Usability**: on the capability screen, a covering set's candidate is the contribution of its selected capabilities, not of the whole set. The glossary entry is revised to say so (T005); on the per-service screen it keeps its per-set meaning.
+
 **Rationale**: Removing the heading would hide which login the agent requested. Keeping per-set coverage would let a user uncheck the one capability that supplies the requested scope while the gate still showed "Permission set on".
 
 ## R10. Consent screen and delegation detail in the SPA (FR-001–FR-007)
@@ -137,6 +142,7 @@ The included services that later checks need (`ValidateSubmission`, `validateReq
 **Decision**:
 
 - **Consent Granularity** (R16): everything in this section applies to agents in the `capabilities` granularity. For `services` agents, `AgentGrantDetailPage` renders today's per-service screen unchanged, and the My Agent Delegations card keeps opening `/agents/:agentId`.
+- **Naming**: "Delegation" is the user-facing name of a UserGrant, as in My Agent Delegations, so the summary page is the delegation detail (`DelegationDetailPage`) while `AgentGrantDetailPage` stays the consent screen. The derived view is called *withheld* in the design; its on-screen label is "Not granted".
 - **Separate delegation detail route** (decision D5): a new SPA route `/delegations/:agentId` (`DelegationDetailPage`) renders State E: granted capabilities by group, the derived preset, "Not granted", the "Fixed at approval" note, connected accounts with Login for "Not connected" services, the validity, **Revoke All Access** and **Change permissions** (FR-007). My Agent Delegations (`ConsentOverviewPage`) links the cards of `capabilities` agents there.
   - `/agents/:agentId` (`AgentGrantDetailPage`) stays the consent screen in every case. **Change permissions** navigates to it, and it rebuilds the selection from `capability_selections` (US4.2), as it pre-fills from the stored grant today.
   - **Rationale**: every flow that sends a user to consent already targets `/agents/:agentId` and needs the form, not a summary: the consent `error_uri` of token exchange and the permit (including US5.3), the incremental-authorization `session_token` entry, and the return from an account login with a restored selection. A summary mode on that route would need fragile rules about when to skip it.

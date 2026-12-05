@@ -155,7 +155,7 @@ internal/adapters/storage/{memory,postgres}/agent_repository.go   # store and re
 internal/adapters/http/handlers/admin/agents_handler.go  # decode and render consent_granularity
 internal/domain/capability/rules.go                      # EffectiveWithinRequirements (moved), ValidateSelection,
                                                          # IsFullSelection, ResolveGrantEntries, MissingMandatory
-internal/domain/capability/service.go                    # GroupNames (cached)
+internal/domain/capability/service.go                    # GroupNames from the existing capability cache
 internal/domain/consent/service.go                       # selection forms, ErrInvalidCapabilitySelection, read models
 internal/domain/consent/check.go                         # resolve entries, ConsentMandatoryCapabilityMissing
 internal/domain/oauth2server/service_scopes.go           # receives resolved entries from VerifyAgentAccess (test only)
@@ -235,7 +235,7 @@ tests/e2e/fixtures/capabilities.go                       # Workspace Assistant, 
 | **Phase N** | Constitution compliance verification | **MANDATORY** |
 
 - [x] Phase 0 (refactoring): include, as above.
-- [x] Phase 2.7 (entity boilerplate): skip, because there is no new entity, port or route.
+- [x] Phase 2.7 (entity boilerplate): skip, because there is no new entity, port or route on the broker. The only new route is the SPA route `/delegations/:agentId` (D5).
 
 ## Testing Strategy
 
@@ -307,7 +307,7 @@ Each state also asserts SC-002: no permission-set row contains a service display
 - **Storage**: `UserGrant.Validate` for both forms and `Copy`; the memory adapter's Full resolution.
 - **Handlers**: decoding of both request forms and every `400`; response key sets (contracts/enduser-api.md § 5).
 - **SPA**:
-  - Vitest for `capabilitySelection.ts`, `SegmentedControl`, `PermissionSetCard`, `PermissionSetsList`, `DelegationSummary`, `DelegationDetailPage` and the overview link;
+  - Vitest for `capabilitySelection.ts`, `SegmentedControl`, `CapabilitySetCard`, `CapabilitySetsList`, `DelegationSummary`, `DelegationDetailPage` and the overview link;
   - accessibility checks for the switch's Partly description, the locked checkboxes and keyboard operation of the preset control.
 
 ### Integration tests

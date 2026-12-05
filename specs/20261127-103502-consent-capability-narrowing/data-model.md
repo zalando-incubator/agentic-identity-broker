@@ -58,7 +58,7 @@ Every rule below is pure and has one owner. Consumers never re-implement one.
 | `CapabilitySelectionView` (per granted set) | `Full`, `GrantedCapabilityIDs` (resolved) | Grant response `capability_selections` |
 | `CoveringCapability` (per requested service and covering set) | `CapabilityID`, `SuppliedRequiredScopes` | `requested_service_coverage[].covering_permission_sets[].covering_capabilities[]` |
 
-Group names come from a narrow domain interface `capability.GroupNames` (`GroupNames(ctx, []id.CapabilityGroupID) (map[id.CapabilityGroupID]string, error)`). `capability.Service` implements it over the existing `CapabilityGroupRepository.Get`, with the same 60 s TTL cache as its `Resolver`, and `internal/app/builder.go` injects it into `consent.Service`. No repository method is added.
+Group names come from a narrow domain interface `capability.GroupNames` (`GroupNames(ctx, []id.CapabilityGroupID) (map[id.CapabilityGroupID]string, error)`). `capability.Service` implements it from its existing `Resolver` cache: each cached capability entry also holds its group's name, loaded through `CapabilityGroupRepository.Get` on a miss and dropped by the same invalidation that a group update already applies to its capabilities. There is no second cache. `internal/app/builder.go` injects it into `consent.Service`. No repository method is added.
 
 ## Derived views (SPA only, never stored)
 
@@ -73,7 +73,7 @@ Computed in `web/src/components/consent/capabilitySelection.ts` from the agent d
 | **Keeps write access** | An included set whose selection under Read-only mode keeps a mandatory capability with `read_only == false`; names those capabilities (FR-005) |
 | **Services to connect** | Union of `service_ids` of the selected capabilities in included sets (FR-006) |
 | **Fixed at approval** | Delegation detail: a non-Full stored selection that equals the Full preset (FR-007, Q3) |
-| **Withheld** | Offered capabilities of a granted set that the resolved selection lacks (FR-007) |
+| **Withheld** | Offered capabilities of a granted set that the resolved selection lacks; shown under the label "Not granted" (FR-007) |
 
 ```mermaid
 stateDiagram-v2
@@ -102,5 +102,5 @@ stateDiagram-v2
 
 ## Glossary (`ARCHITECTURE.md`)
 
-- **Add**: Read-only Mode, Capability Preset, Full Intent, Consent Granularity.
-- **Revise**: GrantedPermissionSetEntry (explicit IDs or Full intent), Effective Capability (the within-requirements form used by consent and Full intent), Capability (`read_only` stays unverified, but Read-only Mode acts on it and withholds optional write capabilities only).
+- **Add**: Read-only Mode, Capability Preset (with the Full preset as a screen state), Full Intent (the stored widening contract), Consent Granularity, Offered Capability (the output of `EffectiveWithinRequirements`), Capability Selection.
+- **Revise**: GrantedPermissionSetEntry (explicit IDs or Full intent; `grant_permission_set_missing` also covers a missing mandatory capability), Candidate Usability (per selected capabilities on the capability screen), UserGrant (Delegation as its user-facing name), Capability (`read_only` stays unverified, but Read-only Mode acts on it and withholds optional write capabilities only).
