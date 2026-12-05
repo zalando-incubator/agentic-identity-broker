@@ -10,9 +10,11 @@ version: "2"
 
 linters:
   enable:
+    - bodyclose
     - depguard
     - forbidigo
     - gocritic
+    - nilerr
     - nolintlint
     - sloglint
     - telemetrylint
@@ -174,6 +176,13 @@ linters:
         linters:
           - sloglint
         text: '"action" key is forbidden'
+
+      # These code-quality linters check production code. Test code and test support code are
+      # out of their scope (issue #653).
+      - path: (^(tests|mocks)/|_test\.go$)
+        linters:
+          - bodyclose
+          - nilerr
 
       # Existing violations. Remove each rule when the change that fixes it lands, so that the
       # rule then holds for the whole repository.

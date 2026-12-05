@@ -616,7 +616,7 @@ func (s *ThirdpartyOAuth2ProviderService) Get(
 			"service_id", entity.ID,
 			"error_kind", "decryption_failed",
 			"dependency", "encryption")
-		return entity, nil
+		return entity, nil //nolint:nilerr // the entity keeps its encrypted secret, and the warning records the failure
 	}
 	return dec, nil
 }
