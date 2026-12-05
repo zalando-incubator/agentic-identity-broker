@@ -20,6 +20,8 @@ type UserGrantRepository struct {
 	byPrincipalAndAgent map[string]id.GrantID             // "principal:agent_id" -> ID
 	grantIDsByAgent     map[id.AgentID][]id.GrantID       // agent_id -> []grant_id (for cascade delete)
 	capabilities        ports.CapabilityRepository        // derives granted services for service lookups
+	agents              ports.AgentRepository             // resolves Full intent for service lookups
+	permissionSets      ports.PermissionSetRepository     // resolves Full intent for service lookups
 }
 
 // NewUserGrantRepository creates a new in-memory user grant repository.
@@ -34,6 +36,18 @@ func NewUserGrantRepository() *UserGrantRepository {
 // WithCapabilityRepository sets the capability repository for service-based lookups.
 func (r *UserGrantRepository) WithCapabilityRepository(capabilities ports.CapabilityRepository) *UserGrantRepository {
 	r.capabilities = capabilities
+	return r
+}
+
+// WithAgentRepository sets the agent repository that Full intent resolution reads.
+func (r *UserGrantRepository) WithAgentRepository(agents ports.AgentRepository) *UserGrantRepository {
+	r.agents = agents
+	return r
+}
+
+// WithPermissionSetRepository sets the permission-set repository that Full intent resolution reads.
+func (r *UserGrantRepository) WithPermissionSetRepository(permissionSets ports.PermissionSetRepository) *UserGrantRepository {
+	r.permissionSets = permissionSets
 	return r
 }
 
@@ -352,7 +366,11 @@ func (r *UserGrantRepository) grantReferencesService(ctx context.Context, grant 
 	if r.capabilities == nil {
 		return false
 	}
-	for _, entry := range grant.GrantedPermissionSets {
+	entries, ok := r.resolveEntries(ctx, grant)
+	if !ok {
+		return false
+	}
+	for _, entry := range entries {
 		capabilities, err := r.capabilities.GetByIDs(ctx, entry.GrantedCapabilityIDs)
 		if err != nil {
 			return false
@@ -363,6 +381,38 @@ func (r *UserGrantRepository) grantReferencesService(ctx context.Context, grant 
 	}
 
 	return false
+}
+
+// resolveEntries returns the grant's entries with Full intent resolved by the same rule as the
+// PostgreSQL view. It reports false when a lookup the resolution needs fails.
+func (r *UserGrantRepository) resolveEntries(ctx context.Context, grant *storage.UserGrant) ([]storage.GrantedPermissionSetEntry, bool) {
+	if !slices.ContainsFunc(grant.GrantedPermissionSets, func(entry storage.GrantedPermissionSetEntry) bool { return entry.Full }) {
+		return grant.GrantedPermissionSets, true
+	}
+	if r.agents == nil || r.permissionSets == nil {
+		return nil, false
+	}
+	agent, err := r.agents.Get(ctx, grant.AgentID)
+	if err != nil {
+		return nil, false
+	}
+	setIDs := make([]id.PermissionSetID, 0, len(grant.GrantedPermissionSets))
+	for _, entry := range grant.GrantedPermissionSets {
+		setIDs = append(setIDs, entry.PermissionSetID)
+	}
+	resolvedSets, err := r.permissionSets.GetByIDs(ctx, setIDs)
+	if err != nil {
+		return nil, false
+	}
+	sets := make(map[id.PermissionSetID]*storage.PermissionSet, len(resolvedSets))
+	for _, set := range resolvedSets {
+		sets[set.ID] = set
+	}
+	definitions, err := r.capabilities.GetByIDs(ctx, capability.ReferencedIDs(resolvedSets, grant.GrantedPermissionSets))
+	if err != nil {
+		return nil, false
+	}
+	return capability.ResolveGrantEntries(agent, grant.GrantedPermissionSets, sets, capability.NewDefinitions(definitions)), true
 }
 
 // CountActiveGrantsReferencingCapability counts active grants that hold capabilityID.
