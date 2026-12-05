@@ -643,7 +643,7 @@ FR-001 to FR-007 apply to agents whose Consent Granularity is `capabilities` (FR
 - **FR-004**: On first consent, the capabilities in the agent entry's list MUST start checked, and mandatory ones MUST be locked on. When an approved set's selection equals its Full preset, the grant MUST store that set's entry as Full intent, not as explicit capability IDs. This holds whether the request carries a Full marker or the explicit IDs, and however the user reached the selection. Any other selection, including Read-only, MUST be stored as explicit capability IDs. FR-015 is the one exception to storing a Full-equal selection as Full intent. No migration converts stored explicit-ID entries to Full intent. They change only when the user approves again.
 - **FR-005**: When a mandatory capability that writes remains granted under Read-only mode, its set's row MUST show **Keeps write access** and name that capability.
 - **FR-006**: Connect Your Accounts MUST list exactly the services in the union of the selected capabilities' service scopes. Approve MUST require a connection only for those services.
-- **FR-007**: The delegation detail page MUST summarise granted capabilities by group for each set, show the derived preset state, list withheld capabilities, and show connected accounts separately. An explicit-ID entry that equals the Full preset MUST show **Full** with the note "Fixed at approval. New capabilities need your approval". Connected accounts MUST list every service that the granted capabilities need, including those that Full intent resolves to. A service without a connection MUST show "Not connected" with a Login action. **Change permissions** MUST rebuild the consent screen's selection from the stored grant.
+- **FR-007**: The delegation detail page MUST summarise granted capabilities by group for each set, show the derived preset state, list withheld capabilities, and show connected accounts separately. An explicit-ID entry that equals the Full preset MUST show the **Full** preset with the note "Fixed at approval. New capabilities need your approval". Connected accounts MUST list every service that the granted capabilities need, including those that Full intent resolves to. A service without a connection MUST show "Not connected" with a Login action. **Change permissions** MUST rebuild the consent screen's selection from the stored grant.
 
 **Grant**
 
@@ -666,8 +666,8 @@ This feature adds no entity. It uses Feature 1's Capability, Capability Group, C
 
 **Value Objects**:
 
-- **Capability Preset** (Read-only, Full, Custom): Derived per set from the read-only flags, the effective requirements and the selection. Read-only and Custom are never stored. Full is stored as Full intent (FR-004).
-- **Full intent**: A granted set entry's marker meaning "every capability that the agent's entry lists, within the agent's service requirements". It resolves at read time (FR-011).
+- **Capability Preset** (Read-only, Full, Custom): Derived per set from the read-only flags, the effective requirements and the selection. It is a screen state, never stored. Approving a set at the **Full preset** stores **Full intent** (FR-004), but the two stay distinct: the preset describes a selection, and the delegation detail can show the Full preset for an explicit entry that is not Full intent (FR-007).
+- **Full intent**: The stored widening contract, distinct from the Full preset. A granted set entry's marker meaning "every capability that the agent's entry lists, within the agent's service requirements". It resolves at read time (FR-011).
 - **Read-only Mode state** (on, off, Partly): Derived across all included sets.
 - **Consent Granularity** (`services`, `capabilities`): An agent attribute that selects the consent screen. It is derived from the agent's definition unless an operator sets it (FR-014). Despite its name, it only chooses the screen: it never changes how a grant is stored or what it means (FR-015, FR-016).
 
@@ -682,11 +682,11 @@ stateDiagram-v2
   Custom --> Full: selection equals Full preset
 ```
 
-*New glossary terms for `ARCHITECTURE.md`: Read-only Mode, Capability Preset, Full intent, Consent Granularity.*
+*New glossary terms for `ARCHITECTURE.md`: Read-only Mode, Capability Preset, Full intent, Consent Granularity, Offered Capability (the capabilities that consent offers for an agent's set: its effective capabilities within the agent's service requirements), Capability Selection (a user's per-set choice of capabilities, distinct from including a permission set and from the selection the SPA preserves across a login). Delegation is the user-facing name of a UserGrant (My Agent Delegations, the delegation detail).*
 
 ### API Requirements
 
-- **API-001**: The end-user API (`api/enduser/openapi.yaml`) grant request and response MUST carry each set's capability selection (FR-008, FR-009). Agent detail MUST carry the data in FR-010. Delegation detail MUST expose granted and withheld capabilities.
+- **API-001**: The end-user API (`api/enduser/openapi.yaml`) grant request and response MUST carry each set's capability selection (FR-008, FR-009). Agent detail MUST carry the data in FR-010. The grant response and the agent detail together MUST let the delegation detail show granted and withheld capabilities; no separate delegation-detail endpoint is added.
 - **API-002**: The token-exchange response and the permit are unchanged from Feature 1. The permit carries the resolved capabilities of a Full intent entry and does not expose the marker. The Admin API moves from 4.0.0 to 4.1.0 only to add the optional agent member `consent_granularity` (FR-014), and the end-user agent detail exposes the same member (FR-016).
 - **API-003**: All API changes MUST follow the Zalando RESTful API Guidelines and receive stakeholder approval before implementation (Constitution IV, X).
 

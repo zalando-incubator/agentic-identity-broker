@@ -176,7 +176,7 @@ UserGrant:
           granted_capability_ids:
             type: array
             items: { type: string, format: uuid }
-            description: The capabilities the grant holds now, with Full intent resolved, in set order.
+            description: The capabilities the grant holds now, with Full intent resolved at read time, in set order. Read-only and derived; for a Full entry it is not what is stored, and clients must not send it back to keep a Full approval (send `{"full": true}` instead).
       description: Keys are granted permission set UUIDs.
 ```
 

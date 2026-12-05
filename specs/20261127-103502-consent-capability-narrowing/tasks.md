@@ -77,11 +77,17 @@ The story phases then add the capability screen, enforcement checks, the delegat
       - the per-agent Consent Granularity, its derivation rule, Admin API 4.1.0, migration `059`, and FR-015;
       - that switching an agent back to `services` is the operator's responsibility, with no warning or block, although approving again there can include capabilities the user withheld;
       - the guarded `058` down migration, with its remediation (revoke affected grants or have users approve again) as upgrade notes;
-      - the SR-002 bound on consent-screen claims.
+      - the SR-002 bound on consent-screen claims;
+      - that `{"full": true}` and a Full-equal capability list both store Full intent while the included-service form never does (FR-015), the one place where the request form decides whether a grant widens later.
+      Keep the word "narrow" out of the ADR's terms, because the glossary reserves Narrowing for Service Accounts.
       It extends the capability-model ADR and supersedes in part its § 4 marker sketch and its "until #580" limit on the included-service form (research R5, R10, R11, R12, R16, SR-002, SR-004, D2, D3, D5, D10, D11)
 - [ ] T005 [P] Update `ARCHITECTURE.md`:
-      - add Read-only Mode, Capability Preset, Full Intent and Consent Granularity to the glossary;
-      - revise GrantedPermissionSetEntry (explicit IDs or Full intent, never both) and Effective Capability (the within-requirements form used by consent and Full intent);
+      - add Read-only Mode, Capability Preset, Full Intent, Consent Granularity, Offered Capability and Capability Selection to the glossary;
+      - revise GrantedPermissionSetEntry: explicit IDs or Full intent, never both, and `grant_permission_set_missing` also fires when an explicit entry lacks a now-mandatory capability;
+      - keep Effective Capability unchanged and add Offered Capability, the within-requirements form owned by `EffectiveWithinRequirements` that consent, the presets and Full intent use;
+      - add Capability Selection, distinct from permission-set inclusion (Grant Coverage, `not_selected`) and from the SPA's preserved consent selection, and add Delegation as the user-facing name of a UserGrant;
+      - revise Candidate Usability: on the capability screen a candidate is the contribution of the selected capabilities;
+      - define the Full preset (a screen state) and Full Intent (the stored widening contract) as separate entries;
       - revise Capability: `read_only` stays unverified, but Read-only Mode now acts on it, and Read-only Mode withholds optional write capabilities only, so mandatory ones that write stay granted;
       - add the agent's Consent Granularity to the agent description;
       - describe the replaced `user_grant_included_services` view;
@@ -150,7 +156,7 @@ The story phases then add the capability screen, enforcement checks, the delegat
       (DB-001, FR-004, FR-011, research R3, R4, D2; `data-model.md` `GrantedPermissionSetEntry.Full`)
 - [ ] T018 [P] Write `tests/integration/migrations/full_intent_migration_test.go` with:
       - `TestMigration058KeepsExplicitGrants`;
-      - `TestMigration058ViewResolvesFullIntent`, a Go/SQL parity test against `capability.IncludedServices(capability.ResolveGrantEntries(…))` for an entry with a capability list, one without, service requirements that exclude a capability's service, and an undeclared set;
+      - `TestMigration058ViewResolvesFullIntent`, a Go/SQL parity test against `capability.IncludedServices(capability.ResolveGrantEntries(…))` for an entry with a capability list, one without, service requirements that exclude a capability's service, an undeclared set, and a capability added to a set whose agent entry lists none (US5.5);
       - `TestMigration058DownRefusesFullIntent`;
       - `TestMigration058DownUpRoundTrip`.
       (contracts/migration-058.md § Integration tests, DB-001)
@@ -206,7 +212,7 @@ The story phases then add the capability screen, enforcement checks, the delegat
       - Screenshots go to `tests/e2e/screenshots/`, as listed in plan.md § Frontend Playwright and screenshots.
       (SC-002, SC-004, FR-012, FR-013, FR-016, research R15)
 - [ ] T031 [P] Write `tests/e2e/agent_consent_granularity_test.go` (`Label("capability-selection")`) with one `It()` for US6.4. Create Docs Helper through the Admin API, approve through the included-service form, add a capability to the set, and assert the stored explicit entries and that the added capability is neither requested nor in the policy input (FR-015)
-- [ ] T032 [P] Confirm that the per-service Playwright tests stay valid unchanged: `permission_sets_frontend_test.go`, `selection_preservation_test.go`, `service_icons_test.go` and `revoke_grant_flow_test.go` use agents without capability lists, so they derive `services`. Where a fixture lists capabilities, set `consent_granularity: services` explicitly instead of rewriting the test (research R15, D7)
+- [ ] T032 [P] Confirm that every existing Playwright test in `tests/e2e/frontend/` that drives the consent screen stays valid unchanged, including `permission_sets_frontend_test.go`, `selection_preservation_test.go`, `service_icons_test.go`, `revoke_grant_flow_test.go`, `consent_flow_test.go`, `incremental_authorization_test.go`, `cimd_consent_test.go`, `cimd_flow_test.go` and `csrf_grant_save_test.go`. They use agents without capability lists, so they derive `services`. Where a fixture lists capabilities, set `consent_granularity: services` explicitly instead of rewriting the test (research R15, D7)
 - [ ] T033 Review spec § Concrete Example Journeys against the scenarios and contracts:
       - each journey links its scenarios;
       - the HTTP exchanges match End-User 2.3.0 and Admin 4.1.0;
@@ -266,7 +272,7 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
       - `ErrInvalidCapabilitySelection` names the set and the first offending ID;
       - capability-form IDs equal to Full are stored as Full intent, and `{full: true}` is always stored as Full intent;
       - Read-only and Custom selections are stored as explicit IDs;
-      - an included-service request is stored as its derived explicit IDs, even when they equal Full, and keeps capability-model FR-010 meaning;
+      - an included-service request is stored as its derived explicit IDs, even when they equal Full, keeps capability-model FR-010 meaning, and its derived IDs go through `ValidateSelection`;
       - an omitted optional set has no entry, and an omitted mandatory set returns `ErrMissingMandatoryPS`;
       - `ValidateSubmission` and `validateRequestedServices` take included services from the resolved selection;
       - `grantMatchesRequest` treats re-approval of an unchanged Full selection as a no-op.
@@ -275,7 +281,7 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
       - `CapabilityOffer` per effective capability within requirements, in set order (`data-model.md` `CapabilityOffer.ID`, `CapabilityOffer.Name`, `CapabilityOffer.Description`, `CapabilityOffer.ReadOnly`, `CapabilityOffer.RequirementType`, `CapabilityOffer.GroupID`, `CapabilityOffer.GroupName`, `CapabilityOffer.ServiceIDs`);
       - `CapabilitySelectionView` with resolved IDs (`data-model.md` `CapabilitySelectionView.Full`, `CapabilitySelectionView.GrantedCapabilityIDs`);
       - the agent's Consent Granularity in the agent detail (`data-model.md` `Agent.ConsentGranularity`).
-- [ ] T046 [P] Add `GroupNames` tests in `internal/domain/capability/service_test.go`: names for the requested group IDs come from `CapabilityGroupRepository.Get`, and a repeat request is served from the 60 s TTL cache (data-model.md § Read models)
+- [ ] T046 [P] Add `GroupNames` tests in `internal/domain/capability/service_test.go`: names for the requested group IDs come from `CapabilityGroupRepository.Get` on a miss, a repeat request is served from the existing capability cache, and a group rename is visible after the group update's existing invalidation (data-model.md § Read models)
 - [ ] T047 [P] Add tests in `internal/domain/agents/service_test.go` and `reconcile_test.go`:
       - `DeriveConsentGranularity` returns `capabilities` when any entry lists capabilities, and `services` otherwise, including for no entries;
       - create and replace store an explicit value and derive an omitted one;
@@ -302,11 +308,12 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
 - [ ] T055 Resolve the selection inside `servicescope.Evaluator.Evaluate` in `internal/domain/servicescope/evaluator.go`, which already loads the sets and definitions, so `Cover`, `FirstUndeclaredCapability` and `FirstStaleCapability` see resolved entries for every Virtual Service Scope consumer, including refresh-scope narrowing in `internal/domain/oauth2server/service_scopes.go` (FR-011, research R2)
 - [ ] T056 Resolve grant entries in `internal/domain/tokenexchange/grant_resolver.go` and `evaluation.go` before coverage checks and before projection, loading definitions first in `resolveGrantCoverage` (FR-011, API-002, research R2)
 - [ ] T057 Return resolved entries from `consent.Service.VerifyAgentAccess` in `internal/domain/consent/service.go`, and resolve them in `consent.CheckConsent` in `internal/domain/consent/check.go`. Keep every grant write on the stored grant read from the repository (FR-011, FR-013, research R2, R8)
-- [ ] T058 Implement `GroupNames(ctx, []id.CapabilityGroupID)` with the 60 s TTL cache in `internal/domain/capability/service.go`, declare the narrow `capability.GroupNames` interface, and inject it into `consent.Service` in `internal/app/builder.go` (data-model.md § Read models, Principle XII)
+- [ ] T058 Implement `GroupNames(ctx, []id.CapabilityGroupID)` in `internal/domain/capability/service.go` from the existing capability cache entries, with no second cache, declare the narrow `capability.GroupNames` interface, and inject it into `consent.Service` in `internal/app/builder.go` (data-model.md § Read models, Principle XII)
 - [ ] T059 Implement the per-set selection union in `internal/domain/consent/service.go` (FR-004, FR-008, FR-009, FR-015, SR-003, research R6):
       - `SetSelection` with exactly one form (`data-model.md` `SetSelection.IncludedServiceIDs`, `SetSelection.Full`, `SetSelection.CapabilityIDs`);
       - `ErrInvalidCapabilitySelection`, with validation before every existing check;
       - Full-equal storage as Full intent for the capability form only;
+      - the IDs derived from the included-service form validated through the same `ValidateSelection`, so form-specific code only decodes and derives;
       - included services from the resolved selection;
       - `grantMatchesRequest` comparing stored forms.
 - [ ] T060 Implement the read models `CapabilityOffer` and `CapabilitySelectionView` and expose the agent's Consent Granularity in the agent-detail read model in `internal/domain/consent/service.go`. Compute `IncludedServices` and the grant response from resolved entries (`data-model.md` `CapabilityOffer.ServiceIDs`, `CapabilityOffer.RequirementType`, `CapabilitySelectionView.GrantedCapabilityIDs`, `Agent.ConsentGranularity`; FR-010, FR-016, API-001)
