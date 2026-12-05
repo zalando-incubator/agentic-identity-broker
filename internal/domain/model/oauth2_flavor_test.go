@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestOAuth2Flavor_Validate(t *testing.T) {
@@ -23,7 +24,7 @@ func TestOAuth2Flavor_Validate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.flavor.Validate()
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Contains(t, err.Error(), "github")
 			} else {
 				assert.NoError(t, err)

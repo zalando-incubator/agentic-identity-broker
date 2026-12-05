@@ -16,12 +16,14 @@ linters:
     - exhaustive
     - forbidigo
     - forcetypeassert
+    - ginkgolinter
     - gocritic
     - nilerr
     - nolintlint
     - sloglint
     - spancheck
     - telemetrylint
+    - testifylint
   settings:
     depguard:
       rules:
@@ -131,6 +133,13 @@ linters:
     spancheck:
       extra-start-span-signatures:
         - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval.startLifecycleSpan:opentelemetry
+    # Tests compare an encoded document byte for byte, because the order and the layout are a
+    # part of the result. A JSON number decodes to float64, and tests compare such integers
+    # for equality. Thus encoded-compare and float-compare do not apply.
+    testifylint:
+      disable:
+        - encoded-compare
+        - float-compare
     custom:
       telemetrylint:
         type: module

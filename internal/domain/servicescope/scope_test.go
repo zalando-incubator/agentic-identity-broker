@@ -66,7 +66,7 @@ func TestFormat(t *testing.T) {
 
 func TestStripVirtual(t *testing.T) {
 	assert.Equal(t, "openid profile", StripVirtual("openid "+testPublicURL+"/sessions/github profile "+testPublicURL+"/sessions/bad/", testPublicURL))
-	assert.Equal(t, "", StripVirtual(testPublicURL+"/sessions/github", testPublicURL))
+	assert.Empty(t, StripVirtual(testPublicURL+"/sessions/github", testPublicURL))
 	assert.Equal(t, "openid https://other.example.com/sessions/github", StripVirtual("openid https://other.example.com/sessions/github", testPublicURL))
 }
 

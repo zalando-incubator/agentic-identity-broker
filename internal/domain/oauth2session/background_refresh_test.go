@@ -292,7 +292,7 @@ func TestGetValidAccessToken_UnusableRefreshTokenDoesNotAdmitBackgroundWork(t *t
 			got, token, err := service.GetValidAccessToken(context.Background(), session.Principal, session.ServiceID)
 			if rejected {
 				require.ErrorIs(t, err, ErrRefreshRejected, "a recorded rejection refuses issuance even while the access token is valid")
-				assert.ErrorIs(t, err, ErrReauthenticationRequired)
+				require.ErrorIs(t, err, ErrReauthenticationRequired)
 				assert.Nil(t, got)
 				assert.Empty(t, token)
 			} else {
@@ -803,7 +803,7 @@ func TestBackgroundRefresh_OnDemandJoinRefusesRejectionFoundUnderLock(t *testing
 	close(release)
 	joined := receiveBackground(t, done)
 	require.ErrorIs(t, joined.err, ErrRefreshRejected)
-	assert.ErrorIs(t, joined.err, ErrReauthenticationRequired)
+	require.ErrorIs(t, joined.err, ErrReauthenticationRequired)
 	assert.Nil(t, joined.session)
 	assert.Empty(t, joined.token)
 	require.NoError(t, pool.Close(context.Background()))
@@ -937,7 +937,7 @@ func TestBackgroundRefresh_CloseDeadlineCancelsActiveRequest(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() { result <- pool.Close(shutdown) }()
-	assert.ErrorIs(t, receiveBackground(t, result), context.DeadlineExceeded)
+	require.ErrorIs(t, receiveBackground(t, result), context.DeadlineExceeded)
 	receiveBackground(t, canceled)
 	persisted, err := store.find(context.Background(), session.Principal, session.ServiceID)
 	require.NoError(t, err)

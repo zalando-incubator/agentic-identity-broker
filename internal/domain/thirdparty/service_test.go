@@ -506,7 +506,7 @@ func TestThirdpartyOAuth2ProviderService_Create_BranchKeyFailure_AbortCreate(t *
 
 	err := svc.Create(ctx, entity)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "branch key provisioning failed")
 	mockEnc.AssertNotCalled(t, "Encrypt")
 	mockRepo.AssertNotCalled(t, "Create")
@@ -524,7 +524,7 @@ func TestThirdpartyOAuth2ProviderService_Create_EncryptionFailure(t *testing.T) 
 
 	err := svc.Create(ctx, entity)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to encrypt")
 	mockRepo.AssertNotCalled(t, "Create")
 }
@@ -540,7 +540,7 @@ func TestThirdpartyOAuth2ProviderService_Create_EncryptedSecretFails(t *testing.
 
 	err := svc.Create(ctx, entity)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "client_secret is required for create")
 	mockEnc.AssertNotCalled(t, "Encrypt")
 	mockRepo.AssertNotCalled(t, "Create")
@@ -1590,7 +1590,7 @@ func TestThirdpartyOAuth2ProviderService_Get_NotFound(t *testing.T) {
 
 	result, err := svc.Get(ctx, nonexistentID)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, result)
 	mockEnc.AssertNotCalled(t, "Decrypt")
 }
@@ -1629,7 +1629,7 @@ func TestThirdpartyOAuth2ProviderService_CrossServiceProtection(t *testing.T) {
 	assert.True(t, result.Secret.IsEncrypted(), "secret must remain encrypted when decryption fails")
 	assert.False(t, result.Secret.IsPlaintext(), "secret must NOT be plaintext when decryption fails")
 	_, ptErr := result.Secret.GetPlaintext()
-	assert.Error(t, ptErr, "GetPlaintext must fail for encrypted secret — prevents cross-service token swap")
+	require.Error(t, ptErr, "GetPlaintext must fail for encrypted secret — prevents cross-service token swap")
 	mockEnc.AssertExpectations(t)
 	mockRepo.AssertExpectations(t)
 }
@@ -2102,7 +2102,7 @@ func TestThirdpartyOAuth2ProviderService_DeleteRefusedWhileServiceAccountsAttach
 		svc := NewThirdpartyOAuth2ProviderService(mockRepo, new(MockEncryption), newNoopBranchKeyManager(), nil, false, slog.New(slog.DiscardHandler)).
 			WithServiceAccounts(stubServiceAccountCount{err: failure})
 
-		assert.ErrorIs(t, svc.Delete(ctx, svcID), failure)
+		require.ErrorIs(t, svc.Delete(ctx, svcID), failure)
 		mockRepo.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
 	})
 }
@@ -2188,10 +2188,10 @@ func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_Empty(t *te
 	svc := NewThirdpartyOAuth2ProviderService(mockRepo, mockEnc, newNoopBranchKeyManager(), nil, false, slog.Default())
 
 	err := svc.ValidateServiceRequirements(context.Background(), nil)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	err = svc.ValidateServiceRequirements(context.Background(), []storage.ServiceRequirement{})
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	mockRepo.AssertNotCalled(t, "Get")
 }
@@ -2223,7 +2223,7 @@ func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_ValidScopes
 	}
 
 	err := svc.ValidateServiceRequirements(ctx, serviceReqs)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	mockRepo.AssertExpectations(t)
 }
 
@@ -2256,7 +2256,7 @@ func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_MultipleSer
 	}
 
 	err := svc.ValidateServiceRequirements(ctx, serviceReqs)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	mockRepo.AssertExpectations(t)
 }
 
@@ -2278,7 +2278,7 @@ func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_ServiceNotF
 	require.Error(t, err)
 
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr))
+	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
 	assert.Contains(t, storageErr.Message, missingSvcID.String())
 	assert.Contains(t, storageErr.Message, "not found")
@@ -2309,7 +2309,7 @@ func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_InvalidScop
 	require.Error(t, err)
 
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr))
+	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
 	assert.Contains(t, storageErr.Message, "invalid:scope")
 	assert.Contains(t, storageErr.Message, "GitHub")
@@ -2344,7 +2344,7 @@ func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_SecondIndex
 	require.Error(t, err)
 
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr))
+	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
 	assert.Contains(t, storageErr.Message, "index 1")
 	mockRepo.AssertExpectations(t)
@@ -2368,7 +2368,7 @@ func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_StorageErro
 	require.Error(t, err)
 
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr))
+	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindConnection, storageErr.Kind)
 	assert.Contains(t, storageErr.Message, "database connection failed")
 	mockRepo.AssertExpectations(t)
@@ -2398,7 +2398,7 @@ func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_CaseSensiti
 	require.Error(t, err)
 
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr))
+	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
 	assert.Contains(t, storageErr.Message, "REPO")
 	mockRepo.AssertExpectations(t)

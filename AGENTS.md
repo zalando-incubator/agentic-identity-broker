@@ -33,7 +33,7 @@ Read the source that governs the change. The summaries here do not replace the c
 
 `coding-standards/LOGGING.md` | Structured logging: plumbing, record shape, levels, principals, permitted data. Read before you add or change a log call.
 `coding-standards/OPENTELEMETRY.md` | Traces and metrics: plumbing, span names and status, attribute keys, instruments, permitted data. Read before you add or change a span or metric.
-`.golangci.yml`, `tools/telemetrylint/` | Lint enforcement of both standards. Each standard's Lint Enforcement section lists which checklist items lint covers.
+`.golangci.yml`, `tools/telemetrylint/` | Lint enforcement of both standards. Each standard's Lint Enforcement section lists which checklist items lint covers. The configuration also enables code-quality linters for production and test code.
 
 ### Section-Specific Agent Context
 
@@ -311,6 +311,7 @@ Use these rules for all monorepo code (Go, TypeScript, CDK):
 - **Structured logging** — Follow `coding-standards/LOGGING.md`. Log principals only as `id.Principal`. Never log credentials.
 - **OpenTelemetry** — Follow `coding-standards/OPENTELEMETRY.md`. Use constant span names. Set principals on spans only through `id.Principal.SpanAttribute`. Never put a principal in a metric or a credential in any signal.
 - **No test-only production APIs** — Put test helpers in `_test.go` or `tests/`. Assert through production APIs.
+- **Lint suppressions** — Correct a lint finding. If the code cannot avoid it, write `//nolint:<linter> // <reason>` on the same line. Do not add an exclusion to `.golangci.yml` for new code.
 
 ## Database Migrations
 

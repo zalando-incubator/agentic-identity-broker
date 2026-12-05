@@ -45,7 +45,7 @@ func requireStorageKind(t *testing.T, err error, want storage.ErrorKind) {
 	t.Helper()
 	require.Error(t, err)
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr))
+	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, want, storageErr.Kind)
 }
 
@@ -168,7 +168,7 @@ func TestInMemoryThirdpartyOAuth2ProviderRepository_OwnershipConflictsAreTypedAn
 	duplicateID := testProvider(owner.ID)
 	err = repo.Create(ctx, duplicateID)
 	requireStorageKind(t, err, storage.ErrorKindConflict)
-	assert.False(t, errors.Is(err, storage.ErrProtectedResourceOwned))
+	assert.NotErrorIs(t, err, storage.ErrProtectedResourceOwned)
 }
 
 func TestInMemoryThirdpartyOAuth2ProviderRepository_UpdateUsesCASOnlyForResourceReplacement(t *testing.T) {
@@ -228,7 +228,7 @@ func TestInMemoryThirdpartyOAuth2ProviderRepository_ConcurrentClaimsPreserveOwne
 			continue
 		}
 		var storageErr *storage.StorageError
-		require.True(t, errors.As(err, &storageErr))
+		require.ErrorAs(t, err, &storageErr)
 		if storageErr.Kind == storage.ErrorKindConflict {
 			conflicts++
 		}

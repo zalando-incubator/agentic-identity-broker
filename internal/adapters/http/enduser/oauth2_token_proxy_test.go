@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -99,12 +100,12 @@ func TestProxyTokenGrantRejectsInvalidServiceScopeBeforeUpstream(t *testing.T) {
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
-				require.NoError(t, r.ParseForm())
-				require.Equal(t, "synthetic-refresh", r.Form.Get("refresh_token"))
-				require.Equal(t, "openid", r.Form.Get("scope"))
-				require.Equal(t, "synthetic-secret", r.Form.Get("client_secret"))
-				require.Equal(t, "synthetic-assertion", r.Form.Get("client_assertion"))
-				require.Equal(t, "upstream-client", r.Form.Get("client_id"))
+				assert.NoError(t, r.ParseForm())
+				assert.Equal(t, "synthetic-refresh", r.Form.Get("refresh_token"))
+				assert.Equal(t, "openid", r.Form.Get("scope"))
+				assert.Equal(t, "synthetic-secret", r.Form.Get("client_secret"))
+				assert.Equal(t, "synthetic-assertion", r.Form.Get("client_assertion"))
+				assert.Equal(t, "upstream-client", r.Form.Get("client_id"))
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = io.WriteString(w, `{"access_token":"synthetic-access","refresh_token":"rotated-refresh","token_type":"Bearer"}`)
 			}))

@@ -159,7 +159,7 @@ func TestCredentialSourceCreateFilesystemStoresAbsentCredentials(t *testing.T) {
 			assert.True(t, stored.ClientID.IsZero(), "filesystem registration must not synthesize a client ID")
 			assert.True(t, stored.Secret.IsAbsent(), "filesystem registration must not encrypt a placeholder")
 			_, err := stored.Secret.GetCiphertext()
-			assert.Error(t, err)
+			require.Error(t, err)
 			assert.False(t, stored.CredentialSourceTransitioned)
 			assert.Zero(t, fixture.crypto.encryptCalls)
 

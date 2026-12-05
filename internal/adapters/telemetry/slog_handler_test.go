@@ -57,7 +57,7 @@ func TestMultiHandler_Handle_FanOutAllHandlers(t *testing.T) {
 		err := h.Handle(context.Background(), slog.NewRecord(time.Time{}, slog.LevelInfo, "test", 0))
 
 		require.Error(t, err)
-		assert.ErrorIs(t, err, firstErr)
+		require.ErrorIs(t, err, firstErr)
 		assert.ErrorIs(t, err, secondErr)
 	})
 

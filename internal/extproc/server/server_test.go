@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -3563,7 +3562,7 @@ func TestServer_RequestContext_DirectPath_ReusesInboundTraceWhenTracingDisabled(
 	traceID, ok := record["trace_id"].(string)
 	require.True(t, ok)
 	assert.Equal(t, inboundTraceID, traceID)
-	assert.Regexp(t, regexp.MustCompile("^[0-9a-f]{32}$"), traceID)
+	assert.Regexp(t, "^[0-9a-f]{32}$", traceID)
 }
 
 // Spec: FR-014 — OPA body-bearing requests must generate a trace_id when none is supplied.
@@ -3592,7 +3591,7 @@ func TestServer_RequestContext_OPABodyBearingPath_LogsGeneratedTraceIDAndAnonymo
 	record := requireLogRecord(t, capture, "opa: token exchanged in headers phase, buffering body for opa evaluation")
 	traceID, ok := record["trace_id"].(string)
 	require.True(t, ok, "expected trace_id field in log record: %#v", record)
-	assert.Regexp(t, regexp.MustCompile("^[0-9a-f]{32}$"), traceID)
+	assert.Regexp(t, "^[0-9a-f]{32}$", traceID)
 
 	actor, ok := record["actor"].(string)
 	require.True(t, ok, "expected actor field in log record: %#v", record)
@@ -3937,7 +3936,7 @@ func TestServer_Process_TransportFailuresRetainRequestContext(t *testing.T) {
 			require.Error(t, err)
 
 			record := requireLogRecord(t, capture, tt.message)
-			assert.Regexp(t, regexp.MustCompile("^[0-9a-f]{32}$"), record["trace_id"])
+			assert.Regexp(t, "^[0-9a-f]{32}$", record["trace_id"])
 			assert.Equal(t, "anonymous", record["actor"])
 		})
 	}

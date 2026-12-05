@@ -120,7 +120,7 @@ func credentialAPISchemas(t *testing.T) map[string]*jsonschema.Schema {
 
 func assertCredentialAPIService(t *testing.T, schemas map[string]*jsonschema.Schema, body map[string]any, source string, binding map[string]string) {
 	t.Helper()
-	assert.NoError(t, schemas["Service"].Validate(body), "actual HTTP representation must satisfy Admin API 2.0.0")
+	require.NoError(t, schemas["Service"].Validate(body), "actual HTTP representation must satisfy Admin API 2.0.0")
 	assert.Equal(t, source, body["credential_source"])
 	for _, field := range []string{"client_id_file", "client_secret_file", "credential_files", "credential_source_transitioned"} {
 		assert.NotContains(t, body, field)

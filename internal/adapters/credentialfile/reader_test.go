@@ -720,9 +720,9 @@ func assertReaderSourceError(t *testing.T, err error, reasons []model.Credential
 	require.ErrorAs(t, err, &sourceError)
 	assert.Contains(t, reasons, sourceError.Reason)
 	var pathError *os.PathError
-	assert.False(t, errors.As(err, &pathError), "raw PathError must not cross the reader boundary")
+	assert.NotErrorAs(t, err, &pathError, "raw PathError must not cross the reader boundary")
 	var errno syscall.Errno
-	assert.False(t, errors.As(err, &errno), "raw OS errors must not remain in the source-error chain")
+	assert.NotErrorAs(t, err, &errno, "raw OS errors must not remain in the source-error chain")
 	current := err
 	for range 8 {
 		if current == nil {
@@ -737,7 +737,7 @@ func assertReaderSourceError(t *testing.T, err error, reasons []model.Credential
 		}
 		current = errors.Unwrap(current)
 	}
-	assert.Nil(t, current, "source errors must have a bounded safe chain")
+	assert.NoError(t, current, "source errors must have a bounded safe chain")
 }
 
 func assertReaderDescriptorOpen(t *testing.T, fd int) {

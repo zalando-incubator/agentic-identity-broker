@@ -166,7 +166,7 @@ func TestProviderVirtualServiceScopeIssuance(t *testing.T) {
 		code, err := f.authorize(t, "read "+githubScope)
 		require.NoError(t, err)
 		_, err = f.provider.HandleAuthorizationCodeExchange(context.Background(), f.agent.ID.String(), ports.ClientCredentials{Secret: f.secret}, code, scopeCallback, "wrong-"+scopeVerifier)
-		assert.Error(t, err)
+		require.Error(t, err)
 		code, err = f.authorize(t, "read "+githubScope)
 		require.NoError(t, err)
 		_, err = f.exchange(code)

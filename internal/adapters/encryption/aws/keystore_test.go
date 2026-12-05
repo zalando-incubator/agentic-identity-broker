@@ -147,7 +147,7 @@ func TestCreateBranchKeyAppliesTimeoutToGetActiveBranchKey(t *testing.T) {
 
 	_, err := ks.CreateBranchKey(context.Background(), subject)
 	require.Error(t, err)
-	assert.ErrorIs(t, <-observedCause, errDynamoDBTimeout)
+	require.ErrorIs(t, <-observedCause, errDynamoDBTimeout)
 	assert.Contains(t, err.Error(), "dynamodb_timeout=1ms")
 }
 

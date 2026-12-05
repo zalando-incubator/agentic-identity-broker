@@ -236,7 +236,7 @@ func (f *grantDiagnosticsFixture) ExchangeSpans() []sdktrace.ReadOnlySpan {
 
 func (f *grantDiagnosticsFixture) ExchangeObservationFields() []map[string]any {
 	records := f.ExchangeRecords()
-	Expect(len(records)).To(Equal(1), "one exchange observation must describe the HTTP request")
+	Expect(records).To(HaveLen(1), "one exchange observation must describe the HTTP request")
 	return f.LastExchangeObservationFields()
 }
 
@@ -512,7 +512,7 @@ func (f *grantDiagnosticsFixture) AssertLifecycleExchange(service *model.Thirdpa
 		Expect(body["error_description"]).To(Equal("User authorization is insufficient. Please re-consent."))
 		Expect(body["error_uri"]).To(Equal(f.Config.Server.EndUser.PublicURL + "/agents/" + f.Agent.ID.String()))
 	}
-	Expect(len(f.ExchangeRecords())).To(Equal(before+1), "each HTTP exchange must emit exactly one observation")
+	Expect(f.ExchangeRecords()).To(HaveLen(before+1), "each HTTP exchange must emit exactly one observation")
 	observations := f.LastExchangeObservationFields()
 	for _, observation := range observations {
 		Expect(observation["token_exchange.service.id"]).To(Equal(service.ID.String()))
@@ -548,7 +548,7 @@ var _ = Describe("Grant Denial Classification", func() {
 			configure(fixture)
 			sessions, err := fixture.Storage.UserSessions().ListByPrincipal(context.Background(), fixture.Principal)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(len(sessions)).To(BeZero(), "denial fixture deliberately has no token-vault sessions")
+			Expect(sessions).To(BeEmpty(), "denial fixture deliberately has no token-vault sessions")
 
 			response := fixture.Exchange(fixture.S2)
 			defer func() { _ = response.Body.Close() }()
@@ -560,7 +560,7 @@ var _ = Describe("Grant Denial Classification", func() {
 			Expect(body["error_description"]).To(Equal("User authorization is insufficient. Please re-consent."))
 			Expect(body["error_uri"]).To(Equal(fixture.Config.Server.EndUser.PublicURL + "/agents/" + fixture.Agent.ID.String()))
 			Expect(fixture.Upstream.GetTokenCalled()).To(BeFalse(), "authorization denial must not contact the provider token endpoint")
-			Expect(len(fixture.Upstream.GetTokenRequests())).To(BeZero())
+			Expect(fixture.Upstream.GetTokenRequests()).To(BeEmpty())
 
 			for _, observation := range fixture.ExchangeObservationFields() {
 				Expect(observation["token_exchange.failure_detail"]).To(Equal(detail))
@@ -635,14 +635,14 @@ var _ = Describe("Grant Observation Context", func() {
 				}))
 			case http.StatusForbidden:
 				outcome = "authorization_denied"
-				Expect(len(body)).To(Equal(4), "denial JSON adds only the service scope to the established OAuth fields")
+				Expect(body).To(HaveLen(4), "denial JSON adds only the service scope to the established OAuth fields")
 				Expect(body["scope"]).To(Equal(fixture.Config.Server.EndUser.PublicURL + "/sessions/" + fixture.S1.ID.String()))
 				Expect(body["error"]).To(Equal("access_denied"))
 				Expect(body["error_description"]).To(Equal("User authorization is insufficient. Please re-consent."))
 				Expect(body["error_uri"]).To(Equal(fixture.Config.Server.EndUser.PublicURL + "/agents/" + fixture.Agent.ID.String()))
 			case http.StatusBadRequest:
 				outcome = "reauth_required"
-				Expect(len(body)).To(Equal(4), "missing-session JSON adds only the service scope to the established OAuth fields")
+				Expect(body).To(HaveLen(4), "missing-session JSON adds only the service scope to the established OAuth fields")
 				Expect(body["error"]).To(Equal("invalid_grant"))
 				Expect(body["error_description"]).To(Equal("User session is unavailable. Please re-authenticate."))
 				publicURL := fixture.Config.Server.EndUser.PublicURL
@@ -652,11 +652,11 @@ var _ = Describe("Grant Observation Context", func() {
 				Expect(body["scope"]).To(Equal(serviceScope))
 			case http.StatusInternalServerError:
 				outcome = "configuration_error"
-				Expect(len(body)).To(Equal(2), "an unregistered candidate must not add identity or recovery fields to the OAuth error")
+				Expect(body).To(HaveLen(2), "an unregistered candidate must not add identity or recovery fields to the OAuth error")
 				Expect(body["error"]).To(Equal("server_error"))
 			}
 			Expect(fixture.Upstream.GetTokenCalled()).To(BeFalse(), "no scenario needs provider refresh or token issuance")
-			Expect(len(fixture.Upstream.GetTokenRequests())).To(BeZero())
+			Expect(fixture.Upstream.GetTokenRequests()).To(BeEmpty())
 
 			for _, observation := range fixture.ExchangeObservationFields() {
 				Expect(observation["token_exchange.outcome"]).To(Equal(outcome))
@@ -694,7 +694,7 @@ var _ = Describe("Grant Observation Context", func() {
 		Entry("missing session retains all previously resolved grant context", func(f *grantDiagnosticsFixture) {
 			sessions, err := f.Storage.UserSessions().ListByPrincipal(context.Background(), f.Principal)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(len(sessions)).To(BeZero())
+			Expect(sessions).To(BeEmpty())
 		}, http.StatusBadRequest, "session_missing", true, true),
 		Entry("unregistered subject-token candidate is not exported despite a stored grant", func(f *grantDiagnosticsFixture) {
 			deleted, err := f.Storage.Agents().Delete(context.Background(), f.Agent.ID)

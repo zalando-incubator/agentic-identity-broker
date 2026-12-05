@@ -336,7 +336,7 @@ func TestLedgerHandlerLevelIndependenceAndCancellation(t *testing.T) {
 	var appendContext context.Context
 	appender.appendFn = func(ctx context.Context, _ *model.DomainEvent) error {
 		appendContext = ctx
-		assert.NoError(t, ctx.Err())
+		require.NoError(t, ctx.Err())
 		assert.Equal(t, "preserved", ctx.Value(contextKey{}))
 		assert.Equal(t, spanContext, trace.SpanContextFromContext(ctx))
 		deadline, ok := ctx.Deadline()
@@ -348,7 +348,7 @@ func TestLedgerHandlerLevelIndependenceAndCancellation(t *testing.T) {
 	require.Len(t, appender.events, 1)
 	assert.Empty(t, operational.String())
 	require.NotNil(t, appendContext)
-	assert.ErrorIs(t, appendContext.Err(), context.Canceled, "append timeout resources are released")
+	require.ErrorIs(t, appendContext.Err(), context.Canceled, "append timeout resources are released")
 	logger.DebugContext(ctx, "debug ignored", "event", ledgerTestEvent)
 	assert.Len(t, appender.events, 1)
 }

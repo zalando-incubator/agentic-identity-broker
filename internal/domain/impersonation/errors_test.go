@@ -7,6 +7,7 @@ import (
 
 	"github.com/lestrrat-go/jwx/v4/jwt"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 )
@@ -56,14 +57,14 @@ func TestImpersonationOriginErrorPreservesCauseAndCallerCancellation(t *testing.
 	cause := errors.New("SECRET_CAUSE_SENTINEL")
 	base := serverError("description")
 	err := originError(context.Background(), base, cause, tokenexchange.StageGrantAuthorization, tokenexchange.DetailGrantRepositoryUnavailable)
-	assert.ErrorIs(t, err, cause)
+	require.ErrorIs(t, err, cause)
 	assert.Equal(t, tokenexchange.DetailGrantRepositoryUnavailable, err.Diagnostic().Detail())
 	assert.Equal(t, tokenexchange.DetailInternalUnclassified, base.Diagnostic().Detail(), "enrichment must not mutate the base error")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	canceled := originError(ctx, base, cause, tokenexchange.StageGrantAuthorization, tokenexchange.DetailGrantRepositoryUnavailable)
-	assert.ErrorIs(t, canceled, cause)
-	assert.ErrorIs(t, canceled, context.Canceled)
+	require.ErrorIs(t, canceled, cause)
+	require.ErrorIs(t, canceled, context.Canceled)
 	assert.Equal(t, tokenexchange.OutcomeCanceled, canceled.Diagnostic().Outcome())
 	assert.Equal(t, tokenexchange.DetailCallerCanceled, canceled.Diagnostic().Detail())
 	assert.Equal(t, tokenexchange.ExchangeImpersonation, canceled.Diagnostic().ExchangeKind())
@@ -88,7 +89,7 @@ func TestImpersonationCredentialDiagnosticsPreserveOrigins(t *testing.T) {
 				envelope = invalidClient("description")
 			}
 			err := credentialError(context.Background(), envelope, test.cause, test.stage)
-			assert.ErrorIs(t, err, test.cause)
+			require.ErrorIs(t, err, test.cause)
 			assert.Equal(t, test.stage, err.Diagnostic().Stage())
 			assert.Equal(t, test.detail, err.Diagnostic().Detail())
 			assert.Equal(t, tokenexchange.ExchangeImpersonation, err.Diagnostic().ExchangeKind())

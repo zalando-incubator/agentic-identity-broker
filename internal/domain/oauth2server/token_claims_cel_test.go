@@ -17,7 +17,7 @@ import (
 func TestNewTokenClaimsEvaluator(t *testing.T) {
 	t.Run("empty expression returns nil evaluator", func(t *testing.T) {
 		eval, err := NewTokenClaimsEvaluator("")
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Nil(t, eval)
 	})
 
@@ -29,7 +29,7 @@ func TestNewTokenClaimsEvaluator(t *testing.T) {
 
 	t.Run("invalid expression fails at startup", func(t *testing.T) {
 		_, err := NewTokenClaimsEvaluator(`invalid syntax !!!`)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Contains(t, err.Error(), "invalid token_claims_expression")
 	})
 
@@ -58,7 +58,7 @@ func TestTokenClaimsEvaluator_Evaluate(t *testing.T) {
 		var eval *TokenClaimsEvaluator
 		req := buildTestRequest("test-client", "user@example.com", []string{"read"})
 		claims, err := eval.Evaluate(context.Background(), req)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Nil(t, claims)
 	})
 
@@ -197,7 +197,7 @@ func TestTokenClaimsEvaluator_Evaluate(t *testing.T) {
 
 		claims, err := eval.Evaluate(context.Background(), buildTestRequest("c", "u@example.com", []string{"read"}))
 		require.NoError(t, err)
-		assert.Equal(t, "", claims["email"])
+		assert.Equal(t, "", claims["email"]) //nolint:testifylint // the claim is present, and its value is the empty string
 	})
 }
 

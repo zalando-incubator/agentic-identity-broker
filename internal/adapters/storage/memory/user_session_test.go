@@ -577,7 +577,7 @@ func TestUserSessionLockedIdentityMutationDoesNotLeakWithoutCommit(t *testing.T)
 				return false, nil
 			})
 			if rejected {
-				assert.ErrorIs(t, err, rejectedError)
+				require.ErrorIs(t, err, rejectedError)
 			} else {
 				require.NoError(t, err)
 			}

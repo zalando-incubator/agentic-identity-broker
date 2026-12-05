@@ -45,7 +45,7 @@ func TestResolveAgentIDByClientID_AmbiguousClientID(t *testing.T) {
 
 	_, err := svc.ResolveUniqueByClientID(ctx, shared)
 	require.Error(t, err)
-	assert.ErrorIs(t, err, agents.ErrAmbiguousClientID)
+	require.ErrorIs(t, err, agents.ErrAmbiguousClientID)
 	assert.NotContains(t, err.Error(), string(shared))
 }
 

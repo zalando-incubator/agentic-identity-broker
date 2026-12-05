@@ -153,11 +153,11 @@ func TestTokenOutcomeServiceValidatesBeforeForwarding(t *testing.T) {
 				require.Error(t, err)
 				switch tc.name {
 				case "malformed", "malformed before lookup":
-					assert.ErrorIs(t, err, servicescope.ErrMalformedScope)
+					require.ErrorIs(t, err, servicescope.ErrMalformedScope)
 				case "unknown":
-					assert.ErrorIs(t, err, servicescope.ErrUnknownService)
+					require.ErrorIs(t, err, servicescope.ErrUnknownService)
 				case "ineligible":
-					assert.ErrorIs(t, err, servicescope.ErrServiceNotEligible)
+					require.ErrorIs(t, err, servicescope.ErrServiceNotEligible)
 				}
 				assert.Empty(t, proxy.forms, "refusal cannot consume upstream credentials")
 				var record map[string]any

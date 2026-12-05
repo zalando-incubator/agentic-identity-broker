@@ -149,7 +149,7 @@ func TestObjectMetadataValue(t *testing.T) {
 	t.Run("zero value is valid and empty", func(t *testing.T) {
 		var zero ObjectMetadata
 		assert.True(t, zero.IsEmpty())
-		assert.NoError(t, zero.Validate())
+		require.NoError(t, zero.Validate())
 		assert.Empty(t, zero.Labels())
 		assert.NotNil(t, zero.Labels())
 		assert.Empty(t, zero.Annotations())
@@ -234,13 +234,13 @@ func TestObjectMetadataValidate(t *testing.T) {
 }
 
 func TestCheckMetadataEntries(t *testing.T) {
-	assert.NoError(t, CheckLabelEntry("tier", "gold"))
-	assert.ErrorIs(t, CheckLabelEntry("bad key", "bad value"), ErrMetadataLabelsInvalidKey)
-	assert.ErrorIs(t, CheckLabelEntry("agenticidentitybroker.dev/x", "bad value"), ErrMetadataLabelsReservedKey)
-	assert.ErrorIs(t, CheckLabelEntry("tier", "bad value"), ErrMetadataLabelsInvalidValue)
-	assert.NoError(t, CheckAnnotationEntry("note", "free text"))
-	assert.ErrorIs(t, CheckAnnotationEntry("bad key", "\x00"), ErrMetadataAnnotationsInvalidKey)
-	assert.ErrorIs(t, CheckAnnotationEntry("agenticidentitybroker.dev/x", "\x00"), ErrMetadataAnnotationsReservedKey)
+	require.NoError(t, CheckLabelEntry("tier", "gold"))
+	require.ErrorIs(t, CheckLabelEntry("bad key", "bad value"), ErrMetadataLabelsInvalidKey)
+	require.ErrorIs(t, CheckLabelEntry("agenticidentitybroker.dev/x", "bad value"), ErrMetadataLabelsReservedKey)
+	require.ErrorIs(t, CheckLabelEntry("tier", "bad value"), ErrMetadataLabelsInvalidValue)
+	require.NoError(t, CheckAnnotationEntry("note", "free text"))
+	require.ErrorIs(t, CheckAnnotationEntry("bad key", "\x00"), ErrMetadataAnnotationsInvalidKey)
+	require.ErrorIs(t, CheckAnnotationEntry("agenticidentitybroker.dev/x", "\x00"), ErrMetadataAnnotationsReservedKey)
 	assert.ErrorIs(t, CheckAnnotationEntry("note", "\x00"), ErrMetadataAnnotationsInvalidValue)
 }
 
