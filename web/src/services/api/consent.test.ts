@@ -139,3 +139,79 @@ describe('ConsentApiService.getAgentDetail service icon mapping', () => {
     expect(next.agent.service_requirements).toEqual([{ service_id: 'atlas', requirement_type: 'mandatory' }]);
   });
 });
+
+describe('End-User API 2.3.0 capability selection', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('maps the consent granularity, capability offers and covering capabilities of the agent detail', async () => {
+    const service = new ConsentApiService();
+    const offer = {
+      id: 'capability-1',
+      name: 'View events',
+      description: 'See your calendars and events',
+      read_only: true,
+      requirement_type: 'mandatory',
+      group: { id: 'group-1', name: 'Calendar' },
+      service_ids: ['service-1'],
+    };
+    const coverage = {
+      service_id: 'service-1',
+      display_name: 'Google',
+      required_scopes: ['calendar.readonly'],
+      usability: 'usable',
+      covering_permission_sets: [{
+        permission_set_id: 'set-1',
+        supplied_required_scopes: ['calendar.readonly'],
+        usability: 'usable',
+        covering_capabilities: [{ capability_id: 'capability-1', supplied_required_scopes: ['calendar.readonly'] }],
+      }],
+    };
+    vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { data: {
+      agent: { agentId: 'agent-1', display_name: 'Workspace Assistant', description: 'Schedules meetings' },
+      consent_granularity: 'capabilities',
+      permission_sets: [{
+        permission_set: { id: 'set-1', name: 'Google Workspace', description: 'Calendar', service_scopes: [] },
+        requirement_type: 'mandatory',
+        capabilities: [offer],
+      }],
+      requested_service_coverage: [coverage],
+    } } });
+
+    const { agent } = await service.getAgentDetail('agent-1');
+
+    expect(agent.consent_granularity).toBe('capabilities');
+    expect(agent.permission_sets?.[0].capabilities).toEqual([offer]);
+    expect(agent.requested_service_coverage?.[0].covering_permission_sets[0].covering_capabilities).toEqual([
+      { capability_id: 'capability-1', supplied_required_scopes: ['calendar.readonly'] },
+    ]);
+  });
+
+  it('posts the capability form unchanged and returns the capability selections', async () => {
+    const service = new ConsentApiService();
+    const capabilityRequest: CreateOrUpdateGrantRequest = {
+      granted_permission_sets: {
+        'set-1': { granted_capability_ids: ['capability-1', 'capability-2'] },
+        'set-2': { full: true },
+      },
+    };
+    const grant: UserGrant = {
+      id: 'grant-1',
+      agent_id: 'agent-1',
+      principal: 'alice@example.com',
+      granted_permission_sets: { 'set-1': ['service-1'], 'set-2': ['service-2'] },
+      capability_selections: {
+        'set-1': { full: false, granted_capability_ids: ['capability-1', 'capability-2'] },
+        'set-2': { full: true, granted_capability_ids: ['capability-3'] },
+      },
+      valid_until: null,
+      created_at: '2026-11-27T10:00:20Z',
+      updated_at: '2026-11-27T10:00:20Z',
+    };
+    vi.mocked(apiClient.post).mockResolvedValue({ status: 201, data: { data: grant } });
+
+    const result = await service.createOrUpdateGrant('agent-1', capabilityRequest);
+
+    expect(apiClient.post).toHaveBeenCalledWith('/consent/agents/agent-1/grants', capabilityRequest);
+    expect(result).toEqual({ kind: 'created', grant });
+  });
+});
