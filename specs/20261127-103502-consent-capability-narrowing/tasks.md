@@ -130,7 +130,7 @@ The story phases then add the capability screen, enforcement checks, the delegat
 - [X] T011 [P] Update `docs/api/enduser-api.md` with a 2.3.0 section: `consent_granularity` in the agent detail, capability offers, both request forms and the mixing rule, FR-015, `capability_selections`, `covering_capabilities`, and the two `400` rows (API-001, contracts/enduser-api.md §§ 1–3)
 - [X] T012 [P] Add the `invalid capability selection` error value and the Admin API 4.1.0 agent member `consent_granularity` to `docs/reference/api.md` (contracts/enduser-api.md § 2, contracts/admin-api.md)
 - [X] T013 [P] Change `tests/integration/incremental_authorization_contract_test.go` to assert `info.version` `2.3.0` (contracts/enduser-api.md § 5)
-- [ ] T014 [P] Create `internal/adapters/http/handlers/consent/capability_selection_shapes_test.go`, replacing the capability-model pin in `capability_shapes_test.go` that grant responses never carry capability IDs. It asserts:
+- [X] T014 [P] Create `internal/adapters/http/handlers/consent/capability_selection_shapes_test.go`, replacing the capability-model pin in `capability_shapes_test.go` that grant responses never carry capability IDs. It asserts:
       - the 2.3.0 key sets of `UserGrant` (with `capability_selections`), the agent detail (with `consent_granularity`), `CapabilityOffer` and `CoveringPermissionSet`;
       - the decoding of `CapabilitySelection`, including every `400` row of contracts/enduser-api.md § 2.
       (contracts/enduser-api.md § 5, US2.4)
@@ -277,17 +277,17 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
       - `ValidateSubmission` and `validateRequestedServices` take included services from the resolved selection;
       - `grantMatchesRequest` treats re-approval of an unchanged Full selection as a no-op.
       (FR-004, FR-008, FR-009, FR-015, SR-003, research R6, R16; `data-model.md` `GrantedPermissionSetEntry.Full`)
-- [ ] T045 [P] Add read-model tests in `internal/domain/consent/service_read_model_test.go`. A capability that the agent entry does not list is never offered (FR-001, FR-010, FR-016, spec Edge Cases "A capability the agent entry does not list"). The tests cover:
+- [X] T045 [P] Add read-model tests in `internal/domain/consent/service_read_model_test.go`. A capability that the agent entry does not list is never offered (FR-001, FR-010, FR-016, spec Edge Cases "A capability the agent entry does not list"). The tests cover:
       - `CapabilityOffer` per effective capability within requirements, in set order (`data-model.md` `CapabilityOffer.ID`, `CapabilityOffer.Name`, `CapabilityOffer.Description`, `CapabilityOffer.ReadOnly`, `CapabilityOffer.RequirementType`, `CapabilityOffer.GroupID`, `CapabilityOffer.GroupName`, `CapabilityOffer.ServiceIDs`);
       - `CapabilitySelectionView` with resolved IDs (`data-model.md` `CapabilitySelectionView.Full`, `CapabilitySelectionView.GrantedCapabilityIDs`);
       - the agent's Consent Granularity in the agent detail (`data-model.md` `Agent.ConsentGranularity`).
-- [ ] T046 [P] Add `GroupNames` tests in `internal/domain/capability/service_test.go`: names for the requested group IDs come from `CapabilityGroupRepository.Get` on a miss, a repeat request is served from the existing capability cache, and a group rename is visible after the group update's existing invalidation (data-model.md § Read models)
+- [X] T046 [P] Add `GroupNames` tests in `internal/domain/capability/service_test.go`: names for the requested group IDs come from `CapabilityGroupRepository.Get` on a miss, a repeat request is served from the existing capability cache, and a group rename is visible after the group update's existing invalidation (data-model.md § Read models)
 - [X] T047 [P] Add tests in `internal/domain/agents/service_test.go` and `reconcile_test.go`:
       - `DeriveConsentGranularity` returns `capabilities` when any entry lists capabilities, and `services` otherwise, including for no entries;
       - create and replace store an explicit value and derive an omitted one;
       - the reconcile no-op comparison includes the value, and a changed value is an update.
       (FR-014, research R16; `data-model.md` `Agent.ConsentGranularity`)
-- [ ] T048 [P] Add handler tests in `internal/adapters/http/handlers/consent/grants_handler_test.go` and `agent_detail_handler_test.go` (contracts/enduser-api.md §§ 1–3, data-model.md § Error mapping, US2.4):
+- [X] T048 [P] Add handler tests in `internal/adapters/http/handlers/consent/grants_handler_test.go` and `agent_detail_handler_test.go` (contracts/enduser-api.md §§ 1–3, data-model.md § Error mapping, US2.4):
       - both request forms decode;
       - mixed forms, an object with both, neither or an unknown member, and `full: false` are rejected with `400 invalid request`;
       - `ErrInvalidCapabilitySelection` maps to `400 invalid capability selection`;
@@ -308,7 +308,7 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
 - [X] T055 Resolve the selection inside `servicescope.Evaluator.Evaluate` in `internal/domain/servicescope/evaluator.go`, which already loads the sets and definitions, so `Cover`, `FirstUndeclaredCapability` and `FirstStaleCapability` see resolved entries for every Virtual Service Scope consumer, including refresh-scope narrowing in `internal/domain/oauth2server/service_scopes.go` (FR-011, research R2)
 - [X] T056 Resolve grant entries in `internal/domain/tokenexchange/grant_resolver.go` and `evaluation.go` before coverage checks and before projection, loading definitions first in `resolveGrantCoverage` (FR-011, API-002, research R2)
 - [X] T057 Return resolved entries from `consent.Service.VerifyAgentAccess` in `internal/domain/consent/service.go`, and resolve them in `consent.CheckConsent` in `internal/domain/consent/check.go`. Keep every grant write on the stored grant read from the repository (FR-011, FR-013, research R2, R8)
-- [ ] T058 Implement `GroupNames(ctx, []id.CapabilityGroupID)` in `internal/domain/capability/service.go` from the existing capability cache entries, with no second cache, declare the narrow `capability.GroupNames` interface, and inject it into `consent.Service` in `internal/app/builder.go` (data-model.md § Read models, Principle XII)
+- [X] T058 Implement `GroupNames(ctx, []id.CapabilityGroupID)` in `internal/domain/capability/service.go` from the existing capability cache entries, with no second cache, declare the narrow `capability.GroupNames` interface, and inject it into `consent.Service` in `internal/app/builder.go` (data-model.md § Read models, Principle XII)
 - [X] T059 Implement the per-set selection union in `internal/domain/consent/service.go` (FR-004, FR-008, FR-009, FR-015, SR-003, research R6):
       - `SetSelection` with exactly one form (`data-model.md` `SetSelection.IncludedServiceIDs`, `SetSelection.Full`, `SetSelection.CapabilityIDs`);
       - `ErrInvalidCapabilitySelection`, with validation before every existing check;
@@ -316,13 +316,13 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
       - the IDs derived from the included-service form validated through the same `ValidateSelection`, so form-specific code only decodes and derives;
       - included services from the resolved selection;
       - `grantMatchesRequest` comparing stored forms.
-- [ ] T060 Implement the read models `CapabilityOffer` and `CapabilitySelectionView` and expose the agent's Consent Granularity in the agent-detail read model in `internal/domain/consent/service.go`. Compute `IncludedServices` and the grant response from resolved entries (`data-model.md` `CapabilityOffer.ServiceIDs`, `CapabilityOffer.RequirementType`, `CapabilitySelectionView.GrantedCapabilityIDs`, `Agent.ConsentGranularity`; FR-010, FR-016, API-001)
+- [X] T060 Implement the read models `CapabilityOffer` and `CapabilitySelectionView` and expose the agent's Consent Granularity in the agent-detail read model in `internal/domain/consent/service.go`. Compute `IncludedServices` and the grant response from resolved entries (`data-model.md` `CapabilityOffer.ServiceIDs`, `CapabilityOffer.RequirementType`, `CapabilitySelectionView.GrantedCapabilityIDs`, `Agent.ConsentGranularity`; FR-010, FR-016, API-001)
 - [X] T061 Implement `DeriveConsentGranularity` in the `agents` domain. Apply it in `internal/domain/agents/service.go` and `reconcile.go` when the value is omitted on create or replace, include the value in the no-op comparison, and add `consent_granularity` and `previous_observed_consent_granularity` to the `agents.agent.created` and `.updated` records (FR-014, research R16, contracts/observability.md; `data-model.md` `Agent.ConsentGranularity`)
 - [X] T062 Resolve Full entries in `grantReferencesService` in `internal/adapters/storage/memory/user_grants.go` through `capability.ResolveGrantEntries`. Give the memory `UserGrantRepository` `WithAgentRepository(ports.AgentRepository)` and `WithPermissionSetRepository(ports.PermissionSetRepository)`, and wire them in `newMemoryAdapter` in `internal/adapters/storage/factory.go` as the memory `PermissionSetRepository` is wired (FR-011, research R2, R3)
 - [X] T063 Encode and decode the `full` member in `internal/adapters/storage/postgres/user_grants.go` without changing any query (`data-model.md` `GrantedPermissionSetEntry.Full`; research R1, R3)
 - [X] T064 Store and read `consent_granularity` in `internal/adapters/storage/memory/agent_repository.go` and `internal/adapters/storage/postgres/agent_repository.go`, listing the column explicitly in every agent query (DB-002, AGENTS.md explicit SQL columns; `data-model.md` `Agent.ConsentGranularity`)
 - [ ] T065 Decode the three-state `consent_granularity` member and render it in `internal/adapters/http/handlers/admin/agents_handler.go`, mapping `null` and unknown values to `400 validation failed` (contracts/admin-api.md, FR-014, Principle VI)
-- [ ] T066 Update the end-user consent handlers. Handlers decode and render only (contracts/enduser-api.md §§ 1–3, Principle VI):
+- [X] T066 Update the end-user consent handlers. Handlers decode and render only (contracts/enduser-api.md §§ 1–3, Principle VI):
       - `internal/adapters/http/handlers/consent/grants_handler.go`: decode both request forms, reject mixed or malformed objects, map `ErrInvalidCapabilitySelection` to `400 invalid capability selection`, and render `capability_selections`;
       - `agent_detail_handler.go`: render `capabilities[]` and `consent_granularity`.
 - [X] T067 [P] Add the Consent Granularity fields to the agent audit table in `docs/reference/token-exchange.md` (contracts/observability.md, research R16)

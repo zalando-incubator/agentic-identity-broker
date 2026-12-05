@@ -97,6 +97,7 @@ type GetAgentDetailResponse struct {
 // services with connection status, permission sets, and active session IDs.
 type AgentDetailData struct {
 	Agent               AgentMetadata                  `json:"agent"`
+	ConsentGranularity  string                         `json:"consent_granularity"`
 	Services            []ServiceRequirementForUser    `json:"services"`
 	PermissionSets      []PermissionSetWithRequirement `json:"permission_sets"`
 	ActiveSessionIDs    []string                       `json:"active_session_service_ids"`
@@ -198,7 +199,25 @@ type PermissionSetWithRequirement struct {
 		Description   string             `json:"description"`
 		ServiceScopes []ServiceScopeInfo `json:"service_scopes"`
 	} `json:"permission_set"`
-	RequirementType string `json:"requirement_type"`
+	RequirementType string                    `json:"requirement_type"`
+	Capabilities    []CapabilityOfferResponse `json:"capabilities"`
+}
+
+// CapabilityOfferResponse is one capability the agent may request in a permission set.
+type CapabilityOfferResponse struct {
+	ID              string                 `json:"id"`
+	Name            string                 `json:"name"`
+	Description     string                 `json:"description"`
+	ReadOnly        bool                   `json:"read_only"`
+	RequirementType string                 `json:"requirement_type"`
+	Group           CapabilityGroupSummary `json:"group"`
+	ServiceIDs      []string               `json:"service_ids"`
+}
+
+// CapabilityGroupSummary names the group a capability belongs to.
+type CapabilityGroupSummary struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // ServiceRequirementInfo represents a service requirement entry for the consent screen.
@@ -360,6 +379,19 @@ func (h *AgentDetailHandler) buildResponse(ctx context.Context, detail *consent.
 		item.PermissionSet.Name = entry.PermissionSet.Name
 		item.PermissionSet.Description = entry.PermissionSet.Description
 		item.PermissionSet.ServiceScopes = serviceScopes
+		item.Capabilities = make([]CapabilityOfferResponse, len(entry.Capabilities))
+		for i, offer := range entry.Capabilities {
+			serviceIDs := make([]string, len(offer.ServiceIDs))
+			for j, serviceID := range offer.ServiceIDs {
+				serviceIDs[j] = serviceID.String()
+			}
+			item.Capabilities[i] = CapabilityOfferResponse{
+				ID: offer.ID.String(), Name: offer.Name, Description: offer.Description, ReadOnly: offer.ReadOnly,
+				RequirementType: string(offer.RequirementType),
+				Group:           CapabilityGroupSummary{ID: offer.GroupID.String(), Name: offer.GroupName},
+				ServiceIDs:      serviceIDs,
+			}
+		}
 		permissionSets = append(permissionSets, item)
 	}
 
@@ -396,6 +428,7 @@ func (h *AgentDetailHandler) buildResponse(ctx context.Context, detail *consent.
 
 	return AgentDetailData{
 		Agent:               agentResp,
+		ConsentGranularity:  string(agent.ConsentGranularity),
 		Services:            services,
 		PermissionSets:      permissionSets,
 		ActiveSessionIDs:    activeSessionIDs,

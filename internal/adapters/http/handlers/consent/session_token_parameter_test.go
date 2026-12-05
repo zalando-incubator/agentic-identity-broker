@@ -49,7 +49,7 @@ func TestConsentRejectsInvalidSessionToken(t *testing.T) {
 							return nil, nil
 						},
 					}, logger, newTestSessionTokenValidator())
-					req := newRequestWithPrincipal(method, "/api/consent/agents/"+agentID.String()+"?"+tc.query, user, GrantRequest{GrantedPermissionSets: map[string][]string{}})
+					req := newRequestWithPrincipal(method, "/api/consent/agents/"+agentID.String()+"?"+tc.query, user, GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})})
 					rctx := chi.NewRouteContext()
 					rctx.URLParams.Add("agent-id", agentID.String())
 					req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
@@ -114,7 +114,7 @@ func TestConsentAuditsAuthorizationSessionRejections(t *testing.T) {
 							return nil, nil
 						},
 					}, logger, newTestSessionTokenValidator())
-					req := newRequestWithPrincipal(method, "/api/consent/agents/"+agentID.String()+"?session_token="+url.QueryEscape(tc.token), user, GrantRequest{GrantedPermissionSets: map[string][]string{}})
+					req := newRequestWithPrincipal(method, "/api/consent/agents/"+agentID.String()+"?session_token="+url.QueryEscape(tc.token), user, GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})})
 					rctx := chi.NewRouteContext()
 					rctx.URLParams.Add("agent-id", agentID.String())
 					req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))

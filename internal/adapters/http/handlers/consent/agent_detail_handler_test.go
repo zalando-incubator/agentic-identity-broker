@@ -40,16 +40,16 @@ func (m *mockAgentDetailService) GetAgentConsentDetail(ctx context.Context, agen
 	return &consent.AgentConsentDetail{Agent: &storage.Agent{}}, nil
 }
 
-func (m *mockAgentDetailService) IncludedServices(_ context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
-	return includedServices(grant), nil
+func (m *mockAgentDetailService) GrantView(_ context.Context, grant *storage.UserGrant) (consent.GrantView, error) {
+	return grantView(grant), nil
 }
 
 func (m *mockAgentDetailService) RequestedServiceCoverage(context.Context, id.Principal, id.AgentID, []id.ServiceID) ([]consent.RequestedServiceStatus, error) {
 	return []consent.RequestedServiceStatus{}, nil
 }
 
-func (m *mockAgentDetailService) GrantConsent(ctx context.Context, req *consent.GrantRequest) (*storage.UserGrant, map[id.PermissionSetID][]id.ServiceID, error) {
-	return nil, nil, errors.New("not implemented")
+func (m *mockAgentDetailService) GrantConsent(ctx context.Context, req *consent.GrantRequest) (*storage.UserGrant, consent.GrantView, error) {
+	return nil, consent.GrantView{}, errors.New("not implemented")
 }
 
 func (m *mockAgentDetailService) RevokeConsent(ctx context.Context, p id.Principal, agentID id.AgentID) error {
