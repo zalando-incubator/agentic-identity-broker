@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 532
+    "investigation_after": 535
   },
   "issues": [
     {
@@ -280,6 +280,24 @@
       "state": "awaiting_clarification",
       "note": "Asked first committed terminal rejection vs completed transient failures/repeat policy. Sweep repeats unrefreshable diagnostics; shared flight/rejection rereads need exclusion. Use RefreshRejectedAt commit for attention; preserve retry exclusion.",
       "updated_at": "2026-12-05"
+    },
+    {
+      "number": 533,
+      "state": "commented",
+      "updated_at": "2026-12-05",
+      "note": "Mapped typed requested/approved/denied onboarding. Separate sync failure currently hides committed mutation; emit from committed winner before sync, exclude replay/losers. Baseline approval/ledger/telemetry race tests pass. Candidate after #647 capacity use."
+    },
+    {
+      "number": 534,
+      "state": "awaiting_clarification",
+      "updated_at": "2026-12-05",
+      "note": "Asked each vs first lazy-expiry observation. Current reads do not mutate; memory consume returns success on replay unlike PostgreSQL conditional update. Need committed winner outcome and commit-before-sync event sites; no behavior change/reproduction."
+    },
+    {
+      "number": 535,
+      "state": "awaiting_clarification",
+      "updated_at": "2026-12-05",
+      "note": "Current event is impersonation.decision.recorded, not issue historical name. Asked owner-visible exclusion of unverified human subjects. Carry trusted human owner from domain; actor/subject strings and agent IDs cannot grant owner visibility. Static only."
     }
   ],
   "fixes": [
@@ -330,15 +348,17 @@
       "status": "open",
       "updated_at": "2026-12-05",
       "note": "Verified published draft #640, actual suffixed branch and head 0e41edbe. Prior command-mode validation retained in PR; no current check/status pass claimed. Do not duplicate."
+    },
+    {
+      "issue": 647,
+      "pr": null,
+      "branch": "repo-assist/fix-issue-647-checkbox-documentation",
+      "status": "open",
+      "updated_at": "2026-12-05",
+      "note": "Prepared comment-only correction afd1b5bb; draft submission planned this run. Verify published PR/branch next run before duplicate work. Build, 342 Vitest tests, focused format/lint, just check pass; full verify timed out at 180s in security scans."
     }
   ],
   "checks": [
-    {
-      "area": "docs",
-      "checked_at": "2026-11-10",
-      "result": "Documented 2048-byte rendered path limit including marker and UTF-8 boundaries in LOGGING.md. Focused Markdown lint retains 92 existing violations versus 94 on baseline; changed lines add none.",
-      "follow_up": null
-    },
     {
       "area": "performance",
       "checked_at": "2026-11-10",
@@ -346,27 +366,9 @@
       "follow_up": "Task 8 fell back to Task 9; added high-value context logging regressions with #414 instead of speculative optimization."
     },
     {
-      "area": "tooling",
-      "checked_at": "2026-11-18",
-      "result": "#432 merge: just check passed zero lint issues; whitespace checks clean. just verify timed out after 180s during gosec, with later gates unrun. No complete security/full-gate pass claimed.",
-      "follow_up": null
-    },
-    {
-      "area": "build",
-      "checked_at": "2026-11-18",
-      "result": "just build and just extproc-build pass on #432 main integration a49d997e. No frontend build claimed.",
-      "follow_up": null
-    },
-    {
       "area": "qa",
       "checked_at": "2026-11-19",
       "result": "#496: explicit grant_context.policy_decision_point avoids changing internal token endpoint. Proposed shared frontend origin, exact Vite host allowlist, callbacks and matching subject. No config edits, DNS changes, Docker or browser run; maintenance-only candidate.",
-      "follow_up": null
-    },
-    {
-      "area": "hygiene",
-      "checked_at": "2026-11-21",
-      "result": "All 98 open issues and listed open PRs have labels. Checked pending memory issue-comment threads and monthly comments; no new human replies or checkbox completion. Task 1 continued into Task 2; no redundant labelling.",
       "follow_up": null
     },
     {
@@ -376,33 +378,57 @@
       "follow_up": "Maintainer review of finding boundaries and complete Security rerun still needed."
     },
     {
-      "area": "code",
-      "checked_at": "2026-12-05",
-      "result": "Assessed #314 provenance backlog and #530-532 typed ledger gaps against checkout 6efa684d. Submitted three producer/outcome investigations; grant changes overlap #615/#632 and refresh repeat policy needs decision.",
-      "follow_up": null
-    },
-    {
-      "area": "tests",
-      "checked_at": "2026-12-05",
-      "result": "Maintained just test package override passed uncached race-enabled consent, oauth2session and domainevent/retention packages. No source edits, build/static/full-gate, new onboarding or browser tests.",
-      "follow_up": null
-    },
-    {
       "area": "dependencies",
       "checked_at": "2026-12-05",
       "result": "Read monthly Dependabot grouping, live inventory and #592 workflow pins/#605 web diff. Existing ecosystem bundles cover updates; no compatibility-tested cross-ecosystem/major bundle justified.",
       "follow_up": null
     },
     {
-      "area": "release",
+      "area": "hygiene",
       "checked_at": "2026-12-05",
-      "result": "Live latest v0.2.11 published Dec4 17:36 UTC, containing merged #642 scanner restoration. No additional release PR or fresh complete Security result claimed.",
+      "result": "Submitted labels for all nine unlabelled issues (#564,575,581,626,641,643,646-648) and three unlabelled PRs (#584,644,650). Current issue-comment/monthly checks found no new acknowledgement except already-recorded #206.",
+      "follow_up": null
+    },
+    {
+      "area": "docs",
+      "checked_at": "2026-12-05",
+      "result": "#647: removed only unsupported indeterminate-state claim from Checkbox header. Source and stories have no built-in mixed-state API; no broader feature or behavior change. Focused Prettier/ESLint and whitespace checks pass.",
+      "follow_up": null
+    },
+    {
+      "area": "code",
+      "checked_at": "2026-12-05",
+      "result": "Investigated #533-535 committed approval events, memory/PostgreSQL consume outcomes, repeated read-only expiry and trusted impersonation ownership. Submitted three concrete comments; no ledger or authorization behavior changed.",
+      "follow_up": null
+    },
+    {
+      "area": "tests",
+      "checked_at": "2026-12-05",
+      "result": "All 342 Vitest tests in 40 files pass. Maintained just test override passes uncached race-enabled approval, domain-event/retention and telemetry packages. No new tests for comment-only change; no browser or full-gate pass.",
+      "follow_up": null
+    },
+    {
+      "area": "tooling",
+      "checked_at": "2026-12-05",
+      "result": "just check passes zero lint issues and 42 deliberate violations rejected. just verify timed out after 180s during security/dependency scans (last output OSV manifest inventory); later full-gate suites unrun. No complete scan result claimed.",
+      "follow_up": null
+    },
+    {
+      "area": "build",
+      "checked_at": "2026-12-05",
+      "result": "just web-build passes TypeScript and Vite production build for #647. No Go source changes or separate broker build this run.",
       "follow_up": null
     },
     {
       "area": "repo_assist_prs",
       "checked_at": "2026-12-05",
-      "result": "Seven live open Repo Assist PRs; command-mode #606 published as draft #640 with actual suffixed branch. No PR maintenance or check/status validation this run.",
+      "result": "Seven live open Repo Assist PRs; maximum one new draft permitted this run. Prepared #647 focused draft; no existing-PR maintenance or check/status validation claimed. Preserve #432 blocker.",
+      "follow_up": null
+    },
+    {
+      "area": "release",
+      "checked_at": "2026-12-05",
+      "result": "Latest live release remains v0.2.11, published Dec4 with #642 scanner restoration. Comment-only correction does not justify a release PR.",
       "follow_up": null
     }
   ],
@@ -428,13 +454,23 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #532",
-      "note": "Continue #533-542; #530/#531 have producer/outcome plans and #532 awaits terminal/transient repeat policy. Coordinate #615/#632 and #526 identity/projection contract; do not duplicate active stacks."
+      "item": "Resume oldest-first investigation after #535",
+      "note": "Continue #536-542; #533 committed approval onboarding is feasible, #534 expiry repeat policy and #535 trusted human owner need decisions. Coordinate #526 visibility and #615 references; preserve existing stacks."
     },
     {
       "task": 3,
       "item": "Implement #314 with authentication provenance",
       "note": "Current form-only gate and downstream/proxy method provenance need coordinated change and all-mode tests. Preserve public/CIMD/RFC8693 behavior and local Basic challenges. No incomplete form-normalization patch."
+    },
+    {
+      "task": 3,
+      "item": "Onboard committed approval request/decision events (#533)",
+      "note": "After capacity review, define owner-visible approval.tool.requested/approved/denied. Emit actual committed winners before non-atomic sync attempt; test replay/losers/write failure and committed-write/sync-failure rows. Do not add second recorder."
+    },
+    {
+      "task": 6,
+      "item": "Verify #647 draft publication and summary link",
+      "note": "Confirm actual PR number/branch for prepared afd1b5bb correction before duplicate work. Replace temporary draft link in December summary with the live HTTPS PR URL if publication renders it invalid; review submitted issue comment too."
     }
   ]
 }
