@@ -73,6 +73,7 @@ The story phases then add the capability screen, enforcement checks, the delegat
       - the FR-012 fail-closed rule;
       - End-User API 2.3.0, with the kept service-array form and the mixing rule;
       - the per-agent Consent Style, its derivation rule, Admin API 4.1.0, migration `059`, and FR-015;
+      - that switching an agent back to `services` is the operator's responsibility, with no warning or block, although approving again there can include capabilities the user withheld;
       - the guarded `058` down migration, with its remediation (revoke affected grants or have users approve again) as upgrade notes;
       - the SR-002 bound on consent-screen claims.
       It extends the capability-model ADR and supersedes nothing (research R11, R16, SR-002, SR-004, D2, D3, D10, D11)
