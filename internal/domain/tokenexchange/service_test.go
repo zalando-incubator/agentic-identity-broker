@@ -614,10 +614,10 @@ func TestNewTokenExchangeServiceForTest(t *testing.T) {
 			)
 
 			if tt.expectError {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Nil(t, service)
 				if tt.errorContains != "" {
-					assert.ErrorContains(t, err, tt.errorContains)
+					require.ErrorContains(t, err, tt.errorContains)
 				}
 			} else {
 				require.NoError(t, err)
@@ -710,7 +710,7 @@ func TestExchange_InvalidRequest(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := service.Exchange(ctx, tt.request)
-			assert.Error(t, err)
+			require.Error(t, err)
 
 			// Check error code
 			if tokenErr, ok := err.(*TokenExchangeError); ok {
@@ -806,7 +806,6 @@ func TestGrantVerification_MissingGrant(t *testing.T) {
 
 	// T063: When grant not found, should return access_denied
 	// This is verified in the Exchange implementation
-	assert.Equal(t, ports.ErrNotFound, ports.ErrNotFound)
 }
 
 // TestGrantVerification_ExpiredGrant tests T065 - access_denied when grant expired
@@ -884,7 +883,7 @@ func TestMockOAuth2SessionService_NewMethods(t *testing.T) {
 
 	t.Run("GetValidAccessToken with default behavior", func(t *testing.T) {
 		session, token, err := mock.GetValidAccessToken(ctx, id.Principal("user@example.com"), testSvcID)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, "mock-access-token", token)
 		assert.NotNil(t, session)
 		assert.Equal(t, id.Principal("user@example.com"), session.Principal)
@@ -903,7 +902,7 @@ func TestMockOAuth2SessionService_NewMethods(t *testing.T) {
 			return customSession, "custom-token", nil
 		}
 		session, token, err := mock.GetValidAccessToken(ctx, id.Principal("user@example.com"), testSvcID)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, "custom-token", token)
 		assert.Equal(t, customSession, session)
 	})
@@ -911,7 +910,7 @@ func TestMockOAuth2SessionService_NewMethods(t *testing.T) {
 	t.Run("GetSessionWithValidToken with default behavior", func(t *testing.T) {
 		mock.GetValidAccessTokenFn = nil // reset
 		session, token, err := mock.GetSessionWithValidToken(ctx, id.Principal("user@example.com"), testSvcID)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, "mock-access-token", token)
 		assert.NotNil(t, session)
 		assert.Equal(t, id.Principal("user@example.com"), session.Principal)
@@ -931,7 +930,7 @@ func TestMockOAuth2SessionService_NewMethods(t *testing.T) {
 			return customSession, "custom-token", nil
 		}
 		session, token, err := mock.GetSessionWithValidToken(ctx, id.Principal("user@example.com"), testSvcID)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, "custom-token", token)
 		assert.Equal(t, customSession, session)
 	})
@@ -1977,7 +1976,7 @@ func TestResolveEffectiveScopes_MissingReferenceAndRepositoryError(t *testing.T)
 			if unavailable {
 				assert.Equal(t, "server_error", tokenErr.Code())
 				assert.Equal(t, DetailGrantRepositoryUnavailable, tokenErr.Diagnostic().Detail())
-				assert.ErrorIs(t, err, cause)
+				require.ErrorIs(t, err, cause)
 				assert.Empty(t, tokenErr.ErrorURI())
 			} else {
 				assert.Equal(t, "access_denied", tokenErr.Code())
@@ -2060,7 +2059,7 @@ func TestExchange_PermissionSetRepositoryFailureBeforeSessionLookup(t *testing.T
 	assert.Equal(t, OutcomeInfrastructureError, tokenErr.Diagnostic().Outcome())
 	assert.Equal(t, RecoveryRetry, tokenErr.Diagnostic().RecoveryAction())
 	assert.Empty(t, tokenErr.ErrorURI())
-	assert.ErrorIs(t, err, cause)
+	require.ErrorIs(t, err, cause)
 	assert.Equal(t, 1, fixture.psRepo.getByIDsCalls)
 	assert.Zero(t, sessionRepo.findByPrincipalAndServiceCalls)
 }
@@ -2151,7 +2150,7 @@ func TestExchange_MapsSessionRetrievalErrors(t *testing.T) {
 			assert.Equal(t, tt.wantRefreshErr, errors.Is(err, oauth2session.ErrRefreshFailed), "refresh failure cause must remain discoverable")
 			if tt.wantRefreshErr && tt.thirdpartyHandler != nil {
 				var retrieveErr *oauth2.RetrieveError
-				assert.ErrorAs(t, err, &retrieveErr)
+				require.ErrorAs(t, err, &retrieveErr)
 			}
 			switch {
 			case tt.wantRefreshMarked:
@@ -2594,7 +2593,7 @@ func TestExchange_AuthorizationContext(t *testing.T) {
 					assert.Equal(t, "https://broker.example.com/sessions/"+fixture.serviceID.String(), tokenErr.Scope())
 				}
 				if tc.wantCause != nil {
-					assert.ErrorIs(t, err, tc.wantCause)
+					require.ErrorIs(t, err, tc.wantCause)
 				}
 				actual = tokenErr.Authorization()
 			}
@@ -2661,7 +2660,7 @@ func TestExchange_UnresolvedAgentDoesNotExportCandidateIdentity(t *testing.T) {
 			}
 			assert.Equal(t, wantService, tokenErr.Service())
 			if tc.repoErr != nil {
-				assert.ErrorIs(t, err, tc.repoErr)
+				require.ErrorIs(t, err, tc.repoErr)
 			}
 			assert.Zero(t, fixture.grantRepo.findByPrincipalAndAgentCalls)
 			assert.Zero(t, sessionRepo.findByPrincipalAndServiceCalls)
@@ -2707,7 +2706,7 @@ func TestExchange_CancellationPreservesOnlyResolvedAuthorizationContext(t *testi
 			assert.Nil(t, response)
 			var tokenErr *TokenExchangeError
 			require.ErrorAs(t, err, &tokenErr)
-			assert.ErrorIs(t, err, context.Canceled)
+			require.ErrorIs(t, err, context.Canceled)
 			assert.Equal(t, DetailCallerCanceled, tokenErr.Diagnostic().Detail())
 			assert.Equal(t, OutcomeCanceled, tokenErr.Diagnostic().Outcome())
 			assert.Equal(t, wantStage, tokenErr.Diagnostic().Stage())

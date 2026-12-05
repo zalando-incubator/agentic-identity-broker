@@ -395,7 +395,7 @@ func TestSessionSweepEvaluatesMovedSessionOnce(t *testing.T) {
 	var calls atomic.Int32
 	f.provider(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		require.NoError(t, r.ParseForm())
+		assert.NoError(t, r.ParseForm())
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Form.Get("refresh_token") {
 		case "refresh-1":
@@ -502,7 +502,7 @@ func TestSessionSweepRejectsInvalidExpiryPages(t *testing.T) {
 			}
 			_, err := f.sweeper().Sweep(context.Background(), oauth2session.SweepRequest{DryRun: true, PageSize: pageSize})
 			require.Error(t, err, "invalid repository pages must abort the sweep")
-			assert.NotErrorIs(t, err, oauth2session.ErrInvalidSweepRequest)
+			require.NotErrorIs(t, err, oauth2session.ErrInvalidSweepRequest)
 			assertSweepLogMetadata(t, f.logs.String(), "session.oauth2.sweep_aborted", "ERROR", oauth2session.DetailRepositoryUnavailable, oauth2session.KindInfrastructure, oauth2session.DependencySessionRepository)
 			assert.Zero(t, f.refresh.locks)
 		})
@@ -743,7 +743,7 @@ func TestSessionSweepReauthorizedAfterListingUsesRefreshPath(t *testing.T) {
 	var calls atomic.Int32
 	f.provider(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		require.NoError(t, r.ParseForm())
+		assert.NoError(t, r.ParseForm())
 		assert.Equal(t, "reauthorized-refresh", r.Form.Get("refresh_token"))
 		sweepSuccess(w)
 	})
@@ -802,8 +802,8 @@ func TestSessionSweepRepositoryFailuresAbortInsteadOfMiscounting(t *testing.T) {
 			}
 			result, err := f.sweeper().Sweep(context.Background(), oauth2session.SweepRequest{})
 			require.Error(t, err)
-			assert.ErrorIs(t, err, failure)
-			assert.NotErrorIs(t, err, oauth2session.ErrInvalidSweepRequest)
+			require.ErrorIs(t, err, failure)
+			require.NotErrorIs(t, err, oauth2session.ErrInvalidSweepRequest)
 			assert.Zero(t, result.TotalEvaluated, "a repository outage cannot count a session failure")
 			if tc.listFails {
 				assert.Zero(t, f.refresh.locks)

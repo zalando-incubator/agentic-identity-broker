@@ -74,7 +74,7 @@ func TestIncrementalAuthorizationSessionDetailContract(t *testing.T) {
 	for name, example := range examples {
 		t.Run(name, func(t *testing.T) {
 			body := credentialSchemaValue(t, example.(map[string]any)["value"])
-			assert.NoError(t, schema.Validate(body))
+			require.NoError(t, schema.Validate(body))
 			data := body.(map[string]any)["data"].(map[string]any)
 			for _, field := range []string{"service", "session", "dependent_agents"} {
 				t.Run("requires_"+field, func(t *testing.T) {
@@ -107,10 +107,10 @@ func TestIncrementalAuthorizationConsentContract(t *testing.T) {
 					"usability":                usability,
 				}},
 			}
-			assert.NoError(t, schema.Validate(body))
+			require.NoError(t, schema.Validate(body))
 			candidate := body["covering_permission_sets"].([]any)[0].(map[string]any)
 			candidate["usability"] = "connected"
-			assert.Error(t, schema.Validate(body), "connectionStatus is not contribution usability")
+			require.Error(t, schema.Validate(body), "connectionStatus is not contribution usability")
 			candidate["usability"] = usability
 			body["usability"] = "unusable_definitive"
 			assert.Error(t, schema.Validate(body), "internal classifications are not public API values")

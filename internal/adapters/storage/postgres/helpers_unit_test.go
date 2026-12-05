@@ -29,7 +29,7 @@ func TestCheckRowsAffected(t *testing.T) {
 		require.Error(t, err)
 
 		var se *storage.StorageError
-		require.True(t, errors.As(err, &se))
+		require.ErrorAs(t, err, &se)
 		assert.Equal(t, storage.ErrorKindUnknown, se.Kind)
 		assert.Equal(t, op, se.Operation)
 		assert.ErrorIs(t, err, driverErr)
@@ -40,7 +40,7 @@ func TestCheckRowsAffected(t *testing.T) {
 		require.Error(t, err)
 
 		var se *storage.StorageError
-		require.True(t, errors.As(err, &se))
+		require.ErrorAs(t, err, &se)
 		assert.Equal(t, storage.ErrorKindNotFound, se.Kind)
 		assert.Equal(t, op, se.Operation)
 		assert.Equal(t, notFoundMsg, se.Message)

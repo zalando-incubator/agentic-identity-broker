@@ -119,7 +119,7 @@ func TestCaptureScreenshot_ReturnsErrorOnNonTimeoutLoadFailure(t *testing.T) {
 
 	err := captureScreenshot(page, dir, "load-failure")
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "failed waiting for network idle before screenshot load-failure")
+	require.ErrorContains(t, err, "failed waiting for network idle before screenshot load-failure")
 	assert.Equal(t, 0, page.screenshotCalls)
 }
 

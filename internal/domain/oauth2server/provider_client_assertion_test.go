@@ -88,10 +88,10 @@ func TestProvider_ClientAssertionFailuresLeaveCodeAndRefreshUsable(t *testing.T)
 	badCredentials := ports.ClientCredentials{AssertionType: ClientAssertionTypeJWTBearer, Assertion: "bad-assertion"}
 
 	_, err := provider.HandleAuthorizationCodeExchange(context.Background(), clientID, ports.ClientCredentials{}, code, redirectURI, codeVerifier)
-	assert.ErrorIs(t, err, ErrInvalidClient)
+	require.ErrorIs(t, err, ErrInvalidClient)
 
 	_, err = provider.HandleAuthorizationCodeExchange(context.Background(), clientID, badCredentials, code, redirectURI, codeVerifier)
-	assert.ErrorIs(t, err, ErrInvalidClient)
+	require.ErrorIs(t, err, ErrInvalidClient)
 	assert.Equal(t, 2, verifier.calls)
 
 	verifier.err = nil
@@ -102,9 +102,9 @@ func TestProvider_ClientAssertionFailuresLeaveCodeAndRefreshUsable(t *testing.T)
 
 	verifier.err = ErrClientAuthentication
 	_, err = provider.HandleRefreshToken(context.Background(), clientID, ports.ClientCredentials{}, issued.RefreshToken, "")
-	assert.ErrorIs(t, err, ErrInvalidClient)
+	require.ErrorIs(t, err, ErrInvalidClient)
 	_, err = provider.HandleRefreshToken(context.Background(), clientID, badCredentials, issued.RefreshToken, "")
-	assert.ErrorIs(t, err, ErrInvalidClient)
+	require.ErrorIs(t, err, ErrInvalidClient)
 
 	verifier.err = nil
 	refreshed, err := provider.HandleRefreshToken(context.Background(), clientID, validCredentials, issued.RefreshToken, "")
@@ -120,7 +120,7 @@ func TestProvider_NoneClientAssertionRejectedWithoutChangingGrantState(t *testin
 	strayAssertion := ports.ClientCredentials{AssertionType: ClientAssertionTypeJWTBearer, Assertion: "stray-assertion"}
 
 	_, err := provider.HandleAuthorizationCodeExchange(context.Background(), clientID, strayAssertion, code, redirectURI, codeVerifier)
-	assert.ErrorIs(t, err, ErrInvalidClient)
+	require.ErrorIs(t, err, ErrInvalidClient)
 	assert.Zero(t, verifier.calls)
 
 	issued, err := provider.HandleAuthorizationCodeExchange(context.Background(), clientID, ports.ClientCredentials{}, code, redirectURI, codeVerifier)
@@ -128,7 +128,7 @@ func TestProvider_NoneClientAssertionRejectedWithoutChangingGrantState(t *testin
 	require.NotEmpty(t, issued.RefreshToken)
 
 	_, err = provider.HandleRefreshToken(context.Background(), clientID, strayAssertion, issued.RefreshToken, "")
-	assert.ErrorIs(t, err, ErrInvalidClient)
+	require.ErrorIs(t, err, ErrInvalidClient)
 	assert.Zero(t, verifier.calls)
 	refreshed, err := provider.HandleRefreshToken(context.Background(), clientID, ports.ClientCredentials{}, issued.RefreshToken, "")
 	require.NoError(t, err, "stray assertion must not rotate a none client's refresh token")
@@ -170,7 +170,7 @@ func TestProvider_RejectsMalformedCIMDCredentialsBeforeVerification(t *testing.T
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := provider.HandleAuthorizationCodeExchange(context.Background(), clientID, test.credentials, code, redirectURI, codeVerifier)
-			assert.ErrorIs(t, err, ErrInvalidRequest)
+			require.ErrorIs(t, err, ErrInvalidRequest)
 			assert.Zero(t, verifier.calls, "ambiguous credentials must be rejected before assertion verification")
 		})
 	}
@@ -281,7 +281,7 @@ func TestProvider_RefreshSessionLookupFailureDoesNotWeakenAuthentication(t *test
 	}
 
 	_, err = provider.HandleRefreshToken(context.Background(), clientID, ports.ClientCredentials{}, issued.RefreshToken, "")
-	assert.ErrorIs(t, err, ErrServerError)
+	require.ErrorIs(t, err, ErrServerError)
 	assert.Equal(t, 1, verifier.calls, "the code exchange assertion must be the only verified assertion")
 
 	refreshed, err := provider.HandleRefreshToken(context.Background(), clientID, credentials, issued.RefreshToken, "")
@@ -313,7 +313,7 @@ func TestProvider_DowngradedRefreshRejectsInsecureJWKSURI(t *testing.T) {
 	}}
 
 	_, err = provider.HandleRefreshToken(context.Background(), clientID, credentials, issued.RefreshToken, "")
-	assert.ErrorIs(t, err, ErrInvalidClient)
+	require.ErrorIs(t, err, ErrInvalidClient)
 	assert.Equal(t, 1, verifier.calls, "insecure key sources must be rejected before assertion verification")
 
 	jwksURI = "https://client.example/jwks.json"
@@ -399,7 +399,7 @@ func TestProvider_ClientCannotRedeemAnotherClientsCodeOrRefreshToken(t *testing.
 	code, codeVerifier, redirectURI := createCIMDAuthorizationCode(t, provider, clientIDA)
 	clientBCredentials := ports.ClientCredentials{AssertionType: ClientAssertionTypeJWTBearer, Assertion: "client-b-code-assertion"}
 	response, err := provider.HandleAuthorizationCodeExchange(context.Background(), clientIDB, clientBCredentials, code, redirectURI, codeVerifier)
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, response)
 
 	clientACredentials := ports.ClientCredentials{AssertionType: ClientAssertionTypeJWTBearer, Assertion: "client-a-code-assertion"}
@@ -408,7 +408,7 @@ func TestProvider_ClientCannotRedeemAnotherClientsCodeOrRefreshToken(t *testing.
 	require.NotEmpty(t, issued.RefreshToken)
 
 	response, err = provider.HandleRefreshToken(context.Background(), clientIDB, ports.ClientCredentials{AssertionType: ClientAssertionTypeJWTBearer, Assertion: "client-b-refresh-assertion"}, issued.RefreshToken, "")
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, response)
 
 	refreshed, err := provider.HandleRefreshToken(context.Background(), clientIDA, ports.ClientCredentials{AssertionType: ClientAssertionTypeJWTBearer, Assertion: "client-a-refresh-assertion"}, issued.RefreshToken, "")
@@ -464,7 +464,7 @@ func TestProvider_ConcurrentRefreshAssertionsRotateExactlyOnce(t *testing.T) {
 	}
 	require.Equal(t, 1, successes)
 	require.Len(t, failures, 1)
-	assert.True(t, errors.Is(failures[0], ErrInvalidGrant), "the losing rotation should follow refresh-token reuse handling: %v", failures[0])
+	assert.ErrorIs(t, failures[0], ErrInvalidGrant, "the losing rotation should follow refresh-token reuse handling: %v", failures[0])
 }
 
 func TestProvider_RevokedGrantAfterCIMDAuthenticationRejectsRefresh(t *testing.T) {
@@ -483,7 +483,7 @@ func TestProvider_RevokedGrantAfterCIMDAuthenticationRejectsRefresh(t *testing.T
 		AssertionType: ClientAssertionTypeJWTBearer,
 		Assertion:     "valid-refresh-assertion",
 	}, issued.RefreshToken, "")
-	assert.ErrorIs(t, err, ErrInvalidGrant)
+	require.ErrorIs(t, err, ErrInvalidGrant)
 	assert.Nil(t, response)
 }
 
@@ -533,7 +533,7 @@ func TestProvider_DeletedAgentAfterCIMDAuthenticationRejectsRefresh(t *testing.T
 	}, issued.RefreshToken, "")
 	require.NoError(t, err)
 	assert.True(t, deleted)
-	assert.ErrorIs(t, refreshErr, ErrInvalidGrant)
+	require.ErrorIs(t, refreshErr, ErrInvalidGrant)
 	assert.Nil(t, response)
 }
 
@@ -556,7 +556,7 @@ func TestProvider_ReplayStoreFailureLeavesCodeAndRefreshUsable(t *testing.T) {
 
 	codeAssertion, assertionType := signClientAssertionForTest(t, key, now, clientAssertionTestOptions{jti: "code-replay-store-failure"})
 	_, err := provider.HandleAuthorizationCodeExchange(context.Background(), clientID, ports.ClientCredentials{AssertionType: assertionType, Assertion: codeAssertion}, code, redirectURI, codeVerifier)
-	assert.ErrorIs(t, err, ErrServerError)
+	require.ErrorIs(t, err, ErrServerError)
 
 	replayStore.err = nil
 	validCodeAssertion, assertionType := signClientAssertionForTest(t, key, now, clientAssertionTestOptions{jti: "code-retry"})
@@ -567,7 +567,7 @@ func TestProvider_ReplayStoreFailureLeavesCodeAndRefreshUsable(t *testing.T) {
 	replayStore.err = errors.New("replay storage unavailable")
 	refreshAssertion, assertionType := signClientAssertionForTest(t, key, now, clientAssertionTestOptions{jti: "refresh-replay-store-failure"})
 	_, err = provider.HandleRefreshToken(context.Background(), clientID, ports.ClientCredentials{AssertionType: assertionType, Assertion: refreshAssertion}, issued.RefreshToken, "")
-	assert.ErrorIs(t, err, ErrServerError)
+	require.ErrorIs(t, err, ErrServerError)
 
 	replayStore.err = nil
 	validRefreshAssertion, assertionType := signClientAssertionForTest(t, key, now, clientAssertionTestOptions{jti: "refresh-retry"})

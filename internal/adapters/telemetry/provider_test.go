@@ -497,12 +497,12 @@ func TestNewProvider_HTTPLogsDeliverCorrelatedRecords(t *testing.T) {
 			return
 		}
 		body, err := io.ReadAll(r.Body)
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		var req collogpb.ExportLogsServiceRequest
-		require.NoError(t, proto.Unmarshal(body, &req))
+		assert.NoError(t, proto.Unmarshal(body, &req))
 		requests <- &req
 		resp, err := proto.Marshal(&collogpb.ExportLogsServiceResponse{})
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		w.Header().Set("Content-Type", "application/x-protobuf")
 		_, _ = w.Write(resp)
 	}))

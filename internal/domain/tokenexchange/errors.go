@@ -230,7 +230,7 @@ func NewServerErrorWithCause(description string, cause error) *TokenExchangeErro
 // IsTokenExchangeError checks if an error is a TokenExchangeError.
 // Useful for type-safe error handling at API boundaries.
 func IsTokenExchangeError(err error) bool {
-	_, ok := err.(*TokenExchangeError)
+	_, ok := errors.AsType[*TokenExchangeError](err)
 	return ok
 }
 

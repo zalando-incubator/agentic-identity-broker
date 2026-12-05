@@ -181,7 +181,7 @@ func TestMultiAgentTokenVerifier_VerifyAgentIDClaim(t *testing.T) {
 		require.Error(t, err)
 		var mismatch *AgentIDMismatchError
 		require.ErrorAs(t, err, &mismatch)
-		assert.Equal(t, agentID.String(), mismatch.Expected)
+		assert.Equal(t, agentID.String(), mismatch.Expected) //nolint:testifylint // Expected is a field of the error under test
 		assert.Equal(t, wrongAgentID.String(), mismatch.Received)
 	})
 

@@ -1746,7 +1746,7 @@ func (s *OAuth2SessionService) GetValidAccessToken(
 		if err := ctx.Err(); err != nil {
 			return nil, "", sessionOperationError(ctx, OperationRefresh, DetailCallerCanceled, err)
 		}
-		flight := outcome.Val.(refreshFlightResult)
+		flight := outcome.Val.(refreshFlightResult) //nolint:forcetypeassert // the flight function returns this type
 		if outcome.Err != nil {
 			if flight.trigger == RefreshTriggerBackground && !errors.Is(outcome.Err, ErrSessionNotFound) {
 				s.logRefreshFailure(ctx, session.Principal, session.ID, serviceID, RefreshTriggerOnDemand, flight.client, outcome.Err)
@@ -2152,6 +2152,7 @@ func usabilityFromError(err error) servicescope.Usability {
 		if errors.As(err, &sourceErr) && (sourceErr.Reason == model.CredentialSourceReasonIdentityMismatch || sourceErr.Reason == model.CredentialSourceReasonIdentityMissing) {
 			return servicescope.UsabilityUnusableDefinitive
 		}
+	default:
 	}
 	return servicescope.UsabilityUnverifiableTransient
 }

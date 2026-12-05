@@ -120,13 +120,13 @@ func TestContextCancellation(t *testing.T) {
 	ctx = principal.WithPrincipal(ctx, "alice@example.com")
 
 	// Context should not be cancelled initially
-	assert.NoError(t, ctx.Err())
+	require.NoError(t, ctx.Err())
 
 	// Cancel the context
 	cancel()
 
 	// Context should now be cancelled
-	assert.Error(t, ctx.Err())
+	require.Error(t, ctx.Err())
 
 	// But principal should still be retrievable
 	p, ok := principal.FromContext(ctx)

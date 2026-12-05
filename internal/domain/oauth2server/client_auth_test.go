@@ -255,7 +255,7 @@ func TestClientAuthService_Authenticate(t *testing.T) {
 		svc := NewClientAuthService(credRepo, &testClientResolver{agentRepo: memory.NewAgentRepository()}, NewArgon2Hasher(1), logger)
 
 		_, err := svc.Authenticate(context.Background(), agentID, "secret")
-		assert.ErrorIs(t, err, fosite.ErrInvalidClient)
+		require.ErrorIs(t, err, fosite.ErrInvalidClient)
 		assert.Contains(t, buf.String(), "storage failure during client authentication")
 	})
 
@@ -270,7 +270,7 @@ func TestClientAuthService_Authenticate(t *testing.T) {
 		svc := NewClientAuthService(credRepo, &testClientResolver{agentRepo: memory.NewAgentRepository()}, NewArgon2Hasher(1), logger)
 
 		_, err := svc.Authenticate(context.Background(), agentID, "secret")
-		assert.ErrorIs(t, err, fosite.ErrInvalidClient)
+		require.ErrorIs(t, err, fosite.ErrInvalidClient)
 		assert.Empty(t, buf.String(), "not-found must not produce an error log")
 	})
 
@@ -293,7 +293,7 @@ func TestClientAuthService_Authenticate(t *testing.T) {
 		svc := NewClientAuthService(credRepo, resolver, NewArgon2Hasher(1), logger)
 
 		_, err := svc.Authenticate(context.Background(), agentID, "irrelevant")
-		assert.ErrorIs(t, err, fosite.ErrInvalidClient)
+		require.ErrorIs(t, err, fosite.ErrInvalidClient)
 		assert.Contains(t, buf.String(), "storage failure during client authentication")
 	})
 
@@ -316,7 +316,7 @@ func TestClientAuthService_Authenticate(t *testing.T) {
 		svc := NewClientAuthService(credRepo, resolver, NewArgon2Hasher(1), logger)
 
 		_, err := svc.Authenticate(context.Background(), agentID, "irrelevant")
-		assert.ErrorIs(t, err, fosite.ErrInvalidClient)
+		require.ErrorIs(t, err, fosite.ErrInvalidClient)
 		assert.Empty(t, buf.String(), "not-found on agent lookup must not produce an error log")
 	})
 }

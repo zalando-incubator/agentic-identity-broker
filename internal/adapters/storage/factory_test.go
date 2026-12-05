@@ -115,7 +115,7 @@ func TestNewAdapter_Postgres(t *testing.T) {
 	// Without a running database, initialization must fail.
 	adapter, err := NewAdapter(config, slog.New(slog.DiscardHandler))
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, adapter)
 	assert.Contains(t, err.Error(), "failed to initialize storage adapter")
 }
@@ -131,7 +131,7 @@ func TestNewAdapter_InvalidBackend(t *testing.T) {
 
 	adapter, err := NewAdapter(config, slog.New(slog.DiscardHandler))
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, adapter)
 	assert.Contains(t, err.Error(), "unsupported storage backend")
 }
@@ -150,7 +150,7 @@ func TestNewAdapter_PostgresNoURL(t *testing.T) {
 
 	adapter, err := NewAdapter(config, slog.New(slog.DiscardHandler))
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, adapter)
 	assert.Contains(t, err.Error(), "connection URL cannot be empty")
 }
@@ -250,10 +250,10 @@ func TestBackendSelectionValidation(t *testing.T) {
 			adapter, err := NewAdapter(config, slog.New(slog.DiscardHandler))
 
 			if tt.shouldFail {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Nil(t, adapter)
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 				assert.NotNil(t, adapter)
 			}
 		})

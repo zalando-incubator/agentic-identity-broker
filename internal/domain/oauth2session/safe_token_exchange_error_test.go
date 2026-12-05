@@ -9,6 +9,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSafeTokenExchangeError_PreservesTransportCause(t *testing.T) {
@@ -19,8 +20,8 @@ func TestSafeTokenExchangeError_PreservesTransportCause(t *testing.T) {
 		Err: cause,
 	})
 
-	assert.ErrorIs(t, err, ErrTokenExchange)
-	assert.ErrorIs(t, err, cause)
+	require.ErrorIs(t, err, ErrTokenExchange)
+	require.ErrorIs(t, err, cause)
 	assert.NotContains(t, err.Error(), "https://token.example.com")
 }
 
@@ -32,7 +33,7 @@ func TestSafeTokenExchangeError_RedactsUnknownOAuthErrorFields(t *testing.T) {
 		ErrorDescription: sentinel,
 	})
 
-	assert.ErrorIs(t, err, ErrTokenExchange)
+	require.ErrorIs(t, err, ErrTokenExchange)
 	assert.NotContains(t, err.Error(), sentinel)
 	var operationErr *OperationError
 	if assert.ErrorAs(t, err, &operationErr) {

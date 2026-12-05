@@ -1146,7 +1146,7 @@ func TestService_GrantConsent(t *testing.T) {
 		}
 
 		grant, err := svc.GrantConsent(ctx, req)
-		assert.ErrorIs(t, err, ErrInvalidScopes)
+		require.ErrorIs(t, err, ErrInvalidScopes)
 		assert.Nil(t, grant)
 	})
 
@@ -1169,7 +1169,7 @@ func TestService_GrantConsent(t *testing.T) {
 		}
 
 		grant, err := svc.GrantConsent(ctx, req)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Nil(t, grant)
 		assert.ErrorIs(t, err, ErrAgentNotFound)
 	})
@@ -1449,7 +1449,7 @@ func TestService_RevokeConsentForPrincipal(t *testing.T) {
 		// Different principal has no grant for this agent
 		err := svc.RevokeConsentForPrincipal(ctx, id.Principal("other@example.com"), agentID)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrGrantNotFound)
+		require.ErrorIs(t, err, ErrGrantNotFound)
 
 		// Original grant still exists
 		assert.Len(t, grantRepo.grants, 1)
@@ -2165,7 +2165,7 @@ func TestService_ValidateSubmission(t *testing.T) {
 
 		err := svc.ValidateSubmission(context.Background(), agent, grantedPS, activeSessionServiceIDs)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrUnconnectedServices)
+		require.ErrorIs(t, err, ErrUnconnectedServices)
 		assert.Contains(t, err.Error(), svcID2.String())
 	})
 
@@ -2188,7 +2188,7 @@ func TestService_ValidateSubmission(t *testing.T) {
 
 		err := svc.ValidateSubmission(context.Background(), agent, grantedPS, activeSessionServiceIDs)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrUnconnectedServices)
+		require.ErrorIs(t, err, ErrUnconnectedServices)
 		assert.Contains(t, err.Error(), svcID3.String())
 	})
 }
@@ -2266,7 +2266,7 @@ func TestService_VerifyAgentAccessUnavailableGrantReturnsNil(t *testing.T) {
 			}}
 			grant, err := NewService(nil, nil, repo, nil, nil, nil, nil).VerifyAgentAccess(context.Background(), id.Principal("user@example.com"), id.NewAgentID())
 			assert.Nil(t, grant)
-			assert.ErrorIs(t, err, tc.wantCause)
+			require.ErrorIs(t, err, tc.wantCause)
 			assert.Equal(t, 1, repo.findCalls)
 		})
 	}
@@ -2731,7 +2731,7 @@ func TestService_GrantConsentFailureEmitsNoLifecycleAudit(t *testing.T) {
 			grant, err := svc.GrantConsent(context.Background(), request)
 			require.Error(t, err)
 			if failure != "validation" {
-				assert.ErrorIs(t, err, cause)
+				require.ErrorIs(t, err, cause)
 			}
 			assert.Nil(t, grant)
 			assert.Empty(t, logs.String())

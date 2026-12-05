@@ -116,7 +116,7 @@ func TestRefreshTokenSessionStore(t *testing.T) {
 		assert.Equal(t, 1, deleted)
 
 		_, err = store.FindBySignature(ctx, "expired")
-		assert.Error(t, err)
+		require.Error(t, err)
 		_, err = store.FindBySignature(ctx, "active")
 		require.NoError(t, err)
 	})

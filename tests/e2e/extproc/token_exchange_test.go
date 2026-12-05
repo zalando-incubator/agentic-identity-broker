@@ -52,7 +52,7 @@ var _ = Describe("ExtProc Token Exchange", func() {
 
 	AfterEach(func() {
 		if conn != nil {
-			conn.Close() //nolint:errcheck
+			conn.Close() //nolint:errcheck // test cleanup
 		}
 		if env != nil {
 			env.Stop()
@@ -208,7 +208,7 @@ var _ = Describe("ExtProc Token Exchange", func() {
 			BeforeEach(func() {
 				// Replace the default environment with one using a short cache TTL
 				if conn != nil {
-					conn.Close() //nolint:errcheck
+					conn.Close() //nolint:errcheck // test cleanup
 				}
 				if env != nil {
 					env.Stop()
@@ -413,7 +413,7 @@ var _ = Describe("ExtProc Token Exchange", func() {
 			BeforeEach(func() {
 				// Replace the default environment with one using custom scopes
 				if conn != nil {
-					conn.Close() //nolint:errcheck
+					conn.Close() //nolint:errcheck // test cleanup
 				}
 				if env != nil {
 					env.Stop()
@@ -460,7 +460,7 @@ var _ = Describe("ExtProc Token Exchange", func() {
 			BeforeEach(func() {
 				// Replace the default environment with one using a short cache TTL
 				if conn != nil {
-					conn.Close() //nolint:errcheck
+					conn.Close() //nolint:errcheck // test cleanup
 				}
 				if env != nil {
 					env.Stop()
@@ -512,7 +512,7 @@ var _ = Describe("ExtProc Token Exchange", func() {
 						defer wg.Done()
 						defer GinkgoRecover()
 						concurrentClient, concurrentConn := env.NewExtProcClient()
-						defer concurrentConn.Close() //nolint:errcheck
+						defer concurrentConn.Close() //nolint:errcheck // test cleanup
 
 						resp, err := helpers.SendRequestHeadersWithError(context.Background(), concurrentClient, req)
 						results[i] = exchangeResult{resp, err}

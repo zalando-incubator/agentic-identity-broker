@@ -326,7 +326,7 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 		upstreamURL, urlErr = s.buildUpstreamAuthorizeURL(ctx, req, agent)
 		if urlErr != nil {
 			errRedirect := s.errorRedirectURL(ctx, req, agent.ID, "server_error", "server error")
-			return &ports.AuthorizationDecision{
+			return &ports.AuthorizationDecision{ //nolint:nilerr // the decision carries the failure as an OAuth2 error redirect
 				Action:      "error",
 				ErrorCode:   "server_error",
 				ErrorDesc:   "Failed to build upstream authorize URL",

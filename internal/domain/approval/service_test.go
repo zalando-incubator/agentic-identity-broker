@@ -703,7 +703,7 @@ func TestService_CreatePendingApproval(t *testing.T) {
 
 				result, err := svc.CreatePendingApproval(context.Background(), req)
 				if rateLimited {
-					assert.ErrorIs(t, err, ErrApprovalRateLimit)
+					require.ErrorIs(t, err, ErrApprovalRateLimit)
 					assert.Nil(t, result)
 					return
 				}
@@ -782,7 +782,7 @@ func TestService_CreatePendingApproval(t *testing.T) {
 		other := req
 		other.ToolName = "different_tool"
 		_, err = svc.CreatePendingApproval(context.Background(), other)
-		assert.ErrorIs(t, err, ErrApprovalRateLimit)
+		require.ErrorIs(t, err, ErrApprovalRateLimit)
 		assert.Len(t, repo.approvals, 1)
 	})
 

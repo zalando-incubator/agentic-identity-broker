@@ -305,7 +305,7 @@ func TestProvider_RefreshConsentRevokedBeforeRotation(t *testing.T) {
 				assert.Equal(t, tc.wantCode, protocolErr.Code())
 				assert.Equal(t, tc.wantStatus, protocolErr.HTTPStatus())
 				if tc.rollbackErr == nil {
-					assert.ErrorIs(t, got.err, ErrInvalidGrant)
+					require.ErrorIs(t, got.err, ErrInvalidGrant)
 					assert.Equal(t, translateFositeError(fosite.ErrInvalidGrant).(*RFC6749Error).Description(), protocolErr.Description())
 				}
 			case <-ctx.Done():

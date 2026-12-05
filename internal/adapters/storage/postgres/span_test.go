@@ -889,7 +889,7 @@ func TestUserSessionSpans_RejectedInput(t *testing.T) {
 			err := test.call(context.Background())
 			require.EqualError(t, err, test.wantMessage, "callers must get the same error as before")
 			var storageErr *storage.StorageError
-			assert.False(t, errors.As(err, &storageErr), "the rejection must not become a StorageError")
+			assert.NotErrorAs(t, err, &storageErr, "the rejection must not become a StorageError")
 
 			assertStorageSpanResult(t, requireOneStorageSpan(t, recorder, test.span), codes.Unset, "", "validation")
 		})

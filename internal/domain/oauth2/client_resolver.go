@@ -117,6 +117,7 @@ func (r *AgentClientResolver) resolveOpaque(ctx context.Context, clientID id.Cli
 		return nil, &ports.ClientIDError{Code: "invalid_client", Desc: desc}
 	case storage.AmbiguousClient:
 		return nil, &ports.ClientIDError{Code: "invalid_client", Desc: "Client not registered"}
+	case storage.UnknownClient, storage.ProxyClient, storage.LocalClient:
 	}
 
 	return ports.NewClientResolution(agent, nil), nil

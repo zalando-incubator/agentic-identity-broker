@@ -69,7 +69,7 @@ func newMetadataTokenExchangeServer() *metadataTokenExchangeServer {
 		server.mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, //nolint:errcheck
+		fmt.Fprintf(w, //nolint:errcheck // a failed write fails the request of the test
 			`{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","expires_in":3600}`,
 			metadataGatewayExchangedJWT,
 		)
@@ -325,7 +325,7 @@ var _ = Describe("Metadata Input via Agentgateway", Ordered, func() {
 				exchanger.Shutdown()
 			}
 			if mcpHTTPServer != nil {
-				mcpHTTPServer.Close() //nolint:errcheck
+				mcpHTTPServer.Close() //nolint:errcheck // test cleanup
 			}
 			if tokenExchangeServer != nil {
 				tokenExchangeServer.Close()
@@ -373,7 +373,7 @@ var _ = Describe("Metadata Input via Agentgateway", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred(), "failed to mint US1-S1 metadata gateway JWT")
 			mcpClient := connectMetadataGatewayMCPClient(ctx, agentgatewayURL, mintedJWT)
 			DeferCleanup(func() {
-				mcpClient.Close() //nolint:errcheck
+				mcpClient.Close() //nolint:errcheck // test cleanup
 			})
 			mcpAuthorization.reset()
 
@@ -402,7 +402,7 @@ var _ = Describe("Metadata Input via Agentgateway", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred(), "failed to mint US2-S1 metadata gateway JWT")
 			mcpClient := connectMetadataGatewayMCPClient(ctx, agentgatewayURL, mintedJWT)
 			DeferCleanup(func() {
-				mcpClient.Close() //nolint:errcheck
+				mcpClient.Close() //nolint:errcheck // test cleanup
 			})
 			mcpAuthorization.reset()
 
