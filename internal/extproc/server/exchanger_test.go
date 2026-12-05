@@ -823,7 +823,7 @@ func TestTokenExchanger_Exchange_PropagatesTraceContext(t *testing.T) {
 	defer te.Shutdown()
 
 	// Clear any spans from constructor's startup HTTP traffic.
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spanRecorder.Ended()                // drain
 
 	// Start a parent span and pass its context to Exchange.

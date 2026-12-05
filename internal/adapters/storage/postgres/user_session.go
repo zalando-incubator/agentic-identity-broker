@@ -350,13 +350,13 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 	if err != nil {
 		return nil, r.wrapError(err, "WithLockedSession")
 	}
-	defer conn.Close() //nolint:errcheck
+	defer conn.Close() //nolint:errcheck // the close returns the connection to the pool
 
 	tx, err := conn.BeginTxx(lockCtx, nil)
 	if err != nil {
 		return nil, r.wrapError(err, "WithLockedSession")
 	}
-	defer tx.Rollback() //nolint:errcheck
+	defer tx.Rollback() //nolint:errcheck // the rollback is a no-op after a commit, and the returned error reports the failure
 
 	var rec userSessionRecord
 	readCtx, cancel := context.WithTimeout(lockCtx, r.adapter.timeouts.Read)

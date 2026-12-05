@@ -2785,7 +2785,7 @@ func TestServer_ProcessRequestHeaders_CreatesSpanWithAttributes(t *testing.T) {
 	_, err := sendRequestHeaders(t, client, nil)
 	require.NoError(t, err)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "at least one span must be recorded")
 
@@ -2821,7 +2821,7 @@ func TestServer_ProcessRequestHeaders_SpanOutcomeOnSuccess(t *testing.T) {
 	_, err := sendRequestHeaders(t, client, nil)
 	require.NoError(t, err)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 
 	var outcomeAttr string
@@ -2907,7 +2907,7 @@ func TestServer_ProcessRequestHeaders_SpanOutcomeOnFailure(t *testing.T) {
 	_, err := sendRequestHeaders(t, client, nil)
 	require.NoError(t, err)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 
 	var outcomeAttr string
@@ -3218,7 +3218,7 @@ func TestServer_OPA_BodyBearing_EmitsTelemetryAndPropagatesTrace(t *testing.T) {
 	_, isImmediate := bodyResp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	assert.False(t, isImmediate, "allow path should not return ImmediateResponse")
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "OPA exchange path must emit a span")
 	assert.Equal(t, expectedTraceID, seenTraceID, "exchange call should receive trace context extracted from request headers")
@@ -3309,7 +3309,7 @@ func TestServer_OPA_HeadersOnly_EmitsTelemetryAndPropagatesTrace(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "OPA header-only exchange path must emit a span")
 	assert.Equal(t, expectedTraceID, seenTraceID, "header-only exchange should receive trace context extracted from request headers")
@@ -3392,7 +3392,7 @@ func TestServer_OPA_HeadersOnly_Deny_RecordsAuthorizationOutcome(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "OPA header-only deny path must emit a span")
 

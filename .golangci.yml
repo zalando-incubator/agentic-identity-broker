@@ -5,12 +5,15 @@ version: "2"
 # custom binary from .custom-gcl.yml, which adds the telemetrylint module plugin.
 # `just lint-rules` proves that a deliberate violation of each rule fails the lint
 # (tools/lintrules/testdata).
+#
+# It also enables code-quality linters that are not part of a coding standard (issue #653).
 
 linters:
   enable:
     - depguard
     - forbidigo
     - gocritic
+    - nolintlint
     - sloglint
     - telemetrylint
   settings:
@@ -93,6 +96,10 @@ linters:
         ruleguard:
           rules: ${base-path}/tools/lintrules/ruleguard/rules.go
           failOn: all
+    # A suppression names its linter and gives its reason on the same line.
+    nolintlint:
+      require-explanation: true
+      require-specific: true
     sloglint:
       context: scope
       static-msg: true
