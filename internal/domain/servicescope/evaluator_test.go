@@ -53,3 +53,24 @@ func TestEvaluatorEvaluateRequested(t *testing.T) {
 	_, err = NewEvaluator(&fakePermissionSets{err: errStorage}, &fakeCapabilities{defs: castDefinitions()}, snapshots).Evaluate(context.Background(), "alice@example.com", castAgent(), nil, []id.ServiceID{githubID})
 	assert.ErrorIs(t, err, errStorage)
 }
+
+func TestEvaluatorEvaluateResolvesFullIntent(t *testing.T) {
+	snapshots := &fakeSnapshots{snapshots: map[id.ServiceID]SessionSnapshot{
+		githubID: {Usability: UsabilityUsable, Scopes: []string{"repo", "user:email"}},
+	}}
+	evaluator := NewEvaluator(&fakePermissionSets{sets: castPermissionSets()}, &fakeCapabilities{defs: castDefinitions()}, snapshots)
+	full := storage.GrantedPermissionSetEntry{PermissionSetID: readSetID, Full: true}
+
+	outcomes, err := evaluator.Evaluate(context.Background(), "alice@example.com", castAgent(),
+		[]storage.GrantedPermissionSetEntry{full}, []id.ServiceID{githubID})
+	require.NoError(t, err)
+	require.Len(t, outcomes, 1)
+	assert.True(t, outcomes[0].Satisfied, "a Full entry resolves to the set's capabilities before coverage")
+
+	resolved := entry(readSetID, githubID)
+	resolved.Full = true
+	again, err := evaluator.Evaluate(context.Background(), "alice@example.com", castAgent(),
+		[]storage.GrantedPermissionSetEntry{resolved}, []id.ServiceID{githubID})
+	require.NoError(t, err)
+	assert.Equal(t, outcomes, again, "an already resolved selection evaluates the same")
+}

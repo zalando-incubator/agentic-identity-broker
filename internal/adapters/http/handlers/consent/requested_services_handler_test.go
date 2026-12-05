@@ -57,7 +57,7 @@ func TestCreateGrantRequestedServices(t *testing.T) {
 			return &storage.UserGrant{ID: id.NewGrantID(), AgentID: agentID, Principal: "alice@example.com", CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil
 		}}, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 		rr := httptest.NewRecorder()
-		handler.CreateGrant(rr, routedRequest(http.MethodPost, path, agentID.String(), "alice@example.com", GrantRequest{GrantedPermissionSets: map[string][]string{}}))
+		handler.CreateGrant(rr, routedRequest(http.MethodPost, path, agentID.String(), "alice@example.com", GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})}))
 		require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
 		var body map[string]any
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
@@ -72,7 +72,7 @@ func TestCreateGrantRequestedServices(t *testing.T) {
 			return nil, fmt.Errorf("%w: requested services must be selected, cover required scopes and have a usable session: %s", consent.ErrRequestedServiceNotSatisfied, serviceID)
 		}}, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 		rr := httptest.NewRecorder()
-		handler.CreateGrant(rr, routedRequest(http.MethodPost, path, agentID.String(), "alice@example.com", GrantRequest{GrantedPermissionSets: map[string][]string{}}))
+		handler.CreateGrant(rr, routedRequest(http.MethodPost, path, agentID.String(), "alice@example.com", GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})}))
 		require.Equal(t, http.StatusBadRequest, rr.Code)
 		var body map[string]any
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
@@ -86,6 +86,7 @@ func TestCreateGrantRequestedServices(t *testing.T) {
 func TestAgentDetailRequestedServices(t *testing.T) {
 	agentID, serviceID := id.NewAgentID(), id.NewServiceID()
 	readSet, triageSet := id.NewPermissionSetID(), id.NewPermissionSetID()
+	readCapability := id.NewCapabilityID()
 	icon := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>`
 	mockService := &mockConsentService{
 		getAgentConsentDetailFunc: func(context.Context, id.AgentID, id.Principal) (*consent.AgentConsentDetail, error) {
@@ -96,7 +97,8 @@ func TestAgentDetailRequestedServices(t *testing.T) {
 			return []consent.RequestedServiceStatus{{DisplayName: "GitHub Production", IconSVG: &icon, Outcome: servicescope.Outcome{
 				ServiceID: serviceID, RequiredScopes: []string{"repo", "user:email"}, Baseline: servicescope.UsabilityUnusableDefinitive,
 				Candidates: []servicescope.Candidate{
-					{PermissionSetID: readSet, SuppliedRequiredScopes: []string{"repo", "user:email"}, Usability: servicescope.UsabilityUnverifiableTransient},
+					{PermissionSetID: readSet, SuppliedRequiredScopes: []string{"repo", "user:email"}, Usability: servicescope.UsabilityUnverifiableTransient,
+						Capabilities: []servicescope.CoveringCapability{{CapabilityID: readCapability, SuppliedRequiredScopes: []string{"repo", "user:email"}}}},
 					{PermissionSetID: triageSet, SuppliedRequiredScopes: []string{"repo"}, Usability: servicescope.UsabilityMissing},
 				},
 			}}}, nil
@@ -129,8 +131,9 @@ func TestAgentDetailRequestedServices(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{
 		"service_id": serviceID.String(), "display_name": "GitHub Production", "icon_svg": icon, "required_scopes": []any{"repo", "user:email"}, "usability": "unusable",
 		"covering_permission_sets": []any{
-			map[string]any{"permission_set_id": readSet.String(), "supplied_required_scopes": []any{"repo", "user:email"}, "usability": "unavailable"},
-			map[string]any{"permission_set_id": triageSet.String(), "supplied_required_scopes": []any{"repo"}, "usability": "missing"},
+			map[string]any{"permission_set_id": readSet.String(), "supplied_required_scopes": []any{"repo", "user:email"}, "usability": "unavailable",
+				"covering_capabilities": []any{map[string]any{"capability_id": readCapability.String(), "supplied_required_scopes": []any{"repo", "user:email"}}}},
+			map[string]any{"permission_set_id": triageSet.String(), "supplied_required_scopes": []any{"repo"}, "usability": "missing", "covering_capabilities": []any{}},
 		},
 	}}, data["requested_service_coverage"])
 }

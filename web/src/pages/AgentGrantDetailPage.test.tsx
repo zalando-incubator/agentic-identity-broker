@@ -9,14 +9,18 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter, MemoryRouter, Routes, Route } from 'react-router-dom';
 import { AgentGrantDetailPage } from './AgentGrantDetailPage';
 import { ToastProvider } from '../components/ui/Toast';
 import * as useAgentGrantsModule from '../hooks/useAgentGrants';
 import * as useConsentModule from '../hooks/useConsent';
+import { consentApi } from '../services/api/consent';
+import { loadConsentState } from '../services/storage/session';
 import type {
   AgentDetail,
+  CapabilityOffer,
+  ResolvedPermissionSetEntry,
   ThirdpartyService,
   UserGrant,
   CIMDMetadata,
@@ -872,3 +876,319 @@ describe('AgentGrantDetailPage - CIMD session_token flow', () => {
     expect(cimdParagraph.textContent).toContain('Research Assistant');
   });
 });
+
+describe('AgentGrantDetailPage - capability screen', () => {
+  const google = 'svc-google';
+  const dropbox = 'svc-dropbox';
+  const slackService = 'svc-slack';
+
+  const cap = (
+    id: string,
+    name: string,
+    group: string,
+    readOnly: boolean,
+    requirement: 'mandatory' | 'optional' = 'optional',
+    serviceIds = [google],
+  ): CapabilityOffer => ({
+    id,
+    name,
+    description: `${name} in your account`,
+    read_only: readOnly,
+    requirement_type: requirement,
+    group: { id: `group-${group}`, name: group },
+    service_ids: serviceIds,
+  });
+
+  const workspace: ResolvedPermissionSetEntry = {
+    permission_set: {
+      id: 'workspace',
+      name: 'Google Workspace',
+      description: 'Work with your calendar, files and chat',
+      service_scopes: [
+        { service_id: google, requirement_type: 'optional' },
+        { service_id: dropbox, requirement_type: 'optional' },
+      ],
+    },
+    requirement_type: 'mandatory',
+    capabilities: [
+      cap('view-events', 'View events', 'Calendar', true, 'mandatory'),
+      cap('edit-events', 'Create and edit events', 'Calendar', false),
+      cap('view-files', 'View and download files', 'Drive', true),
+      cap('back-up-files', 'Back up files', 'Drive', false, 'optional', [google, dropbox]),
+      cap('read-messages', 'Read messages', 'Chat', true),
+    ],
+  };
+  const slack: ResolvedPermissionSetEntry = {
+    permission_set: {
+      id: 'slack',
+      name: 'Slack Notifications',
+      description: 'Post updates to incident channels',
+      service_scopes: [{ service_id: slackService, requirement_type: 'mandatory' }],
+    },
+    requirement_type: 'optional',
+    capabilities: [cap('post-updates', 'Post updates', 'Channels', false, 'mandatory', [slackService])],
+  };
+
+  const service = (serviceId: string, serviceName: string): ThirdpartyService => ({
+    kind: 'requirement',
+    serviceId,
+    serviceName,
+    requirementType: 'optional',
+    requiredScopes: [{ name: `${serviceName.toLowerCase()}.scope` }],
+    connectionStatus: 'not_connected',
+  });
+  const services = [
+    service(google, 'Google'),
+    service(dropbox, 'Dropbox'),
+    service(slackService, 'Slack'),
+  ];
+
+  const capabilityAgent = (overrides: Partial<AgentDetail> = {}): AgentDetail => ({
+    agentId: 'agent-123',
+    displayName: 'Workspace Assistant',
+    description: 'Schedules meetings and drafts documents from your files',
+    consent_granularity: 'capabilities',
+    permission_sets: [workspace, slack],
+    service_requirements: [
+      { service_id: google, requirement_type: 'mandatory' },
+      { service_id: dropbox, requirement_type: 'optional' },
+      { service_id: slackService, requirement_type: 'optional' },
+    ],
+    active_session_service_ids: [],
+    ...overrides,
+  });
+
+  const storedGrant = (overrides: Partial<UserGrant> = {}): UserGrant => ({
+    id: 'grant-1',
+    agent_id: 'agent-123',
+    principal: 'alice@example.com',
+    granted_permission_sets: { workspace: [google] },
+    capability_selections: {},
+    valid_until: null,
+    created_at: '2026-11-27T10:00:20Z',
+    updated_at: '2026-11-27T10:00:20Z',
+    ...overrides,
+  });
+
+  const mockLoad = (agent: AgentDetail, grants: UserGrant | null = null) => {
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue({
+      agent,
+      services,
+      cimdMeta: null,
+      grants,
+      loading: false,
+      error: null,
+      sessionExpired: false,
+      refetch,
+    });
+    return refetch;
+  };
+
+  const renderPage = (initialEntry = '/agents/agent-123') =>
+    render(
+      <MemoryRouterWrapper initialEntry={initialEntry}>
+        <AgentGrantDetailPage />
+      </MemoryRouterWrapper>,
+    );
+
+  const permissions = () => screen.getByRole('region', { name: 'Agent Permissions' });
+  const connectCards = () =>
+    screen.queryAllByRole('article').map((article) => article.getAttribute('aria-label'));
+  const preset = (setName: string, name: string) =>
+    within(screen.getByRole('radiogroup', { name: `Preset for ${setName}` })).getByRole('radio', {
+      name,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    vi.spyOn(useConsentModule, 'useConsent').mockReturnValue({
+      delegations: [],
+      userInfo: null,
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+  });
+
+  it('renders the per-service screen unchanged for a services agent', () => {
+    mockLoad(capabilityAgent({ consent_granularity: 'services' }));
+    renderPage();
+    expect(screen.queryByRole('switch', { name: 'Read-only mode' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Services').length).toBeGreaterThan(0);
+    expect(screen.getByRole('switch', { name: 'Toggle Slack Notifications' })).toBeInTheDocument();
+  });
+
+  it('renders the capability screen at Full on first consent, without service names on the card', () => {
+    mockLoad(capabilityAgent());
+    renderPage();
+    expect(screen.getByRole('switch', { name: 'Read-only mode' })).not.toBeChecked();
+    expect(preset('Google Workspace', 'Full')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Toggle Slack Notifications' })).toBeChecked();
+    expect(permissions()).not.toHaveTextContent(/Google Drive|Dropbox|Slack Production|scope/);
+    expect(within(permissions()).queryByText('Services')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve & Delegate' })).toBeDisabled();
+  });
+
+  it('lists exactly the services of the selected capabilities and waits only for them', async () => {
+    mockLoad(capabilityAgent({ active_session_service_ids: [google] }));
+    renderPage();
+    expect(connectCards()).toEqual(['Service: Dropbox', 'Service: Slack']);
+    expect(screen.getByRole('button', { name: 'Approve & Delegate' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Toggle Slack Notifications' }));
+    expect(connectCards()).toEqual(['Service: Dropbox']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show what Full includes' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Back up files' }));
+    expect(connectCards()).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Approve & Delegate' })).toBeEnabled();
+  });
+
+  it('posts the explicit-ID form for every included set and no entry for a switched-off set', async () => {
+    const submit = vi
+      .spyOn(consentApi, 'createOrUpdateGrant')
+      .mockResolvedValue({ kind: 'created', grant: storedGrant() });
+    const refetch = mockLoad(
+      capabilityAgent({ active_session_service_ids: [google, dropbox, slackService] }),
+    );
+    renderPage();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Toggle Slack Notifications' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Read-only mode' }));
+    expect(preset('Google Workspace', 'Read-only')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Delegate' }));
+
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit).toHaveBeenCalledWith(
+      'agent-123',
+      {
+        granted_permission_sets: {
+          workspace: { granted_capability_ids: ['view-events', 'view-files', 'read-messages'] },
+        },
+        valid_until: undefined,
+      },
+      undefined,
+    );
+    await waitFor(() => expect(refetch).toHaveBeenCalled());
+  });
+
+  it('posts a hand-checked Full selection as explicit IDs too', async () => {
+    const submit = vi
+      .spyOn(consentApi, 'createOrUpdateGrant')
+      .mockResolvedValue({ kind: 'created', grant: storedGrant() });
+    mockLoad(capabilityAgent({ active_session_service_ids: [google, dropbox, slackService] }));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Delegate' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0][1].granted_permission_sets).toEqual({
+      workspace: {
+        granted_capability_ids: [
+          'view-events',
+          'edit-events',
+          'view-files',
+          'back-up-files',
+          'read-messages',
+        ],
+      },
+      slack: { granted_capability_ids: ['post-updates'] },
+    });
+  });
+
+  it('rebuilds checkboxes, presets, Custom and Partly from capability_selections', async () => {
+    mockLoad(
+      capabilityAgent(),
+      storedGrant({
+        capability_selections: {
+          workspace: {
+            full: false,
+            granted_capability_ids: ['view-events', 'edit-events', 'view-files', 'read-messages'],
+          },
+        },
+      }),
+    );
+    renderPage();
+    expect(screen.getByRole('switch', { name: 'Read-only mode' })).not.toBeChecked();
+    expect(screen.getByText('Partly')).toBeInTheDocument();
+    expect(screen.getByText('Custom')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Toggle Slack Notifications' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Show what Custom includes' }));
+    expect(await screen.findByRole('checkbox', { name: 'Create and edit events' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Back up files' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'View events' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  it('keeps the capability selection across the login round trip', async () => {
+    const submitForm = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
+    window.history.pushState({}, '', '/agents/agent-123');
+    mockLoad(capabilityAgent());
+    const { unmount } = renderPage();
+    fireEvent.click(screen.getByRole('switch', { name: 'Read-only mode' }));
+    fireEvent.click(
+      within(screen.getByRole('article', { name: 'Service: Google' })).getByRole('button', {
+        name: 'Login',
+      }),
+    );
+    expect(submitForm).toHaveBeenCalledTimes(1);
+    const form = submitForm.mock.contexts[0] as HTMLFormElement;
+    const stateID = (form.elements.namedItem('consent_state_id') as HTMLInputElement).value;
+    expect(loadConsentState(stateID, google, '/agents/agent-123')?.capabilitySelections).toEqual({
+      workspace: ['view-events', 'view-files', 'read-messages'],
+      slack: ['post-updates'],
+    });
+    submitForm.mockRestore();
+    unmount();
+
+    renderPage(`/agents/agent-123?success=true&consent_state_id=${stateID}&service_id=${google}`);
+    expect(screen.getByRole('switch', { name: 'Read-only mode' })).toBeChecked();
+    expect(preset('Google Workspace', 'Read-only')).toHaveAttribute('aria-checked', 'true');
+    window.history.pushState({}, '', '/');
+  });
+
+  describe('granularity switch', () => {
+    it('rebuilds a grant stored through the included-service form on the capability screen', () => {
+      mockLoad(
+        capabilityAgent(),
+        storedGrant({
+          granted_permission_sets: { workspace: [google, dropbox] },
+          capability_selections: {
+            workspace: {
+              full: false,
+              granted_capability_ids: [
+                'view-events',
+                'edit-events',
+                'view-files',
+                'back-up-files',
+                'read-messages',
+              ],
+            },
+          },
+        }),
+      );
+      renderPage();
+      expect(preset('Google Workspace', 'Full')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.queryByText('Custom')).not.toBeInTheDocument();
+    });
+
+    it('rebuilds a grant stored through the capability form on the per-service screen', () => {
+      mockLoad(
+        capabilityAgent({ consent_granularity: 'services' }),
+        storedGrant({
+          granted_permission_sets: { workspace: [google], slack: [slackService] },
+          capability_selections: {
+            workspace: { full: false, granted_capability_ids: ['view-events', 'view-files'] },
+            slack: { full: true, granted_capability_ids: ['post-updates'] },
+          },
+        }),
+      );
+      renderPage();
+      expect(screen.getByRole('switch', { name: 'Toggle Slack Notifications' })).toBeChecked();
+      expect(screen.getByRole('switch', { name: 'Include Dropbox' })).not.toBeChecked();
+      expect(screen.queryByRole('switch', { name: 'Read-only mode' })).not.toBeInTheDocument();
+    });
+  });
+});
+

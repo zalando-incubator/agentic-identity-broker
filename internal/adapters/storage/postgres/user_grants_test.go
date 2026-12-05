@@ -810,3 +810,58 @@ func TestUserGrantRepositoryCapabilityReferences(t *testing.T) {
 		assert.Equal(t, 2, count, "active grants holding the capability in any entry, expired ones excluded")
 	})
 }
+
+// newFullIntentAgent seeds a permission set holding one capability per service, an agent that
+// declares the set without a capability list, and returns the agent with a Full intent entry.
+func newFullIntentAgent(t *testing.T, adapter *Adapter, agentRepo *AgentRepository, label string, serviceIDs ...id.ServiceID) (*storage.Agent, storage.GrantedPermissionSetEntry) {
+	t.Helper()
+	explicit := newGrantedPermissionSetEntry(t, adapter, serviceIDs...)
+	for position, capabilityID := range explicit.GrantedCapabilityIDs {
+		_, err := adapter.db.ExecContext(context.Background(),
+			`INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type) VALUES ($1, $2, $3, 'optional')`,
+			explicit.PermissionSetID, capabilityID, position)
+		require.NoError(t, err)
+	}
+	now := time.Now().UTC()
+	agent := &storage.Agent{
+		DisplayName: "Full intent agent " + label, Description: "Declares the set without a capability list",
+		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: explicit.PermissionSetID, RequirementType: storage.RequirementTypeMandatory}},
+		CreatedAt:      now, UpdatedAt: now,
+	}
+	require.NoError(t, agentRepo.Create(context.Background(), agent))
+	return agent, storage.GrantedPermissionSetEntry{PermissionSetID: explicit.PermissionSetID, Full: true}
+}
+
+func TestUserGrantRepositoryFullIntent(t *testing.T) {
+	adapter, agentRepo, grantRepo, cleanup := setupUserGrantTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	t.Run("a Full entry round-trips without capability IDs", func(t *testing.T) {
+		agent, entry := newFullIntentAgent(t, adapter, agentRepo, "round-trip", id.NewServiceID())
+		grant := newUserGrant(id.Principal("full-round-trip@example.com"), agent.ID, entry)
+		require.NoError(t, grantRepo.Create(ctx, grant))
+		stored, err := grantRepo.Get(ctx, grant.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []storage.GrantedPermissionSetEntry{entry}, stored.GrantedPermissionSets)
+		var raw string
+		require.NoError(t, adapter.db.QueryRowContext(ctx, `SELECT granted_permission_sets::text FROM user_grants WHERE id = $1`, grant.ID).Scan(&raw))
+		assert.JSONEq(t, `[{"permission_set_id":"`+entry.PermissionSetID.String()+`","full":true}]`, raw)
+	})
+
+	t.Run("service queries resolve Full intent", func(t *testing.T) {
+		principal := id.Principal("full-services@example.com")
+		google, zoom := id.NewServiceID(), id.NewServiceID()
+		agent, entry := newFullIntentAgent(t, adapter, agentRepo, "services", google, zoom)
+		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principal, agent.ID, entry)))
+
+		for _, serviceID := range []id.ServiceID{google, zoom} {
+			agentIDs, err := grantRepo.ListByPrincipalAndServiceID(ctx, principal, serviceID)
+			require.NoError(t, err)
+			assert.Equal(t, []id.AgentID{agent.ID}, agentIDs)
+			count, err := grantRepo.CountAgentsByPrincipalAndServiceID(ctx, principal, serviceID)
+			require.NoError(t, err)
+			assert.Equal(t, 1, count)
+		}
+	})
+}

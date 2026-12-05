@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	"sync"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -92,6 +93,9 @@ func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) erro
 	}
 
 	// Store deep copy to prevent external mutation
+	if agent.ConsentGranularity == "" {
+		agent.ConsentGranularity = agents.DeriveConsentGranularity(agent.PermissionSets)
+	}
 	r.agents[agent.ID] = agent.Copy()
 	if agent.ExternalID != nil {
 		r.byExternalID[*agent.ExternalID] = agent.ID
@@ -235,6 +239,9 @@ func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) erro
 	}
 
 	// Store deep copy
+	if agent.ConsentGranularity == "" {
+		agent.ConsentGranularity = agents.DeriveConsentGranularity(agent.PermissionSets)
+	}
 	r.agents[agent.ID] = agent.Copy()
 
 	return nil

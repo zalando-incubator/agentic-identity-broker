@@ -27,6 +27,7 @@ type fakeGroups struct {
 	groups              map[id.CapabilityGroupID]*storage.CapabilityGroup
 	creates, updates    int
 	deletes             int
+	gets                int
 	capabilityLookups   int
 	setReferences       map[id.CapabilityID]int
 	deleteReportsAbsent bool
@@ -59,6 +60,7 @@ func (f *fakeGroups) Create(_ context.Context, group *storage.CapabilityGroup) e
 }
 
 func (f *fakeGroups) Get(_ context.Context, groupID id.CapabilityGroupID) (*storage.CapabilityGroup, error) {
+	f.gets++
 	group, ok := f.groups[groupID]
 	if !ok {
 		return nil, storage.NewStorageError("GetCapabilityGroup", storage.ErrorKindNotFound, ports.ErrNotFound, "capability group not found")
@@ -608,5 +610,38 @@ func TestResolveRequiresResolverOnlyForLookups(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, defs)
 	_, err = Resolve(context.Background(), nil, []id.CapabilityID{id.NewCapabilityID()})
+	require.Error(t, err)
+}
+
+func TestServiceGroupNamesUseTheCapabilityCache(t *testing.T) {
+	f := newServiceFixture()
+	ctx := context.Background()
+	group := f.created(t)
+	ids := []id.CapabilityID{group.Capabilities[0].ID, group.Capabilities[1].ID}
+	_, err := f.svc.GetByIDs(ctx, ids)
+	require.NoError(t, err)
+	f.groups.gets = 0
+
+	names, err := f.svc.GroupNames(ctx, []id.CapabilityGroupID{group.ID})
+	require.NoError(t, err)
+	assert.Equal(t, map[id.CapabilityGroupID]string{group.ID: "PRIVATE_GROUP_NAME"}, names)
+	assert.Equal(t, 1, f.groups.gets, "a miss loads the group")
+
+	_, err = f.svc.GroupNames(ctx, []id.CapabilityGroupID{group.ID, group.ID})
+	require.NoError(t, err)
+	assert.Equal(t, 1, f.groups.gets, "a repeat request is served from the capability cache")
+
+	group.Name = "Calendar"
+	require.NoError(t, f.svc.Update(ctx, group))
+	_, err = f.svc.GetByIDs(ctx, ids)
+	require.NoError(t, err)
+	names, err = f.svc.GroupNames(ctx, []id.CapabilityGroupID{group.ID})
+	require.NoError(t, err)
+	assert.Equal(t, "Calendar", names[group.ID], "a rename is visible after the group update's invalidation")
+}
+
+func TestServiceGroupNamesFailsOnRepositoryError(t *testing.T) {
+	f := newServiceFixture()
+	_, err := f.svc.GroupNames(context.Background(), []id.CapabilityGroupID{id.NewCapabilityGroupID()})
 	require.Error(t, err)
 }

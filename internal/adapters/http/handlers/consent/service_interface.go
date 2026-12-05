@@ -16,7 +16,7 @@ type ConsentService interface {
 	RevokeConsentForPrincipal(ctx context.Context, principal id.Principal, agentID id.AgentID) error
 	GetAgentDelegations(ctx context.Context, principal id.Principal) ([]consent.AgentDelegation, error)
 	GetUserGrants(ctx context.Context, principal id.Principal, agentID id.AgentID) ([]*storage.UserGrant, error)
-	IncludedServices(ctx context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error)
+	GrantView(ctx context.Context, grant *storage.UserGrant) (consent.GrantView, error)
 	RequestedServiceCoverage(ctx context.Context, principal id.Principal, agentID id.AgentID, serviceIDs []id.ServiceID) ([]consent.RequestedServiceStatus, error)
 }
 

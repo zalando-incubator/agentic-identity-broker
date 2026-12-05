@@ -43,10 +43,8 @@ func CheckConsent(
 		}
 	}
 
-	var granted []id.CapabilityID
 	var setIDs []id.PermissionSetID
 	for _, entry := range grant.GrantedPermissionSets {
-		granted = append(granted, entry.GrantedCapabilityIDs...)
 		if !slices.Contains(setIDs, entry.PermissionSetID) {
 			setIDs = append(setIDs, entry.PermissionSetID)
 		}
@@ -55,23 +53,28 @@ func CheckConsent(
 	if err != nil {
 		return ports.ConsentStatus{Reason: ports.ConsentGrantLookupFailed}, err
 	}
-	defs, err := capability.Resolve(ctx, capabilities, granted)
+	defs, err := capability.Resolve(ctx, capabilities, capability.ReferencedIDs(setValues(sets, setIDs), grant.GrantedPermissionSets))
 	if err != nil {
 		return ports.ConsentStatus{Reason: ports.ConsentGrantLookupFailed}, err
 	}
+	entries := capability.ResolveGrantEntries(agent, grant.GrantedPermissionSets, sets, defs)
 	// Token exchange refuses a grant holding a capability that its set no longer includes, that
-	// has no definition, or that the agent no longer declares; such a grant needs renewed consent.
-	if _, stale := servicescope.FirstStaleCapability(grant.GrantedPermissionSets, sets, defs); stale {
+	// has no definition, or that the agent no longer declares, and an explicit grant that lacks a
+	// capability now mandatory for the agent; such a grant needs renewed consent.
+	if _, stale := servicescope.FirstStaleCapability(entries, sets, defs); stale {
 		return ports.ConsentStatus{Reason: ports.ConsentCapabilityStale}, nil
 	}
-	if _, undeclared := servicescope.FirstUndeclaredCapability(agent, grant.GrantedPermissionSets, sets); undeclared {
+	if _, undeclared := servicescope.FirstUndeclaredCapability(agent, entries, sets); undeclared {
 		return ports.ConsentStatus{Reason: ports.ConsentPermissionSetUndeclared}, nil
+	}
+	if _, missing := servicescope.FirstMissingMandatoryCapability(agent, entries, sets, defs); missing {
+		return ports.ConsentStatus{Reason: ports.ConsentMandatoryCapabilityMissing}, nil
 	}
 
 	// One lookup per service, even when multiple permission sets or mandatory requirements
 	// include the same service. Keep the first failing service in grant order.
 	var seen map[id.ServiceID]*storage.UserSession
-	for _, entry := range grant.GrantedPermissionSets {
+	for _, entry := range entries {
 		for _, serviceID := range capability.IncludedServices(entry.GrantedCapabilityIDs, defs) {
 			if _, exists := seen[serviceID]; exists {
 				continue
@@ -128,12 +131,23 @@ func CheckConsent(
 			}
 		}
 	}
-	return ports.ConsentStatus{GrantedPermissionSets: grant.GrantedPermissionSets}, nil
+	return ports.ConsentStatus{GrantedPermissionSets: entries}, nil
 }
 
 // CheckConsent uses the consent service's repositories and the resolved agent.
 func (s *Service) CheckConsent(ctx context.Context, principal id.Principal, agent *storage.Agent) (ports.ConsentStatus, error) {
 	return CheckConsent(ctx, s.grantRepo, s.sessionRepo, s.psService, s.capabilities, principal, agent)
+}
+
+// setValues returns the resolved sets in setIDs order, skipping missing ones.
+func setValues(sets map[id.PermissionSetID]*storage.PermissionSet, setIDs []id.PermissionSetID) []*storage.PermissionSet {
+	values := make([]*storage.PermissionSet, 0, len(setIDs))
+	for _, setID := range setIDs {
+		if set, ok := sets[setID]; ok {
+			values = append(values, set)
+		}
+	}
+	return values
 }
 
 func resolvePermissionSets(ctx context.Context, lookup servicescope.PermissionSetLookup, setIDs []id.PermissionSetID) (map[id.PermissionSetID]*storage.PermissionSet, error) {

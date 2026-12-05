@@ -1,0 +1,193 @@
+package e2e_test
+
+import (
+	"context"
+	"net/http"
+	"sort"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
+)
+
+// workspaceJourney is the Workspace Assistant cast of
+// specs/20261127-103502-consent-capability-narrowing/spec.md: eight Google capabilities in the
+// Calendar, Drive and Chat groups, the Google Workspace set, an agent entry that lists all eight
+// with View events mandatory, and Alice's usable Google session covering every Google scope.
+type workspaceJourney struct {
+	*capabilityPolicyJourney
+	groups    map[string]fixtures.CapabilityGroupResponseBody
+	workspace fixtures.PermissionSetResponseBody
+}
+
+func newWorkspaceJourney() *workspaceJourney {
+	return newWorkspaceJourneyWith(newCapabilityEnv())
+}
+
+func newWorkspaceJourneyWith(env *capabilityEnv) *workspaceJourney {
+	j := &workspaceJourney{
+		capabilityPolicyJourney: &capabilityPolicyJourney{capabilityEnv: env, sets: map[string]fixtures.PermissionSetResponseBody{}},
+		groups:                  map[string]fixtures.CapabilityGroupResponseBody{},
+	}
+	j.addServiceScopes(j.google, fixtures.WorkspaceGoogleScopes...)
+	googleID := j.google.ID.String()
+	for _, body := range []fixtures.CapabilityGroupBody{
+		fixtures.WorkspaceCalendarGroupBody(googleID), fixtures.WorkspaceDriveGroupBody(googleID), fixtures.WorkspaceChatGroupBody(googleID),
+	} {
+		j.groups[body.CanonicalID] = j.createGroup(body)
+	}
+	j.workspace = j.createSet(fixtures.GoogleWorkspaceSetBody())
+	j.sets["google-workspace"] = j.workspace
+	j.seedSession(j.google, fixtures.WorkspaceGoogleScopes...)
+	j.clientAssertion = j.sign(map[string]any{"sub": "capability-gateway"})
+	j.agent = fixtures.AgentBody{
+		ClientID:       "workspace-assistant-" + id.NewAgentID().String()[:8],
+		DisplayName:    "Workspace Assistant",
+		Description:    "Plans your week across calendar, files and chat",
+		PermissionSets: []fixtures.AgentPermissionSetBody{fixtures.WorkspaceAssistantEntry(j.workspace.ID)},
+		ServiceRequirements: []fixtures.AgentServiceRequirementBody{
+			{ServiceID: googleID, RequirementType: "optional", RequiredScopes: fixtures.WorkspaceGoogleScopes},
+		},
+	}
+	j.agentID = j.createAgent(j.agent)
+	j.subjectToken = j.sign(map[string]any{"sub": j.user.String(), "azp": j.agentID.String()})
+	return j
+}
+
+// addServiceScopes registers additional scopes on a stored service.
+func (e *capabilityEnv) addServiceScopes(service *model.ThirdpartyOAuth2ProviderEntity, scopes ...string) {
+	stored, err := e.store.Services().Get(context.Background(), service.ID)
+	Expect(err).NotTo(HaveOccurred())
+	for _, scope := range scopes {
+		known := false
+		for _, existing := range stored.Scopes {
+			known = known || existing.ScopeValue == scope
+		}
+		if !known {
+			stored.Scopes = append(stored.Scopes, model.OAuthScope{ScopeValue: scope, Description: scope})
+		}
+	}
+	stored.UpdatedAt = time.Now()
+	Expect(e.store.Services().Update(context.Background(), stored, nil)).To(Succeed())
+}
+
+// capabilityIDs returns the UUIDs of the named capabilities.
+func (j *workspaceJourney) capabilityIDs(canonicalIDs ...string) []string {
+	ids := make([]string, 0, len(canonicalIDs))
+	for _, canonicalID := range canonicalIDs {
+		for _, group := range j.groups {
+			if capabilityID := group.CapabilityID(canonicalID); capabilityID != "" {
+				ids = append(ids, capabilityID)
+			}
+		}
+	}
+	Expect(ids).To(HaveLen(len(canonicalIDs)), "every named capability exists")
+	return ids
+}
+
+// selectCapabilities approves the Google Workspace set with the selection object.
+func (j *workspaceJourney) selectCapabilities(selection map[string]any) capabilityResponse {
+	return j.userRequest(http.MethodPost, "/api/consent/agents/"+j.agentID.String()+"/grants",
+		map[string]any{"granted_permission_sets": map[string]any{j.workspace.ID: selection}})
+}
+
+// customGrant approves the US2.2 selection: the read-only preset plus Create and edit events.
+func (j *workspaceJourney) customGrant() {
+	resp := j.selectCapabilities(map[string]any{"granted_capability_ids": j.capabilityIDs(
+		fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleCalendarEdit, fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleChatRead)})
+	Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+}
+
+// grantSelections returns capability_selections of Alice's grant through the end-user API.
+func (j *workspaceJourney) grantSelections() map[string]struct {
+	Full                 bool     `json:"full"`
+	GrantedCapabilityIDs []string `json:"granted_capability_ids"`
+} {
+	resp := j.userRequest(http.MethodGet, "/api/consent/agents/"+j.agentID.String()+"/grants", nil)
+	Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+	grant := capabilityDecode[struct {
+		CapabilitySelections map[string]struct {
+			Full                 bool     `json:"full"`
+			GrantedCapabilityIDs []string `json:"granted_capability_ids"`
+		} `json:"capability_selections"`
+	}](resp)
+	return grant.CapabilitySelections
+}
+
+// permitScopes returns the effective scopes the permit for resource reports.
+func (j *workspaceJourney) permitScopes(resource string) []string {
+	resp, err := helpers.DoAuthZENEvaluation(&http.Client{Timeout: 10 * time.Second}, j.enduser.BaseURL(), j.clientAssertion, "",
+		helpers.AuthZENEvaluationBody(j.subjectToken, resource, nil))
+	Expect(err).NotTo(HaveOccurred())
+	raw := permitContext(resp)["resource"].(map[string]any)["scopes"].([]any)
+	scopes := make([]string, len(raw))
+	for i, scope := range raw {
+		scopes[i] = scope.(string)
+	}
+	sort.Strings(scopes)
+	return scopes
+}
+
+var _ = Describe("Capability selection on the consent screen", Label("capability-selection"), func() {
+	var j *workspaceJourney
+
+	BeforeEach(func() {
+		j = newWorkspaceJourney()
+	})
+
+	Context("when Alice already holds the custom Workspace Assistant grant", func() {
+		BeforeEach(func() {
+			j.customGrant()
+		})
+
+		// Scenario US2.4 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 2)
+		It("rejects a selection that omits a mandatory, adds an unoffered or repeats a capability with 400 and keeps the grant", func() {
+			before := j.storedGrant(j.agentID)
+			Expect(before).NotTo(BeNil())
+			view, edit := j.capabilityIDs(fixtures.CapabilityGoogleCalendarView)[0], j.capabilityIDs(fixtures.CapabilityGoogleCalendarEdit)[0]
+			unoffered := id.NewCapabilityID().String()
+
+			for name, case_ := range map[string]struct {
+				ids      []string
+				names    string
+				mentions string
+			}{
+				"omits a mandatory capability": {ids: []string{edit}, names: "mandatory capability " + view + " is not selected"},
+				"adds an unoffered capability": {ids: []string{view, unoffered}, names: "capability " + unoffered + " is not offered"},
+				"repeats a capability":         {ids: []string{view, view}, names: "capability " + view + " is selected more than once"},
+			} {
+				By(name)
+				resp := j.selectCapabilities(map[string]any{"granted_capability_ids": case_.ids})
+				Expect(resp.Status).To(Equal(http.StatusBadRequest), string(resp.Body))
+				body := capabilityDecode[map[string]string](resp)
+				Expect(body["error"]).To(Equal("invalid capability selection"))
+				Expect(body["message"]).To(Equal("permission set " + j.workspace.ID + ": " + case_.names))
+			}
+
+			after := j.storedGrant(j.agentID)
+			Expect(after.GrantedPermissionSets).To(Equal(before.GrantedPermissionSets), "a rejected selection never changes the grant")
+			Expect(after.UpdatedAt).To(Equal(before.UpdatedAt))
+		})
+
+		// Scenario US3.3 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 3)
+		It("requests the Calendar write scope with only the Drive and Chat read scopes, capped by the ceiling", func() {
+			status, _ := j.exchange()
+			Expect(status).To(Equal(http.StatusOK))
+			Expect(j.permitScopes(fixtures.GoogleMCPResource)).To(Equal([]string{
+				fixtures.GoogleCalendarEventsScope, fixtures.GoogleCalendarReadonlyScope, fixtures.GoogleChatReadonlyScope, fixtures.GoogleDriveReadonlyScope,
+			}))
+
+			By("capping the request by a narrower service-requirement ceiling")
+			j.agent.ServiceRequirements[0].RequiredScopes = []string{fixtures.GoogleCalendarReadonlyScope, fixtures.GoogleDriveReadonlyScope, fixtures.GoogleDriveScope}
+			resp := j.adminRequest(http.MethodPut, "/api/agents/"+j.agentID.String(), j.agent)
+			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+			Expect(j.permitScopes(fixtures.GoogleMCPResource)).To(Equal([]string{fixtures.GoogleCalendarReadonlyScope, fixtures.GoogleDriveReadonlyScope}),
+				"the withheld Share files capability never adds drive, even under a ceiling that allows it")
+		})
+	})
+})

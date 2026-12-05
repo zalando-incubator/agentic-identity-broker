@@ -109,7 +109,7 @@ func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
 	agentRepo := memory.NewAgentRepository()
 	capabilities := memory.NewCapabilityRepository()
 	permissionSets := memory.NewPermissionSetRepository().WithAgentRepository(agentRepo).WithCapabilityRepository(capabilities)
-	userGrants := memory.NewUserGrantRepository().WithCapabilityRepository(capabilities)
+	userGrants := memory.NewUserGrantRepository().WithCapabilityRepository(capabilities).WithAgentRepository(agentRepo).WithPermissionSetRepository(permissionSets)
 	capabilities.WithReferences(permissionSets, userGrants)
 	toolApprovalRepo := memory.NewToolApprovalRepository()
 	signingKeys := memory.NewSigningKeyStore()

@@ -1037,3 +1037,41 @@ func TestUserGrantRepository_CountActiveGrantsReferencingCapability(t *testing.T
 	require.NoError(t, err)
 	assert.Zero(t, count)
 }
+
+func TestUserGrantRepository_ServiceQueriesResolveFullIntent(t *testing.T) {
+	ctx := context.Background()
+	capabilities := NewCapabilityRepository()
+	agents := NewAgentRepository()
+	permissionSets := NewPermissionSetRepository().WithCapabilityRepository(capabilities).WithAgentRepository(agents)
+	repo := NewUserGrantRepository().WithCapabilityRepository(capabilities).WithAgentRepository(agents).WithPermissionSetRepository(permissionSets)
+	catalog := capabilitytest.New()
+	principal := id.Principal("alice@example.com")
+	google, zoom := id.NewServiceID(), id.NewServiceID()
+	setID := id.NewPermissionSetID()
+	set := catalog.Set(setID, "Google Workspace", capabilitytest.ServiceScope{ServiceID: google, Scopes: []string{"calendar.readonly"}})
+	require.NoError(t, catalog.Seed(ctx, capabilities))
+	require.NoError(t, permissionSets.Create(ctx, set))
+	agent := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Workspace Assistant", Description: "Calendar",
+		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID, RequirementType: storage.RequirementTypeMandatory}}}
+	require.NoError(t, agents.Create(ctx, agent))
+	require.NoError(t, repo.Create(ctx, &storage.UserGrant{Principal: principal, AgentID: agent.ID,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, Full: true}}}))
+
+	agentIDs, err := repo.ListByPrincipalAndServiceID(ctx, principal, google)
+	require.NoError(t, err)
+	assert.Equal(t, []id.AgentID{agent.ID}, agentIDs)
+	count, err := repo.CountAgentsByPrincipalAndServiceID(ctx, principal, zoom)
+	require.NoError(t, err)
+	assert.Zero(t, count)
+
+	widened := catalog.Set(setID, "Google Workspace",
+		capabilitytest.ServiceScope{ServiceID: google, Scopes: []string{"calendar.readonly"}},
+		capabilitytest.ServiceScope{ServiceID: zoom, Scopes: []string{"meeting:read"}})
+	require.NoError(t, capabilities.Create(ctx, &storage.CapabilityGroup{Name: "Zoom", Description: "Zoom",
+		Capabilities: []storage.Capability{catalog.Definitions()[catalog.ID(setID, zoom)]}}))
+	require.NoError(t, permissionSets.Update(ctx, widened, []storage.AgentReference{{AgentID: agent.ID, UpdatedAt: agent.UpdatedAt}}))
+
+	count, err = repo.CountAgentsByPrincipalAndServiceID(ctx, principal, zoom)
+	require.NoError(t, err)
+	assert.Equal(t, 1, count, "a Full grant includes the service of a capability added to its set")
+}

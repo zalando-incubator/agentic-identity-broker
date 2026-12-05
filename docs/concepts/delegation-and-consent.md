@@ -70,6 +70,8 @@ The record of a principal delegating permission sets to an agent. Key properties
 - **Revocable at any time.** A user can withdraw specific permission sets or revoke the
   complete grant.
 
+In the consent interface, a grant is called a **delegation**.
+
 ### User session
 
 A user session is an authenticated OAuth2 session for one principal and one third-party
@@ -128,6 +130,58 @@ If a mandatory service has no session, the broker starts the
 [third-party authorization flow](/docs/concepts/architecture#how-a-delegated-request-flows).
 The broker stores the resulting tokens in encrypted form before it completes the delegation.
 
+## Choosing capabilities
+
+An administrator decides, per agent, which consent screen users see. Some agents show the
+per-service screen, where the user includes or excludes the services of each permission set.
+Other agents show the capability screen described here. Both screens store the same kind of
+grant.
+
+On the capability screen, each permission set shows the capabilities the agent may request,
+under their capability-group headings. Required capabilities are checked and locked. The
+screen shows no service names or provider scopes in the permission sets. **Connect Your
+Accounts** lists the services that the checked capabilities need, and approval waits only for
+those.
+
+- **Presets** — each set shows **Read-only** or **Full**. **Read-only** keeps the capabilities
+  the administrator marked as read-only, plus the required ones. **Full** keeps every
+  capability the agent may request. When the checked capabilities match neither, the set shows
+  **Custom**.
+- **Read-only mode** — one switch sets every included set to its Read-only preset. Switching it
+  off restores Full. When the sets differ, the switch shows **Partly**. A required capability
+  that can change data stays granted; the set shows **Keeps write access** and names it.
+- **Optional sets** — switching an optional set off withholds all of its capabilities.
+
+"Read-only" follows the administrator's label on each capability. The broker does not check
+that label against provider scopes. The agent receives only the scopes of the granted
+capabilities. Whether a tool call is blocked depends on the gateway policy that your
+organization runs.
+
+### Full approval
+
+Approving a set at **Full** means "everything this agent asks for in this set". If an
+administrator later adds a capability that the agent may request in that set, the agent
+receives it without a new approval. That can include capabilities that change data.
+Administrator changes are recorded in the audit log.
+
+Any other selection, including **Read-only**, is fixed: the agent never receives a capability
+you did not check. If an administrator makes a capability required that a fixed selection
+lacks, the agent cannot use that set until you approve again. The consent screen then shows that
+capability checked and locked. A selection approved before this screen existed, or on the
+per-service screen, also stays fixed, even if it included everything.
+
+If Full adds a capability that needs a service you have not connected, the agent keeps its
+other access. The delegation shows that service as **Not connected** with a **Login** action.
+
+### Reviewing and changing a delegation
+
+From **My Agent Delegations**, an agent with the capability screen opens its delegation
+detail. It shows, per set, the granted capabilities by group, the preset, the capabilities
+**Not granted**, the connected accounts and the validity. A fixed selection that matches Full
+shows the note "Fixed at approval. New capabilities need your approval". **Change
+permissions** reopens the consent screen with your stored selection. An agent with the
+per-service screen opens that screen directly.
+
 ## Using a delegation
 
 After a grant and its sessions exist, an agent can request a third-party resource. The
@@ -140,8 +194,8 @@ identifies a user, agent, and resource.
 
 Users stay in control through two independent levers:
 
-- **Revoke a grant** — withdraw one or more permission sets from an agent. An empty grant
-  removes all agent access.
+- **Revoke a grant** — withdraw one or more permission sets or capabilities from an agent. An
+  empty grant removes all agent access.
 - **Terminate a session** — delete the stored tokens for a third-party service. This affects
   each agent that uses the session. The broker lists these agents before it proceeds.
 

@@ -179,6 +179,8 @@ func TestImpersonate_HumanConsentStatus(t *testing.T) {
 		{name: "missing delegation", status: ports.ConsentGrantMissing, detail: tokenexchange.DetailGrantMissing, stage: tokenexchange.StageGrantAuthorization},
 		{name: "expired delegation", status: ports.ConsentGrantExpired, detail: tokenexchange.DetailGrantExpired, stage: tokenexchange.StageGrantAuthorization},
 		{name: "stale permission set", status: ports.ConsentPermissionSetUndeclared, detail: tokenexchange.DetailGrantPermissionSetUndeclared, stage: tokenexchange.StageGrantAuthorization},
+		{name: "stale capability", status: ports.ConsentCapabilityStale, detail: tokenexchange.DetailGrantPermissionSetMissing, stage: tokenexchange.StageGrantAuthorization},
+		{name: "mandatory capability missing", status: ports.ConsentMandatoryCapabilityMissing, detail: tokenexchange.DetailGrantPermissionSetMissing, stage: tokenexchange.StageGrantAuthorization},
 		{name: "included session missing", status: ports.ConsentIncludedSessionMissing, detail: tokenexchange.DetailConsentIncludedSessionMissing, stage: tokenexchange.StageSessionLookup},
 		{name: "included session unusable", status: ports.ConsentIncludedSessionUnusable, detail: tokenexchange.DetailConsentIncludedSessionUnusable, stage: tokenexchange.StageSessionLookup},
 		{name: "mandatory session missing", status: ports.ConsentMandatorySessionMissing, detail: tokenexchange.DetailConsentMandatorySessionMissing, stage: tokenexchange.StageSessionLookup},

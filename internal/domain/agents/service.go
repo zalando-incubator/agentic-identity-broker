@@ -85,6 +85,24 @@ func (s *Service) ResolveID(ctx context.Context, value string) (id.AgentID, erro
 	return agent.ID, nil
 }
 
+// DeriveConsentGranularity returns the Consent Granularity of an agent that does not state one:
+// capabilities when any permission-set entry lists capabilities, otherwise services (FR-014).
+func DeriveConsentGranularity(entries []storage.AgentPermissionSetEntry) storage.ConsentGranularity {
+	for _, entry := range entries {
+		if len(entry.Capabilities) > 0 {
+			return storage.ConsentGranularityCapabilities
+		}
+	}
+	return storage.ConsentGranularityServices
+}
+
+// applyConsentGranularity derives an omitted Consent Granularity, as create and replace do.
+func applyConsentGranularity(agent *storage.Agent) {
+	if agent.ConsentGranularity == "" {
+		agent.ConsentGranularity = DeriveConsentGranularity(agent.PermissionSets)
+	}
+}
+
 // Create validates and persists a new agent. When clientID is nil, the agent has no
 // upstream client_id (local-minting or CIMD agents). When multiAgentEnabled is false,
 // client_id uniqueness is enforced for agents that have one.
@@ -92,6 +110,7 @@ func (s *Service) Create(ctx context.Context, agent *storage.Agent) error {
 	if agent.ID.IsZero() {
 		agent.ID = id.NewAgentID()
 	}
+	applyConsentGranularity(agent)
 
 	if err := agent.ValidateForCreate(); err != nil {
 		return storage.NewStorageError("Create", storage.ErrorKindValidation, err, err.Error())
@@ -121,7 +140,8 @@ func (s *Service) Create(ctx context.Context, agent *storage.Agent) error {
 		"event", "agents.agent.created",
 		"agent_id", agent.ID,
 		"permission_sets", definition.PermissionSets,
-		"service_requirements", definition.ServiceRequirements)
+		"service_requirements", definition.ServiceRequirements,
+		"consent_granularity", agent.ConsentGranularity)
 	return nil
 }
 
@@ -152,6 +172,7 @@ func (s *Service) updateCandidate(ctx context.Context, existing, desired *storag
 		agent.CanonicalID = existing.CanonicalID
 	}
 	agent.CreatedAt = existing.CreatedAt
+	applyConsentGranularity(agent)
 
 	if input.ClearClientID {
 		agent.ClientID = nil
@@ -194,8 +215,10 @@ func (s *Service) persistUpdate(ctx context.Context, existing, agent *storage.Ag
 		"agent_id", agent.ID,
 		"permission_sets", definition.PermissionSets,
 		"service_requirements", definition.ServiceRequirements,
+		"consent_granularity", agent.ConsentGranularity,
 		"previous_observed_permission_sets", previous.PermissionSets,
 		"previous_observed_service_requirements", previous.ServiceRequirements,
+		"previous_observed_consent_granularity", previous.ConsentGranularity,
 		"previous_observed_updated_at", previous.UpdatedAt.UTC().Format(time.RFC3339Nano))
 	return nil
 }

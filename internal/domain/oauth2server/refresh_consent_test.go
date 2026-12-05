@@ -30,8 +30,13 @@ type testConsentVerifier struct {
 
 func newTestGrantVerifier(agents ports.AgentRepository) *testConsentVerifier {
 	grants := memory.NewUserGrantRepository()
-	return &testConsentVerifier{consent.NewService(agents, nil, grants, nil, memory.NewRefreshTokenSessionStore(), nil, testSlogger()).WithCapabilities(scopeCatalog), grants}
+	return &testConsentVerifier{consent.NewService(agents, nil, grants, nil, memory.NewRefreshTokenSessionStore(), scopePermissionSetQuerier{}, testSlogger()).WithCapabilities(scopeCatalog), grants}
 }
+
+// scopePermissionSetQuerier serves scopePermissionSets to consent, which resolves Full intent.
+type scopePermissionSetQuerier struct{ scopePermissionSets }
+
+func (scopePermissionSetQuerier) ValidateIDs(context.Context, []id.PermissionSetID) error { return nil }
 
 func seedTestGrant(t *testing.T, verifier grantVerifier, agentID id.AgentID, principal id.Principal) {
 	t.Helper()
@@ -352,7 +357,7 @@ func TestProvider_RefreshRevokedAfterConsumption(t *testing.T) {
 			catalog := capabilitytest.New()
 			permissionSet := catalog.Set(psID, "Access", capabilitytest.ServiceScope{ServiceID: serviceID})
 			permissionSet.Description = "Lifecycle test"
-			inclusions := []consent.ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}}
+			inclusions := []consent.SetSelection{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}}
 			grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{catalog.Grant(psID, serviceID)}
 			require.NoError(t, grants.Update(ctx, grant))
 			sessions := memory.NewInMemoryUserSessionRepository()

@@ -133,6 +133,14 @@ func TestResolveGrantCoverage_FailsClosedOnStaleOrUndeclaredCapabilities(t *test
 			f.agent.PermissionSets[0].Capabilities = []storagedomain.CapabilityEntry{{CapabilityID: f.view.ID, RequirementType: storagedomain.RequirementTypeOptional}}
 			return f.edit.ID
 		}, wantDetail: DetailGrantPermissionSetUndeclared},
+		"explicit entry lacks a capability now mandatory for the agent": {mutate: func(f *capabilityCoverageFixture) id.CapabilityID {
+			f.agent.PermissionSets[0].Capabilities = []storagedomain.CapabilityEntry{
+				{CapabilityID: f.view.ID, RequirementType: storagedomain.RequirementTypeOptional},
+				{CapabilityID: f.edit.ID, RequirementType: storagedomain.RequirementTypeOptional},
+				{CapabilityID: f.admin.ID, RequirementType: storagedomain.RequirementTypeMandatory},
+			}
+			return f.admin.ID
+		}, wantDetail: DetailGrantPermissionSetMissing},
 		"granted capability without a definition": {mutate: func(f *capabilityCoverageFixture) id.CapabilityID {
 			f.capabilities = staticCapabilities{f.view, f.admin}
 			return f.edit.ID
@@ -184,4 +192,69 @@ func TestResolveGrantCoverage_CapabilityResolutionFailureIsServerError(t *testin
 			assert.True(t, tokenErr.Diagnostic().CapabilityID().IsZero())
 		})
 	}
+}
+
+func TestResolveGrantCoverage_ResolvesFullIntentBeforeCoverage(t *testing.T) {
+	t.Parallel()
+	f := newCapabilityCoverageFixture()
+	f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Full: true}}
+
+	scopes, defs, detail, err := f.resolve(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, DetailNone, detail)
+	assert.Equal(t, map[id.ServiceID][]string{f.serviceID: {"admin", "read", "write"}}, scopes)
+	assert.Contains(t, defs, f.admin.ID)
+	assert.Equal(t, []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Full: true,
+		GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.edit.ID, f.admin.ID}}}, f.grant.GrantedPermissionSets)
+}
+
+func TestResolveGrantCoverage_FullIntentFollowsTheAgentEntry(t *testing.T) {
+	t.Parallel()
+	f := newCapabilityCoverageFixture()
+	f.agent.PermissionSets[0].Capabilities = []storagedomain.CapabilityEntry{{CapabilityID: f.view.ID, RequirementType: storagedomain.RequirementTypeMandatory}}
+	f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Full: true}}
+
+	scopes, _, detail, err := f.resolve(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, DetailNone, detail)
+	assert.Equal(t, []string{"read"}, scopes[f.serviceID])
+}
+
+// US3.1, US3.3, SR-001: a narrowed explicit grant requests only the granted capabilities' scopes,
+// capped by the service-requirement ceiling.
+func TestResolveGrantCoverage_NarrowedGrantRequestsOnlyGrantedScopes(t *testing.T) {
+	t.Parallel()
+	google := id.NewServiceID()
+	define := func(canonicalID string, scopes ...string) storagedomain.Capability {
+		return storagedomain.Capability{ID: id.NewCapabilityID(), CanonicalID: canonicalID, Name: canonicalID,
+			ServiceScopes: []storagedomain.CapabilityServiceScope{{ServiceID: google, Scopes: scopes}}}
+	}
+	viewEvents, editEvents := define("google-calendar-view", "calendar.readonly"), define("google-calendar-edit", "calendar.events")
+	viewFiles, shareFiles := define("google-drive-view", "drive.readonly"), define("google-drive-share", "drive")
+	readMessages, postMessages := define("google-chat-read", "chat.messages.readonly"), define("google-chat-post", "chat.messages")
+	all := []storagedomain.Capability{viewEvents, editEvents, viewFiles, shareFiles, readMessages, postMessages}
+	setID := id.NewPermissionSetID()
+	set := &storagedomain.PermissionSet{ID: setID, Name: "Google Workspace"}
+	for _, capability := range all {
+		set.Capabilities = append(set.Capabilities, storagedomain.CapabilityEntry{CapabilityID: capability.ID, RequirementType: storagedomain.RequirementTypeOptional})
+	}
+	f := &capabilityCoverageFixture{
+		serviceID: google, setID: setID, set: set,
+		agent: &storagedomain.Agent{ID: id.NewAgentID(),
+			PermissionSets: []storagedomain.AgentPermissionSetEntry{{PermissionSetID: setID, RequirementType: storagedomain.RequirementTypeMandatory}},
+			ServiceRequirements: []storagedomain.ServiceRequirement{{ServiceID: google, RequirementType: storagedomain.RequirementTypeMandatory,
+				RequiredScopes: []string{"calendar.readonly", "calendar.events", "drive.readonly", "chat.messages.readonly", "chat.messages"}}}},
+		grant: &storagedomain.UserGrant{GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: setID,
+			GrantedCapabilityIDs: []id.CapabilityID{viewEvents.ID, editEvents.ID, viewFiles.ID, readMessages.ID}}}},
+		capabilities: staticCapabilities(all),
+	}
+
+	scopes, _, detail, err := f.resolve(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, DetailNone, detail)
+	assert.Equal(t, []string{"calendar.events", "calendar.readonly", "chat.messages.readonly", "drive.readonly"}, scopes[google],
+		"withheld capabilities contribute no scope, and drive is outside the ceiling anyway")
 }

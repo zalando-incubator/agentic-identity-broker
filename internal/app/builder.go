@@ -588,7 +588,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.storage.RefreshTokenSessions(),
 			app.PermissionSetService,
 			b.logger,
-		).WithCapabilities(app.CapabilityService)
+		).WithCapabilities(app.CapabilityService).WithGroupNames(app.CapabilityService)
 	}
 
 	var authorizationService *oauth2service.AuthorizationService

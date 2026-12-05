@@ -112,7 +112,8 @@ The [end-user router](internal/adapters/http/routing/enduser.go) reserves `/api`
 It mounts the SPA for browser `GET` and `HEAD` requests.
 
 The [React router](web/src/App.tsx) redirects `/` to `/delegations` with history replacement.
-It also serves `/agents/:agentId`, `/sessions`, `/sessions/:service`, `/approvals`, and `/approvals/:id`.
+It also serves `/agents/:agentId`, `/delegations/:agentId`, `/sessions`, `/sessions/:service`, `/approvals`, and `/approvals/:id`.
+`/agents/:agentId` is the consent screen for every entry point. `/delegations/:agentId` is the delegation detail of an agent in the `capabilities` Consent Granularity, and My Agent Delegations opens it for those agents ([20261205-134251-consent-capability-selection](adrs/20261205-134251-consent-capability-selection.md)).
 The [API client](web/src/services/api/client.ts) uses the relative base URL `/api` and normalizes error responses.
 
 **Development and build**:
@@ -1245,6 +1246,13 @@ Capability model (migrations `055`–`057`, [20261127-190555-capability-model](a
 - `agents.permission_sets[]` JSONB elements may carry `capabilities[]` (`{capability_id, requirement_type}`). `user_grants.granted_permission_sets[]` elements carry `granted_capability_ids[]` in place of `included_service_ids`.
 - The `user_grant_included_services` view derives each grant entry's included services from its granted capabilities. It is the only SQL form of that rule and stores nothing.
 
+Capability selection (migrations `058` and `059`, [20261205-134251-consent-capability-selection](adrs/20261205-134251-consent-capability-selection.md)):
+
+- `user_grants.granted_permission_sets[]` elements hold either `granted_capability_ids[]` or `"full": true` (Full Intent), never both. Existing elements are not rewritten and stay explicit.
+- `058_user_grant_full_intent` replaces `user_grant_included_services`. Explicit entries resolve as in `057`. Full Intent entries resolve to the agent entry's listed capabilities, or every capability of the set when it lists none, minus capabilities that need a service outside a non-empty `agents.service_requirements`. A Full Intent entry for an undeclared set yields no rows. The view is still the only SQL form of derived included services.
+- `058` down refuses with a count-only error while any element holds Full Intent. Operators revoke those grants, or have their users approve again, before downgrading. Otherwise it restores the `057` view.
+- `059_agent_consent_granularity` adds the required column `agents.consent_granularity` (`CHECK` `services` or `capabilities`, no default) and backfills it with the derivation rule: `capabilities` when any `agents.permission_sets[]` element lists capabilities, `services` otherwise. Down drops the column.
+
 Capability aggregate invariants:
 
 | Change | Behavior |
@@ -1283,6 +1291,8 @@ Non-functional requirements remain in the [success criteria](specs/20261118-1259
 **API versioning**: OpenAPI `info.version` identifies each API contract separately from broker release tags. A confirmed breaking change increments the affected API's major version on the existing route unless an approved decision creates a new endpoint. The RFC 8693 `error_uri` remains an optional broker-selected action URI. Changing its target within the documented recovery purpose kept End-User API `1.0.0` at the time of [044-service-specific-session-recovery-url](adrs/044-service-specific-session-recovery-url.md). Admin API versioning is separate.
 
 **End-User API 2.0.0 (issue #367)** replaces the published `1.2.0` contract on the existing `/oauth2/token` route. Human-category local impersonation now denies an active grant when browser consent prerequisites are not ready. Every human consent denial, including a missing or expired delegation that 1.x answered with `403 access_denied`, returns RFC 6749 `400 invalid_grant` with the consent `error_uri` and no `WWW-Authenticate` header. This changes a formerly successful issuance and an existing error code, so it is a breaking contract change, not an additive error. Existing 1.x clients must handle `invalid_grant` with `error_uri`, open the consent URI, and retry only after user action. Third-party token exchange and agent-subject issuance keep their established behavior. [20261120-145501-human-impersonation-consent-status](adrs/20261120-145501-human-impersonation-consent-status.md) records the approval and protocol boundary.
+
+**End-User API 2.3.0 (issue #580)** is additive. The consent agent detail gains the required `consent_granularity` and, per permission set, the offered `capabilities[]`. Each grant-request value is either the included-service array, kept permanently for the `services` Consent Granularity, or a `CapabilitySelection` (`{"full": true}` or `{"granted_capability_ids": [...]}`); one request uses one form. The grant response gains the required `capability_selections`, the authoritative view of a grant, and requested-service coverage gains `covering_capabilities`. An invalid selection returns `400 invalid capability selection`. The token-exchange response, the permit and the OPA input are unchanged ([20261205-134251-consent-capability-selection](adrs/20261205-134251-consent-capability-selection.md)).
 
 **End-User API 2.2.0 (issue #579)** is additive. The AuthZEN permit's `GrantContext` gains the required member `granted_capabilities`, one `{id, canonical_id}` reference per granted capability, de-duplicated and sorted by `canonical_id`. Every other member, the denial codes and the token-exchange response are unchanged ([20261127-190555-capability-model](adrs/20261127-190555-capability-model.md)).
 
@@ -1332,6 +1342,12 @@ route. It adds `/api/capability-groups` with nested capabilities, replaces permi
 `metadata` is unchanged; capability groups carry none. Migrations `055`–`057` convert stored sets and
 grants without broadening any grant
 ([20261127-190555-capability-model](adrs/20261127-190555-capability-model.md)).
+
+**Admin API 4.1.0 (issue #580)** is additive. Agents gain `consent_granularity` (`services` or
+`capabilities`), optional on writes and required on responses. An omitted value is derived again on
+every create, replace and external-ID reconcile; `null` and unknown values return
+`400 validation failed`. Migration `059` backfills existing agents with the same rule
+([20261205-134251-consent-capability-selection](adrs/20261205-134251-consent-capability-selection.md)).
 
 ## 6. Deployment & Infrastructure
 
@@ -1452,6 +1468,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md) | Accepted | Service accounts on third-party services: repository port, stored-JWT posture (not a Constitution I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050`, Admin API `3.1.0` |
 | [20261127-130441-object-labels-annotations.md](adrs/20261127-130441-object-labels-annotations.md) | Accepted | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts: strict decoding, reserved prefix, write semantics, migrations `051` and `052`, and no runtime effect. Extends ADR `047-unique-agent-external-id-reconcile` |
 | [20261127-190555-capability-model.md](adrs/20261127-190555-capability-model.md) | Accepted | Capability groups and capabilities composing permission sets, agent-entry tightening, explicit granted capability IDs, fail-closed exchange, required permit and OPA member `granted_capabilities` (partly supersedes `048-authzen-delegation-pip` §§ 4–5), migration `055`, Admin API `4.0.0`, End-User API `2.2.0`, gateway-only enforcement controls |
+| [20261205-134251-consent-capability-selection.md](adrs/20261205-134251-consent-capability-selection.md) | Accepted | Capability selection on the consent screen; Full Intent resolved at read time with operator-attributed widening; fail-closed missing mandatory capability; per-agent Consent Granularity; `/delegations/:agentId`; migrations `058` and `059`; End-User API `2.3.0`, Admin API `4.1.0`. Extends `20261127-190555-capability-model` and supersedes its § 4 marker sketch and "until #580" limit |
 | [20261118-125900-domain-events-as-typed-log-records.md](adrs/20261118-125900-domain-events-as-typed-log-records.md) | Accepted | Typed audit log records; policy-rendered post-commit ledger projection; append and retention only |
 
 ## 11. Project Identification
@@ -1550,7 +1567,7 @@ The terms that follow describe domain models and their relationships.
 
 **Stable Identifier**: The UUID primary key of a managed resource. It remains the `id` in every API representation and is the only identifier persisted in relationships; a canonical ID is optional metadata and a valid administrative input alias.
 
-**Agent**: An AI agent registered in the identity broker system. Each agent has a unique client_id (the `ClientID` field — a short opaque identifier used in existing OAuth2/consent flows via `GetByClientID`; optional in the Admin API, and when omitted there is no auto-generation fallback per ADR 017, so `client_id` remains NULL), display name, description, and optional URLs for governance documentation and user interface. Agents may additionally register one or more **client_uris** (Client ID Metadata Document URLs per IETF draft-parecki-oauth-client-id-metadata-document) which provide an alternative resolution path via `GetByClientURI` for CIMD-aware clients. The `client_id` remains the canonical primary identifier when present; client_uris are supplementary discovery handles that resolve to the same Agent entity. Agents request delegated OAuth2 permissions from users through the consent flow. Optionally, agents may specify service requirements (mandatory and optional third-party services with required scopes).
+**Agent**: An AI agent registered in the identity broker system. Each agent has a unique client_id (the `ClientID` field — a short opaque identifier used in existing OAuth2/consent flows via `GetByClientID`; optional in the Admin API, and when omitted there is no auto-generation fallback per ADR 017, so `client_id` remains NULL), display name, description, and optional URLs for governance documentation and user interface. Agents may additionally register one or more **client_uris** (Client ID Metadata Document URLs per IETF draft-parecki-oauth-client-id-metadata-document) which provide an alternative resolution path via `GetByClientURI` for CIMD-aware clients. The `client_id` remains the canonical primary identifier when present; client_uris are supplementary discovery handles that resolve to the same Agent entity. Agents request delegated OAuth2 permissions from users through the consent flow. Optionally, agents may specify service requirements (mandatory and optional third-party services with required scopes). Every agent has a Consent Granularity, which selects its consent screen.
 
 **CIMD Client URI Pattern**: A pre-registered `client_uri` that contains `*` as a complete path segment. It identifies a controlled set of concrete CIMD URLs for one Agent. The pattern has a literal scheme, host, and port. `*` matches one non-empty path segment. It never matches an encoded or literal path separator.
 
@@ -1606,7 +1623,7 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 **OAuth Scope**: A specific permission defined by an OAuth2 provider (e.g., "repo", "user:email"). Each scope has a scope_value (the OAuth scope string) and a human-readable description. Scopes are defined per service and validated during grant creation.
 
-**User Grant**: A record of a user (principal) delegating specific OAuth2 scopes to an agent for one or more third-party services. Grants have an optional expiration time (valid_until) and can be revoked at any time. Each user can have at most one active grant per agent (upsert semantics).
+**User Grant**: A record of a user (principal) delegating specific OAuth2 scopes to an agent for one or more third-party services. Users see it as a Delegation. Grants have an optional expiration time (valid_until) and can be revoked at any time. Each user can have at most one active grant per agent (upsert semantics).
 
 **GrantRevoked**: Domain event representing a user's explicit deletion of their grant for an agent. Its audit record carries principal, agent_id, and grant_id. Grant deletion ends refresh authority even if session-row cleanup fails; `refresh_cleanup=failed` reports that cleanup failure, not continuing authorization.
 
@@ -1622,7 +1639,7 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 **Capability Group**: Aggregate root that owns Capabilities (`internal/domain/capability`). It is the operator's catalogue unit, with a UUID, an optional Canonical ID, a name and a description, and has no runtime meaning: agents declare and users consent to Permission Sets, not groups. Deleting a group, or omitting a capability in a group `PUT`, is `409` while a Permission Set includes or an active UserGrant holds an affected capability.
 
-**Capability**: Entity inside a Capability Group naming one thing an agent may do with one or more services. It has a UUID, a required globally unique Canonical ID that policies match, a name, a description, an operator `read_only` classification that the broker never verifies or acts on, and one or more Capability Service Scopes. Its canonical ID and its set of services are fixed at creation; only its name, description, `read_only` flag and scopes per service may change.
+**Capability**: Entity inside a Capability Group naming one thing an agent may do with one or more services. It has a UUID, a required globally unique Canonical ID that policies match, a name, a description, an operator `read_only` classification, and one or more Capability Service Scopes. The broker never verifies `read_only` against the scopes; Read-only Mode acts on it by withholding optional capabilities that are not `read_only`, so mandatory capabilities that write stay granted. Its canonical ID and its set of services are fixed at creation; only its name, description, `read_only` flag and scopes per service may change.
 
 **Capability Service Scope**: Value object of a Capability pairing one `ThirdpartyOAuth2Service` with the OAuth2 scopes the capability needs on it. Scopes may be empty only for a service that defines none. Replaces the former permission-set `ServiceScope`. Cannot reference a deleted service (RESTRICT FK).
 
@@ -1630,11 +1647,25 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 **Effective Capability**: A capability an agent may receive through one declared Permission Set, with its requirement type: the agent entry's capability list, or every set entry when the agent entry lists none; mandatory when the set entry or the agent entry says mandatory. `capability.Effective` in `internal/domain/capability/rules.go` owns the rule, beside the other pure capability rules (included services, derived service view, service-requirement coverage).
 
+**Offered Capability**: An Effective Capability of an agent's declared Permission Set that needs no service outside the agent's service requirements (every Effective Capability when the agent has none). `capability.EffectiveWithinRequirements` owns the rule. The consent screen offers exactly these, the Full preset is all of them, and Full Intent resolves to them.
+
 **PermissionSet**: Admin-defined bundle of Capability Entries, with no upper bound. Has a stable UUID, an optional Canonical ID, a display name, description and Object Metadata. Its scopes on a service are the union of its capabilities' scopes. Deletion is blocked (409) if any agent or active grant references the set. An update is `409` when it would invalidate an AgentPermissionSetEntry or leave an agent's service requirement uncovered.
 
 **AgentPermissionSetEntry**: One element of `Agent.PermissionSets` — pairs a `PermissionSetID` with a `RequirementType` ("mandatory" or "optional") and an optional `Capabilities` list of Capability Entries. The list selects a subset of the set's capabilities and may tighten optional to mandatory but never relax mandatory. Stored as JSONB in the `agents.permission_sets` column; ordering reflects declaration order and is preserved in storage.
 
-**GrantedPermissionSetEntry**: One element of `UserGrant.GrantedPermissionSets`: a `PermissionSetID` and the explicit `GrantedCapabilityIDs` the user granted from it (JSON `granted_capability_ids`, at least one, unique). The entry's included services are derived from those capabilities. Exchange fails closed when a granted capability has left the set (`grant_permission_set_missing`) or is no longer an Effective Capability of the agent (`grant_permission_set_undeclared`).
+**GrantedPermissionSetEntry**: One element of `UserGrant.GrantedPermissionSets`: a `PermissionSetID` and exactly one of two forms, never both: the explicit `GrantedCapabilityIDs` the user granted from it (JSON `granted_capability_ids`, at least one, unique), or Full Intent (JSON `"full": true`). Readers resolve a Full Intent entry to explicit form before any check, and never write the resolved copy back. The entry's included services are derived from its resolved capabilities. Exchange fails closed with `grant_permission_set_missing` when a granted capability has left the set or an explicit entry lacks a capability that is now mandatory for the agent, and with `grant_permission_set_undeclared` when a granted capability is no longer an Effective Capability of the agent.
+
+**Capability Selection**: A user's per-set choice of capabilities on the consent screen, sent as `{"full": true}` or `{"granted_capability_ids": [...]}`. It must be non-empty, unique, within the Offered Capabilities and include every capability mandatory for the agent; otherwise `400 invalid capability selection`. It is distinct from including a Permission Set (Grant Coverage, `not_selected`) and from the consent selection the SPA preserves across a login.
+
+**Full Intent**: The stored widening contract of a GrantedPermissionSetEntry: every Offered Capability of the set, resolved at read time by `capability.ResolveGrantEntries`. Capabilities an operator later adds to the agent entry, or to the set when the entry lists none, are granted without new consent; the operator's `agents.agent.updated` or `permissionset.permission_set.updated` record attributes the widening. The broker stores it for `{"full": true}` or a Capability Selection equal to the Offered Capabilities, never for an included-service request. Distinct from the Full preset ([20261205-134251-consent-capability-selection](adrs/20261205-134251-consent-capability-selection.md)).
+
+**Capability Preset**: The derived per-set screen state Read-only (read-only plus mandatory Offered Capabilities), Full (every Offered Capability) or Custom (neither). It is never stored. The Full preset is a selection; Full Intent is what the broker stores when a set is approved at it through the capability form. An explicit entry can equal the Full preset without being Full Intent.
+
+**Read-only Mode**: The consent screen's global switch. Switching it on sets every included set to its Read-only preset; switching it off restores each Full preset. Its derived state is on, off or Partly. It acts on the operator's unverified `read_only` classification and keeps mandatory capabilities that write, which the screen names.
+
+**Consent Granularity**: An agent attribute, `services` or `capabilities`, that selects the consent screen: the per-service screen, or Read-only Mode, presets and capability checkboxes with the delegation detail at `/delegations/:agentId`. When an Admin API write omits it, it is `capabilities` if any permission-set entry lists capabilities and `services` otherwise. It never changes how a grant is stored or what it means.
+
+**Delegation**: The user-facing name of a UserGrant, as in My Agent Delegations and the delegation detail.
 
 **Service Protection**: Business rule preventing deletion of an OAuth2 service if any active grants reference it (returns 409 Conflict). Ensures grants don't reference non-existent services. Requires revocation of all referencing grants before service deletion.
 
@@ -1676,7 +1707,7 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 **Baseline Usability**: Session Usability for the Agent's configured required provider scopes, using an empty scope set for `require_all_scopes` or no explicit ServiceRequirement. Consent combines this baseline with the selected candidates' usability; it alone does not establish Grant Coverage or satisfaction.
 
-**Candidate Usability**: Session Usability for one covering PermissionSet's effective provider-scope contribution, evaluated against the same verified snapshot as Baseline Usability. Fixed-scope requirements intersect the contribution with the configured ceiling; all-scopes or no explicit requirements use the full contribution. Consent requires every selected candidate to be usable; an unselected failing candidate does not block Save.
+**Candidate Usability**: Session Usability for one covering PermissionSet's effective provider-scope contribution, evaluated against the same verified snapshot as Baseline Usability. Fixed-scope requirements intersect the contribution with the configured ceiling; all-scopes or no explicit requirements use the full contribution. Consent requires every selected candidate to be usable; an unselected failing candidate does not block Save. On the capability screen, a covering set's candidate is the contribution of its selected capabilities (`covering_capabilities`), not of the whole set.
 
 **Authorization Continuation**: The server-built post-Save authorize URL carrying the same `session_token` AuthorizationSessionClaims JWE without renewing its expiry. Authorize re-entry validates expiry, principal, Agent and the original request excluding only `session_token`, then re-resolves Service-Scope Bindings before issuance or upstream redirect. Empty/repeated or invalid authorization-session context fails closed with `access_denied` and audit reason `invalid_authorization_session`; this reason does not refer to a third-party UserSession. Consent agent-detail and grant submission also reject empty/repeated tokens rather than treating them as absent. One shared HTTP parser produces the parameter-level `model.ContinuationParameter` (the parsed `session_token` parameter, not the continuation itself) with absent, present or invalid input status; present means a token was parsed, not authenticated. The existing sealed-session validator still owns authentication, and the parsed value redacts the token when formatted or logged.
 

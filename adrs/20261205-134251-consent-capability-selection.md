@@ -1,0 +1,105 @@
+# Capability Selection on the Consent Screen, Full Intent and Consent Granularity
+
+**Status**: Accepted
+**Date**: 2026-12-05
+**Feature**: `20261127-103502-consent-capability-narrowing` (issue #580, part 2 of #285)
+**Extends**: `20261127-190555-capability-model`
+**Supersedes in part**: `20261127-190555-capability-model` § 4, only these points: the per-set marker sketched there as "every capability the set offers" is replaced by Full Intent as defined in decision 1 below, and the "until #580" limit on the included-service request form is lifted, so that form stays accepted permanently (decision 5). Every other decision of `20261127-190555-capability-model` stays binding, including its enforcement boundary (§ 10).
+**Builds on**: `048-authzen-delegation-pip`, `035-root-mounted-spa`, `20261106-141214-service-session-recovery-return`, `20261106-141214-virtual-service-scopes`
+
+## Context
+
+ADR `20261127-190555-capability-model` stores explicit granted capability IDs per permission set and keeps the included-service consent request. Users still cannot choose capabilities: the consent screen offers whole services, and a grant cannot follow later changes to the agent.
+
+Issue #580 adds a Read-only mode switch, a Read-only / Full preset per permission set and capability checkboxes. Users who approve a set at Full expect the agent to keep "everything it asks for in this set", including capabilities the operator adds later. Users who approve a fixed selection expect it to stay fixed. Operators need to introduce the new screen per agent, not for every agent at once.
+
+The stakeholder approved decisions D1–D11 of the feature plan on 2026-12-05.
+
+## Decision
+
+1. **Full Intent.**
+   - A granted set entry holds exactly one of two forms: `{"permission_set_id", "full": true}` with no capability IDs (Full Intent), or `{"permission_set_id", "granted_capability_ids": [...]}` with at least one unique ID and no `full` member (explicit form).
+   - Full Intent resolves to the Offered Capabilities of the set: the agent's Effective Capabilities for the set (`20261127-190555-capability-model` § 2), minus every capability that needs a service outside the agent's service requirements when the agent has any. An agent entry without a capability list therefore resolves to every capability of the set. One pure rule owns this, `capability.EffectiveWithinRequirements`, and `capability.ResolveGrantEntries` applies it in set order.
+   - Full Intent resolves at read time. Capabilities later added to the agent's entry, or to the set when the entry lists none, are granted without new consent. Removed capabilities drop out without failing closed.
+   - The broker stores Full Intent when the request carries `{"full": true}`, or when a capability-form selection equals the Offered Capabilities as a set. Every other selection, including Read-only, is stored in explicit form. The Read-only, Full and Custom presets are screen states and are never stored.
+   - No migration converts explicit entries to Full Intent. An explicit entry that equals the Full preset stays fixed until the user approves again.
+
+2. **Widening without user action (exception).**
+   - Full Intent is an exception to "no user gains access they did not grant" of `20261127-190555-capability-model`. The user's Full approval authorizes later additions. Two operator changes are the authorizing acts:
+     - a change to the agent's permission-set entry, recorded by `agents.agent.updated`;
+     - for an agent entry without a capability list, a capability added to the permission set, recorded by `permissionset.permission_set.updated` (its `capabilities` and `previous_observed_capabilities` fields).
+   - Each record identifies the operator through the existing request-security `actor` and the change through its snapshot fields.
+   - `consent.grant.created`, `.updated` and `.revoked` serialize the stored entries, so Full Intent appears as `{"permission_set_id": "…", "full": true}`. No field is added.
+   - A capability added to a shared set reaches the Full Intent grants of every agent whose entry for that set lists no capabilities. Operators who need a stable set for an agent list its capabilities in the agent entry.
+
+3. **Grant version and result reuse.**
+   - The Grant Context grant version of `048-authzen-delegation-pip` stays `grant.updated_at`. It versions the stored grant, not its resolution. Two permits for one Full Intent grant can carry the same version and different `granted_capabilities`.
+   - Result reuse stays safe because `ExchangeResultBinding` also binds the sorted resource scope set, so a widened scope set never reuses an earlier result.
+   - A policy must not treat an unchanged grant version as an unchanged delegation.
+   - A widening reaches policy and the upstream token within the existing bounds: the capability resolver and permission-set caches (60 s), the permit freshness (≤60 s) and the ExtProc token cache entry lifetime (`012-extproc-in-memory-token-cache`). No cache changes.
+   - The permit's `granted_capabilities` lists the resolved capabilities of a Full Intent entry and never the marker. The token-exchange response, the permit and the OPA input keep their shape.
+
+4. **Missing mandatory capability fails closed.**
+   - An explicit entry that lacks a capability now mandatory for the agent fails closed. Token exchange and permit resolution return the existing `access_denied` with detail `grant_permission_set_missing` and the consent `error_uri`, with the diagnostic `capability_id` set to the missing capability. OAuth2 authorize and local impersonation treat it as consent required (`ports.ConsentMandatoryCapabilityMissing`).
+   - `grant_permission_set_missing` therefore means "a grant entry no longer satisfies its set": a granted capability has left the set, or an explicit entry lacks a capability that is now mandatory. The AuthZEN denial enum does not change.
+   - The broker never adds the missing capability to a grant. A Full Intent entry never trips this check, because it resolves to the current Offered Capabilities.
+   - A Full Intent entry that resolves to a capability needing a service the user never connected stays valid. Exchange for that service fails with the existing missing-session `invalid_grant` and the recovery `error_uri` of `20261106-141214-service-session-recovery-return`. No new consent is required.
+
+5. **End-User API 2.3.0.** The change is additive.
+   - Agent detail gains the required `consent_granularity` and, per permission set, `capabilities[]` (`CapabilityOffer`: ID, name, description, `read_only`, effective requirement type, group and service IDs), listing the Offered Capabilities in set order.
+   - Each value of the grant request's `granted_permission_sets` is either the included-service array or a `CapabilitySelection` object, `{"full": true}` or `{"granted_capability_ids": [...]}`. Both forms are accepted for agents of either Consent Granularity. All values of one request use one form; a mixed request returns `400 invalid request`.
+   - The included-service array is kept permanently and is not deprecated, because the `services` Consent Granularity sends it. It keeps the derivation of `20261127-190555-capability-model` § 4: a service counts as required when a capability mandatory for the agent needs it, and including a service grants every listed capability whose services are all included.
+   - An included-service request never produces Full Intent. Its derived capabilities are stored in explicit form even when they equal the Offered Capabilities. This is the one place where the request form decides whether a grant widens later.
+   - A capability selection must be non-empty, have no duplicates, contain only Offered Capabilities and include every capability mandatory for the agent. Otherwise the request returns `400 invalid capability selection`, naming the set and the capability, and changes nothing. Validation runs in the domain before every existing grant check, and the included-service form passes its derived IDs through the same check.
+   - The grant response gains the required `capability_selections`: per granted set, `full` and the resolved `granted_capability_ids`. It and the agent detail's `capabilities[]` are the authoritative views for both Consent Granularities. `granted_permission_sets`, `service_scopes` and `supplied_required_scopes` are derived projections of the same stored entries, kept for the per-service screen.
+   - `CoveringPermissionSet` gains `covering_capabilities[]` with the required scopes each capability supplies, so a capability selection can satisfy a requested service. Server-side requested-service validation stays authoritative and evaluates the resolved selection.
+
+6. **Delegation detail route.** The SPA adds `/delegations/:agentId` to the canonical routes of `035-root-mounted-spa`. It shows the delegation detail of an agent in the `capabilities` Consent Granularity: granted capabilities by group, the derived preset, the capabilities not granted, connected accounts and **Change permissions**. My Agent Delegations opens it for `capabilities` agents and `/agents/:agentId` for `services` agents. `/agents/:agentId` stays the consent screen for every entry point (`error_uri`, `session_token`, login return). The route needs no broker change and calls no new endpoint.
+
+7. **Consent Granularity.**
+   - Every agent has a Consent Granularity, `services` or `capabilities`. `capabilities` shows the capability screen and the delegation detail. `services` shows the per-service consent screen of `20261127-190555-capability-model`.
+   - When the Admin API request omits it on create, replace or external-ID reconcile, it is derived: `capabilities` when any permission-set entry lists capabilities, `services` otherwise (`agents.DeriveConsentGranularity`). `null` and unknown values return `400 validation failed`. The reconcile no-op comparison includes the resulting value. Both agent repositories apply the same rule to an agent written without a value, so every stored agent has one.
+   - Admin API 4.1.0 adds `consent_granularity`, optional on agent writes and required on agent responses. `agents.agent.created` and `.updated` carry it, and `.updated` also carries `previous_observed_consent_granularity`.
+   - The Consent Granularity selects the screen only. It never changes how a grant is stored, what it means, token exchange or policy input. Both screens rebuild any stored grant: the capability screen from `capability_selections`, the per-service screen from `granted_permission_sets`.
+   - Switching an agent back to `services` is the operator's responsibility. The broker neither warns nor blocks. Stored grants keep working, but a user who approves again on the per-service screen can receive capabilities withheld on the capability screen, because that screen cannot show them.
+
+8. **Schema changes.**
+   - `user_grants.granted_permission_sets[]` JSONB elements gain the optional `full` member. No table changes, and no existing element is rewritten.
+   - Migration `058_user_grant_full_intent` replaces the view `user_grant_included_services(grant_id, permission_set_id, service_id)`. Explicit entries resolve as in `057`. Full Intent entries resolve in SQL with the rule of decision 1: the agent entry's listed capabilities, or every capability of the set, minus those needing a service outside a non-empty `agents.service_requirements`. A Full Intent entry for a set the agent no longer declares yields no rows. The view stays the only SQL form of derived included services, and an integration test checks its parity with `capability.IncludedServices(capability.ResolveGrantEntries(…))`.
+   - `058` down refuses with a count-only `RAISE EXCEPTION` while any entry holds Full Intent, because explicit IDs cannot represent it without widening or shrinking the grant. Otherwise it restores the `057` view.
+   - Migration `059_agent_consent_granularity` adds `agents.consent_granularity TEXT NOT NULL` with `CHECK (consent_granularity IN ('services', 'capabilities'))` and no default, after backfilling existing rows with the derivation rule of decision 7. Its down migration drops the column.
+   - Both migrations are atomic (Constitution IX) and list explicit columns.
+
+9. **Consent-screen claims.** The screen's labels, including "Read-only mode", describe which capabilities the grant holds. They claim no more than `20261127-190555-capability-model` § 10 states: tool-level enforcement exists only in ExtProc policy under its three deployment controls, and `read_only` is the operator's classification, which the broker never verifies against scopes. Read-only mode withholds optional capabilities that are not `read_only`; mandatory capabilities that write stay granted, and the screen names them ("Keeps write access").
+
+### Invariants
+
+- An entry holds exactly one form: `Full == true` with no `GrantedCapabilityIDs`, or `Full == false` with at least one unique ID. `UserGrant.Validate`, `ValidateForCreate` and `Copy` enforce and preserve it.
+- Full Intent resolves at read time for every reader. A resolved Full Intent entry lies inside the agent's Effective Capabilities by construction, so it can never be undeclared or stale while its set is declared.
+- An explicit entry that lacks a mandatory capability fails closed (decision 4).
+- No migration converts explicit entries.
+- Only the capability form produces Full Intent.
+- The Consent Granularity never changes grant meaning.
+- Every reader sees resolved entries through `consent.Service.VerifyAgentAccess` (token exchange, permit, OAuth2 storage and the refresh-scope check) or `servicescope.Evaluator.Evaluate` (Virtual Service Scope consumers). The consent check, the consent read models and the memory adapter apply the same rule. No resolved copy is ever written back: every grant write reads the stored grant from the repository.
+
+## Consequences
+
+- Users can withhold individual capabilities, and Read-only mode does so in one action. Gateway policy denies the withheld capabilities' tools under the § 10 controls of `20261127-190555-capability-model`.
+- A Full Intent grant can gain write capabilities without the user acting. The operator's audit records attribute every such widening.
+- An operator who makes a capability mandatory sends users with explicit grants back to consent.
+- Agents upgraded from the capability model derive `services`, because migration `057` adds no capability lists. Nothing changes for their users until an operator lists capabilities or sets the granularity.
+- Downgrading below `058` requires revoking the grants that hold Full Intent, or having their users approve again with a fixed selection, before the down migration runs. The upgrade notes state this remediation.
+- Clients of End-User API 2.2.0 and Admin API 4.0.0 keep working unchanged.
+- No span, span attribute or metric is added.
+
+## Alternatives considered
+
+- **Resolve Full to every capability the set offers**, as `20261127-190555-capability-model` § 4 sketched. Rejected: an agent entry with a capability list would receive capabilities the consent screen never showed.
+- **Resolve Full without the service-requirement filter.** Rejected: an agent with service requirements would receive capabilities that Full never showed.
+- **Store Full Intent and a resolved snapshot.** Rejected: the snapshot contradicts the intent once the agent changes, and readers would disagree on which wins.
+- **Convert or drop Full Intent on down migration.** Rejected: either silently changes a grant.
+- **A new denial code for a missing mandatory capability.** Rejected: it extends the AuthZEN denial enum and the ExtProc mapping without a user-visible need.
+- **End-User API 3.0.0 without the included-service form.** Rejected: it breaks existing clients and the per-service screen with no security gain.
+- **Allow mixing request forms per set.** Rejected: two validators would shape one stored grant, and no client needs it.
+- **A summary mode on `/agents/:agentId`.** Rejected: every consent entry point would need an exception to reach the form.
+- **Derive the Consent Granularity on every read, or keep it on replace when omitted, or store it per grant, or configure it globally.** Rejected: an operator could not opt in an agent without restating every capability; replace semantics would differ from other optional members; the grant meaning is identical for both granularities; a global switch cannot roll out per agent.

@@ -45,7 +45,12 @@ type capabilityResponse struct {
 }
 
 func newCapabilityEnv() *capabilityEnv {
-	logger := bootstrap.TestLogger(slog.LevelWarn)
+	return newCapabilityEnvWithLogger(bootstrap.TestLogger(slog.LevelWarn))
+}
+
+// newCapabilityEnvWithLogger builds the environment with the given broker logger, so a scenario
+// can read audit records.
+func newCapabilityEnvWithLogger(logger *slog.Logger) *capabilityEnv {
 	e := &capabilityEnv{operator: fixtures.AdminPrincipal().String(), user: id.Principal("alice@example.com")}
 	e.upstream = helpers.NewMockUpstreamOAuth2Server().WithSuccessfulTokenResponse()
 	DeferCleanup(e.upstream.Close)

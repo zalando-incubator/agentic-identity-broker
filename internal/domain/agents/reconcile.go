@@ -108,7 +108,7 @@ func samePointer[T comparable](a, b *T) bool {
 
 func sameDefinition(a, b *storage.Agent) bool {
 	if !samePointer(a.CanonicalID, b.CanonicalID) || !samePointer(a.ClientID, b.ClientID) || !samePointer(a.ExternalID, b.ExternalID) ||
-		a.DisplayName != b.DisplayName || a.Description != b.Description || !samePointer(a.GovernanceURL, b.GovernanceURL) ||
+		a.DisplayName != b.DisplayName || a.ConsentGranularity != b.ConsentGranularity || a.Description != b.Description || !samePointer(a.GovernanceURL, b.GovernanceURL) ||
 		!samePointer(a.UserDocumentationURL, b.UserDocumentationURL) || !samePointer(a.AgentInterfaceURL, b.AgentInterfaceURL) ||
 		!slices.EqualFunc(a.PermissionSets, b.PermissionSets, equalPermissionSetEntry) || !slices.Equal(a.RedirectURIs, b.RedirectURIs) || !slices.Equal(a.AllowedScopes, b.AllowedScopes) ||
 		!a.ObjectMetadata.Equal(b.ObjectMetadata) {

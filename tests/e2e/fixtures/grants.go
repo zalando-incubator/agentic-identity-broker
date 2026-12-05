@@ -503,3 +503,20 @@ func (c *IncrementalCast) AddJiraRequirement() {
 		RequiredScopes:  []string{"read:jira-work"},
 	})
 }
+
+// ExplicitCapabilityGrant returns an indefinite grant whose single entry holds capabilityIDs
+// explicitly, as a grant approved before Full intent existed is stored (US5.2 of
+// specs/20261127-103502-consent-capability-narrowing/spec.md).
+func ExplicitCapabilityGrant(principal id.Principal, agentID id.AgentID, setID id.PermissionSetID, capabilityIDs ...id.CapabilityID) *storagedomain.UserGrant {
+	now := time.Now().UTC()
+	return &storagedomain.UserGrant{
+		ID:        id.NewGrantID(),
+		Principal: principal,
+		AgentID:   agentID,
+		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
+			{PermissionSetID: setID, GrantedCapabilityIDs: append([]id.CapabilityID(nil), capabilityIDs...)},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+}
