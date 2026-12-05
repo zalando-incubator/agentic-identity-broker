@@ -17,6 +17,7 @@ linters:
     - nilerr
     - nolintlint
     - sloglint
+    - spancheck
     - telemetrylint
   settings:
     depguard:
@@ -112,6 +113,11 @@ linters:
         - cause
         - action
       no-global: all
+    # A function that starts a span ends it on each path. A helper that returns the span is listed
+    # here, so that its callers are checked (OPENTELEMETRY.md section 9).
+    spancheck:
+      extra-start-span-signatures:
+        - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval.startLifecycleSpan:opentelemetry
     custom:
       telemetrylint:
         type: module

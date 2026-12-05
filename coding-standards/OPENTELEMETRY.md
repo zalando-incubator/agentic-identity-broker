@@ -315,6 +315,8 @@ These data classes are prohibited in span names, span attributes, span events, s
 
 `forbidigo` also rejects the `otelhttp` client transports (section 1).
 
+`spancheck` rejects a function that starts a span and does not end it on each path. It accepts `defer span.End()` and a returned function that ends the span. A helper that returns the span itself is listed under `extra-start-span-signatures` in `.golangci.yml`, so that `spancheck` examines its callers.
+
 A finding that the code cannot avoid carries `//nolint:<linter> // <reason>` at the call. `.golangci.yml` excludes existing violations by path, with a comment on each exclusion that names the issue that fixes it or says why it stays. Remove the exclusion in the change that fixes the violations, so the rule then holds for the whole repository.
 
 ## 10. Telemetry Reference
