@@ -111,13 +111,13 @@ func TestUpdateStoredClientSecretRetention(t *testing.T) {
 					}
 					return persisted, nil
 				},
-				updateFn: func(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) error {
+				updateFn: func(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, lockVersion *int64) error {
 					writes++
 					actual, err := entity.Secret.GetCiphertext()
 					require.NoError(t, err)
 					require.Equal(t, ciphertext, actual)
-					require.NotNil(t, expectedVersion)
-					require.Equal(t, version, *expectedVersion)
+					require.NotNil(t, lockVersion)
+					require.Equal(t, version, *lockVersion)
 					return nil
 				},
 			}
