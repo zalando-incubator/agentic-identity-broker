@@ -21,7 +21,7 @@ type Descriptions struct {
 
 // LoadDescriptions reads the descriptions file.
 func LoadDescriptions(path string) (*Descriptions, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- developer tool reads the repository-owned descriptions file.
 	if err != nil {
 		return nil, err
 	}

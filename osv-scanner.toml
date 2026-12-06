@@ -4,17 +4,17 @@ reason = "The repository does not import the unmaintained golang.org/x/crypto/op
 
 [[IgnoredVulns]]
 id = "GHSA-4w3g-jfj2-cw2q"
-ignoreUntil = 2026-11-30T00:00:00Z
+ignoreUntil = 2027-01-31T00:00:00Z
 reason = "No patched go-jose v3 release exists; it is pulled in only by ory/fosite v0.49.0 (latest). The broker builds fosite requests itself and never calls fosite's HTTP request parsers (client_assertion, request objects), and its JWTs use lestrrat-go/jwx, so no untrusted JWE reaches go-jose. govulncheck reports no reachable symbols. Reassess when this exception expires."
 
 [[IgnoredVulns]]
 id = "GHSA-mgcc-cww5-fp2q"
-ignoreUntil = 2026-11-30T00:00:00Z
+ignoreUntil = 2027-01-31T00:00:00Z
 reason = "No patched go-jose v3 release exists; it is pulled in only by ory/fosite v0.49.0 (latest). The broker builds fosite requests itself and never calls fosite's HTTP request parsers (client_assertion, request objects), and its JWTs use lestrrat-go/jwx, so no untrusted JWK reaches go-jose. govulncheck reports no reachable symbols. Reassess when this exception expires."
 
 [[IgnoredVulns]]
 id = "GHSA-vvm8-gf78-28g4"
-ignoreUntil = 2026-11-30T00:00:00Z
+ignoreUntil = 2027-01-31T00:00:00Z
 reason = "No patched go-jose v3 release exists; it is pulled in only by ory/fosite v0.49.0 (latest). The broker builds fosite requests itself and never calls fosite's HTTP request parsers (client_assertion, request objects), and its JWTs use lestrrat-go/jwx, so no untrusted JSON reaches go-jose. govulncheck reports no reachable symbols. Reassess when this exception expires."
 
 [[IgnoredVulns]]

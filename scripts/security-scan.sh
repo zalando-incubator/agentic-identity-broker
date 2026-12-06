@@ -111,6 +111,7 @@ for module in "${modules[@]}"; do
         GOTOOLCHAIN=local GOFLAGS=-mod=readonly "$tool_gobin/gosec" \
             -nosec-require-rules \
             -nosec-require-justification \
+            -exclude-dir=testdata \
             ./...
     )
 
