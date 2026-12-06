@@ -269,11 +269,10 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 					ID:          fixtures.PlaceholderPermissionSetID,
 					Name:        "Multi-Agent Test PS",
 					Description: "Permission set for multi-agent client update regression test",
-					ServiceScopes: []storagedomain.ServiceScope{
-						{ServiceID: fixtures.PlaceholderServiceID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional},
-					},
 				}
-				Expect(testStorage.PermissionSets().Create(ctx, ps)).ToNot(HaveOccurred())
+				Expect(fixtures.SeedPermissionSet(ctx, testStorage, ps, fixtures.SetService{
+					ServiceID: fixtures.PlaceholderServiceID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional,
+				})).ToNot(HaveOccurred())
 
 				// When: Admin changes alpha's client_id to a unique value.
 				updatePayload := map[string]interface{}{

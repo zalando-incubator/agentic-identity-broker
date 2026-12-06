@@ -30,7 +30,10 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
+
+var testCapabilities = capabilitytest.New()
 
 type noopBranchKeyManager struct{}
 
@@ -818,7 +821,7 @@ func TestGrantVerification_ExpiredGrant(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               id.NewAgentID(),
 		ValidUntil:            &expiredTime,
-		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 	}
 
 	_, err := NewTokenExchangeServiceForTest(
@@ -851,7 +854,7 @@ func TestGrantVerification_ActiveGrant(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               id.NewAgentID(),
 		ValidUntil:            &futureTime,
-		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 	}
 
 	_, err := NewTokenExchangeServiceForTest(
@@ -2234,7 +2237,7 @@ func newExchangeFixture(t *testing.T, cfg exchangeFixtureConfig) exchangeFixture
 	var entries []storagedomain.GrantedPermissionSetEntry
 	if cfg.coverage != grantEmpty {
 		entries = []storagedomain.GrantedPermissionSetEntry{
-			{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{grantedServiceID}},
+			testCapabilities.Grant(permissionSetID, grantedServiceID),
 		}
 	}
 	futureTime := time.Now().Add(time.Hour)

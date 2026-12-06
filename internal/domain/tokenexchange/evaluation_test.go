@@ -85,8 +85,8 @@ func newEvaluationFixture(t *testing.T) *evaluationFixture {
 		AgentID:   agentID,
 		Principal: id.Principal("alice@example.com"),
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
-			{PermissionSetID: writerPSID, IncludedServiceIDs: []id.ServiceID{otherSvcID, serviceID}},
-			{PermissionSetID: readerPSID, IncludedServiceIDs: []id.ServiceID{serviceID}},
+			testCapabilities.Grant(writerPSID, otherSvcID, serviceID),
+			testCapabilities.Grant(readerPSID, serviceID),
 		},
 		CreatedAt: now.Add(-time.Hour),
 		UpdatedAt: now.Add(-time.Minute),

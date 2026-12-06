@@ -105,7 +105,7 @@ func newRequestedFixture(t *testing.T, cfg *OAuth2Config, covered bool) *request
 	grants := NewMockGrantRepository()
 	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: requestedPrincipal, AgentID: agent.ID}
 	if covered {
-		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: requestedReadSet, IncludedServiceIDs: []id.ServiceID{requestedGitHubID}}}
+		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{testCapabilities.Grant(requestedReadSet, requestedGitHubID)}
 	} else {
 		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: requestedTriageSet}}
 	}
@@ -230,7 +230,7 @@ func TestHandleAuthorizationRequestedServices(t *testing.T) {
 		token := consentToken(t, f.authorize(t, req))
 		grant, err := f.grants.FindByPrincipalAndAgent(context.Background(), requestedPrincipal, f.agent.ID)
 		require.NoError(t, err)
-		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: requestedReadSet, IncludedServiceIDs: []id.ServiceID{requestedGitHubID}}}
+		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{testCapabilities.Grant(requestedReadSet, requestedGitHubID)}
 
 		decision := f.authorize(t, f.continuation(req, token))
 		assert.Equal(t, "proceed", decision.Action)

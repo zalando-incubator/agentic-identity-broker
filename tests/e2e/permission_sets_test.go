@@ -1492,7 +1492,8 @@ var _ = Describe("Permission Sets (019)", func() {
 			)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(psResp.StatusCode).To(Equal(http.StatusCreated))
-			regressionPSID := parsePS(psResp)["id"].(string)
+			regressionPS := parsePS(psResp)
+			regressionPSID := regressionPS["id"].(string)
 
 			// Seed an SR-only agent directly into storage — no PermissionSets declared.
 			// The admin API enforces FR-019 (all SR services must be covered by a declared PS),

@@ -92,19 +92,17 @@ func newAuthZENData(storage *storageadapter.Adapter) *authzenFixture {
 	now := time.Now().UTC()
 	f.Reader = &storagedomain.PermissionSet{
 		ID: id.NewPermissionSetID(), CanonicalID: ptr.To("repo-reader"), Name: "Repo reader", Description: "Read repositories",
-		ServiceScopes: []storagedomain.ServiceScope{{ServiceID: f.Repo.ID, Scopes: []string{"read:repo"}, RequirementType: storagedomain.RequirementTypeOptional}},
-		CreatedAt:     now, UpdatedAt: now,
-	}
-	f.Writer = &storagedomain.PermissionSet{
-		ID: id.NewPermissionSetID(), Name: "Repo writer", Description: "Write repositories and read the wiki",
-		ServiceScopes: []storagedomain.ServiceScope{
-			{ServiceID: f.Repo.ID, Scopes: []string{"write:repo", "read:repo"}, RequirementType: storagedomain.RequirementTypeOptional},
-		},
 		CreatedAt: now, UpdatedAt: now,
 	}
-	for _, ps := range []*storagedomain.PermissionSet{f.Reader, f.Writer} {
-		Expect(f.Storage.PermissionSets().Create(ctx, ps)).To(Succeed())
+	Expect(fixtures.SeedPermissionSet(ctx, f.Storage, f.Reader,
+		fixtures.SetService{ServiceID: f.Repo.ID, Scopes: []string{"read:repo"}})).To(Succeed())
+	f.Writer = &storagedomain.PermissionSet{
+		ID: id.NewPermissionSetID(), Name: "Repo writer", Description: "Write repositories and read the wiki",
+		CreatedAt: now, UpdatedAt: now,
 	}
+	Expect(fixtures.SeedPermissionSet(ctx, f.Storage, f.Writer,
+		fixtures.SetService{ServiceID: f.Repo.ID, Scopes: []string{"write:repo", "read:repo"}},
+		fixtures.SetService{ServiceID: f.Wiki.ID})).To(Succeed())
 
 	f.Agent = fixtures.ValidAgent()
 	f.Agent.CanonicalID = ptr.To("data-assistant")
@@ -124,8 +122,8 @@ func newAuthZENData(storage *storageadapter.Adapter) *authzenFixture {
 	f.Grant = &storagedomain.UserGrant{
 		ID: id.NewGrantID(), Principal: f.Principal, AgentID: f.Agent.ID,
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
-			{PermissionSetID: f.Reader.ID, IncludedServiceIDs: []id.ServiceID{f.Repo.ID}},
-			{PermissionSetID: f.Writer.ID, IncludedServiceIDs: []id.ServiceID{f.Repo.ID, f.Wiki.ID}},
+			fixtures.GrantEntry(f.Reader.ID, f.Repo.ID),
+			fixtures.GrantEntry(f.Writer.ID, f.Repo.ID, f.Wiki.ID),
 		},
 		CreatedAt: now, UpdatedAt: now,
 	}
