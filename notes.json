@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 538
+    "investigation_after": 541
   },
   "issues": [
     {
@@ -322,6 +322,24 @@
       "state": "deferred",
       "updated_at": "2026-12-06",
       "note": "Labelled question/enhancement. External contributor asks welcome/design for offline signed evidence exporter; no external project/code inspected or endorsement. Accepted ledger is post-commit, lossy and unsigned; maintainer scope decision needed before new crypto/export work."
+    },
+    {
+      "number": 539,
+      "state": "awaiting_clarification",
+      "updated_at": "2026-12-06",
+      "note": "Asked owner-history vs actor/approved identity-field erasure scope; whole rows, historical rendering and concurrent-append cutoff need contract. Ledger deletion cannot erase log/OTLP/backup copies. No deletion performed."
+    },
+    {
+      "number": 540,
+      "state": "commented",
+      "updated_at": "2026-12-06",
+      "note": "Posted disabled/enabled latency/write-load measurement plan and actual HTTP-complete success audit site. Typing existing exchange string records delivery, not every issuance. Define per-mode domain success/ownership and response-failure tests; no benchmark or onboarding."
+    },
+    {
+      "number": 541,
+      "state": "commented",
+      "updated_at": "2026-12-06",
+      "note": "Posted server-side credential-free producer contract; OPA audit lacks stable ID/owner and contains reasons. Bind authenticated producer to owner tuple, retry occurrence IDs, distinguish deny/evaluation failure; forwarding cannot prove execution. No ingest implementation."
     }
   ],
   "fixes": [
@@ -354,8 +372,8 @@
       "pr": 448,
       "branch": "repo-assist/tests-approval-metric-contract-2026-11-08-2b7f82b08ef390de",
       "status": "open",
-      "updated_at": "2026-11-12",
-      "note": "Live draft; both checks/statuses read: DCO and test pipeline pass. Required classification label still missing; earlier claim it was fixed was stale. No code push or duplicate fix."
+      "updated_at": "2026-12-06",
+      "note": "Live a9d4fb44 remains dirty. Both check/status channels show no code failure; required classification label missing and approval pending. Allowed bug label cannot satisfy required classification. Integration and maintainer label still needed."
     },
     {
       "issue": 386,
@@ -371,7 +389,7 @@
       "branch": "repo-assist/fix-issue-606-agent-label-claims-fee8e5fe0a701387",
       "status": "open",
       "updated_at": "2026-12-06",
-      "note": "Submitted append-only merge 9ac492dd to #640; two ADR-index conflicts retain both entries. Build/check/focused race and two label E2E pass; full gate and broader tests timeout. Verify live head before claiming applied; classification label needs maintainer."
+      "note": "Live 418fbeea includes parallel stored-secret commit; submitted 9ac492dd merge is not live. Dirty, no failing code checks, classification failure and approval pending. Do not claim applied or repeat publication blindly; bounded integration remains."
     },
     {
       "issue": 647,
@@ -414,30 +432,6 @@
       "follow_up": null
     },
     {
-      "area": "repo_assist_prs",
-      "checked_at": "2026-12-06",
-      "result": "Maintenance-only: read all eight PRs plus both check/status channels. Pipelines pass old heads; #420/448/640 classification failures. Submitted #640 merge update; confirmed #665. #432 blocker retained; #424 ~8 MB append delta deferred.",
-      "follow_up": "Verify #640 published merge head; maintainer classification labels and bounded remaining conflict integration."
-    },
-    {
-      "area": "hygiene",
-      "checked_at": "2026-12-06",
-      "result": "Scanned overlapping oldest/newest lists (133 open issues) and all open PRs. Only unlabelled issue #668; submitted question/enhancement and #640 enhancement. Rechecked 48 action-comment threads; no new human acknowledgement.",
-      "follow_up": null
-    },
-    {
-      "area": "code",
-      "checked_at": "2026-12-06",
-      "result": "Investigated #536-538 typed administration onboarding, current attention and event-time filter semantics. Submitted concrete comments; no ledger/API/UI implementation. #640 conflict resolution changes only adjacent ADR-index entries.",
-      "follow_up": null
-    },
-    {
-      "area": "tests",
-      "checked_at": "2026-12-06",
-      "result": "Focused race-enabled label/audit/reconciliation/session-summary/ledger-handler tests pass; two selected label HTTP E2E journeys pass. Broader package run timed out at 120s. No full suite/attention/filter/onboarding validation claimed.",
-      "follow_up": null
-    },
-    {
       "area": "tooling",
       "checked_at": "2026-12-06",
       "result": "just check passes zero lint issues and 42 deliberate violations rejected. Earlier linter build timed out; later rerun passed. just verify timed out at 120s during scanner installation after static checks; later gates unrun.",
@@ -450,9 +444,33 @@
       "follow_up": null
     },
     {
+      "area": "repo_assist_prs",
+      "checked_at": "2026-12-06",
+      "result": "Read eight live PRs and both check/status channels. No failing code checks; approvals pending, classification fails #420/448/640, dirty #424/432/448/456/640. #640 prior submitted merge is not live; no push/retry or stale success claim.",
+      "follow_up": "Maintainer classification labels and approved/bounded integration; verify actual head for future pushes."
+    },
+    {
+      "area": "hygiene",
+      "checked_at": "2026-12-06",
+      "result": "Overlapping oldest/newest OPEN lists cover current issues; all issues and open PRs labelled. Task1 substituted Task2. Read monthly comments and 54 action targets; no new human acknowledgement. No redundant labels/comments.",
+      "follow_up": null
+    },
+    {
+      "area": "code",
+      "checked_at": "2026-12-06",
+      "result": "Investigated #539-541 against Accepted ledger ADR, append/retention ports, principal policy, HTTP-success audit and ExtProc enforcement/audit. Submitted concrete scope/measurement/ingestion guidance. Maintenance-only; no source/API/UI changes.",
+      "follow_up": null
+    },
+    {
+      "area": "tests",
+      "checked_at": "2026-12-06",
+      "result": "Uncached race-enabled just test override for domainevent/retention and telemetry passes. First 120s run timed out compiling/downloading after domain packages passed; rerun completed. No load measurement, new erasure/ingestion tests, build/static/full-gate pass claimed.",
+      "follow_up": null
+    },
+    {
       "area": "release",
       "checked_at": "2026-12-06",
-      "result": "Latest live release v0.2.12 published Dec5 contains #617 stored-secret retention. Maintenance-only investigation and merge upkeep do not warrant another release PR.",
+      "result": "Latest live release remains v0.2.12 (Dec5, stored-secret retention). Investigation-only upkeep does not warrant a release PR.",
       "follow_up": null
     }
   ],
@@ -478,8 +496,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #538",
-      "note": "Continue #539-542; #536 safe attributes, #537 current attention and #538 historical references need contracts. #668 external evidence-export proposal needs maintainer scope decision. Preserve existing stacks and maintenance-only cap."
+      "item": "Resume oldest-first investigation after #541",
+      "note": "Next #542 SSF delivery decision, then remaining unaddressed product backlog. #539 needs erasure-scope approval; #540 needs representative measurements; #541 needs trusted producer/ownership contract. Maintenance-only cap remains."
     },
     {
       "task": 3,
@@ -493,8 +511,8 @@
     },
     {
       "task": 6,
-      "item": "Verify #640 merge publication and remaining conflicts",
-      "note": "Submitted 9ac492dd; compare live head before claiming applied. #424 main delta ~8 MB exceeds prior budget; #432 blocked. Review #448/#456 integration next run within limits; no rewritten history or oversized retries."
+      "item": "Integrate remaining PR conflicts within publication limits",
+      "note": "Verified #640 head 418fbeea, not submitted 9ac492dd. No blind repeat publication; dirty #448/456 also remain. Keep #424 size and #432 approved-integration blockers; classification #420/448/640 needs maintainer."
     }
   ]
 }
