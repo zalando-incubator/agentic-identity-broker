@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 535
+    "investigation_after": 538
   },
   "issues": [
     {
@@ -298,6 +298,30 @@
       "state": "awaiting_clarification",
       "updated_at": "2026-12-05",
       "note": "Current event is impersonation.decision.recorded, not issue historical name. Asked owner-visible exclusion of unverified human subjects. Carry trusted human owner from domain; actor/subject strings and agent IDs cannot grant owner visibility. Static only."
+    },
+    {
+      "number": 536,
+      "state": "commented",
+      "updated_at": "2026-12-06",
+      "note": "Posted typed non-owner administration onboarding; strings remain operational only. Preserve reconcile no-op/delete winners; choose ID-only vs existing scope snapshots before typing. Signing/credential operations need definitions. Focused race audits/ledger pass; no onboarding."
+    },
+    {
+      "number": 537,
+      "state": "commented",
+      "updated_at": "2026-12-06",
+      "note": "Posted current RequiresReauthentication reuse and credential-free owned projection; reconnect clears rejection, missing sessions need safe fallback. Attention must precede pagination. Summary/audit race tests pass; no activity API/UI."
+    },
+    {
+      "number": 538,
+      "state": "commented",
+      "updated_at": "2026-12-06",
+      "note": "Posted historical UUID/reference filter decision; current joins cannot reconstruct old membership. Select ownership, definition visibility, combined/attention filters before limit; bind cursor, measure before indexes. Static only, reader absent."
+    },
+    {
+      "number": 668,
+      "state": "deferred",
+      "updated_at": "2026-12-06",
+      "note": "Labelled question/enhancement. External contributor asks welcome/design for offline signed evidence exporter; no external project/code inspected or endorsement. Accepted ledger is post-commit, lossy and unsigned; maintainer scope decision needed before new crypto/export work."
     }
   ],
   "fixes": [
@@ -306,8 +330,8 @@
       "pr": 424,
       "branch": "repo-assist/fix-issue-212-default-session-redirect-07d7cd244add9c6e",
       "status": "open",
-      "updated_at": "2026-11-05",
-      "note": "Live #424 is non-draft (maintainer changed readiness); pipeline and unit/integration/E2E statuses passed. Do not duplicate."
+      "updated_at": "2026-12-06",
+      "note": "Live non-draft #424 head 70c0c671 remains dirty; check runs and external test statuses pass only old head. Main append delta ~8 MB exceeds prior 4 MiB publication budget; deferred integration, no oversized push/history rewrite."
     },
     {
       "issue": 416,
@@ -346,16 +370,16 @@
       "pr": 640,
       "branch": "repo-assist/fix-issue-606-agent-label-claims-fee8e5fe0a701387",
       "status": "open",
-      "updated_at": "2026-12-05",
-      "note": "Verified published draft #640, actual suffixed branch and head 0e41edbe. Prior command-mode validation retained in PR; no current check/status pass claimed. Do not duplicate."
+      "updated_at": "2026-12-06",
+      "note": "Submitted append-only merge 9ac492dd to #640; two ADR-index conflicts retain both entries. Build/check/focused race and two label E2E pass; full gate and broader tests timeout. Verify live head before claiming applied; classification label needs maintainer."
     },
     {
       "issue": 647,
-      "pr": null,
-      "branch": "repo-assist/fix-issue-647-checkbox-documentation",
+      "pr": 665,
+      "branch": "repo-assist/fix-issue-647-checkbox-documentation-2dcd1696549e0e91",
       "status": "open",
-      "updated_at": "2026-12-05",
-      "note": "Prepared comment-only correction afd1b5bb; draft submission planned this run. Verify published PR/branch next run before duplicate work. Build, 342 Vitest tests, focused format/lint, just check pass; full verify timed out at 180s in security scans."
+      "updated_at": "2026-12-06",
+      "note": "Verified published draft #665 and actual f32b0a73 head. Both check runs/statuses show CI and external test pipelines pass; approval pending. Submitted summary repair for escaped temporary link; do not duplicate fix/comments."
     }
   ],
   "checks": [
@@ -384,51 +408,51 @@
       "follow_up": null
     },
     {
-      "area": "hygiene",
-      "checked_at": "2026-12-05",
-      "result": "Submitted labels for all nine unlabelled issues (#564,575,581,626,641,643,646-648) and three unlabelled PRs (#584,644,650). Current issue-comment/monthly checks found no new acknowledgement except already-recorded #206.",
-      "follow_up": null
-    },
-    {
       "area": "docs",
       "checked_at": "2026-12-05",
       "result": "#647: removed only unsupported indeterminate-state claim from Checkbox header. Source and stories have no built-in mixed-state API; no broader feature or behavior change. Focused Prettier/ESLint and whitespace checks pass.",
       "follow_up": null
     },
     {
+      "area": "repo_assist_prs",
+      "checked_at": "2026-12-06",
+      "result": "Maintenance-only: read all eight PRs plus both check/status channels. Pipelines pass old heads; #420/448/640 classification failures. Submitted #640 merge update; confirmed #665. #432 blocker retained; #424 ~8 MB append delta deferred.",
+      "follow_up": "Verify #640 published merge head; maintainer classification labels and bounded remaining conflict integration."
+    },
+    {
+      "area": "hygiene",
+      "checked_at": "2026-12-06",
+      "result": "Scanned overlapping oldest/newest lists (133 open issues) and all open PRs. Only unlabelled issue #668; submitted question/enhancement and #640 enhancement. Rechecked 48 action-comment threads; no new human acknowledgement.",
+      "follow_up": null
+    },
+    {
       "area": "code",
-      "checked_at": "2026-12-05",
-      "result": "Investigated #533-535 committed approval events, memory/PostgreSQL consume outcomes, repeated read-only expiry and trusted impersonation ownership. Submitted three concrete comments; no ledger or authorization behavior changed.",
+      "checked_at": "2026-12-06",
+      "result": "Investigated #536-538 typed administration onboarding, current attention and event-time filter semantics. Submitted concrete comments; no ledger/API/UI implementation. #640 conflict resolution changes only adjacent ADR-index entries.",
       "follow_up": null
     },
     {
       "area": "tests",
-      "checked_at": "2026-12-05",
-      "result": "All 342 Vitest tests in 40 files pass. Maintained just test override passes uncached race-enabled approval, domain-event/retention and telemetry packages. No new tests for comment-only change; no browser or full-gate pass.",
+      "checked_at": "2026-12-06",
+      "result": "Focused race-enabled label/audit/reconciliation/session-summary/ledger-handler tests pass; two selected label HTTP E2E journeys pass. Broader package run timed out at 120s. No full suite/attention/filter/onboarding validation claimed.",
       "follow_up": null
     },
     {
       "area": "tooling",
-      "checked_at": "2026-12-05",
-      "result": "just check passes zero lint issues and 42 deliberate violations rejected. just verify timed out after 180s during security/dependency scans (last output OSV manifest inventory); later full-gate suites unrun. No complete scan result claimed.",
+      "checked_at": "2026-12-06",
+      "result": "just check passes zero lint issues and 42 deliberate violations rejected. Earlier linter build timed out; later rerun passed. just verify timed out at 120s during scanner installation after static checks; later gates unrun.",
       "follow_up": null
     },
     {
       "area": "build",
-      "checked_at": "2026-12-05",
-      "result": "just web-build passes TypeScript and Vite production build for #647. No Go source changes or separate broker build this run.",
-      "follow_up": null
-    },
-    {
-      "area": "repo_assist_prs",
-      "checked_at": "2026-12-05",
-      "result": "Seven live open Repo Assist PRs; maximum one new draft permitted this run. Prepared #647 focused draft; no existing-PR maintenance or check/status validation claimed. Preserve #432 blocker.",
+      "checked_at": "2026-12-06",
+      "result": "Broker just build passes on prepared #640 merge; just telemetry-doc succeeds with generated reference unchanged. Whitespace checks pass, working tree clean after merge commit. No new frontend/browser build.",
       "follow_up": null
     },
     {
       "area": "release",
-      "checked_at": "2026-12-05",
-      "result": "Latest live release remains v0.2.11, published Dec4 with #642 scanner restoration. Comment-only correction does not justify a release PR.",
+      "checked_at": "2026-12-06",
+      "result": "Latest live release v0.2.12 published Dec5 contains #617 stored-secret retention. Maintenance-only investigation and merge upkeep do not warrant another release PR.",
       "follow_up": null
     }
   ],
@@ -454,8 +478,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #535",
-      "note": "Continue #536-542; #533 committed approval onboarding is feasible, #534 expiry repeat policy and #535 trusted human owner need decisions. Coordinate #526 visibility and #615 references; preserve existing stacks."
+      "item": "Resume oldest-first investigation after #538",
+      "note": "Continue #539-542; #536 safe attributes, #537 current attention and #538 historical references need contracts. #668 external evidence-export proposal needs maintainer scope decision. Preserve existing stacks and maintenance-only cap."
     },
     {
       "task": 3,
@@ -469,8 +493,8 @@
     },
     {
       "task": 6,
-      "item": "Verify #647 draft publication and summary link",
-      "note": "Confirm actual PR number/branch for prepared afd1b5bb correction before duplicate work. Replace temporary draft link in December summary with the live HTTPS PR URL if publication renders it invalid; review submitted issue comment too."
+      "item": "Verify #640 merge publication and remaining conflicts",
+      "note": "Submitted 9ac492dd; compare live head before claiming applied. #424 main delta ~8 MB exceeds prior budget; #432 blocked. Review #448/#456 integration next run within limits; no rewritten history or oversized retries."
     }
   ]
 }
