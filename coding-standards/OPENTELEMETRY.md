@@ -51,6 +51,7 @@ Create a child span for:
 
 - each call that leaves the process: database, KMS, DynamoDB, upstream OAuth2, JWKS, OPA, and broker calls from ExtProc;
 - a domain operation that an operator must see separately in a trace, for example the approval gate or a token exchange.
+- Exception: the credential requests that the OPA SDK makes itself for an impersonation bundle service get no span. These are the `oauth2` token endpoint, AWS metadata and STS for `s3_signing`, the GCP metadata server, and Azure IMDS. OPA builds those HTTP clients internally with no transport hook. The bundle downloads they authorize are traced (`internal/adapters/policy/opa/tracing.go`).
 
 Do not create a span for a pure in-memory function or for each iteration of a loop.
 
