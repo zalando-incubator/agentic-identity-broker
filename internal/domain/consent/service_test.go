@@ -2562,11 +2562,11 @@ func newGrantAuditFixture(t *testing.T, repo ports.UserGrantRepository, logger *
 		},
 	}}}
 	psService := &mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{
-		firstPS: {ID: firstPS, ServiceScopes: []storage.ServiceScope{
+		firstPS: {ID: firstPS, Name: "First set", ServiceScopes: []storage.ServiceScope{
 			{ServiceID: firstService, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
 			{ServiceID: secondService, Scopes: []string{"write"}, RequirementType: storage.RequirementTypeOptional},
 		}},
-		secondPS: {ID: secondPS, ServiceScopes: []storage.ServiceScope{{ServiceID: firstService, RequirementType: storage.RequirementTypeOptional}}},
+		secondPS: {ID: secondPS, Name: "Second set", ServiceScopes: []storage.ServiceScope{{ServiceID: firstService, RequirementType: storage.RequirementTypeOptional}}},
 	}}
 	sessions := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{
 		id.NewSessionID(): {Principal: principal, ServiceID: firstService, EncryptedRefreshToken: []byte("refresh"), EncryptedAccessToken: []byte("PRIVATE_TOKEN_SENTINEL")},
@@ -2579,7 +2579,15 @@ func newGrantAuditFixture(t *testing.T, repo ports.UserGrantRepository, logger *
 			{PermissionSetID: firstPS, IncludedServiceIDs: []id.ServiceID{secondService, firstService}},
 		},
 	}
-	return NewService(agentRepo, nil, repo, sessions, &mockConsentRefreshRepo{}, psService, logger), request
+	providerRepo := &mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{
+		firstService: {ID: firstService, DisplayName: "Calendar"},
+	}}
+	refReader := &mockEventReferenceReader{
+		agents:         agentRepo.agents,
+		permissionSets: psService.permissionSets,
+		services:       providerRepo.services,
+	}
+	return NewService(agentRepo, nil, repo, sessions, &mockConsentRefreshRepo{}, psService, logger).WithEventReferenceReader(refReader), request
 }
 
 func grantAuditEntriesJSON(t *testing.T, entries []storage.GrantedPermissionSetEntry) any {
@@ -2786,7 +2794,12 @@ func TestService_RevokeConsentAuditRetainsOnlyDefensiveOperationalSnapshot(t *te
 	require.NoError(t, err)
 	assert.True(t, !revokedAt.Before(revocationStarted) && !revokedAt.After(revocationFinished))
 	assert.Equal(t, revokedAt.UTC().Format(time.RFC3339Nano), record["revoked_at"])
-	assert.Len(t, record, 11, "revocation contains only its allowed operational fields and slog metadata")
+	assert.ElementsMatch(t, []any{
+		map[string]any{"type": "agent", "id": before.AgentID.String(), "display_name": "PRIVATE_PROFILE_SENTINEL"},
+		map[string]any{"type": "permission_set", "id": before.GrantedPermissionSets[0].PermissionSetID.String(), "display_name": "Second set"},
+		map[string]any{"type": "permission_set", "id": before.GrantedPermissionSets[1].PermissionSetID.String(), "display_name": "First set"},
+		map[string]any{"type": "service", "id": before.GrantedPermissionSets[0].IncludedServiceIDs[0].String(), "display_name": "Calendar"},
+	}, record["references"])
 	assert.NotContains(t, record, "actor")
 	assert.NotContains(t, record, "trace_id")
 	assert.Zero(t, repo.findCalls)

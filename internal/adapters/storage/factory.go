@@ -68,6 +68,7 @@ type Adapter struct {
 	serviceAccounts        ports.ServiceAccountRepository
 	domainEvents           ports.DomainEventAppender
 	domainEventRetention   ports.DomainEventRetention
+	domainEventReferences  ports.DomainEventReferenceReader
 }
 
 // NewAdapter creates a storage adapter based on configuration.
@@ -137,6 +138,7 @@ func newMemoryAdapter(config *ports.StorageConfig) (*Adapter, error) {
 		serviceAccounts:        serviceAccounts,
 		domainEvents:           memAdapter,
 		domainEventRetention:   memAdapter,
+		domainEventReferences:  memory.NewDomainEventReferenceReader(agentRepo, permissionSets, providerRepo),
 	}, nil
 }
 
@@ -181,6 +183,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		serviceAccounts:        postgres.NewServiceAccountRepository(pgAdapter),
 		domainEvents:           pgAdapter,
 		domainEventRetention:   pgAdapter,
+		domainEventReferences:  pgAdapter,
 	}, nil
 }
 
@@ -361,4 +364,8 @@ func (a *Adapter) DomainEvents() ports.DomainEventAppender {
 
 func (a *Adapter) DomainEventRetention() ports.DomainEventRetention {
 	return a.domainEventRetention
+}
+
+func (a *Adapter) DomainEventReferences() ports.DomainEventReferenceReader {
+	return a.domainEventReferences
 }

@@ -214,8 +214,9 @@ changes. A central registry file: the mirror that ADR 20261118-125900-domain-eve
 
 ## R13. Import boundaries
 
-**Decision**: `internal/domain/domainevent` imports only the standard library. Domain services import
-it. The retention service is in the subpackage `internal/domain/domainevent/retention`, which imports
+**Decision**: `internal/domain/domainevent` imports only the standard library and `internal/domain/id`
+for typed event references. Domain services import it. The retention service is in the subpackage
+`internal/domain/domainevent/retention`, which imports
 `ports`. The ledger handler (`internal/adapters/telemetry`) imports `domainevent`, `id`, `model`, and
 `ports`. ExtProc does not import `domainevent`.
 
