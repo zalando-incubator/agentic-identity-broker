@@ -39,23 +39,27 @@ Architecture and major decisions MUST be documented, and Architecture Decision R
 - New or changed references to an ADR MUST use its full file stem, prefix and slug together (e.g.,
   `20261116-143022-hexagonal-architecture` or `004-storage-layer-architecture`), never the prefix
   or number alone. Existing number-only references MAY remain until their text is next edited
-- ADRs MUST include: Context, Decision, Consequences, Status (Proposed/Accepted/Deprecated/Superseded)
-- An ADR introduced on the current branch MAY have status "Accepted" and be approved in
-  that same PR; a separate PR or prior merge is not required
+- ADRs MUST include: Context, Decision, Consequences, Status (Accepted/Deprecated/Superseded)
+- ADRs are never "Proposed". The PR that introduces an ADR is its proposal, and merging that PR
+  into main accepts it. An ADR MUST have status "Accepted" from its first commit; a draft,
+  proposed, or pending status is not permitted. Closing the PR without merging rejects the ADR.
+  No separate approval step, status change, or prior merge is required
 - Before its introducing branch merges into main, an ADR introduced on that branch MAY be
-  revised in that same branch/PR, even if Accepted, without a superseding ADR; the final
-  accepted decision and implementation MUST agree before merge
-- Once an Accepted ADR's introducing branch has merged into main, the ADR is BINDING: code
+  revised in that same branch/PR without a superseding ADR; the final decision and
+  implementation MUST agree before merge
+- Once an ADR's introducing branch has merged into main, the ADR is accepted and BINDING: code
   MUST follow its decisions, and the ADR MUST NOT be amended in place or deviated from
-  without a new accepted superseding ADR
-- A superseding ADR MAY be introduced and accepted in the same PR as the authorized change
+  without a new superseding ADR
+- A superseding ADR MAY be introduced in the same PR as the authorized change; that merge
+  accepts both the superseding ADR and the change
 - When an ADR establishes a pattern (e.g., interface design, library choice, architectural pattern), that pattern MUST be followed consistently across the codebase
 - ADRs supersede ad-hoc implementation choices: if an ADR exists for a domain (e.g., ADR 004 for storage), implementers MUST follow it
 
 **Rationale**: Agents and developers require rapid, accurate understanding of architectural
-constraints to maintain consistency. Protecting Accepted ADRs already merged into main prevents
-architectural drift, while allowing revisions before an ADR's first merge keeps its reviewed
-decision aligned with the implementation without needless supersession records.
+constraints to maintain consistency. Pull request review is the proposal and decision process,
+so a merged ADR is never ambiguous about whether it binds. Protecting ADRs already merged into
+main prevents architectural drift, while allowing revisions before an ADR's first merge keeps
+its reviewed decision aligned with the implementation without needless supersession records.
 
 **Example**: ADR 004 (Storage Layer Architecture) establishes interface segregation, sqlx for PostgreSQL, and specific error handling patterns. Any new storage-backed entity must follow these decisions, not introduce alternative approaches.
 
@@ -660,10 +664,11 @@ merged into main:
 
 1. STOP implementation immediately
 2. Document why the accepted ADR pattern cannot be followed
-3. Draft a new ADR proposing an alternative approach with rationale
+3. Write a new ADR with status "Accepted" that describes the alternative approach and its
+   rationale; its PR is the proposal
 4. Mark the new ADR as superseding the previous ADR; do NOT amend the main-merged ADR in place
-5. Do NOT implement the deviation without an accepted superseding ADR, which MAY be accepted
-   in the same PR as the authorized change
+5. Do NOT implement the deviation without a superseding ADR, which MAY be introduced in the
+   same PR as the authorized change; merging that PR accepts both
 
 If Principle III (Library-First Security) cannot be satisfied:
 
@@ -762,9 +767,11 @@ If Principle XV (Binding Coding Standards) cannot be satisfied:
 - Reviewers MUST challenge complexity and request justification when principles are violated
 - Reviewers MUST verify that changed work is required by the approved feature or an applicable
   binding constraint, and that unrelated findings are tracked only with user-approved issue links
-- Reviewers MUST verify that code follows Accepted ADRs already merged into main and the
-  final versions of Accepted ADRs introduced in the PR; deviations from main-merged ADRs
-  MUST have an accepted superseding ADR (Principle II)
+- Reviewers MUST verify that code follows ADRs already merged into main and the final
+  versions of ADRs introduced in the PR; deviations from main-merged ADRs MUST have a
+  superseding ADR (Principle II)
+- Reviewers MUST reject an ADR whose status is "Proposed" or another pre-acceptance state;
+  approving the PR is the decision on its ADRs, and merging it accepts them (Principle II)
 - Reviewers MUST verify persistence implementations follow the PostgreSQL persistence patterns in `docs/STORAGE_EXTENSION_GUIDE.md` (Principle IX)
 - Reviewers MUST verify database migrations use go-migrate naming and are tested (Principle IX)
 - Reviewers MUST verify API changes have user confirmation (Principle X)
@@ -833,4 +840,4 @@ Every feature's `tasks.md` file MUST include these mandatory sections from [task
 - Tasks MUST NOT include unrelated remediation or optional improvements; user-approved issue
   links MAY be recorded as future work, not as tasks for the current feature
 
-**Version**: 4.9.0 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-12-07
+**Version**: 5.1.0 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-12-07

@@ -56,8 +56,8 @@ selected proposal ids, the approving maintainer, and the time of the
 approval. The maintainer's ticks are the sign-off for exactly the listed
 items, including the API changes, ADR changes, and consequential decisions
 each `change` describes. Apply the recommended `change` of each item, not its
-`alternative`. Record an ADR that an item accepts or revises with the Status
-line `Accepted (approved by <login> on <date>: <proposal url>)`. Keep
+`alternative`. Give an ADR that an item adds or revises the Status line
+`Accepted`; merging the pull request accepts it. Keep
 `spec.md` and `plan.md` consistent with the applied changes, recording each
 requirement change under Clarifications with the proposal URL as its reason.
 Add a ticked task to `tasks.md` for each item you resolve. Leave an item that

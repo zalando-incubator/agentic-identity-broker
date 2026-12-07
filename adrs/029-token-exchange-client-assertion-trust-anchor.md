@@ -1,6 +1,6 @@
 # ADR 029: Token Exchange Client-Assertion Trust Anchor
 
-**Status**: Proposed
+**Status**: Accepted
 **Date**: 2026-08-11
 
 ---

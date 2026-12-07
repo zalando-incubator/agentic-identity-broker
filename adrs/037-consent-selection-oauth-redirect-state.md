@@ -1,6 +1,6 @@
 # ADR 037: Consent Selection OAuth Redirect State
 
-**Status**: Proposed
+**Status**: Accepted
 **Date**: 2026-09-22
 **Feature**: 008-thirdparty-oauth2-sessions — User Story 5 Amendment
 
