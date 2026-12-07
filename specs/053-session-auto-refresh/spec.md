@@ -30,11 +30,15 @@
 
 - Q: Should a failed sweep job retry? → A: Not by default. A rolling update of the broker can stop the replica that serves a sweep, and that run is then lost. `sessionSweep.backoffLimit`, default `0`, lets operators allow retries. A retry evaluates only the sessions that are still due, and the active deadline covers all attempts.
 
+### Session 2026-12-07
+
+- Q: Should every run keep refreshing sessions whose access tokens live shorter than the lookahead? → A: No. Such a token expires long before the next run, so the refresh keeps it valid for only part of the interval. With many such sessions and a slow provider, these refreshes take up whole runs, which then exceed the request timeout. The sweep refreshes such a session only once per keep-alive interval, `token_refresh.sweep.keep_alive_interval` (default `24h`), to keep its refresh token in use. Each session's interval lies between half and the full value, fixed by its ID, so sessions refreshed in one run come due in different runs. Exchanges refresh these access tokens on demand. The selection rule is in [029-proactive-token-refresh](../029-proactive-token-refresh/spec.md) (User Story 3, FR-015) and [20261207-224043-session-sweep-keep-alive](../../adrs/20261207-224043-session-sweep-keep-alive.md).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Scheduled Session Sweep From the Chart (Priority: P1)
 
-An operator deploying the broker with the Helm chart enables the scheduled session sweep. Every hour the chart-managed CronJob calls the existing administrative sweep. Each run refreshes every stored third-party session whose access token expires before the next run plus a margin, including sessions of users who have not been active. The operator chooses where the request goes and which credentials it carries, and the chart supplies the schedule, request, and hardened pod. An operator who does not run Helm can render the same manifest with `helm template` and apply it.
+An operator deploying the broker with the Helm chart enables the scheduled session sweep. Every hour the chart-managed CronJob calls the existing administrative sweep. Each run refreshes every stored third-party session whose access token expires before the next run plus a margin, including sessions of users who have not been active. A session whose access tokens live shorter than that margin is refreshed only once per keep-alive interval, because a refresh would not keep it valid until the next run. The operator chooses where the request goes and which credentials it carries, and the chart supplies the schedule, request, and hardened pod. An operator who does not run Helm can render the same manifest with `helm template` and apply it.
 
 **Why this priority**: This is the acceptance criterion the feature exists for. Without a schedule, sessions of inactive users expire silently and their next agent call fails until the user reconnects.
 
@@ -119,7 +123,7 @@ An operator sees refresh failures rise and wants to know which third-party servi
 - No sessions exist: the sweep completes with all counts at zero, the job succeeds, and the gauge reports no series.
 - A third-party service is deleted while its sessions remain: those sessions are counted under that service's UUID until they are removed.
 - An administrator sets, changes, or removes a service's canonical ID: the gauge uses the new `service_id` from the next export cycle, and the counters from their next event. A query whose window spans the change sees both values.
-- A provider issues access tokens shorter than the sweep lookahead: every run refreshes all of that provider's sessions. This is safe, but adds one refresh per session per run. The operations guide explains the tradeoff.
+- A provider issues access tokens shorter than the sweep lookahead: the sweep refreshes each of that provider's sessions once per keep-alive interval, not on every run, to keep its refresh token in use. Exchanges refresh the access token when they need it. The operations guide explains the tradeoff.
 - The sweep lookahead is shorter than the schedule period: sessions expiring between runs are refreshed only when an agent uses them. The documentation warns about this pairing, and the shipped defaults avoid it.
 - The request reaches the broker without an identity the admin server accepts: the broker returns `500 server_misconfiguration` before it starts a sweep. The job fails, and no `completed` run appears in metrics.
 - A configured header file or TLS file is missing at run time: `curl` fails before it sends a request and does not print file contents. An empty header file sends an empty credential, and the target's rejection fails the job.
@@ -504,7 +508,7 @@ sum by (service_id, failure_detail) (
 
 - **FR-025**: The session sweep operations guide MUST:
   - Replace the hand-written CronJob example with the chart values and show how to render the CronJob with `helm template` for deployments that apply plain manifests.
-  - State both lookahead constraints. The lookahead must cover the schedule period plus one missed run. It should stay shorter than the shortest access-token lifetime, and the guide explains the cost when it does not.
+  - State the lookahead constraint: it must cover the schedule period plus one missed run. Explain that sessions whose access tokens live shorter than the lookahead are refreshed once per keep-alive interval, and how to choose that interval.
   - Give recipes for the authenticating-proxy path with a projected ServiceAccount token and with a TLS client certificate.
   - State that a call to the in-cluster admin Service is trusted only as far as the admin server's own authentication goes: the admin server authenticates but does not authorize operators, so the proxy normally makes that decision. A deployment that calls the Service directly must restrict who can reach the admin port. Give an example NetworkPolicy that admits the job by `app.kubernetes.io/component: session-sweep`.
   - Explain why a run with `failed > 0` succeeds.
@@ -660,7 +664,7 @@ No ADR is added or superseded. The chart-managed job is an external operator sch
 - A deployment that targets the in-cluster admin Service restricts network access to the admin port. The chart documents this but does not render a NetworkPolicy, because one that selects the broker pods would also restrict the end-user port, and its peers differ by deployment.
 - Broker-side authentication and authorization of service callers on the admin API is out of scope. It would remove the reliance on the proxy or network restriction and is a candidate follow-up feature.
 - The deployment's metrics backend receives the broker's existing OTLP export. Dashboards and alerts are built from the example queries in the operations guide, and none are shipped as code. PromQL is used as an example query language because many backends accept it.
-- An hourly schedule with a two-hour lookahead is an acceptable default when access tokens live longer than two hours. Deployments with shorter-lived tokens accept one refresh per session per run, or shorten the schedule and lookahead together.
+- An hourly schedule with a two-hour lookahead is an acceptable default. Access tokens that live longer than two hours stay valid between runs. Sessions with shorter-lived tokens are refreshed once per keep-alive interval and on demand by exchanges.
 - Sessions whose provider rejected the refresh token stay stored and are retried on each run until the user reconnects or the session is removed. Persisting the refresh outcome is out of scope.
 - Health counts are broken down by service only. Per-user health is not exposed as a metric.
 - The broker refresh lookahead (`token_refresh.lookahead_duration`) is the boundary between `expiry="valid"` and `expiry="expiring"`, because it is where the broker itself starts refreshing an active session. The boundary between `expiring` and `expired` is the current time. The sweep lookahead is a separate request value.

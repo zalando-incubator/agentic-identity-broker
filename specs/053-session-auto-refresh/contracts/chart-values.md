@@ -23,7 +23,9 @@ sessionSweep:
   backoffLimit: 0
   # -- Request timeout in seconds, passed to curl --max-time
   timeoutSeconds: 1800
-  # -- ISO 8601 lookahead sent as lookahead_duration (days, hours, minutes, seconds only)
+  # -- ISO 8601 lookahead sent as lookahead_duration (days, hours, minutes, seconds only).
+  # Sessions whose access tokens live shorter than it are refreshed once per
+  # broker.tokenRefresh.sweep.keepAliveInterval, not on every run.
   lookaheadDuration: PT2H
   # -- Send dry_run=true: classify candidates without refreshing
   dryRun: false

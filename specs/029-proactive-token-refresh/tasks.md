@@ -167,6 +167,24 @@ description: "Task list for proactive token refresh"
 
 **Checkpoint**: The admin API works without active exchanges, paginates all due candidates, and returns 200 when the sweep completes even if every candidate fails.
 
+## Phase 6: Sweep Keep-Alive for Short-Lived Access Tokens (US3 amendment, 2026-12-07)
+
+**Goal**: Refresh sessions whose access tokens live shorter than the lookahead once per spread keep-alive interval instead of on every run (FR-015, SC-007, [20261207-224043-session-sweep-keep-alive](../../adrs/20261207-224043-session-sweep-keep-alive.md)).
+
+**Independent Test**: US3-S6 and US3-S7 pass in `tests/e2e/proactive_token_refresh_test.go`, and E9 passes against PostgreSQL.
+
+### Tests for the amendment
+
+- [X] T071 [US3] Add US3-S6 and US3-S7 to `tests/e2e/proactive_token_refresh_test.go`. Confirm both fail semantically on the counts before T074. Add `DueGitHubSessionForPrincipal` to `tests/e2e/fixtures/sessions.go` and make `ExpiredGitHubSessionForPrincipal` a one-hour token, so earlier sweep fixtures keep modelling tokens that lived longer than their lookahead.
+- [X] T072 [P] [US3] Add `SessionSweepSelection` cases to `internal/domain/storage/user_session_test.go`, E9 to `internal/adapters/storage/postgres/user_session_test.go`, and a keep-alive case to `internal/adapters/storage/memory/user_session_test.go`. Wrap older threshold-only calls in `expiryOnly`.
+- [X] T073 [P] [US3] In `internal/domain/oauth2session/sweep_test.go`, assert the selection the sweep passes and add a locked re-check case for a short-lived session renewed after listing. Replay the moved row in `TestSessionSweepEvaluatesMovedSessionOnce`, because a row renewed by the sweep can no longer re-enter it.
+
+### Implementation for the amendment
+
+- [X] T074 [US3] Add `SessionSweepSelection` to `internal/domain/storage/user_session.go`, pass it through `UserSessionExpiryRepository.ListExpiringSessions`, and apply it in both adapters, the dry run, and the locked re-check (`refreshDue` in `internal/domain/oauth2session/service.go`).
+- [X] T075 [US3] Add `token_refresh.sweep.keep_alive_interval` (default `24h`, `> 0`) to `internal/ports/config.go`, `internal/config/loader.go`, `internal/config/validator.go`, `cmd/agentic-identity-broker/root.go`, `oauth2session.Config`, the chart (`broker.tokenRefresh.sweep.keepAliveInterval`), and their tests.
+- [X] T076 [P] [US3] Update `docs/configuration.md`, `docs/operations/session-sweep.md`, `ARCHITECTURE.md`, the sweep descriptions in `api/admin/openapi.yaml`, `examples/config/third-party-oauth2.yaml`, the chart README, and spec 053.
+
 ## Phase N: Constitution Compliance & Polish
 
 **Purpose**: Complete the architecture and operator documentation. Then examine every constitution gate and run the project checks.
