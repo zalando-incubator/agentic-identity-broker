@@ -140,8 +140,8 @@ Browser acceptance tests already exist in the [frontend suite](tests/e2e/fronten
 The [E2E guide](tests/e2e/README.md) distinguishes built-bundle tests from development-server tests.
 The [frontend suite instructions](tests/e2e/frontend/AGENTS.md#running-frontend-e2e-tests) document the development-worker and proxy-identity constraints.
 
-Consent selections across OAuth redirects have implementation and specification evidence, but their ADR remains proposed.
-Sources: [AgentGrantDetailPage.tsx](web/src/pages/AgentGrantDetailPage.tsx), [Feature 008](specs/008-thirdparty-oauth2-sessions/spec.md), and proposed [037-consent-selection-oauth-redirect-state.md](adrs/037-consent-selection-oauth-redirect-state.md).
+Consent selections across OAuth redirects follow [037-consent-selection-oauth-redirect-state.md](adrs/037-consent-selection-oauth-redirect-state.md).
+Sources: [AgentGrantDetailPage.tsx](web/src/pages/AgentGrantDetailPage.tsx) and [Feature 008](specs/008-thirdparty-oauth2-sessions/spec.md).
 
 #### 3.1.3. Builder Pattern and Dependency Injection
 
@@ -1360,7 +1360,6 @@ These items require review or evidence, not approval by documentation cleanup:
 - **JWT pre-authentication policy:** The [unsigned-subject exception](adrs/031-unverified-subject-unsigned-jwt.md) does not authorize unsigned end-user pre-authentication. [Constitution I](.specify/memory/constitution.md#i-security-first-development) governs signature verification.
 - **Workload identity:** Deployment evidence must prove the [CDK-to-pod identity contract](docs/deployment/kubernetes-irsa.md), not only infrastructure configuration.
 - **Frontend verification:** The [frontend suite instructions](tests/e2e/frontend/AGENTS.md) document development-test constraints. [Constitution XI](.specify/memory/constitution.md#xi-design-system-compliance--consistency) requires accessibility checks in the single light theme.
-- **Pending decisions:** The proposed ADRs in the index remain proposals, even where implementation exists. Maintainers must resolve their status through review under [Constitution II](.specify/memory/constitution.md#ii-architecture-documentation--decision-records).
 
 ## 10. Architecture Decision Records (ADRs)
 
@@ -1368,7 +1367,7 @@ Full filenames identify decisions because ADR numbers are not unique.
 New ADRs use a `YYYYMMDD-HHMMSS-<slug>.md` file name; existing `NNN-<slug>.md` ADRs keep their names.
 New or changed references use the full file stem, prefix and slug together.
 The status column reflects each linked file's decision status, not its implementation progress.
-Only accepted decisions are binding under [Constitution II](.specify/memory/constitution.md#ii-architecture-documentation--decision-records).
+ADRs are never proposed: the pull request that adds an ADR is its proposal, and merging it accepts the ADR under [Constitution II](.specify/memory/constitution.md#ii-architecture-documentation--decision-records).
 Partial supersessions and amendments apply only to the subjects named in those decisions.
 
 | Decision file | Status | Scope or later decision |
@@ -1399,12 +1398,12 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [018-approval-endpoint-auth-boundaries.md](adrs/018-approval-endpoint-auth-boundaries.md) | Accepted | Browser and machine approval authentication |
 | [027-extproc-telemetry-shared-dependency.md](adrs/027-extproc-telemetry-shared-dependency.md) | Accepted | ExtProc telemetry dependencies |
 | [028-opa-extproc-authorization.md](adrs/028-opa-extproc-authorization.md) | Accepted, amended; partially superseded by ADR 048 | Amendment requires MCP `target_server_name`; ADR 048 §§4–5 supersedes ordering and input schema only with grant context enabled |
-| [029-token-exchange-client-assertion-trust-anchor.md](adrs/029-token-exchange-client-assertion-trust-anchor.md) | Proposed | Dedicated client-assertion trust anchor |
+| [029-token-exchange-client-assertion-trust-anchor.md](adrs/029-token-exchange-client-assertion-trust-anchor.md) | Accepted | Dedicated client-assertion trust anchor |
 | [030-normalize-protected-resources.md](adrs/030-normalize-protected-resources.md) | Accepted | Normalized protected-resource children |
 | [030-vendor-neutral-oidc-trust.md](adrs/030-vendor-neutral-oidc-trust.md) | Accepted | Parameterized OIDC trust |
 | [031-unverified-subject-unsigned-jwt.md](adrs/031-unverified-subject-unsigned-jwt.md) | Accepted | Bounded local-impersonation subject exception under Constitution I |
 | [032-impersonation-requires-user-delegation.md](adrs/032-impersonation-requires-user-delegation.md) | Accepted, partly superseded | Human delegation required. Decisions 1–2 partly superseded by [045-agent-subject-impersonation.md](adrs/045-agent-subject-impersonation.md) for agent-category requests |
-| [033-request-security-context-propagation.md](adrs/033-request-security-context-propagation.md) | Proposed | Request security context and audit identity |
+| [033-request-security-context-propagation.md](adrs/033-request-security-context-propagation.md) | Accepted | Request security context and audit identity |
 | [034-audience-absent-impersonation-credentials.md](adrs/034-audience-absent-impersonation-credentials.md) | Accepted | Explicit absent-audience policy |
 | [035-root-mounted-spa.md](adrs/035-root-mounted-spa.md) | Accepted | Partly supersedes [005-spa-serving-pattern.md](adrs/005-spa-serving-pattern.md) |
 | [035-shared-tool-pattern-matching.md](adrs/035-shared-tool-pattern-matching.md) | Accepted | Shared matcher in [internal/domain/approval/toolpattern/](internal/domain/approval/toolpattern/) |
@@ -1412,7 +1411,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [036-extproc-metadata-token-exchange-input.md](adrs/036-extproc-metadata-token-exchange-input.md) | Accepted | Supersedes Feature 015 raw-input descriptions, not its standalone or cache decisions |
 | [036-public-client-token-endpoint-auth.md](adrs/036-public-client-token-endpoint-auth.md) | Accepted, partly superseded | Explicit public clients and absent secrets. CIMD key domain extended by [037-cimd-client-authentication-key-domain.md](adrs/037-cimd-client-authentication-key-domain.md). Stored secret omission on PUT follows [20261202-083036-service-put-keeps-stored-client-secret](adrs/20261202-083036-service-put-keeps-stored-client-secret.md) |
 | [037-cimd-client-authentication-key-domain.md](adrs/037-cimd-client-authentication-key-domain.md) | Accepted | Separate CIMD authentication keys |
-| [037-consent-selection-oauth-redirect-state.md](adrs/037-consent-selection-oauth-redirect-state.md) | Proposed | Claims a replacement for Feature 008 selection transport. Acceptance remains unresolved |
+| [037-consent-selection-oauth-redirect-state.md](adrs/037-consent-selection-oauth-redirect-state.md) | Accepted | Replaces the Feature 008 consent-selection transport |
 | [038-proactive-token-refresh.md](adrs/038-proactive-token-refresh.md) | Accepted, partly superseded | Background refresh and synchronous session sweep. Terminal rejection consequence superseded by [046-observed-refresh-token-rejection.md](adrs/046-observed-refresh-token-rejection.md) |
 | [039-concurrent-session-expiry-index.md](adrs/039-concurrent-session-expiry-index.md) | Accepted | Migration `037` non-atomic exception and recovery |
 | [040-trust-anchor-local-key-sets.md](adrs/040-trust-anchor-local-key-sets.md) | Accepted | Inline and file key sources, trust directory, and health |
