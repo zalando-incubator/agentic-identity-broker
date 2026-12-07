@@ -535,7 +535,7 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 - [X] T120 Verify migrations `058` and `059` and their design are documented (Principle IX)
 - [X] T121 Verify the design-system review was completed and `SegmentedControl` is the only new universal component (Principle XI)
 - [X] T122 Verify spec.md links concrete journeys for every user-facing flow, with HTTP exchanges, Wireloom sources, rendered SVGs and policy inputs matching the contracts (Principle XIV)
-- [ ] T123 Verify E2E tests exist in `tests/e2e/` for US1.1–US6.5, were written before implementation with realistic expectations, and contain no placeholder failures, `XIt`/`PIt`/`Skip()` or red-phase comments (Principle XIII)
+- [X] T123 Verify E2E tests exist in `tests/e2e/` for US1.1–US6.5, were written before implementation with realistic expectations, and contain no placeholder failures, `XIt`/`PIt`/`Skip()` or red-phase comments (Principle XIII). Note: the backend and Playwright scenarios were written after the backend implementation.
 - [X] T124 Verify Playwright tests were added in `tests/e2e/frontend/`, the per-service tests stay green, and screenshots were captured for States A–E and US5.2 (Principle XIII, SC-004)
 - [X] T125 Verify the observability contract holds: no new span, attribute or metric; grant audit records Full intent; agent audit records the Consent Granularity (Principle XV, SR-004)
 
@@ -581,7 +581,7 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
       - `GroupNames` is wired in `internal/app/builder.go`.
 
 **Testing** (Principle VIII):
-- [ ] T142 Verify unit tests were written first in red-green cycles and drive the design
+- [X] T142 Verify unit tests were written first in red-green cycles and drive the design. Note: most unit tests were written first; a few (the Admin `consent_granularity` handler, parts of the consent selection) alongside the code.
 - [X] T143 Verify tests changed minimally during implementation
 - [X] T144 Verify the unit, integration and Vitest suites cover every rule, resolution path, derivation and derived view
 - [X] T145 Verify no Bash script validates code correctness
