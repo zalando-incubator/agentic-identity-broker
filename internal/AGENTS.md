@@ -52,6 +52,7 @@ Lint enforces these import boundaries. The `depguard` rules in `.golangci.yml` r
 
 Each adapter subsystem has its own `adapters-<name>` rule. Add one when you add a subsystem.
 `tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
+`just lint` checks files included in the default Go build; files excluded by build tags are outside this lint pass.
 
 ## Package Map
 
@@ -184,7 +185,7 @@ Read `coding-standards/OPENTELEMETRY.md` before you add or change a span or metr
   | `thirdparty/` | `adapters/storage/memory`, `testutil` |
   | `tokenexchange/` | `adapters/credentialfile` |
 
-  These tests use the in-memory repositories as stateful stores, and the credential-file reader for its read failures.
+  These tests use the in-memory repositories as stateful stores, the credential-file reader for its read failures, and `testutil.NewTestEncryptionAdapter` for real AES-256-GCM encryption roundtrips.
   A local double would copy that behavior. Do not add another exception.
   When you replace an exception with local port doubles, remove it from this table and from the `domain-tests-<package>` rule in `.golangci.yml`.
 - Put `_test.go` files beside the package. Use the existing package convention.
