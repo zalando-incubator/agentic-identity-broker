@@ -6,7 +6,8 @@ version: "2"
 # It then proves that a deliberate violation of each rule fails the lint
 # (tools/lintrules, with the fixtures in tools/lintrules/testdata).
 #
-# It also enables code-quality linters that are not part of a coding standard (issue #653).
+# It also enables code-quality linters that are not part of a coding standard (issue #653), and
+# enforces the hexagonal import boundaries of internal/AGENTS.md with depguard (issue #654).
 
 linters:
   enable:
@@ -59,8 +60,6 @@ linters:
           deny:
             - pkg: go.opentelemetry.io
               desc: Domain packages import only the OpenTelemetry API (coding-standards/OPENTELEMETRY.md section 1).
-            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry
-              desc: Domain packages must not import the telemetry adapter (coding-standards/OPENTELEMETRY.md section 1).
         # ADR 027: only cmd/extproc-token-exchange bridges ExtProc to the broker packages.
         extproc-boundary:
           files:
@@ -72,6 +71,186 @@ linters:
               desc: ExtProc must not import internal/adapters/telemetry (ADR 027, coding-standards/OPENTELEMETRY.md section 1).
             - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id
               desc: ExtProc must not import internal/domain/id (ADR 027, coding-standards/LOGGING.md section 5.1).
+
+        # Hexagonal import boundaries (internal/AGENTS.md, Hexagonal Architecture Boundaries;
+        # issue #654). Every rule whose files match a file applies to it. In lax mode, an allow
+        # entry overrides a shorter deny entry.
+
+        # Domain code and domain tests depend on ports. The test files of the five packages below
+        # have their own rules with the exceptions that internal/AGENTS.md records.
+        domain-boundary:
+          files:
+            - "**/internal/domain/**"
+            - "!**/internal/domain/consent/*_test.go"
+            - "!**/internal/domain/oauth2server/*_test.go"
+            - "!**/internal/domain/oauth2session/*_test.go"
+            - "!**/internal/domain/thirdparty/*_test.go"
+            - "!**/internal/domain/tokenexchange/*_test.go"
+          deny:
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters
+              desc: Domain code depends on ports, not adapters. Tests use local port doubles (internal/AGENTS.md, Hexagonal Architecture Boundaries and Testing Conventions).
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/app
+              desc: Domain code must not import internal/app (internal/AGENTS.md, Hexagonal Architecture Boundaries).
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil
+              desc: internal/testutil holds adapter-backed helpers. Domain tests use local port doubles (internal/AGENTS.md, Testing Conventions).
+        domain-tests-consent:
+          list-mode: lax
+          files:
+            - "**/internal/domain/consent/*_test.go"
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory$
+          deny: &domain-test-exception-deny
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters
+              desc: Domain tests use local port doubles. Only the adapters that internal/AGENTS.md lists for this package are permitted (internal/AGENTS.md, Testing Conventions).
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/app
+              desc: Domain tests must not import internal/app (internal/AGENTS.md, Hexagonal Architecture Boundaries).
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil
+              desc: Domain tests use local port doubles. Only the packages that internal/AGENTS.md lists may use internal/testutil (internal/AGENTS.md, Testing Conventions).
+        domain-tests-oauth2server:
+          list-mode: lax
+          files:
+            - "**/internal/domain/oauth2server/*_test.go"
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory$
+          deny: *domain-test-exception-deny
+        domain-tests-oauth2server-strategies:
+          files:
+            - "**/internal/domain/oauth2server/strategies_test.go"
+          deny:
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters
+              desc: The strategy tests use local port doubles (internal/AGENTS.md, Testing Conventions).
+        domain-tests-oauth2session:
+          list-mode: lax
+          files:
+            - "**/internal/domain/oauth2session/*_test.go"
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/credentialfile$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil$
+          deny: *domain-test-exception-deny
+        domain-tests-thirdparty:
+          list-mode: lax
+          files:
+            - "**/internal/domain/thirdparty/*_test.go"
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil$
+          deny: *domain-test-exception-deny
+        domain-tests-tokenexchange:
+          list-mode: lax
+          files:
+            - "**/internal/domain/tokenexchange/*_test.go"
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/credentialfile$
+          deny: *domain-test-exception-deny
+
+        # Ports hold contracts only.
+        ports-boundary:
+          files:
+            - "**/internal/ports/**"
+          deny:
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters
+              desc: Ports must not import adapters (internal/AGENTS.md, Hexagonal Architecture Boundaries).
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/app
+              desc: Ports must not import internal/app (internal/AGENTS.md, Hexagonal Architecture Boundaries).
+
+        # Test helpers stay out of production code (root AGENTS.md, Code Style).
+        testutil-production:
+          files:
+            - "**/cmd/**"
+            - "**/internal/**"
+            - "!$test"
+            - "!**/internal/testutil/**"
+          deny:
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil
+              desc: Production code must not import internal/testutil. Put test helpers in _test.go files or tests/ (AGENTS.md, Code Style).
+
+        # Only HTTP routing receives the handler structs of internal/app.
+        adapters-app:
+          files:
+            - "**/internal/adapters/**"
+            - "!$test"
+            - "!**/internal/adapters/http/routing/**"
+          deny:
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/app
+              desc: Adapters must not import internal/app. Only internal/adapters/http/routing receives handler structs (internal/AGENTS.md, Hexagonal Architecture Boundaries).
+
+        # One adapter subsystem (internal/adapters/<name>) does not import another. Each rule
+        # denies all adapters and allows its own subsystem. Test code is out of scope.
+        adapters-credentialfile:
+          list-mode: lax
+          files: ["**/internal/adapters/credentialfile/**", "!$test"]
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/credentialfile$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/credentialfile/
+          deny: &cross-adapter-deny
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters
+              desc: An adapter subsystem must not import another. Depend on a port and wire the implementation in internal/app/builder.go (internal/adapters/AGENTS.md, Boundaries).
+        adapters-encryption:
+          list-mode: lax
+          files: ["**/internal/adapters/encryption/**", "!$test"]
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/
+          deny: *cross-adapter-deny
+        adapters-http:
+          list-mode: lax
+          files: ["**/internal/adapters/http/**", "!$test"]
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/
+          deny: *cross-adapter-deny
+        adapters-jwks:
+          list-mode: lax
+          files: ["**/internal/adapters/jwks/**", "!$test"]
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/jwks$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/jwks/
+          deny: *cross-adapter-deny
+        adapters-jwtauth:
+          list-mode: lax
+          files: ["**/internal/adapters/jwtauth/**", "!$test"]
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/jwtauth$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/jwtauth/
+          deny: *cross-adapter-deny
+        adapters-outboundhttp:
+          list-mode: lax
+          files: ["**/internal/adapters/outboundhttp/**", "!$test"]
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/outboundhttp$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/outboundhttp/
+          deny: *cross-adapter-deny
+        adapters-storage:
+          list-mode: lax
+          files: ["**/internal/adapters/storage/**", "!$test"]
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/
+          deny: *cross-adapter-deny
+        adapters-telemetry:
+          list-mode: lax
+          files: ["**/internal/adapters/telemetry/**", "!$test"]
+          allow:
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry/
+          deny: *cross-adapter-deny
+        # A new subsystem gets its own rule above. Until then, it imports no adapter package.
+        adapters-unlisted:
+          files:
+            - "**/internal/adapters/**"
+            - "!$test"
+            - "!**/internal/adapters/credentialfile/**"
+            - "!**/internal/adapters/encryption/**"
+            - "!**/internal/adapters/http/**"
+            - "!**/internal/adapters/jwks/**"
+            - "!**/internal/adapters/jwtauth/**"
+            - "!**/internal/adapters/outboundhttp/**"
+            - "!**/internal/adapters/storage/**"
+            - "!**/internal/adapters/telemetry/**"
+          deny:
+            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters
+              desc: Add an adapters-<name> rule for this adapter subsystem to .golangci.yml before it imports an adapter package (internal/adapters/AGENTS.md, Boundaries).
     # Compare and convert errors with errors.Is and errors.AsType. The %w check is off: a change
     # from %v to %w makes the cause a part of the API of the error, and that is a decision for
     # each call.
