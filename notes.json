@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 541
+    "investigation_after": 564
   },
   "issues": [
     {
@@ -340,6 +340,18 @@
       "state": "commented",
       "updated_at": "2026-12-06",
       "note": "Posted server-side credential-free producer contract; OPA audit lacks stable ID/owner and contains reasons. Bind authenticated producer to owner tuple, retry occurrence IDs, distinguish deny/evaluation failure; forwarding cannot prove execution. No ingest implementation."
+    },
+    {
+      "number": 542,
+      "state": "awaiting_clarification",
+      "updated_at": "2026-12-07",
+      "note": "Posted hard-delete reconciliation limit and delivery failure matrix. Asked every revocation vs eventual invalidation; durable baseline/tombstone or mutation evidence needed. Ordinary ledger stays post-commit; no SSF implementation."
+    },
+    {
+      "number": 564,
+      "state": "awaiting_clarification",
+      "updated_at": "2026-12-07",
+      "note": "Posted literal-ID typed projection/parser/cache plan; #546 closed unmerged and shared vectors absent on main. Asked default disclosure vs opt-in before superseding ADR/API change. Existing permit/consent race tests pass; no implementation."
     }
   ],
   "fixes": [
@@ -445,32 +457,32 @@
     },
     {
       "area": "repo_assist_prs",
-      "checked_at": "2026-12-06",
-      "result": "Read eight live PRs and both check/status channels. No failing code checks; approvals pending, classification fails #420/448/640, dirty #424/432/448/456/640. #640 prior submitted merge is not live; no push/retry or stale success claim.",
-      "follow_up": "Maintainer classification labels and approved/bounded integration; verify actual head for future pushes."
+      "checked_at": "2026-12-07",
+      "result": "Read eight live heads, checks/statuses and feedback. No code-check failure; approval/classification/conflict blockers unchanged. #640 still 418fbeea, not proposed merge. No repeat push/history rewrite; preserve publication constraints.",
+      "follow_up": "Maintainer labels needed on #420/448/640; approved or bounded integration remains pending."
     },
     {
       "area": "hygiene",
-      "checked_at": "2026-12-06",
-      "result": "Overlapping oldest/newest OPEN lists cover current issues; all issues and open PRs labelled. Task1 substituted Task2. Read monthly comments and 54 action targets; no new human acknowledgement. No redundant labels/comments.",
+      "checked_at": "2026-12-07",
+      "result": "Overlapping oldest/newest open-issue lists and all open PR labels inspected: none unlabelled. Task1 substituted Task2. Monthly checklist/comments and 54 pending action targets reread; no new human acknowledgement or completion.",
       "follow_up": null
     },
     {
       "area": "code",
-      "checked_at": "2026-12-06",
-      "result": "Investigated #539-541 against Accepted ledger ADR, append/retention ports, principal policy, HTTP-success audit and ExtProc enforcement/audit. Submitted concrete scope/measurement/ingestion guidance. Maintenance-only; no source/API/UI changes.",
+      "checked_at": "2026-12-07",
+      "result": "Investigated #542 hard-deleted grant recovery and #564 current permit/parser/cache projection. Submitted concrete design questions and implementation boundaries. Confirmed #546 closed unmerged; proposed shared vectors absent. Maintenance-only, no source changes.",
       "follow_up": null
     },
     {
       "area": "tests",
-      "checked_at": "2026-12-06",
-      "result": "Uncached race-enabled just test override for domainevent/retention and telemetry passes. First 120s run timed out compiling/downloading after domain packages passed; rerun completed. No load measurement, new erasure/ingestion tests, build/static/full-gate pass claimed.",
+      "checked_at": "2026-12-07",
+      "result": "Maintained just test override passes consent and ExtProc grantcontext uncached with race detector. Initial override syntax rejected before tests; corrected invocation passes. No new behavior, fault injection, build/static/full-gate or browser result claimed.",
       "follow_up": null
     },
     {
       "area": "release",
-      "checked_at": "2026-12-06",
-      "result": "Latest live release remains v0.2.12 (Dec5, stored-secret retention). Investigation-only upkeep does not warrant a release PR.",
+      "checked_at": "2026-12-07",
+      "result": "Latest release v0.2.12 remains current (stored-secret retention). Investigation-only maintenance does not warrant a release PR.",
       "follow_up": null
     }
   ],
@@ -496,8 +508,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #541",
-      "note": "Next #542 SSF delivery decision, then remaining unaddressed product backlog. #539 needs erasure-scope approval; #540 needs representative measurements; #541 needs trusted producer/ownership contract. Maintenance-only cap remains."
+      "item": "Resume oldest-first investigation after #564",
+      "note": "Next #575 mandatory-session scope recovery, then #579/580 capability design (check live PRs before duplicate work). #542 needs receiver guarantee and #564 disclosure approval; no follow-up without human activity. Maintenance-only cap remains."
     },
     {
       "task": 3,
