@@ -8,7 +8,7 @@
 
 **Format**: `- [ ] [ID] [P?] [Story?] Description`. `[P]` shows a task that can run in parallel with its neighbors. Paths are relative to the repository root. A document name without a path is a file in the feature directory. An identifier can have a letter, for example `T056a`. Task identifiers are stable: T088, T093, and T096 are in a different phase than their numbers show and keep their identifiers.
 
-The scope changes of 2026-11-26 (`research.md`, D-16 to D-19) removed these tasks: T008, T009, T021 to T024, T027, T028, T028a, T039, T040, T051, T056, T059, T070 to T087, T089 to T092, T090a, T094, T095a, T097, T100, T112, and T113. Their identifiers are not used again. T118 to T121 are new. T122 and T123 are new on 2026-11-27. T124 is new on 2026-12-01.
+The scope changes of 2026-11-26 (`research.md`, D-16 to D-19) removed these tasks: T008, T009, T021 to T024, T027, T028, T028a, T039, T040, T051, T056, T059, T070 to T087, T089 to T092, T090a, T094, T095a, T097, T100, T112, and T113. Their identifiers are not used again. T118 to T121 are new. T122 and T123 are new on 2026-11-27. T124 is new on 2026-12-01. T025a, T088b, and T095c are new on 2026-12-07.
 
 ## Feature Scope
 
@@ -48,7 +48,7 @@ feature. Ask the stakeholder before you open an issue for one of them.
 - [ ] T001 Divide `Gate.Evaluate` in `internal/extproc/approval/gate.go` into two steps: find an existing decision, and create a pending approval. Keep `Evaluate` as a function that calls the two steps (D-01).
 - [ ] T002 Keep the caller in `internal/extproc/server/server.go` on `Evaluate`. Do not change a test in `internal/extproc/approval/gate_test.go`.
 - [ ] T002a Move the arguments hash from `internal/domain/storage/tool_approval.go` to the leaf package `internal/domain/approval/toolpattern`. `storage.ComputeArgumentsHash` calls the new function. Do not change a hash value or a test (`adrs/035-shared-tool-pattern-matching.md`, D-07).
-- [ ] T003 Run `just check`, `just test`, and `just test-e2e-extproc`. Make sure that `tests/e2e/extproc/approval_sync_test.go` passes without a change.
+- [ ] T003 Run `just check`, `just test`, and `just test-e2e-extproc`. Make sure that `tests/e2e/extproc/approval_sync_test.go` passes without a change. Run `just telemetry-doc`, and commit `docs/reference/telemetry.md` if it changed.
 
 **Checkpoint**: The gate has two steps, and all existing tests pass without a change.
 
@@ -99,6 +99,7 @@ Phase 2e (design system) of the task template has no task, because the feature c
 
 ### Phase 2f: Acceptance Test Design (Principles XIII, XIV)
 
+- [ ] T025a Add the minimal structure that the cases of T025 and T026 need to compile: the assessment fields in `internal/extproc/config/config.go` without defaults or validation, and a constructor in `internal/extproc/assessment/` with the signature that T061 uses, which returns an assessor that does nothing. Use the constructor in `tests/e2e/extproc/bootstrap/`. Add no behavior (Principle XIII).
 - [ ] T025 Write one Ginkgo `It` for each of US1.1 to US1.4, US2.1 to US2.8, and US3.1 to US3.5 in `tests/e2e/extproc/tool_assessment_test.go`. Use the observable results of the mapping table in `plan.md`. Each case asserts each result of its row, so that each case has a minimum of one assertion that is false without the feature. Put the scenario identifier in a comment on each case.
 - [ ] T026 Write one Ginkgo `It` for each of US4.1 to US4.3 in `tests/e2e/extproc/tool_assessment_test.go`, after T025.
 - [ ] T029 Run `just test-e2e-extproc`. Make sure that the 20 cases of T025 and T026 compile and fail on their assertions. A case for a scenario without a visible change fails on the status, the request count, the startup event, or the control call of its row in `plan.md`. Make sure that no case in `tests/e2e/extproc/tool_assessment_test.go` uses `XIt`, `PIt`, or `Skip`. Without a local container runtime, the container-backed cases can run for the first time in CI (Principle XIII).
@@ -133,10 +134,10 @@ Phase 2e (design system) of the task template has no task, because the feature c
 - [ ] T046 Write the context builder in `internal/extproc/assessment/context.go` until T045 passes. It builds `data-model.md` `Assessment Context.organization`, `.server`, `.tool`, and `.call` with their rules (FR-010 to FR-022, SR-004 to SR-006).
 - [ ] T047 [P] Write tests in `internal/extproc/assessment/answers_test.go` for each status of D-04 and each invalid answer. Cover `data-model.md` `Assessment and Answer.status`, `.model`, `.answers.<name>.status`, `.answers.<name>.probability`, and `.answers.<name>.probabilities`, `score`, `confidence`.
 - [ ] T048 Write the answer validation in `internal/extproc/assessment/answers.go` until T047 passes. It sets `data-model.md` `Assessment and Answer.status`, `.model`, `.answers.<name>.status`, `.answers.<name>.probability`, and `.answers.<name>.probabilities`, `score`, `confidence` (FR-030 to FR-032).
-- [ ] T049 [P] Write tests in `internal/extproc/assessment/client_test.go` with `httptest`. Cover the request shape of `contracts/decision-request.md` and the composed question text. Cover the deadline, the single attempt, and the credential file. Cover the 256 KiB limit and the limit of 64 requests in progress (SC-005).
+- [ ] T049 [P] Write tests in `internal/extproc/assessment/client_test.go` with `httptest`. Cover the request shape of `contracts/decision-request.md` and the composed question text. Cover the deadline, the single attempt, and the credential file. Cover the 256 KiB limit and the limit of 64 requests in progress (FR-007, `contracts/decision-request.md` section 4).
 - [ ] T050 Write the model client in `internal/extproc/assessment/client.go` with `internal/extproc/httpclient` until T049 passes (FR-007, FR-024 to FR-026, D-03).
 - [ ] T052 Extend `internal/extproc/authorization/decision_test.go` for the `approval_context` on an `allow` result (`contracts/policy-assessment.md` section 3). Extend `internal/extproc/authorization/authorizer_test.go` for the evaluation outcome: a result, an undefined result, an error, and a timeout, each with the prepared query and with the SDK (D-05). For an evaluation with `input.assessment`, the record "opa authorization decision" has `assessment_mode`, `assessment_status`, and `assessment_answers`, and no argument value. For an evaluation without it, the record does not change (FR-060, D-12).
-- [ ] T053 Change `ParseDecision` in `internal/extproc/authorization/decision.go` and the audit switch in `internal/extproc/authorization/authorizer.go` until T052 passes. Add the evaluation outcome to the decision. The action of each outcome stays as today. Add the three attributes of `contracts/observability.md` to the record "opa authorization decision" for an evaluation after an assessment (FR-060, D-05, D-12).
+- [ ] T053 Change `ParseDecision` in `internal/extproc/authorization/decision.go` and the audit switch in `internal/extproc/authorization/authorizer.go` until T052 passes. Add the evaluation outcome to the decision. The action of each outcome stays as today. Add the three attributes of `contracts/observability.md` to the record "opa authorization decision" for an evaluation after an assessment (FR-060, D-05, D-12). Run `just telemetry-doc` after the change.
 - [ ] T093 [P] Write tests in `internal/extproc/assessment/conditions_test.go` for each condition of the table "Conditions for automatic approval" in `spec.md`. A permanent denial gives a denial, and each other false condition gives `approval_required` (FR-041 to FR-044).
 - [ ] T096 Write the conditions in `internal/extproc/assessment/conditions.go` until T093 passes. A policy cannot disable a condition (FR-040, FR-043).
 
@@ -202,7 +203,8 @@ Phase 2e (design system) of the task template has no task, because the feature c
 ### Tests first
 
 - [ ] T118 [P] [US1] Extend `internal/extproc/server/server_test.go`. After a complete assessment, the create request has the description and the risk level of the second evaluation. The create request has no field that the request of today does not have. In the `shadow` mode, the system sends the model request and evaluates the policy a second time, and the create request has the description and the risk level of the first evaluation. In the mode `disabled`, the create request equals the request of today (FR-009, FR-035, FR-036, FR-038).
-- [ ] T088 [P] [US1] Write the example policy `examples/config/assessment-policy.rego` from `spec.md` Journey 1, step 3. Evaluate it with the OPA library against the first evaluation and the inputs of journeys 1 to 3 in a test in `internal/extproc/assessment/example_policy_test.go`. The test makes sure that each description is a constant text of the policy (FR-039).
+- [ ] T088 [P] [US1] Write `internal/extproc/assessment/example_policy_test.go`. It loads `examples/config/assessment-policy.rego` with the OPA library and evaluates it against the first evaluation and the inputs of journeys 1 to 3. It asserts the action, the description, and the risk level of each journey, and that each description is a constant text of the policy (FR-039).
+- [ ] T088b [US1] Write `examples/config/assessment-policy.rego` from `spec.md` Journey 1, step 3, until T088 passes.
 
 ### Implementation
 
@@ -226,11 +228,12 @@ The tests and the code of the conditions are T093 and T096 in Phase 2.5.
 
 - [ ] T095 [P] [US4] Extend `internal/extproc/approval/cache_test.go` for a lookup of a permanent denial. The lookup only reads. It reserves no `once` approval (D-15).
 - [ ] T095b [P] [US4] Write the table-driven test `internal/extproc/server/assessment_failure_test.go` for SC-002. Each row uses the `auto_approve` mode and a policy that allows the call. Use a minimum of 20 failure conditions: a timeout, a refusal, a missing answer, an empty answer list, a malformed body, an answer with a wrong type, a probability out of range, a wrong level count, a wrong level label, a missing level value, a wrong total of a scale, an unknown answer name, a duplicate answer name, an HTTP error, a redirect, a closed connection, a response that is too large, the limit of requests in progress, an absent model value, a missing definition, an oversized context, an error in the second evaluation, a timeout in the second evaluation, and, with the grant context enabled, a permit that expires during the model request. No row lets the call proceed (SC-002, SR-002, FR-046).
+- [ ] T095c [P] [US4] Add a delay case for SC-005 to `internal/extproc/server/assessment_failure_test.go`. Use the `auto_approve` mode. The decision double answers inside `request_timeout`, and the second evaluation returns `allow`. Measure the added delay of the call. It is at most `request_timeout` plus the policy evaluation timeout. With the defaults, that is 600 ms plus a stated tolerance (SC-005).
 
 ### Implementation
 
 - [ ] T098 [US4] Add the read-only denial lookup to `internal/extproc/approval/cache.go` until T095 passes.
-- [ ] T099 [US4] Add the automatic approval path to the approval branch in `internal/extproc/server/server.go` until T095b passes (SC-002). The sequence is the conditions, the denial lookup, the permit deadline check with the grant context enabled, and then the forward of the call. A matching permanent denial denies the call (FR-042). An expired permit gives HTTP 503 (FR-046). In the modes `shadow` and `guidance`, keep the call for a person. A call that proceeds creates no approval record (FR-041, FR-044, FR-045, DB-004).
+- [ ] T099 [US4] Add the automatic approval path to the approval branch in `internal/extproc/server/server.go` until T095b and T095c pass (SC-002, SC-005). The sequence is the conditions, the denial lookup, the permit deadline check with the grant context enabled, and then the forward of the call. A matching permanent denial denies the call (FR-042). An expired permit gives HTTP 503 (FR-046). In the modes `shadow` and `guidance`, keep the call for a person. A call that proceeds creates no approval record (FR-041, FR-044, FR-045, DB-004).
 - [ ] T100a [US4] Update `docs/guides/token-exchange-gateway.md`: the minimum agentgateway release `v1.7.0`, and the fact that in the `auto_approve` mode a call with the result `approval_required` can proceed without a pending approval and without an elicitation (FR-041, D-14).
 - [ ] T101 [US4] Run `just test-e2e-extproc`. Make sure that US4.1 to US4.3 in `tests/e2e/extproc/tool_assessment_test.go` pass. Make sure that the signal test of T056b passes with the automatic approval cases (FR-061).
 
@@ -272,22 +275,22 @@ The tests and the code of the conditions are T093 and T096 in Phase 2.5.
 
 ```mermaid
 flowchart TD
-  P0["Phase 0 refactoring T001-T003"] --> P2["Phase 2 design gates T013-T033, T122, T123"]
+  P0["Phase 0 refactoring T001-T003"] --> P2["Phase 2 design gates T013-T033, T025a, T122, T123"]
   P1["Phase 1 setup T004-T012"] --> P2
   P2 --> F["Phase 2.5 foundations T034-T053, T093, T096"]
   F --> US2["US2 T054-T063, T124"]
   US2 --> US3["US3 T064-T069"]
-  US3 --> US1["US1 T088, T118-T121"]
-  US1 --> US4["US4 T095-T101"]
+  US3 --> US1["US1 T088, T088b, T118-T121"]
+  US1 --> US4["US4 T095-T101, T095c"]
   US4 --> N["Phase 7 compliance T102-T117"]
 ```
 
 - **Phase 0 and Phase 1** have no dependency and can run at the same time. T005 comes before T007 and T007a. T002a comes before T066.
-- **Phase 2** blocks all behavior. T020 (approval) comes before the Accepted status of T014. T013, T014, and T015 change `ARCHITECTURE.md` and run one after the other. T025 comes before T026, because they change one file. T029 follows T026. T017 comes before T016 and T038.
+- **Phase 2** blocks all behavior. T020 (approval) comes before the Accepted status of T014. T013, T014, and T015 change `ARCHITECTURE.md` and run one after the other. T025a comes before T025. T025 comes before T026, because they change one file. T029 follows T026. T017 comes before T016 and T038.
 - **Phase 2.5** follows Phase 2. Each implementation task follows its test task. T037 follows T036 in one file. T038 follows T035, because the two tasks change the same files. T093 and T096 follow T053. In US2, T062 comes before T061, because T061 calls the startup event of T062, and T124 follows T062.
 - **US2 and US3** supply the request path. US2 builds it, and US3 makes it safe for failures.
-- **US1** follows US3. It gives the approver the description and the risk level of the policy. T088 and T120 do not depend on US2 and US3 and can start after Phase 2.
-- **US4** follows US1. T099 follows T095b and T098.
+- **US1** follows US3. It gives the approver the description and the risk level of the policy. T088, T088b, and T120 do not depend on US2 and US3 and can start after Phase 2.
+- **US4** follows US1. T099 follows T095b, T095c, and T098.
 - **Phase 7** follows all stories.
 
 Tasks that change `internal/extproc/server/server.go` must run one after the other: T002, T058, T060, T068, T119, T099. The same applies to `tests/e2e/extproc/tool_assessment_test.go` (T025, T026) and to `internal/extproc/approval/cache.go` (T066, T098).
@@ -304,7 +307,7 @@ T054, T055, T056a, and T056b use different test files and can run at the same ti
 
 ### User Stories 1 and 4
 
-T118 and T088 use different files and can run at the same time. T120 can run at the same time as T119. For US4, T095 and T095b can run at the same time.
+T118 and T088 use different files and can run at the same time. T088b follows T088. T120 can run at the same time as T119. For US4, T095, T095b, and T095c can run at the same time.
 
 ## Implementation Strategy
 

@@ -19,7 +19,7 @@ reads it one time at startup.
 |---|---|---|
 | `name` | string | Required while assessment is enabled. Maximum 200 characters. |
 | `description` | string | Required while assessment is enabled. Maximum 1,000 characters. |
-| `internal_domains` | list of strings | Required while assessment is enabled. 1 to 50 entries. Each entry is a lowercase DNS name. |
+| `internal_domains` | list of strings | Required while assessment is enabled. 1 to 50 entries. Each entry is a lowercase DNS name. An entry also covers its subdomains: for `example.com`, `eng.example.com` is inside, and `example.com.attacker.test` and `thirdparty.example.net` are outside. |
 
 The configuration has no key for an individual server or tool. The operator cannot describe a
 server, and cannot describe, correct, or replace a tool definition (FR-011, FR-013, FR-016).

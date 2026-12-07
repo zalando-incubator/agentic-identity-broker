@@ -137,6 +137,13 @@ Attribute values:
 | `assessment.outcome` | `automatic_approval`, `human_review`, `denied` |
 | `assessment.listing_result` | `stored`, `too_large`, `not_parsed`, `ignored` |
 
+| Listing response | `assessment.listing_result` | Stored definitions |
+|---|---|---|
+| Usable | `stored` | The tools of the page are added or replaced |
+| Larger than `max_listing_bytes` | `too_large` | All definitions of the server are removed |
+| Error status, content encoding, or a body that ExtProc cannot parse | `not_parsed` | All definitions of the server are removed |
+| No target server name in the gateway metadata | `ignored` | No change |
+
 The number of attribute combinations is constant. A target server name and a tool name are not
 metric attributes.
 

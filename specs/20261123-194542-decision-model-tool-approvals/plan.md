@@ -42,7 +42,7 @@ The contracts are in [contracts/](contracts/).
 
 **Performance Goals**: A call that the policy allows or denies gets no delay and no model request. An assessed call gets a maximum added delay of `request_timeout` (500 ms by default) and one more policy evaluation (100 ms by default). The ExtProc filter of agentgateway has no message timeout of its own, thus the deadlines of ExtProc limit the delay. A request timeout of a route or of the client can still end the call (D-15). The copy of a `tools/list` response does not delay the response. A warm local `winnow:e4b` model needed 762 to 1,247 ms, thus the documentation tells operators to measure the model latency before they set `request_timeout` (D-15).
 
-**Constraints**: A context of a maximum of 16 KiB. A listing of a maximum of 1 MiB. A maximum of 10,000 tool definitions for each instance. A maximum of 64 model requests in progress for each instance. No argument value in a log, span, or metric of the feature. Each failure keeps the call for a person or denies it.
+**Constraints**: A context of a maximum of `max_context_bytes` (16 KiB by default, 256 KiB at most), and a tool definition of a maximum of 16 KiB. A listing of a maximum of 1 MiB. A maximum of 10,000 tool definitions for each instance. A maximum of 64 model requests in progress for each instance. No argument value in a log, span, or metric of the feature. Each failure keeps the call for a person or denies it.
 
 **Scale/Scope**: 20 acceptance scenarios in four user stories. One new ExtProc package. No subcommand, no migration, no API change, and no change to the web application. Hundreds of target servers without configuration for each server.
 
@@ -267,7 +267,8 @@ Unit tests come first for each of these subjects:
 - The telemetry: the startup event, the span name with its attributes and status, the attribute set of each instrument, and no tool name in a signal of the feature.
 - The server: a batched MCP request and a request that is not MCP cause no assessment. The create request has no field that the request of today does not have (FR-038).
 - The failure conditions of SC-002: a minimum of 20 conditions in the `auto_approve` mode with a policy that allows the call. No condition lets the call proceed.
-- The configuration: defaults, each validation rule, and a missing organization value. The source order for each key with a flag: CLI flag, environment variable, YAML file, default.- The example policy: the OPA library evaluates it against the inputs of journeys 1 to 3, and each description is a constant text of the policy.
+- The configuration: defaults, each validation rule, and a missing organization value. The source order for each key with a flag: CLI flag, environment variable, YAML file, default.
+- The example policy: the OPA library evaluates it against the inputs of journeys 1 to 3, and each description is a constant text of the policy.
 
 A fuzz test covers the listing parser, because it reads data from MCP servers.
 

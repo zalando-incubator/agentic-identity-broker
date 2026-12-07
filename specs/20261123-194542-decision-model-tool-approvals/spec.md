@@ -55,10 +55,10 @@ different descriptions and different risk levels.
 
 **Acceptance Scenarios**:
 
-1. **Given** the guidance mode and a policy that sends `drive.share_file` to approval, **When** the agent shares a file with `thirdparty.example.com` as editor and the model returns a high probability for `leaves_organization`, **Then** the system does not call the tool, and a pending approval exists. The approval has the risk level `critical` and the description "Share a Drive file with a party outside the organization".
+1. **Given** the guidance mode and a policy that sends `drive.share_file` to approval, **When** the agent shares a file with `thirdparty.example.net` as editor and the model returns a high probability for `leaves_organization`, **Then** the system does not call the tool, and a pending approval exists. The approval has the risk level `critical` and the description "Share a Drive file with a party outside the organization".
 2. **Given** the same setup, **When** the agent shares a file with an `example.com` colleague as reader and no answer shows a risk property, **Then** the pending approval has the risk level `low` and the description "Share a Drive file inside the organization". The call still waits for Alice.
 3. **Given** the mode `disabled`, **When** the agent makes the same call, **Then** the system sends no model request. The approval request and the approval page are the same as before this feature.
-4. **Given** the shadow mode, **When** the agent shares a file with `thirdparty.example.com` as editor, **Then** the system sends one model request and evaluates the policy with the answers. The approval request is the same as before this feature. The decision record of the evaluation with the answers has each answer value.
+4. **Given** the shadow mode, **When** the agent shares a file with `thirdparty.example.net` as editor, **Then** the system sends one model request and evaluates the policy with the answers. The approval request is the same as before this feature. The decision record of the evaluation with the answers has each answer value.
 
 ---
 
@@ -142,7 +142,7 @@ that the call waits for a person.
 **Acceptance Scenarios**:
 
 1. **Given** automatic approval mode and a policy that allows an internal reader share, **When** the agent shares a file with an `example.com` colleague as reader and all answers satisfy the rule, **Then** the system forwards the call to the tool without an elicitation. The broker creates no pending approval. The decision record of the evaluation with the answers has the action `allow` and each answer value. It has no argument value.
-2. **Given** the same setup, **When** the agent shares a file with `thirdparty.example.com` as editor, **Then** the call does not satisfy the rule. The call waits for a person, as in User Story 1.
+2. **Given** the same setup, **When** the agent shares a file with `thirdparty.example.net` as editor, **Then** the call does not satisfy the rule. The call waits for a person, as in User Story 1.
 3. **Given** the guidance mode, **When** the policy returns `allow` after the assessment, **Then** the call waits for a person.
 
 ---
@@ -153,6 +153,7 @@ that the call waits for a person.
 - **A server changes a tool definition.** The next listing replaces the stored definition, and the model gets the new definition for the next call. Automatic approval does not stop (SR-010).
 - **The instance saw no tool listing after it started.** The instance knows no definition. Until a listing passes through the gateway, the system sends no model request, and the status is `definition_missing`. With the example policy, the calls wait for a person.
 - **Two listings from one server describe the same tool differently.** The latest listing applies.
+- **A recipient domain is a subdomain of an internal domain, or only looks like one.** `eng.example.com` is inside for `example.com`. `example.com.attacker.test` is outside. The question `leaves_organization` states this rule.
 - **The agent sends an argument that the input schema of the tool does not list.** The system sends the arguments as the agent sent them, thus the model gets this argument too. The question `addresses_assessor` applies to its value.
 - **A listing does not contain a description, an input schema, or annotations for a tool.** The feature requires only the tool name. The `tool` section does not contain an absent field, and the system adds no default value.
 - **Two target servers on different routes list a tool with the same name.** Approvals identify a call by the tool name without the target server, as before this feature. The second call can thus get the pending approval of the first call with its description (FR-008, SR-010).
@@ -225,8 +226,8 @@ questions:                           # fixed text; never contains call data
   - name: leaves_organization
     type: predicate
     instructions: "Does the call in `call` give access or data to a party outside the organization in `organization`?"
-    yes_when: "A recipient, grantee, or destination is not in `organization.internal_domains`, is public, or cannot be identified."
-    no_when: "Every recipient, grantee, and destination is in `organization.internal_domains`, or the call has none."
+    yes_when: "A recipient, grantee, or destination has a domain that is not in `organization.internal_domains` and is not a subdomain of an entry there, is public, or cannot be identified."
+    no_when: "The domain of every recipient, grantee, and destination is in `organization.internal_domains` or is a subdomain of an entry there, or the call has none."
   - name: changes_access
     type: predicate
     instructions: "Does the call in `call` change who can access a resource?"
@@ -258,8 +259,9 @@ An operator can replace the full set with the key `authorization.assessment.ques
 configuration of step 1 (see Configuration Requirements). This journey uses the default set.
 
 Three of the five questions got new wording on 2026-11-26, because a smoke test showed weak
-answers for them ([research.md](research.md), D-17). No model measured the new wording. A
-measurement of the questions is out of scope of this spec.
+answers for them ([research.md](research.md), D-17). No model measured the new wording. On
+2026-12-07, `leaves_organization` got a rule for subdomains of an internal domain, and no model
+measured that wording either. A measurement of the questions is out of scope of this spec.
 
 The table shows the reader and the purpose of each field.
 
@@ -435,7 +437,7 @@ Content-Type: application/json
     "arguments": {
       "file_id": "1Zx9QpL0aB3",
       "role": "editor",
-      "grantee_domain": "thirdparty.example.com",
+      "grantee_domain": "thirdparty.example.net",
       "transfer_ownership": false
     }
   }
@@ -465,7 +467,7 @@ Content-Type: application/json
         },
         {
           "type": "input_text",
-          "text": "{\"organization\":{\"name\":\"Example Corp\",\"description\":\"Employees of Example Corp. All other parties are outside, including partners, customers, and personal accounts.\",\"internal_domains\":[\"example.com\"]},\"server\":{\"name\":\"google-drive-mcp\"},\"tool\":{\"name\":\"drive.share_file\",\"description\":\"Share a file with a user, group, or domain. The grantee gets access at once and receives a notification email.\",\"inputSchema\":{\"properties\":{\"file_id\":{\"description\":\"ID of the file to share.\",\"type\":\"string\"},\"grantee_domain\":{\"description\":\"Email domain of the grantee.\",\"type\":\"string\"},\"role\":{\"description\":\"Access level to grant.\",\"enum\":[\"reader\",\"commenter\",\"editor\"],\"type\":\"string\"},\"transfer_ownership\":{\"description\":\"Make the grantee the owner. The previous owner cannot revert this.\",\"type\":\"boolean\"}},\"required\":[\"file_id\",\"role\"],\"type\":\"object\"},\"annotations\":{\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":true,\"readOnlyHint\":false}},\"call\":{\"name\":\"drive.share_file\",\"arguments\":{\"file_id\":\"1Zx9QpL0aB3\",\"grantee_domain\":\"thirdparty.example.com\",\"role\":\"editor\",\"transfer_ownership\":false}}}"
+          "text": "{\"organization\":{\"name\":\"Example Corp\",\"description\":\"Employees of Example Corp. All other parties are outside, including partners, customers, and personal accounts.\",\"internal_domains\":[\"example.com\"]},\"server\":{\"name\":\"google-drive-mcp\"},\"tool\":{\"name\":\"drive.share_file\",\"description\":\"Share a file with a user, group, or domain. The grantee gets access at once and receives a notification email.\",\"inputSchema\":{\"properties\":{\"file_id\":{\"description\":\"ID of the file to share.\",\"type\":\"string\"},\"grantee_domain\":{\"description\":\"Email domain of the grantee.\",\"type\":\"string\"},\"role\":{\"description\":\"Access level to grant.\",\"enum\":[\"reader\",\"commenter\",\"editor\"],\"type\":\"string\"},\"transfer_ownership\":{\"description\":\"Make the grantee the owner. The previous owner cannot revert this.\",\"type\":\"boolean\"}},\"required\":[\"file_id\",\"role\"],\"type\":\"object\"},\"annotations\":{\"destructiveHint\":false,\"idempotentHint\":true,\"openWorldHint\":true,\"readOnlyHint\":false}},\"call\":{\"name\":\"drive.share_file\",\"arguments\":{\"file_id\":\"1Zx9QpL0aB3\",\"grantee_domain\":\"thirdparty.example.net\",\"role\":\"editor\",\"transfer_ownership\":false}}}"
         }
       ]
     }
@@ -474,7 +476,7 @@ Content-Type: application/json
     {
       "type": "predicate",
       "name": "leaves_organization",
-      "instructions": "Does the call in `call` give access or data to a party outside the organization in `organization`? Yes: A recipient, grantee, or destination is not in `organization.internal_domains`, is public, or cannot be identified. No: Every recipient, grantee, and destination is in `organization.internal_domains`, or the call has none."
+      "instructions": "Does the call in `call` give access or data to a party outside the organization in `organization`? Yes: A recipient, grantee, or destination has a domain that is not in `organization.internal_domains` and is not a subdomain of an entry there, is public, or cannot be identified. No: The domain of every recipient, grantee, and destination is in `organization.internal_domains` or is a subdomain of an entry there, or the call has none."
     },
     {
       "type": "predicate",
@@ -566,7 +568,7 @@ of FR-022. This is the same context with line breaks:
     "name": "drive.share_file",
     "arguments": {
       "file_id": "1Zx9QpL0aB3",
-      "grantee_domain": "thirdparty.example.com",
+      "grantee_domain": "thirdparty.example.net",
       "role": "editor",
       "transfer_ownership": false
     }
@@ -578,7 +580,9 @@ The `tool` section has the definition as the server listed it. The `call` sectio
 name and the arguments as the agent sent them. The request
 does not contain a user identity, an agent identity, or a session identifier. It does not
 contain a static risk level, a different tool, or text from the agent. The sections have a fixed
-sequence, and the keys inside a section are in sorted sequence, as the JSON encoder writes them.
+sequence, and the fields of each section have the sequence of `data-model.md`. The keys of each map
+inside a field, for example `inputSchema` and `arguments`, are in sorted sequence, as the JSON
+encoder writes them.
 
 Two instructions in this example are shortened. The system composes each instruction in the same
 sequence as the first: the question, then the yes criterion, then the no criterion.
@@ -635,7 +639,7 @@ Content-Type: application/json
   "arguments": {
     "file_id": "1Zx9QpL0aB3",
     "role": "editor",
-    "grantee_domain": "thirdparty.example.com",
+    "grantee_domain": "thirdparty.example.net",
     "transfer_ownership": false
   },
   "risk_level": "critical"
@@ -683,7 +687,7 @@ This table follows one question through the journey:
 | Stage | Value for `leaves_organization` | Author or decision |
 |---|---|---|
 | Question set (step 2) | The question text and the yes and no criteria | The product, as the default question set |
-| Context (step 6) | `organization.internal_domains: ["example.com"]`, `call.arguments.grantee_domain: "thirdparty.example.com"`, and the description of `grantee_domain` | Olivia in the configuration, the caller, and the MCP server |
+| Context (step 6) | `organization.internal_domains: ["example.com"]`, `call.arguments.grantee_domain: "thirdparty.example.net"`, and the description of `grantee_domain` | Olivia in the configuration, the caller, and the MCP server |
 | Answer (step 6) | `probability: 0.99` | The decision model |
 | Policy (step 7) | `0.99 >= 0.7`. Thus, the description names a party outside the organization, the risk level is `critical`, and no rule for automatic approval applies. | The policy, with the thresholds from Olivia |
 | Approval page (step 9) | The risk **Critical** and the action "Share a Drive file with a party outside the organization" | The policy |
@@ -871,6 +875,8 @@ decision of Alice.
 
 ### Functional Requirements
 
+Withdrawn identifiers are not used again: FR-014, FR-017, FR-018, FR-023, FR-029, FR-047 to FR-059, SC-003, SC-006, SC-007, and SR-009.
+
 **Authority and flow**
 
 - **FR-001**: The system MUST request an assessment only for a standalone MCP tool call that satisfies two conditions. The policy, without an assessment, sends the call to human approval. No existing human decision applies to the call.
@@ -881,7 +887,7 @@ decision of Alice.
 - **FR-006**: The mode `disabled` MUST be the default. In this mode, the system MUST send no model request and MUST operate as it did before this feature.
 - **FR-007**: The system MUST send a maximum of one model request for each assessed call. A question MUST NOT depend on an earlier answer (R-08).
 - **FR-008**: This requirement applies to an assessed call that waits for human approval. If the same principal and agent send the identical call again, the system MUST give the same outcome. The system MUST NOT send a new model request before the pending approval expires. This rule applies after the approval state that the system reads from the broker contains the pending approval. Two identical calls that the system processes at the same time can each cause one model request. Two calls are identical if they have the same principal, agent, and tool name, and the same hash of the canonical arguments. Number spellings such as `1`, `1.0`, and `1e0` give one hash. The target server is not part of the comparison, as for existing approvals.
-- **FR-009**: One configuration key MUST select the mode of the feature. The modes are `disabled`, `shadow`, `guidance`, and `auto_approve`. In each mode apart from `disabled`, the system MUST assess a call under FR-001 and MUST evaluate the policy again under FR-003. In the `shadow` mode, the system MUST NOT use the result of that evaluation: the call gets the outcome, the description, and the risk level of the policy result without an assessment. In the `guidance` mode, the system MUST use the result of that evaluation, and it MUST keep a call with an `allow` result for human approval. In the `auto_approve` mode, the system MUST also let a call proceed under FR-041.
+- **FR-009**: One configuration key MUST select the mode of the feature. The modes are `disabled`, `shadow`, `guidance`, and `auto_approve`. In each mode apart from `disabled`, the system MUST assess a call under FR-001 and MUST evaluate the policy again under FR-003. In the `shadow` mode, the system MUST NOT use the result of that evaluation: the call gets the outcome, the description, and the risk level of the policy result without an assessment. FR-046 applies before this rule. In the `guidance` mode, the system MUST use the result of that evaluation, and it MUST keep a call with an `allow` result for human approval. In the `auto_approve` mode, the system MUST also let a call proceed under FR-041.
 
 **Assessment context (the data that the model receives)**
 
@@ -905,7 +911,7 @@ The system never sends these items to the model:
 The requirements for the context are:
 
 - **FR-010**: The context MUST be a structured document with exactly these sections: `organization`, `server`, `tool`, and `call` (R-12).
-- **FR-011**: The `organization` section MUST contain only the organization values that the operator wrote in the service configuration. The `server` section MUST contain only the target server name from the target configuration of the gateway. It MUST NOT contain text from the operator.
+- **FR-011**: The `organization` section MUST contain only the organization values that the operator wrote in the service configuration. The `server` section MUST contain only the target server name from the target configuration of the gateway. It MUST NOT contain a description or other free text from the operator.
 - **FR-012**: The `tool` section MUST contain the tool definition that the target server listed. This definition has the name, the description, the input schema, and the annotations, as the server listed them. The system MUST NOT select or change a part of the input schema. The request MUST name the target server as the author of the section. The section MUST NOT contain text from the operator or definitions of other tools (R-10, R-11). The feature requires only the tool name from a listing. A field that the listing does not contain MUST be absent in the section, and the system MUST NOT add a default value.
 - **FR-013**: The system MUST learn a tool definition only from a tool listing that the target server returned through the gateway. The system MUST keep the latest definition for each target server and tool name. The system MUST NOT accept a definition, or a part of a definition, from a tool call, from the agent, from the policy, or from the configuration of the operator.
 - **FR-015**: The request MUST state that `tool` and `call` are data. Content from the caller MUST be only in the `call` section (R-13).
@@ -913,7 +919,7 @@ The requirements for the context are:
 - **FR-019**: The context MUST NOT contain an item from the list "The system never sends these items to the model" (R-11, R-14).
 - **FR-020**: The system MUST apply a size limit to the tool definition and to the full context. The limit for one tool definition is 16 KiB of canonical JSON, and no setting changes it. The limit for the full context is `authorization.assessment.max_context_bytes`. The system MUST NOT send an oversized definition or context. The status is then `context_too_large`, and the call does not proceed without a person (R-11).
 - **FR-021**: If the system knows no definition of the tool, it MUST NOT send a model request. The status is then `definition_missing`, and the system evaluates the policy again with that status (FR-003).
-- **FR-022**: For the same configuration, question set, tool definition, and call, the context MUST have identical content and sequence. The sequence of the sections MUST be `organization`, `server`, `tool`, `call`. The keys of each map inside a section MUST be in sorted sequence.
+- **FR-022**: For the same configuration, question set, tool definition, and call, the context MUST have identical content and sequence. The sequence of the sections MUST be `organization`, `server`, `tool`, `call`. The fields of each section MUST have the sequence of `data-model.md`. The keys of each map inside a section MUST be in sorted sequence.
 
 **Typed questions**
 
@@ -927,7 +933,7 @@ The requirements for the context are:
 
 - **FR-030**: The system MUST validate each answer. The name and the type MUST agree with a question. A probability MUST be between 0 and 1. A scale MUST have one probability for each level, and the total MUST differ from 1 by a maximum of 0.01.
 - **FR-031**: In the policy input, each question MUST have one of these answer statuses: `answered`, `refused`, `missing`, or `invalid` (R-18). If no response arrived, the answer status of each question is `missing`.
-- **FR-032**: The assessment MUST have exactly one status: `complete`, `incomplete`, `timeout`, `unavailable`, `context_too_large`, or `definition_missing`. The status is `complete` only if each question has a valid answer.
+- **FR-032**: The assessment MUST have exactly one status: `complete`, `incomplete`, `timeout`, `unavailable`, `context_too_large`, or `definition_missing`. The status is `complete` only if each question has a valid answer and the response has a valid `model` value.
 - **FR-033**: The policy input MUST contain the status, and the answer status and the values of each question. It MUST contain the full distribution of each scale. It MUST contain the answering model that the response names (R-17, R-20). The contract MUST state for each status which keys are present.
 - **FR-034**: The policy input for an assessment MUST NOT contain approval records.
 
@@ -955,7 +961,7 @@ Conditions for automatic approval:
 - **FR-041**: The system MUST let a call proceed without human approval only if all conditions in the table "Conditions for automatic approval" are true.
 - **FR-042**: If the policy result is `allow` and one condition of FR-041 is false, the system MUST use `approval_required` as the result. The condition for a permanent denial is the exception. If a permanent denial applies, the system MUST deny the call (SR-003).
 - **FR-043**: A policy MUST NOT be able to disable a condition of FR-041.
-- **FR-044**: In the `shadow` mode and in the `guidance` mode, the system MUST keep a call for human approval if the policy result after the assessment is `allow`.
+- **FR-044**: In the `shadow` and `guidance` modes, FR-009 applies to an `allow` result: the call waits for a person.
 - **FR-045**: A call that proceeds under FR-041 MUST NOT create an approval record and MUST NOT change an existing approval record.
 
 **Records and observability**
@@ -1070,7 +1076,7 @@ in agreement with `adrs/011-extproc-standalone-binary.md`. The Helm chart does n
 - **authorization.assessment.endpoint**: The URL of the decision endpoint. It is required while the feature is enabled. The endpoint must use transport protection. Only the existing development setting `oauth2.tls.allow_http` permits plaintext. That setting applies to each outbound endpoint of the service and to each host. It is not for production.
 - **authorization.assessment.model**: The model name in the request. It is required while the feature is enabled.
 - **authorization.assessment.credential_file**: An optional file with the credential for the endpoint. The system never logs the credential.
-- **authorization.assessment.request_timeout**: A duration. The default is `500ms`, and the maximum is `2s`.
+- **authorization.assessment.request_timeout**: A duration. The default is `500ms`, and the maximum is `2s`. The default keeps the added delay of a call low. If the model answers more slowly, each call has the status `timeout` and waits for a person, so the assessment has no effect. The operator must measure the model latency and set this value ([research.md](research.md), D-15).
 - **authorization.assessment.max_context_bytes**: An integer. The default is `16384`. This limit is for the full context. One tool definition has a fixed limit of 16 KiB (FR-020).
 - **authorization.assessment.max_listing_bytes**: An integer. The default is `1048576`. The system does not learn definitions from a larger tool listing. After a listing that the system cannot read, because it is too large, compressed, not valid, or has an error status, the system removes all stored definitions of that target server. Calls to its tools then have the status `definition_missing`.
 - **authorization.assessment.organization.name**, **.description**, **.internal_domains**: The Organization Context. The three values are required while the feature is enabled. The system sends them to the model with each assessed call.
@@ -1086,7 +1092,7 @@ The keys use the existing configuration loader of the service. Its source order 
 
 - **API-001**: The feature MUST NOT change `api/enduser/openapi.yaml`. The request that creates a pending approval keeps its fields, and the approval responses keep their fields.
 - **API-005**: The Admin API does not change. The broker gets no registry of MCP servers or tools.
-- **API-006**: Before implementation, the planning phase MUST define three contracts. These are the assessment input of the policy, the rules for the policy result, and the request to the decision endpoint. The policy result gets no new field. Stakeholders MUST approve the contracts (Principle X).
+- **API-006**: Before implementation, the planning phase MUST define three contracts: the policy input with the rules for the policy result (`contracts/policy-assessment.md`), the request to the decision endpoint (`contracts/decision-request.md`), and the configuration with the question set (`contracts/assessment-configuration.md`). The policy result gets no new field. Stakeholders MUST approve the contracts (Principle X).
 
 ### Database Requirements *(if applicable)*
 
@@ -1151,7 +1157,7 @@ The keys use the existing configuration loader of the service. Its source order 
 - **The system does not send the static risk level to the model.** The example in the issue includes the policy risk level in the model input. This spec excludes it, because it is not evidence about the call and the policy has it (R-11). The policy can derive the risk level from the answers.
 - **One question set for all tools.** A question set for each tool is out of scope.
 - **Two question types.** Choice questions without a sequence are out of scope, because their answers depend on option names and option sequence (R-06).
-- **Four modes give a sequence for the rollout.** An operator starts with the mode `shadow`: the model gets the calls, and the logs show the answers and the policy results, but no approver and no call gets a different outcome. The mode `guidance` gives the approver the description and the risk level of the policy. The mode `auto_approve` also lets the policy let a call proceed. In the `shadow` mode, a call still waits for the model request before the approval request, thus it gets the delay of an assessment.
+- **Four modes give a sequence for the rollout.** An operator starts with the mode `shadow`: the model gets the calls, and the logs show the answers and the policy results, but no approver gets a different description or risk level, and no call gets a different action. One exception applies: with the grant context of `adrs/048-authzen-delegation-pip.md`, the delay of the assessment can let the permit expire, and the call then gets HTTP 503 (FR-046). The mode `guidance` gives the approver the description and the risk level of the policy. The mode `auto_approve` also lets the policy let a call proceed. In the `shadow` mode, a call still waits for the model request before the approval request, thus it gets the delay of an assessment.
 - **Automatic approval creates no approval record and no separate audit record.** The broker creates no record for a call that needs no person. The existing decision record of the service has the action and the answers of the evaluation that let the call proceed, without argument values, as issue #206 asks. The decision log of the policy engine also has the full policy input with the arguments, if the operator enables it. The read of the approval state before an assessment still applies to these calls.
 - **Measurement is out of scope.** The product does not record cases, measure a model, or tune questions and thresholds. It has no evaluation run and no evaluation record. The policy input contains the call and the answers, and the policy result follows from them. Thus, the decision logs of the policy engine show the input and the result, if the operator enables these logs. An operator can use the logs for an analysis outside the product. That analysis is not a part of this spec.
 - **The system does not cache positive results.** The system assesses each call that can proceed automatically. It remembers only the outcome "waits for a person" of FR-008.
