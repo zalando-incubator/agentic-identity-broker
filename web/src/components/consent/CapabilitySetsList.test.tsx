@@ -64,13 +64,13 @@ describe('CapabilitySetsList', () => {
         onSelectionChange={onSelectionChange}
       />,
     );
-    expect(onSelectionChange).toHaveBeenLastCalledWith(fullSelection);
+    expect(onSelectionChange.mock.lastCall?.[0]).toEqual(fullSelection);
     expect(readOnlySwitch()).not.toBeChecked();
     expect(radio('GitHub Repositories', 'Full')).toHaveAttribute('aria-checked', 'true');
 
     fireEvent.click(readOnlySwitch());
     expect(readOnlySwitch()).toBeChecked();
-    expect(onSelectionChange).toHaveBeenLastCalledWith({
+    expect(onSelectionChange.mock.lastCall?.[0]).toEqual({
       github: ['read-repos'],
       incidents: ['view-incidents'],
       slack: ['post-updates'],
@@ -80,7 +80,41 @@ describe('CapabilitySetsList', () => {
 
     fireEvent.click(readOnlySwitch());
     expect(readOnlySwitch()).not.toBeChecked();
-    expect(onSelectionChange).toHaveBeenLastCalledWith(fullSelection);
+    expect(onSelectionChange.mock.lastCall?.[0]).toEqual(fullSelection);
+  });
+
+  it('turns Read-only mode on for sets whose presets are equal and reports the choice', () => {
+    const reports = set('reports', 'Reports', 'mandatory', [
+      cap('view-reports', 'View reports', true, 'optional', 'reports'),
+    ]);
+    const onSelectionChange = vi.fn();
+    render(
+      <CapabilitySetsList
+        permissionSets={[reports]}
+        initialSelection={{ reports: ['view-reports'] }}
+        onSelectionChange={onSelectionChange}
+      />,
+    );
+    expect(readOnlySwitch()).not.toBeChecked();
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ reports: ['view-reports'] }, false);
+
+    fireEvent.click(readOnlySwitch());
+    expect(readOnlySwitch()).toBeChecked();
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ reports: ['view-reports'] }, true);
+  });
+
+  it('starts with Read-only mode on when the stored grant chose it', () => {
+    const reports = set('reports', 'Reports', 'mandatory', [
+      cap('view-reports', 'View reports', true, 'optional', 'reports'),
+    ]);
+    render(
+      <CapabilitySetsList
+        permissionSets={[reports]}
+        initialSelection={{ reports: ['view-reports'] }}
+        initialReadOnly
+      />,
+    );
+    expect(readOnlySwitch()).toBeChecked();
   });
 
   it('keeps the switch on without Partly when a set keeps a mandatory write capability', () => {
@@ -127,7 +161,7 @@ describe('CapabilitySetsList', () => {
     );
     expect(screen.queryByRole('switch', { name: 'Toggle GitHub Repositories' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('switch', { name: 'Toggle Slack Notifications' }));
-    expect(onSelectionChange).toHaveBeenLastCalledWith({
+    expect(onSelectionChange.mock.lastCall?.[0]).toEqual({
       github: fullSelection.github,
       incidents: fullSelection.incidents,
     });
@@ -135,7 +169,7 @@ describe('CapabilitySetsList', () => {
     expect(screen.queryByText('Keeps write access')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('switch', { name: 'Toggle Slack Notifications' }));
-    expect(onSelectionChange).toHaveBeenLastCalledWith(fullSelection);
+    expect(onSelectionChange.mock.lastCall?.[0]).toEqual(fullSelection);
   });
 
   it('shows no service name or scope on the permissions card', () => {

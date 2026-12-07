@@ -29,7 +29,10 @@ export interface CapabilitySetsListProps {
   permissionSets: ResolvedPermissionSetEntry[];
   /** Selection the list starts from when it mounts */
   initialSelection: CapabilitySelections;
-  onSelectionChange?: (selection: CapabilitySelections) => void;
+  /** Whether Read-only mode starts on where the selection alone cannot tell (equal presets) */
+  initialReadOnly?: boolean;
+  /** Receives the selection and whether the user has Read-only mode on */
+  onSelectionChange?: (selection: CapabilitySelections, readOnlyChosen: boolean) => void;
   agentName?: string;
   requestedServices?: RequestedServiceEntry[];
   onRequestedServiceRetry?: () => void;
@@ -44,6 +47,7 @@ const PartlyIcon = () => (
 export const CapabilitySetsList: React.FC<CapabilitySetsListProps> = ({
   permissionSets,
   initialSelection,
+  initialReadOnly = false,
   onSelectionChange,
   agentName = 'This agent',
   requestedServices = [],
@@ -51,21 +55,23 @@ export const CapabilitySetsList: React.FC<CapabilitySetsListProps> = ({
 }) => {
   const headingId = useId();
   const [selection, setSelection] = useState<CapabilitySelections>(initialSelection);
+  const [readOnlyChosen, setReadOnlyChosen] = useState(initialReadOnly);
 
   const hasMountEmitted = useRef(false);
   useEffect(() => {
     if (hasMountEmitted.current || !onSelectionChange) return;
     hasMountEmitted.current = true;
-    onSelectionChange(selection);
+    onSelectionChange(selection, readOnlyChosen);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const change = (next: CapabilitySelections) => {
+  const change = (next: CapabilitySelections, nextReadOnly = readOnlyChosen) => {
     setSelection(next);
-    onSelectionChange?.(next);
+    setReadOnlyChosen(nextReadOnly);
+    onSelectionChange?.(next, nextReadOnly);
   };
 
-  const mode = readOnlyModeState(permissionSets, selection);
+  const mode = readOnlyModeState(permissionSets, selection, readOnlyChosen);
   const orderedSets = [
     ...permissionSets.filter((entry) => entry.requirement_type === 'mandatory'),
     ...permissionSets.filter((entry) => entry.requirement_type === 'optional'),
@@ -95,7 +101,7 @@ export const CapabilitySetsList: React.FC<CapabilitySetsListProps> = ({
           ? (included) =>
               change(
                 included
-                  ? includeSet(permissionSets, selection, entry)
+                  ? includeSet(permissionSets, selection, entry, readOnlyChosen)
                   : excludeSet(selection, entry),
               )
           : undefined
@@ -114,7 +120,7 @@ export const CapabilitySetsList: React.FC<CapabilitySetsListProps> = ({
         <p className="text-sm text-neutral-600">Review what this agent may do on your behalf.</p>
         <Switch
           checked={mode === 'on'}
-          onChange={(on) => change(applyReadOnlyMode(permissionSets, selection, on))}
+          onChange={(on) => change(applyReadOnlyMode(permissionSets, selection, on), on)}
           label="Read-only mode"
           status={
             mode === 'partly' && (

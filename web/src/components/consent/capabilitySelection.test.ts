@@ -11,7 +11,9 @@ import {
   hasDistinctPresets,
   includeSet,
   initialCapabilitySelection,
+  initialReadOnlyMode,
   isFixedAtApproval,
+  normalizeCapabilitySelection,
   keepsWriteAccess,
   readOnlyModeState,
   readOnlyPreset,
@@ -117,6 +119,11 @@ describe('Read-only Mode state', () => {
 
   it('is off when every included set has equal presets', () => {
     expect(readOnlyModeState([slack], { slack: ['post-updates'] })).toBe('off');
+  });
+
+  it('follows the chosen mode when every included set has equal presets', () => {
+    expect(readOnlyModeState([slack], { slack: ['post-updates'] }, true)).toBe('on');
+    expect(readOnlyModeState([workspace], { workspace: workspaceFull }, true)).toBe('off');
   });
 
   it('is on when a set keeps a mandatory write capability at its read-only preset', () => {
@@ -285,6 +292,30 @@ describe('request body', () => {
     ).toEqual({ reports: { intent: 'read_only' } });
   });
 
+  it('posts Read-only intent for equal presets once Read-only mode was chosen', () => {
+    const readOnlyOnly = set('reports', 'optional', [cap('view-reports', 'Reports', true)]);
+    const selection = applyReadOnlyMode([readOnlyOnly], { reports: ['view-reports'] }, true);
+    expect(capabilityGrantRequest([readOnlyOnly], selection, null, true)).toEqual({
+      reports: { intent: 'read_only' },
+    });
+  });
+
+  it('names a mandatory service that no selected capability of a set uses', () => {
+    expect(
+      capabilitySelectionErrors(opsSets, { github: ['read-repos'], slack: ['post-updates'] }, {
+        slack: 'Slack',
+        pagerduty: 'PagerDuty',
+      }),
+    ).toEqual([]);
+    const ops = set('ops', 'mandatory', [
+      cap('read-repos', 'Repositories', true, 'optional', ['github']),
+      cap('page', 'Incidents', false, 'optional', ['pagerduty']),
+    ]);
+    expect(capabilitySelectionErrors([ops], { ops: ['read-repos'] }, { pagerduty: 'PagerDuty' })).toEqual([
+      'Choose a capability that uses PagerDuty in ops.',
+    ]);
+  });
+
   it('reports a mandatory set without any capability', () => {
     expect(capabilitySelectionErrors(opsSets, { github: [] })).toEqual([
       'Choose at least one capability for github.',
@@ -317,6 +348,38 @@ describe('initial selection', () => {
     expect(initialCapabilitySelection([github, incidents], {})).toEqual({
       github: fullPreset(github),
     });
+  });
+});
+
+describe('restoring a selection', () => {
+  it('drops unknown sets and capabilities no longer offered, and adds mandatory ones', () => {
+    expect(
+      normalizeCapabilitySelection([workspace, incidents], {
+        workspace: ['edit-events', 'retired'],
+        incidents: ['retired'],
+        removed: ['view-events'],
+      }),
+    ).toEqual({ workspace: ['view-events', 'edit-events'] });
+  });
+
+  it('starts a mandatory set missing from the selection at Full', () => {
+    expect(normalizeCapabilitySelection([github], {})).toEqual({ github: fullPreset(github) });
+  });
+});
+
+describe('initial Read-only mode', () => {
+  it('is chosen when every included set stores Read-only intent', () => {
+    expect(
+      initialReadOnlyMode({ reports: ['view-reports'] }, {
+        reports: { intent: 'read_only', resolved_capability_ids: ['view-reports'] },
+      }),
+    ).toBe(true);
+    expect(
+      initialReadOnlyMode({ reports: ['view-reports'] }, {
+        reports: { intent: 'full', resolved_capability_ids: ['view-reports'] },
+      }),
+    ).toBe(false);
+    expect(initialReadOnlyMode({ reports: ['view-reports'] }, null)).toBe(false);
   });
 });
 

@@ -73,15 +73,35 @@ function includedSets(sets: ResolvedPermissionSetEntry[], selection: CapabilityS
   return sets.filter((set) => selection[setId(set)] !== undefined);
 }
 
-/** Off wins when every included set's presets are equal. */
+/**
+ * When every included set is at both presets, as when its presets are equal, the selection
+ * cannot tell the modes apart and the user's choice decides: readOnlyChosen.
+ */
 export function readOnlyModeState(
   sets: ResolvedPermissionSetEntry[],
   selection: CapabilitySelections,
+  readOnlyChosen = false,
 ): ReadOnlyModeState {
   const included = includedSets(sets, selection);
-  if (included.every((set) => sameIds(selection[setId(set)], fullPreset(set)))) return 'off';
-  if (included.every((set) => sameIds(selection[setId(set)], readOnlyPreset(set)))) return 'on';
+  const atFull = included.every((set) => sameIds(selection[setId(set)], fullPreset(set)));
+  const atReadOnly = included.every((set) => sameIds(selection[setId(set)], readOnlyPreset(set)));
+  if (atFull && atReadOnly) return readOnlyChosen && included.length > 0 ? 'on' : 'off';
+  if (atFull) return 'off';
+  if (atReadOnly) return 'on';
   return 'partly';
+}
+
+/** Read-only mode starts on when every included set stores Read-only intent. */
+export function initialReadOnlyMode(
+  selection: CapabilitySelections,
+  stored: Record<string, CapabilitySelection> | null | undefined,
+): boolean {
+  const included = Object.keys(selection);
+  return (
+    !!stored &&
+    included.length > 0 &&
+    included.every((id) => stored[id]?.intent === 'read_only')
+  );
 }
 
 export function applyReadOnlyMode(
@@ -140,8 +160,9 @@ export function includeSet(
   sets: ResolvedPermissionSetEntry[],
   selection: CapabilitySelections,
   set: ResolvedPermissionSetEntry,
+  readOnlyChosen = false,
 ): CapabilitySelections {
-  const mode = readOnlyModeState(sets, selection);
+  const mode = readOnlyModeState(sets, selection, readOnlyChosen);
   const hasIncluded = includedSets(sets, selection).length > 0;
   return {
     ...selection,
@@ -166,15 +187,16 @@ export function servicesToConnect(
 /**
  * A set at its read-only preset is sent as Read-only intent, so a write capability added
  * later is never granted, even where the Read-only and Full presets are equal and Read-only
- * mode is on or the stored grant already holds Read-only intent. A set at Full is sent as Full
- * intent; any other selection as explicit capability IDs.
+ * mode is on (readOnlyChosen) or the stored grant already holds Read-only intent. A set at
+ * Full is sent as Full intent; any other selection as explicit capability IDs.
  */
 export function capabilityGrantRequest(
   sets: ResolvedPermissionSetEntry[],
   selection: CapabilitySelections,
   stored?: Record<string, CapabilitySelection> | null,
+  readOnlyChosen = false,
 ): Record<string, CapabilitySelectionRequest> {
-  const mode = readOnlyModeState(sets, selection);
+  const mode = readOnlyModeState(sets, selection, readOnlyChosen);
   const request: Record<string, CapabilitySelectionRequest> = {};
   for (const set of includedSets(sets, selection)) {
     const ids = selection[setId(set)];
@@ -191,44 +213,78 @@ export function capabilityGrantRequest(
   return request;
 }
 
+/**
+ * mandatoryServices maps the services the agent's requirements make mandatory to their names. A
+ * set that offers a capability for one of them must keep one selected, as the server requires.
+ */
 export function capabilitySelectionErrors(
   sets: ResolvedPermissionSetEntry[],
   selection: CapabilitySelections,
+  mandatoryServices: Record<string, string> = {},
 ): string[] {
   const included = includedSets(sets, selection);
   if (sets.length > 0 && included.length === 0) {
     return ['Please select at least one permission set'];
   }
-  return included
-    .filter((set) => selection[setId(set)].length === 0)
-    .map((set) => `Choose at least one capability for ${set.permission_set.name}.`);
+  const errors: string[] = [];
+  for (const set of included) {
+    const chosen = new Set(selection[setId(set)]);
+    if (chosen.size === 0) {
+      errors.push(`Choose at least one capability for ${set.permission_set.name}.`);
+      continue;
+    }
+    for (const [serviceId, name] of Object.entries(mandatoryServices)) {
+      const uses = (capability: CapabilityOffer) => capability.service_ids.includes(serviceId);
+      const supplied = offered(set).filter(uses);
+      if (supplied.length > 0 && !supplied.some((capability) => chosen.has(capability.id))) {
+        errors.push(`Choose a capability that uses ${name} in ${set.permission_set.name}.`);
+      }
+    }
+  }
+  return errors;
+}
+
+/**
+ * Fits a selection made earlier, such as one kept across a login, to the current offer: sets
+ * and capabilities no longer offered drop out, mandatory capabilities are added, and a
+ * mandatory set missing from it starts at Full.
+ */
+export function normalizeCapabilitySelection(
+  sets: ResolvedPermissionSetEntry[],
+  selection: CapabilitySelections,
+): CapabilitySelections {
+  const normalized: CapabilitySelections = {};
+  for (const set of sets) {
+    const id = setId(set);
+    const granted = selection[id];
+    if (!granted) {
+      if (set.requirement_type === 'mandatory') normalized[id] = fullPreset(set);
+      continue;
+    }
+    const mandatory = offered(set).filter(isMandatory).map((capability) => capability.id);
+    const ids = inSetOrder(set, [...granted, ...mandatory]);
+    if (ids.length > 0 || set.requirement_type === 'mandatory') normalized[id] = ids;
+  }
+  return normalized;
 }
 
 /**
  * First consent starts every set at Full. A stored grant is rebuilt from its capability
- * selections: capabilities no longer offered drop out and mandatory ones are added.
+ * selections through normalizeCapabilitySelection.
  */
 export function initialCapabilitySelection(
   sets: ResolvedPermissionSetEntry[],
   stored: Record<string, CapabilitySelection> | null | undefined,
 ): CapabilitySelections {
-  const selection: CapabilitySelections = {};
-  for (const set of sets) {
-    const id = setId(set);
-    if (!stored) {
-      selection[id] = fullPreset(set);
-      continue;
-    }
-    const granted = stored[id];
-    if (!granted) {
-      if (set.requirement_type === 'mandatory') selection[id] = fullPreset(set);
-      continue;
-    }
-    const mandatory = offered(set).filter(isMandatory).map((capability) => capability.id);
-    const ids = inSetOrder(set, [...granted.resolved_capability_ids, ...mandatory]);
-    if (ids.length > 0 || set.requirement_type === 'mandatory') selection[id] = ids;
+  if (!stored) {
+    return Object.fromEntries(sets.map((set) => [setId(set), fullPreset(set)]));
   }
-  return selection;
+  return normalizeCapabilitySelection(
+    sets,
+    Object.fromEntries(
+      Object.entries(stored).map(([id, granted]) => [id, granted.resolved_capability_ids]),
+    ),
+  );
 }
 
 export interface CapabilityGroup {
