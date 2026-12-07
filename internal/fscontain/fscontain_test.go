@@ -47,7 +47,7 @@ func TestOpenDir(t *testing.T) {
 	t.Run("a missing directory is unreadable", func(t *testing.T) {
 		_, err := OpenDir(filepath.Join(t.TempDir(), "missing"))
 		assert.Equal(t, ReasonUnreadable, ReasonOf(err))
-		assert.True(t, errors.Is(err, fs.ErrNotExist))
+		assert.ErrorIs(t, err, fs.ErrNotExist)
 	})
 	t.Run("a regular file is not a directory", func(t *testing.T) {
 		_, err := OpenDir(writeFile(t, t.TempDir(), "file", "x"))
@@ -87,7 +87,7 @@ func TestReadFile(t *testing.T) {
 
 	_, err = dir.ReadFile("missing", 64)
 	assert.Equal(t, ReasonUnreadable, ReasonOf(err))
-	assert.True(t, errors.Is(err, fs.ErrNotExist))
+	require.ErrorIs(t, err, fs.ErrNotExist)
 
 	_, err = dir.ReadFile("nested", 64)
 	assert.Equal(t, ReasonNotRegular, ReasonOf(err))

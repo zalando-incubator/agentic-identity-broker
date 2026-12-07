@@ -78,9 +78,10 @@ func classifyOpenError(err error) trustanchor.Category {
 		return trustanchor.CategoryOutsideTrustDirectory
 	case fscontain.ReasonNotRegular:
 		return trustanchor.CategoryNotRegularFile
+	default:
+		if errors.Is(err, fs.ErrNotExist) {
+			return trustanchor.CategoryNotFound
+		}
+		return trustanchor.CategoryUnreadable
 	}
-	if errors.Is(err, fs.ErrNotExist) {
-		return trustanchor.CategoryNotFound
-	}
-	return trustanchor.CategoryUnreadable
 }
