@@ -69,7 +69,7 @@ func journey2Service(serviceID, canonicalID, name, resource, providerURL, scope 
 }
 
 // upgradeBroker is the production broker started on a database migrated from 053 to 058, the
-// capability conversion in 055–057 plus the capability metadata columns the broker reads.
+// capability conversion in 055–057 plus the capability metadata columns, then to the current schema.
 type upgradeBroker struct {
 	*capabilityEnv
 	clientAssertion string
@@ -157,7 +157,16 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 		_, err = db.ExecContext(ctx, journey2LegacySet)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(legacy.Agents().Create(ctx, agent)).To(Succeed())
+		// The current agent repository writes consent_granularity, which migration 059 adds, so the
+		// agent is seeded as the 053 schema stores it.
+		permissionSets, err := json.Marshal(agent.PermissionSets)
+		Expect(err).NotTo(HaveOccurred())
+		serviceRequirements, err := json.Marshal(agent.ServiceRequirements)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = db.ExecContext(ctx, `INSERT INTO agents (id, client_id, display_name, description, permission_sets, service_requirements, redirect_uris)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`, agent.ID.String(), string(*agent.ClientID), agent.DisplayName, agent.Description,
+			permissionSets, serviceRequirements, agent.RedirectURIs)
+		Expect(err).NotTo(HaveOccurred())
 		for _, principal := range []string{"alice@example.com", "bob@example.com"} {
 			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2GitHubID, []string{journey2GitHubScope}))).To(Succeed())
 			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2SlackID, []string{journey2SlackScope}))).To(Succeed())
@@ -172,6 +181,9 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(version).To(Equal(uint(58)))
 		Expect(dirty).To(BeFalse())
+
+		By("applying migrations 059 and 060, which the current broker needs")
+		Expect(postgres.MigrateTo(60)).To(Succeed())
 
 		By("starting the dual servers on the migrated store")
 		env.store, err = storageadapter.NewAdapter(&config.Storage, logger)
