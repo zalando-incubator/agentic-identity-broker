@@ -328,8 +328,11 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 				"the grant satisfies the consent check, so the broker forwards the authorization upstream")
 		})
 
-		// Spec: US1.7 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.7)
-		It("redirects the next authorization to consent, where Slack is required, and keeps token exchange working", func() {
+		// Spec: US1.7 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.7),
+		// with token exchange failing closed until Alice approves again: ADR
+		// 20261205-134251-consent-capability-selection decision 4 supersedes the § 4 rule that
+		// exchange keeps working.
+		It("redirects the next authorization to consent, where Slack is required, and refuses token exchange until Alice approves", func() {
 			googleID, slackID := j.google.ID.String(), j.slack.ID.String()
 			resp := j.adminRequest(http.MethodPut, "/api/permission-sets/"+setID, fixtures.PermissionSetBody{
 				CanonicalID: "team-tools", Name: "Team tools", Description: "Calendar and chat",
@@ -351,15 +354,21 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 			}
 			Expect(required).To(HaveKeyWithValue(slackID, "mandatory"))
 
-			By("exchanging with the capabilities the grant still holds")
+			By("refusing token exchange, with the consent page as the error URI, while the grant lacks the mandatory capability")
 			status, body := j.exchange()
-			Expect(status).To(Equal(http.StatusOK), "%v", body)
+			Expect(status).To(Equal(http.StatusForbidden), "%v", body)
+			Expect(body).To(HaveKeyWithValue("error", "access_denied"))
+			Expect(body).To(HaveKeyWithValue("error_uri", j.enduser.BaseURL()+"/agents/"+j.agentID.String()))
 
 			By("storing both capabilities once Alice approves Slack")
 			resp = j.consent(j.agentID, map[string][]string{setID: {googleID, slackID}})
 			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
 			Expect(grantedCapabilities(j.storedGrant(j.agentID), setID)).To(ConsistOf(
 				id.MustParseCapabilityID(viewEvents), id.MustParseCapabilityID(postToChannel)))
+
+			By("exchanging again once the grant holds the mandatory capability")
+			status, body = j.exchange()
+			Expect(status).To(Equal(http.StatusOK), "%v", body)
 		})
 	})
 
