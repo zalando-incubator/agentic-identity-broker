@@ -189,17 +189,18 @@ func derivesText(text map[ssa.Value]bool, v ssa.Value) bool {
 	case *ssa.Index:
 		return text[v.X]
 	case *ssa.Slice:
-		return isString(v.Type()) && text[v.X]
+		return text[v.X] && (isString(v.Type()) || onlyRead(v))
 	case *ssa.ChangeType:
 		return isString(v.Type()) && text[v.X]
 	case *ssa.Convert:
-		return isString(v.Type()) && text[v.X]
+		return text[v.X] && (isString(v.Type()) || onlyRead(v))
 	}
 	return false
 }
 
-// onlyRead reports whether the elements of slice are only loaded: no store, re-slice, or call
-// other than len and cap can change what a later load reads.
+// onlyRead reports whether the elements of slice are only read: loaded, converted to a string,
+// re-sliced into a slice that is only read, or passed to len, cap, or a function of package
+// strings or regexp, none of which writes them.
 func onlyRead(slice ssa.Value) bool {
 	for _, ref := range *slice.Referrers() {
 		switch ref := ref.(type) {
@@ -209,7 +210,18 @@ func onlyRead(slice ssa.Value) bool {
 					return false
 				}
 			}
+		case *ssa.Slice:
+			if !onlyRead(ref) {
+				return false
+			}
+		case *ssa.Convert:
+			if !isString(ref.Type()) {
+				return false
+			}
 		case *ssa.Call:
+			if textFunc(&ref.Call) != nil {
+				continue
+			}
 			builtin, ok := ref.Call.Value.(*ssa.Builtin)
 			if !ok || (builtin.Name() != "len" && builtin.Name() != "cap") {
 				return false

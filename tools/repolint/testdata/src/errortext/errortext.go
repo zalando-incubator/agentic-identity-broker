@@ -85,6 +85,24 @@ func pattern(err error) bool {
 	return regexp.MustCompile(`deadline`).MatchString(err.Error()) // want `errortext: \(\*regexp\.Regexp\)\.MatchString on the text of an error`
 }
 
+func converted(err error) bool {
+	b := []byte(err.Error())
+	return len(b) > 0 && b[0] == 'X' // want `errortext: comparison with the text of an error`
+}
+
+func convertedPattern(err error) bool {
+	return regexp.MustCompile(`deadline`).Match([]byte(err.Error())) // want `errortext: \(\*regexp\.Regexp\)\.Match on the text of an error`
+}
+
+func roundTrip(err error) bool {
+	return string([]rune(err.Error())) == "EOF" // want `errortext: comparison with the text of an error`
+}
+
+func joined(err error) bool {
+	parts := strings.Split(err.Error(), ":")
+	return strings.Join(parts[1:], ":") == "EOF" // want `errortext: comparison with the text of an error`
+}
+
 func switches(err error) int {
 	switch err.Error() { // want `errortext: switch on the text of an error`
 	case "EOF":
@@ -163,4 +181,11 @@ func writtenParts(err error) bool {
 	parts := strings.Split(err.Error(), ":")
 	parts[0] = "pq"
 	return parts[0] == "pq"
+}
+
+func writtenSubslice(err error) bool {
+	parts := strings.Split(err.Error(), ":")
+	rest := parts[1:]
+	rest[0] = "pq"
+	return parts[1] == "pq"
 }
