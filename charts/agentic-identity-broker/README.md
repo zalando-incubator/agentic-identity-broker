@@ -25,6 +25,7 @@ Official Helm chart for deploying the Agentic Identity Broker on Kubernetes.
 
 The broker requires PostgreSQL. Enable either `postgresql.external.enabled` or `postgresql.operator.enabled`, not both.
 Both are off by default. If neither is enabled, supply `IDENTITY_BROKER_STORAGE_POSTGRES_URL` through `broker.extraEnv` and run migrations separately.
+The chart fails to render when no PostgreSQL source is configured.
 
 ### Broker API configuration
 
@@ -616,8 +617,11 @@ helm template broker ./charts/agentic-identity-broker -n identity -f values.yaml
 Generate Kubernetes manifests without installing:
 
 ```bash
-# Render default manifests. Configure a PostgreSQL connection before deploying.
-helm template broker ./charts/agentic-identity-broker > manifests.yaml
+# Render manifests for an existing PostgreSQL database
+helm template broker ./charts/agentic-identity-broker \
+  --set postgresql.external.enabled=true \
+  --set postgresql.external.host=postgres.database.svc.cluster.local \
+  > manifests.yaml
 
 # Generate with custom values
 helm template broker ./charts/agentic-identity-broker \
@@ -631,7 +635,14 @@ kubectl apply -f manifests.yaml
 
 ## Upgrading
 
-If a release sets `storage.type: memory`, remove that override and configure a PostgreSQL connection before you upgrade.
+The broker no longer has in-memory storage. Before you upgrade a release that used it, configure a PostgreSQL connection:
+
+- Enable `postgresql.external.enabled` or `postgresql.operator.enabled`, or set `IDENTITY_BROKER_STORAGE_POSTGRES_URL` in `broker.extraEnv`.
+- Remove any `storage.type: memory` override.
+
+This applies also to a release that set no storage values, because the old chart default was in-memory storage.
+Without a PostgreSQL source, `helm upgrade` fails before it changes the release, and the running pods stay as they are.
+Data held in memory is not migrated.
 
 ```bash
 # Upgrade to new chart version or values

@@ -30,6 +30,7 @@ All Helm deployments require PostgreSQL (`storage.type: postgres`). Enable eithe
 `postgresql.external.enabled=true` (section 2 below) or `postgresql.operator.enabled=true`, or
 supply `IDENTITY_BROKER_STORAGE_POSTGRES_URL` through `broker.extraEnv` and run migrations
 separately.
+The chart fails to render without one of these PostgreSQL sources.
 
 For a local evaluation without Kubernetes, use Docker Compose (`just compose-up-detached`).
 
@@ -315,6 +316,9 @@ kubectl apply -f manifests.yaml
 ```
 
 ## Upgrading
+
+A release that relied on the old in-memory storage default must configure a PostgreSQL source
+before it upgrades. Otherwise `helm upgrade` fails and leaves the release unchanged.
 
 ### Upgrade Chart Version
 

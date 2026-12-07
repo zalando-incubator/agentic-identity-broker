@@ -19,6 +19,8 @@ NAMESPACE="${NAMESPACE:-default}"
 TIMEOUT="5m"
 POSTGRES_IMAGE="$(sed -n 's/^FROM //p' build/docker/Dockerfile.postgres)"
 [ -n "${POSTGRES_IMAGE}" ] || { echo "build/docker/Dockerfile.postgres has no FROM line" >&2; exit 1; }
+# Lint and render checks need a PostgreSQL source; the chart rejects a release without one.
+LINT_STORAGE_ARGS=(--set postgresql.external.enabled=true)
 
 # Cleanup function
 cleanup() {
@@ -60,15 +62,19 @@ done
 
 # Validate Helm chart syntax
 print_header "Validating Helm Chart Syntax"
-helm lint "${CHART_PATH}" || print_error "Helm lint failed"
+helm lint "${CHART_PATH}" "${LINT_STORAGE_ARGS[@]}" || print_error "Helm lint failed"
 print_success "Helm chart syntax is valid"
 
 # Test template rendering
 print_header "Testing Template Rendering"
-helm template "${RELEASE_NAME}" "${CHART_PATH}" > /dev/null || print_error "Template rendering failed"
+helm template "${RELEASE_NAME}" "${CHART_PATH}" "${LINT_STORAGE_ARGS[@]}" > /dev/null || print_error "Template rendering failed"
 print_success "Templates render successfully"
 
-if helm template "${RELEASE_NAME}" "${CHART_PATH}" --set storage.type=memory >/dev/null 2>&1; then
+if helm template "${RELEASE_NAME}" "${CHART_PATH}" >/dev/null 2>&1; then
+    print_error "Helm accepted a release without a PostgreSQL source"
+fi
+
+if helm template "${RELEASE_NAME}" "${CHART_PATH}" "${LINT_STORAGE_ARGS[@]}" --set storage.type=memory >/dev/null 2>&1; then
     print_error "Helm accepted the removed memory storage backend"
 fi
 
@@ -290,7 +296,7 @@ print_success "Templates render with Zalando operator configuration"
 
 # Test 4: Verify Ingress templates
 print_header "Test 4: Template Rendering with Ingress Enabled"
-helm template "${RELEASE_NAME}" "${CHART_PATH}" \
+helm template "${RELEASE_NAME}" "${CHART_PATH}" "${LINT_STORAGE_ARGS[@]}" \
     --set ingress.enduser.enabled=true \
     --set ingress.enduser.hosts[0].host=broker.example.com \
     --set ingress.enduser.hosts[0].paths[0].path=/ \

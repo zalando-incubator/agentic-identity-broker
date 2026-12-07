@@ -98,8 +98,21 @@ Uses namespace.name if set, otherwise falls back to the release namespace.
 {{- end }}
 
 {{- define "agentic-identity-broker.postgresql.validate" -}}
-{{- if and .Values.postgresql.external.enabled .Values.postgresql.operator.enabled }}
+{{- $external := .Values.postgresql.external.enabled }}
+{{- $operator := .Values.postgresql.operator.enabled }}
+{{- if and $external $operator }}
 {{- fail "Enable only one of postgresql.external.enabled and postgresql.operator.enabled." }}
+{{- end }}
+{{- if not (or $external $operator) }}
+{{- $urlFromExtraEnv := false }}
+{{- range .Values.broker.extraEnv }}
+{{- if eq (.name | default "") "IDENTITY_BROKER_STORAGE_POSTGRES_URL" }}
+{{- $urlFromExtraEnv = true }}
+{{- end }}
+{{- end }}
+{{- if not $urlFromExtraEnv }}
+{{- fail "The broker requires PostgreSQL. Enable postgresql.external.enabled or postgresql.operator.enabled, or set IDENTITY_BROKER_STORAGE_POSTGRES_URL in broker.extraEnv." }}
+{{- end }}
 {{- end }}
 {{- end }}
 

@@ -875,7 +875,7 @@ postgres-image:
 # Lint Helm chart for syntax and best practices
 helm-lint:
     @echo "Linting Helm chart..."
-    @helm lint charts/agentic-identity-broker
+    @helm lint charts/agentic-identity-broker --set postgresql.external.enabled=true
     @echo "✓ Helm chart lint passed"
 
 # Validate Helm chart deployment in Kind cluster (full E2E test)
@@ -886,7 +886,7 @@ helm-validate:
 # Render Helm templates (dry-run)
 helm-template:
     @echo "Rendering Helm templates..."
-    @helm template broker ./charts/agentic-identity-broker
+    @helm template broker ./charts/agentic-identity-broker --set postgresql.external.enabled=true
 
 # Render Helm templates with custom values
 helm-template-values VALUES_FILE:

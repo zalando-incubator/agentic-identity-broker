@@ -14,7 +14,26 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+const helmTestPostgresURL = "postgres://broker:broker@db.example.com:5432/broker"
+
+// runHelmTemplate supplies a PostgreSQL URL through broker.extraEnv unless the arguments select
+// a storage source themselves.
 func runHelmTemplate(t *testing.T, extraArgs ...string) (string, error) {
+	t.Helper()
+	for _, arg := range extraArgs {
+		if strings.HasPrefix(arg, "postgresql.external.enabled=") ||
+			strings.HasPrefix(arg, "postgresql.operator.enabled=") ||
+			strings.HasPrefix(arg, "broker.extraEnv") {
+			return runHelmTemplateWithoutStorage(t, extraArgs...)
+		}
+	}
+	return runHelmTemplateWithoutStorage(t, append([]string{
+		"--set", "broker.extraEnv[0].name=IDENTITY_BROKER_STORAGE_POSTGRES_URL",
+		"--set", "broker.extraEnv[0].value=" + helmTestPostgresURL,
+	}, extraArgs...)...)
+}
+
+func runHelmTemplateWithoutStorage(t *testing.T, extraArgs ...string) (string, error) {
 	t.Helper()
 	helm, err := exec.LookPath("helm")
 	if err != nil {
@@ -681,6 +700,37 @@ func TestHelmStorageRejectsConflictingPostgresModes(t *testing.T) {
 	require.Contains(t, output, "postgresql")
 }
 
+func TestHelmStorageRequiresPostgresSource(t *testing.T) {
+	output, err := runHelmTemplateWithoutStorage(t)
+	require.Error(t, err, "Helm chart must reject a release without a PostgreSQL connection")
+	require.Contains(t, output, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+	require.Contains(t, output, "postgresql.external.enabled")
+
+	output, err = runHelmTemplateWithoutStorage(t, "--set", "broker.extraEnv[0].name=UNRELATED", "--set", "broker.extraEnv[0].value=x")
+	require.Error(t, err, "an unrelated extraEnv entry is not a PostgreSQL connection")
+	require.Contains(t, output, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+}
+
+func TestHelmStorageAcceptsExtraEnvSecretURL(t *testing.T) {
+	_, pod, _ := credentialHelmConfiguration(t, renderHelmTemplate(t,
+		"--set", "broker.extraEnv[0].name=IDENTITY_BROKER_STORAGE_POSTGRES_URL",
+		"--set", "broker.extraEnv[0].valueFrom.secretKeyRef.name=broker-db-url",
+		"--set", "broker.extraEnv[0].valueFrom.secretKeyRef.key=url",
+	))
+	var found bool
+	for _, container := range pod.Containers {
+		for _, env := range container.Env {
+			if env.Name == "IDENTITY_BROKER_STORAGE_POSTGRES_URL" {
+				found = true
+				require.NotNil(t, env.ValueFrom)
+				require.NotNil(t, env.ValueFrom.SecretKeyRef)
+				require.Equal(t, "broker-db-url", env.ValueFrom.SecretKeyRef.Name)
+			}
+		}
+	}
+	require.True(t, found, "the broker container must receive the extraEnv PostgreSQL URL")
+}
+
 func TestHelmStorageDefaultsToPostgres(t *testing.T) {
 	configuration, _, _ := credentialHelmConfiguration(t, renderHelmTemplate(t))
 	storageCfg, ok := configuration["storage"].(map[string]any)
@@ -721,19 +771,20 @@ func TestHelmStoragePostgresModesRenderExpectedResources(t *testing.T) {
 		return false, ""
 	}
 
-	t.Run("default disabled modes omit postgres secrets and migration job", func(t *testing.T) {
+	t.Run("extraEnv URL omits chart postgres secrets and migration job", func(t *testing.T) {
 		output := renderHelmTemplate(t)
 		_, pod, _ := credentialHelmConfiguration(t, output)
 		objects := parseKinds(t, output)
 
-		hasURL, _ := hasEnv(pod, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
-		require.False(t, hasURL, "default mode must not inject IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+		hasURL, urlVal := hasEnv(pod, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+		require.True(t, hasURL)
+		require.Equal(t, helmTestPostgresURL, urlVal, "only the extraEnv URL reaches the broker")
 		hasUser, _ := hasEnv(pod, "DB_USERNAME")
-		require.False(t, hasUser, "default mode must not inject DB_USERNAME")
+		require.False(t, hasUser, "extraEnv mode must not inject DB_USERNAME")
 		require.NotContains(t, objects, "Job/broker-agentic-identity-broker-migrate")
 		require.NotContains(t, objects, "ServiceAccount/broker-agentic-identity-broker-migrate")
 		for key := range objects {
-			require.False(t, strings.HasPrefix(key, "postgresql/"), "default mode must not render postgresql CR: %s", key)
+			require.False(t, strings.HasPrefix(key, "postgresql/"), "extraEnv mode must not render postgresql CR: %s", key)
 		}
 	})
 
