@@ -183,6 +183,26 @@ func writtenParts(err error) bool {
 	return parts[0] == "pq"
 }
 
+func expanded(err error) bool {
+	b := []byte(err.Error())
+	if len(b) == 0 {
+		return false
+	}
+	re := regexp.MustCompile("x")
+	re.ExpandString(b[:0], "X", "x", re.FindStringSubmatchIndex("x"))
+	return b[0] == 'X'
+}
+
+func found(err error) bool {
+	b := []byte(err.Error())
+	match := regexp.MustCompile(".").Find(b)
+	if len(match) == 0 {
+		return false
+	}
+	match[0] = 'X'
+	return b[0] == 'X'
+}
+
 func writtenSubslice(err error) bool {
 	parts := strings.Split(err.Error(), ":")
 	rest := parts[1:]

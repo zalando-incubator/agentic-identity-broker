@@ -200,7 +200,7 @@ func derivesText(text map[ssa.Value]bool, v ssa.Value) bool {
 
 // onlyRead reports whether the elements of slice are only read: loaded, converted to a string,
 // re-sliced into a slice that is only read, or passed to len, cap, or a function of package
-// strings or regexp, none of which writes them.
+// strings or regexp that returns no slice it could have written or that aliases its arguments.
 func onlyRead(slice ssa.Value) bool {
 	for _, ref := range *slice.Referrers() {
 		switch ref := ref.(type) {
@@ -219,7 +219,7 @@ func onlyRead(slice ssa.Value) bool {
 				return false
 			}
 		case *ssa.Call:
-			if textFunc(&ref.Call) != nil {
+			if fn := textFunc(&ref.Call); fn != nil && returnsNoAlias(fn) {
 				continue
 			}
 			builtin, ok := ref.Call.Value.(*ssa.Builtin)
@@ -304,6 +304,25 @@ func isDecision(fn *types.Func) bool {
 		}
 	}
 	return false
+}
+
+// returnsNoAlias reports whether each result of fn is a bool, an int, an []int, or a string,
+// so that it neither appends to a slice argument nor returns a sub-slice of one.
+func returnsNoAlias(fn *types.Func) bool {
+	for v := range fn.Signature().Results().Variables() {
+		t := v.Type()
+		if slice, ok := t.(*types.Slice); ok {
+			t = slice.Elem()
+			if basic, ok := t.(*types.Basic); !ok || basic.Kind() != types.Int {
+				return false
+			}
+		}
+		basic, ok := t.(*types.Basic)
+		if !ok || (basic.Kind() != types.Bool && basic.Kind() != types.Int && basic.Kind() != types.String) {
+			return false
+		}
+	}
+	return true
 }
 
 // returnsOnlyText reports whether each result of fn is a string or a []string.
