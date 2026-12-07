@@ -218,7 +218,7 @@ func TestBuilder_ShutdownDrainsTokenCommitAndRejectsBackgroundWork(t *testing.T)
 			t.Fatalf("shutdown returned before the rotated token committed: %v", err)
 		default:
 		}
-		assert.NoError(t, refreshCtx.Err(), "shutdown must not cancel an admitted token update")
+		require.NoError(t, refreshCtx.Err(), "shutdown must not cancel an admitted token update")
 		close(releaseCommit)
 		require.NoError(t, <-shutdown)
 		persisted, err = adapter.UserSessions().Get(context.Background(), first.ID)

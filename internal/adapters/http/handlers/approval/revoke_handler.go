@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -38,7 +39,7 @@ func (h *RevokeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.service.RevokePermanentApproval(r.Context(), approvalID, id.Principal(actingPrincipal))
 	if err != nil {
-		if err == domainapproval.ErrApprovalNotRevocable {
+		if errors.Is(err, domainapproval.ErrApprovalNotRevocable) {
 			writeError(w, http.StatusUnprocessableEntity, "not_revocable", "only permanent approvals can be revoked")
 			return
 		}

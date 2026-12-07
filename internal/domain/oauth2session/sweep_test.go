@@ -395,7 +395,7 @@ func TestSessionSweepEvaluatesMovedSessionOnce(t *testing.T) {
 	var calls atomic.Int32
 	f.provider(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		require.NoError(t, r.ParseForm())
+		assert.NoError(t, r.ParseForm())
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Form.Get("refresh_token") {
 		case "refresh-1":
@@ -502,7 +502,7 @@ func TestSessionSweepRejectsInvalidExpiryPages(t *testing.T) {
 			}
 			_, err := f.sweeper().Sweep(context.Background(), oauth2session.SweepRequest{DryRun: true, PageSize: pageSize})
 			require.Error(t, err, "invalid repository pages must abort the sweep")
-			assert.NotErrorIs(t, err, oauth2session.ErrInvalidSweepRequest)
+			require.NotErrorIs(t, err, oauth2session.ErrInvalidSweepRequest)
 			assertSweepLogMetadata(t, f.logs.String(), "session.oauth2.sweep_aborted", "ERROR", oauth2session.DetailRepositoryUnavailable, oauth2session.KindInfrastructure, oauth2session.DependencySessionRepository)
 			assert.Zero(t, f.refresh.locks)
 		})
@@ -549,8 +549,8 @@ func TestSessionSweepRealRefreshCommitsBeforeSuccessAndMetrics(t *testing.T) {
 	refresh, err := f.service.DecryptRefreshToken(context.Background(), persisted)
 	require.NoError(t, err)
 	assert.Equal(t, "new-refresh", refresh)
-	assert.EqualValues(t, 1, sweepMetrics(t, reader)["session_sweep_refreshed_total"])
-	assert.EqualValues(t, 0, sweepMetrics(t, reader)["session_sweep_failed_total"])
+	assert.EqualValues(t, 1, sweepMetrics(t, reader)["oauth2session.sweep.refreshed"])
+	assert.EqualValues(t, 0, sweepMetrics(t, reader)["oauth2session.sweep.failed"])
 	assert.Contains(t, f.logs.String(), `"triggered_by":"sweep"`)
 	assertSweepRefreshOwners(t, f.logs.String(), map[string]string{sweepSessionID(1).String(): "user-1@example.com"})
 	assert.NotContains(t, f.logs.String(), "new-refresh", "rotated tokens must not be logged")
@@ -623,9 +623,9 @@ func TestSessionSweepFailedAndSkippedCandidatesDoNotStopNextRefresh(t *testing.T
 			plain, err := f.service.DecryptAccessToken(context.Background(), persisted)
 			require.NoError(t, err)
 			assert.Equal(t, "new-access", plain)
-			assert.EqualValues(t, 1, sweepMetrics(t, reader)["session_sweep_refreshed_total"])
-			assert.EqualValues(t, tc.wantFail, sweepMetrics(t, reader)["session_sweep_failed_total"])
-			assert.EqualValues(t, tc.wantSkip, sweepMetrics(t, reader)["session_sweep_skipped_total"])
+			assert.EqualValues(t, 1, sweepMetrics(t, reader)["oauth2session.sweep.refreshed"])
+			assert.EqualValues(t, tc.wantFail, sweepMetrics(t, reader)["oauth2session.sweep.failed"])
+			assert.EqualValues(t, tc.wantSkip, sweepMetrics(t, reader)["oauth2session.sweep.skipped"])
 			if tc.wantFail == 1 {
 				original, err := f.repo.Get(context.Background(), sweepSessionID(1))
 				require.NoError(t, err)
@@ -700,7 +700,7 @@ func TestSessionSweepReportsUnrefreshableSessionOnEveryInvocationWithoutProvider
 	}
 	assert.Equal(t, 1, providerRepo.gets[validServiceID])
 	assert.Equal(t, 2, strings.Count(f.logs.String(), `"event":"session.oauth2.refresh_failed"`))
-	refreshed := sweepCounterPoints(t, reader)["session_sweep_refreshed_total"]
+	refreshed := sweepCounterPoints(t, reader)["oauth2session.sweep.refreshed"]
 	require.Len(t, refreshed, 1)
 	service, _ := refreshed[0].Attributes.Value("service_id")
 	assert.Equal(t, validServiceID.String(), service.AsString())
@@ -730,7 +730,7 @@ func TestSessionSweepCountsUnderCanonicalIDWhereSet(t *testing.T) {
 	result, err := f.sweeper().Sweep(context.Background(), oauth2session.SweepRequest{})
 	require.NoError(t, err)
 	assertSweepCounts(t, result, 1, 0, 1, false)
-	refreshed := sweepCounterPoints(t, reader)["session_sweep_refreshed_total"]
+	refreshed := sweepCounterPoints(t, reader)["oauth2session.sweep.refreshed"]
 	require.Len(t, refreshed, 1)
 	service, _ := refreshed[0].Attributes.Value("service_id")
 	assert.Equal(t, refreshedServiceID.String(), service.AsString(), "a service without a canonical ID keeps its UUID")
@@ -743,7 +743,7 @@ func TestSessionSweepReauthorizedAfterListingUsesRefreshPath(t *testing.T) {
 	var calls atomic.Int32
 	f.provider(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		require.NoError(t, r.ParseForm())
+		assert.NoError(t, r.ParseForm())
 		assert.Equal(t, "reauthorized-refresh", r.Form.Get("refresh_token"))
 		sweepSuccess(w)
 	})
@@ -802,8 +802,8 @@ func TestSessionSweepRepositoryFailuresAbortInsteadOfMiscounting(t *testing.T) {
 			}
 			result, err := f.sweeper().Sweep(context.Background(), oauth2session.SweepRequest{})
 			require.Error(t, err)
-			assert.ErrorIs(t, err, failure)
-			assert.NotErrorIs(t, err, oauth2session.ErrInvalidSweepRequest)
+			require.ErrorIs(t, err, failure)
+			require.NotErrorIs(t, err, oauth2session.ErrInvalidSweepRequest)
 			assert.Zero(t, result.TotalEvaluated, "a repository outage cannot count a session failure")
 			if tc.listFails {
 				assert.Zero(t, f.refresh.locks)
@@ -1010,9 +1010,9 @@ func assertSweepLogMetadata(t *testing.T, logs, event, level string, detail oaut
 
 // sweepMetricKeys lists the only attributes each sweep counter may carry (FR-027 to FR-029).
 var sweepMetricKeys = map[string][]string{
-	"session_sweep_refreshed_total": {"triggered_by", "service_id"},
-	"session_sweep_failed_total":    {"triggered_by", "service_id", "failure_detail"},
-	"session_sweep_skipped_total":   {"triggered_by"},
+	"oauth2session.sweep.refreshed": {"triggered_by", "service_id"},
+	"oauth2session.sweep.failed":    {"triggered_by", "service_id", "failure_detail"},
+	"oauth2session.sweep.skipped":   {"triggered_by"},
 }
 
 func sweepMetrics(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
@@ -1026,11 +1026,11 @@ func sweepMetrics(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64
 	return counts
 }
 
-// sweepFailures returns session_sweep_failed_total keyed by "service_id/failure_detail".
+// sweepFailures returns oauth2session.sweep.failed keyed by "service_id/failure_detail".
 func sweepFailures(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
 	t.Helper()
 	failures := make(map[string]int64)
-	for _, point := range sweepCounterPoints(t, reader)["session_sweep_failed_total"] {
+	for _, point := range sweepCounterPoints(t, reader)["oauth2session.sweep.failed"] {
 		service, _ := point.Attributes.Value("service_id")
 		detail, _ := point.Attributes.Value("failure_detail")
 		failures[service.AsString()+"/"+detail.AsString()] += point.Value
@@ -1045,7 +1045,7 @@ func sweepCounterPoints(t *testing.T, reader *sdkmetric.ManualReader) map[string
 	points := make(map[string][]metricdata.DataPoint[int64])
 	for _, scope := range collected.ScopeMetrics {
 		for _, measurement := range scope.Metrics {
-			if !strings.HasPrefix(measurement.Name, "session_sweep_") {
+			if !strings.HasPrefix(measurement.Name, "oauth2session.sweep.") {
 				continue
 			}
 			sum, ok := measurement.Data.(metricdata.Sum[int64])

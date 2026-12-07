@@ -617,7 +617,7 @@ func TestAgent_Copy_WithServiceRequirements(t *testing.T) {
 
 		copy := original.Copy()
 		assert.NotNil(t, copy.ServiceRequirements)
-		assert.Len(t, copy.ServiceRequirements, 0)
+		assert.Empty(t, copy.ServiceRequirements)
 	})
 }
 
@@ -680,8 +680,8 @@ func TestAgentObjectMetadata(t *testing.T) {
 	t.Run("Validate and ValidateForCreate apply the re-check", func(t *testing.T) {
 		invalid := agent.Copy()
 		invalid.ObjectMetadata = model.RestoreObjectMetadata(map[string]string{"bad key": "v"}, nil)
-		assert.ErrorIs(t, invalid.Validate(), model.ErrMetadataLabelsInvalidKey)
-		assert.ErrorIs(t, invalid.ValidateForCreate(), model.ErrMetadataLabelsInvalidKey)
+		require.ErrorIs(t, invalid.Validate(), model.ErrMetadataLabelsInvalidKey)
+		require.ErrorIs(t, invalid.ValidateForCreate(), model.ErrMetadataLabelsInvalidKey)
 		require.NoError(t, agent.Validate())
 	})
 	t.Run("re-check accepts a reserved-prefix key", func(t *testing.T) {

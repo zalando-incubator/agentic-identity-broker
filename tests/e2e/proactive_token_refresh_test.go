@@ -305,7 +305,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 				Eventually(func() bool {
 					return storedSession(principal).AccessTokenExpiresAt.After(time.Now().Add(30 * time.Minute))
 				}).Should(BeTrue())
-				Expect(len(upstream.GetTokenRequests())).To(Equal(1))
+				Expect(upstream.GetTokenRequests()).To(HaveLen(1))
 			})
 		})
 	})
@@ -314,7 +314,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 		var principal string
 		recoveryURI := func() string {
 			publicURL := config.Server.EndUser.PublicURL
-			return publicURL + "/api/third-party/" + serviceID.String() + "/oauth2/authorize?redirect_uri=" + url.QueryEscape(publicURL+"/sessions")
+			return publicURL + "/api/third-party/" + serviceID.String() + "/oauth2/authorize?redirect_uri=" + url.QueryEscape(publicURL+"/sessions/"+serviceID.String())
 		}
 
 		BeforeEach(func() {

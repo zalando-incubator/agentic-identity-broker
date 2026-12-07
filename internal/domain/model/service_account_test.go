@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -69,23 +68,23 @@ func logRecord(t *testing.T, args ...any) map[string]any {
 }
 
 func TestValidateServiceAccountCanonicalID(t *testing.T) {
-	assert.NoError(t, ValidateServiceAccountCanonicalID("platform-triage-bot"))
+	require.NoError(t, ValidateServiceAccountCanonicalID("platform-triage-bot"))
 	for _, invalid := range []string{"", "platform triage bot", strings.Repeat("a", 129), "990e8400-e29b-41d4-a716-446655440031"} {
 		err := ValidateServiceAccountCanonicalID(invalid)
 		var validation *ServiceAccountValidationError
-		require.True(t, errors.As(err, &validation), invalid)
+		require.ErrorAs(t, err, &validation, invalid)
 		assert.True(t, strings.HasPrefix(validation.Message, "canonical_id must "), validation.Message)
 	}
 }
 
 func TestValidateServiceAccountKind(t *testing.T) {
-	assert.NoError(t, ValidateServiceAccountKind(ServiceAccountKindJWTBearer))
+	require.NoError(t, ValidateServiceAccountKind(ServiceAccountKindJWTBearer))
 	for _, kind := range []ServiceAccountKind{"", "client_credentials", "JWT_BEARER"} {
 		err := ValidateServiceAccountKind(kind)
 		require.Error(t, err)
 		assert.Equal(t, "kind must be jwt_bearer", err.Error())
 		var validation *ServiceAccountValidationError
-		assert.True(t, errors.As(err, &validation))
+		assert.ErrorAs(t, err, &validation)
 	}
 }
 
@@ -102,7 +101,7 @@ func TestNormalizeServiceAccountScopes(t *testing.T) {
 	for name, scopes := range map[string][]string{"nil": nil, "empty": {}, "empty value": {"read", ""}, "duplicate": {"read", "read"}} {
 		_, err := NormalizeServiceAccountScopes(scopes)
 		var validation *ServiceAccountValidationError
-		require.True(t, errors.As(err, &validation), name)
+		require.ErrorAs(t, err, &validation, name)
 		assert.Equal(t, "scopes must be a non-empty list of unique, non-empty values", validation.Message, name)
 	}
 }

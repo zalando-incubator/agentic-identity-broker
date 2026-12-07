@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -63,6 +64,21 @@ type DomainEventRetention interface {
 	// StorageTime samples the clock that assigns RecordedAt, outside any transaction in ctx.
 	StorageTime(ctx context.Context) (time.Time, error)
 	DeleteRecordedBefore(ctx context.Context, cutoff time.Time, limit int) (int64, error)
+}
+
+// DomainEventReferenceLookup identifies related objects whose operator-defined
+// display names are read for a typed audit record.
+type DomainEventReferenceLookup struct {
+	AgentIDs         []id.AgentID
+	PermissionSetIDs []id.PermissionSetID
+	ServiceIDs       []id.ServiceID
+}
+
+// DomainEventReferenceReader reads current operator-defined display names across
+// entity types in one storage read, bypassing domain caches and without
+// decrypting credentials. Missing IDs are omitted.
+type DomainEventReferenceReader interface {
+	GetReferences(ctx context.Context, lookup DomainEventReferenceLookup) ([]domainevent.Reference, error)
 }
 
 // ThirdpartyOAuth2ProviderDiscoveryStatusWriter records a failed discovery
@@ -426,10 +442,15 @@ type ToolApprovalQueryRepository interface {
 	ListPermanentByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.ToolApproval, error)
 }
 
-// ToolApprovalMetricsRepository defines the count query for rate limiting.
+// ToolApprovalMetricsRepository defines the pending-approval counts for rate limiting and for the
+// approval.pending gauge.
 type ToolApprovalMetricsRepository interface {
 	// CountPendingByPrincipalAndAgent counts pending (non-expired) approvals for rate limiting.
 	CountPendingByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (int, error)
+
+	// CountPendingByAgent counts pending (non-expired) approvals of each agent. An agent without
+	// one is absent from the result.
+	CountPendingByAgent(ctx context.Context) (map[id.AgentID]int, error)
 }
 
 // ApprovalSyncStateRepository manages the global approval sync version counter.

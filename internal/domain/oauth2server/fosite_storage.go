@@ -139,6 +139,10 @@ type exchangeClientContextKey struct{}
 
 type privateKeyJWTAuthenticatedContextKey struct{}
 
+// refreshTokenScopeContextKey carries the scope of the refresh token being rotated. Its successor
+// keeps that scope even when the new access token is narrowed (RFC 6749 §6).
+type refreshTokenScopeContextKey struct{}
+
 // GetAuthorizeCodeSession retrieves an authorization code session by code signature.
 func (s *FositeStorage) GetAuthorizeCodeSession(ctx context.Context, code string, requestSession fosite.Session) (fosite.Requester, error) {
 	authCode, err := s.codeRepo.FindByCodeHash(ctx, code)
@@ -276,6 +280,10 @@ func (s *FositeStorage) CreateRefreshTokenSession(ctx context.Context, signature
 		grantID = grant.ID
 	}
 	email, displayName := sessionProfile(req.GetSession())
+	scope := req.GetGrantedScopes()
+	if original, ok := ctx.Value(refreshTokenScopeContextKey{}).(fosite.Arguments); ok {
+		scope = original
+	}
 
 	session := &storage.RefreshTokenSession{
 		Signature:        signature,
@@ -286,7 +294,7 @@ func (s *FositeStorage) CreateRefreshTokenSession(ctx context.Context, signature
 		Principal:        id.NewPrincipal(req.GetSession().GetSubject()),
 		Email:            email,
 		DisplayName:      displayName,
-		Scope:            strings.Join(req.GetGrantedScopes(), " "),
+		Scope:            strings.Join(scope, " "),
 		ClientAuthMethod: clientAuthMethod,
 		ExpiresAt:        req.GetSession().GetExpiresAt(fosite.RefreshToken),
 		CreatedAt:        time.Now(),

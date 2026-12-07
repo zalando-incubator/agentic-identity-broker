@@ -59,7 +59,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 		postgres, db, store, server = nil, nil, nil, nil
 		failing = false
 		validUntil = nil
-		Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "ledger acceptance journeys require Docker or Podman")
+		Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "ledger acceptance journeys require Docker")
 		var err error
 		postgres, err = bootstrap.NewPostgresFixture(context.Background())
 		Expect(err).NotTo(HaveOccurred())
@@ -130,7 +130,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 		})
 
 		// Scenario US1.1 from specs/20261118-125900-domain-event-ledger/spec.md (User Story 1)
-		It("stores exactly one consent.grant.revoked event with request and resource identities", func() {
+		It("stores exactly one consent.grant.revoked event with request and resource identities", func(ctx SpecContext) {
 			traceID := revoke(http.StatusNoContent)
 			events := helpers.CommittedDomainEvents(db)
 			Expect(events).To(HaveLen(1))
@@ -142,6 +142,22 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 			Expect(events[0].TraceID).To(Equal(traceID))
 			Expect(events[0].Attributes).To(HaveKeyWithValue("agent_id", agent.ID.String()))
 			Expect(events[0].Attributes).To(HaveKeyWithValue("grant_id", grantID.String()))
+			permissionSet, err := store.PermissionSets().Get(ctx, fixtures.PlaceholderPermissionSetID)
+			Expect(err).NotTo(HaveOccurred())
+			service, err := store.Services().Get(ctx, fixtures.PlaceholderServiceID)
+			Expect(err).NotTo(HaveOccurred())
+			wantReferences := []any{
+				map[string]any{"type": "agent", "id": agent.ID.String(), "display_name": agent.DisplayName},
+				map[string]any{"type": "permission_set", "id": permissionSet.ID.String(), "display_name": permissionSet.Name},
+				map[string]any{"type": "service", "id": service.ID.String(), "display_name": service.DisplayName},
+			}
+			Expect(events[0].Attributes["references"]).To(Equal(wantReferences))
+			agent.DisplayName = "Renamed Agent"
+			Expect(store.Agents().Update(ctx, agent)).To(Succeed())
+			deleted, err := store.Agents().Delete(ctx, agent.ID)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(deleted).To(BeTrue())
+			Expect(helpers.CommittedDomainEvents(db)).To(Equal(events))
 		})
 	})
 

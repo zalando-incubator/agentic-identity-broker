@@ -1,5 +1,7 @@
 # Feature Specification: Broker OAuth2 Server Mode
 
+> Issue #606 amendment: Accepted ADR `20261204-153127-agent-label-token-claims` adds `agent.labels` to local token-claims CEL, including the resolved target in local-mode impersonation. Authorization/extraction contexts are unchanged. See the [scope, trust/freshness rules, guarded CEL example, HTTP/JWT journeys and acceptance scenarios](../20261204-153127-agent-label-token-claims/spec.md).
+
 **Feature Branch**: `025-oauth2-server`
 **Created**: 2026-03-28
 **Status**: Draft
@@ -20,7 +22,7 @@
 - Q: What is the JWKS endpoint path? → A: `/oauth2/jwks.json` on the end-user server, consistent with existing `/oauth2/` routing.
 - Q: When are `redirect_uris` enforced on agents? → A: At authorization request time only — agents may be created/updated with an empty `redirect_uris` list; the authorization endpoint rejects the request if no redirect URIs are registered for the agent.
 - Q: Where should the CEL token-claims expression be configured? → A: Global config under `oauth2_authorization_server.token_claims_expression` — a single CEL expression in the `issue_token` mode config block, applied to all locally-issued tokens.
-- Q: What variables should the CEL token-claims expression have access to? → A: Agent entity (`agent.id`, `agent.client_id`, `agent.display_name`), principal as an object (`principal.id` always present, `principal.email` and `principal.display_name` optional), and request context (`request.grant_type`, `request.scopes`).
+- Q: What variables should the CEL token-claims expression have access to? → A: Agent entity (`agent.id`, `agent.client_id`, `agent.display_name`, `agent.labels`), principal as an object (`principal.id` always present, `principal.email` and `principal.display_name` optional), and request context (`request.grant_type`, `request.scopes`).
 - Q: Should CEL expression runtime failure block token issuance or fall back to base claims? → A: Fail closed — token issuance is rejected with an error; no token is returned. Consistent with Security-First constitution principle.
 
 ### Session 2026-10-22
@@ -324,7 +326,7 @@ Decoded synthetic access token:
 - **FR-013**: In `issue_token` mode, the broker MUST support an optional `token_claims_expression` (CEL expression) that is evaluated at token issuance time to produce additional custom claims merged into locally-issued access tokens; the expression is configured globally under `oauth2_authorization_server` and applies to all agents
 - **FR-013b**: The `token_claims_expression` MUST be compiled and validated at startup; if the expression is syntactically invalid or type-incorrect, the broker MUST fail to start with a clear error message
 - **FR-013c**: The CEL expression MUST return a `map<string, dyn>`; claims returned by the expression are merged into the token payload alongside the base claims (`iss`, `sub`, `iat`, `exp`, `jti`, `kid`); expression-returned claims MUST NOT override base claims
-- **FR-013d**: The CEL expression evaluation context MUST provide the following variables: `agent` (object: `id`, `client_id`, `display_name`), `principal` (object: `id` always present, `email` and `display_name` optional/may be empty), and `request` (object: `grant_type`, `scopes`)
+- **FR-013d**: The CEL expression evaluation context MUST provide the following variables: `agent` (object: `id`, `client_id`, `display_name`, `labels` (string map)), `principal` (object: `id` always present, `email` and `display_name` optional/may be empty), and `request` (object: `grant_type`, `scopes`)
 - **FR-013e**: If the `token_claims_expression` fails at runtime (evaluation error, unexpected return type, timeout), token issuance MUST be rejected — no token is returned; the broker MUST log the error with full context (agent ID, principal, expression error details)
 
 ### Domain Model
@@ -413,7 +415,7 @@ sequenceDiagram
 - **`oauth2_authorization_server.mode`**: String, operating mode: `proxy`, `local`, or `hybrid`. Local token minting uses `mode: local`; combined proxy + local issuance uses `mode: hybrid`.
 - **`oauth2_authorization_server.local.issuer_uri`**: String, the broker's own issuer URI used in locally-minted tokens and the discovery document (optional; defaults to the configured end-user public URL in local/hybrid mode)
 - **`oauth2_authorization_server.local.token_ttl`**: Duration, lifetime of locally-issued access tokens. Default: 1 hour
-- **`oauth2_authorization_server.local.token_claims_expression`**: String, a CEL expression evaluated at token issuance time to produce custom claims for locally-issued access tokens. The expression receives `agent` (object: `id`, `client_id`, `display_name`), `principal` (object: `id` always present, `email` and `display_name` optional), and `request` (object: `grant_type`, `scopes`). MUST return a `map<string, dyn>` of additional claims to merge into the token. Default: `{}` (no additional claims). Only applicable in local/hybrid mode. Compiled and validated at startup.
+- **`oauth2_authorization_server.local.token_claims_expression`**: String, a CEL expression evaluated at token issuance time to produce custom claims for locally-issued access tokens. The expression receives `agent` (object: `id`, `client_id`, `display_name`, `labels` (string map)), `principal` (object: `id` always present, `email` and `display_name` optional), and `request` (object: `grant_type`, `scopes`). MUST return a `map<string, dyn>` of additional claims to merge into the token. Default: `{}` (no additional claims). Only applicable in local/hybrid mode. Compiled and validated at startup.
 - **`oauth2_authorization_server.local.signing_keys.bootstrap_timeout`**: Duration, startup budget for initial signing-key bootstrap coordination in local/hybrid mode. Default: 90 seconds
 - **`oauth2_authorization_server.local.client_secret_hashing.max_concurrent`**: Integer, number of client secret hashes that may run at once in local/hybrid mode (see SR-008). Default: 2
 
@@ -427,7 +429,7 @@ oauth2_authorization_server:
     issuer_uri: https://broker.example.com
     token_ttl: 1h
     token_claims_expression: |
-      {"team": agent.display_name, "environment": "production"}
+      {"team": "team" in agent.labels ? agent.labels["team"] : "unassigned", "environment": "production"}
     signing_keys:
       bootstrap_timeout: 90s
 ```

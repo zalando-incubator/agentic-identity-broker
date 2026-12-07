@@ -135,7 +135,7 @@ func TestKeyService_PublicJWKSetUsesOnlyPublicCIMDES256Keys(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "sig", usage)
 	_, err = jwk.Get[any](key, "d")
-	assert.Error(t, err, "public JWKs must not contain private key material")
+	require.Error(t, err, "public JWKs must not contain private key material")
 
 	require.Len(t, encryption.decryptContexts, 1)
 	assert.Equal(t, map[string]string{domainencryption.ContextKeyKID: cimdES256.KID.String()}, encryption.decryptContexts[0])

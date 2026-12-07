@@ -173,11 +173,11 @@ func TestBindingPortSharedRetryNeverRebindsOrLoops(t *testing.T) {
 				r := receiveWithin(t, done, "the retry did not deliver a result")
 				switch outcome {
 				case "conflict":
-					assert.ErrorIs(t, r.Err, ErrExchangeResultBindingConflict)
+					require.ErrorIs(t, r.Err, ErrExchangeResultBindingConflict)
 					assert.Equal(t, []string{"winner"}, replacement.handle.binding.Scopes)
 					assert.Empty(t, r.Val.(ExchangeResult).Token)
 				case "failure":
-					assert.ErrorIs(t, r.Err, brokerErr)
+					require.ErrorIs(t, r.Err, brokerErr)
 					assert.Empty(t, r.Val.(ExchangeResult).Token)
 				default:
 					require.NoError(t, r.Err)

@@ -208,7 +208,7 @@ func resolveExchangeResource(values []string) (string, error) {
 func (h *OAuth2TokenHandler) handleTokenExchange(w http.ResponseWriter, r *http.Request, formData url.Values, requestErr error) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
-	ctx, span := otel.Tracer("tokenexchange").Start(r.Context(), "tokenexchange.exchange")
+	ctx, span := otel.Tracer("tokenexchange").Start(r.Context(), "tokenexchange.exchange", trace.WithSpanKind(trace.SpanKindInternal))
 	defer span.End()
 
 	if h.Impersonation != nil {
@@ -480,6 +480,9 @@ func (h *OAuth2TokenHandler) handleTokenExchangeError(w http.ResponseWriter, err
 		errBody["error_description"] = tokenExchangeErrorDescription(exchangeErr)
 		if exchangeErr.ErrorURI() != "" {
 			errBody["error_uri"] = exchangeErr.ErrorURI()
+		}
+		if exchangeErr.Scope() != "" {
+			errBody["scope"] = exchangeErr.Scope()
 		}
 	}
 	return writeTokenExchangeErrorJSON(w, status, errBody)

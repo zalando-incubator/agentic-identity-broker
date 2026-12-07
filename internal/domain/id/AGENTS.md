@@ -47,7 +47,7 @@ Read `internal/domain/id/id_test.go` for parse, zero-value, and serialization te
 6. Use `ServiceID.String()` for `service_id` encryption contexts. Use `KeyID` for `kid` contexts, including CIMD keys.
 7. Supply only one context subject. Read `internal/domain/encryption/subject.go` for the constructors.
 8. Log a `Principal` as the typed value, not `String()`. The principal policy in `coding-standards/LOGGING.md` section 5 depends on the type.
-9. Set a `Principal` on a span only with `Principal.SpanAttribute(key)` under a `.principal` key. Read `coding-standards/OPENTELEMETRY.md` section 4.3. Until #356 adds `SpanAttribute`, do not add principal span attributes.
+9. Set a `Principal` on a span only with `Principal.SpanAttribute(key)` under a `.principal` key. Read `coding-standards/OPENTELEMETRY.md` section 4.3.
 
 ## Adding a New Entity ID
 

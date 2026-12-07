@@ -5,6 +5,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAgentExternalIDValidation(t *testing.T) {
@@ -19,9 +20,9 @@ func TestAgentExternalIDValidation(t *testing.T) {
 				err = a.Validate()
 			}
 			if value != nil && *value == "" {
-				assert.EqualError(t, err, "external_id cannot be empty when provided")
+				require.EqualError(t, err, "external_id cannot be empty when provided")
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 			}
 			assert.Equal(t, before, a)
 		}

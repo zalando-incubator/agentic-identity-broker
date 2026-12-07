@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/trustanchor"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -165,13 +166,13 @@ func NewJWKSAdapter(
 // startFetchSpan starts the jwks.fetch span that every key-set adapter records. The returned
 // function ends it and marks a failed retrieval without recording the error text.
 func startFetchSpan(ctx context.Context) (context.Context, func(err error)) {
-	ctx, span := otel.Tracer("jwks").Start(ctx, "jwks.fetch")
+	ctx, span := otel.Tracer("jwks").Start(ctx, "jwks.fetch", trace.WithSpanKind(trace.SpanKindInternal))
 	return ctx, func(err error) {
+		defer span.End()
 		if err != nil {
 			span.SetAttributes(attribute.String("error.type", "jwks_unavailable"))
 			span.SetStatus(codes.Error, "JWKS retrieval failed")
 		}
-		span.End()
 	}
 }
 

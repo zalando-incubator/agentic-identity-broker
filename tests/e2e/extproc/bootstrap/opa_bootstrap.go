@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	. "github.com/onsi/gomega" //nolint:staticcheck
+	. "github.com/onsi/gomega" //nolint:staticcheck // the dot import is the Ginkgo and Gomega convention
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/approval"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/authorization"

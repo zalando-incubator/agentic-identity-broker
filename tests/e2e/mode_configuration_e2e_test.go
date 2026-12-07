@@ -182,7 +182,7 @@ var _ = Describe("Mode Configuration: Proxy vs Local vs Local+CIMD", func() {
 			var jwks map[string]interface{}
 			Expect(json.NewDecoder(resp.Body).Decode(&jwks)).ToNot(HaveOccurred())
 			keys := jwks["keys"].([]interface{})
-			Expect(len(keys)).To(BeNumerically(">=", 1))
+			Expect(keys).ToNot(BeEmpty())
 		})
 
 		It("exposes discovery metadata with token endpoint", func() {

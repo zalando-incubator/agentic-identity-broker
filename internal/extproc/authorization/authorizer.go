@@ -148,7 +148,7 @@ func newSDKAuthorizer(cfg *config.AuthorizationConfig, logger *slog.Logger) (*OP
 //
 // Audit log fields (SR-004): action, reasons, tool_name, method, protocol, target_server_name, duration_ms, result_code.
 func (a *OPAAuthorizer) Evaluate(ctx context.Context, input OPAInput) (*OPADecision, error) {
-	ctx, span := otel.Tracer("extproc").Start(ctx, "extproc.opa.evaluate")
+	ctx, span := otel.Tracer("extproc").Start(ctx, "extproc.opa.evaluate", trace.WithSpanKind(trace.SpanKindInternal))
 	defer span.End()
 	start := time.Now()
 	evalCtx, cancel := context.WithTimeout(ctx, a.cfg.EvaluationTimeout)
@@ -191,7 +191,7 @@ func (a *OPAAuthorizer) evaluateQuery(ctx, evalCtx context.Context, input OPAInp
 		traceDecision(ctx, input, "deny", "error", durationMS)
 		a.logAudit(ctx, "deny", nil, durationMS, input, "error")
 		a.logger.ErrorContext(ctx, "opa evaluation error — denying", "error_kind", "evaluation_failed", "duration_ms", durationMS)
-		return &OPADecision{Action: "deny", Reasons: []string{"policy evaluation error"}}, nil
+		return &OPADecision{Action: "deny", Reasons: []string{"policy evaluation error"}}, nil //nolint:nilerr // an evaluation failure is a deny decision (fail closed)
 	}
 
 	// Empty ResultSet means the rule is undefined — deny unconditionally to fail closed.

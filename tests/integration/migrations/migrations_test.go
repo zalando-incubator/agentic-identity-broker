@@ -88,7 +88,7 @@ func TestMigrationLifecycle(t *testing.T) {
 }
 
 // TestMigration007OAuth2Flavor verifies migration 007 (adding oauth2_flavor column) lifecycle.
-// Requires: integration build tag and Docker/Podman.
+// Requires: integration build tag and Docker.
 func TestMigration007OAuth2Flavor(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)

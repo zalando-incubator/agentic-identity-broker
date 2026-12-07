@@ -33,7 +33,7 @@ func TestStaticAdapterServesTheInlineSet(t *testing.T) {
 	assert.Equal(t, "k1", kid)
 
 	_, err = adapter.GetKey(context.Background(), "unknown")
-	assert.EqualError(t, err, "key not found in jwks (kid: unknown)")
+	require.EqualError(t, err, "key not found in jwks (kid: unknown)")
 
 	assert.Equal(t, ports.ComponentHealthHealthy, adapter.HealthState())
 	assert.Equal(t, []string{"k1"}, adapter.LocalKeySet().KeyIDs)

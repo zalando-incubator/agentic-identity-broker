@@ -68,6 +68,8 @@ oauth2_server.token.issued
 | Error | `error` | The `error` value. Do not use `err` or `cause`. Refer to section 4. |
 | Error classification | `error_kind` | Enumerated value |
 | Entity ID | `<entity>_id` | Typed ID, for example `agent_id`, `service_id`, `grant_id`, `session_id`, `approval_id` |
+| Related objects | `references` | List of Event References, each with `type`, `id`, and `display_name` |
+| Omitted references | `references_truncated` | `true` when more than 64 distinct references remain before the 64-entry cap. Omit otherwise. |
 | Key ID | `kid` | String |
 | Resource owner | `principal` | `id.Principal`. Refer to section 5. |
 | Operator | `operator_principal` | `id.Principal`. Refer to section 5. |
@@ -80,6 +82,7 @@ oauth2_server.token.issued
 | Operation | `operation` | Enumerated value, for example `encrypt`, `decrypt` |
 
 - An attribute that a dashboard groups by must have a closed value set. Use typed string constants.
+- An Event Reference has a closed `type` (`agent`, `permission_set`, or `service`), a typed entity `id` as a string, and an operator-defined `display_name`. The name is limited to 255 bytes at a UTF-8 character boundary. `domainevent` sorts by `type` and `id`, removes duplicates, and keeps the first 64. See [20261202-115313-domain-event-references](../adrs/20261202-115313-domain-event-references.md).
 
 ## 3. Levels
 
@@ -188,7 +191,7 @@ These data classes are prohibited at all levels, including `Debug`.
 
 ### 6.4 Safe Types
 
-- A value object that contains sensitive data must implement `slog.LogValuer`, `fmt.Stringer`, and `fmt.GoStringer`. Each method returns a redacted form. This applies to `model.Secret`.
+- A value object that contains sensitive data must implement `slog.LogValuer`, `fmt.Stringer`, and `fmt.GoStringer`. Each method returns a redacted form. This applies to `model.Secret` and `model.ContinuationParameter`.
 - Do not log a full entity or request struct with `slog.Any`. Log the necessary fields, or log a purpose-limited snapshot type.
 
 ## 7. Untrusted Input
@@ -246,7 +249,7 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 | `snake_case`, canonical keys. The error key is `error` | `sloglint` `key-naming-case: snake` and `forbidden-keys: [err, cause, action]` | Canonical keys (section 2.3) |
 | Level. The failure is logged one time | — | All |
 | Principals as `id.Principal` under a reserved key | `gocritic` ruleguard (`tools/lintrules/ruleguard/rules.go`) rejects `slog.String` under a reserved key and a principal rendered with `String()` or `string(p)`. `telemetrylint` rejects a principal in `fmt.Errorf` (section 4). `TestLoggedPrincipalsAreTyped` checks every other `log/slog` call (section 9). | Where section 5 permits a principal |
-| No section 6.1 data, section 6.2 data in derived form, no full structs | `telemetrylint` rejects a value of a `credential-types` type (`model.Secret`), or a value derived from one, as a log attribute. | All other data classes |
+| No section 6.1 data, section 6.2 data in derived form, no full structs | `telemetrylint` rejects a value of a `credential-types` type (`model.Secret`, `model.ContinuationParameter`), or a value derived from one, as a log attribute. | All other data classes |
 | Sensitive types implement `slog.LogValuer`, `fmt.Stringer`, and `fmt.GoStringer` | — | All. Add the type to `credential-types` in `.golangci.yml`. |
 | A test asserts that credentials are not in the logs | — | All |
 

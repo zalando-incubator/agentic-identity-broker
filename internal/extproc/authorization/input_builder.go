@@ -32,9 +32,18 @@ func NewInputBuilder(protocol string, headers map[string]string, targetServerNam
 
 func (b *InputBuilder) Build(body []byte, parsed any) (OPAInput, error) {
 	input := maps.Clone(b.base)
-	attributes := maps.Clone(input["attributes"].(map[string]any))
-	request := maps.Clone(attributes["request"].(map[string]any))
-	http := maps.Clone(request["http"].(map[string]any))
+	attributes, err := cloneObject(input, "attributes")
+	if err != nil {
+		return nil, err
+	}
+	request, err := cloneObject(attributes, "request")
+	if err != nil {
+		return nil, err
+	}
+	http, err := cloneObject(request, "http")
+	if err != nil {
+		return nil, err
+	}
 	if len(body) > 0 {
 		http["body"] = string(body)
 	}
@@ -49,6 +58,14 @@ func (b *InputBuilder) Build(body []byte, parsed any) (OPAInput, error) {
 		return input, nil
 	}
 	return buildMCPInput(input, parsed, b.sessionID, b.targetServerName)
+}
+
+func cloneObject(parent map[string]any, key string) (map[string]any, error) {
+	object, ok := parent[key].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("input builder: %q is not an object", key)
+	}
+	return maps.Clone(object), nil
 }
 
 // buildCheckRequest bridges ExtProc headers to the ext_authz type used by the plugin.

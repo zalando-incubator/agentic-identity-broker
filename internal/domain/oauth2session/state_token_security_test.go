@@ -213,7 +213,7 @@ func TestStateTokenSecurityTampered_InvalidToken(t *testing.T) {
 
 	// Try to validate completely invalid token
 	_, err := service.ValidateStateToken(t.Context(), "invalid-token-xyz", id.Principal("user@example.com"), testServiceID)
-	assert.Error(t, err, "invalid token should fail validation")
+	require.Error(t, err, "invalid token should fail validation")
 	assert.ErrorIs(t, err, oauth2session.ErrInvalidStateToken, "should return ErrInvalidStateToken")
 }
 
@@ -366,7 +366,7 @@ func TestStateTokenSecurityTampered_ModifiedToken(t *testing.T) {
 	// encrypted payload, we ensure the GCM authentication tag will always detect tampering.
 
 	tokenBytes := []byte(token)
-	require.True(t, len(tokenBytes) > 50, "token should be long enough to modify middle section")
+	require.Greater(t, len(tokenBytes), 50, "token should be long enough to modify middle section")
 
 	// Flip a bit in the middle of the token (part of the encrypted content)
 	// Use XOR with 0xFF to guarantee the byte changes to a different value
@@ -489,7 +489,7 @@ func TestStateTokenSecurityValidation_PrincipalMismatchError(t *testing.T) {
 
 	// Try to validate as user2 (CSRF attack)
 	_, err = service.ValidateStateToken(t.Context(), token, id.Principal("user2@example.com"), testServiceID)
-	assert.Error(t, err, "should reject token with mismatched principal")
+	require.Error(t, err, "should reject token with mismatched principal")
 	assert.ErrorIs(t, err, oauth2session.ErrPrincipalMismatch,
 		"should return ErrPrincipalMismatch for CSRF attacks")
 }
@@ -516,7 +516,7 @@ func TestStateTokenSecurityValidation_ServiceIDMismatchError(t *testing.T) {
 	// Try to validate for service2 (cross-service attack)
 	wrongServiceID := id.NewServiceID()
 	_, err = service.ValidateStateToken(t.Context(), token, id.Principal("user@example.com"), wrongServiceID)
-	assert.Error(t, err, "should reject token with mismatched service ID")
+	require.Error(t, err, "should reject token with mismatched service ID")
 	assert.Contains(t, err.Error(), "service_id", "error should indicate service ID mismatch")
 }
 
@@ -531,7 +531,7 @@ func TestStateTokenSecurity_EstablishedClientIdentityIsAuthenticatedWithPrincipa
 	require.NotNil(t, claims.UpstreamClientID)
 	assert.Equal(t, id.ClientID("sealed-client-A"), *claims.UpstreamClientID)
 	_, err = service.ValidateStateToken(t.Context(), state, "another-principal@example.com", serviceID)
-	assert.ErrorIs(t, err, oauth2session.ErrPrincipalMismatch)
+	require.ErrorIs(t, err, oauth2session.ErrPrincipalMismatch)
 	_, err = service.ValidateStateToken(t.Context(), state, principal, id.NewServiceID())
 	require.Error(t, err)
 	parts := strings.Split(state, ".")

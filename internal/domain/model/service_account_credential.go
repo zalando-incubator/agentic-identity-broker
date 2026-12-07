@@ -64,7 +64,7 @@ type CredentialValidationError struct {
 	Reason CredentialRejectionReason
 }
 
-var credentialRejectionMessages = map[CredentialRejectionReason]string{
+var credentialRejectionMessages = map[CredentialRejectionReason]string{ // #nosec G101 -- validation error messages, not credentials.
 	CredentialRejectionUnsupportedFormat: "credential.format must be signed_jwt",
 	CredentialRejectionUnsupportedUse:    "credential.use must be access_token",
 	CredentialRejectionMissingJWT:        "credential.jwt is required",
@@ -218,7 +218,7 @@ func ValidateServiceAccountCredential(input ServiceAccountCredentialInput, now t
 	if kid, ok := headers.KeyID(); ok {
 		summary.Kid = &kid
 	}
-	document, err := json.Marshal(credentialDocument{Format: CredentialFormatSignedJWT, Use: use, JWT: token})
+	document, err := json.Marshal(credentialDocument{Format: CredentialFormatSignedJWT, Use: use, JWT: token}) // #nosec G117 -- the document is held as a Secret and encrypted before storage; it is never returned.
 	if err != nil {
 		return rejectCredential(CredentialRejectionMalformed)
 	}

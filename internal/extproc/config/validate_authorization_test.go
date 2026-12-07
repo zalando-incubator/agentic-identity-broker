@@ -3,7 +3,6 @@ package config_test
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -254,7 +253,7 @@ func TestValidateAuthorization(t *testing.T) {
 			if tt.wantErr {
 				require.Error(t, err)
 				if tt.errContains != "" {
-					assert.True(t, strings.Contains(err.Error(), tt.errContains),
+					assert.Contains(t, err.Error(), tt.errContains,
 						"expected error to contain %q, got: %s", tt.errContains, err.Error())
 				}
 			} else {

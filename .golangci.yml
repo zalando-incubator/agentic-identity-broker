@@ -3,16 +3,27 @@ version: "2"
 # Enforces the lint-checkable rules of coding-standards/LOGGING.md and
 # coding-standards/OPENTELEMETRY.md (issue #357). `just lint` runs this configuration with the
 # custom binary from .custom-gcl.yml, which adds the telemetrylint module plugin.
-# `just lint-rules` proves that a deliberate violation of each rule fails the lint
-# (tools/lintrules/testdata).
+# It then proves that a deliberate violation of each rule fails the lint
+# (tools/lintrules, with the fixtures in tools/lintrules/testdata).
+#
+# It also enables code-quality linters that are not part of a coding standard (issue #653).
 
 linters:
   enable:
+    - bodyclose
     - depguard
+    - errorlint
+    - exhaustive
     - forbidigo
+    - forcetypeassert
+    - ginkgolinter
     - gocritic
+    - nilerr
+    - nolintlint
     - sloglint
+    - spancheck
     - telemetrylint
+    - testifylint
   settings:
     depguard:
       rules:
@@ -61,6 +72,16 @@ linters:
               desc: ExtProc must not import internal/adapters/telemetry (ADR 027, coding-standards/OPENTELEMETRY.md section 1).
             - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id
               desc: ExtProc must not import internal/domain/id (ADR 027, coding-standards/LOGGING.md section 5.1).
+    # Compare and convert errors with errors.Is and errors.AsType. The %w check is off: a change
+    # from %v to %w makes the cause a part of the API of the error, and that is a decision for
+    # each call.
+    errorlint:
+      errorf: false
+    # A switch on an enum of this repository names each member or has a default branch. Enums of
+    # other modules are out of scope, because a switch on them usually examines some members only.
+    exhaustive:
+      default-signifies-exhaustive: true
+      ignore-types: ^(log/slog\.Kind|github\.com/google/cel-go/common/ast\.ExprKind)$
     forbidigo:
       analyze-types: true
       forbid:
@@ -93,6 +114,10 @@ linters:
         ruleguard:
           rules: ${base-path}/tools/lintrules/ruleguard/rules.go
           failOn: all
+    # A suppression names its linter and gives its reason on the same line.
+    nolintlint:
+      require-explanation: true
+      require-specific: true
     sloglint:
       context: scope
       static-msg: true
@@ -103,6 +128,18 @@ linters:
         - cause
         - action
       no-global: all
+    # A function that starts a span ends it on each path. A helper that returns the span is listed
+    # here, so that its callers are checked (OPENTELEMETRY.md section 9).
+    spancheck:
+      extra-start-span-signatures:
+        - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval.startLifecycleSpan:opentelemetry
+    # Tests compare an encoded document byte for byte, because the order and the layout are a
+    # part of the result. A JSON number decodes to float64, and tests compare such integers
+    # for equality. Thus encoded-compare and float-compare do not apply.
+    testifylint:
+      disable:
+        - encoded-compare
+        - float-compare
     custom:
       telemetrylint:
         type: module
@@ -129,6 +166,7 @@ linters:
           credential-types:
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.Secret
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.ServiceAccountCredentialInput
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.ContinuationParameter
   exclusions:
     paths:
       - web/node_modules
@@ -167,41 +205,30 @@ linters:
           - sloglint
         text: '"action" key is forbidden'
 
+      # These code-quality linters check production code. Test code and test support code are
+      # out of their scope (issue #653).
+      - path: (^(tests|mocks)/|_test\.go$)
+        linters:
+          - bodyclose
+          - errorlint
+          - exhaustive
+          - forcetypeassert
+          - nilerr
+      # The telemetry reference generator stops with a panic when an invariant of go/ast or
+      # go/types does not hold. That is the correct result for a build tool.
+      - path: ^tools/telemetrydoc/
+        linters:
+          - forcetypeassert
+
       # Existing violations. Remove each rule when the change that fixes it lands, so that the
       # rule then holds for the whole repository.
 
-      # #349: approval spans set approval.principal as a plain string until #356 provides
-      # id.Principal.SpanAttribute.
-      - path: ^internal/domain/approval/service\.go$
-        linters:
-          - gocritic
-          - telemetrylint
-        text: (principal rendered as a string attribute|principal-key:)
-      # #350: manual spans without trace.WithSpanKind.
-      - path: ^internal/(domain/(approval|tokenexchange)/service|domain/oauth2session/background_refresh|adapters/encryption/aws/adapter|adapters/http/enduser/(oauth2_token|token_grant_strategy)|adapters/jwks/adapter|extproc/approval/gate|extproc/authorization/authorizer|extproc/server/exchanger)\.go$
-        linters:
-          - telemetrylint
-        text: "span-kind:"
       # OPENTELEMETRY.md section 3.2: a span rename is a breaking change for trace queries and
       # needs a changelog entry, so these names change in their own pull request.
       - path: ^internal/(telemetryhttp/transport|adapters/http/enduser/token_grant_strategy)\.go$
         linters:
           - telemetrylint
         text: 'span-name: span name "(http\.request|oauth2\.token_proxy)"'
-      # #352: metric names outside the <scope>.<noun>[.<qualifier>] scheme.
-      - path: ^internal/(domain/oauth2session/(background_refresh|health_metrics|sweep)|domain/approval/service|adapters/http/handlers/(admin/session_sweep_handler|approval/sync_handler)|extproc/approval/gate)\.go$
-        linters:
-          - telemetrylint
-        text: "metric-name:"
-      # #353: instruments without a description or unit, or with a discarded constructor error.
-      - path: ^internal/extproc/(approval/gate|server/server)\.go$
-        linters:
-          - telemetrylint
-        text: "metric-metadata:"
-      - path: ^internal/(adapters/http/handlers/(admin/session_sweep_handler|approval/sync_handler)|domain/approval/service|domain/oauth2session/(background_refresh|sweep))\.go$
-        linters:
-          - gocritic
-        text: instrument constructor error discarded
 
 issues:
   max-issues-per-linter: 0

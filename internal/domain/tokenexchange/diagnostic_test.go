@@ -137,7 +137,7 @@ func TestSessionDiagnosticPreservesOriginAndCause(t *testing.T) {
 			exchangeErr := NewServerErrorWithCause("exchange failed", sessionErr).WithDiagnostic(sessionDiagnostic(sessionErr))
 			assert.Equal(t, tc.want, exchangeErr.Diagnostic().Detail())
 			assert.Equal(t, tc.stage, exchangeErr.Diagnostic().Stage())
-			assert.ErrorIs(t, exchangeErr, cause)
+			require.ErrorIs(t, exchangeErr, cause)
 			var recovered *oauth2session.OperationError
 			require.ErrorAs(t, exchangeErr, &recovered)
 			assert.Equal(t, sessionErr, recovered)
@@ -215,8 +215,8 @@ func TestSharedExchangeErrorEnrichmentIsImmutable(t *testing.T) {
 func TestResourceCauseDoesNotDependOnDescription(t *testing.T) {
 	missing := NewResourceUnregisteredError()
 	ambiguous := NewResourceAmbiguousError()
-	assert.ErrorIs(t, missing, ErrResourceUnregistered)
-	assert.ErrorIs(t, ambiguous, ErrResourceAmbiguous)
+	require.ErrorIs(t, missing, ErrResourceUnregistered)
+	require.ErrorIs(t, ambiguous, ErrResourceAmbiguous)
 	assert.True(t, IsResourceNotConfigured(fmt.Errorf("wrapped: %w", missing)))
 	assert.True(t, IsResourceAmbiguous(fmt.Errorf("wrapped: %w", ambiguous)))
 	assert.False(t, IsResourceNotConfigured(NewInvalidTargetError(missing.Description())))

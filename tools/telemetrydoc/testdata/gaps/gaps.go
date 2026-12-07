@@ -7,6 +7,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -110,3 +111,12 @@ func Marked(ctx context.Context) {
 
 // Lost passes a span that the generator cannot trace to a Start call.
 func Lost(span trace.Span) { mark(span) }
+
+// Exported reads the attributes of recorded spans, as a span exporter does. That is not a gap.
+func Exported(spans []sdktrace.ReadOnlySpan) int {
+	n := 0
+	for _, span := range spans {
+		n += len(span.Attributes())
+	}
+	return n
+}

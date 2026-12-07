@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -576,7 +577,7 @@ func TestUserSessionLockedIdentityMutationDoesNotLeakWithoutCommit(t *testing.T)
 				return false, nil
 			})
 			if rejected {
-				assert.ErrorIs(t, err, rejectedError)
+				require.ErrorIs(t, err, rejectedError)
 			} else {
 				require.NoError(t, err)
 			}
@@ -706,4 +707,49 @@ func TestUserSessionCountSessionsByExpiry(t *testing.T) {
 		require.ErrorAs(t, err, &storageErr)
 		assert.Equal(t, storage.ErrorKindTimeout, storageErr.Kind)
 	})
+}
+
+func TestUserSessionRepository_PrincipalListingsAreNewestFirst(t *testing.T) {
+	repo := NewInMemoryUserSessionRepository()
+	ctx := context.Background()
+	principal := id.Principal("user@example.com")
+	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	var newestFirst []id.ServiceID
+	for _, offset := range []int{2, 0, 4, 1, 3} {
+		session := refreshTestSession(principal, id.NewServiceID())
+		session.CreatedAt = base.Add(time.Duration(offset) * time.Minute)
+		require.NoError(t, repo.Create(ctx, session))
+	}
+	all, err := repo.ListByPrincipal(ctx, principal)
+	require.NoError(t, err)
+	sorted := slices.Clone(all)
+	slices.SortFunc(sorted, func(a, b *storage.UserSession) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	for _, session := range sorted {
+		newestFirst = append(newestFirst, session.ServiceID)
+	}
+
+	serviceIDs := func(sessions []*storage.UserSession) []id.ServiceID {
+		ids := make([]id.ServiceID, 0, len(sessions))
+		for _, session := range sessions {
+			ids = append(ids, session.ServiceID)
+		}
+		return ids
+	}
+	assert.Equal(t, newestFirst, serviceIDs(all))
+
+	active, err := repo.ListActiveByPrincipal(ctx, principal)
+	require.NoError(t, err)
+	assert.Equal(t, newestFirst, serviceIDs(active))
+
+	activeIDs, err := repo.ListActiveServiceIDsByPrincipal(ctx, principal)
+	require.NoError(t, err)
+	assert.Equal(t, newestFirst, activeIDs)
+
+	summaries, err := repo.ListSummariesByPrincipal(ctx, principal)
+	require.NoError(t, err)
+	summaryIDs := make([]id.ServiceID, 0, len(summaries))
+	for _, summary := range summaries {
+		summaryIDs = append(summaryIDs, summary.ServiceID)
+	}
+	assert.Equal(t, newestFirst, summaryIDs)
 }

@@ -22,6 +22,7 @@ const (
 	attrPkg     = "go.opentelemetry.io/otel/attribute"
 	codesPkg    = "go.opentelemetry.io/otel/codes"
 	resourcePkg = "go.opentelemetry.io/otel/sdk/resource"
+	sdkTracePkg = "go.opentelemetry.io/otel/sdk/trace"
 )
 
 var attrBuilders = []string{
@@ -1805,7 +1806,8 @@ func (x *extractor) checkReached() {
 				if fn.Name() != "SetStatus" || setsError(info, call) {
 					x.gap(call.Pos(), "changes a span that the generator cannot trace to its Start call")
 				}
-			case holdsKeyValue(info.TypeOf(call)):
+			case holdsKeyValue(info.TypeOf(call)) && !isMethod(fn, sdkTracePkg, "Attributes"):
+				// A span exporter reads the attributes of a recorded span. That builds no attribute.
 				x.gap(call.Pos(), "builds an attribute that the generator cannot trace to a span or a metric")
 			case passesSpan(info, call):
 				x.gap(call.Pos(), "passes a span that the generator cannot trace to its Start call")

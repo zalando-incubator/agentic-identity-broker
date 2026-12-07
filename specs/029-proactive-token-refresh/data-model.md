@@ -185,13 +185,13 @@ stateDiagram-v2
 
 | Outcome | Counter | Log |
 |---|---|---|
-| `Triggered` | `proactive_refresh_triggered_total{triggered_by=background}` +1 | DEBUG |
-| `Dropped` | `proactive_refresh_dropped_total{triggered_by=background}` +1 | WARN (NFR-002): `service_id`, `session_id` |
+| `Triggered` | `oauth2session.proactive_refresh.triggered{triggered_by=background}` +1 | DEBUG |
+| `Dropped` | `oauth2session.proactive_refresh.dropped{triggered_by=background}` +1 | WARN (NFR-002): `service_id`, `session_id` |
 | `Deduplicated` | — | DEBUG |
 | `Stopped` | — | DEBUG |
 | `Refreshed` | — | INFO `session.oauth2.token_refreshed` with `triggered_by=background` (NFR-001) |
 | `NotDue` | — | DEBUG |
-| `FailedBg` | `proactive_refresh_failed_total{triggered_by=background}` +1 | Per research R11 (WARN or ERROR) |
+| `FailedBg` | `oauth2session.proactive_refresh.failed{triggered_by=background}` +1 | Per research R11 (WARN or ERROR) |
 
 **Lifecycle**: Constructed in `NewOAuth2SessionService`. It has no long-lived goroutines. Goroutines
 exist only while a flight runs. `Close(ctx)`: set `closed` → `wg.Wait()` racing `ctx.Done()` →

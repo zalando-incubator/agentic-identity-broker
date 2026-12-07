@@ -326,7 +326,7 @@ func (r *ToolApprovalRepository) Get(ctx context.Context, approvalID id.Approval
 	)
 
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"GetToolApproval",
 				storage.ErrorKindNotFound,
@@ -444,7 +444,7 @@ func (r *ToolApprovalRepository) Approve(ctx context.Context, approvalID id.Appr
 	)
 
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"ApproveToolApproval",
 				storage.ErrorKindNotFound,
@@ -556,7 +556,7 @@ func (r *ToolApprovalRepository) Deny(ctx context.Context, approvalID id.Approva
 	)
 
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"DenyToolApproval",
 				storage.ErrorKindNotFound,
@@ -667,7 +667,7 @@ func (r *ToolApprovalRepository) Consume(ctx context.Context, approvalID id.Appr
 	)
 
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"ConsumeToolApproval",
 				storage.ErrorKindNotFound,
@@ -764,7 +764,7 @@ func (r *ToolApprovalRepository) RevokePermanent(ctx context.Context, approvalID
 		&paramsPatternJSON,
 	)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError("RevokePermanentToolApproval", storage.ErrorKindNotFound, ports.ErrNotFound, "tool approval not found or not permanently approved or denied")
 		}
 		if strings.Contains(err.Error(), "context deadline exceeded") {
@@ -840,7 +840,10 @@ func (r *ToolApprovalRepository) ListAllActive(ctx context.Context, principalFil
 	return scanApprovalRows(rows, "ListAllActiveToolApprovals")
 }
 
-func (r *ToolApprovalRepository) FindPendingByKey(ctx context.Context, principal id.Principal, agentID id.AgentID, toolName, argumentsHash string) (*storage.ToolApproval, error) {
+func (r *ToolApprovalRepository) FindPendingByKey(ctx context.Context, principal id.Principal, agentID id.AgentID, toolName, argumentsHash string) (_ *storage.ToolApproval, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.find_pending.tool_approval", "FindPendingToolApproval")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("FindPendingToolApproval", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -965,6 +968,55 @@ func (r *ToolApprovalRepository) CountPendingByPrincipalAndAgent(ctx context.Con
 	}
 
 	return count, nil
+}
+
+// CountPendingByAgent returns the number of non-expired pending approvals of each agent.
+// An agent without one is absent from the result.
+func (r *ToolApprovalRepository) CountPendingByAgent(ctx context.Context) (_ map[id.AgentID]int, err error) {
+	const operation = "CountPendingToolApprovalsByAgent"
+	ctx, endSpan := startStorageSpan(ctx, "storage.count_pending_by_agent.tool_approval", operation)
+	defer func() { endSpan(err) }()
+
+	if r.adapter.db == nil {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, nil, "database not initialized")
+	}
+
+	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
+	defer cancel()
+
+	query := `
+		SELECT agent_id, COUNT(*)
+		FROM tool_approvals
+		WHERE status = 'pending' AND expires_at > NOW()
+		GROUP BY agent_id
+	`
+
+	rows, err := r.adapter.db.QueryContext(queryCtx, query)
+	if err != nil {
+		if strings.Contains(err.Error(), "context deadline exceeded") {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindTimeout, err, "operation exceeded timeout")
+		}
+		return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to count pending approvals by agent")
+	}
+	defer func() { _ = rows.Close() }()
+
+	counts := make(map[id.AgentID]int)
+	for rows.Next() {
+		var agentID id.AgentID
+		var count int
+		if err := rows.Scan(&agentID, &count); err != nil {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to scan pending approval count")
+		}
+		counts[agentID] = count
+	}
+	if err := rows.Err(); err != nil {
+		kind := storage.ErrorKindConnection
+		if errors.Is(err, context.DeadlineExceeded) {
+			kind = storage.ErrorKindTimeout
+		}
+		return nil, storage.NewStorageError(operation, kind, err, "error iterating pending approval counts")
+	}
+	return counts, nil
 }
 
 // scanApprovalRows scans multiple rows into ToolApproval structs, handling JSONB arguments.

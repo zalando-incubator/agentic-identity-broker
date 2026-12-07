@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -29,12 +30,12 @@ func TestUserSessionRepository_ListByPrincipal(t *testing.T) {
 			CreatedAt:            time.Now(),
 		}
 		err := repo.Create(ctx, session)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 	}
 
 	// List sessions for principal
 	sessions, err := repo.ListByPrincipal(ctx, principal)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Len(t, sessions, 3)
 
 	// Verify all belong to principal
@@ -48,7 +49,7 @@ func TestUserSessionRepository_ListByPrincipal_Empty(t *testing.T) {
 	ctx := context.Background()
 
 	sessions, err := repo.ListByPrincipal(ctx, id.Principal("nonexistent@example.com"))
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Empty(t, sessions)
 }
 
@@ -70,7 +71,7 @@ func TestUserSessionRepository_ListByPrincipal_MultiplePrincipals(t *testing.T) 
 			CreatedAt:            time.Now(),
 		}
 		err := repo.Create(ctx, session1)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 
 		session2 := &storage.UserSession{
 			ID:                   id.NewSessionID(),
@@ -81,16 +82,16 @@ func TestUserSessionRepository_ListByPrincipal_MultiplePrincipals(t *testing.T) 
 			CreatedAt:            time.Now(),
 		}
 		err = repo.Create(ctx, session2)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 	}
 
 	// List sessions for each principal
 	sessions1, err := repo.ListByPrincipal(ctx, principal1)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Len(t, sessions1, 2)
 
 	sessions2, err := repo.ListByPrincipal(ctx, principal2)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Len(t, sessions2, 2)
 
 	// Verify isolation

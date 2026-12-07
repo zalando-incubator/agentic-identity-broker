@@ -39,6 +39,10 @@ func (m *mockAgentDetailService) GetAgentConsentDetail(ctx context.Context, agen
 	return &consent.AgentConsentDetail{Agent: &storage.Agent{}}, nil
 }
 
+func (m *mockAgentDetailService) RequestedServiceCoverage(context.Context, id.Principal, id.AgentID, []id.ServiceID) ([]consent.RequestedServiceStatus, error) {
+	return []consent.RequestedServiceStatus{}, nil
+}
+
 func (m *mockAgentDetailService) GrantConsent(ctx context.Context, req *consent.GrantRequest) (*storage.UserGrant, error) {
 	return nil, errors.New("not implemented")
 }
@@ -306,7 +310,7 @@ func TestGetAgentDetail_EmptyServicesList(t *testing.T) {
 
 	var response GetAgentDetailResponse
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&response))
-	assert.Len(t, response.Data.Services, 0)
+	assert.Empty(t, response.Data.Services)
 }
 
 func TestResolveCIMDMetadata_SessionAgentMismatch(t *testing.T) {
