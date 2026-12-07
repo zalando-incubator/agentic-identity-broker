@@ -14,9 +14,9 @@ attributes that leave the broker. The handler only parses the request and writes
 Ownership is the exact equality of the stored principal with the policy rendering of the
 authenticated principal. Paging is keyset paging on `(occurred_at, id)`, newest first, with an
 opaque cursor. The first and only supported event is `consent.grant.revoked`, with the display
-names that the ledger records.
-[`20261207-134519-owner-scoped-activity-read`](../../adrs/20261207-134519-owner-scoped-activity-read.md)
-holds the decisions.
+names that the ledger records. [research.md](./research.md) holds the design decisions. The
+feature follows the two Accepted ledger ADRs and adds no ADR
+([research R16](./research.md#r16--no-new-adr)).
 
 The feature adds no migration, no configuration key, no dependency, and no UI.
 
@@ -39,12 +39,12 @@ No item is marked NEEDS CLARIFICATION. [research.md](./research.md) resolves eve
 
 | ID | Item | Where | Status |
 |---|---|---|---|
-| ADR-ACTIVITY | Accept the ADR: exact ownership under an owner-matchable principal policy, consumer allow-list, keyset paging, unsigned cursor, end-user pagination convention, rejection of undefined query parameters, `404` when unavailable | [`20261207-134519-owner-scoped-activity-read`](../../adrs/20261207-134519-owner-scoped-activity-read.md) | Open. The ADR is `Proposed`. |
+| NO-ADR | The feature adds no ADR. The rule for a principal policy change and the end-user pagination convention go into `ARCHITECTURE.md`. | [research R16](./research.md#r16--no-new-adr) | Decided by the maintainer on 2026-12-07 ("drop it") |
 | API-ACTIVITY | Confirm the operation, the schemas, the error bodies, and version `2.1.0` (API-005). Three points need an explicit answer: the list form of `granted_permission_sets`, the open `attributes` object, and the tag `User`. | [contracts/activity-api.md](./contracts/activity-api.md#points-for-the-maintainers-confirmation) | Open |
 | SPEC-US3.6 | US3.6 and Journey 2, Step 3 now say "a cursor value that the broker cannot read". The earlier text, "a cursor that the broker did not issue", cannot be checked with an unsigned cursor ([research R6](./research.md#r6--cursor-format)). FR-017 already had the new wording. | [spec.md](./spec.md) | Applied with this plan. Open for confirmation. |
 | DOC-ENABLED | The description of `domain_events.enabled` in the configuration reference, the example, and the chart also names the activity API. No key, default, or template changes. | [research R15](./research.md#r15--documents-that-change) | Open |
 
-No approval is inferred. Phase 2.5 starts only after ADR-ACTIVITY and API-ACTIVITY are approved.
+No approval is inferred. Phase 2.5 starts only after API-ACTIVITY is approved.
 
 ## Constitution Check
 
@@ -58,7 +58,7 @@ confirmed non-applicable requirement.
 - [x] **Domain Model**: [data-model.md](./data-model.md) documents the value objects Activity Entry, Supported Activity Event, and Activity Cursor. The feature adds no entity and no aggregate.
 - [x] **Domain Concepts**: Phase 2 adds the terms Activity Entry, Supported Activity Event, Activity Cursor, and Owner-Matchable Principal Policy to the `ARCHITECTURE.md` glossary and the `AGENTS.md` glossary.
 - [x] **Entity IDs**: Not applicable. No new entity. `id.DomainEventID` identifies an entry.
-- [x] **Configuration Design**: No new key. `domain_events.enabled` is the only switch (ADR Decision 10). Only its description changes.
+- [x] **Configuration Design**: No new key. `domain_events.enabled` is the only switch ([research R9](./research.md#r9--availability)). Only its description changes.
 - [x] **Config Examples**: `examples/config/domain-events.yaml` gets the extended description. No new example file.
 - [x] **Helm Deployment Contract**: No value, template, or schema change. The description of `domainEvents.enabled` in the chart `values.yaml` and `README.md` gets the same sentence.
 - [x] **API Design First**: [contracts/activity-api.md](./contracts/activity-api.md) is the proposed contract. Phase 2 writes it into `api/enduser/openapi.yaml` before any handler code.
@@ -74,9 +74,9 @@ confirmed non-applicable requirement.
 **Implementation Considerations**:
 
 - [x] **Security-First**: The reader fails closed. It serves nothing when the ledger is off or the principal policy is not declared owner-matchable. It has no switch that widens ownership, eligibility, or attributes. Authentication runs before every other check.
-- [x] **Architecture Docs**: `ARCHITECTURE.md` section 4.3, glossary, ADR table, package map, and the pagination convention (research R15).
-- [x] **ADRs**: `20261207-134519-owner-scoped-activity-read`, `Proposed`. It extends `20261118-125900-domain-events-as-typed-log-records` (Decisions 7 and 10) and `20261202-115313-domain-event-references` (Decision 9). It supersedes nothing. It is listed as Proposed in both ADR indexes.
-- [x] **Library-First Security**: No cryptography. The cursor is validated input, not a credential (ADR Decision 7). `encoding/base64` and `encoding/binary` only.
+- [x] **Architecture Docs**: `ARCHITECTURE.md` section 4.3 with the rule for a principal policy change, glossary, package map, and the pagination convention (research R15).
+- [x] **ADRs**: None. The feature follows `20261118-125900-domain-events-as-typed-log-records` (Decisions 7 and 10) and `20261202-115313-domain-event-references` (Decision 9) and deviates from neither ([research R16](./research.md#r16--no-new-adr)).
+- [x] **Library-First Security**: No cryptography. The cursor is validated input, not a credential ([research R6](./research.md#r6--cursor-format)). `encoding/base64` and `encoding/binary` only.
 - [x] **Zalando Guidelines**: Cursor-based pagination, `snake_case` members, the existing `data` envelope and `ErrorResponse` of the end-user API.
 - [x] **End-User Docs**: `docs/api/enduser-api.md` gets a section "Activity": what a user gets and how to page. No operational or implementation text.
 - [x] **Migration Testing**: Not applicable. No migration.
@@ -123,7 +123,6 @@ specs/20261202-084134-activity-read-path/
 ### Source Code (repository root)
 
 ```text
-adrs/20261207-134519-owner-scoped-activity-read.md
 api/enduser/openapi.yaml
 internal/ports/storage.go                               # DomainEventOwnerReader and its types
 internal/ports/principal_policy.go                      # new: PrincipalPolicy
@@ -175,7 +174,7 @@ they exercise.
 | Phase | Purpose | Required? | Content for this feature |
 |-------|---------|-----------|--------------------------|
 | **Phase 0** | Pre-implementation refactoring | Skipped | none |
-| **Phase 1** | Setup: approvals | Customizable | Approval items ADR-ACTIVITY, API-ACTIVITY, SPEC-US3.6, DOC-ENABLED |
+| **Phase 1** | Setup: approvals | Customizable | Approval items API-ACTIVITY, SPEC-US3.6, DOC-ENABLED |
 | **Phase 2** | Design Preconditions | **MANDATORY** | OpenAPI change, glossary and architecture text, configuration descriptions, E2E tests for all 18 scenarios, compiling scaffold |
 | **Phase 2.7** | Entity Boilerplate | Skipped | none |
 | **Phase 2.5** | Foundational Infrastructure | Customizable | Read port in both adapters, storage contract tests, principal policy port and guard, cursor |
@@ -193,13 +192,14 @@ Each phase writes its tests before the behavior. Names follow [contracts/ports.m
 
 ### Phase 2: design preconditions
 
-**Entry**: ADR-ACTIVITY and API-ACTIVITY are approved. On approval, the ADR status changes to
-`Accepted` in the ADR file and in both indexes, in this pull request (Principle II).
+**Entry**: API-ACTIVITY is approved.
 
 1. Write the operation, the schemas, and the examples into `api/enduser/openapi.yaml` and raise
    the version to `2.1.0`.
-2. Add the glossary terms and the section 4.3 text to `ARCHITECTURE.md`, with the end-user
-   pagination convention. Add the terms to the `AGENTS.md` glossary.
+2. Add the glossary terms and the section 4.3 text to `ARCHITECTURE.md`, with the rule for a
+   principal policy change ([research R3](./research.md#r3--how-the-service-learns-the-stored-form-of-a-principal))
+   and the end-user pagination convention ([research R11](./research.md#r11--response-format)).
+   Add the terms to the `AGENTS.md` glossary.
 3. Extend the description of `domain_events.enabled` in `docs/configuration.md`,
    `examples/config/domain-events.yaml`, and the chart.
 4. Write `tests/e2e/activity_read_path_test.go` with all 18 scenarios, the memory-storage ledger
@@ -229,8 +229,8 @@ and the query plan of [research R7](./research.md#r7--postgresql-query-and-index
 
 Add `ports.PrincipalPolicy`. In `internal/adapters/telemetry`, add the constant
 `principalPolicyOwnerMatchable` next to `principalPolicy`, the constructor `PrincipalPolicy()`, and
-the guard test (SR-006). The guard fails when the constant is `true` and the policy changes any
-value of its table of principals.
+the guard test (SR-006). A comment at the constant states the rule for a policy change. The guard
+fails when the constant is `true` and the policy changes any value of its table of principals.
 
 **Exit**: The guard passes for the identity policy and fails in a test that swaps in a
 lower-casing policy while the declaration stays `true`.
@@ -281,7 +281,7 @@ with the production policy.
 Complete the documents of [research R15](./research.md#r15--documents-that-change), including
 `docs/api/enduser-api.md`, the package maps, and the port catalogue. Add the span description and
 run `just telemetry-doc`. Run `just check`, the matching test recipes, the
-[quickstart](./quickstart.md), and the full gate of `CONTRIBUTING.md`. Check that the final ADR
+[quickstart](./quickstart.md), and the full gate of `CONTRIBUTING.md`. Check that `ARCHITECTURE.md`
 and the code agree. Report every container-backed check that did not run.
 
 **Exit**: All 18 scenarios pass, the storage contract passes on both adapters, and the compliance

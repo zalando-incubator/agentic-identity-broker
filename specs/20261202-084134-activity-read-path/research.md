@@ -54,9 +54,28 @@ lower-cases principals returns the input for `alice@example.com` and would still
 of `Alice@example.com`. The property is a property of the policy, not of one value. It is therefore
 declared, and a guard test pins the declaration to the identity policy (SR-006).
 
+**Rule for a later policy change**: A change of the principal policy sets the declaration to not
+owner-matchable in the same change. Activity is then unavailable for every user (R9). A row holds
+no mark of the policy that rendered its principal, so rows from before and after the change cannot
+be matched safely: a value from one policy can equal the value of another person under the other
+policy. The change that introduces the new policy must decide how old rows are matched, for
+example with a policy mark on each row or a cut-over time, before it declares the new policy
+owner-matchable. An unavailable history is better than a wrong one. `ARCHITECTURE.md` section 4.3
+and a comment at the constant state this rule.
+
+The declaration is a statement that a test can only spot-check. A policy that breaks the property
+for inputs outside the guard's table is not detected, so a reviewer of a policy change must read
+the rule.
+
 **Alternatives considered**: pass a `func(id.Principal) (string, bool)` (rejected: an interface is
 the repository's form for a boundary, and the two questions are separate); render in the HTTP
-handler (rejected: conditional logic belongs to the domain service).
+handler (rejected: conditional logic belongs to the domain service); compare with the raw
+principal and ignore the policy (rejected: correct only by accident under the identity policy, and
+silently wrong after a policy change); store a second, stable owner key in each row (rejected: a
+raw identity side channel contradicts Decision 7 of
+`20261118-125900-domain-events-as-typed-log-records` and needs a migration); mark each row with
+the policy that rendered it (deferred to the change that introduces a second policy: it needs a
+migration and a write-path change, with no benefit while one policy exists).
 
 ## R4 — Eligibility
 
@@ -116,7 +135,7 @@ would also fail between two pages when the JWE key rotates. Nanoseconds keep the
 exact; PostgreSQL values are whole microseconds. The version byte lets #538 bind a cursor to
 filter values later.
 
-**Alternatives considered**: JWE or HMAC (rejected above, and in the ADR); a JSON payload in
+**Alternatives considered**: JWE or HMAC (rejected above); a JSON payload in
 base64 (rejected: longer, and tempts clients to read it); the bare ID (rejected: the keyset needs
 the event time, and a lookup by ID fails after retention deleted the row).
 
@@ -211,6 +230,13 @@ existing `{"error", "message"}` form with the codes `bad request`, `not found`, 
 **Rationale**: The `data` envelope and the error form are those of the consent operations. The
 API's `info.version` rises from `2.0.0` to `2.1.0`: the change is additive.
 
+**Pagination convention**: This is the first paginated operation of the end-user API. Later
+paginated operations of that API use the same form: the query parameters `limit` and `cursor`, the
+entries under `data`, and an optional `next_cursor` that is present exactly when a further page
+exists. The cursor is opaque to clients. A limit out of range is rejected, not clamped.
+`ARCHITECTURE.md` states the convention. Offset pagination was rejected: a new event shifts every
+later page.
+
 **Note for the API confirmation**: `granted_permission_sets` in an activity entry has the form of
 the stored audit record, a list of objects with `permission_set_id` and `included_service_ids`.
 The consent operations use the same name for a map keyed by permission set ID. The entry keeps the
@@ -252,8 +278,10 @@ only. PostgreSQL behavior is covered where the repository tests already run.
 
 **Rationale**: A response holds at most 100 entries, and the query follows an index in order. The
 only event is low volume. The ledger plan's SC-004 measured the write path; a read gate has no
-baseline to protect yet. Issue #540 measures high-volume events before it onboards them, and the
-ADR lists the residual event filter under "Revisit when".
+baseline to protect yet. The event filter is a residual filter on the principal index scan (R7),
+so a user with many rows that are not eligible costs a longer scan. Issue #540 measures
+high-volume events before it onboards them. An index other than `idx_domain_events_principal`
+needs a measured query first.
 
 ## R15 — Documents that change
 
@@ -262,6 +290,30 @@ ADR lists the residual event filter under "Revisit when".
 | `api/enduser/openapi.yaml` | New operation, schemas, and examples; version `2.1.0` |
 | `docs/api/enduser-api.md` | Section "Activity": what a user gets and how to page |
 | `docs/configuration.md`, `examples/config/domain-events.yaml`, chart `values.yaml` and `README.md` | The description of `domain_events.enabled` also names the activity API. No key, default, or template changes |
-| `ARCHITECTURE.md` | Section 4.3, glossary terms, ADR table, package map, pagination convention |
-| `AGENTS.md`, `internal/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md` | ADR index, glossary, package map, port catalogue |
+| `ARCHITECTURE.md` | Section 4.3 with the rule for a principal policy change (R3), glossary terms, package map, pagination convention (R11) |
+| `AGENTS.md`, `internal/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md` | Glossary, package map, port catalogue |
 | `docs/reference/telemetry-descriptions.yaml`, `docs/reference/telemetry.md` | The new span, then `just telemetry-doc` |
+
+## R16 — No new ADR
+
+**Decision**: The feature adds no ADR.
+
+**Rationale**: The feature follows two Accepted ADRs and deviates from neither.
+`20261118-125900-domain-events-as-typed-log-records` already binds a consumer of the ledger
+(Decision 10: a known owner-visible definition, the consumer's own allow-list, matching
+ownership), and `20261202-115313-domain-event-references` already binds the disclosure of
+references (Decision 9). Decision 7 of the first ADR requires that a per-owner reader resolves the
+policy contract before it exposes rows. FR-006, FR-007, and SR-006 resolve it, and the guard test
+enforces it. The remaining choices (read port, package, keyset paging, cursor format, strict query
+parameters, `404`) are feature design, recorded in the spec and in this file.
+
+Two rules reach beyond this feature: the rule for a principal policy change (R3) and the
+pagination convention of the end-user API (R11). `ARCHITECTURE.md`, the source of truth for system
+design, states both. A change of the principal policy changes Decision 7 behavior and needs its
+own ADR in any case.
+
+**Alternatives considered**: an ADR for all design decisions of the feature (drafted during
+planning and dropped on 2026-12-07 by the maintainer's decision: it repeated the spec and the
+Accepted ADRs); an ADR for the two rules only (rejected: the guard test is the enforcement of the
+first rule, and the convention is documentation of an API form that the OpenAPI contract already
+fixes).

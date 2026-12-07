@@ -1432,7 +1432,6 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261204-153127-agent-label-token-claims.md](adrs/20261204-153127-agent-label-token-claims.md) | Accepted | Agent labels in local token-claims CEL, including impersonation targets; current-request snapshot, unchanged Admin write controls and value-free audits; partially supersedes `20261127-130441-object-labels-annotations` |
 | [20261118-125900-domain-events-as-typed-log-records.md](adrs/20261118-125900-domain-events-as-typed-log-records.md) | Accepted | Typed audit log records; policy-rendered post-commit ledger projection; append and retention only |
 | [20261202-115313-domain-event-references.md](adrs/20261202-115313-domain-event-references.md) | Accepted | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records` |
-| [20261207-134519-owner-scoped-activity-read.md](adrs/20261207-134519-owner-scoped-activity-read.md) | Proposed | Owner-scoped activity read of the ledger: exact ownership under an owner-matchable principal policy, consumer allow-list, keyset paging, end-user pagination convention |
 
 ## 11. Project Identification
 
