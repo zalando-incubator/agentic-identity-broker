@@ -102,9 +102,9 @@ func newRequestedConsentFixture(t *testing.T) *requestedConsentFixture {
 }
 
 func (f *requestedConsentFixture) request(sets ...id.PermissionSetID) *GrantRequest {
-	entries := []SetSelection{{PermissionSetID: f.other, IncludedServiceIDs: grantedServiceIDs(f.grants.firstGrant().GrantedPermissionSets[0])}}
+	entries := []SetGrantRequest{{PermissionSetID: f.other, IncludedServiceIDs: grantedServiceIDs(f.grants.firstGrant().GrantedPermissionSets[0])}}
 	for _, set := range sets {
-		entries = append(entries, SetSelection{PermissionSetID: set, IncludedServiceIDs: []id.ServiceID{f.github}})
+		entries = append(entries, SetGrantRequest{PermissionSetID: set, IncludedServiceIDs: []id.ServiceID{f.github}})
 	}
 	return &GrantRequest{
 		Principal: "alice@example.com", AgentID: f.agentID, ValidUntil: &f.future, GrantedPermissionSets: entries,

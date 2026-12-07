@@ -369,11 +369,12 @@ func TestProvider_ClientCannotRedeemAnotherClientsCodeOrRefreshToken(t *testing.
 	provider, agentA, clientIDA := newCIMDProviderForAssertionTest(t, "private_key_jwt", verifier)
 	clientIDB := "https://other-client.example/metadata.json"
 	agentB := &dstorage.Agent{
-		ID:             id.NewAgentID(),
-		ClientURIs:     []string{clientIDB},
-		DisplayName:    "Other CIMD Client",
-		Description:    "Second client for cross-client token tests",
-		PermissionSets: testAgentPermissionSets(),
+		ConsentGranularity: dstorage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		ClientURIs:         []string{clientIDB},
+		DisplayName:        "Other CIMD Client",
+		Description:        "Second client for cross-client token tests",
+		PermissionSets:     testAgentPermissionSets(),
 	}
 	provider.fositeStorage.clientResolver = &mockClientResolver{resolveFunc: func(_ context.Context, resolvedID id.ClientID) (*ports.ClientResolution, error) {
 		clientID := string(resolvedID)
@@ -491,11 +492,12 @@ func TestProvider_DeletedAgentAfterCIMDAuthenticationRejectsRefresh(t *testing.T
 	provider, agentRepo, _ := newTestProvider(t)
 	clientID := "https://client.example/metadata.json"
 	agent := &dstorage.Agent{
-		ID:             id.NewAgentID(),
-		ClientURIs:     []string{clientID},
-		DisplayName:    "CIMD Agent Deletion Test",
-		Description:    "Agent deleted during refresh authentication",
-		PermissionSets: testAgentPermissionSets(),
+		ConsentGranularity: dstorage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		ClientURIs:         []string{clientID},
+		DisplayName:        "CIMD Agent Deletion Test",
+		Description:        "Agent deleted during refresh authentication",
+		PermissionSets:     testAgentPermissionSets(),
 	}
 	require.NoError(t, agentRepo.Create(context.Background(), agent))
 	seedTestGrant(t, provider.fositeStorage.verifier, agent.ID, id.Principal("user@example.com"))

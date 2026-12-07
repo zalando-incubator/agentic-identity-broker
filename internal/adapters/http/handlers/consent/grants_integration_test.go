@@ -94,10 +94,11 @@ func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
 
 	// Create agent
 	agent := &storage.Agent{
-		ID:          testAgentID,
-		ClientID:    ptr.To(id.ClientID("client-test")),
-		DisplayName: "Test Agent",
-		Description: "Integration test agent",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 testAgentID,
+		ClientID:           ptr.To(id.ClientID("client-test")),
+		DisplayName:        "Test Agent",
+		Description:        "Integration test agent",
 		PermissionSets: []storage.AgentPermissionSetEntry{
 			{PermissionSetID: permissionSetID1, RequirementType: storage.RequirementTypeOptional},
 			{PermissionSetID: permissionSetID2, RequirementType: storage.RequirementTypeOptional},
@@ -328,10 +329,11 @@ func TestGrantsIntegration_SessionToken_CreateGrantWithRedirect(t *testing.T) {
 	originalURL := "https://agent.example.com/authorize?response_type=code"
 
 	agent := &storage.Agent{
-		ID:          agentID,
-		ClientID:    ptr.To(id.ClientID("client-test")),
-		DisplayName: "Test Agent",
-		Description: "Integration test agent",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 agentID,
+		ClientID:           ptr.To(id.ClientID("client-test")),
+		DisplayName:        "Test Agent",
+		Description:        "Integration test agent",
 		PermissionSets: []storage.AgentPermissionSetEntry{{
 			PermissionSetID: permissionSetID,
 			RequirementType: storage.RequirementTypeOptional,
@@ -414,10 +416,11 @@ func TestGrantsIntegration_OptionalOnlyAgent(t *testing.T) {
 	permissionSetID := id.NewPermissionSetID()
 
 	optionalAgent := &storage.Agent{
-		ID:          optionalAgentID,
-		ClientID:    ptr.To(id.ClientID("client-optional")),
-		DisplayName: "Optional-Only Agent",
-		Description: "Agent with only optional service requirements",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 optionalAgentID,
+		ClientID:           ptr.To(id.ClientID("client-optional")),
+		DisplayName:        "Optional-Only Agent",
+		Description:        "Agent with only optional service requirements",
 		ServiceRequirements: []storage.ServiceRequirement{
 			{
 				ServiceID:       optionalServiceID,
@@ -523,10 +526,11 @@ func TestGrantsIntegration_Validation(t *testing.T) {
 
 	// Create agent
 	agent := &storage.Agent{
-		ID:          testAgentID,
-		ClientID:    ptr.To(id.ClientID("client-validate")),
-		DisplayName: "Validation Test Agent",
-		Description: "Test validation",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 testAgentID,
+		ClientID:           ptr.To(id.ClientID("client-validate")),
+		DisplayName:        "Validation Test Agent",
+		Description:        "Test validation",
 		PermissionSets: []storage.AgentPermissionSetEntry{{
 			PermissionSetID: permissionSetID,
 			RequirementType: storage.RequirementTypeOptional,
@@ -638,10 +642,11 @@ func TestGrantsIntegration_FR020_UnconnectedServices(t *testing.T) {
 	agentID := id.NewAgentID()
 	permissionSetID := id.NewPermissionSetID()
 	agent := &storage.Agent{
-		ID:          agentID,
-		ClientID:    ptr.To(id.ClientID("client-fr020")),
-		DisplayName: "FR-020 Test Agent",
-		Description: "Agent for FR-020 unconnected services test",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 agentID,
+		ClientID:           ptr.To(id.ClientID("client-fr020")),
+		DisplayName:        "FR-020 Test Agent",
+		Description:        "Agent for FR-020 unconnected services test",
 		PermissionSets: []storage.AgentPermissionSetEntry{{
 			PermissionSetID: permissionSetID,
 			RequirementType: storage.RequirementTypeOptional,

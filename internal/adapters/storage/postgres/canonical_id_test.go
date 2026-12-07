@@ -100,14 +100,14 @@ func TestCanonicalIDsPostgresRepositories(t *testing.T) {
 
 	agents := NewAgentRepository(adapter)
 	agentCanonicalID := "shared"
-	agent := &storage.Agent{ID: id.NewAgentID(), CanonicalID: &agentCanonicalID, DisplayName: "Canonical Agent", Description: "Canonical agent", CreatedAt: now, UpdatedAt: now}
+	agent := &storage.Agent{ID: id.NewAgentID(), CanonicalID: &agentCanonicalID, DisplayName: "Canonical Agent", Description: "Canonical agent", CreatedAt: now, UpdatedAt: now, ConsentGranularity: storage.ConsentGranularityServices}
 	attachTestPermissionSet(t, adapter, agent)
 	require.NoError(t, agents.Create(ctx, agent))
 	resolvedAgent, err := agents.GetByCanonicalID(ctx, agentCanonicalID)
 	require.NoError(t, err)
 	assert.Equal(t, agent.ID, resolvedAgent.ID)
 
-	duplicate := &storage.Agent{ID: id.NewAgentID(), CanonicalID: &agentCanonicalID, DisplayName: "Duplicate", Description: "Duplicate agent", CreatedAt: now, UpdatedAt: now}
+	duplicate := &storage.Agent{ID: id.NewAgentID(), CanonicalID: &agentCanonicalID, DisplayName: "Duplicate", Description: "Duplicate agent", CreatedAt: now, UpdatedAt: now, ConsentGranularity: storage.ConsentGranularityServices}
 	attachTestPermissionSet(t, adapter, duplicate)
 	err = agents.Create(ctx, duplicate)
 	require.Error(t, err)
@@ -124,7 +124,7 @@ func TestCanonicalIDsPostgresRepositories(t *testing.T) {
 	assert.Equal(t, storage.ErrorKindNotFound, agentStorageErr.Kind)
 
 	reusedCanonicalID := agentCanonicalID
-	reused := &storage.Agent{ID: id.NewAgentID(), CanonicalID: &reusedCanonicalID, DisplayName: "Reused Canonical Agent", Description: "Reuses released canonical ID", CreatedAt: now, UpdatedAt: now}
+	reused := &storage.Agent{ID: id.NewAgentID(), CanonicalID: &reusedCanonicalID, DisplayName: "Reused Canonical Agent", Description: "Reuses released canonical ID", CreatedAt: now, UpdatedAt: now, ConsentGranularity: storage.ConsentGranularityServices}
 	attachTestPermissionSet(t, adapter, reused)
 	require.NoError(t, agents.Create(ctx, reused))
 }

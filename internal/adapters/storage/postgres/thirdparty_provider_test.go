@@ -441,9 +441,10 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByAg
 	now := time.Now().UTC()
 	clientID := id.ClientID("provider-reference-agent")
 	agent := &storage.Agent{
-		ClientID:    &clientID,
-		DisplayName: "Provider Reference Agent",
-		Description: "Prevents provider deletion while referenced",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ClientID:           &clientID,
+		DisplayName:        "Provider Reference Agent",
+		Description:        "Prevents provider deletion while referenced",
 		ServiceRequirements: []storage.ServiceRequirement{{
 			ServiceID:       provider.ID,
 			RequirementType: storage.RequirementTypeMandatory,

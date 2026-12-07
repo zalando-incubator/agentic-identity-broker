@@ -10,6 +10,7 @@
 import type {
   CapabilityOffer,
   CapabilitySelection,
+  CapabilitySelectionRequest,
   ResolvedPermissionSetEntry,
 } from '../../types/consent';
 
@@ -162,13 +163,30 @@ export function servicesToConnect(
   return [...services];
 }
 
+/**
+ * A set at its read-only preset is sent as Read-only intent, so a write capability added
+ * later is never granted, even where the Read-only and Full presets are equal and Read-only
+ * mode is on or the stored grant already holds Read-only intent. A set at Full is sent as Full
+ * intent; any other selection as explicit capability IDs.
+ */
 export function capabilityGrantRequest(
   sets: ResolvedPermissionSetEntry[],
   selection: CapabilitySelections,
-): Record<string, { granted_capability_ids: string[] }> {
-  const request: Record<string, { granted_capability_ids: string[] }> = {};
+  stored?: Record<string, CapabilitySelection> | null,
+): Record<string, CapabilitySelectionRequest> {
+  const mode = readOnlyModeState(sets, selection);
+  const request: Record<string, CapabilitySelectionRequest> = {};
   for (const set of includedSets(sets, selection)) {
-    request[setId(set)] = { granted_capability_ids: inSetOrder(set, selection[setId(set)]) };
+    const ids = selection[setId(set)];
+    const atReadOnly = sameIds(ids, readOnlyPreset(set));
+    const atFull = sameIds(ids, fullPreset(set));
+    if (atReadOnly && (!atFull || mode === 'on' || stored?.[setId(set)]?.intent === 'read_only')) {
+      request[setId(set)] = { intent: 'read_only' };
+    } else if (atFull) {
+      request[setId(set)] = { intent: 'full' };
+    } else {
+      request[setId(set)] = { granted_capability_ids: inSetOrder(set, ids) };
+    }
   }
   return request;
 }
@@ -207,7 +225,7 @@ export function initialCapabilitySelection(
       continue;
     }
     const mandatory = offered(set).filter(isMandatory).map((capability) => capability.id);
-    const ids = inSetOrder(set, [...granted.granted_capability_ids, ...mandatory]);
+    const ids = inSetOrder(set, [...granted.resolved_capability_ids, ...mandatory]);
     if (ids.length > 0 || set.requirement_type === 'mandatory') selection[id] = ids;
   }
   return selection;
@@ -238,7 +256,17 @@ export function isFixedAtApproval(
   set: ResolvedPermissionSetEntry,
   stored: CapabilitySelection,
 ): boolean {
-  return !stored.full && sameIds(stored.granted_capability_ids, fullPreset(set));
+  return stored.intent === undefined && sameIds(stored.resolved_capability_ids, fullPreset(set));
+}
+
+/** The preset a stored grant shows: its intent decides, otherwise its capabilities. */
+export function storedPreset(
+  set: ResolvedPermissionSetEntry,
+  stored: CapabilitySelection,
+): CapabilityPreset {
+  if (stored.intent === 'read_only') return 'read-only';
+  if (stored.intent === 'full') return 'full';
+  return capabilityPreset(set, stored.resolved_capability_ids);
 }
 
 export function withheldCapabilities(

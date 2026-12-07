@@ -73,8 +73,9 @@ func TestTokenClaimsEvaluator_Evaluate(t *testing.T) {
 		req := &fosite.Request{
 			Client: &confidentialClient{clientID: agentID.String(),
 				agent: &storage.Agent{
-					ID:       agentID,
-					ClientID: ptr.To(id.ClientID("upstream-client-id")),
+					ConsentGranularity: storage.ConsentGranularityServices,
+					ID:                 agentID,
+					ClientID:           ptr.To(id.ClientID("upstream-client-id")),
 				},
 				credential: &storage.ClientCredential{},
 			},
@@ -102,8 +103,9 @@ func TestTokenClaimsEvaluator_Evaluate(t *testing.T) {
 			Client: &publicClient{
 				clientID: clientMetadataURI,
 				agent: &storage.Agent{
-					ID:          agentID,
-					DisplayName: "VS Code",
+					ConsentGranularity: storage.ConsentGranularityServices,
+					ID:                 agentID,
+					DisplayName:        "VS Code",
 				},
 				redirectURIs: []string{"https://insiders.vscode.dev/redirect"},
 			},
@@ -138,7 +140,7 @@ func TestTokenClaimsEvaluator_Evaluate(t *testing.T) {
 
 		req := &fosite.Request{
 			Client: &confidentialClient{clientID: "test",
-				agent:      &storage.Agent{ID: id.NewAgentID(), ClientID: ptr.To(id.ClientID("c")), DisplayName: "My Agent"},
+				agent:      &storage.Agent{ID: id.NewAgentID(), ClientID: ptr.To(id.ClientID("c")), DisplayName: "My Agent", ConsentGranularity: storage.ConsentGranularityServices},
 				credential: &storage.ClientCredential{},
 			},
 			Session: &fosite.DefaultSession{
@@ -162,7 +164,7 @@ func TestTokenClaimsEvaluator_Evaluate(t *testing.T) {
 		}
 		ar := fosite.NewAccessRequest(session)
 		ar.Client = &confidentialClient{clientID: "test",
-			agent:      &storage.Agent{ID: id.NewAgentID(), ClientID: ptr.To(id.ClientID("c"))},
+			agent:      &storage.Agent{ID: id.NewAgentID(), ClientID: ptr.To(id.ClientID("c")), ConsentGranularity: storage.ConsentGranularityServices},
 			credential: &storage.ClientCredential{},
 		}
 		ar.GrantTypes = fosite.Arguments{"client_credentials"}
@@ -183,7 +185,7 @@ func TestTokenClaimsEvaluator_Evaluate(t *testing.T) {
 		}
 		setSessionProfile(session, ptr.To("u@example.com"), "Jane Doe")
 		req := &fosite.Request{
-			Client:       &confidentialClient{clientID: "c", agent: &storage.Agent{ID: id.NewAgentID(), ClientID: ptr.To(id.ClientID("c"))}, credential: &storage.ClientCredential{}},
+			Client:       &confidentialClient{clientID: "c", agent: &storage.Agent{ID: id.NewAgentID(), ClientID: ptr.To(id.ClientID("c")), ConsentGranularity: storage.ConsentGranularityServices}, credential: &storage.ClientCredential{}},
 			Session:      session,
 			GrantedScope: []string{"read"},
 		}
@@ -272,8 +274,9 @@ func buildTestRequest(clientID, subject string, scopes []string) fosite.Requeste
 		},
 	}
 	agent := &storage.Agent{
-		ID:       id.NewAgentID(),
-		ClientID: ptr.To(id.ClientID(clientID)),
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		ClientID:           ptr.To(id.ClientID(clientID)),
 	}
 	return &fosite.Request{
 		Client:       &confidentialClient{clientID: agent.ID.String(), agent: agent, credential: &storage.ClientCredential{}},

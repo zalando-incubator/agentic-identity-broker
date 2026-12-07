@@ -98,14 +98,15 @@ var _ = Describe("Session Token Grant Submission", func() {
 		Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(principalStr))).To(Succeed())
 		now := time.Now()
 		agent := &domstorage.Agent{
-			ID:             id.NewAgentID(),
-			ClientID:       ptr.To(id.NewClientID("test-client")),
-			DisplayName:    "Session Consumption Agent",
-			Description:    "E2E test agent for session consumption",
-			RedirectURIs:   []string{"https://agent.example.com/callback"},
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: domstorage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientID:           ptr.To(id.NewClientID("test-client")),
+			DisplayName:        "Session Consumption Agent",
+			Description:        "E2E test agent for session consumption",
+			RedirectURIs:       []string{"https://agent.example.com/callback"},
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 		return agent

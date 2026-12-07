@@ -37,7 +37,7 @@ var _ = Describe("Consent granularity per agent", Label("capability-selection", 
 			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
 			stored := j.storedGrant(j.agentID)
 			Expect(stored.GrantedPermissionSets).To(HaveLen(1))
-			Expect(stored.GrantedPermissionSets[0].Full).To(BeFalse(), "the per-service screen never stores Full intent (FR-015)")
+			Expect(stored.GrantedPermissionSets[0].HasIntent()).To(BeFalse(), "the per-service screen never stores an intent (FR-015)")
 			Expect(stored.GrantedPermissionSets[0].GrantedCapabilityIDs).To(HaveLen(len(fixtures.WorkspaceCanonicalIDs)))
 
 			By("adding Manage spaces to the set the agent entry does not narrow")

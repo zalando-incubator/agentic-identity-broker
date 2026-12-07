@@ -108,9 +108,10 @@ func TestPermissionSetRepositoryTransactions(t *testing.T) {
 		require.NoError(t, permissionSets.Create(ctx, ps))
 		now := time.Now().UTC()
 		agent := &storage.Agent{
-			ID:          id.NewAgentID(),
-			DisplayName: "Permission-set delete blocker",
-			Description: "References the permission set",
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			DisplayName:        "Permission-set delete blocker",
+			Description:        "References the permission set",
 			PermissionSets: []storage.AgentPermissionSetEntry{{
 				PermissionSetID: ps.ID,
 				RequirementType: storage.RequirementTypeMandatory,
@@ -372,7 +373,8 @@ func TestPermissionSetRepositoryCapabilityEntries(t *testing.T) {
 		require.NoError(t, permissionSets.Create(ctx, ps))
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		agent := &storage.Agent{
-			ID: id.NewAgentID(), DisplayName: "Declaring", Description: "Declares the set",
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(), DisplayName: "Declaring", Description: "Declares the set",
 			PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: ps.ID, RequirementType: storage.RequirementTypeOptional}},
 			CreatedAt:      now, UpdatedAt: now,
 		}

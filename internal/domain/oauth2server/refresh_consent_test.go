@@ -356,7 +356,7 @@ func TestProvider_RefreshRevokedAfterConsumption(t *testing.T) {
 			catalog := capabilitytest.New()
 			permissionSet := catalog.Set(psID, "Access", capabilitytest.ServiceScope{ServiceID: serviceID})
 			permissionSet.Description = "Lifecycle test"
-			inclusions := []consent.SetSelection{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}}
+			inclusions := []consent.SetGrantRequest{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}}
 			grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{catalog.Grant(psID, serviceID)}
 			require.NoError(t, grants.Update(ctx, grant))
 			sessions := &testConsentSessionRepo{session: storage.UserSession{ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, EncryptedAccessToken: []byte("opaque"), EncryptedRefreshToken: []byte("refresh"), TokenType: "Bearer"}}

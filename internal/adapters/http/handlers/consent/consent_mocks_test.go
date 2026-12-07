@@ -39,7 +39,7 @@ func grantView(grant *storage.UserGrant) consent.GrantView {
 	}
 	for _, entry := range grant.GrantedPermissionSets {
 		view.IncludedServices[entry.PermissionSetID] = capability.IncludedServices(entry.GrantedCapabilityIDs, defs)
-		view.CapabilitySelections[entry.PermissionSetID] = consent.CapabilitySelectionView{Full: entry.Full, GrantedCapabilityIDs: entry.GrantedCapabilityIDs}
+		view.CapabilitySelections[entry.PermissionSetID] = consent.CapabilitySelectionView{Intent: entry.Intent, ResolvedCapabilityIDs: entry.GrantedCapabilityIDs}
 	}
 	return view
 }

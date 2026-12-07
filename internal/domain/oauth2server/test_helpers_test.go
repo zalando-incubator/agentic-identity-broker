@@ -24,11 +24,12 @@ func testAgentPermissionSets() []storage.AgentPermissionSetEntry {
 // testAgent returns a test agent for testing.
 func testAgent() *storage.Agent {
 	return &storage.Agent{
-		ID:             id.NewAgentID(),
-		ClientID:       ptr.To(id.ClientID("test-client")),
-		DisplayName:    "Test Agent",
-		Description:    "A test agent for unit testing",
-		PermissionSets: testAgentPermissionSets(),
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		ClientID:           ptr.To(id.ClientID("test-client")),
+		DisplayName:        "Test Agent",
+		Description:        "A test agent for unit testing",
+		PermissionSets:     testAgentPermissionSets(),
 	}
 }
 

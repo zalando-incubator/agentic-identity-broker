@@ -21,7 +21,7 @@ func TestPostgresAgentExternalIDInvariant(t *testing.T) {
 	repo := NewAgentRepository(adapter)
 	ctx := context.Background()
 	makeAgent := func(value *id.ExternalID) *storage.Agent {
-		a := &storage.Agent{ExternalID: value, DisplayName: "Research", Description: "Definition", CreatedAt: time.Now().UTC().Truncate(time.Microsecond), UpdatedAt: time.Now().UTC().Truncate(time.Microsecond)}
+		a := &storage.Agent{ExternalID: value, DisplayName: "Research", Description: "Definition", CreatedAt: time.Now().UTC().Truncate(time.Microsecond), UpdatedAt: time.Now().UTC().Truncate(time.Microsecond), ConsentGranularity: storage.ConsentGranularityServices}
 		attachTestPermissionSet(t, adapter, a)
 		return a
 	}

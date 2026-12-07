@@ -62,13 +62,14 @@ var _ = Describe("CIMD Full Authorization Flow", func() {
 
 		now := time.Now()
 		agent = &storage.Agent{
-			ID:             id.NewAgentID(),
-			ClientURIs:     []string{clientURL},
-			DisplayName:    "Flow Test Agent",
-			Description:    "E2E test agent for full CIMD authorization flow",
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientURIs:         []string{clientURL},
+			DisplayName:        "Flow Test Agent",
+			Description:        "E2E test agent for full CIMD authorization flow",
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 		_, err = testStorage.Services().AddProtectedResource(context.Background(), fixtures.PlaceholderServiceID, "https://api.github.com")

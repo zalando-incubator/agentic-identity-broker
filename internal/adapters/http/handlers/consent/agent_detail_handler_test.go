@@ -81,6 +81,7 @@ func TestGetAgentDetail_Success(t *testing.T) {
 		getAgentConsentDetailFunc: func(_ context.Context, _ id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
 				Agent: &storage.Agent{
+					ConsentGranularity:   storage.ConsentGranularityServices,
 					ID:                   agentID,
 					ClientID:             ptr.To(id.NewClientID("test-client-id")),
 					DisplayName:          "Test Agent",
@@ -290,10 +291,11 @@ func TestGetAgentDetail_EmptyServicesList(t *testing.T) {
 		getAgentConsentDetailFunc: func(_ context.Context, _ id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
 				Agent: &storage.Agent{
-					ID:          agentID,
-					ClientID:    ptr.To(id.NewClientID("test-client-id")),
-					DisplayName: "Test Agent",
-					Description: "A test agent",
+					ConsentGranularity: storage.ConsentGranularityServices,
+					ID:                 agentID,
+					ClientID:           ptr.To(id.NewClientID("test-client-id")),
+					DisplayName:        "Test Agent",
+					Description:        "A test agent",
 				},
 				ServiceRequirements: []consent.ServiceRequirementStatus{},
 			}, nil
@@ -326,7 +328,7 @@ func TestResolveCIMDMetadata_SessionAgentMismatch(t *testing.T) {
 	mockService := &mockAgentDetailService{
 		getAgentConsentDetailFunc: func(_ context.Context, agentID id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
-				Agent:               &storage.Agent{ID: agentID, ClientID: ptr.To(id.NewClientID("test")), DisplayName: "Agent"},
+				Agent:               &storage.Agent{ID: agentID, ClientID: ptr.To(id.NewClientID("test")), DisplayName: "Agent", ConsentGranularity: storage.ConsentGranularityServices},
 				ServiceRequirements: []consent.ServiceRequirementStatus{},
 			}, nil
 		},
@@ -362,7 +364,7 @@ func TestResolveCIMDMetadata_SessionPrincipalMismatch(t *testing.T) {
 	mockService := &mockAgentDetailService{
 		getAgentConsentDetailFunc: func(_ context.Context, aID id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
-				Agent:               &storage.Agent{ID: aID, ClientID: ptr.To(id.NewClientID("test")), DisplayName: "Agent"},
+				Agent:               &storage.Agent{ID: aID, ClientID: ptr.To(id.NewClientID("test")), DisplayName: "Agent", ConsentGranularity: storage.ConsentGranularityServices},
 				ServiceRequirements: []consent.ServiceRequirementStatus{},
 			}, nil
 		},
@@ -398,7 +400,7 @@ func TestGetAgentDetail_ExpiredSessionToken(t *testing.T) {
 	mockService := &mockAgentDetailService{
 		getAgentConsentDetailFunc: func(_ context.Context, aID id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
-				Agent:               &storage.Agent{ID: aID, ClientID: ptr.To(id.NewClientID("test")), DisplayName: "Agent"},
+				Agent:               &storage.Agent{ID: aID, ClientID: ptr.To(id.NewClientID("test")), DisplayName: "Agent", ConsentGranularity: storage.ConsentGranularityServices},
 				ServiceRequirements: []consent.ServiceRequirementStatus{},
 			}, nil
 		},
@@ -434,7 +436,7 @@ func TestGetAgentDetail_MalformedSessionToken(t *testing.T) {
 	mockService := &mockAgentDetailService{
 		getAgentConsentDetailFunc: func(_ context.Context, aID id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
-				Agent:               &storage.Agent{ID: aID, ClientID: ptr.To(id.NewClientID("test")), DisplayName: "Agent"},
+				Agent:               &storage.Agent{ID: aID, ClientID: ptr.To(id.NewClientID("test")), DisplayName: "Agent", ConsentGranularity: storage.ConsentGranularityServices},
 				ServiceRequirements: []consent.ServiceRequirementStatus{},
 			}, nil
 		},
@@ -466,7 +468,7 @@ func TestGetAgentDetail_SortsMandatoryFirst(t *testing.T) {
 	mockService := &mockAgentDetailService{
 		getAgentConsentDetailFunc: func(_ context.Context, _ id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
-				Agent: &storage.Agent{ID: agentID, ClientID: ptr.To(id.NewClientID("c")), DisplayName: "Agent"},
+				Agent: &storage.Agent{ID: agentID, ClientID: ptr.To(id.NewClientID("c")), DisplayName: "Agent", ConsentGranularity: storage.ConsentGranularityServices},
 				ServiceRequirements: []consent.ServiceRequirementStatus{
 					{ServiceID: optionalServiceID, DisplayName: "Optional", RequirementType: storage.RequirementTypeOptional},
 					{ServiceID: mandatoryServiceID, DisplayName: "Mandatory", RequirementType: storage.RequirementTypeMandatory},
@@ -503,7 +505,7 @@ func TestGetAgentDetail_ConnectionStatus(t *testing.T) {
 		mockService := &mockAgentDetailService{
 			getAgentConsentDetailFunc: func(_ context.Context, _ id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 				return &consent.AgentConsentDetail{
-					Agent:               &storage.Agent{ID: agentID, ClientID: ptr.To(id.NewClientID("c")), DisplayName: "A"},
+					Agent:               &storage.Agent{ID: agentID, ClientID: ptr.To(id.NewClientID("c")), DisplayName: "A", ConsentGranularity: storage.ConsentGranularityServices},
 					ServiceRequirements: []consent.ServiceRequirementStatus{{ServiceID: svcID, IsConnected: true, RequirementType: storage.RequirementTypeMandatory}},
 				}, nil
 			},
@@ -527,7 +529,7 @@ func TestGetAgentDetail_ConnectionStatus(t *testing.T) {
 		mockService := &mockAgentDetailService{
 			getAgentConsentDetailFunc: func(_ context.Context, _ id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 				return &consent.AgentConsentDetail{
-					Agent:               &storage.Agent{ID: agentID, ClientID: ptr.To(id.NewClientID("c")), DisplayName: "A"},
+					Agent:               &storage.Agent{ID: agentID, ClientID: ptr.To(id.NewClientID("c")), DisplayName: "A", ConsentGranularity: storage.ConsentGranularityServices},
 					ServiceRequirements: []consent.ServiceRequirementStatus{{ServiceID: svcID, IsConnected: false, RequirementType: storage.RequirementTypeMandatory}},
 				}, nil
 			},
@@ -555,10 +557,11 @@ func TestGetAgentDetail_NilClientID(t *testing.T) {
 		getAgentConsentDetailFunc: func(_ context.Context, _ id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
 				Agent: &storage.Agent{
-					ID:          agentID,
-					ClientID:    nil,
-					DisplayName: "Local Agent",
-					Description: "Agent without client_id",
+					ConsentGranularity: storage.ConsentGranularityServices,
+					ID:                 agentID,
+					ClientID:           nil,
+					DisplayName:        "Local Agent",
+					Description:        "Agent without client_id",
 				},
 				ServiceRequirements: []consent.ServiceRequirementStatus{},
 			}, nil
@@ -591,11 +594,12 @@ func TestGetAgentDetail_CIMDAgent(t *testing.T) {
 		getAgentConsentDetailFunc: func(_ context.Context, _ id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
 				Agent: &storage.Agent{
-					ID:          agentID,
-					ClientID:    nil,
-					ClientURIs:  []string{"https://example.com/.well-known/oauth-client"},
-					DisplayName: "CIMD Agent",
-					Description: "Agent resolved via CIMD URL",
+					ConsentGranularity: storage.ConsentGranularityServices,
+					ID:                 agentID,
+					ClientID:           nil,
+					ClientURIs:         []string{"https://example.com/.well-known/oauth-client"},
+					DisplayName:        "CIMD Agent",
+					Description:        "Agent resolved via CIMD URL",
 				},
 				ServiceRequirements: []consent.ServiceRequirementStatus{},
 			}, nil
@@ -629,10 +633,11 @@ func TestGetAgentDetail_PermissionSetsIncluded(t *testing.T) {
 		getAgentConsentDetailFunc: func(_ context.Context, _ id.AgentID, _ id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
 				Agent: &storage.Agent{
-					ID:          agentID,
-					ClientID:    ptr.To(id.NewClientID("proxy-client")),
-					DisplayName: "Proxy Agent",
-					Description: "Agent with permission sets",
+					ConsentGranularity: storage.ConsentGranularityServices,
+					ID:                 agentID,
+					ClientID:           ptr.To(id.NewClientID("proxy-client")),
+					DisplayName:        "Proxy Agent",
+					Description:        "Agent with permission sets",
 					ServiceRequirements: []storage.ServiceRequirement{
 						{ServiceID: svcID, RequirementType: storage.RequirementTypeMandatory},
 					},

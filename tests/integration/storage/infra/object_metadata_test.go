@@ -106,7 +106,8 @@ func (h *objectMetadataHarness) agent(t *testing.T, setID id.PermissionSetID, me
 	external := id.ExternalID("registry/" + id.NewAgentID().String())
 	now := time.Now().UTC().Truncate(time.Second)
 	agent := &storage.Agent{
-		ID: id.NewAgentID(), ClientID: clientID, ExternalID: &external, DisplayName: "Agent", Description: "Agent",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(), ClientID: clientID, ExternalID: &external, DisplayName: "Agent", Description: "Agent",
 		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID, RequirementType: storage.RequirementTypeMandatory}},
 		ObjectMetadata: metadata, CreatedAt: now, UpdatedAt: now,
 	}

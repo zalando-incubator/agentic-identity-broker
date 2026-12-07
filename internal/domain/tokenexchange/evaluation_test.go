@@ -731,7 +731,7 @@ func TestAccessEvaluation_UngrantedCapabilityContributesNothing(t *testing.T) {
 func TestAccessEvaluation_PermitResolvesFullIntent(t *testing.T) {
 	t.Parallel()
 	f := newEvaluationFixture(t)
-	f.grant.GrantedPermissionSets[0] = storagedomain.GrantedPermissionSetEntry{PermissionSetID: f.writerPSID, Full: true}
+	f.grant.GrantedPermissionSets[0] = storagedomain.GrantedPermissionSetEntry{PermissionSetID: f.writerPSID, Intent: storagedomain.GrantIntentFull}
 
 	decision := f.newService(t).Evaluate(context.Background(), f.request(t), f.token(t, nil))
 
@@ -746,6 +746,6 @@ func TestAccessEvaluation_PermitResolvesFullIntent(t *testing.T) {
 		testCapabilities.ID(f.readerPSID, f.service.ID).String(),
 	}, refs, "a Full entry projects its resolved capabilities")
 	assert.Equal(t, []string{"read:repo"}, decision.Context.Resource.Scopes)
-	assert.True(t, f.grant.GrantedPermissionSets[0].Full)
+	assert.Equal(t, storagedomain.GrantIntentFull, f.grant.GrantedPermissionSets[0].Intent)
 	assert.Empty(t, f.grant.GrantedPermissionSets[0].GrantedCapabilityIDs, "the stored grant keeps its Full form")
 }

@@ -129,15 +129,15 @@ func TestService_GrantView(t *testing.T) {
 		f.set.ID: {f.serviceA, f.serviceB},
 		otherSet: {f.serviceC},
 	}, view.IncludedServices, "services are deduplicated in first-seen order; an undefined capability contributes nothing")
-	assert.Equal(t, CapabilitySelectionView{GrantedCapabilityIDs: []id.CapabilityID{f.write, f.read}}, view.CapabilitySelections[f.set.ID])
+	assert.Equal(t, CapabilitySelectionView{ResolvedCapabilityIDs: []id.CapabilityID{f.write, f.read}}, view.CapabilitySelections[f.set.ID])
 
-	t.Run("a Full entry is resolved and keeps its flag", func(t *testing.T) {
+	t.Run("a Full entry is resolved and keeps its intent", func(t *testing.T) {
 		t.Parallel()
 		f := newCapabilityConsentFixture()
-		full := &storage.UserGrant{AgentID: f.agent.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, Full: true}}}
+		full := &storage.UserGrant{AgentID: f.agent.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, Intent: storage.GrantIntentFull}}}
 		view, err := f.service().GrantView(context.Background(), full)
 		require.NoError(t, err)
-		assert.Equal(t, CapabilitySelectionView{Full: true, GrantedCapabilityIDs: []id.CapabilityID{f.read, f.write, f.audit}}, view.CapabilitySelections[f.set.ID])
+		assert.Equal(t, CapabilitySelectionView{Intent: storage.GrantIntentFull, ResolvedCapabilityIDs: []id.CapabilityID{f.read, f.write, f.audit}}, view.CapabilitySelections[f.set.ID])
 		assert.Equal(t, []id.ServiceID{f.serviceA, f.serviceB, f.serviceC}, view.IncludedServices[f.set.ID])
 		assert.Empty(t, full.GrantedPermissionSets[0].GrantedCapabilityIDs, "the stored grant is not changed")
 	})

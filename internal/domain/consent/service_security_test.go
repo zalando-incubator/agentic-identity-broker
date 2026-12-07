@@ -24,17 +24,17 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 
 	tests := []struct {
 		name                  string
-		grantedPermissionSets []SetSelection
+		grantedPermissionSets []SetGrantRequest
 		serviceRequirements   []storage.ServiceRequirement
 		seedExistingGrant     bool
 	}{
 		{
 			name:                  "unrelated set without service requirements",
-			grantedPermissionSets: []SetSelection{{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{additionalServiceID}}},
+			grantedPermissionSets: []SetGrantRequest{{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{additionalServiceID}}},
 		},
 		{
 			name: "mixed upsert with service requirements",
-			grantedPermissionSets: []SetSelection{
+			grantedPermissionSets: []SetGrantRequest{
 				{PermissionSetID: declaredSetID, IncludedServiceIDs: []id.ServiceID{declaredServiceID}},
 				{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{declaredServiceID}},
 			},
@@ -47,7 +47,7 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 		},
 		{
 			name: "undeclared empty entry alongside valid declared entry",
-			grantedPermissionSets: []SetSelection{
+			grantedPermissionSets: []SetGrantRequest{
 				{PermissionSetID: declaredSetID, IncludedServiceIDs: []id.ServiceID{declaredServiceID}},
 				{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{}},
 			},
@@ -63,8 +63,9 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 			sessionID := id.NewSessionID()
 			future := time.Now().Add(time.Hour)
 			agent := &storage.Agent{
-				ID:          agentID,
-				DisplayName: "Declared permission set agent",
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 agentID,
+				DisplayName:        "Declared permission set agent",
 				PermissionSets: []storage.AgentPermissionSetEntry{{
 					PermissionSetID: declaredSetID,
 					RequirementType: storage.RequirementTypeOptional,

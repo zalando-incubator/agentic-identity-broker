@@ -49,7 +49,7 @@
 
 ## R3. SQL readers of included services (FR-011, DB-001)
 
-**Decision**: Migration `058_user_grant_full_intent` replaces the view `user_grant_included_services` with one that also resolves Full entries in SQL, using the same rule as R2:
+**Decision**: Migration `058_user_grant_intent` replaces the view `user_grant_included_services` with one that also resolves Full entries in SQL, using the same rule as R2:
 
 - explicit entries: as in `057`;
 - Full entries: the agent's entry for the set (`agents.permission_sets` element with the same `permission_set_id`); its `capabilities[].capability_id` restricted to `permission_set_capabilities` of the set, or every `permission_set_capabilities` row of the set when the agent entry has no list; then, when `agents.service_requirements` is a non-empty array, minus every capability that has a `capability_service_scopes.service_id` outside it.

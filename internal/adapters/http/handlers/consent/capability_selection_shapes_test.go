@@ -42,14 +42,16 @@ func TestCreateGrant_DecodesCapabilitySelections(t *testing.T) {
 		captured = req
 		return &storage.UserGrant{ID: id.NewGrantID(), AgentID: agentID, Principal: "user@example.com"}, nil
 	}}
-	body := fmt.Sprintf(`{"granted_permission_sets":{%q:{"full":true},%q:{"granted_capability_ids":[%q,%q]}}}`, firstSet, secondSet, edit, view)
+	thirdSet := id.NewPermissionSetID()
+	body := fmt.Sprintf(`{"granted_permission_sets":{%q:{"intent":"full"},%q:{"granted_capability_ids":[%q,%q]},%q:{"intent":"read_only"}}}`, firstSet, secondSet, edit, view, thirdSet)
 
 	rr := postGrant(t, service, agentID, body)
 
 	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
-	assert.Equal(t, []consent.SetSelection{
-		{PermissionSetID: firstSet, Full: true},
+	assert.ElementsMatch(t, []consent.SetGrantRequest{
+		{PermissionSetID: firstSet, Intent: storage.GrantIntentFull},
 		{PermissionSetID: secondSet, CapabilityIDs: []id.CapabilityID{edit, view}},
+		{PermissionSetID: thirdSet, Intent: storage.GrantIntentReadOnly},
 	}, captured.GrantedPermissionSets)
 }
 
@@ -59,11 +61,13 @@ func TestCreateGrant_RejectsMalformedCapabilitySelections(t *testing.T) {
 	setID, otherSet := id.NewPermissionSetID(), id.NewPermissionSetID()
 	capabilityID, serviceID := id.NewCapabilityID(), id.NewServiceID()
 	for name, selections := range map[string]string{
-		"mixed forms":                     fmt.Sprintf(`%q:{"full":true},%q:[%q]`, setID, otherSet, serviceID),
-		"both full and capability IDs":    fmt.Sprintf(`%q:{"full":true,"granted_capability_ids":[%q]}`, setID, capabilityID),
+		"mixed forms":                     fmt.Sprintf(`%q:{"intent":"full"},%q:[%q]`, setID, otherSet, serviceID),
+		"both intent and capability IDs":  fmt.Sprintf(`%q:{"intent":"full","granted_capability_ids":[%q]}`, setID, capabilityID),
 		"neither member":                  fmt.Sprintf(`%q:{}`, setID),
-		"an unknown member":               fmt.Sprintf(`%q:{"full":true,"read_only":true}`, setID),
-		"full false":                      fmt.Sprintf(`%q:{"full":false}`, setID),
+		"an unknown member":               fmt.Sprintf(`%q:{"intent":"full","read_only":true}`, setID),
+		"the retired full member":         fmt.Sprintf(`%q:{"full":true}`, setID),
+		"an unknown intent":               fmt.Sprintf(`%q:{"intent":"write_only"}`, setID),
+		"a null intent":                   fmt.Sprintf(`%q:{"intent":null}`, setID),
 		"null selection":                  fmt.Sprintf(`%q:null`, setID),
 		"null capability IDs":             fmt.Sprintf(`%q:{"granted_capability_ids":null}`, setID),
 		"a capability ID that is no UUID": fmt.Sprintf(`%q:{"granted_capability_ids":["not-a-uuid"]}`, setID),
@@ -109,7 +113,7 @@ func TestGrantResponse_RendersCapabilitySelections(t *testing.T) {
 	fullSet, customSet := id.NewPermissionSetID(), id.NewPermissionSetID()
 	view, edit := id.NewCapabilityID(), id.NewCapabilityID()
 	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: "user@example.com", AgentID: agentID, CreatedAt: time.Now(), UpdatedAt: time.Now(),
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: fullSet, Full: true}, {PermissionSetID: customSet, GrantedCapabilityIDs: []id.CapabilityID{view}}}}
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: fullSet, Intent: storage.GrantIntentFull}, {PermissionSetID: customSet, GrantedCapabilityIDs: []id.CapabilityID{view}}}}
 	service := &mockConsentService{
 		getUserGrantsFunc: func(context.Context, id.Principal, id.AgentID) ([]*storage.UserGrant, error) {
 			return []*storage.UserGrant{grant}, nil
@@ -118,8 +122,8 @@ func TestGrantResponse_RendersCapabilitySelections(t *testing.T) {
 			return consent.GrantView{
 				IncludedServices: map[id.PermissionSetID][]id.ServiceID{},
 				CapabilitySelections: map[id.PermissionSetID]consent.CapabilitySelectionView{
-					fullSet:   {Full: true, GrantedCapabilityIDs: []id.CapabilityID{view, edit}},
-					customSet: {GrantedCapabilityIDs: []id.CapabilityID{view}},
+					fullSet:   {Intent: storage.GrantIntentFull, ResolvedCapabilityIDs: []id.CapabilityID{view, edit}},
+					customSet: {ResolvedCapabilityIDs: []id.CapabilityID{view}},
 				},
 			}, nil
 		},
@@ -133,8 +137,8 @@ func TestGrantResponse_RendersCapabilitySelections(t *testing.T) {
 	var envelope map[string]map[string]any
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
 	assert.Equal(t, map[string]any{
-		fullSet.String():   map[string]any{"full": true, "granted_capability_ids": []any{view.String(), edit.String()}},
-		customSet.String(): map[string]any{"full": false, "granted_capability_ids": []any{view.String()}},
+		fullSet.String():   map[string]any{"intent": "full", "resolved_capability_ids": []any{view.String(), edit.String()}},
+		customSet.String(): map[string]any{"resolved_capability_ids": []any{view.String()}},
 	}, envelope["data"]["capability_selections"])
 }
 

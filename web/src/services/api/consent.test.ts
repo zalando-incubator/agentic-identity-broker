@@ -191,7 +191,7 @@ describe('End-User API 2.3.0 capability selection', () => {
     const capabilityRequest: CreateOrUpdateGrantRequest = {
       granted_permission_sets: {
         'set-1': { granted_capability_ids: ['capability-1', 'capability-2'] },
-        'set-2': { full: true },
+        'set-2': { intent: 'full' },
       },
     };
     const grant: UserGrant = {
@@ -200,8 +200,8 @@ describe('End-User API 2.3.0 capability selection', () => {
       principal: 'alice@example.com',
       granted_permission_sets: { 'set-1': ['service-1'], 'set-2': ['service-2'] },
       capability_selections: {
-        'set-1': { full: false, granted_capability_ids: ['capability-1', 'capability-2'] },
-        'set-2': { full: true, granted_capability_ids: ['capability-3'] },
+        'set-1': { resolved_capability_ids: ['capability-1', 'capability-2'] },
+        'set-2': { intent: 'full', resolved_capability_ids: ['capability-3'] },
       },
       valid_until: null,
       created_at: '2026-11-27T10:00:20Z',

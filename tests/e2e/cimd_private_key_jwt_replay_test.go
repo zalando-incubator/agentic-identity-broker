@@ -172,13 +172,14 @@ var _ = Describe("CIMD private_key_jwt assertion replay protection", func() {
 
 		now := time.Now()
 		agent := &domainstorage.Agent{
-			ID:             id.NewAgentID(),
-			ClientURIs:     []string{clientID},
-			DisplayName:    "Concurrent Replay Agent",
-			Description:    "Two-broker replay acceptance test",
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: domainstorage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientURIs:         []string{clientID},
+			DisplayName:        "Concurrent Replay Agent",
+			Description:        "Two-broker replay acceptance test",
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(storageA.Services().Create(ctx, fixtures.ServiceWithID(fixtures.PlaceholderServiceID.String()))).To(Succeed())
 		Expect(fixtures.SeedPermissionSet(ctx, storageA, &domainstorage.PermissionSet{

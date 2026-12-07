@@ -212,12 +212,13 @@ API version 2.3.0 lets users choose individual capabilities of a permission set.
 
 ### Grant request
 
-Each value of `granted_permission_sets` in `POST /api/consent/agents/{agent-id}/grants` takes one of two forms:
+Each value of `granted_permission_sets` in `POST /api/consent/agents/{agent-id}/grants` takes one of these forms:
 
 | Form | Value | Stored as |
 |---|---|---|
-| Included services | `["<service-id>", ...]` | The capabilities whose services are all included, as a fixed list. Never Full intent. |
-| Full | `{"full": true}` | Full intent: every capability the agent's entry lists, within its service requirements, now and after later changes. |
+| Included services | `["<service-id>", ...]` | The capabilities whose services are all included, as a fixed list. Never an intent. |
+| Full | `{"intent": "full"}` | Full intent: every capability the agent's entry lists, within its service requirements, now and after later changes. |
+| Read-only | `{"intent": "read_only"}` | Read-only intent: the read-only capabilities among those, now and after later changes. When a write capability is mandatory for the agent, the Read-only preset (read-only and mandatory capabilities) as a fixed list instead. |
 | Selected capabilities | `{"granted_capability_ids": ["<capability-id>", ...]}` | A fixed list, or Full intent when it equals every offered capability. |
 
 ```http
@@ -237,9 +238,10 @@ Content-Type: application/json
 }
 ```
 
-- All values of one request use one form. Both forms are accepted for agents of either Consent Granularity.
-- A Full intent grant picks up capabilities that an operator later adds to the agent's entry, or to the set when the agent's entry lists none, without new consent. A fixed list does not.
-- The included-service form never stores Full intent, even when it includes every service. A user who wants later capabilities approves again on the capability screen.
+- All values of one request use one form, array or object. Both are accepted for agents of either Consent Granularity.
+- A Full intent grant picks up capabilities that an operator later adds to the agent's entry, or to the set when the agent's entry lists none, without new consent. A Read-only intent grant picks up only read-only ones. A fixed list picks up none.
+- Read-only intent never grants a write capability, even when every offered capability is read-only at approval. If a write capability becomes mandatory for the agent later, the agent cannot use the delegation until the user approves again.
+- The included-service form never stores an intent, even when it includes every service. A user who wants later capabilities approves again on the capability screen.
 - An optional set without a key is not granted. The empty-object and empty-array revoke behavior is unchanged.
 
 ### Grant response
@@ -249,8 +251,8 @@ Content-Type: application/json
 ```json
 "capability_selections": {
   "770e8400-e29b-41d4-a716-446655440001": {
-    "full": false,
-    "granted_capability_ids": [
+    "intent": "read_only",
+    "resolved_capability_ids": [
       "9a7e0000-0000-4000-8000-000000000001", "9a7e0000-0000-4000-8000-000000000002",
       "9a7e0000-0000-4000-8000-000000000004", "9a7e0000-0000-4000-8000-000000000007"
     ]
@@ -258,13 +260,13 @@ Content-Type: application/json
 }
 ```
 
-`full` is `true` when the set holds Full intent. `granted_capability_ids` lists the capabilities the grant holds now, with Full intent resolved. For a Full intent set, send `{"full": true}` to keep it; sending these IDs back stores a fixed list, or Full intent only while they still equal every offered capability. `granted_permission_sets` keeps its meaning: the services of the granted capabilities per set.
+`intent` is `full` or `read_only` when the set holds that intent, and absent for a fixed list. `resolved_capability_ids` lists the capabilities the grant holds now, with the intent resolved. To keep an intent, send the `intent` back; sending these IDs back stores a fixed list, or Full intent only while they still equal every offered capability. `granted_permission_sets` keeps its meaning: the services of the granted capabilities per set.
 
 ### Errors
 
 | Condition | Status | `error` |
 |---|---|---|
-| The request mixes arrays and objects; an object has both, neither or an unknown member; `full` is `false` | `400` | `invalid request` |
+| The request mixes arrays and objects; an object has both, neither or an unknown member; `intent` is neither `full` nor `read_only` | `400` | `invalid request` |
 | A selection is empty, repeats a capability, contains a capability that is not offered, or omits a capability mandatory for the agent | `400` | `invalid capability selection` |
 
 The `invalid capability selection` message names the permission set and the capability. The grant is unchanged.

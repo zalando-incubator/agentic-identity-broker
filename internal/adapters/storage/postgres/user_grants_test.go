@@ -35,11 +35,12 @@ func createUserGrantTestAgent(t *testing.T, agentRepo *AgentRepository, label st
 
 	now := time.Now().UTC()
 	agent := &storage.Agent{
-		ClientID:    ptr.To(id.ClientID("grant-agent-" + label + "-" + id.NewAgentID().String()[:8])),
-		DisplayName: "Grant Test Agent " + label,
-		Description: "Test description",
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ClientID:           ptr.To(id.ClientID("grant-agent-" + label + "-" + id.NewAgentID().String()[:8])),
+		DisplayName:        "Grant Test Agent " + label,
+		Description:        "Test description",
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 	attachTestPermissionSet(t, agentRepo.adapter, agent)
 	require.NoError(t, agentRepo.Create(context.Background(), agent))
@@ -879,12 +880,13 @@ func newFullIntentAgent(t *testing.T, adapter *Adapter, agentRepo *AgentReposito
 	}
 	now := time.Now().UTC()
 	agent := &storage.Agent{
-		DisplayName: "Full intent agent " + label, Description: "Declares the set without a capability list",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		DisplayName:        "Full intent agent " + label, Description: "Declares the set without a capability list",
 		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: explicit.PermissionSetID, RequirementType: storage.RequirementTypeMandatory}},
 		CreatedAt:      now, UpdatedAt: now,
 	}
 	require.NoError(t, agentRepo.Create(context.Background(), agent))
-	return agent, storage.GrantedPermissionSetEntry{PermissionSetID: explicit.PermissionSetID, Full: true}
+	return agent, storage.GrantedPermissionSetEntry{PermissionSetID: explicit.PermissionSetID, Intent: storage.GrantIntentFull}
 }
 
 func TestUserGrantRepositoryFullIntent(t *testing.T) {
@@ -901,7 +903,7 @@ func TestUserGrantRepositoryFullIntent(t *testing.T) {
 		assert.Equal(t, []storage.GrantedPermissionSetEntry{entry}, stored.GrantedPermissionSets)
 		var raw string
 		require.NoError(t, adapter.db.QueryRowContext(ctx, `SELECT granted_permission_sets::text FROM user_grants WHERE id = $1`, grant.ID).Scan(&raw))
-		assert.JSONEq(t, `[{"permission_set_id":"`+entry.PermissionSetID.String()+`","full":true}]`, raw)
+		assert.JSONEq(t, `[{"permission_set_id":"`+entry.PermissionSetID.String()+`","intent":"full"}]`, raw)
 	})
 
 	t.Run("service queries resolve Full intent", func(t *testing.T) {

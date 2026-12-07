@@ -108,7 +108,7 @@ CreateOrUpdateGrantRequest:
             description: >
               Included service IDs. Keeps the meaning of capability-model FR-010: a service counts as
               required when a capability mandatory for the agent needs it, and including a service grants
-              every listed capability whose services are all included. Never stored as Full intent,
+              every listed capability whose services are all included. Never stored as an intent,
               even when the derived capabilities equal every offered capability (FR-015).
           - $ref: '#/components/schemas/CapabilitySelection'
       description: >
@@ -121,11 +121,14 @@ CapabilitySelection:
   minProperties: 1
   maxProperties: 1
   properties:
-    full:
-      type: boolean
-      enum: [true]
+    intent:
+      type: string
+      enum: [full, read_only]
       description: >
-        Grant every capability the agent's entry lists, now and after later changes (Full intent, FR-004, FR-011).
+        full grants every capability the agent's entry lists, now and after later changes (Full intent, FR-004, FR-011).
+        read_only grants the read-only ones among them, now and after later changes, never a write capability
+        (Read-only intent, plan.md R1). With a write capability mandatory for the agent, the Read-only preset is
+        stored as explicit IDs instead.
     granted_capability_ids:
       type: array
       minItems: 1
@@ -142,7 +145,7 @@ The empty-object and empty-array revoke semantics are unchanged.
 
 | Condition | Status | `error` | `message` names |
 |---|---|---|---|
-| Mixed forms; object with both, neither or an unknown member; `full: false` | 400 | `invalid request` | — |
+| Mixed forms; object with both, neither or an unknown member; `intent` other than `full` or `read_only` | 400 | `invalid request` | — |
 | Selection empty, duplicated, not offered, or missing a mandatory capability | 400 | `invalid capability selection` | permission set ID and capability ID |
 | Every existing condition | unchanged | unchanged | unchanged |
 
@@ -160,7 +163,7 @@ Content-Type: application/json
 
 ## 3. Grant response — `POST` (201) and `GET /api/consent/agents/{agent-id}/grants`
 
-`UserGrant` gains one required member. `capability_selections` is the authoritative view of a grant for both Consent Granularities. `granted_permission_sets` keeps its meaning as a derived projection: the services of the granted capabilities per set, with Full intent resolved, kept for the per-service screen. Likewise, the agent detail's `capabilities[]` is the authoritative offer and `service_scopes` its derived projection.
+`UserGrant` gains one required member. `capability_selections` is the authoritative view of a grant for both Consent Granularities. `granted_permission_sets` keeps its meaning as a derived projection: the services of the granted capabilities per set, with intents resolved, kept for the per-service screen. Likewise, the agent detail's `capabilities[]` is the authoritative offer and `service_scopes` its derived projection.
 
 ```yaml
 UserGrant:
@@ -170,13 +173,13 @@ UserGrant:
       type: object
       additionalProperties:
         type: object
-        required: [full, granted_capability_ids]
+        required: [resolved_capability_ids]
         properties:
-          full: { type: boolean, description: True when the set is stored as Full intent. }
-          granted_capability_ids:
+          intent: { type: string, enum: [full, read_only], description: The stored intent; absent for explicit IDs. }
+          resolved_capability_ids:
             type: array
             items: { type: string, format: uuid }
-            description: The capabilities the grant holds now, with Full intent resolved at read time, in set order. Read-only and derived; for a Full entry it is not what is stored, and clients must not send it back to keep a Full approval (send `{"full": true}` instead).
+            description: The capabilities the grant holds now, with the intent resolved at read time, in set order. Derived; for an intent entry it is not what is stored, and clients send the intent back to keep the approval. The name differs from the request's granted_capability_ids for that reason (plan.md, review naming).
       description: Keys are granted permission set UUIDs.
 ```
 
@@ -185,8 +188,7 @@ Example after Journey 2 Step 2:
 ```json
 "capability_selections": {
   "770e8400-e29b-41d4-a716-446655440001": {
-    "full": false,
-    "granted_capability_ids": [
+    "resolved_capability_ids": [
       "9a7e0000-0000-4000-8000-000000000001", "9a7e0000-0000-4000-8000-000000000002",
       "9a7e0000-0000-4000-8000-000000000004", "9a7e0000-0000-4000-8000-000000000007"
     ]
@@ -196,7 +198,7 @@ Example after Journey 2 Step 2:
 
 ## 4. Unchanged
 
-- The token-exchange response, the AuthZEN permit and the OPA input (API-002). The Admin API change is in [admin-api.md](admin-api.md). The permit's `granted_capabilities` lists a Full entry's resolved capabilities and never the marker. The Grant Context grant version stays `grant.updated_at`, so it versions the stored grant, not its resolution: a Full grant can widen under an unchanged version. Result reuse stays safe because `ExchangeResultBinding` also binds the resource scope set (research R12).
+- The token-exchange response, the AuthZEN permit and the OPA input (API-002). The Admin API change is in [admin-api.md](admin-api.md). The permit's `granted_capabilities` lists an intent entry's resolved capabilities and never the intent. The Grant Context grant version stays `grant.updated_at`, so it versions the stored grant, not its resolution: an intent grant can widen under an unchanged version. Result reuse stays safe because `ExchangeResultBinding` also binds the resource scope set (research R12).
 - `DELETE …/grants`, `GET /api/consent/agents` and every other end-user path.
 
 ## 5. Contract tests

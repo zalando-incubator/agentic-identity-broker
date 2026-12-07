@@ -519,7 +519,8 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 	kid := id.NewKeyID("kid-span")
 	agent := func() *storage.Agent {
 		return &storage.Agent{
-			ID: agentID, DisplayName: "Agent", Description: "Agent",
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 agentID, DisplayName: "Agent", Description: "Agent",
 			PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storage.RequirementTypeMandatory}},
 		}
 	}

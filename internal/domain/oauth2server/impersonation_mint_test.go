@@ -39,7 +39,7 @@ func audClaimContains(aud any, want string) bool {
 
 func testImpersonationTarget() *storage.Agent {
 	clientID := id.NewClientID("target-client")
-	return &storage.Agent{ID: id.NewAgentID(), ClientID: &clientID, DisplayName: "Target", Description: "Target agent"}
+	return &storage.Agent{ID: id.NewAgentID(), ClientID: &clientID, DisplayName: "Target", Description: "Target agent", ConsentGranularity: storage.ConsentGranularityServices}
 }
 
 func TestGenerateImpersonationToken(t *testing.T) {

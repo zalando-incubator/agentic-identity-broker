@@ -1809,18 +1809,20 @@ func newSessionDetailIsolationFixture(t *testing.T) sessionDetailIsolationFixtur
 	permissionSetAID := id.NewPermissionSetID()
 	permissionSetBID := id.NewPermissionSetID()
 	agentA := &storage.Agent{
-		ID:          id.NewAgentID(),
-		DisplayName: "Agent A",
-		Description: "Principal A agent",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		DisplayName:        "Agent A",
+		Description:        "Principal A agent",
 		PermissionSets: []storage.AgentPermissionSetEntry{{
 			PermissionSetID: permissionSetAID,
 			RequirementType: storage.RequirementTypeMandatory,
 		}},
 	}
 	agentB := &storage.Agent{
-		ID:          id.NewAgentID(),
-		DisplayName: "Agent B",
-		Description: "Principal B agent",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		DisplayName:        "Agent B",
+		Description:        "Principal B agent",
 		PermissionSets: []storage.AgentPermissionSetEntry{{
 			PermissionSetID: permissionSetBID,
 			RequirementType: storage.RequirementTypeMandatory,

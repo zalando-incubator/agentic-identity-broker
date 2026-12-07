@@ -179,7 +179,7 @@ func TestRefreshScopeNarrowingResolvesFullIntent(t *testing.T) {
 	grants := f.provider.fositeStorage.verifier.(*testConsentVerifier).grants
 	grant, err := grants.FindByPrincipalAndAgent(context.Background(), id.Principal("user@example.com"), f.agent.ID)
 	require.NoError(t, err)
-	grant.GrantedPermissionSets[0] = storage.GrantedPermissionSetEntry{PermissionSetID: grant.GrantedPermissionSets[0].PermissionSetID, Full: true}
+	grant.GrantedPermissionSets[0] = storage.GrantedPermissionSetEntry{PermissionSetID: grant.GrantedPermissionSets[0].PermissionSetID, Intent: storage.GrantIntentFull}
 	require.NoError(t, grants.Update(context.Background(), grant))
 
 	refreshed, err := f.refresh(issued.RefreshToken, "read offline_access "+githubScope)

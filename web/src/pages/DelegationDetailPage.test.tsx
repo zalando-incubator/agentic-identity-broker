@@ -70,7 +70,7 @@ const grant = (overrides: Partial<UserGrant> = {}): UserGrant => ({
   principal: 'alice@example.com',
   granted_permission_sets: { workspace: [google] },
   capability_selections: {
-    workspace: { full: false, granted_capability_ids: ['view-events', 'edit-events'] },
+    workspace: { resolved_capability_ids: ['view-events', 'edit-events'] },
   },
   valid_until: null,
   created_at: '2026-11-27T12:00:00Z',
@@ -163,7 +163,7 @@ describe('DelegationDetailPage', () => {
     });
     load(agent(), grant({
       capability_selections: {
-        workspace: { full: true, granted_capability_ids: ['view-events', 'edit-events', 'join-meetings'] },
+        workspace: { intent: 'full', resolved_capability_ids: ['view-events', 'edit-events', 'join-meetings'] },
       },
     }));
     renderPage();

@@ -107,14 +107,17 @@ export interface CapabilityOffer {
   service_ids: string[];
 }
 
-/** A granted set's capabilities, with Full intent resolved at read time */
+/** A stored widening contract, resolved at read time */
+export type GrantIntent = 'full' | 'read_only';
+
+/** A granted set's stored intent, if any, and the capabilities it resolves to now */
 export interface CapabilitySelection {
-  full: boolean;
-  granted_capability_ids: string[];
+  intent?: GrantIntent;
+  resolved_capability_ids: string[];
 }
 
 /** One set's capability form in a grant request */
-export type CapabilitySelectionRequest = { full: true } | { granted_capability_ids: string[] };
+export type CapabilitySelectionRequest = { intent: GrantIntent } | { granted_capability_ids: string[] };
 
 /** An offered capability of a covering set that needs the requested service */
 export interface CoveringCapability {
