@@ -79,17 +79,10 @@ func TerminateSharedPostgres(ctx context.Context) error {
 }
 
 func CanAccessContainerRuntime() error {
-	cmd := exec.Command("docker", "ps")
-	if err := cmd.Run(); err == nil {
+	if err := exec.Command("docker", "ps").Run(); err == nil {
 		return nil
 	}
-
-	cmd = exec.Command("podman", "ps")
-	if err := cmd.Run(); err == nil {
-		return nil
-	}
-
-	return fmt.Errorf("neither docker nor podman is accessible")
+	return fmt.Errorf("docker is not accessible")
 }
 
 func startSharedPostgres(ctx context.Context) (*SharedPostgres, error) {
@@ -115,9 +108,6 @@ func startSharedPostgres(ctx context.Context) (*SharedPostgres, error) {
 	genericReq := testcontainers.GenericContainerRequest{
 		ContainerRequest: req,
 		Started:          true,
-	}
-	if os.Getenv("DOCKER_HOST") != "" {
-		genericReq.ProviderType = testcontainers.ProviderPodman
 	}
 
 	container, err := testcontainers.GenericContainer(ctx, genericReq)

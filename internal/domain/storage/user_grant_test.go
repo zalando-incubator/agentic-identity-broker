@@ -205,7 +205,7 @@ func TestUserGrant_Copy(t *testing.T) {
 	assert.Equal(t, original.ID, cp.ID)
 	assert.Equal(t, original.Principal, cp.Principal)
 	assert.Equal(t, original.AgentID, cp.AgentID)
-	assert.Equal(t, len(original.GrantedPermissionSets), len(cp.GrantedPermissionSets))
+	assert.Len(t, cp.GrantedPermissionSets, len(original.GrantedPermissionSets))
 
 	// Verify deep copy of ValidUntil
 	*cp.ValidUntil = time.Now().Add(48 * time.Hour)

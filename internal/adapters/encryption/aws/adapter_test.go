@@ -632,8 +632,8 @@ func TestEncryptDecryptTimeoutErrorChainPreservesSDKError(t *testing.T) {
 		_, err := adapter.Encrypt(context.Background(), plaintext, encryptionContext)
 		require.Error(t, err)
 		assert.True(t, isKEKUnavailableError(err), "expected KEKUnavailable, got %v (type %T)", err, err)
-		assert.ErrorIs(t, err, sdkErr)
-		assert.False(t, errors.Is(err, context.DeadlineExceeded), "timeout path should preserve the SDK error, not context.DeadlineExceeded")
+		require.ErrorIs(t, err, sdkErr)
+		assert.NotErrorIs(t, err, context.DeadlineExceeded, "timeout path should preserve the SDK error, not context.DeadlineExceeded")
 	})
 
 	t.Run("Decrypt", func(t *testing.T) {
@@ -652,8 +652,8 @@ func TestEncryptDecryptTimeoutErrorChainPreservesSDKError(t *testing.T) {
 		_, err := adapter.Decrypt(context.Background(), ciphertext, encryptionContext)
 		require.Error(t, err)
 		assert.True(t, isKEKUnavailableError(err), "expected KEKUnavailable, got %v (type %T)", err, err)
-		assert.ErrorIs(t, err, sdkErr)
-		assert.False(t, errors.Is(err, context.DeadlineExceeded), "timeout path should preserve the SDK error, not context.DeadlineExceeded")
+		require.ErrorIs(t, err, sdkErr)
+		assert.NotErrorIs(t, err, context.DeadlineExceeded, "timeout path should preserve the SDK error, not context.DeadlineExceeded")
 	})
 }
 

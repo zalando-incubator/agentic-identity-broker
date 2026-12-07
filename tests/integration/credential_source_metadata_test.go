@@ -214,7 +214,7 @@ func TestCredentialSourceMetadataAvailableDuringEachFileOutage(t *testing.T) {
 			found := false
 			for _, value := range services {
 				service := value.(map[string]any)
-				assert.NoError(t, schemas["Service"].Validate(service), "every listed service must report its source")
+				require.NoError(t, schemas["Service"].Validate(service), "every listed service must report its source")
 				if service["id"] == serviceID.String() {
 					found = true
 					assertCredentialAPIService(t, schemas, service, "filesystem", binding)
@@ -357,10 +357,10 @@ func TestCredentialSourceMetadataSourceErrorsAreSafeAtExchangeAndRefresh(t *test
 				assert.Equal(t, beforeAuthorizations, journey.Upstream.GetAuthorizationRequestCount())
 				_, _, failures := reads.snapshot()
 				require.Len(t, failures, 1)
-				assert.True(t, errors.Is(failures[0], model.ErrCredentialSourceUnavailable))
-				assert.False(t, errors.Is(failures[0], oauth2session.ErrRefreshFailed), "source unavailability is not provider rejection")
+				require.ErrorIs(t, failures[0], model.ErrCredentialSourceUnavailable)
+				require.NotErrorIs(t, failures[0], oauth2session.ErrRefreshFailed, "source unavailability is not provider rejection")
 				var pathError *os.PathError
-				assert.False(t, errors.As(failures[0], &pathError), "safe source errors must not expose an OS error chain")
+				assert.NotErrorAs(t, failures[0], &pathError, "safe source errors must not expose an OS error chain")
 				for cause := failures[0]; cause != nil; cause = errors.Unwrap(cause) {
 					assertCredentialMetadataSafe(t, journey, binding, fmt.Sprintf("%v %+v", cause, cause))
 				}

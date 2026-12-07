@@ -142,6 +142,16 @@ The broker prevents deletion of a service that a grant references. `DELETE
 before you delete the service.
 :::
 
+## Update a stored service without resending its client secret
+
+For an existing static confidential service with stored credentials, omit `client_secret` from a full `PUT /api/services/{service-id}`. You can also send `null` or an empty string. Keep the client ID, issuer, and resolved token endpoint unchanged. If one of those fields changes, send a non-empty secret with the replacement.
+
+If you build the request from a GET response, remove the `client_secret` field. The response shows `"REDACTED"`, but a write treats that string as a literal credential, not as a request to keep the secret.
+
+Omit `protected_resources` to keep the current set. If you include the field to replace the set, send the current GET ETag in `If-Match`.
+
+This rule does not apply to Google-flavor services or protected-resource discovery. A switch from filesystem to stored credentials still requires both inline credentials.
+
 ## Migrate administrative consumers to Admin API 2.0.0
 
 Admin API `2.0.0` is an unreleased breaking change from the `1.0.0` contract in broker release `v0.1.81`.
@@ -1148,10 +1158,16 @@ the largest allowed annotations.
 
 ### What metadata does not do
 
-Labels and annotations are for administrators only. Only the admin API reads or writes them. They
-have no effect on authorization, consent, token exchange, issued tokens, policies, or tool approvals.
-End-user screens and APIs never show them, and the broker does not write them to logs, traces, or
-metrics. Do not put secrets in metadata: every admin API caller can read it.
+Only the admin API writes labels and annotations. Local token-claims
+configuration can explicitly map Agent labels into issued JWT claims using
+`agent.labels`, including in local-mode impersonation. Admin Agent writers
+therefore influence those configured claims. See [Agent labels in local token
+claims](/docs/configuration#agent-labels-in-local-token-claims). Annotations and
+other resources' labels remain outside token claims; metadata does not change
+consent, rule authorization, or tool approvals. End-user resource responses and
+screens do not expose the metadata maps. The broker does not add metadata to
+logs, traces, or metrics. Do not put secrets in metadata: every admin API caller
+can read it, and configured label-derived claims reach token recipients.
 
 ## Issue broker client credentials
 
@@ -1207,8 +1223,8 @@ Google requires two `authorization_params` to support token refresh:
 
 If either parameter is absent, the broker stores no refresh token. After the access token expires, token exchange returns `invalid_grant`.
 Its `error_uri` starts third-party OAuth for the resolved service, for example:
-`https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions`.
-The broker uses its configured public URL and encodes the `/sessions` return URI. The provider callback returns the user to `/sessions`.
+`https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub`.
+The broker uses its configured public URL and encodes the `/sessions/<identifier>` return URI, using the service's current canonical ID or its UUID when absent. The provider callback returns the user to that service page ([20261106-141214-service-session-recovery-return](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/adrs/20261106-141214-service-session-recovery-return.md)).
 
 :::tip
 After you add or change `authorization_params`, existing sessions do not change. A user

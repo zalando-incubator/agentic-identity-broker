@@ -46,6 +46,7 @@ func (allowConsentChecker) CheckConsent(context.Context, id.Principal, *storage.
 
 type recordingConsentChecker struct {
 	status    ports.ConsentReason
+	selection []storage.GrantedPermissionSetEntry
 	err       error
 	calls     int
 	principal id.Principal
@@ -56,7 +57,7 @@ func (v *recordingConsentChecker) CheckConsent(_ context.Context, principal id.P
 	v.calls++
 	v.principal = principal
 	v.agentID = agent.ID
-	return ports.ConsentStatus{Reason: v.status}, v.err
+	return ports.ConsentStatus{Reason: v.status, GrantedPermissionSets: v.selection}, v.err
 }
 
 type stubAgentRepository struct {
@@ -211,7 +212,7 @@ func TestImpersonate_HumanConsentStatus(t *testing.T) {
 		assert.Equal(t, tokenexchange.ServerErrorCode, tokenErr.Code())
 		assert.Empty(t, tokenErr.ErrorURI())
 		assert.Nil(t, outcome.Response)
-		assert.ErrorIs(t, err, assert.AnError)
+		require.ErrorIs(t, err, assert.AnError)
 		assert.Equal(t, tokenexchange.StageGrantAuthorization, tokenErr.Diagnostic().Stage())
 		assert.Equal(t, tokenexchange.DetailGrantRepositoryUnavailable, tokenErr.Diagnostic().Detail())
 		assert.Equal(t, tokenexchange.OutcomeInfrastructureError, tokenErr.Diagnostic().Outcome())
@@ -229,7 +230,7 @@ func TestImpersonate_HumanConsentStatus(t *testing.T) {
 		assert.Equal(t, tokenexchange.ServerErrorCode, tokenErr.Code())
 		assert.Empty(t, tokenErr.ErrorURI())
 		assert.Nil(t, outcome.Response)
-		assert.ErrorIs(t, err, assert.AnError)
+		require.ErrorIs(t, err, assert.AnError)
 		assert.Equal(t, tokenexchange.StageSessionLookup, tokenErr.Diagnostic().Stage())
 		assert.Equal(t, tokenexchange.DetailSessionRepositoryUnavailable, tokenErr.Diagnostic().Detail())
 		assert.False(t, issuer.called)
@@ -716,7 +717,7 @@ func TestNewService_AudienceRequirementAbsent(t *testing.T) {
 			return stubJWKSProvider{}, nil
 		}, stubAgentRepository{}, &stubIssuer{}, 0, nil, allowConsentChecker{}, "https://broker.example.com")
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "audience_requirement")
+		require.ErrorContains(t, err, "audience_requirement")
 		assert.ErrorContains(t, err, "client_assertion")
 	})
 }

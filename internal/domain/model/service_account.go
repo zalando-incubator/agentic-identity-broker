@@ -36,7 +36,7 @@ const (
 type ServiceAccountFailureReason string
 
 // ServiceAccountFailureCredentialExpired means the stored credential's stated exp has passed.
-const ServiceAccountFailureCredentialExpired ServiceAccountFailureReason = "credential_expired"
+const ServiceAccountFailureCredentialExpired ServiceAccountFailureReason = "credential_expired" // #nosec G101 -- status reason code, not a credential.
 
 // ServiceAccountValidationError reports a refused entity member with a constant message.
 type ServiceAccountValidationError struct {

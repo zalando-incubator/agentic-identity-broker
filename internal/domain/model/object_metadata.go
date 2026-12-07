@@ -100,6 +100,7 @@ func checkLabelEntry(key, value string, reserved bool) error {
 		if reserved {
 			return ErrMetadataLabelsReservedKey
 		}
+	case keyValid:
 	}
 	if value != "" && !validNameSegment(value, maxLabelValue) {
 		return ErrMetadataLabelsInvalidValue
@@ -115,6 +116,7 @@ func checkAnnotationEntry(key, value string, reserved bool) error {
 		if reserved {
 			return ErrMetadataAnnotationsReservedKey
 		}
+	case keyValid:
 	}
 	if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
 		return ErrMetadataAnnotationsInvalidValue

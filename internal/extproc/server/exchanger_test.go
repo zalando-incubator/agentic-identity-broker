@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -259,7 +258,7 @@ func TestTokenExchanger_Exchange_Non200Response_ReturnsError(t *testing.T) {
 			defer exchanger.Shutdown()
 
 			result, err := exchanger.Exchange(context.Background(), "subject-token", "http://resource.example.com")
-			assert.Error(t, err, "non-200 exchange response must return error")
+			require.Error(t, err, "non-200 exchange response must return error")
 			assert.Empty(t, result.Token, "no token should be returned on failure")
 		})
 	}
@@ -292,7 +291,7 @@ func TestTokenExchanger_Exchange_Timeout_ReturnsError(t *testing.T) {
 	_, err = exchanger.Exchange(context.Background(), "token", "http://resource.example.com")
 	elapsed := time.Since(start)
 
-	assert.Error(t, err, "timeout must return error")
+	require.Error(t, err, "timeout must return error")
 	assert.Less(t, elapsed, 2*time.Second, "should time out well before 2 seconds")
 }
 
@@ -750,7 +749,7 @@ func TestTokenExchanger_ClientSecret_NotExposedInErrors(t *testing.T) {
 
 	_, err := server.NewTokenExchanger(cfg, testLogger())
 	require.Error(t, err)
-	assert.False(t, strings.Contains(err.Error(), secretValue),
+	assert.NotContains(t, err.Error(), secretValue,
 		"client_secret must not appear in error messages (SR-003)")
 }
 
@@ -821,10 +820,6 @@ func TestTokenExchanger_Exchange_PropagatesTraceContext(t *testing.T) {
 	te, err := server.NewTokenExchanger(cfg, testLogger())
 	require.NoError(t, err)
 	defer te.Shutdown()
-
-	// Clear any spans from constructor's startup HTTP traffic.
-	tp.ForceFlush(context.Background()) //nolint:errcheck
-	spanRecorder.Ended()                // drain
 
 	// Start a parent span and pass its context to Exchange.
 	ctx, parentSpan := tp.Tracer("test").Start(context.Background(), "test-parent")

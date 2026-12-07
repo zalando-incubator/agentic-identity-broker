@@ -22,6 +22,36 @@ GO_ENV=production ./agentic-identity-broker --config ./examples/config/config.pr
 
 ## Configuration Files
 
+### `domain-events.yaml`
+
+This [broker configuration excerpt](domain-events.yaml) enables the domain event ledger with a 90-day retention period.
+Copy its `domain_events` block into your broker configuration file.
+It includes all five keys, with default values except `enabled: true`.
+
+Retention runs inside each broker replica while the ledger is enabled.
+Disabling the ledger stops writes and retention, but leaves existing rows unchanged.
+Use PostgreSQL for durable rows. Memory storage loses rows on process exit.
+
+The write timeout limits the append call, not total logging or request latency.
+A timed-out write can still commit. The ledger has an accepted post-commit loss window and no principal-erasure operation.
+See the [ledger configuration contract](../../specs/20261118-125900-domain-event-ledger/contracts/configuration.md) for bounds, retention changes, and recovery.
+
+### Incremental service authorization
+
+- [`incremental-authorization.yaml`](incremental-authorization.yaml) is a broker overlay using the existing `server.enduser.public_url` and `oauth2_authorization_server.mode`. Merge it with a complete secure deployment configuration. It does not configure credentials or authentication by itself.
+- [`incremental-authorization-agentgateway.yaml`](incremental-authorization-agentgateway.yaml) configures the separate Agentgateway producer with strict JWT validation, `preserveToken: false` and fail-closed ExtProc. Its optional `aib.tokenexchange.resource_metadata_url` is a route metadata field, not a broker/ExtProc configuration key.
+
+For the absent/default variant, omit `resource_metadata_url`:
+
+```yaml
+metadataContext:
+  aib.tokenexchange:
+    subject_token: "jwt.rawToken.unredacted()"
+    resource_uri: "'https://agentgateway.example.com/mcp'"
+```
+
+ExtProc omits only the `resource_metadata` challenge attribute when this field is absent or invalid; it preserves the service scope and recovery URL. No process default, environment variable, CLI flag or precedence chain is added. See [configuration ownership and validation](../../docs/configuration.md#incremental-service-authorization), [the gateway guide](../../docs/guides/token-exchange-gateway.md#incremental-authorization-metadata) and [the incremental authorization guide](../../docs/guides/incremental-authorization.md).
+
 ### `extproc-tool-approvals.yaml`
 
 This file configures OPA approval gating for the standalone ExtProc service. It contains the required approval API URL and session-header setting.
@@ -341,7 +371,7 @@ OpenTelemetry observability configuration for the **Identity Broker** service. D
 - Service name and resource attribute configuration
 - Trace sampling rate and propagator selection
 - Metrics export interval configuration
-- Session-health gauge (`token_refresh.health_metrics.enabled`, `query_timeout`), which publishes `oauth2_sessions` per service and health state
+- Session-health gauge (`token_refresh.health_metrics.enabled`, `query_timeout`), which publishes `oauth2session.sessions` per service and health state
 - OTLP exporter protocol (gRPC or HTTP), endpoint, headers with `${ENV_VAR}` substitution
 - TLS configuration (enabled by default; `insecure: false` is the secure default)
 

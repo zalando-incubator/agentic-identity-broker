@@ -2,7 +2,6 @@ package consent
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -106,7 +105,7 @@ func TestCheckConsent(t *testing.T) {
 			if tc.wantError == nil {
 				require.NoError(t, err)
 			} else {
-				require.True(t, errors.Is(err, tc.wantError), "expected repository cause, got %v", err)
+				require.ErrorIs(t, err, tc.wantError, "expected repository cause, got %v", err)
 			}
 			assert.Equal(t, tc.want, got.Reason)
 			assert.Equal(t, tc.calls, store.calls[serviceID])

@@ -45,7 +45,7 @@ func requireStorageKind(t *testing.T, err error, want storage.ErrorKind) {
 	t.Helper()
 	require.Error(t, err)
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr))
+	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, want, storageErr.Kind)
 }
 
@@ -168,7 +168,7 @@ func TestInMemoryThirdpartyOAuth2ProviderRepository_OwnershipConflictsAreTypedAn
 	duplicateID := testProvider(owner.ID)
 	err = repo.Create(ctx, duplicateID)
 	requireStorageKind(t, err, storage.ErrorKindConflict)
-	assert.False(t, errors.Is(err, storage.ErrProtectedResourceOwned))
+	assert.NotErrorIs(t, err, storage.ErrProtectedResourceOwned)
 }
 
 func TestInMemoryThirdpartyOAuth2ProviderRepository_UpdateUsesCASOnlyForResourceReplacement(t *testing.T) {
@@ -228,7 +228,7 @@ func TestInMemoryThirdpartyOAuth2ProviderRepository_ConcurrentClaimsPreserveOwne
 			continue
 		}
 		var storageErr *storage.StorageError
-		require.True(t, errors.As(err, &storageErr))
+		require.ErrorAs(t, err, &storageErr)
 		if storageErr.Kind == storage.ErrorKindConflict {
 			conflicts++
 		}
@@ -1078,4 +1078,26 @@ func TestInMemoryThirdpartyOAuth2ProviderRepository_DeleteRefusedWhileServiceAcc
 	provider := testProvider(id.NewServiceID())
 	require.NoError(t, repo.Create(ctx, provider))
 	require.NoError(t, repo.Delete(ctx, provider.ID))
+}
+
+func TestInMemoryThirdpartyOAuth2ProviderRepository_ClearsClientSecretRetained(t *testing.T) {
+	ctx := context.Background()
+	repo := NewInMemoryThirdpartyOAuth2ProviderRepository()
+	provider := testProvider(id.NewServiceID())
+	provider.ClientSecretRetained = true
+
+	require.NoError(t, repo.Create(ctx, provider))
+	stored, err := repo.Get(ctx, provider.ID)
+	require.NoError(t, err)
+	assert.False(t, stored.ClientSecretRetained)
+
+	updated := stored.Copy()
+	updated.DisplayName = "Updated Provider"
+	updated.ClientSecretRetained = true
+	require.NoError(t, repo.Update(ctx, updated, &stored.Version))
+
+	reloaded, err := repo.Get(ctx, provider.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Updated Provider", reloaded.DisplayName)
+	assert.False(t, reloaded.ClientSecretRetained)
 }

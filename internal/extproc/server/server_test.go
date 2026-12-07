@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -2785,7 +2784,7 @@ func TestServer_ProcessRequestHeaders_CreatesSpanWithAttributes(t *testing.T) {
 	_, err := sendRequestHeaders(t, client, nil)
 	require.NoError(t, err)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "at least one span must be recorded")
 
@@ -2821,7 +2820,7 @@ func TestServer_ProcessRequestHeaders_SpanOutcomeOnSuccess(t *testing.T) {
 	_, err := sendRequestHeaders(t, client, nil)
 	require.NoError(t, err)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 
 	var outcomeAttr string
@@ -2907,7 +2906,7 @@ func TestServer_ProcessRequestHeaders_SpanOutcomeOnFailure(t *testing.T) {
 	_, err := sendRequestHeaders(t, client, nil)
 	require.NoError(t, err)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 
 	var outcomeAttr string
@@ -3080,6 +3079,7 @@ func TestServer_ProcessRequestHeaders_MetricsRecordOutcome(t *testing.T) {
 		for _, m := range sm.Metrics {
 			switch m.Name {
 			case "extproc.token_exchange.requests":
+				assert.Equal(t, "{request}", m.Unit)
 				if sum, ok := m.Data.(metricdata.Sum[int64]); ok {
 					for _, dp := range sum.DataPoints {
 						for _, attr := range dp.Attributes.ToSlice() {
@@ -3217,7 +3217,7 @@ func TestServer_OPA_BodyBearing_EmitsTelemetryAndPropagatesTrace(t *testing.T) {
 	_, isImmediate := bodyResp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	assert.False(t, isImmediate, "allow path should not return ImmediateResponse")
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "OPA exchange path must emit a span")
 	assert.Equal(t, expectedTraceID, seenTraceID, "exchange call should receive trace context extracted from request headers")
@@ -3308,7 +3308,7 @@ func TestServer_OPA_HeadersOnly_EmitsTelemetryAndPropagatesTrace(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "OPA header-only exchange path must emit a span")
 	assert.Equal(t, expectedTraceID, seenTraceID, "header-only exchange should receive trace context extracted from request headers")
@@ -3391,7 +3391,7 @@ func TestServer_OPA_HeadersOnly_Deny_RecordsAuthorizationOutcome(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "OPA header-only deny path must emit a span")
 
@@ -3562,7 +3562,7 @@ func TestServer_RequestContext_DirectPath_ReusesInboundTraceWhenTracingDisabled(
 	traceID, ok := record["trace_id"].(string)
 	require.True(t, ok)
 	assert.Equal(t, inboundTraceID, traceID)
-	assert.Regexp(t, regexp.MustCompile("^[0-9a-f]{32}$"), traceID)
+	assert.Regexp(t, "^[0-9a-f]{32}$", traceID)
 }
 
 // Spec: FR-014 — OPA body-bearing requests must generate a trace_id when none is supplied.
@@ -3591,7 +3591,7 @@ func TestServer_RequestContext_OPABodyBearingPath_LogsGeneratedTraceIDAndAnonymo
 	record := requireLogRecord(t, capture, "opa: token exchanged in headers phase, buffering body for opa evaluation")
 	traceID, ok := record["trace_id"].(string)
 	require.True(t, ok, "expected trace_id field in log record: %#v", record)
-	assert.Regexp(t, regexp.MustCompile("^[0-9a-f]{32}$"), traceID)
+	assert.Regexp(t, "^[0-9a-f]{32}$", traceID)
 
 	actor, ok := record["actor"].(string)
 	require.True(t, ok, "expected actor field in log record: %#v", record)
@@ -3936,7 +3936,7 @@ func TestServer_Process_TransportFailuresRetainRequestContext(t *testing.T) {
 			require.Error(t, err)
 
 			record := requireLogRecord(t, capture, tt.message)
-			assert.Regexp(t, regexp.MustCompile("^[0-9a-f]{32}$"), record["trace_id"])
+			assert.Regexp(t, "^[0-9a-f]{32}$", record["trace_id"])
 			assert.Equal(t, "anonymous", record["actor"])
 		})
 	}

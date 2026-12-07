@@ -333,7 +333,7 @@ var _ = Describe("US5: Signing Key Management (local mode)", func() {
 		_ = listResp.Body.Close()
 
 		items := listBody["items"].([]interface{})
-		Expect(len(items)).To(BeNumerically(">=", 1))
+		Expect(items).ToNot(BeEmpty())
 		kid := items[0].(map[string]interface{})["kid"].(string)
 
 		delResp, err := adminServer.DirectRequest(
@@ -400,7 +400,7 @@ var _ = Describe("US5: Signing Key Management (local mode)", func() {
 		var jwks map[string]interface{}
 		Expect(json.NewDecoder(resp.Body).Decode(&jwks)).ToNot(HaveOccurred())
 		keys := jwks["keys"].([]interface{})
-		Expect(len(keys)).To(BeNumerically(">=", 1))
+		Expect(keys).ToNot(BeEmpty())
 
 		// Verify key has kid field
 		key := keys[0].(map[string]interface{})

@@ -42,7 +42,7 @@ func TestClassifyServiceAccountError(t *testing.T) {
 			assert.Equal(t, tc.kind, storageErr.Kind)
 			assert.Equal(t, "ServiceAccountRepository.Test", storageErr.Operation)
 			if tc.sentinel != nil {
-				assert.ErrorIs(t, err, tc.sentinel)
+				require.ErrorIs(t, err, tc.sentinel)
 			}
 			assert.NotErrorIs(t, err, ports.ErrServiceAccountVersionMismatch)
 		})

@@ -37,9 +37,21 @@ import (
 
 const screenshotWaitTimeoutMs = 10_000
 
-const screenshotDynamicStyle = "[data-screenshot-dynamic] { display: none !important; }"
+// Toasts auto-dismiss on a timer, so how many are stacked at capture time
+// varies between runs. Tests assert toasts directly; captures omit them.
+//
+// Framer Motion writes inline transforms, and Playwright's animations option
+// does not fast-forward them. A page transition that stops part-way leaves its
+// content offset by a varying amount, so captures render Framer's pixel
+// translations at rest; every app motion variant rests at x and y 0. Inline
+// rotations and percentage offsets, such as a chevron or tooltip, are
+// permanent and keep their transform.
+const screenshotDynamicStyle = `[data-screenshot-dynamic], [role="region"][aria-label="Notifications"] { display: none !important; }
+[style*="transform: translate"][style*="px)"] { transform: none !important; }`
 
 type screenshotPage interface {
+	BringToFront() error
+	Mouse() playwright.Mouse
 	WaitForLoadState(options ...playwright.PageWaitForLoadStateOptions) error
 	Evaluate(expression string, arg ...any) (any, error)
 	Screenshot(options ...playwright.PageScreenshotOptions) ([]byte, error)
@@ -348,6 +360,17 @@ func (p *Page) TakeLocatorScreenshot(ctx context.Context, name string, locator p
 }
 
 func waitForScreenshotStability(page screenshotPage, name string) error {
+	// Journeys keep several pages open. A background page leaves Framer Motion
+	// transitions part-way, so capture each page as the foreground tab.
+	if err := page.BringToFront(); err != nil {
+		return fmt.Errorf("failed to bring page to front before screenshot %s: %w", name, err)
+	}
+	// The pointer stays where the last click left it; park it so no control
+	// keeps a hover style that depends on timing.
+	if err := page.Mouse().Move(0, 0); err != nil {
+		return fmt.Errorf("failed to move pointer before screenshot %s: %w", name, err)
+	}
+
 	// Wait for network to be idle before capturing to avoid intermediate loading states
 	// (spinners, skeleton screens) that cause screenshot flicker between runs.
 	screenshotTimeout := float64(screenshotWaitTimeoutMs)
@@ -382,7 +405,20 @@ func waitForScreenshotRenderStability(page screenshotPage, name string) error {
 				return family
 			}
 		}
-		await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+		// Playwright's animations option stops CSS animations only. Framer Motion
+		// writes inline styles every frame, so wait until they stop changing.
+		const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+		const motionState = () => Array.from(document.querySelectorAll('[style]'), element => element.style.transform + '|' + element.style.opacity).join(';')
+		const deadline = performance.now() + 2000
+		let previous = motionState()
+		let stableFrames = 0
+		while (stableFrames < 3 && performance.now() < deadline) {
+			await frame()
+			const current = motionState()
+			stableFrames = current === previous ? stableFrames + 1 : 0
+			previous = current
+		}
+		await frame()
 		return ''
 	}`)
 	if err != nil {

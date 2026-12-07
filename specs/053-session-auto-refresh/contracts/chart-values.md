@@ -107,7 +107,7 @@ Evaluated only when `sessionSweep.enabled` is true. Messages are exact.
 broker:
   tokenRefresh:
     healthMetrics:
-      # -- Publish the oauth2_sessions gauge when telemetry metrics are enabled
+      # -- Publish the oauth2session.sessions gauge when telemetry metrics are enabled
       enabled: true
       # -- Timeout of the per-export health count query (Go duration)
       queryTimeout: 5s

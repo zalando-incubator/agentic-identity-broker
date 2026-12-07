@@ -3,7 +3,6 @@ package oauth2session_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -82,12 +81,12 @@ func assertCredentialSourceNotProviderFailure(t *testing.T, err error, reason mo
 	assert.Empty(t, failure.Metadata().OAuthCode())
 	assertCredentialSourceReason(t, err, reason)
 	for _, category := range []error{oauth2session.ErrRefreshFailed, oauth2session.ErrRefreshRejected, oauth2session.ErrReauthenticationRequired, oauth2session.ErrTokenExchange, oauth2session.ErrInvalidPKCE} {
-		assert.NotErrorIs(t, err, category)
+		require.NotErrorIs(t, err, category)
 	}
 	var rejected *oauth2session.RefreshRejectedError
-	assert.False(t, errors.As(err, &rejected), "an unavailable source is not an upstream HTTP rejection")
+	assert.NotErrorAs(t, err, &rejected, "an unavailable source is not an upstream HTTP rejection")
 	var pathError *os.PathError
-	assert.False(t, errors.As(err, &pathError), "raw filesystem error chains must not escape acquisition")
+	assert.NotErrorAs(t, err, &pathError, "raw filesystem error chains must not escape acquisition")
 }
 
 func assertCredentialOperationFails(t *testing.T, h *credentialSessionHarness, principal id.Principal, serviceID id.ServiceID, state, operation, code string) error {
@@ -251,23 +250,23 @@ func TestCredentialSourceErrors_UsablePairPreservesProviderRejectionClassificati
 				h.endpoint.setOnRequest(func(credentialTokenRequest) (int, error) { return http.StatusUnauthorized, nil })
 				logs.Reset()
 				err = assertCredentialOperationFails(t, h, principal, provider.ID, flow.StateToken, operation, "rejected-authorization-code-value")
-				assert.NotErrorIs(t, err, model.ErrCredentialSourceUnavailable)
-				assert.NotErrorIs(t, err, oauth2session.ErrInvalidPKCE)
+				require.NotErrorIs(t, err, model.ErrCredentialSourceUnavailable)
+				require.NotErrorIs(t, err, oauth2session.ErrInvalidPKCE)
 				eventOperation := "refresh"
 				if operation == "callback" {
 					eventOperation = "code_exchange"
-					assert.ErrorIs(t, err, oauth2session.ErrTokenExchange)
-					assert.NotErrorIs(t, err, oauth2session.ErrRefreshFailed)
+					require.ErrorIs(t, err, oauth2session.ErrTokenExchange)
+					require.NotErrorIs(t, err, oauth2session.ErrRefreshFailed)
 				} else {
-					assert.ErrorIs(t, err, oauth2session.ErrRefreshFailed)
+					require.ErrorIs(t, err, oauth2session.ErrRefreshFailed)
 					var rejected *oauth2session.RefreshRejectedError
 					require.ErrorAs(t, err, &rejected)
 					assert.Equal(t, http.StatusUnauthorized, rejected.StatusCode)
 					assert.Equal(t, oauthError, rejected.OAuthError)
 					if oauthError == "invalid_grant" {
-						assert.ErrorIs(t, err, oauth2session.ErrRefreshRejected)
+						require.ErrorIs(t, err, oauth2session.ErrRefreshRejected)
 					} else {
-						assert.NotErrorIs(t, err, oauth2session.ErrRefreshRejected)
+						require.NotErrorIs(t, err, oauth2session.ErrRefreshRejected)
 					}
 				}
 				requests := h.endpoint.captured(t)
@@ -337,20 +336,20 @@ func TestCredentialSourceErrors_TransportAndDecodingDoNotEmitProviderRejection(t
 				}
 				logs.Reset()
 				err = assertCredentialOperationFails(t, h, principal, provider.ID, flow.StateToken, operation, "nonrejection-authorization-code-value")
-				assert.NotErrorIs(t, err, model.ErrCredentialSourceUnavailable)
+				require.NotErrorIs(t, err, model.ErrCredentialSourceUnavailable)
 				var rejected *oauth2session.RefreshRejectedError
 				if failure == "transport" || failure == "response decoding" {
-					assert.False(t, errors.As(err, &rejected))
+					assert.NotErrorAs(t, err, &rejected)
 				}
 				eventOperation, attempts := "refresh", 1
 				if operation == "callback" {
 					eventOperation = "code_exchange"
-					assert.ErrorIs(t, err, oauth2session.ErrTokenExchange)
+					require.ErrorIs(t, err, oauth2session.ErrTokenExchange)
 					if failure == "transport" || failure == "provider outage" {
 						attempts = 3
 					}
 				} else {
-					assert.ErrorIs(t, err, oauth2session.ErrRefreshFailed)
+					require.ErrorIs(t, err, oauth2session.ErrRefreshFailed)
 				}
 				_, pairs := h.reader.counts()
 				assert.Equal(t, attempts, pairs)

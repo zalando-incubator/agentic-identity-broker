@@ -98,11 +98,11 @@ test-e2e-backend: web-build
     @echo "Running backend E2E suite..."
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs={{GINKGO_BACKEND_PROCS}} --label-filter="!performance && !docker" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
-# Run E2E scenarios that require Docker or Podman
+# Run the agentgateway policy scenario and six ledger acceptance scenarios with Docker
 test-e2e-docker:
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs=1 --label-filter="docker" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
-# Run the SC-001 backend performance measurement separately from functional E2E tests
+# Run the SC-001 impersonation and SC-004 ledger measurements separately from functional E2E tests
 test-e2e-performance:
     @echo "Running backend E2E performance measurement..."
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs=1 --label-filter="performance" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
@@ -255,10 +255,10 @@ install-tools:
     @GOTOOLCHAIN="$(go env GOVERSION)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
     @go install github.com/jstemmer/go-junit-report/v2@v2.1.0
     @go install github.com/onsi/ginkgo/v2/ginkgo@v2.34.0
-    @if [ -d "$HOME/.cache/ms-playwright" ] && [ -n "$(ls -A "$HOME/.cache/ms-playwright" 2>/dev/null)" ] && [ -f "$HOME/.cache/ms-playwright-go/1.62.1/package/cli.js" ]; then \
+    @if [ -d "$HOME/.cache/ms-playwright" ] && [ -n "$(ls -A "$HOME/.cache/ms-playwright" 2>/dev/null)" ] && [ -f "$HOME/.cache/ms-playwright-go/1.64.1/package/cli.js" ]; then \
         echo "Playwright driver and browsers already installed, skipping download"; \
     else \
-        go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6201.1 install --with-deps; \
+        go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6401.0 install --with-deps; \
     fi
     @npm ci --prefix tools/wireloom --silent
     @echo "Tools installation complete"

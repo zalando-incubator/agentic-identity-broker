@@ -34,6 +34,15 @@ describe('consent selection session storage', () => {
     sessionStorage.clear();
   });
 
+  it('distinguishes an unchanged selection from an explicitly empty one', () => {
+    const unchanged = saveConsentSelections(undefined, serviceID, returnURL);
+    const emptied = saveConsentSelections({}, serviceID, returnURL);
+
+    expect(loadConsentState(unchanged ?? '', serviceID, pathname)).toBeDefined();
+    expect(loadConsentState(unchanged ?? '', serviceID, pathname)?.selections).toBeUndefined();
+    expect(loadConsentState(emptied ?? '', serviceID, pathname)?.selections).toEqual({});
+  });
+
   it('stores a large selection map beneath a fixed-size UUID reference', () => {
     const stateID = saveConsentSelections(largeSelections, serviceID, returnURL);
 

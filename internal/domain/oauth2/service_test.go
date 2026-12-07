@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/sessiontoken"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
@@ -1139,6 +1139,26 @@ func TestService_HandleAuthorization_RedirectURIValidation(t *testing.T) {
 			wantAction:   "redirect_to_consent",
 		},
 		{
+			name:         "opaque Agent host wildcard is accepted",
+			redirectURIs: []string{"https://preview*.app-*.example.com/api/oidc/callback"},
+			requestURI:   "https://preview-pr-123.app-test.example.com/api/oidc/callback",
+			wantAction:   "redirect_to_consent",
+		},
+		{
+			name:          "opaque Agent host wildcard does not cross hostname labels",
+			redirectURIs:  []string{"https://preview*.app-*.example.com/api/oidc/callback"},
+			requestURI:    "https://preview-pr-123.extra.app-test.example.com/api/oidc/callback",
+			wantAction:    "error",
+			wantErrorCode: "invalid_redirect_uri",
+		},
+		{
+			name:          "malformed stored wildcard fails closed",
+			redirectURIs:  []string{"https://preview*.app-*.example.*/api/oidc/callback"},
+			requestURI:    "https://preview-pr-123.app-test.example.com/api/oidc/callback",
+			wantAction:    "error",
+			wantErrorCode: "invalid_redirect_uri",
+		},
+		{
 			name:         "registered private-use URI is accepted",
 			redirectURIs: []string{"github-app://oauth/callback"},
 			requestURI:   "github-app://oauth/callback",
@@ -1677,7 +1697,7 @@ func TestService_HandleAuthorization_LocalClientInHybridMode(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, decision)
 	assert.Equal(t, "proceed", decision.Action)
-	assert.Equal(t, "", decision.RedirectURL, "local agents must not get an upstream redirect URL")
+	assert.Empty(t, decision.RedirectURL, "local agents must not get an upstream redirect URL")
 	assert.Equal(t, storage.LocalClient, decision.ClientType)
 }
 
@@ -1727,7 +1747,7 @@ func TestService_HandleAuthorization_CIMDClientInHybridMode(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, decision)
 	assert.Equal(t, "proceed", decision.Action)
-	assert.Equal(t, "", decision.RedirectURL, "CIMD agents must not get an upstream redirect URL")
+	assert.Empty(t, decision.RedirectURL, "CIMD agents must not get an upstream redirect URL")
 	assert.Equal(t, storage.CIMDClient, decision.ClientType)
 }
 
@@ -1958,7 +1978,7 @@ func TestService_ResolveForTokenGrant_ModeBoundary(t *testing.T) {
 			if tc.wantErrCode != "" {
 				require.Error(t, err)
 				var clientErr *ports.ClientIDError
-				require.True(t, errors.As(err, &clientErr))
+				require.ErrorAs(t, err, &clientErr)
 				assert.Equal(t, tc.wantErrCode, clientErr.Code)
 				assert.Nil(t, res)
 			} else {
@@ -2091,7 +2111,7 @@ func TestBuildConsentURL_AlwaysProducesSessionToken(t *testing.T) {
 	}
 
 	// T008: nil cimdMeta must produce session_token URL (not redirect_uri fallback)
-	consentURL, err := svc.buildConsentURL(context.Background(), req, id.NewPrincipal("user@example.com"), agent, nil)
+	consentURL, err := svc.buildConsentURL(context.Background(), req, id.NewPrincipal("user@example.com"), agent, nil, &servicescope.RequestedServiceSet{}, "")
 	require.NoError(t, err)
 	assert.Contains(t, consentURL, "session_token=", "buildConsentURL must always produce session_token")
 	assert.NotContains(t, consentURL, "redirect_uri=", "buildConsentURL must never produce redirect_uri fallback")

@@ -10,6 +10,8 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
@@ -51,13 +53,21 @@ func NewProxyTokenGrantStrategy(
 
 // HandleTokenGrant retains streaming when no agent-claim verification is required.
 func (s *proxyTokenGrantStrategy) HandleTokenGrant(w http.ResponseWriter, r *http.Request, _ string, formData url.Values, resolution *ports.TokenGrantResolution) {
-	ctx, span := otel.Tracer("upstream").Start(r.Context(), "oauth2.token_proxy")
+	ctx, span := otel.Tracer("upstream").Start(r.Context(), "oauth2.token_proxy", trace.WithSpanKind(trace.SpanKindInternal))
 	defer span.End()
 	span.SetAttributes(attribute.String("http.request.method", http.MethodPost))
 
 	response, failure, err := s.outcomes.Proxy(ctx, formData, r.Header.Get("Content-Type"), resolution)
 	if err != nil {
 		switch failure {
+		case ports.TokenProxyScopeNotPermitted:
+			span.SetAttributes(attribute.String("error.type", string(proxyErrorDefinitive)), attribute.Int("http.response.status_code", http.StatusBadRequest))
+			span.SetStatus(codes.Error, "requested service scope rejected")
+			writeOAuth2ErrorJSON(w, http.StatusBadRequest, "invalid_scope", "requested service scope is not permitted")
+		case ports.TokenProxyScopeLookupFailed:
+			span.SetAttributes(attribute.String("error.type", string(proxyErrorTransient)), attribute.Int("http.response.status_code", http.StatusInternalServerError))
+			span.SetStatus(codes.Error, "requested service resolution failed")
+			writeOAuth2ErrorJSON(w, http.StatusInternalServerError, "server_error", "service scope lookup failed")
 		case ports.TokenProxyClientMissing:
 			writeOAuth2ErrorJSON(w, http.StatusInternalServerError, "server_error", "agent has no upstream client_id configured")
 		case ports.TokenProxyRequestCreationFailed:
@@ -104,7 +114,7 @@ func (s *proxyTokenGrantStrategy) HandleTokenGrant(w http.ResponseWriter, r *htt
 		}
 
 		if s.logger != nil {
-			if mismatch, ok := err.(*oauth2.AgentIDMismatchError); ok {
+			if mismatch, ok := errors.AsType[*oauth2.AgentIDMismatchError](err); ok {
 				s.logger.ErrorContext(r.Context(), "agent id claim mismatch",
 					"event", "oauth2.agent_id_claim.mismatched",
 					"expected_agent_id", mismatch.Expected,
@@ -144,6 +154,18 @@ func (s *proxyTokenGrantStrategy) HandleTokenGrant(w http.ResponseWriter, r *htt
 		}
 	}
 }
+
+type proxyErrorType string
+
+const (
+	// proxyErrorDefinitive means a broker service scope in a proxy refresh is malformed, unknown or
+	// not eligible for the agent, or a proxy client_credentials request names any broker service
+	// scope, so the broker answers invalid_scope without an upstream call.
+	proxyErrorDefinitive proxyErrorType = "definitive"
+	// proxyErrorTransient means the agent, service or permission-set lookup for a broker service scope
+	// failed, so the broker answers server_error without an upstream call.
+	proxyErrorTransient proxyErrorType = "transient"
+)
 
 // localGrantStrategy handles token grants locally using a TokenMintingStrategy.
 type localGrantStrategy struct {

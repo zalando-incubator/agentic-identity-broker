@@ -19,6 +19,14 @@ type mockConsentService struct {
 	revokeConsentForPrincipalFunc func(ctx context.Context, principal id.Principal, agentID id.AgentID) error
 	getAgentDelegationsFunc       func(ctx context.Context, principal id.Principal) ([]consent.AgentDelegation, error)
 	getUserGrantsFunc             func(ctx context.Context, principal id.Principal, agentID id.AgentID) ([]*storage.UserGrant, error)
+	requestedServiceCoverageFunc  func(ctx context.Context, principal id.Principal, agentID id.AgentID, serviceIDs []id.ServiceID) ([]consent.RequestedServiceStatus, error)
+}
+
+func (m *mockConsentService) RequestedServiceCoverage(ctx context.Context, principal id.Principal, agentID id.AgentID, serviceIDs []id.ServiceID) ([]consent.RequestedServiceStatus, error) {
+	if m.requestedServiceCoverageFunc != nil {
+		return m.requestedServiceCoverageFunc(ctx, principal, agentID, serviceIDs)
+	}
+	return []consent.RequestedServiceStatus{}, nil
 }
 
 func (m *mockConsentService) GetAgentConsentDetail(ctx context.Context, agentID id.AgentID, principal id.Principal) (*consent.AgentConsentDetail, error) {

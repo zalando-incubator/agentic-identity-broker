@@ -50,7 +50,10 @@ func (r *RefreshTokenSessionRepo) Create(ctx context.Context, session *storage.R
 	return nil
 }
 
-func (r *RefreshTokenSessionRepo) CreateSuccessor(ctx context.Context, session *storage.RefreshTokenSession, _ string) error {
+func (r *RefreshTokenSessionRepo) CreateSuccessor(ctx context.Context, session *storage.RefreshTokenSession, _ string) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.create_successor.refresh_token_session", "RefreshTokenSessionRepo.CreateSuccessor")
+	defer func() { endSpan(err) }()
+
 	if _, ok := storageTransaction(ctx); !ok {
 		return storage.NewStorageError("RefreshTokenSessionRepo.CreateSuccessor", storage.ErrorKindValidation, nil, "rotation transaction required")
 	}

@@ -199,8 +199,8 @@ func TestPostgresAdapter_ContextCancellation(t *testing.T) {
 }
 
 // Integration tests with real PostgreSQL database
-// These tests are marked with build tag "integration" and require Docker or Podman
-// Run with: go test -tags=integration ./test/integration/storage/... (requires Docker or Podman)
+// These tests are marked with build tag "integration" and require Docker
+// Run with: go test -tags=integration ./test/integration/storage/... (requires Docker)
 //
 // In CI, a missing container runtime must fail rather than mask infra coverage.
 

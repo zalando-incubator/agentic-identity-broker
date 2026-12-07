@@ -198,10 +198,10 @@ func TestNewJWKSAdapter(t *testing.T) {
 			adapter, err := NewJWKSAdapter(tt.jwksURI, tt.httpClient, tt.minRefreshInterval, tt.maxRefreshInterval, testLogger())
 
 			if tt.expectError {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Nil(t, adapter)
 				if tt.errorContains != "" {
-					assert.ErrorContains(t, err, tt.errorContains)
+					require.ErrorContains(t, err, tt.errorContains)
 				}
 			} else {
 				require.NoError(t, err)
@@ -418,7 +418,7 @@ func TestGetKeySet_RefreshUsesFetchTimeoutWhenCallerContextExpires(t *testing.T)
 
 	_, err = adapter.GetKeySet(ctx)
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "context deadline exceeded")
+	require.ErrorContains(t, err, "context deadline exceeded")
 
 	select {
 	case deadline := <-transport.deadlineCh:
@@ -511,7 +511,7 @@ func TestGetKey_NotFound(t *testing.T) {
 
 	// Try to get key that doesn't exist
 	_, err = adapter.GetKey(ctx, "nonexistent-kid")
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.ErrorContains(t, err, "key not found")
 }
 

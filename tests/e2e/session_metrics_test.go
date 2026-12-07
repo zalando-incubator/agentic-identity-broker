@@ -38,14 +38,14 @@ func collectNamedMetric(reader *sdkmetric.ManualReader, name string) (metricdata
 	return metricdata.Metrics{}, false
 }
 
-// sessionHealthCounts returns oauth2_sessions values keyed by service ID, then "expiry/refreshable".
+// sessionHealthCounts returns oauth2session.sessions values keyed by service ID, then "expiry/refreshable".
 func sessionHealthCounts(reader *sdkmetric.ManualReader) (map[string]map[string]int64, []attribute.Set) {
-	metric, ok := collectNamedMetric(reader, "oauth2_sessions")
+	metric, ok := collectNamedMetric(reader, "oauth2session.sessions")
 	if !ok {
 		return nil, nil
 	}
 	gauge, ok := metric.Data.(metricdata.Gauge[int64])
-	ExpectWithOffset(1, ok).To(BeTrue(), "oauth2_sessions is %T, want Gauge[int64]", metric.Data)
+	ExpectWithOffset(1, ok).To(BeTrue(), "oauth2session.sessions is %T, want Gauge[int64]", metric.Data)
 	counts := map[string]map[string]int64{}
 	var attributes []attribute.Set
 	for _, point := range gauge.DataPoints {
@@ -61,15 +61,15 @@ func sessionHealthCounts(reader *sdkmetric.ManualReader) (map[string]map[string]
 	return counts, attributes
 }
 
-// sweepDurationCounts returns session_sweep_duration_seconds run counts keyed by "outcome/dry_run".
+// sweepDurationCounts returns oauth2session.sweep.duration run counts keyed by "outcome/dry_run".
 func sweepDurationCounts(reader *sdkmetric.ManualReader) map[string]uint64 {
 	counts := map[string]uint64{}
-	metric, ok := collectNamedMetric(reader, "session_sweep_duration_seconds")
+	metric, ok := collectNamedMetric(reader, "oauth2session.sweep.duration")
 	if !ok {
 		return counts
 	}
 	histogram, ok := metric.Data.(metricdata.Histogram[float64])
-	ExpectWithOffset(1, ok).To(BeTrue(), "session_sweep_duration_seconds is %T, want Histogram[float64]", metric.Data)
+	ExpectWithOffset(1, ok).To(BeTrue(), "oauth2session.sweep.duration is %T, want Histogram[float64]", metric.Data)
 	for _, point := range histogram.DataPoints {
 		outcome, _ := point.Attributes.Value("outcome")
 		dryRun, _ := point.Attributes.Value("dry_run")
@@ -79,12 +79,12 @@ func sweepDurationCounts(reader *sdkmetric.ManualReader) map[string]uint64 {
 }
 
 func sweepSkippedTotal(reader *sdkmetric.ManualReader) int64 {
-	metric, ok := collectNamedMetric(reader, "session_sweep_skipped_total")
+	metric, ok := collectNamedMetric(reader, "oauth2session.sweep.skipped")
 	if !ok {
 		return 0
 	}
 	sum, ok := metric.Data.(metricdata.Sum[int64])
-	ExpectWithOffset(1, ok).To(BeTrue(), "session_sweep_skipped_total is %T, want Sum[int64]", metric.Data)
+	ExpectWithOffset(1, ok).To(BeTrue(), "oauth2session.sweep.skipped is %T, want Sum[int64]", metric.Data)
 	var total int64
 	for _, point := range sum.DataPoints {
 		trigger, _ := point.Attributes.Value("triggered_by")
@@ -111,7 +111,7 @@ func refreshCounts(reader *sdkmetric.ManualReader, name string) map[string]int64
 	return counts
 }
 
-// healthSeries returns the eight zero-filled oauth2_sessions series of one service with overrides.
+// healthSeries returns the eight zero-filled oauth2session.sessions series of one service with overrides.
 func healthSeries(overrides map[string]int64) map[string]int64 {
 	series := map[string]int64{}
 	for _, expiry := range []string{"valid", "expiring", "expired", "unknown"} {
@@ -394,8 +394,8 @@ var _ = Describe("Session Metrics", func() {
 				seed(due, fixtures.ExpiredWithoutRefreshSession("norefresh@example.com", tickets, now))
 				boot()
 				Expect(sweepStatus(admin, fixtures.AdminPrincipal().String(), `{"lookahead_duration":"PT10M"}`)).To(Equal(http.StatusOK))
-				Expect(refreshCounts(reader, "session_sweep_refreshed_total")).To(Equal(map[string]int64{calendar.String() + "/": 1}))
-				Expect(refreshCounts(reader, "session_sweep_failed_total")).To(Equal(map[string]int64{tickets.String() + "/access_token_expired": 1}))
+				Expect(refreshCounts(reader, "oauth2session.sweep.refreshed")).To(Equal(map[string]int64{calendar.String() + "/": 1}))
+				Expect(refreshCounts(reader, "oauth2session.sweep.failed")).To(Equal(map[string]int64{tickets.String() + "/access_token_expired": 1}))
 			})
 
 			// US4-S3 from specs/053-session-auto-refresh/spec.md
@@ -412,8 +412,8 @@ var _ = Describe("Session Metrics", func() {
 				seed(due, fixtures.ExpiredWithoutRefreshSession("norefresh@example.com", tickets, now))
 				boot()
 				Expect(sweepStatus(admin, fixtures.AdminPrincipal().String(), `{"lookahead_duration":"PT10M"}`)).To(Equal(http.StatusOK))
-				Expect(refreshCounts(reader, "session_sweep_refreshed_total")).To(Equal(map[string]int64{canonicalID + "/": 1}))
-				Expect(refreshCounts(reader, "session_sweep_failed_total")).To(Equal(map[string]int64{tickets.String() + "/access_token_expired": 1}))
+				Expect(refreshCounts(reader, "oauth2session.sweep.refreshed")).To(Equal(map[string]int64{canonicalID + "/": 1}))
+				Expect(refreshCounts(reader, "oauth2session.sweep.failed")).To(Equal(map[string]int64{tickets.String() + "/access_token_expired": 1}))
 				counts, _ := sessionHealthCounts(reader)
 				Expect(counts).To(HaveLen(2))
 				Expect(counts).To(HaveKey(canonicalID))
@@ -454,9 +454,9 @@ var _ = Describe("Session Metrics", func() {
 				It("counts the background refresh under its service and the failure with its detail", func() {
 					body := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)
 					Expect(body).To(HaveKey("access_token"))
-					Eventually(func() map[string]int64 { return refreshCounts(reader, "proactive_refresh_failed_total") }).
+					Eventually(func() map[string]int64 { return refreshCounts(reader, "oauth2session.proactive_refresh.failed") }).
 						Should(Equal(map[string]int64{calendar.String() + "/refresh_rejected": 1}))
-					Expect(refreshCounts(reader, "proactive_refresh_triggered_total")).To(Equal(map[string]int64{calendar.String() + "/": 1}))
+					Expect(refreshCounts(reader, "oauth2session.proactive_refresh.triggered")).To(Equal(map[string]int64{calendar.String() + "/": 1}))
 				})
 			})
 		})
@@ -477,7 +477,7 @@ var _ = Describe("Session Metrics", func() {
 		}
 
 		BeforeEach(func() {
-			Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "PostgreSQL E2E scenarios need Docker or Podman")
+			Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "PostgreSQL E2E scenarios need Docker")
 			var err error
 			postgres, err = bootstrap.NewPostgresFixture(ctx)
 			Expect(err).NotTo(HaveOccurred())

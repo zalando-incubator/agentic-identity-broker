@@ -4,16 +4,17 @@ This standard applies to all Go code in `cmd/` and `internal/`. Read it before y
 
 Scope: log records only. OpenTelemetry traces and metrics follow `coding-standards/OPENTELEMETRY.md`.
 
-Related binding sources: ADR 011 and ADR 027 (OpenTelemetry), ADR 033 (request security context),
+Related binding sources: 011-opentelemetry-provider-pattern and 027-extproc-telemetry-shared-dependency (OpenTelemetry), 033-request-security-context-propagation (request security context), 20261118-125900-domain-events-as-typed-log-records (domain events),
 `docs/reference/token-exchange.md#diagnostic-attributes`, and Constitution Principle I.
 
 ## 1. Logger Plumbing
 
 | Rule | Reason |
 |---|---|
-| Use `log/slog` only. Do not use `log`, `fmt.Print*`, or a third-party logger. | One handler chain applies context, principal policy, and export to every record. |
+| Use `log/slog` only. Do not use `log`, `fmt.Print*`, or a third-party logger. | One handler chain applies context and principal policy before the fan-out to operational sinks and the enabled ledger handler (`telemetry.NewLedgerHandler`). |
 | Inject a `*slog.Logger` through the builder (`internal/app/builder.go`) or a constructor. | Constitution Principle XII. |
 | Require a logger in each constructor. Do not fall back to `slog.Default()`. In tests, inject a discard or buffer logger. | A fallback hides wiring errors and skips the builder handler chain. |
+| Send ledger-handler failure records through a context handler and principal policy to the operational sinks, never through the ledger handler. | Context metadata and principal policy remain central, without recursive ledger writes. |
 | When a `ctx` is in scope, use `DebugContext`, `InfoContext`, `WarnContext`, `ErrorContext`, `LogAttrs`, or `Log`. | `telemetry.ContextHandler` adds `trace_id`, `actor`, and `calling_peer` only from the context (ADR 033, SR-004). |
 | Do not add `trace_id`, `actor`, or `calling_peer` manually. | The context handler owns these attributes. |
 | In ExtProc, get the logger with `loggerFromContext(ctx, s.logger)`. Log exchange outcomes with `logDiagnostic`. | ExtProc keeps log parity without importing broker domain packages (ADR 027). |
@@ -52,7 +53,8 @@ oauth2_server.token.issued
 ```
 
 - Use only the key `event`. Do not use `action` or other discriminator keys.
-- An event identifier is a contract for dashboards and alerts. A rename is a breaking change. Record it in the changelog.
+- An event identifier is a contract for dashboards and alerts. A rename is a breaking change. Record the rename under `Breaking changes` in the pull request description. That section is the changelog record. Generated release notes link to that description without copying its contents.
+- A domain event is a fact of domain significance, such as a grant revocation or an approval decision. An audit record can report a domain event without making it eligible for the ledger. Refer to section 8.
 - A diagnostic record that is not an audit, security, or lifecycle record can omit `event`.
 
 ### 2.3 Attribute Keys
@@ -66,6 +68,8 @@ oauth2_server.token.issued
 | Error | `error` | The `error` value. Do not use `err` or `cause`. Refer to section 4. |
 | Error classification | `error_kind` | Enumerated value |
 | Entity ID | `<entity>_id` | Typed ID, for example `agent_id`, `service_id`, `grant_id`, `session_id`, `approval_id` |
+| Related objects | `references` | List of Event References, each with `type`, `id`, and `display_name` |
+| Omitted references | `references_truncated` | `true` when more than 64 distinct references remain before the 64-entry cap. Omit otherwise. |
 | Key ID | `kid` | String |
 | Resource owner | `principal` | `id.Principal`. Refer to section 5. |
 | Operator | `operator_principal` | `id.Principal`. Refer to section 5. |
@@ -78,6 +82,7 @@ oauth2_server.token.issued
 | Operation | `operation` | Enumerated value, for example `encrypt`, `decrypt` |
 
 - An attribute that a dashboard groups by must have a closed value set. Use typed string constants.
+- An Event Reference has a closed `type` (`agent`, `permission_set`, or `service`), a typed entity `id` as a string, and an operator-defined `display_name`. The name is limited to 255 bytes at a UTF-8 character boundary. `domainevent` sorts by `type` and `id`, removes duplicates, and keeps the first 64. See [20261202-115313-domain-event-references](../adrs/20261202-115313-domain-event-references.md).
 
 ## 3. Levels
 
@@ -126,10 +131,12 @@ A principal identifies a person, for example by email or subject. It is personal
 
 ### 5.2 Example
 
+This example uses the consent package's `GrantRevoked` definition from `internal/domain/consent/events.go`.
+
 ```go
 // Correct
 s.logger.InfoContext(ctx, "grant revoked",
-    "event", "consent.grant.revoked",
+    "event", GrantRevoked,
     "principal", grant.Principal, // id.Principal
     "agent_id", grant.AgentID)
 
@@ -184,7 +191,7 @@ These data classes are prohibited at all levels, including `Debug`.
 
 ### 6.4 Safe Types
 
-- A value object that contains sensitive data must implement `slog.LogValuer`, `fmt.Stringer`, and `fmt.GoStringer`. Each method returns a redacted form. This applies to `model.Secret`.
+- A value object that contains sensitive data must implement `slog.LogValuer`, `fmt.Stringer`, and `fmt.GoStringer`. Each method returns a redacted form. This applies to `model.Secret` and `model.ContinuationParameter`.
 - Do not log a full entity or request struct with `slog.Any`. Log the necessary fields, or log a purpose-limited snapshot type.
 
 ## 7. Untrusted Input
@@ -196,9 +203,14 @@ These data classes are prohibited at all levels, including `Debug`.
 
 ## 8. Audit Records
 
-Audit records are structured operational logs. They are not a durable ledger.
+Audit records are structured operational logs. An audit record is not a transactional ledger: the write of a record is not atomic with the mutation that it reports.
 
-- Write the record after the mutation commits. Do not write a success record for an operation that changed nothing.
+The [domain event ledger](../adrs/20261118-125900-domain-events-as-typed-log-records.md) stores selected audit records. To make a record eligible, declare one `domainevent.Definition` with a package-level `domainevent.MustDefine` call in the emitting service package. Log the record at `Info` or above with the definition as the top-level `event` value. Do not use its string identifier in place of the definition. Operational sinks render the definition as that identifier. A record with a string `event` does not enter the ledger. Do not add a second API that records the same fact.
+
+If the ledger is enabled, the handler in the builder chain attempts to store each eligible record. The ledger is disabled by default. The handler counts and logs failed or timed-out writes. A confirmed insert failure leaves no row. The outcome of a timeout is unknown because the database can still commit the insert.
+
+- If an audit record reports a state change, write it after the mutation commits. Do not write a success record for an operation that changed nothing.
+- Do not write an audit record inside a storage transaction. The record can reach the sinks before commit. If the transaction rolls back, the record reports a change that did not happen.
 - Each audit record contains `event`, the IDs of the affected resources, and `principal` or `operator_principal`.
 - Use a `*Context` method. The context supplies `trace_id`, `actor`, and `calling_peer`.
 - Use the prefix `previous_observed_` for state that the operation read before the write.
@@ -210,12 +222,15 @@ Audit records are structured operational logs. They are not a durable ledger.
 - For each path that handles a credential, assert that the buffer does not contain the credential under test. Examples: `internal/extproc/server/exchange_safety_test.go`, `internal/extproc/authorization/authorizer_safety_test.go`.
 - For each path that logs a principal, assert that the attribute value is the policy output.
 - `TestLoggedPrincipalsAreTyped` (`internal/adapters/telemetry`) type-checks every `log/slog` call in `internal/` and `cmd/`, except ExtProc. It fails when a value under a reserved principal key is not an `id.Principal`. It checks key-value arguments, key-value pairs in `[]any` literals and in `append` calls on a `[]any` (lists spread with `args...`), and `slog.Attr` literals, where the value must be `slog.AnyValue` of an `id.Principal` (section 5.1, rules 2 and 5).
+- The guard test in `internal/adapters/telemetry/domain_event_logging_guard_test.go` type-checks every `log/slog` call in `internal/` and `cmd/`, except ExtProc. It rejects a `domainevent.Definition` under a key other than `event`.
+  The guard treats reassigned variables that closures capture as unknown.
 - Assert `event` and the key attributes. Do not assert message text.
 
 ## 10. Review Checklist
 
 - [ ] The call uses a `*Context` method with the request `ctx`.
 - [ ] The message is a constant lowercase phrase. Audit and security records have `event`.
+- [ ] For a domain event selected for the ledger, the audit record uses one package-level `domainevent.Definition` only under `event`.
 - [ ] Keys are `snake_case` and canonical (section 2.3). The error key is `error`.
 - [ ] The level agrees with section 3. The failure is logged one time.
 - [ ] Principals are logged as `id.Principal` under a reserved key and only where section 5 permits.
@@ -234,7 +249,7 @@ Audit records are structured operational logs. They are not a durable ledger.
 | `snake_case`, canonical keys. The error key is `error` | `sloglint` `key-naming-case: snake` and `forbidden-keys: [err, cause, action]` | Canonical keys (section 2.3) |
 | Level. The failure is logged one time | — | All |
 | Principals as `id.Principal` under a reserved key | `gocritic` ruleguard (`tools/lintrules/ruleguard/rules.go`) rejects `slog.String` under a reserved key and a principal rendered with `String()` or `string(p)`. `telemetrylint` rejects a principal in `fmt.Errorf` (section 4). `TestLoggedPrincipalsAreTyped` checks every other `log/slog` call (section 9). | Where section 5 permits a principal |
-| No section 6.1 data, section 6.2 data in derived form, no full structs | `telemetrylint` rejects a value of a `credential-types` type (`model.Secret`), or a value derived from one, as a log attribute. | All other data classes |
+| No section 6.1 data, section 6.2 data in derived form, no full structs | `telemetrylint` rejects a value of a `credential-types` type (`model.Secret`, `model.ContinuationParameter`), or a value derived from one, as a log attribute. | All other data classes |
 | Sensitive types implement `slog.LogValuer`, `fmt.Stringer`, and `fmt.GoStringer` | — | All. Add the type to `credential-types` in `.golangci.yml`. |
 | A test asserts that credentials are not in the logs | — | All |
 

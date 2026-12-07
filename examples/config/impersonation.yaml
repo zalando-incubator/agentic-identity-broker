@@ -67,8 +67,12 @@ oauth2_authorization_server:
     token_ttl: "1h"
     # Existing local-token policy receives the audience-selected target as `agent` and owns aud.
     token_claims_expression: |
-      principal.email == "" ? {"aud": "https://policy.example.com"} : {
-        "aud": "https://policy.example.com", "email": principal.email
+      principal.email == "" ? {
+        "aud": "https://policy.example.com",
+        "team": "team" in agent.labels ? agent.labels["team"] : "unassigned"
+      } : {
+        "aud": "https://policy.example.com", "email": principal.email,
+        "team": "team" in agent.labels ? agent.labels["team"] : "unassigned"
       }
     signing_keys:
       # Startup budget for initial signing-key bootstrap in local mode.

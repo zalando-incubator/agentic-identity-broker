@@ -202,7 +202,7 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 			assert.Equal(t, RecoveryReconsent, tokenErr.Diagnostic().RecoveryAction())
 			assert.Equal(t, "https://broker.example.com/agents/"+agentID.String(), tokenErr.ErrorURI())
 			assert.Zero(t, sessionRepo.findByPrincipalAndServiceCalls, "undeclared permission sets must be rejected before token-vault lookup")
-			assert.Zero(t, psRepo.getByIDsCalls, "undeclared references must be rejected before repository resolution")
+			assert.LessOrEqual(t, psRepo.getByIDsCalls, 1, "undeclared references are rejected before grant resolution; only the scope hint reads the agent's declared sets")
 		})
 	}
 }

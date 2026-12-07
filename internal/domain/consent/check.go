@@ -98,7 +98,7 @@ func CheckConsent(
 			}
 		}
 	}
-	return ports.ConsentStatus{}, nil
+	return ports.ConsentStatus{GrantedPermissionSets: grant.GrantedPermissionSets}, nil
 }
 
 // CheckConsent uses the consent service's repositories and the resolved agent.

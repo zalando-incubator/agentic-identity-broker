@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -281,7 +282,7 @@ func run(cmd *cobra.Command, args []string) error {
 
 	// Wait for servers to finish
 	<-done
-	if startErr != nil && startErr != context.Canceled {
+	if startErr != nil && !errors.Is(startErr, context.Canceled) {
 		logger.Error("server error", "error", startErr)
 		return fmt.Errorf("server error: %w", startErr)
 	}
@@ -387,10 +388,10 @@ func emitAuditLog(loader *config.Loader) {
 	sources := loader.GetSources()
 
 	// Build audit log structure
+	sourceEntries := make([]map[string]interface{}, 0, len(sources))
 	auditLog := map[string]interface{}{
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
 		"event":     "configuration_loaded",
-		"sources":   make([]map[string]interface{}, 0, len(sources)),
 	}
 
 	// Collect all keys and identify redacted ones
@@ -405,7 +406,7 @@ func emitAuditLog(loader *config.Loader) {
 			"loaded_at":  source.LoadedAt.Format(time.RFC3339),
 			"keys":       source.Keys,
 		}
-		auditLog["sources"] = append(auditLog["sources"].([]map[string]interface{}), sourceData)
+		sourceEntries = append(sourceEntries, sourceData)
 
 		// Track all keys
 		for _, key := range source.Keys {
@@ -424,6 +425,7 @@ func emitAuditLog(loader *config.Loader) {
 	sort.Strings(keysSlice)
 	sort.Strings(redactedKeys)
 
+	auditLog["sources"] = sourceEntries
 	auditLog["keys"] = keysSlice
 	auditLog["redacted_keys"] = redactedKeys
 
@@ -455,8 +457,15 @@ func init() {
 	rootCmd.PersistentFlags().Int("token_refresh.background_workers", 0, "maximum concurrent background refreshes (default: 10)")
 	rootCmd.PersistentFlags().Int("token_refresh.sweep.default_page_size", 0, "default session sweep page size (default: 100)")
 	rootCmd.PersistentFlags().String("third_party_oauth2.credential_files", "{}", "JSON object mapping exact service canonical IDs to client_id_file and client_secret_file absolute paths")
-	rootCmd.PersistentFlags().Bool("token_refresh.health_metrics.enabled", false, "publish the oauth2_sessions gauge when telemetry metrics are enabled (default: true)")
+	rootCmd.PersistentFlags().Bool("token_refresh.health_metrics.enabled", false, "publish the oauth2session.sessions gauge when telemetry metrics are enabled (default: true)")
 	rootCmd.PersistentFlags().Duration("token_refresh.health_metrics.query_timeout", 0, "session health count query timeout (default: 5s)")
+
+	// Domain event ledger configuration flags
+	rootCmd.PersistentFlags().Bool("domain_events.enabled", false, "store typed domain events and run retention (default: false)")
+	rootCmd.PersistentFlags().Duration("domain_events.write_timeout", 0, "ledger append timeout, 100ms to 10s (default: 1s)")
+	rootCmd.PersistentFlags().Duration("domain_events.retention.period", 0, "ledger retention period, 24h to 8760h (default: 2160h)")
+	rootCmd.PersistentFlags().Duration("domain_events.retention.interval", 0, "ledger retention interval, 1s to 24h (default: 1h)")
+	rootCmd.PersistentFlags().Int("domain_events.retention.batch_size", 0, "ledger retention batch size, 1 to 10000 (default: 1000)")
 
 	// Third-party OAuth2 client registration configuration
 	rootCmd.PersistentFlags().String("third_party_oauth2.client_name", "", "broker or platform name for dynamic client registration")

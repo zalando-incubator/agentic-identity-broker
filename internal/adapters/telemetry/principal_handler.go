@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 )
 
@@ -23,11 +24,15 @@ type principalPolicyHandler struct {
 	policy func(string) string
 }
 
+// principalPolicy renders each principal in log records and in span attributes, so that a
+// change to redaction or pseudonymisation reaches both signals. The current policy is identity.
+var principalPolicy = identityPrincipalPolicy
+
 // NewPrincipalPolicyHandler renders every id.Principal attribute and every
 // string attribute under a reserved principal key through the principal
-// policy. The current policy is identity.
+// policy.
 func NewPrincipalPolicyHandler(next slog.Handler) slog.Handler {
-	return newPrincipalPolicyHandler(next, identityPrincipalPolicy)
+	return newPrincipalPolicyHandler(next, principalPolicy)
 }
 
 func newPrincipalPolicyHandler(next slog.Handler, policy func(string) string) slog.Handler {
@@ -89,6 +94,11 @@ func (h *principalPolicyHandler) render(attr slog.Attr) slog.Attr {
 	if attr.Value.Kind() == slog.KindLogValuer {
 		if principal, ok := attr.Value.Any().(id.Principal); ok {
 			return slog.String(attr.Key, h.policy(principal.String()))
+		}
+		if attr.Key == "event" {
+			if _, ok := attr.Value.Any().(domainevent.Definition); ok {
+				return attr
+			}
 		}
 	}
 

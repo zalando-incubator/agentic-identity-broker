@@ -42,6 +42,18 @@ Read `internal/adapters/AGENTS.md` for existing subsystem factories and shared h
 
 Before you add a cross-layer dependency, read the port contracts and applicable ADR.
 
+Lint enforces these import boundaries. The `depguard` rules in `.golangci.yml` reject these imports:
+
+- Domain code or a domain test imports `internal/adapters/`, `internal/app/`, or `internal/testutil/`, except as Testing Conventions permits.
+- `internal/ports/` imports `internal/adapters/` or `internal/app/`.
+- Production code in `cmd/` or `internal/` imports `internal/testutil/`.
+- Production code in one adapter subsystem (`internal/adapters/<name>/`) imports a different subsystem.
+- Production adapter code other than `internal/adapters/http/routing/` imports `internal/app/`.
+
+Each adapter subsystem has its own `adapters-<name>` rule. Add one when you add a subsystem.
+`tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
+`just lint` checks files included in the default Go build; files excluded by build tags are outside this lint pass.
+
 ## Package Map
 
 Paths in this map are relative to `internal/`.
@@ -69,6 +81,7 @@ domain/
   principal/       Principal context extraction
   security/        Request security context and audit identity
   server/          Server lifecycle configuration
+  servicescope/    Virtual Service Scopes, requested services and shared grant coverage
   storage/         Domain data models and endpoint discovery
   thirdparty/      Third-party OAuth2 provider management
   tokenexchange/   RFC 8693 token exchange, shared GrantResolver, AuthZEN AccessEvaluationService, CEL
@@ -118,7 +131,7 @@ app/
 
 config/            Broker configuration adapter
 telemetryhttp/     Credential-free outbound HTTP instrumentation
-testutil/          Adapter-backed test helpers, not for domain tests
+testutil/          Adapter-backed test helpers, not for domain tests (see Testing Conventions)
 ptr/               Pointer helper
 ```
 
@@ -157,11 +170,24 @@ Read `coding-standards/LOGGING.md` before you add or change a log call. Use a `*
 
 ## Tracing and Metrics
 
-Read `coding-standards/OPENTELEMETRY.md` before you add or change a span or metric. Get tracers and meters from the OTel globals, set span kind and error status, set principals on spans only through `id.Principal.SpanAttribute` (add none until #356 provides it), and never put a principal in a metric attribute or a credential in any attribute.
+Read `coding-standards/OPENTELEMETRY.md` before you add or change a span or metric. Get tracers and meters from the OTel globals, set span kind and error status, set principals on spans only through `id.Principal.SpanAttribute`, and never put a principal in a metric attribute or a credential in any attribute.
 
 ## Testing Conventions
 
 - Use the root TDD requirements. Keep domain tests independent of infrastructure adapters.
+  Use local port doubles. The tests of these domain packages have permitted exceptions, and lint rejects all others:
+
+  | Domain package | Tests may import |
+  |---|---|
+  | `consent/` | `adapters/storage/memory` |
+  | `oauth2server/` | `adapters/storage/memory`, except in `strategies_test.go` |
+  | `oauth2session/` | `adapters/storage/memory`, `adapters/credentialfile`, `testutil` |
+  | `thirdparty/` | `adapters/storage/memory`, `testutil` |
+  | `tokenexchange/` | `adapters/credentialfile` |
+
+  These tests use the in-memory repositories as stateful stores, the credential-file reader for its read failures, and `testutil.NewTestEncryptionAdapter` for real AES-256-GCM encryption roundtrips.
+  A local double would copy that behavior. Do not add another exception.
+  When you replace an exception with local port doubles, remove it from this table and from the `domain-tests-<package>` rule in `.golangci.yml`.
 - Put `_test.go` files beside the package. Use the existing package convention.
 - **Assertions**: Use `testify`. Use `require` for fatal preconditions. Use `assert` for soft checks.
 - **Subtests**: Use `t.Run("description", ...)`. Use table-driven tests for validation and parameter sets.

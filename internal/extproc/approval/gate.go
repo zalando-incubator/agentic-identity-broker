@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Broker interface {
@@ -47,7 +48,9 @@ func NewGate(cache *Cache, broker Broker, logger *slog.Logger) *Gate {
 	if logger == nil {
 		panic("approval.NewGate: logger must not be nil")
 	}
-	decisionCounter, err := otel.GetMeterProvider().Meter("extproc").Int64Counter("extproc.approval.gate.decisions")
+	decisionCounter, err := otel.GetMeterProvider().Meter("extproc").Int64Counter("extproc.approval.decisions",
+		metric.WithDescription("Approval gate decisions on tool calls, by outcome"),
+		metric.WithUnit("{decision}"))
 	if err != nil {
 		logger.Warn("failed to create approval gate decision counter instrument", "error", err)
 	}
@@ -55,7 +58,7 @@ func NewGate(cache *Cache, broker Broker, logger *slog.Logger) *Gate {
 }
 
 func (g *Gate) Evaluate(ctx context.Context, invocation Invocation) (outcome Outcome) {
-	ctx, span := otel.Tracer("extproc").Start(ctx, "extproc.approval.gate")
+	ctx, span := otel.Tracer("extproc").Start(ctx, "extproc.approval.gate", trace.WithSpanKind(trace.SpanKindInternal))
 	defer func() {
 		approvalOutcome := "deny"
 		if outcome.Proceed {

@@ -118,6 +118,6 @@ func TestServiceAccountRepository_CreateRacingServiceDeletion(t *testing.T) {
 		wg.Go(func() { createErr = repo.Create(ctx, serviceAccountFixture(service.ID, "platform-triage-bot")) })
 		wg.Go(func() { deleteErr = providers.Delete(ctx, service.ID) })
 		wg.Wait()
-		assert.True(t, (createErr == nil) != (deleteErr == nil), "exactly one of create and service delete succeeds: %v / %v", createErr, deleteErr)
+		assert.NotEqual(t, createErr == nil, deleteErr == nil, "exactly one of create and service delete succeeds: %v / %v", createErr, deleteErr)
 	}
 }

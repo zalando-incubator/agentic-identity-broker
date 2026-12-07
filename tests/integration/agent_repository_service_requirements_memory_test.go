@@ -163,7 +163,7 @@ func TestAgentRepositoryServiceRequirements_Memory(t *testing.T) {
 		retrieved, err := adapter.Agents().Get(ctx, agent.ID)
 		require.NoError(t, err)
 		assert.NotNil(t, retrieved.ServiceRequirements)
-		assert.Len(t, retrieved.ServiceRequirements, 0)
+		assert.Empty(t, retrieved.ServiceRequirements)
 	})
 
 	t.Run("agent with multiple service requirements", func(t *testing.T) {

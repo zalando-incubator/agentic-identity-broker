@@ -45,7 +45,7 @@ Added to `examples/config/telemetry.yaml` and `examples/config/config.production
 token_refresh:
   lookahead_duration: 5m
   health_metrics:
-    enabled: true        # publishes oauth2_sessions when telemetry metrics are enabled
+    enabled: true        # publishes oauth2session.sessions when telemetry metrics are enabled
     query_timeout: 5s
 ```
 
@@ -53,7 +53,7 @@ token_refresh:
 
 - `docs/configuration.md:248-255`: add two rows to the Token Refresh reference table.
 - `docs/configuration.md:700-722`: extend the YAML block, replace "The three flags" with the current count, and replace line 722 with a reference to the chart-managed schedule and the runbook.
-- `docs/configuration.md:1486-1503`: mention `oauth2_sessions` in the telemetry reference.
+- `docs/configuration.md:1486-1503`: mention `oauth2session.sessions` in the telemetry reference.
 
 ## Helm
 

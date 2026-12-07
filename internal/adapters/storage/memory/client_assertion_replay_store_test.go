@@ -20,7 +20,7 @@ func TestClientAssertionReplayStoreConsume(t *testing.T) {
 	err := store.Consume(context.Background(), "client-a", "jti-1", expiresAt)
 	require.Error(t, err)
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr))
+	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 }
 

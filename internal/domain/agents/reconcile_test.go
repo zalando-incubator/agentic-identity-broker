@@ -370,10 +370,10 @@ func TestReconcileBoundedConflictReread(t *testing.T) {
 					require.Error(t, err)
 				}
 				if mode == "absent" || mode == "update conflict" {
-					assert.ErrorIs(t, err, conflict)
+					require.ErrorIs(t, err, conflict)
 				}
 				if mode == "lookup error" {
-					assert.ErrorIs(t, err, lookupErr)
+					require.ErrorIs(t, err, lookupErr)
 				}
 				assert.Equal(t, 2, reads)
 				assert.Equal(t, 1, creates)

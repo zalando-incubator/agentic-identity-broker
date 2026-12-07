@@ -288,6 +288,7 @@ func evaluationStatus(err *TokenExchangeError) int {
 		case DetailSubjectCategoryUnsupported:
 			// A verified agent-subject token is an unsupported subject, rejected by design.
 			return 400
+		default:
 		}
 	}
 	return 500

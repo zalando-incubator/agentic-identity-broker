@@ -41,7 +41,7 @@ func ValidateServiceIcon(source *string) error {
 	for {
 		offset := decoder.InputOffset()
 		token, err := decoder.RawToken()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			if !rootSeen || len(elements) != 0 {
 				return errIconDocument
 			}
@@ -302,5 +302,5 @@ func validIconDeclaration(instruction []byte) bool {
 		return false
 	}
 	_, err = decoder.Token()
-	return err == io.EOF
+	return errors.Is(err, io.EOF)
 }

@@ -35,7 +35,7 @@ func TestNewCELEvaluatorInvalidPrincipalExpression(t *testing.T) {
 	evaluator, err := NewCELEvaluator(config)
 
 	assert.Nil(t, evaluator)
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.True(t, IsTokenExchangeError(err))
 	tokExErr := err.(*TokenExchangeError)
 	assert.Equal(t, "server_error", tokExErr.Code())
@@ -51,7 +51,7 @@ func TestNewCELEvaluatorInvalidAgentIDExpression(t *testing.T) {
 	evaluator, err := NewCELEvaluator(config)
 
 	assert.Nil(t, evaluator)
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.True(t, IsTokenExchangeError(err))
 }
 
@@ -64,7 +64,7 @@ func TestNewCELEvaluatorInvalidAuthorizationExpression(t *testing.T) {
 	evaluator, err := NewCELEvaluator(config)
 
 	assert.Nil(t, evaluator)
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.True(t, IsTokenExchangeError(err))
 }
 
@@ -137,7 +137,7 @@ func TestExtractPrincipalMissingClaim(t *testing.T) {
 
 	principal, err := evaluator.ExtractPrincipal(claims)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Empty(t, principal)
 	assert.True(t, IsTokenExchangeError(err))
 }
@@ -155,7 +155,7 @@ func TestExtractPrincipalEmptyValue(t *testing.T) {
 
 	principal, err := evaluator.ExtractPrincipal(claims)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Empty(t, principal)
 	assert.True(t, IsTokenExchangeError(err))
 }
@@ -174,7 +174,7 @@ func TestExtractPrincipalWrongType(t *testing.T) {
 
 	principal, err := evaluator.ExtractPrincipal(claims)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Empty(t, principal)
 	assert.True(t, IsTokenExchangeError(err))
 }
@@ -227,7 +227,7 @@ func TestExtractAgentIDMissingClaim(t *testing.T) {
 
 	agentID, err := evaluator.ExtractAgentID(claims)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Empty(t, agentID)
 	assert.True(t, IsTokenExchangeError(err))
 }
@@ -312,7 +312,7 @@ func TestAuthorizePrivilegedClientCustomExpressionDeny(t *testing.T) {
 
 	authorized, err := evaluator.AuthorizePrivilegedClient(clientAssertion, subjectToken, request)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.False(t, authorized)
 	assert.True(t, IsTokenExchangeError(err))
 	tokExErr := err.(*TokenExchangeError)
@@ -377,7 +377,7 @@ func TestAuthorizePrivilegedClientComplexExpressionFailsAdminCheck(t *testing.T)
 
 	authorized, err := evaluator.AuthorizePrivilegedClient(clientAssertion, subjectToken, request)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.False(t, authorized)
 	assert.True(t, IsTokenExchangeError(err))
 }
@@ -434,7 +434,7 @@ func TestCELEvaluatorFailureDiagnostics(t *testing.T) {
 			}
 			tokenErr := assertOriginDiagnostic(t, err, "server_error", tc.outcome, tc.stage, tc.detail)
 			if tc.evaluate == nil || tc.detail == DetailCELEvaluationFailed {
-				assert.NotNil(t, tokenErr.Unwrap(), "compile and evaluation failures preserve their causes")
+				require.Error(t, tokenErr.Unwrap(), "compile and evaluation failures preserve their causes")
 			}
 			for _, secret := range []string{"secret-expression-credential", "secret-claim-key", "secret-claim-value", "secret-resource", "secret-url-value"} {
 				assert.NotContains(t, fmt.Sprint(tokenErr, tokenErr.Description(), tokenErr.Diagnostic()), secret)
@@ -481,7 +481,7 @@ func TestCELEvaluatorResolverPreservesCauses(t *testing.T) {
 			require.NoError(t, err)
 			_, err = evaluator.ExtractAgentID(map[string]any{"azp": "secret-client-id"})
 			tokenErr := assertOriginDiagnostic(t, err, "server_error", tc.outcome, StageIdentityResolution, tc.detail)
-			assert.ErrorIs(t, err, tc.origin)
+			require.ErrorIs(t, err, tc.origin)
 			if tc.origin != context.DeadlineExceeded {
 				var dependencyErr *originTestError
 				require.ErrorAs(t, err, &dependencyErr)
@@ -533,7 +533,7 @@ func TestCELEvaluatorTimeoutIsInfrastructure(t *testing.T) {
 	case err := <-result:
 		tokenErr := assertOriginDiagnostic(t, err, "server_error", OutcomeInfrastructureError, StageClientAuthorization, DetailCELEvaluationFailed)
 		assert.NotContains(t, tokenErr.Error(), "secret-client-id")
-		assert.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
 	case <-time.After(5 * time.Second):
 		t.Fatal("CEL evaluation did not return at its configured deadline")
 	}
@@ -631,7 +631,7 @@ func TestAuthorizePrivilegedClientWithRequestContextMismatch(t *testing.T) {
 
 	authorized, err := evaluator.AuthorizePrivilegedClient(clientAssertion, subjectToken, request)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.False(t, authorized)
 	assert.True(t, IsTokenExchangeError(err))
 }
@@ -791,7 +791,7 @@ func TestCELEvaluator_ResolveAgentIdByClientId_NotRegisteredWhenNil(t *testing.T
 	config.AgentIDExpression = "resolveAgentIdByClientId(subject_token.azp)"
 
 	evaluator, err := NewCELEvaluator(config)
-	assert.Error(t, err, "NewCELEvaluator should fail when nil resolver and expression uses resolveAgentIdByClientId")
+	require.Error(t, err, "NewCELEvaluator should fail when nil resolver and expression uses resolveAgentIdByClientId")
 	assert.Nil(t, evaluator)
 	assert.True(t, IsTokenExchangeError(err), "error should be a TokenExchangeError")
 }

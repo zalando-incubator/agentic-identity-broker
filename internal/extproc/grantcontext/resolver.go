@@ -103,7 +103,7 @@ func (r *PermitResolver) Resolve(ctx context.Context, subjectToken, resourceURI 
 		if res.Err != nil {
 			return Result{}, false, res.Err
 		}
-		value := res.Val.(resolved)
+		value := res.Val.(resolved) //nolint:forcetypeassert // the flight function returns this type
 		return value.result, value.hit, nil
 	}
 }

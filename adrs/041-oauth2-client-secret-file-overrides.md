@@ -4,6 +4,8 @@
 **Date**: 2026-10-08
 **Feature**: 051-oauth2-secret-file-overrides
 
+**Superseded in part**: [20261202-083036-service-put-keeps-stored-client-secret](20261202-083036-service-put-keeps-stored-client-secret.md) adds secret retention for eligible stored services without changing filesystem credential rules.
+
 ## Context
 
 Mounted credentials can rotate independently of registered services. A hidden override behind a stored placeholder misrepresents the credential source and cannot safely change client identity.
