@@ -407,9 +407,8 @@ yet — ready for incremental user story implementation
       flow, with applicable configuration, HTTP exchanges, Wireloom source and rendered SVGs,
       and visible decoded JWT claims matching requirements and contracts (Principle XIV)
 - [ ] TXXX Verify E2E acceptance tests written in `tests/e2e/` for all spec scenarios (Principle XIII)
-- [ ] TXXX Verify E2E tests were written before implementation with detailed realistic expectations;
-      no placeholder always-fail assertions; no `XIt`/`PIt`/`Skip()` markers; no "red phase" comments
-      in test files. Red-run evidence is not required (Principle XIII)
+- [ ] TXXX Verify E2E tests have detailed realistic expectations; no placeholder always-fail assertions;
+      no `XIt`/`PIt`/`Skip()` markers; no "red phase" comments in test files (Principle XIII)
 - [ ] TXXX [IF FRONTEND] Verify Playwright E2E tests added/amended in `tests/e2e/frontend/` (Principle XIII)
 - [ ] TXXX [IF FRONTEND] Verify screenshots captured to `tests/e2e/screenshots/` (Principle XIII)
 - [ ] TXXX [IF TELEMETRY] Verify new log events, spans, and metric instruments are identified, and
@@ -460,7 +459,6 @@ yet — ready for incremental user story implementation
 - [ ] TXXX Verify domain logic uses ports (interfaces) and adapters
 
 **Testing** (Principle VIII - Unit & Integration Tests):
-- [ ] TXXX Verify unit tests written FIRST in red-green cycles; red-run evidence is not required
 - [ ] TXXX Verify tests drive design (implementation emerges from test requirements)
 - [ ] TXXX Verify tests changed minimally during implementation
 - [ ] TXXX Verify automated tests included (unit, integration, or both)
@@ -469,8 +467,6 @@ yet — ready for incremental user story implementation
 **E2E Acceptance Testing** (Principle XIII):
 - [ ] TXXX Verify E2E tests exist in `tests/e2e/` for all acceptance scenarios from spec.md
 - [ ] TXXX Verify each `It()` block in E2E tests maps to exactly ONE acceptance scenario from spec.md
-- [ ] TXXX Verify E2E tests written BEFORE implementation in red-green cycles; red-run evidence is not
-      required, and container-backed suites without a local runtime may first run in CI
 - [ ] TXXX Verify E2E tests changed minimally during implementation (fixture adjustments only)
 - [ ] TXXX Verify E2E tests turned GREEN as implementation satisfied acceptance criteria
 - [ ] TXXX Verify E2E tests use Ginkgo/Gomega framework following `tests/e2e/README.md` patterns
