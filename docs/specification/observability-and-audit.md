@@ -284,8 +284,8 @@ Changes by an administrator are recorded the same way. Creating or updating an a
 permission set writes one record: `agent_created`, `agent_updated`, `permission_set_created`, or
 `permission_set_updated`. The record has the ID, the new permission sets and service requirements
 or service scopes, and for an update the values and `updated_at` that the broker saw before. Its
-`actor` is the administrator and its `trace_id` is that of the request. A rejected edit writes no
-record. `example:observability-and-audit.audit.definition-changes`
+`actor` is the administrator, or `anonymous` when the request names nobody, and its `trace_id` is
+that of the request. A rejected edit writes no record. `example:observability-and-audit.audit.definition-changes`
 
 A deletion writes `grant_revoked`, `agent_deleted`, or `permission_set_deleted` once. A second
 delete of the same thing finds nothing and writes no record. `example:observability-and-audit.audit.deletions`
