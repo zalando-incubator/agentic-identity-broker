@@ -1,6 +1,6 @@
 ---
 title: "Trust anchors"
-description: Living specification of how a platform operator supplies the public keys that the broker trusts, from a URL, inline, or a file, and what happens when those keys change or are wrong. Every example on this page is checked against the acceptance suite.
+description: Living specification of how a platform operator supplies the public keys that the broker trusts, from a URL, inline, or a file, and what happens when those keys change or are wrong. Every example on this page is checked against tests.
 ---
 
 # Trust anchors
@@ -12,11 +12,12 @@ and what the broker does when the key configuration is wrong. The flows that use
 described on other pages.
 
 :::note How to read this page
-This is a living specification. A badge such as "tested" after a sentence links to the acceptance
-scenario that proves it. Each HTTP exchange shown here is compared with what that scenario really
-sent and received. `just living-docs` runs the comparison and fails when the page and the broker
-disagree. UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by
-which of them are equal.
+This is a living specification. A badge after a sentence links to the test that proves it and
+names its type: "e2e test" for an acceptance scenario on a running broker, "integration test", or
+"unit test". Each HTTP exchange shown here is compared with what its scenario really sent and
+received. `just living-docs` runs the comparison and fails when the page and the broker disagree.
+UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by which of
+them are equal.
 :::
 
 ## The cast

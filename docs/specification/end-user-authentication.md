@@ -1,6 +1,6 @@
 ---
 title: "End-user authentication"
-description: Living specification of how the broker learns who the user is, from a header or a JWT that a trusted proxy sets on each request. Every example on this page is checked against the acceptance suite.
+description: Living specification of how the broker learns who the user is, from a header or a JWT that a trusted proxy sets on each request. Every example on this page is checked against tests.
 ---
 
 # End-user authentication
@@ -11,11 +11,12 @@ and tells the broker who the user is on every request. The broker calls that ide
 checks, and what the user sees.
 
 :::note How to read this page
-This is a living specification. A badge such as "tested" after a sentence links to the acceptance
-scenario that proves it. Each HTTP exchange shown here is compared with what that scenario really
-sent and received. `just living-docs` runs the comparison and fails when the page and the broker
-disagree. UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by
-which of them are equal.
+This is a living specification. A badge after a sentence links to the test that proves it and
+names its type: "e2e test" for an acceptance scenario on a running broker, "integration test", or
+"unit test". Each HTTP exchange shown here is compared with what its scenario really sent and
+received. `just living-docs` runs the comparison and fails when the page and the broker disagree.
+UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by which of
+them are equal.
 :::
 
 ## The cast

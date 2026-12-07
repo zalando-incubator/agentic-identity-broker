@@ -11,8 +11,8 @@ when a setting is wrong. It describes the mechanism. The list of settings is in 
 [configuration reference](../configuration.md).
 
 :::note How to read this page
-This is a living specification. A badge such as "tested" after a sentence links to the test that
-proves it. `just living-docs` runs the tests and fails when the page and the broker disagree.
+This is a living specification. A badge after a sentence links to the test that proves it and names its type:
+"e2e test" for an acceptance scenario, "integration test", or "unit test". `just living-docs` runs the tests and fails when the page and the broker disagree.
 The tests behind this page are plain Go tests, so the page shows no recorded HTTP exchanges. The
 configuration snippets are illustrations copied from test fixtures and from `examples/config/`.
 All values are synthetic.

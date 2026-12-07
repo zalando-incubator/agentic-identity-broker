@@ -11,8 +11,8 @@ ExtProc ask a policy first: may this request go through at all? This page descri
 check in the order an operator meets it.
 
 :::note How to read this page
-This is a living specification. A badge such as "tested" after a sentence links to the test that
-proves it. `just living-docs` runs those tests and fails when the page and the gateway disagree.
+This is a living specification. A badge after a sentence links to the test that proves it and names its type:
+"e2e test" for an acceptance scenario, "integration test", or "unit test". `just living-docs` runs those tests and fails when the page and the gateway disagree.
 The tests of this capability record outcomes, not HTTP exchanges, so this page has no compared
 exchange blocks. The policy and the input document shown below are illustrations that the check
 does not compare.

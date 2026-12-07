@@ -1,6 +1,6 @@
 ---
 title: "Third-party service registration"
-description: Living specification of how an administrator describes an external OAuth2 provider, its scopes, and the resources it protects. Every example on this page is checked against the acceptance suite.
+description: Living specification of how an administrator describes an external OAuth2 provider, its scopes, and the resources it protects. Every example on this page is checked against tests.
 ---
 
 # Third-party service registration
@@ -11,11 +11,12 @@ how an administrator registers a service and keeps it current, in the order an a
 meets the behavior.
 
 :::note How to read this page
-This is a living specification. A badge such as "tested" after a sentence links to the acceptance
-scenario that proves it. Each HTTP exchange shown here is compared with what that scenario really
-sent and received. `just living-docs` runs the comparison and fails when the page and the broker
-disagree. UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by
-which of them are equal.
+This is a living specification. A badge after a sentence links to the test that proves it and
+names its type: "e2e test" for an acceptance scenario on a running broker, "integration test", or
+"unit test". Each HTTP exchange shown here is compared with what its scenario really sent and
+received. `just living-docs` runs the comparison and fails when the page and the broker disagree.
+UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by which of
+them are equal.
 :::
 
 ## The cast

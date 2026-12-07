@@ -10,11 +10,12 @@ the broker uses at GitHub. This page describes where that data lives, how the da
 brought up to date, and why a copy of the database is useless without the key.
 
 :::note How to read this page
-This is a living specification. A badge such as "tested" after a sentence links to the acceptance
-scenario that proves it. Each HTTP exchange shown here is compared with what that scenario really
-sent and received. `just living-docs` runs the comparison and fails when the page and the broker
-disagree. UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by
-which of them are equal.
+This is a living specification. A badge after a sentence links to the test that proves it and
+names its type: "e2e test" for an acceptance scenario on a running broker, "integration test", or
+"unit test". Each HTTP exchange shown here is compared with what its scenario really sent and
+received. `just living-docs` runs the comparison and fails when the page and the broker disagree.
+UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by which of
+them are equal.
 :::
 
 This page shows no HTTP exchanges. Its tests look at stored data, at ciphertext, and at the

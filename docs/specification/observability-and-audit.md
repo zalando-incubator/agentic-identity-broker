@@ -1,6 +1,6 @@
 ---
 title: "Observability and audit"
-description: Living specification of how a platform operator follows a request through the gateway filter and the broker, reads the system in aggregate, and answers afterwards who did what. Every example on this page is checked against the acceptance suite.
+description: Living specification of how a platform operator follows a request through the gateway filter and the broker, reads the system in aggregate, and answers afterwards who did what. Every example on this page is checked against tests.
 ---
 
 # Observability and audit
@@ -10,11 +10,12 @@ the system behave in aggregate? Who did what? Traces answer the first, metrics t
 logs with audit records the third. One **Trace ID** ties them together.
 
 :::note How to read this page
-This is a living specification. A badge such as "tested" after a sentence links to the acceptance
-scenario that proves it. Each HTTP exchange shown here is compared with what that scenario really
-sent and received. `just living-docs` runs the comparison and fails when the page and the broker
-disagree. UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by
-which of them are equal.
+This is a living specification. A badge after a sentence links to the test that proves it and
+names its type: "e2e test" for an acceptance scenario on a running broker, "integration test", or
+"unit test". Each HTTP exchange shown here is compared with what its scenario really sent and
+received. `just living-docs` runs the comparison and fails when the page and the broker disagree.
+UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by which of
+them are equal.
 :::
 
 Most evidence on this page is telemetry, not HTTP. Span names, metric names, log fields, and

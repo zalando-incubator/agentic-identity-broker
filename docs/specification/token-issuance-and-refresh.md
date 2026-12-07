@@ -1,6 +1,6 @@
 ---
 title: "Token issuance and refresh"
-description: Living specification of how an agent gets an access token from the broker's own authorization server, and a refresh token that stops working when the user's consent ends. Every example on this page is checked against the acceptance suite.
+description: Living specification of how an agent gets an access token from the broker's own authorization server, and a refresh token that stops working when the user's consent ends. Every example on this page is checked against tests.
 ---
 
 # Token issuance and refresh
@@ -11,11 +11,12 @@ client ID. This page describes what the agent sends, what it gets back, and when
 stops working, in the order an agent developer meets the behavior.
 
 :::note How to read this page
-This is a living specification. A badge such as "tested" after a sentence links to the acceptance
-scenario that proves it. Each HTTP exchange shown here is compared with what that scenario really
-sent and received. `just living-docs` runs the comparison and fails when the page and the broker
-disagree. UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by
-which of them are equal.
+This is a living specification. A badge after a sentence links to the test that proves it and
+names its type: "e2e test" for an acceptance scenario on a running broker, "integration test", or
+"unit test". Each HTTP exchange shown here is compared with what its scenario really sent and
+received. `just living-docs` runs the comparison and fails when the page and the broker disagree.
+UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by which of
+them are equal.
 :::
 
 ## The cast

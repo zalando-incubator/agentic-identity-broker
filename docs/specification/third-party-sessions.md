@@ -1,6 +1,6 @@
 ---
 title: "Third-party sessions"
-description: Living specification of how a user connects an account at a provider through the broker, how the broker keeps that connection usable, and how the user reconnects when the provider rejects it. Every example on this page is checked against the acceptance suite.
+description: Living specification of how a user connects an account at a provider through the broker, how the broker keeps that connection usable, and how the user reconnects when the provider rejects it. Every example on this page is checked against tests.
 ---
 
 # Third-party sessions
@@ -10,11 +10,12 @@ tokens for her. This page describes how Alice connects her account, what she see
 the broker keeps the tokens fresh, and what happens when GitHub stops accepting them.
 
 :::note How to read this page
-This is a living specification. A badge such as "tested" after a sentence links to the acceptance
-scenario that proves it. Each HTTP exchange shown here is compared with what that scenario really
-sent and received. `just living-docs` runs the comparison and fails when the page and the broker
-disagree. UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by
-which of them are equal.
+This is a living specification. A badge after a sentence links to the test that proves it and
+names its type: "e2e test" for an acceptance scenario on a running broker, "integration test", or
+"unit test". Each HTTP exchange shown here is compared with what its scenario really sent and
+received. `just living-docs` runs the comparison and fails when the page and the broker disagree.
+UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by which of
+them are equal.
 :::
 
 ## The cast

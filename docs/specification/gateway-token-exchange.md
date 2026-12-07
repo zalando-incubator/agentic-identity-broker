@@ -1,6 +1,6 @@
 ---
 title: "Gateway token exchange"
-description: Living specification of how the ExtProc service beside a gateway replaces the caller's token with the right third-party token on each request. Every example on this page is checked against the acceptance suite.
+description: Living specification of how the ExtProc service beside a gateway replaces the caller's token with the right third-party token on each request. Every example on this page is checked against tests.
 ---
 
 # Gateway token exchange
@@ -11,11 +11,12 @@ token for the resource behind the gateway. This page describes that behavior in 
 platform operator meets it: input, exchange, cache, outage, recovery, and the settings at start.
 
 :::note How to read this page
-This is a living specification. A badge such as "tested" after a sentence links to the acceptance
-scenario that proves it. Each HTTP exchange shown here is compared with what that scenario really
-sent and received. `just living-docs` runs the comparison and fails when the page and the broker
-disagree. UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by
-which of them are equal.
+This is a living specification. A badge after a sentence links to the test that proves it and
+names its type: "e2e test" for an acceptance scenario on a running broker, "integration test", or
+"unit test". Each HTTP exchange shown here is compared with what its scenario really sent and
+received. `just living-docs` runs the comparison and fails when the page and the broker disagree.
+UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by which of
+them are equal.
 :::
 
 The ExtProc suite records outcomes, not HTTP exchanges. This page therefore has badges and no
