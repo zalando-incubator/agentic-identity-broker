@@ -309,7 +309,7 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 		})
 
 		// US2-S6 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should read the explicit audience separately from its discovery URL", Label("protected-resource-discovery"), func() {
+		It("should read the explicit audience separately from its discovery URL", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.explicit-audience"), func() {
 			const audience = "https://files.example.test/api"
 			service := dcrPostService(admin, principal, dcrDiscoveryRequest(scenario, "Files MCP", audience))
 			read := dcrReadService(admin, principal, service["id"].(string))

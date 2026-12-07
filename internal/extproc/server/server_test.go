@@ -1369,6 +1369,7 @@ func TestServer_OPA_Enabled_Allow_ExchangeCompletes(t *testing.T) {
 // the 403 ImmediateResponse from the body phase prevents the already-mutated header from
 // reaching the backend.
 func TestServer_OPA_Enabled_Deny_Returns403(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.decisions.deny-body")
 	auth := &mockAuthorizer{
 		evaluateFunc: func(_ context.Context, _ authorization.OPAInput) (*authorization.OPADecision, error) {
 			return &authorization.OPADecision{
@@ -2027,6 +2028,7 @@ func TestServer_OPA_BodyPhase_EmptyMCPBody_Denied(t *testing.T) {
 
 // Spec: Bodies larger than authorization.max_body_size must be rejected before OPA evaluation.
 func TestServer_OPA_BodyPhase_RequestTooLarge_DeniesWithoutAuthorizerCall(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.fail-closed.body-too-large")
 	cfg := testConfig()
 	cfg.Authorization.Enabled = true
 	cfg.Authorization.MaxBodySize = 10
@@ -2154,6 +2156,7 @@ func TestServer_OPA_BatchBodyPhase_MalformedEnvelopeDeniesBeforeEvaluation(t *te
 }
 
 func TestServer_OPA_AmbiguousMCPMembers_DeniedBeforePolicy(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.fail-closed.ambiguous-members")
 	for _, tc := range []struct {
 		name                string
 		body                []byte

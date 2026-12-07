@@ -1762,6 +1762,7 @@ func TestServicesHandler_UpdateServiceTokenEndpointAuthMethodMapping(t *testing.
 }
 
 func TestServicesHandler_DeleteService(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.service.delete")
 	t.Run("successful deletion", func(t *testing.T) {
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
@@ -1930,6 +1931,7 @@ func TestServicesHandler_SecretRedaction(t *testing.T) {
 }
 
 func TestServicesHandler_UpdateServiceProtectedResourcesETag(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.protected-resources.replace-needs-if-match")
 	serviceID := id.NewServiceID()
 	request := ServiceRequest{
 		DisplayName: "API Service", ClientID: "api-client-id", ClientSecret: "api-client-secret", IssuerURI: "https://api.example.com",
@@ -2696,6 +2698,7 @@ func TestServicesHandler_ResourceMetadataFailureDoesNotCreateOrExposeRemoteData(
 }
 
 func TestServicesHandler_DirectMetadataModeKeepsExistingCredentials(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.discovery.manual-metadata-url")
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)

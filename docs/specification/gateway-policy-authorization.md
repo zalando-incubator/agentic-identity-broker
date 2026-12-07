@@ -99,6 +99,10 @@ It can match on the method and its parameters for other MCP methods. `example:ga
 A request without a body is evaluated too, in the headers phase, and it carries the target server
 name. `example:gateway-policy-authorization.input.headers-only`
 
+`input.mcp.session_id` is the value of the request header `Mcp-Session-Id`. A tool call carries
+it, `example:gateway-policy-authorization.input.session-id-tool-call`
+and so does a request without a body. `example:gateway-policy-authorization.input.session-id-headers-only`
+
 For any other protocol, `input.type` is `unknown` and there is no MCP part. The policy can still
 decide on the raw body in `input.attributes.request.http.body`. `example:gateway-policy-authorization.input.unknown-protocol`
 
@@ -213,6 +217,7 @@ ExtProc reads one document from the policy, by default `result` in the package
 | `ciba_required` | Answers `403`. This action is not supported yet. |
 
 Allow and deny are shown above. `example:gateway-policy-authorization.policy.allow-and-deny`
+The body of a denial is JSON with the error code `access_denied` and the reasons of the policy. `example:gateway-policy-authorization.decisions.deny-body`
 
 For `approval_required`, the gateway does not forward the call. It creates a pending
 **ToolApproval** at the broker and answers the agent itself. `example:gateway-policy-authorization.decisions.approval-required`
@@ -237,8 +242,15 @@ The policy check never lets a request through because something went wrong.
 - **No server name.** An MCP request without the gateway's server name gets `403` in the headers
   phase, before the body is read. `example:gateway-policy-authorization.fail-closed.missing-server-name`
 
-The last two rules mean that a route which the operator forgot to configure fails visibly. It
-cannot slip past a rule that is written for one server.
+- **Body too large.** A body longer than `max_body_size` bytes gets `403` with the error code
+  `request_too_large`. The policy is not evaluated. `example:gateway-policy-authorization.fail-closed.body-too-large`
+- **Ambiguous message.** JSON lets a message repeat a member, or add one that differs only in
+  upper and lower case, such as `arguments` and `Arguments`. The policy and the MCP server could
+  then read different tool calls. Such a message gets `403`, alone or in a batch, and the policy
+  is not evaluated. `example:gateway-policy-authorization.fail-closed.ambiguous-members`
+
+The rules about protocol and server name mean that a route which the operator forgot to
+configure fails visibly. It cannot slip past a rule that is written for one server.
 
 ## Batch requests
 
@@ -267,9 +279,7 @@ from the request. `example:gateway-policy-authorization.audit.no-request-content
 ## Not yet on this page
 
 - The remaining fields of the input document: `parsed_path`, `parsed_query`, `truncated_body`,
-  `version`, and the MCP `session_id`. No test on this page reads them.
-- The body size limit `max_body_size` and requests whose MCP members are ambiguous. Both are
-  denied; the tests are in `internal/extproc/server/server_test.go`.
+  and `version`. No test reads them.
 - The exact JSON of a `403` answer, the settings `policy.package` and `policy.decision` with
   other values than the defaults, and how OPA masks tokens in its own decision logs.
 - Changing a local Rego file while ExtProc runs.
@@ -287,5 +297,6 @@ configuration example is `examples/config/extproc-opa-authorization.yaml`. The s
 `tests/e2e/extproc/opa_authorization_test.go`, `tests/e2e/extproc/approval_sync_test.go`, and
 `tests/e2e/extproc/opa_agentgateway_e2e_test.go`. The tests are in
 `internal/extproc/server/server_test.go`, `internal/extproc/authorization/authorizer_test.go`,
-and `internal/extproc/authorization/authorizer_safety_test.go`. The policy fixtures are in
+`internal/extproc/authorization/input_builder_test.go`, and
+`internal/extproc/authorization/authorizer_safety_test.go`. The policy fixtures are in
 `tests/e2e/extproc/fixtures/policies/`.

@@ -200,6 +200,7 @@ func TestInMemoryThirdpartyOAuth2ProviderRepository_UpdateUsesCASOnlyForResource
 }
 
 func TestInMemoryThirdpartyOAuth2ProviderRepository_ConcurrentClaimsPreserveOwnership(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.protected-resources.concurrent-claim")
 	ctx := context.Background()
 	repo := NewInMemoryThirdpartyOAuth2ProviderRepository()
 	first := testProvider(id.NewServiceID())

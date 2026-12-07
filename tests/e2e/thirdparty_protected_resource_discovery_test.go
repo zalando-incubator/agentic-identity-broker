@@ -250,7 +250,7 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 		})
 
 		// US1-S5 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should follow the one challenge URL before well-known alternatives", Label("protected-resource-discovery"), func() {
+		It("should follow the one challenge URL before well-known alternatives", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.order-challenge"), func() {
 			service := createService("")
 			Expect(service).To(HaveKeyWithValue("issuer_uri", scenario.IssuerURLs[0]))
 			Expect(callRoutes()).To(Equal([]string{
@@ -301,7 +301,7 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 		})
 
 		// US1-S7 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should use path-appended OpenID after two missing locations", Label("protected-resource-discovery"), func() {
+		It("should use path-appended OpenID after two missing locations", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.order-issuer-metadata"), func() {
 			service := createService("")
 			Expect(service["endpoints"]).To(And(
 				HaveKeyWithValue("authorize_endpoint", scenario.IssuerURLs[0]+"/authorize"),
@@ -356,7 +356,7 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 		})
 
 		// US1-S9 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should prefer path-specific metadata over root metadata", Label("protected-resource-discovery"), func() {
+		It("should prefer path-specific metadata over root metadata", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.order-path-first"), func() {
 			service := createService("")
 			Expect(service).To(HaveKeyWithValue("issuer_uri", scenario.IssuerURLs[0]))
 			Expect(callRoutes()).To(Equal([]string{

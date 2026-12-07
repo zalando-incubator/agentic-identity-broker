@@ -343,7 +343,7 @@ var _ = Describe("Protected resource discovery rejection", func() {
 
 	Context("when an explicit authorization resource is invalid", func() {
 		// US3-S9 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should reject an invalid audience before creating a service", Label("protected-resource-discovery"), func() {
+		It("should reject an invalid audience before creating a service", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.invalid-audience"), func() {
 			body := request(env, scenario.ResourceURL)
 			body["authorization_params"] = map[string]string{"resource": "/relative-audience"}
 			response := post(env, body)

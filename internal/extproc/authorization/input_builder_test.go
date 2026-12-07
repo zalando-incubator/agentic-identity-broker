@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/authorization"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // TestBuildOPAInput_ToolsCall_ValidName verifies that a well-formed tools/call
@@ -157,6 +158,7 @@ func TestBuildOPAInput_UnknownProtocol_PreservesRawBody(t *testing.T) {
 // TestBuildOPAInputHeadersOnly_MCPShape_SessionIDOnly verifies mcp_headers_only
 // serializes only session_id and target_server_name — no empty JSON-RPC fields.
 func TestBuildOPAInputHeadersOnly_MCPShape_SessionIDOnly(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.input.session-id-headers-only")
 	headers := map[string]string{
 		":method":        "GET",
 		":path":          "/mcp",
@@ -316,6 +318,7 @@ func TestBuildOPAInputHeadersOnly_GrantedPermissionSetsUnavailable(t *testing.T)
 }
 
 func TestBuildOPAInput_PreservesAgentSessionContext(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.input.session-id-tool-call")
 	body := mustMarshal(t, map[string]any{"jsonrpc": "2.0", "method": "tools/call", "id": 1, "params": map[string]any{"name": "list_files", "arguments": map[string]any{}}})
 	input, err := buildOPAInput(t, "mcp", body, map[string]string{"Mcp-Session-Id": "mcp-session"}, testTargetServerName, authorization.ContextInput{AgentSessionID: "agent-session"})
 	require.NoError(t, err)

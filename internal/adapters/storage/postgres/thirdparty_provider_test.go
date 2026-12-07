@@ -292,6 +292,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteUnreferencedProvider(t
 }
 
 func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByActiveGrant(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.service.delete-in-use")
 	adapter, cleanup := setupMigratedAdapter(t)
 	defer cleanup()
 
@@ -338,6 +339,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByAc
 }
 
 func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderWithSessionReturnsConflict(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.service.delete-in-use")
 	adapter, cleanup := setupMigratedAdapter(t)
 	defer cleanup()
 
@@ -372,6 +374,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderWithSessionRet
 }
 
 func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByPermissionSet(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.service.delete-in-use")
 	adapter, cleanup := setupMigratedAdapter(t)
 	defer cleanup()
 
@@ -406,6 +409,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByPe
 }
 
 func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByAgent(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.service.delete-in-use")
 	adapter, cleanup := setupMigratedAdapter(t)
 	defer cleanup()
 
