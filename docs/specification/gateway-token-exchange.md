@@ -8,7 +8,7 @@ description: Living specification of how the ExtProc service beside a gateway re
 An agent must never hold a provider credential. The **ExtProc service** runs beside an
 Envoy-compatible gateway and, on each request, replaces the caller's token with the third-party
 token for the resource behind the gateway. This page describes that behavior in the order a
-platform operator meets it: input, exchange, cache, outage, and recovery.
+platform operator meets it: input, exchange, cache, outage, recovery, and the settings at start.
 
 :::note How to read this page
 This is a living specification. A badge such as "tested" after a sentence links to the acceptance
@@ -109,6 +109,8 @@ The ExtProc service is an OAuth2 client of its own. It obtains a token with the
 scope `openid`. `example:gateway-token-exchange.broker-auth.default-scope`
 
 It sends the ID token from that response to the broker as its client assertion. `example:gateway-token-exchange.broker-auth.id-token-assertion`
+It renews the assertion in the background before the assertion expires. It does not wait for a
+request. `example:gateway-token-exchange.broker-auth.background-renewal`
 
 ```yaml
 # Illustration: ExtProc service configuration. Not compared by the check.
@@ -154,6 +156,9 @@ content-type: application/json
 
 The body is the same for every ordinary failure. It does not repeat the broker's error, so a
 caller learns nothing about grants or sessions from it.
+
+The ExtProc service waits for the broker no longer than `oauth2.exchange_timeout`. A broker that
+does not answer in that time is a failed exchange. `example:gateway-token-exchange.exchange.timeout`
 
 ## The token cache
 
@@ -234,8 +239,11 @@ Three more rules complete the picture:
 - A request whose token is still in the cache succeeds while the circuit is open. `example:gateway-token-exchange.circuit-breaker.cached-token-served`
 - After `reset_timeout`, the ExtProc service tries the broker again. One success closes the
   circuit. `example:gateway-token-exchange.circuit-breaker.recovers`
+  One failure opens it again. `example:gateway-token-exchange.circuit-breaker.probe-fails`
 - Refusals do not count. Any number of `400 invalid_grant` answers leaves the circuit closed,
   because the broker is healthy when it refuses. `example:gateway-token-exchange.circuit-breaker.client-errors-ignored`
+- With `circuit_breaker.enabled: false`, the circuit never opens. Twenty failures in a row still
+  give the ordinary failure, not the open-circuit answer. `example:gateway-token-exchange.circuit-breaker.disabled`
 
 One more 503 exists. If the ExtProc service's own client assertion has expired and cannot be
 renewed, the body says `client assertion expired`. `example:gateway-token-exchange.errors.assertion-expired`
@@ -248,8 +256,8 @@ link: it starts a new sign-in at GitHub for Alice.
 
 The ExtProc service turns this refusal into a challenge that an agent can act on. The response
 is HTTP 403. Its `WWW-Authenticate` header carries `insufficient_scope`, the broker's description,
-and the recovery link. Its body is a JSON-RPC URL-elicitation error with the same link, a null
-`id`, and a fresh elicitation ID. No `Authorization` header is set. `example:gateway-token-exchange.reauth.challenge`
+and the recovery link. Its body is a JSON-RPC URL-elicitation error with the code `-32042`, the
+same link, a null `id`, and a fresh elicitation ID. No `Authorization` header is set. `example:gateway-token-exchange.reauth.challenge`
 
 ```text
 HTTP/1.1 403 Forbidden
@@ -283,6 +291,14 @@ The description is the text that the broker sent; the test broker sends `mock ex
 The tested request is an A2A call, not an MCP call. The challenge does not depend on the
 protocol of the request.
 
+The header carries only text that is safe in a quoted header value. A description that is empty
+or that has a quote, a backslash, a line break, or a non-ASCII character is left out of the
+header. A link with a space or a quote is left out too. The other attribute stays. `example:gateway-token-exchange.reauth.header-safe-attributes`
+
+The ExtProc service does not repeat a refused exchange at once. For a short time, more requests
+with the same subject token and resource get the same refusal and the same recovery link, and
+the broker is not called. `example:gateway-token-exchange.reauth.cooldown`
+
 A server error is not a reason to send Alice to GitHub. When the broker answers 500, the caller
 gets the ordinary HTTP 500 failure without a challenge, even if the error has an `error_uri`. `example:gateway-token-exchange.reauth.server-error-no-challenge`
 
@@ -290,6 +306,28 @@ Two scenarios prove the challenge through a real agentgateway. Both need Docker.
 passes the 403, the header, and the body to the client unchanged. `example:gateway-token-exchange.reauth.through-gateway`
 An MCP client that supports step-up authorization follows the challenge, obtains a new token, and
 its retried call succeeds. `example:gateway-token-exchange.reauth.step-up-retry`
+
+## Starting the ExtProc service
+
+Each setting can come from an environment variable with the prefix `EXTPROC_` or from a
+command-line flag. The flag `--grpc.port` wins over `EXTPROC_GRPC_PORT`. `example:gateway-token-exchange.startup.flag-over-environment`
+With only the token endpoint, the issuer, the client ID, and the client secret set, the service
+uses the defaults that the illustrations on this page show, and it listens on `0.0.0.0:50051`. `example:gateway-token-exchange.startup.defaults`
+
+The service checks its configuration first. An invalid value, such as port 0, stops the start
+with an error that names the setting, and the issuer receives no request. `example:gateway-token-exchange.startup.invalid-configuration`
+Each rule names its setting in the error. One rule protects the credentials in transit: the token
+endpoint and the issuer must be HTTPS URLs unless `oauth2.tls.allow_http` is true. `example:gateway-token-exchange.startup.validation-rules`
+
+The service then obtains its client assertion. When the issuer answers with an error, the service
+does not start and does not open its gRPC port. `example:gateway-token-exchange.startup.token-grant-failure`
+
+The service verifies the certificates of the issuer and the broker. A certificate that it cannot
+verify stops the start. `example:gateway-token-exchange.tls.untrusted-certificate`
+`oauth2.tls.ca_bundle_path` names a PEM file with a certificate to trust. With it, the grant and
+the exchange succeed against servers that present that certificate. `example:gateway-token-exchange.tls.ca-bundle`
+A path that does not exist stops the start. `example:gateway-token-exchange.tls.missing-ca-bundle`
+`oauth2.tls.insecure_skip_verify: true` turns the verification off; it is for test setups only. `example:gateway-token-exchange.tls.insecure-skip-verify`
 
 ## Related capabilities
 
@@ -299,16 +337,13 @@ traces, metrics, and logs are described in "Observability and audit".
 
 ## Not yet on this page
 
-- Startup: configuration loading, validation errors, TLS settings for the broker connection, and
-  the `access_token` assertion type.
-- Renewal of the client assertion in the background.
-- The five-second pause between broker calls after a re-authentication refusal.
-- Removal of expired cache entries, and the absence of a size limit for the cache.
-- A disabled circuit breaker, and a failed probe that opens the circuit again.
-- Timeouts and network errors of the exchange call. Unit tests cover them; no scenario of the
-  ExtProc suite does.
-- The exact error code `-32042` and the rule that the challenge omits a description or link with
-  characters that a header cannot carry.
+- Startup: loading a configuration file, and the `access_token` assertion type. Tests use that
+  type, but none checks which token the broker then receives.
+- The length of the pause after a re-authentication refusal, and the first broker call after it.
+- Removal of expired cache entries, and the absence of a size limit for the cache. The test of
+  the removal shows only that an expired entry leads to a new exchange.
+- Network errors of the exchange call, and the answer that the caller gets after a timeout or a
+  network error.
 - How the broker builds the recovery link. That belongs to "Third-party sessions".
 
 ## Sources
@@ -322,4 +357,6 @@ circuit breaker), `specs/043-extproc-metadata-input/spec.md` (input and rejectio
 `tests/e2e/extproc/token_exchange_test.go`, `tests/e2e/extproc/metadata_input_test.go`,
 `tests/e2e/extproc/reauth_challenge_test.go`, `tests/e2e/extproc/agentgateway_e2e_test.go`, and
 `tests/e2e/extproc/agentgateway_metadata_e2e_test.go`. Cache timing, the circuit breaker, and the
-request to the broker are proven by the tests in `internal/extproc/server/`.
+request to the broker are proven by the tests in `internal/extproc/server/`. The start is proven
+by the tests in `internal/extproc/config/loader_test.go`,
+`cmd/extproc-token-exchange/root_lifecycle_test.go`, and `internal/extproc/server/tls_test.go`.

@@ -58,6 +58,10 @@ The broker starts and verifies a ClientAssertion without sending any request to 
 host. `example:trust-anchors.inline.no-outbound-request` The issuer does not have to publish
 metadata or keys.
 
+The operator can also give the key set in the environment variable
+`IDENTITY_BROKER_TOKEN_EXCHANGE_CLIENT_ASSERTION_JWKS`. The broker takes a JSON document of
+several lines from it without any change. `example:trust-anchors.inline.environment-variable`
+
 A token exchange whose ClientAssertion the gateway signed with that key succeeds: `example:trust-anchors.inline.accept`
 
 ```http example="trust-anchors.inline.accept"
@@ -127,6 +131,19 @@ same ClientAssertion to three brokers: one with a `jwks_uri`, one with `jwks`, a
 `jwks_file`. A valid assertion gets `200 OK` from all three, and a wrongly signed one gets the
 same `401 Unauthorized` with `invalid_client` from all three. `example:trust-anchors.source.parity`
 
+### Keys from a URL
+
+A `remote` trust anchor does not need a `jwks_uri`. With only an `issuer_uri`, the broker finds
+the key location in the metadata that the issuer publishes, and accepts a ClientAssertion that
+the issuer's key signed. `example:trust-anchors.remote.discovery` A client-assertion trust anchor
+that declares no source and no issuer uses the keys of the upstream issuer. In hybrid mode, a
+ClientAssertion that the upstream issuer's key signed is then accepted. `example:trust-anchors.remote.upstream-keys`
+
+The broker refreshes a remote key set in the background. When the refresh fails and the time of
+the next refresh has passed, the key set is `degraded`, and a successful refresh makes it
+`healthy` again. `example:trust-anchors.remote.refresh-recovers` While it is in that state, the
+broker gets no keys from it. `example:trust-anchors.remote.refresh-expired`
+
 ## Keys in a file
 
 An inline key set is fixed until the broker restarts. An operator who rotates the gateway's key
@@ -162,6 +179,12 @@ an assertion signed by the new key is accepted, and an assertion signed by the o
 
 `jwks_min_refresh` sets how often the broker re-reads the file. The scenario uses 200
 milliseconds so that the change is visible within three seconds.
+
+Without these settings, the broker re-reads a key-set file of the client-assertion trust anchor
+or of a trusted issuer every 15 minutes, and uses the last valid set for at most one hour. A
+`jwks_min_refresh` above 20 minutes raises that maximum to three times its value. An explicit
+`jwks_max_refresh` applies when it is not below the minimum. JWT pre-authentication has no such
+settings: its bounds are fixed at 5 and 15 minutes. `example:trust-anchors.file.default-refresh-bounds`
 
 ### A bad file does not replace a good one
 
@@ -236,6 +259,14 @@ can read, such as a credential. The broker therefore refuses to start in each of
   The broker follows relative links only. `example:trust-anchors.trust-directory.escape`
 - The path does not exist (`jwks_file "…" does not exist`), or it is a directory
   (`jwks_file "…" is not a regular file`). `example:trust-anchors.file.missing-path`
+- The path is relative. The error is `jwks_file "trust/a.json" must be an absolute path`. `example:trust-anchors.trust-directory.relative-path`
+- `security.trust_material_dir` is relative or is `/`. A Trust Directory of `/` would allow
+  every file again. The error says that the setting must be an
+  `absolute path to an existing directory other than /`. `example:trust-anchors.trust-directory.root`
+
+The broker does not open a path outside the Trust Directory to find out what it is. When
+`jwks_file` names a named pipe outside the Trust Directory, startup fails with the same
+"is outside" error and does not wait for a writer on the pipe. `example:trust-anchors.trust-directory.outside-not-opened`
 
 ## A wrong key configuration stops startup
 
@@ -302,6 +333,11 @@ With an inline key set, the broker starts without contacting the issuer and issu
 impersonation token for credentials that the gateway's key signed. `example:trust-anchors.impersonation.inline`
 With a key-set file, the result is the same. `example:trust-anchors.impersonation.file`
 
+`allowed_algorithms` limits the signature algorithms of one trusted issuer. Suppose the key set
+holds an ES256 key and an RS256 key, and the issuer allows only `ES256`. A credential signed with
+the ES256 key gets a token. A credential signed with the RS256 key gets none, although its key is
+in the set. `example:trust-anchors.impersonation.allowed-algorithms`
+
 Two rules can trust the same issuer identifier with different inline keys. Each rule then
 verifies only against its own keys. A credential signed with the key of rule B is accepted when
 rule B authorizes the request. It is refused when only rule A would authorize the request,
@@ -359,19 +395,18 @@ from the operator proxy succeeds, and an admin request with a JWT from the mesh 
 give a false sense of safety, so `jwks` or `jwks_file` with `verification: none` stops startup:
 `server.enduser.authentication.jwt: verification 'none' and jwks are mutually exclusive`. `example:trust-anchors.jwt.verification-none`
 
+The opposite mistake stops startup too. `verification: jwks` with no `jwks_uri`, `jwks`, or
+`jwks_file` has no keys to verify with. The error starts with
+`server.enduser.authentication.jwt: failed to create JWT authenticator`. `example:trust-anchors.jwt.no-key-source`
+
 ## Not yet on this page
 
-- The `remote` source appears only in the comparison of the three sources. Discovery of the key
-  location from issuer metadata, reuse of the upstream issuer's keys when a trust anchor declares
-  no source, and the refresh of remote key sets are not described here.
-- The default refresh bounds of a key-set file, and the fixed bounds of JWT pre-authentication,
-  are documented in `docs/configuration.md`. No acceptance scenario on this page proves them.
-- A symbolic link that is retargeted to a file outside the Trust Directory after startup, an
-  unreadable file, a relative `jwks_file` path, and a Trust Directory that is `/` are covered by
-  tests below the acceptance level only.
-- The inline key set from an environment variable, the allowed-algorithm list of a trusted
-  issuer, and JWT pre-authentication with `verification: jwks` and no key source are specified
-  and tested, but not described here.
+- A symbolic link that is retargeted to a file outside the Trust Directory after startup, and a
+  file that the broker has no permission to read. No test changes a link under a running broker
+  or removes the permission of a real file.
+- The key sets of JWT pre-authentication and of impersonation trusted issuers from a URL, and
+  the effect of a failed remote refresh on `GET /health` and on a token request. The remote
+  refresh is proven only on the key-set component, below the acceptance level.
 - The Helm chart can mount a Secret or ConfigMap into the Trust Directory. That is a deployment
   topic.
 - Token exchange, impersonation, and end-user authentication themselves are described on their
@@ -389,3 +424,7 @@ settings are documented in `docs/configuration.md` and
 `api/enduser/openapi.yaml`. The scenarios are in `tests/e2e/trust_anchor_inline_jwks_test.go`,
 `tests/e2e/trust_anchor_key_files_test.go`, `tests/e2e/trust_anchor_key_source_parity_test.go`,
 `tests/e2e/impersonation_local_jwks_test.go`, and `tests/e2e/jwt_preauth_local_jwks_test.go`.
+The remote source uses scenarios of `tests/e2e/local_token_exchange_e2e_test.go` and
+`tests/e2e/hybrid_token_exchange_e2e_test.go`. The tests below the acceptance level are in
+`internal/domain/trustanchor/source_test.go`, `internal/config/`, and
+`internal/adapters/jwks/adapter_test.go`.

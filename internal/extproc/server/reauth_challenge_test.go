@@ -3,8 +3,8 @@ package server
 import (
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestInsufficientScopeChallenge(t *testing.T) {
