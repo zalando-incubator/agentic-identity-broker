@@ -96,8 +96,7 @@ issuer (`iss`), the subject (`sub`), and the key ID (`kid`) that the JWT states.
 `exp`, the expiry as the JWT states it, in seconds since 1970. The `fingerprint` is `SHA256:`
 followed by the base64 SHA-256 digest of the exact JWT. `example:service-accounts.register.create`
 Two different JWTs have two different fingerprints, so an administrator who lists the accounts of
-a service can tell which token each account holds. The list is ordered by name and contains no
-credential. `example:service-accounts.register.list`
+a service can tell which token each account holds. The list contains no credential. `example:service-accounts.register.list`
 
 A member that the JWT does not state is absent from the summary. A JWT without `exp` is accepted,
 and its summary has no `exp` member. `example:service-accounts.register.no-expiry`
@@ -116,12 +115,11 @@ the summary are for display and for the account's status only. The rule that the
 the signature of client assertions, actor tokens, and signed subject tokens is unchanged; a stored
 JWT is none of these.
 
-The broker keeps the JWT exactly as the administrator submitted it. `example:service-accounts.storage.as-submitted`
-
 ### What is stored
 
-The broker encrypts the JWT before it stores it. The stored bytes do not contain the JWT, and
-they can be decrypted only for the service that owns the account, not for another service. `example:service-accounts.storage.encrypted`
+The broker encrypts the JWT before it stores it. The stored bytes do not contain the JWT.
+Decrypted for the service that owns the account, they contain the JWT as the administrator
+submitted it. They cannot be decrypted for another service. `example:service-accounts.storage.encrypted`
 When encryption fails, the broker stores nothing. There is no plaintext fallback. `example:service-accounts.storage.no-plaintext-fallback`
 [Storage and encryption](storage-and-encryption.md) describes the keys.
 
@@ -313,7 +311,7 @@ ETag: "2"
 The summary is the one from the registration. The broker returns the Ceiling in sorted order.
 The JWT in this example carries a claim `scope` with the value `read`, and the broker still
 accepts `write` in the Ceiling: the administrator declares the Ceiling, and the broker does not
-compare it with the JWT.
+compare it with the JWT. `example:service-accounts.change.ceiling`
 
 An update that states another `canonical_id` renames the account. The account keeps its UUID,
 its summary, and its Ceiling. It answers under the new name, and the old name gets
@@ -322,7 +320,8 @@ same service holds is refused with `409 Conflict`, and neither account changes. 
 
 ### The ETag counts the changes
 
-Every change to an account raises its ETag by one. An update that repeats the stored JWT and the
+The ETag of an account starts at `"1"`, and each change in the examples above raised it to
+`"2"`. An update that repeats the stored JWT and the
 stored Ceiling changes nothing: the answer is `200 OK` with the same representation and the same
 ETag. `example:service-accounts.change.no-change`
 
@@ -400,5 +399,4 @@ The behavior on this page was decided in
 `adrs/20261125-154231-service-accounts-stored-jwt.md`. The contract is `api/admin/openapi.yaml`.
 The scenarios are in `tests/e2e/service_accounts_register_test.go`,
 `tests/e2e/service_accounts_lifecycle_test.go`, and `tests/e2e/object_metadata_test.go`. The
-storage claims are proven by `tests/integration/service_account_encryption_test.go` and
-`internal/domain/model/service_account_credential_test.go`.
+storage claims are proven by `tests/integration/service_account_encryption_test.go`.
