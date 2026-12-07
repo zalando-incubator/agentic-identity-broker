@@ -35,6 +35,8 @@ import {
   capabilityGrantRequest,
   capabilitySelectionErrors,
   initialCapabilitySelection,
+  initialReadOnlyMode,
+  normalizeCapabilitySelection,
   servicesToConnect,
   type CapabilitySelections,
 } from '@components/consent/capabilitySelection';
@@ -176,6 +178,7 @@ export function AgentGrantDetailPage() {
     agentId: string | undefined;
     selection: Record<string, string[]>;
     capabilities: boolean;
+    readOnly?: boolean;
   } | null>(null);
   // The end date when a requested-service retry starts. Reloading replaces the grant the validity
   // controls initialize from, so the unsaved date is applied again after each reload.
@@ -187,22 +190,33 @@ export function AgentGrantDetailPage() {
   const [capabilityState, setCapabilityState] = useState<{
     agentId: string;
     selection: CapabilitySelections;
+    readOnly: boolean;
   } | null>(null);
   const capabilitySelectionReported = capabilityState?.agentId === resolvedAgentId;
+  const retainedCapabilities =
+    retainedSelection?.agentId === resolvedAgentId && retainedSelection.capabilities
+      ? retainedSelection
+      : undefined;
+  // A selection kept across a login can predate a change to the offer, so it is fitted to it.
   const initialCapabilities = useMemo(
     () =>
-      (retainedSelection?.agentId === resolvedAgentId && retainedSelection.capabilities
-        ? retainedSelection.selection
+      retainedCapabilities?.selection ??
+      (restoredCapabilitySelections
+        ? normalizeCapabilitySelection(permissionSets, restoredCapabilitySelections)
         : undefined) ??
-      restoredCapabilitySelections ??
       initialCapabilitySelection(
         permissionSets,
         grants ? (grants.capability_selections ?? {}) : null,
       ),
-    [retainedSelection, resolvedAgentId, restoredCapabilitySelections, permissionSets, grants],
+    [retainedCapabilities, restoredCapabilitySelections, permissionSets, grants],
   );
+  const initialReadOnly =
+    retainedCapabilities?.readOnly ??
+    initialReadOnlyMode(initialCapabilities, grants?.capability_selections);
   const liveCapabilitySelection =
     capabilitySelectionReported && capabilityState ? capabilityState.selection : initialCapabilities;
+  const liveReadOnly =
+    capabilitySelectionReported && capabilityState ? capabilityState.readOnly : initialReadOnly;
 
   const handleRequestedServiceRetry = useCallback(async () => {
     setRetryingAgentId(resolvedAgentId);
@@ -211,6 +225,7 @@ export function AgentGrantDetailPage() {
         agentId: resolvedAgentId,
         selection: isCapabilityScreen ? liveCapabilitySelection : perPsIncludedServiceIds,
         capabilities: isCapabilityScreen,
+        readOnly: isCapabilityScreen ? liveReadOnly : undefined,
       });
     }
     setRetainedValidity({ agentId: resolvedAgentId, state: validityState });
@@ -225,6 +240,7 @@ export function AgentGrantDetailPage() {
     isCapabilityScreen,
     capabilitySelectionReported,
     liveCapabilitySelection,
+    liveReadOnly,
     selectionReported,
     perPsIncludedServiceIds,
     validityState,
@@ -254,7 +270,9 @@ export function AgentGrantDetailPage() {
     const errors: string[] = [];
 
     if (isCapabilityScreen) {
-      errors.push(...capabilitySelectionErrors(permissionSets, liveCapabilitySelection));
+      errors.push(
+        ...capabilitySelectionErrors(permissionSets, liveCapabilitySelection, mandatoryServiceNames),
+      );
       const validUntil = getValidUntil();
       const dateError = validUntil ? validateExpirationDate(new Date(validUntil)) : null;
       if (dateError) {
@@ -299,7 +317,12 @@ export function AgentGrantDetailPage() {
     // The capability screen posts Read-only or Full intent for a set at that preset and
     // explicit IDs otherwise (FR-004).
     if (isCapabilityScreen) {
-      return capabilityGrantRequest(permissionSets, liveCapabilitySelection, grants?.capability_selections);
+      return capabilityGrantRequest(
+        permissionSets,
+        liveCapabilitySelection,
+        grants?.capability_selections,
+        liveReadOnly,
+      );
     }
 
     // perPsIncludedServiceIds is populated by PermissionSetsList on mount (including initial
@@ -530,6 +553,16 @@ export function AgentGrantDetailPage() {
         service.kind === 'requirement'
           ? service.serviceName
           : (service.displayName ?? service.serviceId);
+    }
+    return names;
+  }, [services]);
+  // Services the agent's requirements make mandatory: a set that can supply one must keep it.
+  const mandatoryServiceNames = useMemo(() => {
+    const names: Record<string, string> = {};
+    for (const service of services) {
+      if (service.kind === 'requirement' && service.requirementType === 'mandatory') {
+        names[service.serviceId] = service.serviceName;
+      }
     }
     return names;
   }, [services]);
@@ -895,14 +928,15 @@ export function AgentGrantDetailPage() {
               <CapabilitySetsList
                 permissionSets={permissionSets}
                 initialSelection={initialCapabilities}
+                initialReadOnly={initialReadOnly}
                 agentName={agent.displayName}
                 requestedServices={requestedServices}
                 onRequestedServiceRetry={() => void handleRequestedServiceRetry()}
-                onSelectionChange={(selection) => {
-                  setCapabilityState({ agentId: resolvedAgentId, selection });
+                onSelectionChange={(selection, readOnly) => {
+                  setCapabilityState({ agentId: resolvedAgentId, selection, readOnly });
                   setRetainedSelection((retained) =>
                     retained?.agentId === resolvedAgentId && retained.capabilities
-                      ? { agentId: resolvedAgentId, selection, capabilities: true }
+                      ? { agentId: resolvedAgentId, selection, capabilities: true, readOnly }
                       : retained,
                   );
                 }}

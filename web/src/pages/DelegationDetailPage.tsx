@@ -89,6 +89,12 @@ export function DelegationDetailPage() {
   }
 
   const validity = grants.valid_until ? `until ${longDate(grants.valid_until)}` : 'no end date';
+  const expired = !!grants.valid_until && new Date(grants.valid_until).getTime() <= Date.now();
+  const status = expired
+    ? { label: 'Expired', positive: false }
+    : grants.approval_required
+      ? { label: 'Needs approval', positive: false }
+      : { label: 'Active', positive: true };
 
   return (
     <AppLayout>
@@ -109,10 +115,20 @@ export function DelegationDetailPage() {
                   Granted on {longDate(grants.created_at)} · {validity}
                 </p>
               </div>
-              <Badge variant="success" size="sm" shape="rounded" className={positiveBadge}>
-                Active
+              <Badge
+                variant={status.positive ? 'success' : 'warning'}
+                size="sm"
+                shape="rounded"
+                className={status.positive ? positiveBadge : undefined}
+              >
+                {status.label}
               </Badge>
             </div>
+            {grants.approval_required && !expired && (
+              <p role="status" className="mt-3 text-sm text-neutral-700">
+                {agent.displayName} can do nothing with this delegation until you approve it again.
+              </p>
+            )}
           </Card>
 
           <DelegationSummary

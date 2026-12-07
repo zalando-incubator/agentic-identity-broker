@@ -240,6 +240,9 @@ export interface UserGrant {
   /** Authoritative capability view per granted set */
   capability_selections?: Record<string, CapabilitySelection>;
 
+  /** True when the grant authorizes nothing until the user approves again (End-User API 2.3.0) */
+  approval_required?: boolean;
+
   /** Optional expiration timestamp (null = indefinite) */
   valid_until?: string | null;
 

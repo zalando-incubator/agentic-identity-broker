@@ -134,6 +134,23 @@ describe('DelegationDetailPage', () => {
     expect(await screen.findByText('Granted on November 27, 2026 · until December 31, 2026')).toBeInTheDocument();
   });
 
+  it('marks a grant that needs a new approval instead of showing it as active', async () => {
+    load(agent(), grant({ approval_required: true }));
+    renderPage();
+    expect(await screen.findByText('Needs approval')).toBeInTheDocument();
+    expect(screen.queryByText('Active')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Workspace Assistant can do nothing with this delegation until you approve it again.',
+    );
+  });
+
+  it('marks an expired grant as expired', async () => {
+    load(agent(), grant({ valid_until: '2020-01-01T00:00:00Z' }));
+    renderPage();
+    expect(await screen.findByText('Expired')).toBeInTheDocument();
+    expect(screen.queryByText('Active')).not.toBeInTheDocument();
+  });
+
   it('opens the consent screen from Change permissions', async () => {
     const user = userEvent.setup();
     load(agent());
