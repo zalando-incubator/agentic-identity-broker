@@ -2,7 +2,6 @@ package opa
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -47,7 +46,7 @@ func TestRevisionDecisions(t *testing.T) {
 			rev := localRevision(t, module(tc.body), nil, decision("rule", "company.impersonation", "result"))
 			action, err := rev.Evaluate(context.Background(), "rule", ports.ImpersonationPolicyInput{"text": "not-a-number"})
 			if tc.target != nil {
-				assert.ErrorIs(t, err, tc.target)
+				require.ErrorIs(t, err, tc.target)
 				assert.Empty(t, action)
 				return
 			}
@@ -99,14 +98,14 @@ result := {"action": "allow"} if {
 
 	start := time.Now()
 	_, err := rev.Evaluate(context.Background(), "rule", nil)
-	assert.ErrorIs(t, err, ports.ErrPolicyEvaluationFailed)
+	require.ErrorIs(t, err, ports.ErrPolicyEvaluationFailed)
 	assert.Less(t, time.Since(start), 2*time.Second, "the evaluation timeout bounds the decision")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { time.Sleep(10 * time.Millisecond); cancel() }()
 	_, err = localRevision(t, slow, nil, decision("rule", "company.impersonation", "result")).Evaluate(ctx, "rule", nil)
-	assert.ErrorIs(t, err, ports.ErrPolicyEvaluationFailed)
-	assert.True(t, errors.Is(err, context.Canceled))
+	require.ErrorIs(t, err, ports.ErrPolicyEvaluationFailed)
+	assert.ErrorIs(t, err, context.Canceled)
 }
 
 func TestRevisionUnknownRuleFailsClosed(t *testing.T) {

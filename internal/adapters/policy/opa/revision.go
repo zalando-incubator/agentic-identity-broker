@@ -75,8 +75,9 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Impers
 	}
 	ctx, span := otel.Tracer(telemetryScope).Start(ctx, evaluateSpan, trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(attribute.String(attrRule, rule)))
+	defer span.End()
 	if ctx.Err() != nil {
-		endEvaluation(span, actionCanceled, "")
+		recordEvaluation(span, actionCanceled, "")
 		return "", fmt.Errorf("policy evaluation canceled: %w: %w", ports.ErrPolicyEvaluationFailed, ctx.Err())
 	}
 	evalCtx, cancel := context.WithTimeout(ctx, q.timeout)
@@ -84,27 +85,27 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Impers
 
 	value, err := ast.InterfaceToValue(map[string]any(input))
 	if err != nil {
-		endEvaluation(span, actionError, errorTypeEvaluationFailed)
+		recordEvaluation(span, actionError, errorTypeEvaluationFailed)
 		return "", fmt.Errorf("policy input conversion failed: %w", ports.ErrPolicyEvaluationFailed)
 	}
 	results, err := q.query.Eval(evalCtx, rego.EvalParsedInput(value))
 	if err != nil {
 		if ctx.Err() != nil {
-			endEvaluation(span, actionCanceled, "")
+			recordEvaluation(span, actionCanceled, "")
 			return "", fmt.Errorf("policy evaluation canceled: %w: %w", ports.ErrPolicyEvaluationFailed, ctx.Err())
 		}
-		endEvaluation(span, actionError, errorTypeEvaluationFailed)
+		recordEvaluation(span, actionError, errorTypeEvaluationFailed)
 		return "", fmt.Errorf("policy evaluation failed: %w", ports.ErrPolicyEvaluationFailed)
 	}
 	action, ok := parseDecision(results)
 	if !ok {
-		endEvaluation(span, actionInvalid, errorTypeDecisionInvalid)
+		recordEvaluation(span, actionInvalid, errorTypeDecisionInvalid)
 		return "", fmt.Errorf("policy decision is not allow or deny: %w", ports.ErrPolicyDecisionInvalid)
 	}
 	if action == ports.ImpersonationPolicyAllow {
-		endEvaluation(span, actionAllow, "")
+		recordEvaluation(span, actionAllow, "")
 	} else {
-		endEvaluation(span, actionDeny, "")
+		recordEvaluation(span, actionDeny, "")
 	}
 	return action, nil
 }

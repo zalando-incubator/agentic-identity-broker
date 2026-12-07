@@ -44,9 +44,9 @@ func TestTokenPluginReadsTheTokenBeforeEveryRequest(t *testing.T) {
 
 	writeToken(t, path, "  ")
 	_, err = prepare()
-	assert.ErrorIs(t, err, errTokenUnavailable)
+	require.ErrorIs(t, err, errTokenUnavailable)
 	_, err = prepare()
-	assert.ErrorIs(t, err, errTokenUnavailable)
+	require.ErrorIs(t, err, errTokenUnavailable)
 	assert.Equal(t, 1, strings.Count(logs.String(), "oauth2_server.impersonation_policy.token_unavailable"), "rate-limited")
 	assert.Contains(t, logs.String(), `"reason":"empty"`)
 	assert.NotContains(t, logs.String(), "SYNTHETIC-TOKEN")
@@ -60,7 +60,7 @@ func TestTokenPluginRejectsALinkOutsideItsDirectory(t *testing.T) {
 	require.NoError(t, os.Symlink(outside, path))
 	plugin := &tokenPlugin{cfg: tokenFileConfig{path: path, scheme: "Bearer"}, telemetry: newTelemetry(discardLogger())}
 	req := httptest.NewRequest(http.MethodGet, "https://bundles.example.com/b.tar.gz", nil)
-	assert.ErrorIs(t, plugin.Prepare(req), errTokenUnavailable)
+	require.ErrorIs(t, plugin.Prepare(req), errTokenUnavailable)
 	assert.Empty(t, req.Header.Get("Authorization"))
 }
 

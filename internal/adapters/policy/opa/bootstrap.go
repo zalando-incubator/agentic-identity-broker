@@ -142,8 +142,9 @@ func containmentReason(err error) string {
 		return reasonFileTooLarge
 	case fscontain.ReasonTooManyFiles:
 		return reasonTooManyFiles
+	default:
+		return reasonUnreadable
 	}
-	return reasonUnreadable
 }
 
 // bootstrapValidator walks the bootstrap document and records the first violation.

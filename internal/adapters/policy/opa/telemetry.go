@@ -178,14 +178,13 @@ func (t *telemetry) close() {
 	}
 }
 
-// endEvaluation records the evaluation outcome. Caller cancellation is an outcome, not an error.
-func endEvaluation(span trace.Span, action evaluationAction, errorType evaluationErrorType) {
+// recordEvaluation records the evaluation outcome on the span. Caller cancellation is an outcome, not an error.
+func recordEvaluation(span trace.Span, action evaluationAction, errorType evaluationErrorType) {
 	span.SetAttributes(attribute.String(attrAction, string(action)))
 	if errorType != "" {
 		span.SetAttributes(attribute.String(attrErrorType, string(errorType)))
 		span.SetStatus(codes.Error, "impersonation policy evaluation failed")
 	}
-	span.End()
 }
 
 func (t *telemetry) revisionAdmitted(rev *revision, bundleCount, ruleCount int, duration time.Duration) {
