@@ -1,0 +1,404 @@
+# Implementation Plan: Activity Read Path
+
+**Date**: 2026-12-07 | **Spec**: [spec.md](./spec.md)
+
+**Input**: Feature specification from `/specs/20261202-084134-activity-read-path/spec.md`
+
+## Summary
+
+A signed-in user reads their own events from the domain event ledger through
+`GET /api/me/activity`. The feature adds the ledger's first reader: one read port, one domain
+service, one HTTP handler, and one route. The service decides ownership, eligibility, and the
+attributes that leave the broker. The handler only parses the request and writes the response.
+
+Ownership is the exact equality of the stored principal with the policy rendering of the
+authenticated principal. Paging is keyset paging on `(occurred_at, id)`, newest first, with an
+opaque cursor. The first and only supported event is `consent.grant.revoked`, with the display
+names that the ledger records.
+[`20261207-134519-owner-scoped-activity-read`](../../adrs/20261207-134519-owner-scoped-activity-read.md)
+holds the decisions.
+
+The feature adds no migration, no configuration key, no dependency, and no UI.
+
+## Technical Context
+
+**Language/Version**: Go (version from `go.mod`)
+**Primary Dependencies**: chi v5, `github.com/jmoiron/sqlx` with pgx v5, `log/slog`, OpenTelemetry (all existing). No new dependency.
+**Storage**: PostgreSQL table `domain_events` of migration `053_create_domain_events`, read through the existing index `idx_domain_events_principal`. Memory adapter. No schema change.
+**Testing**: Go `testing` with table-driven tests, Ginkgo/Gomega E2E (`tests/e2e/`), shared storage contract in `tests/integration/storage/contract/`, testcontainers for the PostgreSQL side
+**Target Platform**: Linux server (broker Deployment). ExtProc is not changed.
+**Project Type**: single (Go backend). No frontend change.
+**Performance Goals**: No latency gate ([research R14](./research.md#r14--performance)). One request makes one indexed storage read.
+**Constraints**: A response holds at most 100 entries. A page reads at most 101 rows. The read never joins a transaction. Activity is served only while the ledger is enabled and the principal policy is declared owner-matchable; otherwise `404`.
+**Scale/Scope**: One event type, well below one event for each user and day ([data-model.md](./data-model.md#volume))
+
+No item is marked NEEDS CLARIFICATION. [research.md](./research.md) resolves every design question
+(R1 to R15).
+
+## Approval Items
+
+| ID | Item | Where | Status |
+|---|---|---|---|
+| ADR-ACTIVITY | Accept the ADR: exact ownership under an owner-matchable principal policy, consumer allow-list, keyset paging, unsigned cursor, end-user pagination convention, rejection of undefined query parameters, `404` when unavailable | [`20261207-134519-owner-scoped-activity-read`](../../adrs/20261207-134519-owner-scoped-activity-read.md) | Open. The ADR is `Proposed`. |
+| API-ACTIVITY | Confirm the operation, the schemas, the error bodies, and version `2.1.0` (API-005). Three points need an explicit answer: the list form of `granted_permission_sets`, the open `attributes` object, and the tag `User`. | [contracts/activity-api.md](./contracts/activity-api.md#points-for-the-maintainers-confirmation) | Open |
+| SPEC-US3.6 | US3.6 and Journey 2, Step 3 now say "a cursor value that the broker cannot read". The earlier text, "a cursor that the broker did not issue", cannot be checked with an unsigned cursor ([research R6](./research.md#r6--cursor-format)). FR-017 already had the new wording. | [spec.md](./spec.md) | Applied with this plan. Open for confirmation. |
+| DOC-ENABLED | The description of `domain_events.enabled` in the configuration reference, the example, and the chart also names the activity API. No key, default, or template changes. | [research R15](./research.md#r15--documents-that-change) | Open |
+
+No approval is inferred. Phase 2.5 starts only after ADR-ACTIVITY and API-ACTIVITY are approved.
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+
+A checked item records a completed design artifact, a planned task with a named owner phase, or a
+confirmed non-applicable requirement.
+
+**Design Preconditions (BLOCKING)**:
+
+- [x] **Domain Model**: [data-model.md](./data-model.md) documents the value objects Activity Entry, Supported Activity Event, and Activity Cursor. The feature adds no entity and no aggregate.
+- [x] **Domain Concepts**: Phase 2 adds the terms Activity Entry, Supported Activity Event, Activity Cursor, and Owner-Matchable Principal Policy to the `ARCHITECTURE.md` glossary and the `AGENTS.md` glossary.
+- [x] **Entity IDs**: Not applicable. No new entity. `id.DomainEventID` identifies an entry.
+- [x] **Configuration Design**: No new key. `domain_events.enabled` is the only switch (ADR Decision 10). Only its description changes.
+- [x] **Config Examples**: `examples/config/domain-events.yaml` gets the extended description. No new example file.
+- [x] **Helm Deployment Contract**: No value, template, or schema change. The description of `domainEvents.enabled` in the chart `values.yaml` and `README.md` gets the same sentence.
+- [x] **API Design First**: [contracts/activity-api.md](./contracts/activity-api.md) is the proposed contract. Phase 2 writes it into `api/enduser/openapi.yaml` before any handler code.
+- [x] **API Documentation**: `api/enduser/openapi.yaml`, version `2.1.0`.
+- [x] **API Changes**: Approval item API-ACTIVITY. The confirmation is recorded in [PR 675](https://github.com/zalando-incubator/agentic-identity-broker/pull/675).
+- [x] **Database Design**: Not applicable. No migration (DB-001).
+- [x] **E2E Acceptance Tests**: Phase 2 writes all 18 scenarios before the implementation.
+- [x] **E2E Test Mapping**: One `It()` for each scenario (table in Testing Strategy).
+- [x] **E2E Red Phase**: Before the implementation 17 scenarios fail on a real assertion: the route does not exist, so the response is the router's `404` where the scenario expects `200`, `400`, or the contract's `404` body. US1.4 is the exception: the principal middleware of the authenticated router answers `401` for every path below it, so this scenario can pass from the start. It guards that the new route stays behind that middleware. Phase 2 states the observed result.
+- [x] **Frontend Playwright E2E**: Not applicable. No UI change.
+- [x] **Frontend Screenshots**: Not applicable.
+
+**Implementation Considerations**:
+
+- [x] **Security-First**: The reader fails closed. It serves nothing when the ledger is off or the principal policy is not declared owner-matchable. It has no switch that widens ownership, eligibility, or attributes. Authentication runs before every other check.
+- [x] **Architecture Docs**: `ARCHITECTURE.md` section 4.3, glossary, ADR table, package map, and the pagination convention (research R15).
+- [x] **ADRs**: `20261207-134519-owner-scoped-activity-read`, `Proposed`. It extends `20261118-125900-domain-events-as-typed-log-records` (Decisions 7 and 10) and `20261202-115313-domain-event-references` (Decision 9). It supersedes nothing. It is listed as Proposed in both ADR indexes.
+- [x] **Library-First Security**: No cryptography. The cursor is validated input, not a credential (ADR Decision 7). `encoding/base64` and `encoding/binary` only.
+- [x] **Zalando Guidelines**: Cursor-based pagination, `snake_case` members, the existing `data` envelope and `ErrorResponse` of the end-user API.
+- [x] **End-User Docs**: `docs/api/enduser-api.md` gets a section "Activity": what a user gets and how to page. No operational or implementation text.
+- [x] **Migration Testing**: Not applicable. No migration.
+- [x] **Hexagonal Architecture**: Handler → `activity.Service` → `ports.DomainEventOwnerReader` and `ports.PrincipalPolicy`. The service holds every rule. It imports no adapter and no emitting package.
+- [x] **Persistence Patterns**: ISP port in `internal/ports/storage.go`, both adapters, `sqlx`, explicit columns, `StorageError`, a factory accessor, compile-time assertions.
+
+**Principle VI detail**: `internal/domain/activity` is a new bounded context. It is a consumer of
+the ledger with its own allow-list, as Decision 10 of
+`20261118-125900-domain-events-as-typed-log-records` requires. It is not part of
+`domainevent`, which owns declaration and storage shape, and not part of `consent`, which is one of
+several future emitters ([research R1](./research.md#r1--where-the-reader-lives)).
+
+**Principle XV (coding standards)**: [contracts/observability.md](./contracts/observability.md)
+lists the one new span and the two new log records. No metric, no principal in a span, no cursor or
+parameter value in a record. The telemetry description file and the generated reference change with
+the span.
+
+**Result before Phase 0**: Pass. No violation.
+
+**Result after Phase 1 design**: Pass. The design added one port for the principal policy
+(`ports.PrincipalPolicy`, [research R3](./research.md#r3--how-the-service-learns-the-stored-form-of-a-principal)).
+It keeps the domain free of the telemetry adapter and needs no entry in Complexity Tracking.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/20261202-084134-activity-read-path/
+├── spec.md
+├── plan.md
+├── research.md
+├── data-model.md
+├── quickstart.md
+├── contracts/
+│   ├── activity-api.md
+│   ├── ports.md
+│   └── observability.md
+├── checklists/
+│   └── requirements.md
+└── tasks.md             # /speckit-tasks output, not created by this plan
+```
+
+### Source Code (repository root)
+
+```text
+adrs/20261207-134519-owner-scoped-activity-read.md
+api/enduser/openapi.yaml
+internal/ports/storage.go                               # DomainEventOwnerReader and its types
+internal/ports/principal_policy.go                      # new: PrincipalPolicy
+internal/adapters/telemetry/
+├── principal_handler.go                                # principalPolicyOwnerMatchable, PrincipalPolicy()
+└── principal_policy_test.go                            # new: guard test for the declaration
+internal/adapters/storage/factory.go                    # DomainEventOwners()
+internal/adapters/storage/memory/domain_event.go        # ListByPrincipal
+internal/adapters/storage/postgres/domain_event.go      # ListByPrincipal
+internal/domain/activity/                               # new package
+├── service.go
+├── cursor.go
+├── projection.go
+└── *_test.go
+internal/adapters/http/handlers/activity/               # new package
+├── list_handler.go
+└── list_handler_test.go
+internal/adapters/http/routing/enduser.go               # authRouter.Get("/me/activity", ...)
+internal/app/{builder.go,handlers.go}
+docs/api/enduser-api.md
+docs/configuration.md
+docs/reference/{telemetry-descriptions.yaml,telemetry.md}
+examples/config/domain-events.yaml
+charts/agentic-identity-broker/{values.yaml,README.md}
+ARCHITECTURE.md
+AGENTS.md, internal/AGENTS.md, internal/ports/AGENTS.md, internal/adapters/AGENTS.md
+tests/e2e/activity_read_path_test.go
+tests/e2e/fixtures/, tests/e2e/helpers/                 # memory-storage ledger configuration, seeding helper
+tests/integration/storage/contract/domain_event_owner_reader.go
+tests/integration/storage/domain_event_owner_reader_test.go        # memory
+tests/integration/storage/infra/domain_event_owner_reader_test.go  # PostgreSQL, query plan
+```
+
+**Structure Decision**: Single Go project in the existing hexagonal layout. The new packages are
+`internal/domain/activity` and `internal/adapters/http/handlers/activity`. Everything else extends
+existing files.
+
+## Delivery
+
+One branch and one pull request,
+[PR 675](https://github.com/zalando-incubator/agentic-identity-broker/pull/675). Commit reviewable
+groups of tests and implementation in the dependency order below. Tests precede the behavior that
+they exercise.
+
+## Implementation Phase Overview
+
+*`tasks.md` (from `/speckit-tasks`) holds the task breakdown.*
+
+| Phase | Purpose | Required? | Content for this feature |
+|-------|---------|-----------|--------------------------|
+| **Phase 0** | Pre-implementation refactoring | Skipped | none |
+| **Phase 1** | Setup: approvals | Customizable | Approval items ADR-ACTIVITY, API-ACTIVITY, SPEC-US3.6, DOC-ENABLED |
+| **Phase 2** | Design Preconditions | **MANDATORY** | OpenAPI change, glossary and architecture text, configuration descriptions, E2E tests for all 18 scenarios, compiling scaffold |
+| **Phase 2.7** | Entity Boilerplate | Skipped | none |
+| **Phase 2.5** | Foundational Infrastructure | Customizable | Read port in both adapters, storage contract tests, principal policy port and guard, cursor |
+| **Phase 3** | User Story 1 (P1) and User Story 2 (P1) | Customizable | Service, projection, handler, route, wiring |
+| **Phase 4** | User Story 3 (P2) | Customizable | Paging through the service and the handler |
+| **Phase 5** | User Story 4 (P3) | Customizable | Unavailable result and the start-time warning |
+| **Phase N** | Constitution Compliance verification | **MANDATORY** | Documents of research R15, `just check`, `just telemetry-doc`, the full gate |
+
+- [x] Phase 0 (refactoring): skip. The feature adds methods and packages. It restructures no existing code. The only touched production logic is one constant and one constructor beside `principalPolicy`.
+- [x] Phase 2.7 (entity boilerplate): skip. The feature adds no entity, no CRUD handler, and no repository for a new table. Phase 2 adds only the scaffold that the E2E file needs to compile, which is nothing beyond existing test helpers: the tests use HTTP and the existing `DomainEvents().Append` port.
+
+## Detailed Implementation Phases
+
+Each phase writes its tests before the behavior. Names follow [contracts/ports.md](./contracts/ports.md).
+
+### Phase 2: design preconditions
+
+**Entry**: ADR-ACTIVITY and API-ACTIVITY are approved. On approval, the ADR status changes to
+`Accepted` in the ADR file and in both indexes, in this pull request (Principle II).
+
+1. Write the operation, the schemas, and the examples into `api/enduser/openapi.yaml` and raise
+   the version to `2.1.0`.
+2. Add the glossary terms and the section 4.3 text to `ARCHITECTURE.md`, with the end-user
+   pagination convention. Add the terms to the `AGENTS.md` glossary.
+3. Extend the description of `domain_events.enabled` in `docs/configuration.md`,
+   `examples/config/domain-events.yaml`, and the chart.
+4. Write `tests/e2e/activity_read_path_test.go` with all 18 scenarios, the memory-storage ledger
+   configuration fixture, and the seeding helper.
+
+**Exit**: The E2E file compiles. Every scenario except US1.4 fails on a real assertion (see the
+E2E Red Phase item). No production code of the feature exists.
+
+### Phase 2.5a: read port and adapters
+
+Add `DomainEventOwnerReader` and its types to `internal/ports/storage.go`. Write the shared contract
+`tests/integration/storage/contract/domain_event_owner_reader.go` first, then implement
+`ListByPrincipal` in the memory adapter and in the PostgreSQL adapter, and add the accessor
+`DomainEventOwners()`.
+
+The contract covers: literal principal comparison (case, `%`, `_`, surrounding spaces), rows
+without a principal, the event filter, an empty event list, descending order with equal instants,
+the exclusive position, the limit, input validation, and isolation of returned attributes.
+The PostgreSQL test also covers the storage span, the read timeout, a transaction in the context,
+and the query plan of [research R7](./research.md#r7--postgresql-query-and-index): the plan uses
+`idx_domain_events_principal` and has no sort node.
+
+**Exit**: The contract passes for memory in `just test-integration` and for PostgreSQL in
+`just test-integration-infra`.
+
+### Phase 2.5b: principal policy port
+
+Add `ports.PrincipalPolicy`. In `internal/adapters/telemetry`, add the constant
+`principalPolicyOwnerMatchable` next to `principalPolicy`, the constructor `PrincipalPolicy()`, and
+the guard test (SR-006). The guard fails when the constant is `true` and the policy changes any
+value of its table of principals.
+
+**Exit**: The guard passes for the identity policy and fails in a test that swaps in a
+lower-casing policy while the declaration stays `true`.
+
+### Phase 2.5c: cursor
+
+Implement the position, its encoding, and its strict parser in `internal/domain/activity`
+([data-model.md](./data-model.md#activity-cursor)). Table tests cover the round trip, every length
+other than 34, non-canonical base64url, padding, an unknown version, and a fuzz target that never
+panics and never accepts a value that does not re-encode to itself.
+
+**Exit**: Cursor tests pass. Phases 2.5a, 2.5b, and 2.5c are independent of each other.
+
+### Phase 3: User Stories 1 and 2 — own events only, documented fields only
+
+Implement `activity.Service` with eligibility at construction, the availability check, the
+ownership rendering, and the projection of `consent.grant.revoked` with its reference rules. Then
+the handler, the route, and the builder wiring.
+
+Service tests use local doubles of the two ports. They cover every row of the projection table,
+each reference rule of FR-022, the not-owner-visible and the not-declared branch of FR-009, and that
+only eligible identifiers and the rendered principal reach the port. Handler tests cover each row
+of the status table, the strict query parsing, and the log record of a failed read. A builder test
+covers construction for both storage backends and the failure when the accessor is nil.
+
+**Exit**: US1.1 to US1.6 and US2.1 to US2.5 pass. The two stories ship together: no commit serves
+entries without the ownership and eligibility rules.
+
+### Phase 4: User Story 3 — paging
+
+Add the limit rules, the lookahead read of limit + 1, and `next_cursor` to the service and the
+handler. Service tests cover the default, the bounds, the cursor exactly when a further eligible
+record exists, and a cursor from stored values.
+
+**Exit**: US3.1 to US3.6 pass.
+
+### Phase 5: User Story 4 — unavailable
+
+Return `ErrUnavailable` when the ledger is disabled or the policy is not owner-matchable, before
+any read. Log `activity is unavailable` one time at start for the policy case. The route stays
+registered in both cases, behind the principal middleware, so `401` precedes `404`.
+
+**Exit**: US4.1 passes. A service test covers the policy case, which no E2E scenario can reach
+with the production policy.
+
+### Phase N: compliance
+
+Complete the documents of [research R15](./research.md#r15--documents-that-change), including
+`docs/api/enduser-api.md`, the package maps, and the port catalogue. Add the span description and
+run `just telemetry-doc`. Run `just check`, the matching test recipes, the
+[quickstart](./quickstart.md), and the full gate of `CONTRIBUTING.md`. Check that the final ADR
+and the code agree. Report every container-backed check that did not run.
+
+**Exit**: All 18 scenarios pass, the storage contract passes on both adapters, and the compliance
+checks are complete. The feature includes no second event, no filter, no UI, and no
+administrator read.
+
+### Dependencies
+
+Phase 2 precedes everything. Phases 2.5a to 2.5c are independent. Phase 3 needs all three. Phases 4
+and 5 need Phase 3 and are independent of each other. Phase N is last.
+
+## Testing Strategy
+
+### End-to-End (E2E) Acceptance Tests
+
+**Test Location**: `tests/e2e/activity_read_path_test.go`
+
+**Framework**: Ginkgo/Gomega BDD framework following patterns in [tests/e2e/README.md](../../tests/e2e/README.md)
+
+**Test Organization**: `Describe("Activity read path")` → one `Context` for each user story and
+precondition (ledger enabled, ledger disabled) → one `It` for each scenario.
+
+**Scenario Mapping**:
+
+| Spec Scenario | Test Description | Data |
+|---|---|---|
+| US1.1 | `It("returns the revocation with IDs and recorded names after the grant is gone")` | Real revocation through the consent API |
+| US1.2 | `It("returns only the documented members of the entry")` | Real revocation; the raw body is searched for every excluded value |
+| US1.3 | `It("returns an empty list without a cursor when the user has no events")` | None |
+| US1.4 | `It("returns 401 without event data when no user is authenticated")` | Real revocation, request without principal |
+| US1.5 | `It("keeps the recorded agent name after the agent is renamed and deleted")` | Real revocation, then Admin API rename and delete |
+| US1.6 | `It("returns an entry without references when none were recorded")` | Seeded occurrence without `references` |
+| US2.1 | `It("returns only the reader's own revocation")` | Real revocations of two users |
+| US2.2 | `It("rejects a request that names another user")` | Real revocations of two users |
+| US2.3 | `It("returns neither an event without a principal nor one with a different-case principal")` | Seeded occurrences |
+| US2.4 | `It("hides an event that is not a supported activity event")` | Seeded occurrence with another identifier |
+| US2.5 | `It("returns only the valid reference of a supported type")` | Seeded occurrence with three references |
+| US3.1 | `It("returns each entry one time when the cursor is followed to the end")` | Seeded occurrences at set instants |
+| US3.2 | `It("pages events of the same instant in descending ID order")` | Seeded occurrences with one instant |
+| US3.3 | `It("fills the page with eligible events only")` | Seeded eligible and hidden occurrences |
+| US3.4 | `It("keeps isolation on every page and for a cursor of another user")` | Seeded occurrences of two users |
+| US3.5 | `It("returns the same second page after a new revocation")` | Seeded occurrences, then a real revocation |
+| US3.6 | `It("rejects a cursor that cannot be read and a limit outside 1 to 100")` | Seeded occurrence; a table of values inside the one `It` |
+| US4.1 | `It("returns 404 without event data when the ledger is disabled")` | Seeded occurrence, ledger disabled |
+
+Line numbers are added when the file exists (Phase 2).
+
+**Red Phase Requirements**: As in the plan template. No `XIt`, `PIt`, or `Skip()`. Assertions
+target the status, the decoded body, the raw body for values that must be absent, and the
+`next_cursor` member.
+
+**Test Data Strategy**:
+
+- Existing fixtures for agents, permission sets, services, grants, and principals from
+  `tests/e2e/fixtures/`.
+- New fixture: a configuration with in-memory storage and `domain_events.enabled` set by a
+  parameter. The existing `DomainEventConfig` fixture is PostgreSQL only.
+- Scenarios that need an occurrence that a real revocation cannot produce (no principal, another
+  identifier, set instants, hidden or malformed references) seed it through the production port
+  `DomainEvents().Append` of the storage adapter that the test passes to the builder. A new helper
+  in `tests/e2e/helpers/` builds such an occurrence. No test-only production API is added.
+- US4.1 seeds through the same port and starts the broker with the ledger disabled.
+
+**Test Execution Flow**:
+
+1. **Phase 2**: Write the 18 scenarios with detailed expectations.
+2. **Verify Red Phase**: `ginkgo -v --focus "Activity read path" ./tests/e2e/`. The scenarios fail on their assertions, except US1.4 as stated above.
+3. **Implementation**: Phases 2.5 to 5.
+4. **Verify Green Phase**: The scenarios turn green by story, with unchanged assertions.
+
+**Bootstrap Strategy**:
+
+- Production bootstrap through `tests/e2e/bootstrap/`, in-memory storage, a fresh server and
+  storage for each test. No container. The scenarios run in `just test-e2e-backend`.
+- US1.5 needs the admin server beside the end-user server (the dual-server pattern of
+  `tests/e2e/AGENTS.md`).
+
+**Helper Utilities**:
+
+- Custom matchers: none. Gomega matchers on the decoded body are enough.
+- HTTP helpers: the existing `AuthenticatedGET` and `DirectRequest`.
+- Mock services: none.
+
+### Unit & Integration Tests
+
+**Unit Tests**:
+
+- `internal/domain/activity/*_test.go`: eligibility, availability, limit, cursor, projection, references, and the port call.
+- `internal/adapters/http/handlers/activity/list_handler_test.go`: status mapping, strict query parsing, response form, log record.
+- `internal/adapters/telemetry/principal_policy_test.go`: the owner-matchable guard.
+- `internal/adapters/storage/memory`: same-package tests for snapshot isolation.
+- `internal/app`: builder wiring.
+- Strategy: TDD. Write each test first and see it fail.
+
+**Integration Tests**:
+
+- `tests/integration/storage/contract/domain_event_owner_reader.go`: one contract for both adapters (FR-018).
+- `tests/integration/storage/domain_event_owner_reader_test.go`: memory, self-contained.
+- `tests/integration/storage/infra/domain_event_owner_reader_test.go`: PostgreSQL through testcontainers, with the span and the query plan.
+
+**Requirements without an E2E scenario** (covered by the tests above):
+
+| Requirement | Test |
+|---|---|
+| FR-007, SR-006: policy not owner-matchable | Service test and the telemetry guard test |
+| FR-009: declared but not owner-visible | Service test with supplied definitions |
+| FR-012: form checks of each attribute | Projection table tests |
+| FR-018: adapter parity | Storage contract on both adapters |
+| FR-020: storage failure gives `500` and no partial page | Handler test with a failing service |
+
+**Test Coverage Goals**:
+
+- Unit tests: every branch of the service, the cursor parser, the projection, and the handler.
+- Integration tests: `ListByPrincipal` on both adapters.
+- E2E tests: 100% of the 18 acceptance scenarios (Principle XIII).
+- Frontend E2E: not applicable.
+
+## Complexity Tracking
+
+No violation. The table is empty.

@@ -184,8 +184,8 @@ so this story follows the first two.
    of her history, **When** she revokes another grant and then reads with the cursor from the
    first page, **Then** the second page is the same as it would be without the new event.
 6. **US3.6 — Invalid paging input is rejected**: **Given** a signed-in user, **When** the request
-   carries a cursor that the broker did not issue, or a limit that is not an integer from 1 to
-   100, **Then** the response is `400` and contains no event data.
+   carries a cursor value that the broker cannot read, or a limit that is not an integer from 1
+   to 100, **Then** the response is `400` and contains no event data.
 
 ---
 
@@ -438,7 +438,7 @@ Content-Type: application/json
 
 Bob's event lies between the two pages in time. It is on neither page.
 
-**Step 3 — 10:31:00: a client sends a cursor that the broker did not issue**
+**Step 3 — 10:31:00: a client sends a cursor value that the broker cannot read**
 
 ```http
 GET /api/me/activity?cursor=not-a-cursor HTTP/1.1
