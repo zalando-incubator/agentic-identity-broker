@@ -630,6 +630,21 @@ and `scheme` from `server.enduser.public_url`), `version`, `parsed_path`, `parse
 content type. A query string that does not parse returns `400 invalid_request` when an OPA rule
 is reached, and later rules do not run. The `authorization`, `proxy-authorization`, and
 `cookie` headers are removed.
+
+**Differences from the ExtProc input.** The broker builds this envelope itself; it is not the
+Envoy plugin's request mapping. A policy written for ExtProc may need changes:
+
+| Input field | ExtProc | Broker impersonation |
+| --- | --- | --- |
+| `attributes.request.http.path` | Path and query string (`/mcp?a=1`) | Path only (`/oauth2/token`); read the query from `parsed_query` |
+| `attributes.request.http.headers` | Every request header except pseudo-headers | Also without `authorization`, `proxy-authorization`, and `cookie` |
+| `attributes.request.http.host`, `scheme` | From the request | From `server.enduser.public_url` |
+| `attributes.request.http.body` | The raw request body | Absent |
+| `parsed_body` | The decoded JSON body | The form without credential parameters; `null` for other content types |
+| `type` | `mcp_tool_call`, `mcp_method`, `mcp_headers_only`, or `unknown` | `impersonation` |
+| `mcp` | MCP request fields | Absent |
+| `context` | Grant context | The validated impersonation members above |
+
 **Other headers, `parsed_query`, and `parsed_body` are unvalidated caller data**: base identity
 and target decisions on `context`, which only validated values populate. ExtProc's grant-context
 members (`principal`, `resource`, `grant`, `permission_sets`, `granted_permission_sets*`,
