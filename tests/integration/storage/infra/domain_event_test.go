@@ -416,9 +416,10 @@ func TestDomainEventPostgresGetReferences(t *testing.T) {
 	require.NoError(t, store.PermissionSets().Create(ctx, ps))
 
 	agent := &storage.Agent{
-		ID:          agentID,
-		DisplayName: "Travel Assistant",
-		Description: "Books travel",
+		ID:                 agentID,
+		DisplayName:        "Travel Assistant",
+		Description:        "Books travel",
+		ConsentGranularity: storage.ConsentGranularityServices,
 		PermissionSets: []storage.AgentPermissionSetEntry{
 			{PermissionSetID: psID, RequirementType: storage.RequirementTypeMandatory},
 		},
