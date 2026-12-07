@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -188,7 +189,6 @@ func startAgentgatewayWithTokenExchange(ctx context.Context, brokerURL string, m
 	}
 
 	container, err := startContainerWithRetry(ctx, newRequest)
-	DeferCleanup(terminateContainer, container)
 	Expect(err).ToNot(HaveOccurred(), "failed to start agentgateway container")
 
 	endpoint, err := container.PortEndpoint(ctx, "4000/tcp", "http")
@@ -199,27 +199,53 @@ func startAgentgatewayWithTokenExchange(ctx context.Context, brokerURL string, m
 // startContainerWithRetry absorbs transient container start failures: an image pull, the sshd
 // tunnel that HostAccessPorts needs, or a readiness wait on a loaded runtime. newRequest builds a
 // fresh request for each attempt because the request's file readers are consumed on use.
+// Every attempt's container stays registered for cleanup, because the reaper may be disabled:
+// a failed attempt that its immediate termination could not remove is terminated again then.
 func startContainerWithRetry(ctx context.Context, newRequest func() testcontainers.GenericContainerRequest) (testcontainers.Container, error) {
 	var attemptErrs []error
 	for attempt := 1; attempt <= agentgatewayStartAttempts && ctx.Err() == nil; attempt++ {
 		container, err := testcontainers.GenericContainer(ctx, newRequest())
+		DeferCleanup(func() error { return terminateContainer(container) })
 		if err == nil {
 			return container, nil
 		}
 		attemptErr := fmt.Errorf("attempt %d of %d: %w\ncontainer log:\n%s", attempt, agentgatewayStartAttempts, err, containerStartupLog(container))
+		if terminateErr := terminateContainer(container); terminateErr != nil {
+			attemptErr = errors.Join(attemptErr, terminateErr)
+		}
 		_, _ = fmt.Fprintln(GinkgoWriter, attemptErr)
 		attemptErrs = append(attemptErrs, attemptErr)
-		if terminateErr := terminateContainer(container); terminateErr != nil {
-			attemptErrs = append(attemptErrs, terminateErr)
-		}
 	}
 	return nil, errors.Join(append(attemptErrs, ctx.Err())...)
 }
 
+// terminateContainer bounds stop, hooks and removal by one deadline; TerminateContainer applies
+// its context to the stop step only. A container that is already gone is not an error.
 func terminateContainer(container testcontainers.Container) error {
+	if container == nil {
+		return nil
+	}
 	cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return testcontainers.TerminateContainer(container, testcontainers.StopContext(cleanupCtx))
+	if err := container.Terminate(cleanupCtx); err != nil && !isRemovedContainerError(err) {
+		return fmt.Errorf("terminate container: %w", err)
+	}
+	return nil
+}
+
+// isRemovedContainerError reports whether every error from Terminate says that the container no
+// longer exists or that its removal is already in progress.
+func isRemovedContainerError(err error) bool {
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		for _, joinedErr := range joined.Unwrap() {
+			if !isRemovedContainerError(joinedErr) {
+				return false
+			}
+		}
+		return true
+	}
+	return cerrdefs.IsNotFound(err) || (cerrdefs.IsConflict(err) && strings.Contains(err.Error(), "is already in progress"))
 }
 
 func containerStartupLog(container testcontainers.Container) string {
