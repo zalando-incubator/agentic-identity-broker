@@ -158,9 +158,35 @@ HTTP/1.1 400 Bad Request
 
 Both descriptions are general on purpose. They do not say which check failed.
 
+A subject token that is a JWT can still be unacceptable. The error is `invalid_grant` when the
+token has expired, is not yet valid, comes from an issuer or names an audience that the broker
+does not expect, or has a signature that does not verify. The same faults in a ClientAssertion
+give `invalid_client`. `example:token-exchange.subject.rejected-credentials`
+
+An administrator can give ClientAssertions their own key set with
+`token_exchange.client_assertion.jwks_uri`. The broker then verifies a ClientAssertion with those
+keys, also when its issuer is the upstream authorization server that signs the subject tokens. `example:token-exchange.gateway.dedicated-keys`
+
 An administrator can add a **CEL Expression** that decides which gateways may exchange tokens. The
 broker checks the expression when it starts. It does not start with an expression that does not
 compile. `example:token-exchange.policy.invalid-expression`
+The expression can read the claims of the ClientAssertion as `client_assertion`, the claims of the
+subject token as `subject_token`, and values of the request such as `request.resource`. `example:token-exchange.policy.inputs`
+When the expression gives `false` for a gateway, the exchange ends with the error
+`access_denied`. `example:token-exchange.policy.denied`
+
+### Which claims name Alice and the agent
+
+Two more CEL Expressions tell the broker which claims of the subject token name the Principal and
+the agent. In these examples they are `subject_token.sub` and `subject_token.azp`. An
+administrator can select other claims, for example `subject_token.preferred_username` for the
+Principal or `subject_token.client_id` for the agent. `example:token-exchange.identity.custom-expressions`
+
+An upstream authorization server can put its own client ID for the agent into `azp`, not the
+agent's UUID. With the agent expression `resolveAgentIdByClientId(subject_token.azp)`, the broker
+finds the agent that is registered with that client ID. `example:token-exchange.identity.agent-by-client-id`
+This function does not exist when several agents share one upstream client. The broker does not
+start with an expression that uses it then. `example:token-exchange.identity.client-id-lookup-unavailable`
 
 ### When the broker issues the subject token
 
@@ -169,6 +195,11 @@ server. A token that the broker issued to the Research Assistant for Alice is th
 token. `example:token-exchange.subject.locally-issued` The gateway still has to prove its own
 identity with a ClientAssertion from an external issuer. A token that the broker issued is not
 accepted as a ClientAssertion, and the answer is `401` with `invalid_client`. `example:token-exchange.gateway.local-assertion-rejected`
+
+In hybrid mode the broker issues tokens and also accepts the tokens of an upstream authorization
+server. It then accepts both as subject tokens: a token from the upstream `example:token-exchange.subject.hybrid-upstream`
+and a token that it issued itself. `example:token-exchange.subject.hybrid-local`
+A token that the broker issued is still not a ClientAssertion. `example:token-exchange.gateway.hybrid-local-assertion-rejected`
 
 ## No grant, no token
 
@@ -204,6 +235,22 @@ The answer is the same in two more situations:
 - Alice has a grant for this agent, but it does not include GitHub. The broker decides this before
   it reads the stored tokens: it sends no request to GitHub, even when the stored access token has
   expired. `example:token-exchange.grant.excludes-service`
+
+### The scopes that the exchange needs
+
+The grant also decides which scopes the exchange needs at the service. The broker collects the
+scopes of the service from every permission set that Alice granted with the service included. If
+the agent's **ServiceRequirement** for the service names scopes, the broker keeps only those. `example:token-exchange.scope.union-within-requirement`
+It keeps all collected scopes when the requirement asks for all scopes or when the agent has no
+ServiceRequirements. `example:token-exchange.scope.no-limit`
+
+The gateway gets the same `403 access_denied` answer in two more situations:
+
+- The agent has ServiceRequirements, but none for the requested service. `example:token-exchange.scope.requirement-excludes-service`
+- No granted scope is among the scopes that the requirement names. `example:token-exchange.scope.no-common-scope`
+
+Alice's UserSession must hold every scope that the exchange needs. When it does not, the error is
+`invalid_grant` with status `400` and the sign-in link of the next section. `example:token-exchange.scope.session-insufficient`
 
 ## A grant without a usable session
 
@@ -334,6 +381,16 @@ HTTP/1.1 500 Internal Server Error
 }
 ```
 
+## What the broker records
+
+The answers to the gateway are general. The detail is for operators. For each exchange the broker
+writes one log record and one trace span. Both name the outcome, the service, the agent, and the
+grant, and the log record has the trace ID of the request. `example:token-exchange.diagnostics.one-record`
+For a failed exchange they also name the reason. When the grant does not include the service,
+`token_exchange.failure_detail` is `grant_service_omitted`, `token_exchange.failure_stage` is
+`grant_authorization`, and `token_exchange.recovery_action` is `reconsent`. `example:token-exchange.diagnostics.denial`
+`docs/reference/token-exchange.md` lists every value.
+
 ## What the gateway does with each answer
 
 | Answer | Meaning | Who acts |
@@ -348,17 +405,13 @@ HTTP/1.1 500 Internal Server Error
 
 ## Not yet on this page
 
-- How the scopes in `scope` follow from the granted permission sets and the agent's service
-  requirements, and the denial when the stored session does not cover them.
-- The rules of the CEL Expression for gateways: the claims and request values that it can read,
-  and the denial when it evaluates to false. No acceptance scenario shows a denied gateway.
-- The configurable expressions that read the Principal and the agent from the subject token, and
-  agents that are found by their client ID.
-- Hybrid mode, where upstream-issued and broker-issued subject tokens are both accepted.
-- A dedicated key source for ClientAssertions. Trust-anchor key sources have their own page.
-- Diagnostic logs and telemetry of an exchange.
-- Subject tokens that are expired, come from another issuer, or lack a required claim.
+- How the `scope` member of a success response relates to the scopes that the exchange needs.
+- The HTTP answer for a gateway that the CEL Expression denies. No acceptance scenario shows a
+  denied gateway; a unit test proves only the error code.
+- A subject token that lacks a claim that one of the expressions reads. The scenarios show only
+  that the exchange fails, not which answer the gateway gets.
 
+Inline and file key sets for ClientAssertions are on the page about trust anchors.
 Minting a broker token for a user or an agent with `audience=` is impersonation and has its own
 page. The gateway filter that calls this endpoint for each request also has its own page.
 
@@ -366,8 +419,10 @@ page. The gateway filter that calls this endpoint for each request also has its 
 
 The behavior on this page was decided in `specs/013-token-exchange/spec.md`,
 `specs/019-permission-sets/spec.md`, `specs/023-extproc-mcp-elicitation/spec.md`,
-`specs/026-extproc-approval-sync/spec.md`, `specs/029-proactive-token-refresh/spec.md`, and
+`specs/021-multi-agent-clientid/spec.md`, `specs/026-extproc-approval-sync/spec.md`,
+`specs/029-proactive-token-refresh/spec.md`, `specs/032-aggregated-jwks/spec.md`, and
 `adrs/044-service-specific-session-recovery-url.md`. The contract is `api/enduser/openapi.yaml`.
 The scenarios are in `tests/e2e/token_exchange_test.go`, `tests/e2e/grant_diagnostics_test.go`,
-`tests/e2e/session_reliability_test.go`, `tests/e2e/proactive_token_refresh_test.go`, and
-`tests/e2e/local_token_exchange_e2e_test.go`.
+`tests/e2e/session_reliability_test.go`, `tests/e2e/proactive_token_refresh_test.go`,
+`tests/e2e/local_token_exchange_e2e_test.go`, and `tests/e2e/hybrid_token_exchange_e2e_test.go`.
+The unit tests are in `internal/domain/tokenexchange/`.

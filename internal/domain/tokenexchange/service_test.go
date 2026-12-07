@@ -1120,6 +1120,7 @@ func TestResolveEffectiveScopes_SRCeiling(t *testing.T) {
 }
 
 func TestResolveEffectiveScopes_RequireAllScopes(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.scope.no-limit")
 	t.Parallel()
 
 	svcA := id.NewServiceID()
@@ -1316,6 +1317,7 @@ func TestResolveEffectiveScopes_NonSRServiceExcluded(t *testing.T) {
 }
 
 func TestResolveEffectiveScopes_EmptySRCeiling_UsesPS(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.scope.no-limit")
 	t.Parallel()
 
 	// Agent with no service requirements — srCeiling will be empty.

@@ -20,6 +20,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -80,6 +81,7 @@ func seedActiveSession(t *testing.T, repo ports.UserSessionRepository, principal
 // - Grant revocation (empty tokens)
 // - Validation (T077)
 func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
+	evidence.ForTest(t, "consent-and-delegation.grant.end-date")
 	// Setup real repositories
 	agentRepo := memory.NewAgentRepository()
 	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
@@ -635,6 +637,7 @@ func TestGrantsIntegration_Validation(t *testing.T) {
 // TestGrantsIntegration_FR020_UnconnectedServices tests that submitting a grant
 // with included services that have no active OAuth2 session returns HTTP 400 (FR-020).
 func TestGrantsIntegration_FR020_UnconnectedServices(t *testing.T) {
+	evidence.ForTest(t, "consent-and-delegation.grant.unconnected-provider-refused")
 	agentRepo := memory.NewAgentRepository()
 	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
 	grantRepo := memory.NewUserGrantRepository()

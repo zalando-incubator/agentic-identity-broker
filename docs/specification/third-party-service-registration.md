@@ -92,6 +92,18 @@ Three details are worth noticing:
 - The response never returns the secret. It shows the word `REDACTED` in its place.
 - `discovery.enable_discovery` is `false`, so the broker uses the two endpoints exactly as given.
 
+The administrator can read one service with `GET /api/services/…` `example:third-party-service-registration.service.read` and
+all services with `GET /api/services`. `example:third-party-service-registration.service.list`
+`DELETE /api/services/…` removes a service and answers `204 No Content`. When the store reports
+that other records still refer to the service, the answer is `409 Conflict`. `example:third-party-service-registration.service.delete`
+The PostgreSQL store reports that for a service that an agent requires, that a permission set or
+an active grant names, or that has a user session, and it keeps the service. `example:third-party-service-registration.service.delete-in-use`
+
+With `"enable_discovery": true` and no resource address, the broker reads the two endpoints from
+the issuer's metadata at `/.well-known/oauth-authorization-server` `example:third-party-service-registration.discovery.manual-well-known`
+or from the address in `discovery.metadata_url`. The service keeps the client ID and the secret
+that the administrator sent. `example:third-party-service-registration.discovery.manual-metadata-url`
+
 ## The flavor says which dialect the provider speaks
 
 Providers differ in details, for example in the form of the credential. The field `oauth2_flavor`
@@ -107,6 +119,16 @@ The `google` flavor changes what the credential is. The administrator sends a Go
 account key, a JSON document, in `client_secret` and sends no `client_id`. The broker takes the
 client ID from that document, and it redacts the document in responses like any other
 secret. `example:third-party-service-registration.flavor.google`
+The broker checks the key before it stores anything. Each of these requests is refused with
+`400 Bad Request`:
+
+- The value is not JSON. `example:third-party-service-registration.flavor.google-not-json`
+- The `type` of the key is not `service_account`. `example:third-party-service-registration.flavor.google-wrong-type`
+- `client_id` or `private_key` is empty. The message names the field. `example:third-party-service-registration.flavor.google-missing-field`
+- The key is larger than 32 KB. `example:third-party-service-registration.flavor.google-size-limit`
+- The host of `issuer_uri` differs from the host of the key's `token_uri`. `example:third-party-service-registration.flavor.google-issuer-host`
+
+Without an `issuer_uri`, the token endpoint is the `token_uri` of the key. `example:third-party-service-registration.flavor.google-token-uri`
 
 The credential must always fit the flavor. An update that changes a `standard` service to
 `google` but carries a plain-text secret is refused with `400 Bad Request`. `example:third-party-service-registration.flavor.change-revalidates`
@@ -208,6 +230,12 @@ The same step has more forms:
 A second service, *Google*, owns `https://shared.example.test/resource`. GitHub cannot claim the
 same address. The request is refused with `409 Conflict`, and neither set
 changes. `example:third-party-service-registration.protected-resources.owned-elsewhere`
+When two services claim the same new address at the same moment, exactly one of them
+succeeds. `example:third-party-service-registration.protected-resources.concurrent-claim`
+
+Each add, removal, and rename writes an audit event, also when the broker refuses the request.
+The event holds the normalized URI, or `null` when the submitted value is not a valid URI. It
+never holds the raw input. `example:third-party-service-registration.protected-resources.audit`
 
 ### Removing a resource takes effect at once
 
@@ -324,6 +352,28 @@ The scenario checks exactly this sequence. The result:
   that it hosts, and it registers no other client. `example:third-party-service-registration.discovery.client-selection`
   The page "Broker credentials at a third-party service" describes that choice.
 
+The broker looks for metadata in a fixed order and stops at the first document:
+
+- For the resource: the address in the resource's `WWW-Authenticate` challenge, if there is
+  one. `example:third-party-service-registration.discovery.order-challenge` Otherwise the well-known address that includes the
+  path of the resource, before the one at the root of the host. `example:third-party-service-registration.discovery.order-path-first`
+- For an issuer with a path such as `/tenant`: `/.well-known/oauth-authorization-server/tenant`,
+  then `/.well-known/openid-configuration/tenant`, then
+  `/tenant/.well-known/openid-configuration`. `example:third-party-service-registration.discovery.order-issuer-metadata`
+
+The administrator can choose another token audience by sending `authorization_params.resource`.
+The broker stores it apart from `discovery.resource_url` `example:third-party-service-registration.discovery.explicit-audience`
+and keeps it when a later update repeats discovery without it. `example:third-party-service-registration.discovery.audience-kept-on-refresh`
+An audience that is not an absolute URI is refused with `400 Bad Request` before the broker
+contacts anything. `example:third-party-service-registration.discovery.invalid-audience`
+
+Tokens that users already hold were issued for the old audience. While a user is connected, an
+update that would change the audience is therefore refused with `409 Conflict` and the message
+`resource_change_requires_no_sessions`. The service and the session stay as they
+were. `example:third-party-service-registration.discovery.audience-change-needs-no-sessions`
+A connection that a user started before the audience changed fails at the callback with
+`invalid_state`, and the broker does not exchange its code. `example:third-party-service-registration.discovery.old-audience-callback`
+
 ### When the resource names two issuers
 
 The resource `https://shared.example.test/mcp` accepts tokens from two authorization servers. The
@@ -406,15 +456,10 @@ as before, and Alice's token can still be refreshed.
   document, dynamic registration, and mounted files. See "Broker credentials at a third-party
   service".
 - Canonical IDs of services. See "Resource identifiers".
-- Reading, listing, and deleting a service, and the rule that a service in use cannot be deleted.
-- The remaining validation rules of the `google` flavor, such as required fields and the size
-  limit of the service account key.
-- Discovery of endpoints from a `discovery.metadata_url` or from the issuer's well-known address
-  for a service that is registered by hand.
-- The order in which the broker tries metadata locations, the handling of an explicit token
-  audience, and what happens to connected sessions when the audience changes.
-- The audit events for changes to protected resources, and the guarantee that parallel changes
-  to one service do not overwrite each other. No acceptance scenario on this page proves them.
+- The guarantee that parallel changes to different protected resources of one service do not
+  overwrite each other. No test makes such changes in parallel.
+- The refusal to delete a service in use, seen through the admin API on a running broker. Only
+  storage and handler tests prove the parts.
 
 ## Sources
 
@@ -429,6 +474,9 @@ The scenarios are in `tests/e2e/oauth2_provider_flavor_test.go`,
 `tests/e2e/provider_authorization_params_test.go`,
 `tests/e2e/service_protected_resources_test.go`, `tests/e2e/token_exchange_test.go`,
 `tests/e2e/thirdparty_protected_resource_discovery_test.go`,
+`tests/e2e/thirdparty_protected_resource_dcr_test.go`,
 `tests/e2e/thirdparty_protected_resource_rejection_test.go`,
 `tests/e2e/thirdparty_protected_resource_status_test.go`, and
-`tests/integration/service_credential_source_api_test.go`.
+`tests/integration/service_credential_source_api_test.go`. Unit tests under
+`internal/adapters/http/handlers/admin/`, `internal/adapters/storage/`, and
+`internal/domain/storage/` prove the claims that no scenario covers.

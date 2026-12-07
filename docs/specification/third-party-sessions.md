@@ -92,6 +92,12 @@ redirect. `example:third-party-sessions.connect.provider-denies`
 A callback whose `state` the broker cannot decrypt is answered the same way, with
 `error=invalid_state`. `example:third-party-sessions.connect.invalid-state`
 
+A `state` is valid only for the user who started the login and for one service. When another user
+completes the callback with Alice's `state`, the broker answers `403 Forbidden`. When the callback
+of another service receives it, the answer is `400 Bad Request`. In both cases the broker stores
+no session. `example:third-party-sessions.connect.state-other-user`
+The broker also refuses a callback whose `state` has expired, and it creates no session. `example:third-party-sessions.connect.state-expired`
+
 ### One session per user and service
 
 Alice has at most one session with GitHub. When she logs in again, the broker replaces the tokens
@@ -202,6 +208,10 @@ describes only what happens to the session.
   the configured refresh lookahead of five minutes. A token exchange returns the current token at
   once. The broker refreshes the session in the background, and a later exchange returns the new
   token. The provider is asked once. `example:third-party-sessions.refresh.near-expiry`
+  The setting `token_refresh.background_workers` limits how many background refreshes run at the
+  same time. Here it is one. While that refresh waits for the provider, an exchange for a second
+  due session also returns its current token at once. The broker does not refresh that session
+  and logs the event `session.oauth2.proactive_refresh_dropped`. `example:third-party-sessions.refresh.background-limit`
 - **The access token has expired.** The broker refreshes the session during the exchange, stores
   the new tokens, and returns the new access token. `example:third-party-sessions.refresh.expired`
 - **Alice asks for it.** The Refresh button calls
@@ -209,6 +219,15 @@ describes only what happens to the session.
   the stored refresh token to the provider and answers with the updated session summary. `example:third-party-sessions.refresh.manual`
   For a session without a refresh token the answer is `409 Conflict` with the error
   `refresh_unavailable`. `example:third-party-sessions.refresh.manual-unavailable`
+
+The broker logs each successful refresh as the event `session.oauth2.token_refreshed`, with the
+session, its user, and the trigger: `on-demand`, `background`, or `sweep`. The scenario for the
+expired token shows the event with `on-demand`. `example:third-party-sessions.refresh.expired`
+
+At shutdown the broker accepts no new background refresh. It waits for a refresh that is storing
+new tokens, so that a rotated refresh token is not lost. `example:third-party-sessions.refresh.shutdown`
+When the time allowed for shutdown is over first, the broker cancels the request to the provider,
+and the stored tokens stay as they were. `example:third-party-sessions.refresh.shutdown-deadline`
 
 ## When the provider rejects the refresh token
 
@@ -279,7 +298,8 @@ HTTP/1.1 200 OK
 The sweep refreshed the two due sessions and did not touch the other two. `page_size` is only the
 size of the pages in which the broker reads candidates; here each page holds one session, and the
 sweep still finds both. The answer comes when the sweep is finished. The broker logs each sweep
-once, with the operator as the actor. `example:third-party-sessions.sweep.due-sessions`
+once, with the operator as the actor. Each `session.oauth2.token_refreshed` event of the sweep
+names the user of the session and the operator as the actor. `example:third-party-sessions.sweep.due-sessions`
 
 ### Preview with a dry run
 
@@ -305,13 +325,29 @@ HTTP/1.1 200 OK
 }
 ```
 
+### Requests that the broker refuses
+
+The broker answers `400 Bad Request` with the error `invalid request body` and starts no sweep
+when the request has an unknown property, a `page_size` of zero, or a `lookahead_duration` that is
+not a positive ISO 8601 duration of fixed length. `PT10M` and `P1D` are valid; `5m`, `P1M`, and
+`PT0S` are not. `example:third-party-sessions.sweep.invalid-request`
+A `page_size` above 1000 is refused before the broker reads any session. Without a `page_size`,
+the sweep reads pages of the configured size, which is 100 by default. `example:third-party-sessions.sweep.request-bounds`
+
+A sweep needs an operator identity. A request that reaches the sweep without a Principal gets
+`500 Internal Server Error` with the error `server_misconfiguration`, and no sweep starts. `example:third-party-sessions.sweep.no-operator`
+
 ### What the sweep cannot refresh
 
 - **No refresh token.** An expired session without a refresh token counts under `failed`, and the
   sweep continues with the next session. The session stays as it is, so every later sweep counts
-  it again until its user logs in or terminates it. `example:third-party-sessions.sweep.no-refresh-token`
+  it again until its user logs in or terminates it. Each time, the broker logs the event
+  `session.oauth2.refresh_failed` with the user of the session and the operator as the actor. `example:third-party-sessions.sweep.no-refresh-token`
 - **Refresh Rejection.** A session whose refresh token the provider rejected is not a candidate.
   It appears in no count, and the provider is not asked. `example:third-party-sessions.sweep.rejected-skipped`
+- **Changed during the sweep.** A session can change after the sweep listed it. When it was
+  refreshed elsewhere or terminated in the meantime, the sweep counts it under `skipped` and does
+  not ask the provider for it. `example:third-party-sessions.sweep.skipped`
 
 Two broker replicas can receive a sweep at the same moment. A session that both find is refreshed
 once, and the provider sees one request. `example:third-party-sessions.sweep.two-replicas`
@@ -320,10 +356,31 @@ once, and the provider sees one request. `example:third-party-sessions.sweep.two
 
 The broker has no scheduler of its own. The Helm chart can run the sweep for the operator: when
 the option is enabled, it creates a CronJob that calls `POST /api/sessions/sweep` on the admin
-service every hour with a lookahead of `PT2H`, and never runs two jobs at once. `example:third-party-sessions.sweep.scheduled`
+service every hour with a lookahead of `PT2H`, and never runs two jobs at once. The job calls the
+admin service inside the cluster and sends the host name of the admin public URL in the `Host`
+header. `example:third-party-sessions.sweep.scheduled`
+
+- A failed job is not retried, unless the operator sets a number of retries. `example:third-party-sessions.sweep.scheduled-retries`
+- A header with a secret, such as `Authorization`, can come from a mounted file. The job reads
+  the file when it runs, and the rendered manifest does not contain the value. `example:third-party-sessions.sweep.scheduled-file-headers`
+- The chart refuses to render the job when the sweep has no identity for the admin API, when the
+  request timeout is not shorter than the deadline of the job, when a TLS client certificate has
+  no key, or when the lookahead is not a positive ISO 8601 duration. `example:third-party-sessions.sweep.scheduled-invalid`
+
+### Metrics
 
 The operator can watch the result in metrics. A gauge reports, for each service, how many sessions
 are valid, expiring, or expired, and whether they can be refreshed. `example:third-party-sessions.metrics.health-per-service`
+
+- Each sweep adds one run to the histogram `session_sweep_duration_seconds`, with its outcome and
+  whether it was a dry run. `example:third-party-sessions.metrics.sweep-runs`
+  The outcome is `completed`, `rejected`, `canceled`, or `aborted`. `example:third-party-sessions.metrics.sweep-outcomes`
+- `session_sweep_refreshed_total` and `session_sweep_failed_total` count the sessions of a sweep
+  for each service. A failure carries its reason as `failure_detail`. `example:third-party-sessions.metrics.refresh-outcomes`
+  `session_sweep_skipped_total` counts the skipped sessions. `example:third-party-sessions.sweep.skipped`
+- `proactive_refresh_triggered_total` and `proactive_refresh_failed_total` count the background
+  refreshes in the same way. `example:third-party-sessions.metrics.background-refresh`
+
 The page "Observability and audit" describes the metrics.
 
 ## Alice terminates a session
@@ -362,16 +419,11 @@ exchange is answered with `400 invalid_grant`. `example:third-party-sessions.ter
 
 - The warning dialog that lists the dependent agents before Alice confirms Terminate, and
   cancelling it. No browser scenario covers the dialog.
-- A callback that a different user completes with Alice's `state`, and an expired `state`. The
-  specification requires both to fail; no acceptance scenario on this page proves it.
-- The validation of the sweep request (the range of `page_size`, the format of
-  `lookahead_duration`, unknown properties), the `skipped` count, and the sweep without an
-  operator identity.
-- The limit on background refreshes, and what happens to background refreshes at shutdown.
+- What the browser receives for a callback with an expired `state`. A test proves only that the
+  broker refuses the callback.
 - A short provider outage during a refresh. The page "Token exchange" has that example.
-- The other options of the scheduled run: its target URL, headers from files, TLS client
-  certificates, retries, and the rendering errors.
-- The sweep and refresh metrics and the session log events.
+- A scheduled run with a target URL of its own or with TLS client files. No test renders such a
+  job.
 
 ## Sources
 
@@ -385,4 +437,6 @@ The behavior on this page was decided in `specs/008-thirdparty-oauth2-sessions/s
 `tests/e2e/session_metrics_test.go`, `tests/e2e/provider_authorization_params_test.go`,
 `tests/e2e/thirdparty_public_client_test.go`, `tests/e2e/frontend/session_refresh_button_test.go`,
 `tests/e2e/frontend/selection_preservation_test.go`, `tests/integration/oauth2_sessions_api_test.go`,
-`tests/integration/user_sessions_test.go`, and `tests/integration/helm_chart_test.go`.
+`tests/integration/user_sessions_test.go`, and `tests/integration/helm_chart_test.go`. Unit tests
+under `internal/domain/oauth2session/` and `internal/adapters/http/` prove the claims with a
+"unit test" badge.

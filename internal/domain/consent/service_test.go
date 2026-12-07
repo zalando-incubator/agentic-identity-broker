@@ -20,6 +20,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // testEncryption is a non-identity test double for EncryptionPort used in domain-layer
@@ -1583,6 +1584,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 }
 
 func TestService_GetAgentDelegations(t *testing.T) {
+	evidence.ForTest(t, "consent-and-delegation.delegations.list")
 	t.Parallel()
 	ctx := context.Background()
 
@@ -2119,6 +2121,7 @@ func TestService_GetAgentConsentDetail_WithPermissionSets(t *testing.T) {
 }
 
 func TestService_ValidateSubmission(t *testing.T) {
+	evidence.ForTest(t, "consent-and-delegation.grant.unconnected-provider")
 	t.Parallel()
 
 	svcID1 := id.NewServiceID()

@@ -739,7 +739,7 @@ var _ = Describe("Permission Sets - Mixed Service Requirements", func() {
 		GetLogger().Info("Test passed: Mixed SR types correctly displayed within PS card")
 	})
 
-	It("should show per-service toggles for optional SR services within mandatory PS", func() {
+	It("should show per-service toggles for optional SR services within mandatory PS", example("consent-and-delegation.screen.provider-switch"), func() {
 		err := consentPage.NavigateToAgent(ctx, testAgentID)
 		Expect(err).NotTo(HaveOccurred(), "Failed to navigate to consent page")
 
@@ -898,7 +898,7 @@ var _ = Describe("Permission Sets - ServiceScope requirement_type overrides opti
 		Expect(consentPage.TakeScreenshot(ctx, "consent_service_scope_req_type_ps_deselected")).NotTo(HaveOccurred())
 	})
 
-	It("should lock Google Workspace as required inside PS card when optional PS is selected", func() {
+	It("should lock Google Workspace as required inside PS card when optional PS is selected", example("consent-and-delegation.screen.provider-locked-by-set"), func() {
 		err := consentPage.NavigateToAgent(ctx, testAgentID)
 		Expect(err).NotTo(HaveOccurred(), "Failed to navigate to consent page")
 
