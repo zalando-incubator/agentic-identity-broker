@@ -2,6 +2,7 @@ package tokenexchange
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -149,6 +150,11 @@ func TestIsTokenExchangeError(t *testing.T) {
 		{
 			name:     "wrapped TokenExchangeError",
 			err:      NewServerErrorWithCause("wrapped", NewInvalidGrantError("inner")),
+			expected: true,
+		},
+		{
+			name:     "fmt.Errorf wrapped TokenExchangeError",
+			err:      fmt.Errorf("wrapped: %w", NewInvalidGrantError("inner")),
 			expected: true,
 		},
 	}

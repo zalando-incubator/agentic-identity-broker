@@ -3,7 +3,6 @@ package contract
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -71,14 +70,14 @@ func contractAccount(serviceID id.ServiceID, canonicalID string) *model.ServiceA
 func requireKind(t *testing.T, err error, kind storage.ErrorKind) {
 	t.Helper()
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr), "expected a StorageError, got %v", err)
+	require.ErrorAs(t, err, &storageErr, "expected a StorageError, got %v", err)
 	assert.Equal(t, kind, storageErr.Kind)
 }
 
 func requireSentinel(t *testing.T, err error, sentinel error) {
 	t.Helper()
 	requireKind(t, err, storage.ErrorKindConflict)
-	assert.True(t, errors.Is(err, sentinel), "expected %v, got %v", sentinel, err)
+	assert.ErrorIs(t, err, sentinel, "expected %v, got %v", sentinel, err)
 }
 
 func assertSameAccount(t *testing.T, want, got *model.ServiceAccount) {

@@ -117,7 +117,7 @@ func (p *backgroundRefresher) refresh(key string, principal id.Principal, servic
 		current, changed, provider, err := p.service.refreshDueSession(refreshCtx, principal, serviceID, func() time.Time { return time.Now().Add(lookahead) }, RefreshTriggerBackground)
 		return refreshFlightResult{session: current, refreshed: changed, trigger: RefreshTriggerBackground, client: clientInfoFromProvider(provider)}, err
 	})
-	flight := value.(refreshFlightResult)
+	flight := value.(refreshFlightResult) //nolint:forcetypeassert // the flight function returns this type
 	if err == nil {
 		flight, err = p.continueSharedRefresh(refreshCtx, principal, serviceID, lookahead, flight)
 	}
@@ -144,6 +144,7 @@ func (p *backgroundRefresher) refresh(key string, principal id.Principal, servic
 		if metadata.Dependency() == DependencyProvider {
 			level = slog.LevelWarn
 		}
+	case KindInternal:
 	}
 	attrs := []slog.Attr{
 		slog.String("event", "session.oauth2.refresh_failed"),

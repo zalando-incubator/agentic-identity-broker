@@ -121,7 +121,7 @@ var _ = Describe("OPA Authorization", func() {
 		})
 
 		AfterEach(func() {
-			conn.Close() //nolint:errcheck
+			conn.Close() //nolint:errcheck // test cleanup
 			env.Stop()
 		})
 
@@ -217,7 +217,7 @@ var _ = Describe("OPA Authorization", func() {
 			})
 
 			AfterEach(func() {
-				conn.Close() //nolint:errcheck
+				conn.Close() //nolint:errcheck // test cleanup
 				env.Stop()
 			})
 
@@ -329,7 +329,7 @@ var _ = Describe("OPA Authorization", func() {
 			})
 
 			AfterEach(func() {
-				conn.Close() //nolint:errcheck
+				conn.Close() //nolint:errcheck // test cleanup
 				env.Stop()
 			})
 
@@ -418,7 +418,7 @@ var _ = Describe("OPA Authorization", func() {
 			env.MockTokenExchange.WithExpiresIn(&expiresIn)
 
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			// Allowed tool: list_repositories
 			allowedReq := helpers.NewRequestHeaders().
@@ -439,7 +439,7 @@ var _ = Describe("OPA Authorization", func() {
 
 			// Denied tool: delete_repository
 			client2, conn2 := env.NewExtProcClient()
-			defer conn2.Close() //nolint:errcheck
+			defer conn2.Close() //nolint:errcheck // test cleanup
 
 			deniedReq := helpers.NewRequestHeaders().
 				WithTokenExchangeMetadata(fixtures.ValidBearerToken, fixtures.ValidResourceURI).
@@ -546,7 +546,7 @@ this is not valid rego syntax !!!
 			Expect(err).NotTo(HaveOccurred(), "OPA initialisation should not fail")
 
 			env := bootstrap.NewTestEnvironment(cfg, opaLogger)
-			defer authorizer.Stop(context.Background()) //nolint:errcheck
+			defer authorizer.Stop(context.Background())
 			defer env.Stop()
 			env.StartWithAuthorizer(authorizer)
 
@@ -563,7 +563,7 @@ this is not valid rego syntax !!!
 
 			Eventually(func() bool {
 				client, conn := env.NewExtProcClient()
-				defer conn.Close() //nolint:errcheck
+				defer conn.Close() //nolint:errcheck // test cleanup
 
 				headersResp, bodyResp := helpers.SendHeadersAndBody(context.Background(), client, headersReq,
 					toolCallBody("list_repositories"))
@@ -653,7 +653,7 @@ bundles:
 			Expect(err).NotTo(HaveOccurred(), "OPA initialisation should not fail immediately")
 
 			env := bootstrap.NewTestEnvironment(cfg, opaLogger)
-			defer authorizer.Stop(context.Background()) //nolint:errcheck
+			defer authorizer.Stop(context.Background())
 			defer env.Stop()
 			env.StartWithAuthorizer(authorizer)
 
@@ -662,7 +662,7 @@ bundles:
 			env.MockTokenExchange.WithExpiresIn(&expiresIn)
 
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			headersReq := helpers.NewRequestHeaders().
 				WithTokenExchangeMetadata(fixtures.ValidBearerToken, fixtures.ValidResourceURI).
@@ -682,7 +682,7 @@ bundles:
 
 			Eventually(func() bool {
 				client, conn := env.NewExtProcClient()
-				defer conn.Close() //nolint:errcheck
+				defer conn.Close() //nolint:errcheck // test cleanup
 
 				headersResp, bodyResp := helpers.SendHeadersAndBody(context.Background(), client, headersReq,
 					toolCallBody("list_repositories"))
@@ -726,7 +726,7 @@ bundles:
 		})
 
 		AfterEach(func() {
-			conn.Close() //nolint:errcheck
+			conn.Close() //nolint:errcheck // test cleanup
 			env.Stop()
 		})
 
@@ -819,7 +819,7 @@ bundles:
 			env.MockTokenExchange.WithExchangedToken(fixtures.FreshExchangedToken)
 
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			headersReq := helpers.NewRequestHeaders().
 				WithTokenExchangeMetadata(fixtures.ValidBearerToken, fixtures.ValidResourceURI).

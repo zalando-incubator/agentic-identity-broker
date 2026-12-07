@@ -394,7 +394,7 @@ func TestResolveUniqueByClientID_Ambiguous(t *testing.T) {
 
 	_, err := svc.ResolveUniqueByClientID(context.Background(), "shared")
 	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrAmbiguousClientID)
+	require.ErrorIs(t, err, ErrAmbiguousClientID)
 	assert.NotContains(t, err.Error(), "shared")
 }
 

@@ -126,14 +126,13 @@ const (
 	spanErrorInternal spanErrorType = "internal"
 )
 
-// endSpan records the result of an approval operation and ends its span. Every error that the
+// recordSpanResult records the result of an approval operation on its span. Every error that the
 // operation returns is a failure, except caller cancellation (OPENTELEMETRY.md section 3.4).
-func endSpan(ctx context.Context, span trace.Span, err error) {
+func recordSpanResult(ctx context.Context, span trace.Span, err error) {
 	if err != nil && (ctx.Err() == nil || !errors.Is(err, context.Canceled)) {
 		span.SetAttributes(attribute.String("error.type", string(classifySpanError(err))))
 		span.SetStatus(codes.Error, "approval operation failed")
 	}
-	span.End()
 }
 
 func classifySpanError(err error) spanErrorType {
@@ -267,7 +266,8 @@ func (s *Service) GetApproval(ctx context.Context, approvalID id.ApprovalID, act
 			actingPrincipal.SpanAttribute("approval.principal"),
 		),
 	)
-	defer func() { endSpan(ctx, span, err) }()
+	defer span.End()
+	defer func() { recordSpanResult(ctx, span, err) }()
 
 	if approval.IsExpired(time.Now()) && approval.Status == storage.ApprovalStatusPending {
 		s.logger.InfoContext(ctx, "approval expired",
@@ -314,7 +314,8 @@ func (s *Service) ApproveApproval(ctx context.Context, approvalID id.ApprovalID,
 			attribute.String("approval.persistence", string(req.Persistence)),
 		),
 	)
-	defer func() { endSpan(ctx, span, err) }()
+	defer span.End()
+	defer func() { recordSpanResult(ctx, span, err) }()
 
 	now := time.Now()
 	if err := approval.EnsureApprovable(actingPrincipal, now); err != nil {
@@ -429,7 +430,8 @@ func (s *Service) DenyApproval(ctx context.Context, approvalID id.ApprovalID, ac
 			actingPrincipal.SpanAttribute("approval.principal"),
 		),
 	)
-	defer func() { endSpan(ctx, span, err) }()
+	defer span.End()
+	defer func() { recordSpanResult(ctx, span, err) }()
 
 	now := time.Now()
 	if err := approval.Deny(actingPrincipal, persistence, now); err != nil {
@@ -478,7 +480,8 @@ func (s *Service) CreatePendingApproval(ctx context.Context, req CreateApprovalR
 			attribute.String("approval.tool_name", req.ToolName),
 		),
 	)
-	defer func() { endSpan(ctx, span, err) }()
+	defer span.End()
+	defer func() { recordSpanResult(ctx, span, err) }()
 
 	// ponytail: global lock preserves idempotency under concurrent retries; shard by principal/agent only if creation throughput requires it.
 	s.creationMu.Lock()
@@ -631,7 +634,8 @@ type SyncState struct {
 // Session-scoped approvals are included only for the supplied active agent sessions.
 func (s *Service) GetSyncState(ctx context.Context, principalFilter *id.Principal, activeAgentSessionIDs []string) (_ *SyncState, err error) {
 	ctx, span := otel.Tracer("approval").Start(ctx, "approval.sync", trace.WithSpanKind(trace.SpanKindInternal))
-	defer func() { endSpan(ctx, span, err) }()
+	defer span.End()
+	defer func() { recordSpanResult(ctx, span, err) }()
 
 	version, err := s.syncState.GetVersion(ctx)
 	if err != nil {
@@ -713,7 +717,8 @@ func (s *Service) ConsumeApproval(ctx context.Context, approvalID id.ApprovalID,
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(attribute.String("approval.id", approvalID.String())),
 	)
-	defer func() { endSpan(ctx, span, err) }()
+	defer span.End()
+	defer func() { recordSpanResult(ctx, span, err) }()
 
 	// Already consumed — idempotent return
 	if existing.Consumed {
@@ -878,7 +883,8 @@ func (s *Service) ListPendingApprovals(ctx context.Context, principal id.Princip
 			principal.SpanAttribute("approval.principal"),
 		),
 	)
-	defer func() { endSpan(ctx, span, err) }()
+	defer span.End()
+	defer func() { recordSpanResult(ctx, span, err) }()
 
 	all, err := s.queries.ListAllActive(ctx, &principal, nil)
 	if err != nil {
@@ -907,7 +913,8 @@ func (s *Service) ListPermanentApprovals(ctx context.Context, principal id.Princ
 			principal.SpanAttribute("approval.principal"),
 		),
 	)
-	defer func() { endSpan(ctx, span, err) }()
+	defer span.End()
+	defer func() { recordSpanResult(ctx, span, err) }()
 
 	approvals, err := s.queries.ListPermanentByPrincipal(ctx, principal)
 	if err != nil {
@@ -930,7 +937,8 @@ func (s *Service) RevokePermanentApproval(ctx context.Context, approvalID id.App
 			attribute.String("approval.id", approvalID.String()),
 		),
 	)
-	defer func() { endSpan(ctx, span, err) }()
+	defer span.End()
+	defer func() { recordSpanResult(ctx, span, err) }()
 
 	existing, err := s.approvals.Get(ctx, approvalID)
 	if err != nil {

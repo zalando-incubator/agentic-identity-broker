@@ -16,9 +16,11 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
 func postgresSpanDomainEvent() *model.DomainEvent {
@@ -167,6 +169,120 @@ func TestDomainEventStorageErrorClassification(t *testing.T) {
 			assert.Equal(t, test.kind, storageErr.Kind)
 			assert.Equal(t, "Append", storageErr.Operation)
 			assert.ErrorIs(t, err, test.cause)
+		})
+	}
+}
+
+func TestDomainEventGetReferencesSingleQueryAndSpans(t *testing.T) {
+	agentID := id.NewAgentID()
+	psID := id.NewPermissionSetID()
+	serviceID := id.NewServiceID()
+	for _, test := range []struct {
+		name        string
+		lookup      ports.DomainEventReferenceLookup
+		config      signingKeyRepoTestConfig
+		wantQueries int
+		wantRefs    []map[string]string
+		wantError   bool
+		status      codes.Code
+		errorType   string
+	}{
+		{
+			name:   "empty lookup skips query",
+			lookup: ports.DomainEventReferenceLookup{},
+		},
+		{
+			name: "all entity types in one query",
+			lookup: ports.DomainEventReferenceLookup{
+				AgentIDs:         []id.AgentID{agentID},
+				PermissionSetIDs: []id.PermissionSetID{psID},
+				ServiceIDs:       []id.ServiceID{serviceID},
+			},
+			config: signingKeyRepoTestConfig{
+				queryColumns: []string{"type", "id", "display_name"},
+				queryRows: [][]driver.Value{
+					{"agent", agentID.String(), "Travel Assistant"},
+					{"permission_set", psID.String(), "Calendar read"},
+					{"service", serviceID.String(), "Work Calendar"},
+				},
+			},
+			wantQueries: 1,
+			wantRefs: []map[string]string{
+				{"type": "agent", "id": agentID.String(), "display_name": "Travel Assistant"},
+				{"type": "permission_set", "id": psID.String(), "display_name": "Calendar read"},
+				{"type": "service", "id": serviceID.String(), "display_name": "Work Calendar"},
+			},
+		},
+		{
+			name:        "deadline",
+			lookup:      ports.DomainEventReferenceLookup{AgentIDs: []id.AgentID{agentID}},
+			config:      signingKeyRepoTestConfig{queryErr: context.DeadlineExceeded},
+			wantQueries: 1,
+			wantError:   true,
+			status:      codes.Error,
+			errorType:   "timeout",
+		},
+		{
+			name:        "connection",
+			lookup:      ports.DomainEventReferenceLookup{AgentIDs: []id.AgentID{agentID}},
+			config:      signingKeyRepoTestConfig{queryErr: &pgconn.PgError{Code: "08006"}},
+			wantQueries: 1,
+			wantError:   true,
+			status:      codes.Error,
+			errorType:   "connection",
+		},
+		{
+			name:   "unexpected reference type",
+			lookup: ports.DomainEventReferenceLookup{AgentIDs: []id.AgentID{agentID}},
+			config: signingKeyRepoTestConfig{
+				queryColumns: []string{"type", "id", "display_name"},
+				queryRows:    [][]driver.Value{{"unknown", agentID.String(), "Bad"}},
+			},
+			wantQueries: 1,
+			wantError:   true,
+			status:      codes.Error,
+			errorType:   "unknown",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			recorder := recordStorageSpans(t)
+			var queries []string
+			cfg := test.config
+			cfg.recordedQueries = &queries
+			adapter := newUnitTestSigningKeyRepo(t, cfg).adapter
+			parent := trace.NewSpanContext(trace.SpanContextConfig{
+				TraceID: trace.TraceID{3}, SpanID: trace.SpanID{4}, TraceFlags: trace.FlagsSampled,
+			})
+			refs, err := adapter.GetReferences(trace.ContextWithSpanContext(t.Context(), parent), test.lookup)
+			if test.wantError {
+				require.Error(t, err)
+				assert.Nil(t, refs)
+			} else {
+				require.NoError(t, err)
+				if len(test.wantRefs) == 0 {
+					assert.Empty(t, refs)
+				} else {
+					assert.Equal(t, test.wantRefs, domainevent.NewReferences(refs).LogValue().Any())
+				}
+			}
+			require.Len(t, queries, test.wantQueries)
+			if test.wantQueries == 1 {
+				assert.Contains(t, queries[0], "FROM agents")
+				assert.Contains(t, queries[0], "FROM permission_sets")
+				assert.Contains(t, queries[0], "FROM thirdparty_oauth2_services")
+				assert.NotContains(t, queries[0], "agent_client_uris")
+				assert.NotContains(t, queries[0], "permission_set_service_scopes")
+				assert.NotContains(t, queries[0], "service_protected_resources")
+				assert.NotContains(t, queries[0], "icon_svg")
+				assert.NotContains(t, queries[0], "client_secret_encrypted")
+			}
+			span := requireOneStorageSpan(t, recorder, "storage.get_references.domain_event")
+			assertStorageSpanResult(t, span, test.status, test.errorType, "")
+			assert.Equal(t, "GetReferences", spanAttributes(span)["db.operation"])
+			assert.Equal(t, parent.SpanID(), span.Parent().SpanID())
+			for _, attribute := range span.Attributes() {
+				assert.NotContains(t, string(attribute.Key), "principal")
+			}
 		})
 	}
 }

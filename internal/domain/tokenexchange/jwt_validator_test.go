@@ -330,8 +330,8 @@ func TestJWTValidationPreservesTypedCauses(t *testing.T) {
 			clientErr := validator.mapClientAssertionParseError(tc.cause)
 			_ = assertOriginDiagnostic(t, subjectErr, "invalid_grant", OutcomeAuthenticationFailed, StageSubjectValidation, subjectDetail)
 			_ = assertOriginDiagnostic(t, clientErr, "invalid_client", OutcomeAuthenticationFailed, StageClientValidation, clientDetail)
-			assert.ErrorIs(t, subjectErr, tc.cause)
-			assert.ErrorIs(t, clientErr, tc.cause)
+			require.ErrorIs(t, subjectErr, tc.cause)
+			require.ErrorIs(t, clientErr, tc.cause)
 			assert.NotContains(t, subjectErr.Error(), "secret-cause-credential")
 			assert.NotContains(t, clientErr.Error(), "secret-cause-credential")
 		})
@@ -384,9 +384,9 @@ func TestJWTKeyFetchDiagnostic(t *testing.T) {
 				require.NoError(t, err)
 				_, err = role.validate(validator, ctx, "secret-raw-credential")
 				tokenErr := assertOriginDiagnostic(t, err, "server_error", tc.outcome, role.stage, tc.detail)
-				assert.ErrorIs(t, err, tc.cause)
+				require.ErrorIs(t, err, tc.cause)
 				if tc.callerError != nil {
-					assert.ErrorIs(t, err, tc.callerError)
+					require.ErrorIs(t, err, tc.callerError)
 				}
 				if tc.cause == secretCause {
 					var dependencyErr *originTestError
@@ -614,7 +614,7 @@ func TestJWTValidatorRejectedCredentials(t *testing.T) {
 					detail = role.expired
 				}
 				tokenErr := assertOriginDiagnostic(t, err, role.code, OutcomeAuthenticationFailed, role.stage, detail)
-				assert.ErrorIs(t, err, tc.cause)
+				require.ErrorIs(t, err, tc.cause)
 				assert.Equal(t, RecoveryReauthenticate, tokenErr.Diagnostic().RecoveryAction())
 				assert.Equal(t, role.target, tokenErr.Diagnostic().RecoveryTarget())
 				for _, secret := range []string{string(signed), expectedIssuer, expectedAudience, "secret-token-subject", "secret-token-issuer", "secret-token-audience"} {

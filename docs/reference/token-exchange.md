@@ -418,13 +418,13 @@ The domain mutation service emits one operational audit record after a committed
 | `event` | Purpose-limited fields |
 |---|---|
 | `consent.grant.created`, `consent.grant.updated` | Owner `principal`, `agent_id`, committed `grant_id`, `valid_until`, `created_at`, `updated_at`, and typed `{permission_set_id, included_service_ids}` entries. |
-| `consent.grant.revoked` | Atomically deleted grant's owner, IDs, validity, update time and granted entries, plus `revoked_at`. Failed refresh cleanup additionally adds `refresh_cleanup=failed`. |
+| `consent.grant.revoked` | Deleted grant's owner, IDs, validity, update time, and granted entries. Includes `revoked_at` and available related names in `references`. Failed refresh cleanup adds `refresh_cleanup=failed`. |
 | `agents.agent.created`, `agents.agent.updated` | Registered `agent_id`, typed `permission_sets`, and `service_requirements` with service ID, requirement type, required scopes and all-scopes flag. |
 | `agents.agent.deleted` | The primary agent ID actually deleted; no inferred grant cascade count or per-grant revocation claim. |
 | `permissionset.permission_set.created`, `permissionset.permission_set.updated` | `permission_set_id` and typed `service_scopes`. |
 | `permissionset.permission_set.deleted` | The permission-set ID actually deleted. |
 
-Audit timestamps use UTC RFC3339Nano. Indefinite grant validity is JSON `null`. Stored definition scopes are authorization metadata, not issued-token scope values; names, profile text, credentials, token/JWT material, arbitrary errors and sensitive URIs are excluded. None of these identity or snapshot fields are metric labels.
+Audit timestamps use UTC RFC3339Nano. Indefinite grant validity is JSON `null`. Stored definition scopes are authorization metadata, not issued-token scope values. Grant revocation records include available operator-defined display names in `references`. Audit records exclude end-user profile data, credentials, token/JWT material, arbitrary errors, and sensitive URIs. None of these identity or snapshot fields are metric labels.
 
 Updates include applicable `previous_observed_*` validity, definition/inclusion and update-time fields only when that state was read before writing. They describe that observed state, not a transactionally guaranteed immediate predecessor. A raced initial consent upsert that updates another request's winning grant is `consent.grant.updated`, with no fabricated previous snapshot. A sequential unchanged consent submission returns the existing grant without a mutation record; an actual successful definition Update remains audited.
 

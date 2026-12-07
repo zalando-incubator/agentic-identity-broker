@@ -121,7 +121,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 		// Scenario 1.1 from specs/027-extproc-otel/spec.md
 		It("US1-S1: extracts W3C traceparent from agentgateway and creates linked span", func() {
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			traceID := "4bf92f3577b34da6a3ce929d0e0e4736"
 			parentSpanID := "00f067aa0ba902b7"
@@ -145,7 +145,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 		// Scenario 1.2 from specs/027-extproc-otel/spec.md
 		It("US1-S2: span carries outcome without caller-controlled resource attributes", func() {
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			sendExchangeRequest(client, standardRequestHeaders())
 
@@ -170,7 +170,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 		// Scenario 1.3 from specs/027-extproc-otel/spec.md
 		It("US1-S3: injects trace context into outbound HTTP request to Identity Broker", func() {
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			traceID := "4bf92f3577b34da6a3ce929d0e0e4736"
 			parentSpanID := "00f067aa0ba902b7"
@@ -227,7 +227,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 			env.MockTokenExchange.WithError(400, "invalid_grant")
 
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			response := sendExchangeRequest(client, standardRequestHeaders())
 			Expect(response.GetImmediateResponse()).NotTo(BeNil())
@@ -261,7 +261,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 				WithErrorURI("https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize")
 
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			response := sendExchangeRequest(client, standardRequestHeaders())
 			Expect(response.GetImmediateResponse()).NotTo(BeNil())
@@ -300,7 +300,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 			env.Start()
 
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			sendExchangeRequest(client, standardRequestHeaders())
 
@@ -354,7 +354,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 			spansBeforeRequest := len(spanRecorder.Ended())
 
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			traceID := "4bf92f3577b34da6a3ce929d0e0e4736"
 			parentSpanID := "00f067aa0ba902b7"
@@ -404,7 +404,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 			env.Start() // must not panic or fail
 
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			resp := sendExchangeRequest(client, standardRequestHeaders())
 			Expect(resp).NotTo(BeNil(), "token exchange must succeed when telemetry is disabled")
@@ -537,7 +537,7 @@ telemetry:
 		// Scenario 3.1 from specs/027-extproc-otel/spec.md
 		It("US3-S1: exports request counter and latency histogram broken down by outcome", func() {
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			sendExchangeRequest(client, standardRequestHeaders())
 
@@ -694,7 +694,7 @@ telemetry:
 			env.Start()
 
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			sendExchangeRequest(client, standardRequestHeaders())
 
@@ -757,7 +757,7 @@ telemetry:
 			// The server started in BeforeEach without error — this verifies startup
 			// does not block or fail when no OTLP collector is available.
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			resp := sendExchangeRequest(client, standardRequestHeaders())
 			Expect(resp).NotTo(BeNil(),
@@ -767,7 +767,7 @@ telemetry:
 		// Scenario 4.2 from specs/027-extproc-otel/spec.md
 		It("US4-S2: token exchange continues normally when collector becomes unreachable during operation", func() {
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			// Send multiple requests — all must succeed regardless of export failures.
 			for i := 0; i < 3; i++ {
@@ -919,7 +919,7 @@ telemetry:
 			defer env.Stop()
 
 			client, conn := env.NewExtProcClient()
-			defer conn.Close() //nolint:errcheck
+			defer conn.Close() //nolint:errcheck // test cleanup
 
 			// No traceparent header — server must create a root span
 			sendExchangeRequest(client, standardRequestHeaders())

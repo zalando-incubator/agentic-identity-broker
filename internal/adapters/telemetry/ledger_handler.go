@@ -337,7 +337,7 @@ func ledgerErrorKind(err error) storage.ErrorKind {
 	if errors.As(err, &storageErr) {
 		switch storageErr.Kind {
 		case storage.ErrorKindConnection, storage.ErrorKindTimeout, storage.ErrorKindValidation,
-			storage.ErrorKindNotFound, storage.ErrorKindConflict:
+			storage.ErrorKindNotFound, storage.ErrorKindConflict, storage.ErrorKindUnknown:
 			return storageErr.Kind
 		}
 	}

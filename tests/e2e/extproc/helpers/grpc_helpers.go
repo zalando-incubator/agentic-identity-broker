@@ -12,7 +12,7 @@ import (
 
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
-	. "github.com/onsi/gomega" //nolint:staticcheck
+	. "github.com/onsi/gomega" //nolint:staticcheck // the dot import is the Ginkgo and Gomega convention
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/structpb"

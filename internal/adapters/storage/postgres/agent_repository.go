@@ -93,7 +93,7 @@ func insertClientURIs(ctx context.Context, tx *sql.Tx, agentID id.AgentID, uris 
 			uri,
 		)
 		if err != nil {
-			if pgErr, ok := err.(*pgconn.PgError); ok && pgErr.Code == "23505" {
+			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 				if strings.Contains(pgErr.ConstraintName, "client_uri") {
 					return storage.NewStorageError(
 						"insertClientURIs",
@@ -225,7 +225,7 @@ func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) (err
 		if strings.Contains(err.Error(), "context deadline exceeded") {
 			return storage.NewStorageError("CreateAgent", storage.ErrorKindTimeout, err, "operation exceeded timeout")
 		}
-		if pgErr, ok := err.(*pgconn.PgError); ok && pgErr.Code == "23505" {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 			if strings.Contains(pgErr.ConstraintName, "pkey") {
 				return storage.NewStorageError("CreateAgent", storage.ErrorKindConflict, err, "agent with this ID already exists")
 			}
@@ -488,7 +488,7 @@ func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) (err
 		if strings.Contains(err.Error(), "context deadline exceeded") {
 			return storage.NewStorageError("UpdateAgent", storage.ErrorKindTimeout, err, "operation exceeded timeout")
 		}
-		if pgErr, ok := err.(*pgconn.PgError); ok && pgErr.Code == "23505" {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 			if strings.Contains(pgErr.ConstraintName, "client_id") {
 				return storage.NewStorageError("UpdateAgent", storage.ErrorKindConflict, err, "agent with this client_id already exists")
 			}
@@ -797,7 +797,7 @@ func (r *AgentRepository) GetByClientID(ctx context.Context, clientID id.ClientI
 		&agent.CreatedAt, &agent.UpdatedAt,
 	)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError("GetAgentByClientID", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
 		}
 		if strings.Contains(err.Error(), "context deadline exceeded") {

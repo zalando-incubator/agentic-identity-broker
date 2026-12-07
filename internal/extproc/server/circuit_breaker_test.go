@@ -74,8 +74,8 @@ func TestCircuitBreaker_OpensAfterMaxFailures(t *testing.T) {
 	// Trigger max_failures consecutive errors (each with a unique key to avoid singleflight caching errors)
 	for i := range maxFailures {
 		_, err := exchanger.Exchange(context.Background(), fmt.Sprintf("token-%d", i), fmt.Sprintf("http://resource.example.com/%d", i))
-		assert.Error(t, err, "exchange %d should fail", i)
-		assert.NotErrorIs(t, err, server.ErrCircuitOpen,
+		require.Error(t, err, "exchange %d should fail", i)
+		require.NotErrorIs(t, err, server.ErrCircuitOpen,
 			"exchange %d should fail with backend error, not circuit open", i)
 	}
 
@@ -120,7 +120,7 @@ func TestCircuitBreaker_OpenCircuit_RejectsImmediately(t *testing.T) {
 	// Additional calls must NOT hit the backend
 	for i := range 5 {
 		_, err := exchanger.Exchange(context.Background(), fmt.Sprintf("token-open-%d", i), fmt.Sprintf("http://resource.example.com/open-%d", i))
-		assert.ErrorIs(t, err, server.ErrCircuitOpen)
+		require.ErrorIs(t, err, server.ErrCircuitOpen)
 	}
 
 	assert.Equal(t, callsAfterTrip, atomic.LoadInt64(&backendCalls),
@@ -153,7 +153,7 @@ func TestCircuitBreaker_HalfOpen_SuccessfulProbe_ClosesCircuit(t *testing.T) {
 
 	// Verify circuit is open
 	_, err = exchanger.Exchange(context.Background(), "token-check", "http://resource.example.com/check")
-	assert.ErrorIs(t, err, server.ErrCircuitOpen, "circuit must be open")
+	require.ErrorIs(t, err, server.ErrCircuitOpen, "circuit must be open")
 
 	// Restore backend and wait until the probe succeeds (circuit moves through half-open → closed).
 	// Using Eventually avoids a fixed sleep that would be flaky under CI load.
@@ -298,7 +298,7 @@ func TestCircuitBreaker_SuccessResetsFailureCount(t *testing.T) {
 	mocks.exchangeErrCode = "server_error"
 	for i := range maxFailures - 1 {
 		_, err := exchanger.Exchange(context.Background(), fmt.Sprintf("token-after-%d", i), fmt.Sprintf("http://resource.example.com/after-%d", i))
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.NotErrorIs(t, err, server.ErrCircuitOpen,
 			"circuit should not be open — failure count was reset by success")
 	}
@@ -436,7 +436,7 @@ func TestCircuitBreaker_4xxErrors_DoNotTripCircuit(t *testing.T) {
 	// Send more than maxFailures requests with 4xx errors
 	for i := range maxFailures + 3 {
 		_, err := exchanger.Exchange(context.Background(), fmt.Sprintf("bad-token-%d", i), fmt.Sprintf("http://resource.example.com/%d", i))
-		assert.Error(t, err, "exchange %d should fail", i)
+		require.Error(t, err, "exchange %d should fail", i)
 		assert.NotErrorIs(t, err, server.ErrCircuitOpen,
 			"exchange %d: 4xx error must NOT trip circuit breaker", i)
 	}
@@ -459,7 +459,7 @@ func TestCircuitBreaker_401Unauthorized_DoesNotTripCircuit(t *testing.T) {
 
 	for i := range maxFailures + 3 {
 		_, err := exchanger.Exchange(context.Background(), fmt.Sprintf("expired-token-%d", i), fmt.Sprintf("http://resource.example.com/%d", i))
-		assert.Error(t, err, "exchange %d should fail", i)
+		require.Error(t, err, "exchange %d should fail", i)
 		assert.NotErrorIs(t, err, server.ErrCircuitOpen,
 			"exchange %d: 401 error must NOT trip circuit breaker", i)
 	}
@@ -513,15 +513,15 @@ func TestCircuitBreaker_4xxBetween5xx_DoesNotCountAsFailure(t *testing.T) {
 	mocks.exchangeStatus = http.StatusBadRequest
 	mocks.exchangeErrCode = "invalid_grant"
 	_, err = exchanger.Exchange(context.Background(), "token-4xx", "http://resource.example.com/4xx")
-	assert.Error(t, err, "4xx should still return an error to the caller")
-	assert.NotErrorIs(t, err, server.ErrCircuitOpen)
+	require.Error(t, err, "4xx should still return an error to the caller")
+	require.NotErrorIs(t, err, server.ErrCircuitOpen)
 
 	// 2 more 5xx errors — should NOT trip because failure count was reset by 4xx
 	mocks.exchangeStatus = http.StatusInternalServerError
 	mocks.exchangeErrCode = "server_error"
 	for i := range maxFailures - 1 {
 		_, err := exchanger.Exchange(context.Background(), fmt.Sprintf("token-after-%d", i), fmt.Sprintf("http://resource.example.com/after-%d", i))
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.NotErrorIs(t, err, server.ErrCircuitOpen,
 			"circuit should not be open — failure count was reset by 4xx success")
 	}
@@ -582,7 +582,7 @@ func TestCircuitBreaker_Disabled_NeverTrips(t *testing.T) {
 	// Many consecutive failures should NOT produce ErrCircuitOpen
 	for i := range 20 {
 		_, err := exchanger.Exchange(context.Background(), fmt.Sprintf("token-%d", i), fmt.Sprintf("http://resource.example.com/%d", i))
-		assert.Error(t, err, "exchange %d should fail with backend error", i)
+		require.Error(t, err, "exchange %d should fail with backend error", i)
 		assert.NotErrorIs(t, err, server.ErrCircuitOpen,
 			"exchange %d: disabled circuit breaker must never produce ErrCircuitOpen", i)
 	}
@@ -640,7 +640,7 @@ func TestCircuitBreaker_4xxEmptyErrorField_DoesNotTripCircuit(t *testing.T) {
 	// More than maxFailures 4xx requests — circuit must stay closed.
 	for i := range maxFailures + 3 {
 		_, err := exchanger.Exchange(context.Background(), fmt.Sprintf("bad-token-%d", i), fmt.Sprintf("http://resource.example.com/%d", i))
-		assert.Error(t, err, "exchange %d should fail", i)
+		require.Error(t, err, "exchange %d should fail", i)
 		assert.NotErrorIs(t, err, server.ErrCircuitOpen,
 			"exchange %d: 4xx with empty error field must NOT trip circuit breaker", i)
 	}
@@ -667,7 +667,7 @@ func TestCircuitBreaker_4xxEmptyBody_DoesNotTripCircuit(t *testing.T) {
 
 	for i := range maxFailures + 3 {
 		_, err := exchanger.Exchange(context.Background(), fmt.Sprintf("expired-token-%d", i), fmt.Sprintf("http://resource.example.com/%d", i))
-		assert.Error(t, err, "exchange %d should fail", i)
+		require.Error(t, err, "exchange %d should fail", i)
 		assert.NotErrorIs(t, err, server.ErrCircuitOpen,
 			"exchange %d: 4xx with empty body must NOT trip circuit breaker", i)
 	}

@@ -110,7 +110,7 @@ func (r *SigningKeyRepo) CreateAndSetCurrent(ctx context.Context, key *storage.S
 	if err != nil {
 		return classifySigningKeyRepoError("SigningKeyRepo.CreateAndSetCurrent", err, "failed to begin transaction")
 	}
-	defer tx.Rollback() //nolint:errcheck
+	defer tx.Rollback() //nolint:errcheck // the rollback is a no-op after a commit, and the returned error reports the failure
 
 	_, err = tx.ExecContext(execCtx, `UPDATE signing_keys SET is_current = false WHERE key_domain = $1 AND is_current = true`, key.KeyDomain)
 	if err != nil {
@@ -254,7 +254,7 @@ func (r *SigningKeyRepo) SetCurrentInDomain(ctx context.Context, domain storage.
 	if err != nil {
 		return nil, classifySigningKeyRepoError("SigningKeyRepo.SetCurrentInDomain", err, "failed to begin transaction")
 	}
-	defer tx.Rollback() //nolint:errcheck
+	defer tx.Rollback() //nolint:errcheck // the rollback is a no-op after a commit, and the returned error reports the failure
 
 	lockedRows, err := r.lockActiveSigningKeysInDomain(execCtx, tx, domain)
 	if err != nil {
@@ -348,7 +348,7 @@ func (r *SigningKeyRepo) DeleteInDomain(ctx context.Context, domain storage.KeyD
 	if err != nil {
 		return classifySigningKeyRepoError("SigningKeyRepo.DeleteInDomain", err, "failed to begin transaction")
 	}
-	defer tx.Rollback() //nolint:errcheck
+	defer tx.Rollback() //nolint:errcheck // the rollback is a no-op after a commit, and the returned error reports the failure
 
 	lockedRows, err := r.lockActiveSigningKeysInDomain(execCtx, tx, domain)
 	if err != nil {
@@ -417,13 +417,13 @@ func (r *SigningKeyRepo) WithBootstrapLock(ctx context.Context, fn func(context.
 	if err != nil {
 		return classifySigningKeyRepoError("SigningKeyRepo.WithBootstrapLock", err, "failed to acquire database connection")
 	}
-	defer conn.Close() //nolint:errcheck
+	defer conn.Close() //nolint:errcheck // the close returns the connection to the pool
 
 	tx, err := conn.BeginTxx(lockCtx, nil)
 	if err != nil {
 		return classifySigningKeyRepoError("SigningKeyRepo.WithBootstrapLock", err, "failed to begin transaction")
 	}
-	defer tx.Rollback() //nolint:errcheck
+	defer tx.Rollback() //nolint:errcheck // the rollback is a no-op after a commit, and the returned error reports the failure
 
 	if _, err := tx.ExecContext(lockCtx, `SELECT pg_advisory_xact_lock($1)`, signingKeyBootstrapLockID); err != nil {
 		return classifySigningKeyRepoError("SigningKeyRepo.WithBootstrapLock", err, "failed to acquire signing key bootstrap lock")

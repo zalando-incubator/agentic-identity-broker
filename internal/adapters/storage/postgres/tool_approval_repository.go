@@ -326,7 +326,7 @@ func (r *ToolApprovalRepository) Get(ctx context.Context, approvalID id.Approval
 	)
 
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"GetToolApproval",
 				storage.ErrorKindNotFound,
@@ -444,7 +444,7 @@ func (r *ToolApprovalRepository) Approve(ctx context.Context, approvalID id.Appr
 	)
 
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"ApproveToolApproval",
 				storage.ErrorKindNotFound,
@@ -556,7 +556,7 @@ func (r *ToolApprovalRepository) Deny(ctx context.Context, approvalID id.Approva
 	)
 
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"DenyToolApproval",
 				storage.ErrorKindNotFound,
@@ -667,7 +667,7 @@ func (r *ToolApprovalRepository) Consume(ctx context.Context, approvalID id.Appr
 	)
 
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"ConsumeToolApproval",
 				storage.ErrorKindNotFound,
@@ -764,7 +764,7 @@ func (r *ToolApprovalRepository) RevokePermanent(ctx context.Context, approvalID
 		&paramsPatternJSON,
 	)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError("RevokePermanentToolApproval", storage.ErrorKindNotFound, ports.ErrNotFound, "tool approval not found or not permanently approved or denied")
 		}
 		if strings.Contains(err.Error(), "context deadline exceeded") {

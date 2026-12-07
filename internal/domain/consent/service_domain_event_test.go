@@ -2,34 +2,52 @@ package consent
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"testing"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestConsentRevocationDomainEvent(t *testing.T) {
 	failure := errors.New("storage unavailable")
+	type ctxValueKey struct{}
 	for _, tc := range []struct {
-		name        string
-		grantExists bool
-		deleteErr   error
-		cleanupErr  error
-		wantErr     error
-		wantEvent   bool
+		name              string
+		grantExists       bool
+		deleteErr         error
+		cleanupErr        error
+		cancelAfterCommit bool
+		wantErr           error
+		wantEvent         bool
+		readErr           error
+		readTimeout       bool
+		missingAgent      bool
+		missingService    bool
+		wantErrorKind     string
 	}{
 		{name: "success", grantExists: true, wantEvent: true},
+		{name: "caller canceled after commit", grantExists: true, cancelAfterCommit: true, wantEvent: true},
 		{name: "cleanup failure", grantExists: true, cleanupErr: failure, wantErr: failure, wantEvent: true},
+		{name: "missing agent", grantExists: true, wantEvent: true, missingAgent: true},
+		{name: "missing service", grantExists: true, wantEvent: true, missingService: true},
+		{name: "connection failure", grantExists: true, wantEvent: true, readErr: storage.NewStorageError("GetReferences", storage.ErrorKindConnection, failure, "lookup failed"), wantErrorKind: "connection"},
+		{name: "unknown failure", grantExists: true, wantEvent: true, readErr: failure, wantErrorKind: "unknown"},
+		{name: "timeout", grantExists: true, wantEvent: true, readTimeout: true, wantErrorKind: "timeout"},
 		{name: "delete failure", grantExists: true, deleteErr: failure, wantErr: failure},
 		{name: "not found", wantErr: ErrGrantNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := t.Context()
+			ctx, cancel := context.WithCancel(context.WithValue(t.Context(), ctxValueKey{}, "trace-context"))
+			defer cancel()
 			grants := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}}
 			validUntil := time.Now().Add(time.Hour).UTC()
 			grant := &storage.UserGrant{
@@ -43,67 +61,238 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 				grants.grants[grant.ID] = grant
 			}
 			grants.err = tc.deleteErr
+			var grantRepo ports.UserGrantRepository = grants
+			if tc.cancelAfterCommit {
+				grantRepo = postCommitCancelGrantRepo{UserGrantRepository: grants, cancel: cancel}
+			}
 			refreshRepo := &mockConsentRefreshRepo{err: tc.cleanupErr}
 			capture := &grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, nil)}
-			service := NewService(nil, nil, grants, nil, refreshRepo, nil, slog.New(capture))
+			entry := grant.GrantedPermissionSets[0]
+			agent := &storage.Agent{ID: grant.AgentID, DisplayName: "Travel Assistant", Description: "agent description must not enter references"}
+			ps := &storage.PermissionSet{ID: entry.PermissionSetID, Name: "Calendar read"}
+			provider := &model.ThirdpartyOAuth2ProviderEntity{ID: entry.IncludedServiceIDs[0], DisplayName: "Work Calendar"}
+			agents := map[id.AgentID]*storage.Agent{agent.ID: agent}
+			if tc.missingAgent {
+				delete(agents, agent.ID)
+			}
+			services := map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}
+			if !tc.missingService {
+				services[provider.ID] = provider
+			}
+			var calls int
+			var lookupDeadline time.Time
+			var gotLookup ports.DomainEventReferenceLookup
+			refReader := &mockEventReferenceReader{
+				agents:         agents,
+				permissionSets: map[id.PermissionSetID]*storage.PermissionSet{ps.ID: ps},
+				services:       services,
+				err:            tc.readErr,
+				waitForTimeout: tc.readTimeout,
+				onRead: func(lookupCtx context.Context, lookup ports.DomainEventReferenceLookup) error {
+					calls++
+					gotLookup = lookup
+					assert.Equal(t, "trace-context", lookupCtx.Value(ctxValueKey{}), "reference lookup must preserve context values")
+					deadline, ok := lookupCtx.Deadline()
+					assert.True(t, ok, "reference lookup must have a deadline")
+					lookupDeadline = deadline
+					return lookupCtx.Err()
+				},
+			}
+			service := NewService(nil, nil, grantRepo, nil, refreshRepo, nil, slog.New(capture)).
+				WithEventReferenceReader(refReader)
+			before := time.Now()
 			err := service.RevokeConsentForPrincipal(ctx, grant.Principal, grant.AgentID)
+			after := time.Now()
 			require.ErrorIs(t, err, tc.wantErr)
 			if !tc.wantEvent {
+				assert.Zero(t, calls)
 				assert.Empty(t, capture.records)
 				return
 			}
+			require.Equal(t, 1, calls, "all revocation references must be read in one storage call")
+			assert.Equal(t, []id.AgentID{grant.AgentID}, gotLookup.AgentIDs)
+			assert.Equal(t, []id.PermissionSetID{entry.PermissionSetID}, gotLookup.PermissionSetIDs)
+			assert.Equal(t, []id.ServiceID{entry.IncludedServiceIDs[0]}, gotLookup.ServiceIDs)
+			assert.False(t, lookupDeadline.Before(before.Add(referenceReadTimeout)), "deadline must be at least referenceReadTimeout after start")
+			assert.False(t, lookupDeadline.After(after.Add(referenceReadTimeout)), "deadline must be at most referenceReadTimeout after return")
 			require.NotNil(t, grants.deleted)
 			assert.NotContains(t, grants.grants, grant.ID)
-			grants.deleted.ID = id.NewGrantID()
-			grants.deleted.Principal = id.NewPrincipal("different-owner")
-			grants.deleted.AgentID = id.NewAgentID()
-			*grants.deleted.ValidUntil = validUntil.Add(time.Hour)
-			grants.deleted.UpdatedAt = time.Now()
-			grants.deleted.GrantedPermissionSets[0].PermissionSetID = id.NewPermissionSetID()
-			grants.deleted.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
-			var events []map[string]any
-			var audit slog.Record
-			for i, record := range capture.JSONRecords(t) {
-				if _, hasGrantID := record["grant_id"]; !hasGrantID {
-					continue
+			var wantReferences []any
+			if tc.readErr == nil && !tc.readTimeout {
+				if !tc.missingAgent {
+					wantReferences = append(wantReferences, map[string]any{"type": "agent", "id": agent.ID.String(), "display_name": "Travel Assistant"})
 				}
-				audit = capture.records[i]
-				audit.Attrs(func(attr slog.Attr) bool {
-					if attr.Key == "event" {
-						assert.Equal(t, GrantRevoked, attr.Value.Any(), "the event must retain its typed definition")
-					}
-					return true
-				})
-				assert.Same(t, ctx, capture.contexts[i])
-				events = append(events, record)
+				wantReferences = append(wantReferences, map[string]any{"type": "permission_set", "id": ps.ID.String(), "display_name": "Calendar read"})
+				if !tc.missingService {
+					wantReferences = append(wantReferences, map[string]any{"type": "service", "id": provider.ID.String(), "display_name": "Work Calendar"})
+				}
 			}
-			require.Len(t, events, 1)
-			attributes := events[0]
-			assert.Equal(t, "consent.grant.revoked", attributes["event"])
-			assert.Equal(t, slog.LevelInfo, audit.Level)
-			assert.Equal(t, grant.Principal.String(), attributes["principal"])
-			assert.Equal(t, grant.ID.String(), attributes["grant_id"])
-			assert.Equal(t, grant.AgentID.String(), attributes["agent_id"])
-			assert.Equal(t, validUntil.Format(time.RFC3339Nano), attributes["valid_until"])
-			assert.Equal(t, grant.UpdatedAt.Format(time.RFC3339Nano), attributes["updated_at"])
-			assert.Equal(t, []any{map[string]any{
-				"permission_set_id":    grant.GrantedPermissionSets[0].PermissionSetID.String(),
-				"included_service_ids": []any{grant.GrantedPermissionSets[0].IncludedServiceIDs[0].String()},
-			}}, attributes["granted_permission_sets"])
-			require.IsType(t, "", attributes["revoked_at"])
-			revokedAt, err := time.Parse(time.RFC3339Nano, attributes["revoked_at"].(string))
-			require.NoError(t, err)
-			assert.Equal(t, revokedAt.UTC().Format(time.RFC3339Nano), attributes["revoked_at"])
-			if tc.cleanupErr != nil {
-				assert.Equal(t, "failed", attributes["refresh_cleanup"])
-				assert.Equal(t, 9, audit.NumAttrs(), "cleanup failure adds only refresh_cleanup")
+			agent.DisplayName = "Renamed Assistant"
+			ps.Name = "Renamed permission set"
+			delete(services, provider.ID)
+			mutateDeletedGrant(grants.deleted, validUntil)
+			attributes := capturedRevocationAudit(t, ctx, capture, tc.wantErrorKind)
+			assertRevokedGrantSnapshot(t, attributes, grant, tc.cleanupErr != nil)
+			if len(wantReferences) == 0 {
+				assert.NotContains(t, attributes, "references")
 			} else {
-				assert.NotContains(t, attributes, "refresh_cleanup")
-				assert.Equal(t, 8, audit.NumAttrs(), "successful cleanup adds no grant audit attributes")
+				assert.Equal(t, wantReferences, attributes["references"])
 			}
+			assert.NotContains(t, attributes, "references_truncated")
 			recordCount := len(capture.records)
 			require.ErrorIs(t, service.RevokeConsentForPrincipal(ctx, grant.Principal, grant.AgentID), ErrGrantNotFound)
 			assert.Len(t, capture.records, recordCount, "an unchanged retry must emit no event")
 		})
+	}
+}
+
+func mutateDeletedGrant(grant *storage.UserGrant, validUntil time.Time) {
+	grant.ID = id.NewGrantID()
+	grant.Principal = id.NewPrincipal("different-owner")
+	grant.AgentID = id.NewAgentID()
+	*grant.ValidUntil = validUntil.Add(time.Hour)
+	grant.UpdatedAt = time.Now()
+	grant.GrantedPermissionSets[0].PermissionSetID = id.NewPermissionSetID()
+	grant.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+}
+
+func TestConsentRevocationSkipsReferencesWithoutInfoSink(t *testing.T) {
+	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID()}
+	grants := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{grant.ID: grant}}}
+	cleanupErr := errors.New("refresh cleanup unavailable")
+	refreshRepo := &mockConsentRefreshRepo{err: cleanupErr}
+	logger := &grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, &slog.HandlerOptions{Level: slog.LevelWarn})}
+	var calls int
+	refReader := &mockEventReferenceReader{
+		err: errors.New("unexpected reference read"),
+		onRead: func(context.Context, ports.DomainEventReferenceLookup) error {
+			calls++
+			return nil
+		},
+	}
+	service := NewService(nil, nil, grants, nil, refreshRepo, nil, slog.New(logger)).
+		WithEventReferenceReader(refReader)
+	require.ErrorIs(t, service.RevokeConsentForPrincipal(t.Context(), grant.Principal, grant.AgentID), cleanupErr)
+	assert.NotContains(t, grants.grants, grant.ID)
+	assert.Zero(t, calls, "disabled Info sink must skip reference reads")
+	assert.Empty(t, logger.records, "an attempted reference read would emit a warning")
+}
+
+type postCommitCancelGrantRepo struct {
+	ports.UserGrantRepository
+	cancel context.CancelFunc
+}
+
+func (r postCommitCancelGrantRepo) DeleteByPrincipalAndAgentID(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
+	grant, err := r.UserGrantRepository.DeleteByPrincipalAndAgentID(ctx, principal, agentID)
+	if err == nil {
+		r.cancel()
+	}
+	return grant, err
+}
+
+type mockEventReferenceReader struct {
+	agents         map[id.AgentID]*storage.Agent
+	permissionSets map[id.PermissionSetID]*storage.PermissionSet
+	services       map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
+	err            error
+	waitForTimeout bool
+	onRead         func(context.Context, ports.DomainEventReferenceLookup) error
+}
+
+func (r *mockEventReferenceReader) GetReferences(ctx context.Context, lookup ports.DomainEventReferenceLookup) ([]domainevent.Reference, error) {
+	if r.onRead != nil {
+		if err := r.onRead(ctx, lookup); err != nil {
+			return nil, err
+		}
+	}
+	if r.waitForTimeout {
+		watchdog := time.NewTimer(time.Second)
+		defer watchdog.Stop()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-watchdog.C:
+			return nil, errors.New("reference lookup did not reach its deadline")
+		}
+	}
+	if r.err != nil {
+		return nil, r.err
+	}
+	var refs []domainevent.Reference
+	for _, agentID := range lookup.AgentIDs {
+		if agent, ok := r.agents[agentID]; ok {
+			refs = append(refs, domainevent.AgentReference(agent.ID, agent.DisplayName))
+		}
+	}
+	for _, psID := range lookup.PermissionSetIDs {
+		if ps, ok := r.permissionSets[psID]; ok {
+			refs = append(refs, domainevent.PermissionSetReference(ps.ID, ps.Name))
+		}
+	}
+	for _, serviceID := range lookup.ServiceIDs {
+		if service, ok := r.services[serviceID]; ok {
+			refs = append(refs, domainevent.ServiceReference(service.ID, service.DisplayName))
+		}
+	}
+	return refs, nil
+}
+
+func capturedRevocationAudit(t *testing.T, wantCtx context.Context, capture *grantAuditLogHandler, errorKind string) map[string]any {
+	t.Helper()
+	var event map[string]any
+	var warnings []map[string]any
+	for i, record := range capture.JSONRecords(t) {
+		switch {
+		case record["level"] == "WARN":
+			warnings = append(warnings, record)
+		case record["grant_id"] != nil:
+			require.Nil(t, event, "the deletion emits one audit record")
+			event = record
+			assert.Equal(t, "consent.grant.revoked", record["event"])
+			audit := capture.records[i]
+			assert.Equal(t, slog.LevelInfo, audit.Level)
+			assert.Same(t, wantCtx, capture.contexts[i])
+			audit.Attrs(func(attr slog.Attr) bool {
+				if attr.Key == "event" {
+					assert.Equal(t, GrantRevoked, attr.Value.Any(), "the event must retain its typed definition")
+				}
+				return true
+			})
+		}
+	}
+	if errorKind == "" {
+		assert.Empty(t, warnings)
+	} else {
+		require.Len(t, warnings, 1)
+		assert.Equal(t, errorKind, warnings[0]["error_kind"])
+		assert.NotContains(t, warnings[0], "error")
+		assert.NotContains(t, warnings[0], "event")
+	}
+	require.NotNil(t, event)
+	return event
+}
+
+func assertRevokedGrantSnapshot(t *testing.T, attributes map[string]any, grant *storage.UserGrant, cleanupFailed bool) {
+	t.Helper()
+	assert.Equal(t, grant.Principal.String(), attributes["principal"])
+	assert.Equal(t, grant.ID.String(), attributes["grant_id"])
+	assert.Equal(t, grant.AgentID.String(), attributes["agent_id"])
+	assert.Equal(t, grant.ValidUntil.Format(time.RFC3339Nano), attributes["valid_until"])
+	assert.Equal(t, grant.UpdatedAt.Format(time.RFC3339Nano), attributes["updated_at"])
+	assert.Equal(t, grantAuditEntriesJSON(t, grant.GrantedPermissionSets), attributes["granted_permission_sets"])
+	require.IsType(t, "", attributes["revoked_at"])
+	revokedAt, err := time.Parse(time.RFC3339Nano, attributes["revoked_at"].(string))
+	require.NoError(t, err)
+	assert.Equal(t, revokedAt.UTC().Format(time.RFC3339Nano), attributes["revoked_at"])
+	if cleanupFailed {
+		assert.Equal(t, "failed", attributes["refresh_cleanup"])
+		keys := make([]string, 0, len(attributes))
+		for key := range attributes {
+			keys = append(keys, key)
+		}
+		assert.ElementsMatch(t, []string{"time", "level", "msg", "event", "principal", "agent_id", "grant_id", "valid_until", "updated_at", "granted_permission_sets", "revoked_at", "references", "refresh_cleanup"}, keys)
+	} else {
+		assert.NotContains(t, attributes, "refresh_cleanup")
 	}
 }

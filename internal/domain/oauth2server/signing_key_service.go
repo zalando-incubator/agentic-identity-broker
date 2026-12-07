@@ -358,7 +358,7 @@ func (s *SigningKeyService) signingMaterial(ctx context.Context) (*cachedSigning
 			if result.Err != nil {
 				return nil, result.Err
 			}
-			return result.Val.(*cachedSigningKey), nil
+			return result.Val.(*cachedSigningKey), nil //nolint:forcetypeassert // the flight function returns this type
 		}
 	}
 }

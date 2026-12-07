@@ -68,7 +68,7 @@ func TestHandleCallbackSecurity_ProviderErrorValidatesStateBeforeRejecting(t *te
 			require.Error(t, err)
 			assert.Nil(t, result)
 			if tc.want != nil {
-				assert.ErrorIs(t, err, tc.want)
+				require.ErrorIs(t, err, tc.want)
 				assert.NotContains(t, err.Error(), "OAuth2 authorization failed", "invalid state cannot accept a provider error")
 			} else if tc.code == "access_denied" {
 				assert.Contains(t, err.Error(), "access_denied")
@@ -945,7 +945,7 @@ func TestForceRefreshSessionSecurity_PublicClientOmitsCredentialsAndRedactsFailu
 	refreshedSession, err := service.ForceRefreshSession(context.Background(), principal, serviceID)
 	require.Error(t, err)
 	assert.Nil(t, refreshedSession)
-	assert.ErrorIs(t, err, oauth2session.ErrRefreshFailed)
+	require.ErrorIs(t, err, oauth2session.ErrRefreshFailed)
 
 	requestsMu.Lock()
 	capturedRequests := append([]capturedTokenExchangeRequest(nil), requests...)
@@ -991,7 +991,7 @@ func TestForceRefreshSessionSecurity_PublicClientEmitsRedactedSuccessAudit(t *te
 	serviceID := id.NewServiceID()
 
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.NoError(t, r.ParseForm())
+		assert.NoError(t, r.ParseForm())
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Form.Get("grant_type") {
 		case "authorization_code":
@@ -1093,7 +1093,7 @@ func TestRefreshLogsCarryOperationContext(t *testing.T) {
 
 	var rejectRefresh atomic.Bool
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.NoError(t, r.ParseForm())
+		assert.NoError(t, r.ParseForm())
 		w.Header().Set("Content-Type", "application/json")
 		if r.Form.Get("grant_type") == "refresh_token" && rejectRefresh.Load() {
 			w.WriteHeader(http.StatusBadRequest)
@@ -1364,7 +1364,7 @@ func TestHandleCallbackSecurity_DiscoveredTransportErrorOmitsURLQueryAndSecrets(
 				ServiceID: serviceID, Code: code, State: flow.StateToken,
 			})
 			require.ErrorIs(t, err, oauth2session.ErrTokenExchange)
-			assert.NotErrorIs(t, err, upstreamCause)
+			require.NotErrorIs(t, err, upstreamCause)
 			assert.Nil(t, result)
 			assert.Positive(t, tokenCalls.Load(), "the transport failure must occur after a token request")
 			stored, lookupErr := sessions.FindByPrincipalAndService(context.Background(), principal, serviceID)
@@ -1442,7 +1442,7 @@ func TestForceRefreshSessionSecurity_DiscoveredFailuresKeepTokensAndRedactUntrus
 			fail.Store(true)
 			refreshed, err := service.ForceRefreshSession(ctx, principal, serviceID)
 			require.ErrorIs(t, err, oauth2session.ErrRefreshFailed)
-			assert.NotErrorIs(t, err, upstreamCause)
+			require.NotErrorIs(t, err, upstreamCause)
 			assert.Nil(t, refreshed)
 			assert.EqualValues(t, 1, refreshCalls.Load())
 			for _, private := range []string{marker, secret, originalCode, originalToken, originalRenew} {

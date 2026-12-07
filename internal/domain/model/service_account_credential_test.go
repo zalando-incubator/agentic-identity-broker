@@ -7,8 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -127,7 +125,7 @@ func TestValidateServiceAccountCredential_Rules(t *testing.T) {
 			require.Error(t, err)
 			assert.Nil(t, validated)
 			var rejection *CredentialValidationError
-			require.True(t, errors.As(err, &rejection))
+			require.ErrorAs(t, err, &rejection)
 			assert.Equal(t, tc.reason, rejection.Reason)
 			assert.Equal(t, tc.message, err.Error())
 			if submitted, plainErr := tc.input.JWT.GetPlaintext(); plainErr == nil {
@@ -213,9 +211,10 @@ func TestCredentialFingerprint(t *testing.T) {
 	first := signTestJWT(t, "a", `{"exp":1}`)
 	second := signTestJWT(t, "a", `{"exp":1}`)
 
-	assert.Equal(t, CredentialFingerprint(first), CredentialFingerprint(first))
-	assert.NotEqual(t, CredentialFingerprint(first), CredentialFingerprint(second))
-	assert.Regexp(t, regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`), CredentialFingerprint(first))
+	fingerprint := CredentialFingerprint(first)
+	assert.Equal(t, fingerprint, CredentialFingerprint(first))
+	assert.NotEqual(t, fingerprint, CredentialFingerprint(second))
+	assert.Regexp(t, `^SHA256:[A-Za-z0-9+/]{43}$`, fingerprint)
 	digest := sha256.Sum256([]byte(first))
 	assert.Equal(t, "SHA256:"+base64.RawStdEncoding.EncodeToString(digest[:]), CredentialFingerprint(first))
 	assertNoJWTMaterial(t, CredentialFingerprint(first), first)

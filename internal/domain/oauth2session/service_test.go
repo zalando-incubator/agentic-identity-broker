@@ -706,7 +706,7 @@ func TestHandleCallbackAndRefresh_PassAuthorizationParams(t *testing.T) {
 
 	var requests []url.Values
 	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.NoError(t, r.ParseForm())
+		assert.NoError(t, r.ParseForm())
 		requests = append(requests, r.Form)
 		if r.Form.Get("grant_type") == "authorization_code" && len(requests) == 1 {
 			http.Error(w, `{"error":"server_error"}`, http.StatusInternalServerError)
@@ -746,7 +746,7 @@ func TestLegacyAuthorizationParamsCannotOverrideBrokerFields(t *testing.T) {
 
 	var requests []url.Values
 	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.NoError(t, r.ParseForm())
+		assert.NoError(t, r.ParseForm())
 		requests = append(requests, r.Form)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"access_token":"token","token_type":"Bearer","expires_in":3600}`))
@@ -803,7 +803,7 @@ func TestRefreshAccessToken_OmitsAuthorizationParamsForUnconfiguredService(t *te
 
 	var request url.Values
 	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.NoError(t, r.ParseForm())
+		assert.NoError(t, r.ParseForm())
 		request = r.Form
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"access_token":"token","token_type":"Bearer","expires_in":3600}`))
@@ -829,7 +829,7 @@ func TestRefreshAccessToken_PublicClientOmitsClientSecret(t *testing.T) {
 	tokenEndpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)
 		body, err := io.ReadAll(r.Body)
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		receivedBody = string(body)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, `{"access_token":"token","token_type":"Bearer","expires_in":3600}`)
@@ -861,7 +861,7 @@ func TestRefreshAccessToken_ConfidentialClientPreservesRequestBody(t *testing.T)
 	tokenEndpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)
 		body, err := io.ReadAll(r.Body)
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		receivedBody = string(body)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, `{"access_token":"token","token_type":"Bearer","expires_in":3600}`)
@@ -1051,7 +1051,7 @@ func TestInitiateOAuth2Flow_ServiceNotFound(t *testing.T) {
 	result, err := service.InitiateOAuth2Flow(ctx, principal, serviceID, redirectURI)
 
 	// Should fail with service not found
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, result)
 }
 
@@ -1072,13 +1072,13 @@ func TestInitiateOAuth2Flow_InvalidRedirectURI(t *testing.T) {
 
 	// Test 1: Empty redirect_uri fails at state token claims validation
 	result, err := service.InitiateOAuth2Flow(ctx, principal, serviceID, "")
-	assert.Error(t, err, "empty redirect_uri should fail validation")
+	require.Error(t, err, "empty redirect_uri should fail validation")
 	assert.Nil(t, result)
 
 	// Test 2: Non-empty redirect_uri succeeds at service level
 	// (handler-level validation for host matching would happen separately in HTTP layer)
 	result, err = service.InitiateOAuth2Flow(ctx, principal, serviceID, "https://example.com/callback")
-	assert.NoError(t, err, "valid non-empty redirect_uri should succeed")
+	require.NoError(t, err, "valid non-empty redirect_uri should succeed")
 	assert.NotNil(t, result)
 	assert.NotEmpty(t, result.StateToken)
 }
@@ -1390,10 +1390,10 @@ func TestHandleCallback_InvalidStateToken(t *testing.T) {
 
 	result, err := service.HandleCallback(ctx, principal, req)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, result)
 	// Verify it's specifically an invalid state token error
-	assert.True(t, errors.Is(err, oauth2session.ErrInvalidStateToken),
+	assert.ErrorIs(t, err, oauth2session.ErrInvalidStateToken,
 		"expected ErrInvalidStateToken, got: %v", err)
 }
 
@@ -1442,10 +1442,10 @@ func TestHandleCallback_PrincipalMismatch(t *testing.T) {
 
 	result, err := service.HandleCallback(ctx, principal2, req)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, result)
 	// Verify it's specifically a principal mismatch error
-	assert.True(t, errors.Is(err, oauth2session.ErrPrincipalMismatch),
+	assert.ErrorIs(t, err, oauth2session.ErrPrincipalMismatch,
 		"expected ErrPrincipalMismatch, got: %v", err)
 }
 
@@ -1482,10 +1482,10 @@ func TestHandleCallback_ServiceIDMismatch(t *testing.T) {
 
 	result, err := service.HandleCallback(ctx, principal, req)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, result)
 	// Verify it's specifically a service ID mismatch error
-	assert.True(t, errors.Is(err, oauth2session.ErrServiceIDMismatch),
+	assert.ErrorIs(t, err, oauth2session.ErrServiceIDMismatch,
 		"expected ErrServiceIDMismatch, got: %v", err)
 }
 
@@ -1623,9 +1623,9 @@ func TestHandleCallback_RetryExhausted(t *testing.T) {
 	result, err := service.HandleCallback(ctx, principal, req)
 
 	// Verify error handling
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, result)
-	assert.ErrorIs(t, err, oauth2session.ErrTokenExchange)
+	require.ErrorIs(t, err, oauth2session.ErrTokenExchange)
 	assertOperationMetadata(t, err, oauth2session.OperationCodeExchange, oauth2session.DetailProviderUnavailable)
 }
 
@@ -1679,7 +1679,7 @@ func TestHandleCallback_ContextCancellationDuringRetry(t *testing.T) {
 	result, err := service.HandleCallback(ctx, principal, req)
 
 	// Verify error handling - should get context cancellation error or timeout error
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, result)
 	// Should be a context-related error (timeout or cancelled)
 	assert.True(t, errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "context"),
@@ -1729,7 +1729,7 @@ func TestHandleCallback_TokenEncryptionFailure(t *testing.T) {
 	result, err := service.HandleCallback(ctx, principal, req)
 
 	// Should succeed with proper mock encryption (setupService creates working encryption)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.NotNil(t, result)
 	assert.NotNil(t, result.Session)
 }
@@ -1852,9 +1852,9 @@ func TestHandleCallback_PKCEValidationFailure(t *testing.T) {
 	result, err := service.HandleCallback(ctx, principal, req)
 
 	// Verify error handling
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, result)
-	assert.ErrorIs(t, err, oauth2session.ErrTokenExchange)
+	require.ErrorIs(t, err, oauth2session.ErrTokenExchange)
 	metadata := assertOperationMetadata(t, err, oauth2session.OperationCodeExchange, oauth2session.DetailProviderRejected)
 	assert.Equal(t, "invalid_grant", metadata.OAuthCode())
 }
@@ -1872,10 +1872,10 @@ func TestHandleCallback_MissingCode(t *testing.T) {
 
 	result, err := service.HandleCallback(ctx, principal, req)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, result)
 	// State validation should fail on invalid state token
-	assert.True(t, errors.Is(err, oauth2session.ErrInvalidStateToken),
+	assert.ErrorIs(t, err, oauth2session.ErrInvalidStateToken,
 		"expected ErrInvalidStateToken, got: %v", err)
 }
 
@@ -1892,10 +1892,10 @@ func TestHandleCallback_MissingState(t *testing.T) {
 
 	result, err := service.HandleCallback(ctx, principal, req)
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, result)
 	// State validation should fail on invalid/missing state token
-	assert.True(t, errors.Is(err, oauth2session.ErrInvalidStateToken),
+	assert.ErrorIs(t, err, oauth2session.ErrInvalidStateToken,
 		"expected ErrInvalidStateToken, got: %v", err)
 }
 
@@ -2540,7 +2540,7 @@ func TestTerminateSession_SuccessfullyTerminatesExistingSession(t *testing.T) {
 
 	// Verify session no longer exists
 	_, err = service.GetSessionWithAgents(ctx, principal, serviceID)
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Equal(t, oauth2session.ErrSessionNotFound, err)
 
 	// Verify ListUserSessions returns empty
@@ -2560,7 +2560,7 @@ func TestTerminateSession_ReturnsErrorWhenSessionNotFound(t *testing.T) {
 
 	// Should return error for non-existent session
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, oauth2session.ErrSessionNotFound), "error should be ErrSessionNotFound")
+	assert.ErrorIs(t, err, oauth2session.ErrSessionNotFound, "error should be ErrSessionNotFound")
 }
 
 func TestTerminateSession_DeletesSessionFromRepository(t *testing.T) {
@@ -2580,7 +2580,7 @@ func TestTerminateSession_DeletesSessionFromRepository(t *testing.T) {
 
 	// Should return error for non-existent session
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, oauth2session.ErrSessionNotFound), "error should be ErrSessionNotFound")
+	assert.ErrorIs(t, err, oauth2session.ErrSessionNotFound, "error should be ErrSessionNotFound")
 }
 
 func TestTerminateSession_HandlesRepositoryDeletionErrors(t *testing.T) {
@@ -2600,7 +2600,7 @@ func TestTerminateSession_HandlesRepositoryDeletionErrors(t *testing.T) {
 
 	// Should return error for non-existent session
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, oauth2session.ErrSessionNotFound), "error should be ErrSessionNotFound")
+	assert.ErrorIs(t, err, oauth2session.ErrSessionNotFound, "error should be ErrSessionNotFound")
 }
 
 func TestTerminateSession_ValidatesPrincipalOwnershipBeforeDeletion(t *testing.T) {
@@ -2620,7 +2620,7 @@ func TestTerminateSession_ValidatesPrincipalOwnershipBeforeDeletion(t *testing.T
 
 	// Should return error for non-existent session
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, oauth2session.ErrSessionNotFound), "error should be ErrSessionNotFound")
+	assert.ErrorIs(t, err, oauth2session.ErrSessionNotFound, "error should be ErrSessionNotFound")
 }
 
 func TestTerminateSession_ReturnsErrorWhenPrincipalMismatch(t *testing.T) {
@@ -2640,7 +2640,7 @@ func TestTerminateSession_ReturnsErrorWhenPrincipalMismatch(t *testing.T) {
 
 	// Should return error for non-existent session (since attacker has no session for this service)
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, oauth2session.ErrSessionNotFound), "error should be ErrSessionNotFound")
+	assert.ErrorIs(t, err, oauth2session.ErrSessionNotFound, "error should be ErrSessionNotFound")
 }
 
 func TestForceRefreshSession(t *testing.T) {
@@ -2652,7 +2652,7 @@ func TestForceRefreshSession(t *testing.T) {
 
 		var requests []url.Values
 		mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			require.NoError(t, r.ParseForm())
+			assert.NoError(t, r.ParseForm())
 			requests = append(requests, r.Form)
 
 			w.Header().Set("Content-Type", "application/json")
@@ -2699,7 +2699,7 @@ func TestForceRefreshSession(t *testing.T) {
 
 		_, err := service.ForceRefreshSession(ctx, id.Principal("user@example.com"), id.NewServiceID())
 		require.Error(t, err)
-		assert.True(t, errors.Is(err, oauth2session.ErrSessionNotFound))
+		assert.ErrorIs(t, err, oauth2session.ErrSessionNotFound)
 	})
 
 	t.Run("no refresh token", func(t *testing.T) {
@@ -2709,7 +2709,7 @@ func TestForceRefreshSession(t *testing.T) {
 		provider := createTestService(serviceID)
 
 		mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			require.NoError(t, r.ParseForm())
+			assert.NoError(t, r.ParseForm())
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"access_token":"initial-access-token","token_type":"Bearer","expires_in":3600,"scope":"repo user"}`))
 		}))
@@ -2731,7 +2731,7 @@ func TestForceRefreshSession(t *testing.T) {
 
 		_, err = service.ForceRefreshSession(ctx, principal, serviceID)
 		require.Error(t, err)
-		assert.True(t, errors.Is(err, oauth2session.ErrRefreshNotAvailable))
+		assert.ErrorIs(t, err, oauth2session.ErrRefreshNotAvailable)
 	})
 
 	t.Run("upstream rejects", func(t *testing.T) {
@@ -2743,7 +2743,7 @@ func TestForceRefreshSession(t *testing.T) {
 		provider := createTestService(serviceID)
 
 		seedServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			require.NoError(t, r.ParseForm())
+			assert.NoError(t, r.ParseForm())
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"access_token":"initial-access-token","token_type":"Bearer","expires_in":3600,"refresh_token":"initial-refresh-token","scope":"repo user"}`))
 		}))
@@ -2768,7 +2768,7 @@ func TestForceRefreshSession(t *testing.T) {
 
 		var rejectRequests int
 		rejectServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			require.NoError(t, r.ParseForm())
+			assert.NoError(t, r.ParseForm())
 			rejectRequests++
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
@@ -2783,7 +2783,7 @@ func TestForceRefreshSession(t *testing.T) {
 		rejectedAt := time.Now()
 		_, err = service.ForceRefreshSession(ctx, principal, serviceID)
 		require.Error(t, err)
-		assert.True(t, errors.Is(err, oauth2session.ErrRefreshFailed))
+		require.ErrorIs(t, err, oauth2session.ErrRefreshFailed)
 		var retrieveErr *oauth2.RetrieveError
 		require.ErrorAs(t, err, &retrieveErr)
 		require.NotNil(t, retrieveErr.Response)
@@ -2804,8 +2804,8 @@ func TestForceRefreshSession(t *testing.T) {
 
 		_, err = service.ForceRefreshSession(ctx, principal, serviceID)
 		require.Error(t, err)
-		assert.True(t, errors.Is(err, oauth2session.ErrRefreshRejected))
-		assert.True(t, errors.Is(err, oauth2session.ErrReauthenticationRequired))
+		require.ErrorIs(t, err, oauth2session.ErrRefreshRejected)
+		require.ErrorIs(t, err, oauth2session.ErrReauthenticationRequired)
 		assert.Equal(t, 1, rejectRequests, "a rejected refresh token must not be sent to the provider again")
 	})
 }
@@ -2877,10 +2877,10 @@ func TestGetSessionWithAgents_ReturnsErrorWhenSessionNotFound(t *testing.T) {
 	result, err := service.GetSessionWithAgents(ctx, principal, serviceID)
 
 	// Verify: Returns error when session doesn't exist
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, result)
 	// Error should be the session not found error
-	assert.True(t, errors.Is(err, oauth2session.ErrSessionNotFound),
+	assert.ErrorIs(t, err, oauth2session.ErrSessionNotFound,
 		"expected ErrSessionNotFound, got %v", err)
 }
 
@@ -2973,7 +2973,7 @@ func TestHandleCallback_PKCEValidationFailure_EmitsAuditLog(t *testing.T) {
 	// Verify error occurred
 	require.Error(t, err)
 	require.Nil(t, result)
-	assert.ErrorIs(t, err, oauth2session.ErrTokenExchange)
+	require.ErrorIs(t, err, oauth2session.ErrTokenExchange)
 	var operationErr *oauth2session.OperationError
 	require.ErrorAs(t, err, &operationErr)
 	assert.Equal(t, oauth2session.OperationCodeExchange, operationErr.Metadata().Operation())

@@ -64,7 +64,7 @@ func TestOAuth2TokenEndpoint_SuccessfulTokenExchange(t *testing.T) {
 
 		// Verify required token request parameters
 		err := r.ParseForm()
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		assert.Equal(t, "authorization_code", r.FormValue("grant_type"))
 		assert.Equal(t, "auth_code_123", r.FormValue("code"))
 
@@ -106,7 +106,7 @@ func TestOAuth2TokenEndpoint_RefreshTokenGrant(t *testing.T) {
 
 	mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		err := r.ParseForm()
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		assert.Equal(t, "refresh_token", r.FormValue("grant_type"))
 		assert.Equal(t, "refresh_token_abc", r.FormValue("refresh_token"))
 

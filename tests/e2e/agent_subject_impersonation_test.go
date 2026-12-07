@@ -184,6 +184,76 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 		return body
 	}
 
+	Context("target Agent label claims", func() {
+		BeforeEach(func() {
+			Expect(fixtures.SeedPlaceholderGrantData(ctx, store)).To(Succeed())
+			seedGrant("user-1", false)
+			seedHumanSession("user-1")
+		})
+		labelConfig := func(unsigned bool) *ports.Config {
+			cfg := configFor([]string{"human", "agent"})
+			predicate := "client_assertion.sub == 'gateway-prod' && subject_token.sub in ['user-1', '" + target.ID.String() + "']"
+			if unsigned {
+				rule := imperUnverifiedRule("label-claims", issuer.URL(), issuer.JWKSURL(), predicate)
+				rule.AllowedSubjectCategories = []string{"human", "agent"}
+				cfg.OAuth2AuthServer.Impersonation.Rules = []ports.ImpersonationRuleConfig{rule}
+			} else {
+				cfg.OAuth2AuthServer.Impersonation.Rules[0].Authorization.CEL.Expression = predicate
+			}
+			cfg.OAuth2AuthServer.Local.TokenClaimsExpression = `{"team": agent.labels["team"], "has_annotations": has(agent.annotations), "sub": "cannot-override", "act": "cannot-override"}`
+			return cfg
+		}
+		assertLabelToken := func(subject string, unsigned bool) {
+			setClaimAgentMetadata(admin, target.ID.String(), map[string]string{"team": "platform"})
+			form := requestFor(subject)
+			claims := decodeJWTClaims(form.Get("subject_token"))
+			claims["labels"] = map[string]any{"team": "caller-controlled"}
+			var token string
+			var err error
+			if unsigned {
+				token, err = helpers.CreateUnsignedJWT(claims)
+			} else {
+				token, err = issuer.SignJWT(claims)
+			}
+			Expect(err).NotTo(HaveOccurred())
+			form.Set("subject_token", token)
+			status, body := post(form)
+			Expect(status).To(Equal(http.StatusOK), "%v", body)
+			token = body["access_token"].(string)
+			Expect(validateJWTWithJWKS(token, fetchBrokerJWKS(enduser.BaseURL()))).To(Succeed())
+			claims = decodeJWTClaims(token)
+			Expect(claims["team"]).To(Equal("platform"))
+			Expect(claims["sub"]).To(Equal(subject))
+			Expect(claims["agent_id"]).To(Equal(target.ID.String()))
+			Expect(claims["act"]).To(Equal(map[string]any{"iss": issuer.URL(), "sub": "research-runner"}))
+			Expect(claims["has_annotations"]).To(BeFalse())
+			Expect(claims).NotTo(HaveKey("metadata"))
+			assertNoState(target.ID.String())
+		}
+		Context("with signed subjects", func() {
+			BeforeEach(func() { boot(labelConfig(false), false) })
+			// US2.1 from specs/20261204-153127-agent-label-token-claims/spec.md
+			It("should use target labels for a delegated signed human subject", func() {
+				assertLabelToken("user-1", false)
+			})
+			// US2.3 from specs/20261204-153127-agent-label-token-claims/spec.md
+			It("should use target labels for a signed self-agent subject", func() {
+				assertLabelToken(target.ID.String(), false)
+			})
+		})
+		Context("with explicitly unverified subjects", func() {
+			BeforeEach(func() { boot(labelConfig(true), false) })
+			// US2.2 from specs/20261204-153127-agent-label-token-claims/spec.md
+			It("should use target labels for a delegated unverified human subject", func() {
+				assertLabelToken("user-1", true)
+			})
+			// US2.4 from specs/20261204-153127-agent-label-token-claims/spec.md
+			It("should use target labels for an unverified self-agent subject", func() {
+				assertLabelToken(target.ID.String(), true)
+			})
+		})
+	})
+
 	Context("signed self-agent credentials", func() {
 		BeforeEach(func() { boot(configFor([]string{"agent"}), false) })
 		// US1.1 from specs/054-agent-subject-impersonation/spec.md

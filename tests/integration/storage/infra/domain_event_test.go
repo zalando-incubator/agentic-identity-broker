@@ -18,6 +18,7 @@ import (
 
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/postgres"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -377,4 +378,151 @@ func TestDomainEventPostgresConcurrentRetentionShortBatch(t *testing.T) {
 	require.NoError(t, db.Get(&newer, `SELECT COUNT(*) FROM domain_events WHERE recorded_at >= $1`, cutoff))
 	assert.Zero(t, expired)
 	assert.EqualValues(t, 3, newer, "recovery must preserve cutoff-equal and newer rows")
+}
+
+func TestDomainEventPostgresGetReferences(t *testing.T) {
+	store, _ := newDomainEventStorage(t)
+	ctx := t.Context()
+
+	serviceID := id.NewServiceID()
+	psID := id.NewPermissionSetID()
+	agentID := id.NewAgentID()
+
+	service := &model.ThirdpartyOAuth2ProviderEntity{
+		ID:          serviceID,
+		DisplayName: "Work Calendar",
+		ClientID:    "calendar-client",
+		Secret:      model.NewEncryptedSecret([]byte("opaque-ciphertext")),
+		IssuerURI:   "https://calendar.example.com",
+		Endpoints: model.OAuth2Endpoints{
+			TokenEndpoint:     "https://calendar.example.com/token",
+			AuthorizeEndpoint: "https://calendar.example.com/authorize",
+		},
+		Scopes: []model.OAuthScope{{ScopeValue: "read", Description: "Read access"}},
+	}
+	require.NoError(t, store.Services().Create(ctx, service))
+
+	ps := &storage.PermissionSet{
+		ID:          psID,
+		Name:        "Calendar read",
+		Description: "Read calendar events",
+		ServiceScopes: []storage.ServiceScope{
+			{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory},
+		},
+	}
+	require.NoError(t, store.PermissionSets().Create(ctx, ps))
+
+	agent := &storage.Agent{
+		ID:          agentID,
+		DisplayName: "Travel Assistant",
+		Description: "Books travel",
+		PermissionSets: []storage.AgentPermissionSetEntry{
+			{PermissionSetID: psID, RequirementType: storage.RequirementTypeMandatory},
+		},
+	}
+	require.NoError(t, store.Agents().Create(ctx, agent))
+
+	t.Run("all three types with missing IDs omitted", func(t *testing.T) {
+		refs, err := store.DomainEventReferences().GetReferences(ctx, ports.DomainEventReferenceLookup{
+			AgentIDs:         []id.AgentID{agentID, id.NewAgentID()},
+			PermissionSetIDs: []id.PermissionSetID{psID, id.NewPermissionSetID()},
+			ServiceIDs:       []id.ServiceID{serviceID, id.NewServiceID()},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []map[string]string{
+			{"type": "agent", "id": agentID.String(), "display_name": "Travel Assistant"},
+			{"type": "permission_set", "id": psID.String(), "display_name": "Calendar read"},
+			{"type": "service", "id": serviceID.String(), "display_name": "Work Calendar"},
+		}, domainevent.NewReferences(refs).LogValue().Any())
+	})
+
+	t.Run("partial lookup with empty and nil slices", func(t *testing.T) {
+		refs, err := store.DomainEventReferences().GetReferences(ctx, ports.DomainEventReferenceLookup{
+			AgentIDs:   []id.AgentID{agentID},
+			ServiceIDs: []id.ServiceID{},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []map[string]string{
+			{"type": "agent", "id": agentID.String(), "display_name": "Travel Assistant"},
+		}, domainevent.NewReferences(refs).LogValue().Any())
+	})
+
+	t.Run("empty lookup returns nil", func(t *testing.T) {
+		refs, err := store.DomainEventReferences().GetReferences(ctx, ports.DomainEventReferenceLookup{})
+		require.NoError(t, err)
+		assert.Nil(t, refs)
+	})
+
+	t.Run("reflects latest operator-defined names after rename", func(t *testing.T) {
+		agent.DisplayName = "Flight Assistant"
+		require.NoError(t, store.Agents().Update(ctx, agent))
+		ps.Name = "Calendar full"
+		require.NoError(t, store.PermissionSets().Update(ctx, ps))
+		service.DisplayName = "Corporate Calendar"
+		require.NoError(t, store.Services().Update(ctx, service, nil))
+
+		refs, err := store.DomainEventReferences().GetReferences(ctx, ports.DomainEventReferenceLookup{
+			AgentIDs:         []id.AgentID{agentID},
+			PermissionSetIDs: []id.PermissionSetID{psID},
+			ServiceIDs:       []id.ServiceID{serviceID},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []map[string]string{
+			{"type": "agent", "id": agentID.String(), "display_name": "Flight Assistant"},
+			{"type": "permission_set", "id": psID.String(), "display_name": "Calendar full"},
+			{"type": "service", "id": serviceID.String(), "display_name": "Corporate Calendar"},
+		}, domainevent.NewReferences(refs).LogValue().Any())
+	})
+
+	t.Run("committed context transaction is ignored", func(t *testing.T) {
+		txCtx, err := store.BeginTX(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = store.Rollback(txCtx) })
+		require.NoError(t, store.Commit(txCtx))
+
+		refs, err := store.DomainEventReferences().GetReferences(txCtx, ports.DomainEventReferenceLookup{
+			AgentIDs:         []id.AgentID{agentID},
+			PermissionSetIDs: []id.PermissionSetID{psID},
+			ServiceIDs:       []id.ServiceID{serviceID},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []map[string]string{
+			{"type": "agent", "id": agentID.String(), "display_name": agent.DisplayName},
+			{"type": "permission_set", "id": psID.String(), "display_name": ps.Name},
+			{"type": "service", "id": serviceID.String(), "display_name": service.DisplayName},
+		}, domainevent.NewReferences(refs).LogValue().Any())
+	})
+}
+
+func TestDomainEventPostgresGetReferencesHonorsReadTimeout(t *testing.T) {
+	pg := testbootstrap.RequireSharedPostgres(t)
+	_, connectionURL, cleanup := pg.SetupMigratedDatabase(t)
+	t.Cleanup(cleanup)
+	store, err := postgres.NewAdapter(&ports.StorageConfig{
+		Backend:  "postgres",
+		Postgres: ports.PostgresConfig{ConnectionURL: connectionURL},
+		Timeouts: ports.StorageTimeouts{Read: 250 * time.Millisecond},
+	}, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	require.NoError(t, store.Initialize(t.Context()))
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+	db, err := sqlx.Connect("pgx", connectionURL)
+	require.NoError(t, err)
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	tx, err := db.BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `LOCK TABLE agents IN ACCESS EXCLUSIVE MODE`)
+	require.NoError(t, err)
+
+	var storageErr *storage.StorageError
+	refs, err := store.GetReferences(ctx, ports.DomainEventReferenceLookup{
+		AgentIDs: []id.AgentID{id.NewAgentID()},
+	})
+	require.ErrorAs(t, err, &storageErr)
+	require.Equal(t, storage.ErrorKindTimeout, storageErr.Kind)
+	assert.Nil(t, refs)
+	require.NoError(t, ctx.Err(), "reference lookup must use its own shorter deadline")
 }

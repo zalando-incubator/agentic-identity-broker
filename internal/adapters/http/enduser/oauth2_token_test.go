@@ -628,7 +628,7 @@ func TestOAuth2TokenHandler_PreFlightErrorsReturnJSON(t *testing.T) {
 
 			var body map[string]string
 			err := json.NewDecoder(w.Body).Decode(&body)
-			assert.NoError(t, err, "response body must be valid JSON")
+			require.NoError(t, err, "response body must be valid JSON")
 			assert.Equal(t, tt.wantError, body["error"])
 			assert.NotEmpty(t, body["error_description"])
 		})
@@ -1179,7 +1179,7 @@ func TestWriteTokenResponse(t *testing.T) {
 		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 
 		var body map[string]interface{}
-		assert.NoError(t, json.NewDecoder(w.Body).Decode(&body))
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
 		assert.Equal(t, "tok123", body["access_token"])
 		assert.Equal(t, "refresh123", body["refresh_token"])
 		assert.Equal(t, "Bearer", body["token_type"])
@@ -1200,7 +1200,7 @@ func TestWriteTokenResponse(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, w.Code)
 		var body map[string]interface{}
-		assert.NoError(t, json.NewDecoder(w.Body).Decode(&body))
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
 		assert.Equal(t, "read write", body["scope"])
 	})
 }

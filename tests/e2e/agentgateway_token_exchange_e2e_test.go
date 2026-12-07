@@ -3,6 +3,7 @@ package e2e_test
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -36,6 +38,9 @@ const (
 	agentgatewaySigningKID = "gateway-2026-09"
 	agentgatewayKeyPath    = "/etc/agentgateway/keys/gateway-signing.key"
 	agentgatewayJWKSPath   = "/etc/agentgateway/keys/broker-jwks.json"
+
+	agentgatewayStartAttempts  = 3
+	agentgatewayStartupTimeout = 30 * time.Second
 )
 
 type mcpAuthorizationKey struct{}
@@ -159,34 +164,106 @@ func startAgentgatewayWithTokenExchange(ctx context.Context, brokerURL string, m
                 kid: %s
 `, brokerIssuer(brokerURL), brokerAudience, agentgatewayJWKSPath, mcpPort, brokerPort, githubResourceURI, agentgatewayClientID, brokerTokenEndpoint, agentgatewayKeyPath, agentgatewaySigningKID)
 
-	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:           agentgatewayImage(),
-			ExposedPorts:    []string{"4000/tcp"},
-			Cmd:             []string{"-f", "/etc/agentgateway/config.yaml"},
-			HostAccessPorts: []int{brokerPort, mcpPort},
-			Files: []testcontainers.ContainerFile{
-				{Reader: strings.NewReader(configYAML), ContainerFilePath: "/etc/agentgateway/config.yaml", FileMode: 0o644},
-				{Reader: strings.NewReader(signingKey.PrivatePEM()), ContainerFilePath: agentgatewayKeyPath, FileMode: 0o644},
-				{Reader: strings.NewReader(brokerJWKS(brokerURL)), ContainerFilePath: agentgatewayJWKSPath, FileMode: 0o644},
+	brokerKeySet := brokerJWKS(brokerURL)
+	Expect(bootstrap.DisableReaperForRemoteDocker()).To(Succeed())
+
+	newRequest := func() testcontainers.GenericContainerRequest {
+		return testcontainers.GenericContainerRequest{
+			ContainerRequest: testcontainers.ContainerRequest{
+				Image:           agentgatewayImage(),
+				ExposedPorts:    []string{"4000/tcp"},
+				Cmd:             []string{"-f", "/etc/agentgateway/config.yaml"},
+				HostAccessPorts: []int{brokerPort, mcpPort},
+				Files: []testcontainers.ContainerFile{
+					{Reader: strings.NewReader(configYAML), ContainerFilePath: "/etc/agentgateway/config.yaml", FileMode: 0o644},
+					{Reader: strings.NewReader(signingKey.PrivatePEM()), ContainerFilePath: agentgatewayKeyPath, FileMode: 0o644},
+					{Reader: strings.NewReader(brokerKeySet), ContainerFilePath: agentgatewayJWKSPath, FileMode: 0o644},
+				},
+				WaitingFor: wait.ForHTTP("/").
+					WithPort("4000/tcp").
+					WithStatusCodeMatcher(func(status int) bool { return status > 0 }).
+					WithStartupTimeout(agentgatewayStartupTimeout),
 			},
-			WaitingFor: wait.ForHTTP("/").
-				WithPort("4000/tcp").
-				WithStatusCodeMatcher(func(status int) bool { return status > 0 }).
-				WithStartupTimeout(time.Minute),
-		},
-		Started: true,
-	})
-	DeferCleanup(func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		Expect(testcontainers.TerminateContainer(container, testcontainers.StopContext(cleanupCtx))).To(Succeed())
-	})
+			Started: true,
+		}
+	}
+
+	container, err := startContainerWithRetry(ctx, newRequest)
 	Expect(err).ToNot(HaveOccurred(), "failed to start agentgateway container")
 
 	endpoint, err := container.PortEndpoint(ctx, "4000/tcp", "http")
 	Expect(err).ToNot(HaveOccurred())
 	return endpoint
+}
+
+// startContainerWithRetry absorbs transient container start failures: an image pull, the sshd
+// tunnel that HostAccessPorts needs, or a readiness wait on a loaded runtime. newRequest builds a
+// fresh request for each attempt because the request's file readers are consumed on use.
+// Every attempt's container stays registered for cleanup, because the reaper may be disabled:
+// a failed attempt that its immediate termination could not remove is terminated again then.
+func startContainerWithRetry(ctx context.Context, newRequest func() testcontainers.GenericContainerRequest) (testcontainers.Container, error) {
+	var attemptErrs []error
+	for attempt := 1; attempt <= agentgatewayStartAttempts && ctx.Err() == nil; attempt++ {
+		container, err := testcontainers.GenericContainer(ctx, newRequest())
+		DeferCleanup(func() error { return terminateContainer(container) })
+		if err == nil {
+			return container, nil
+		}
+		attemptErr := fmt.Errorf("attempt %d of %d: %w\ncontainer log:\n%s", attempt, agentgatewayStartAttempts, err, containerStartupLog(container))
+		if terminateErr := terminateContainer(container); terminateErr != nil {
+			attemptErr = errors.Join(attemptErr, terminateErr)
+		}
+		_, _ = fmt.Fprintln(GinkgoWriter, attemptErr)
+		attemptErrs = append(attemptErrs, attemptErr)
+	}
+	return nil, errors.Join(append(attemptErrs, ctx.Err())...)
+}
+
+// terminateContainer bounds stop, hooks and removal by one deadline; TerminateContainer applies
+// its context to the stop step only. A container that is already gone is not an error.
+func terminateContainer(container testcontainers.Container) error {
+	if container == nil {
+		return nil
+	}
+	cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := container.Terminate(cleanupCtx); err != nil && !isRemovedContainerError(err) {
+		return fmt.Errorf("terminate container: %w", err)
+	}
+	return nil
+}
+
+// isRemovedContainerError reports whether every error from Terminate says that the container no
+// longer exists or that its removal is already in progress.
+func isRemovedContainerError(err error) bool {
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		for _, joinedErr := range joined.Unwrap() {
+			if !isRemovedContainerError(joinedErr) {
+				return false
+			}
+		}
+		return true
+	}
+	return cerrdefs.IsNotFound(err) || (cerrdefs.IsConflict(err) && strings.Contains(err.Error(), "is already in progress"))
+}
+
+func containerStartupLog(container testcontainers.Container) string {
+	if container == nil {
+		return "(no container was created)"
+	}
+	logsCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	logs, err := container.Logs(logsCtx)
+	if err != nil {
+		return fmt.Sprintf("(read container log: %v)", err)
+	}
+	defer func() { _ = logs.Close() }()
+	head, err := io.ReadAll(io.LimitReader(logs, 16<<10))
+	if err != nil {
+		return fmt.Sprintf("(read container log: %v)", err)
+	}
+	return string(head)
 }
 
 func brokerIssuer(brokerURL string) string {

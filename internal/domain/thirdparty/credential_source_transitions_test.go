@@ -47,12 +47,12 @@ func TestCredentialSourceTransitionsCommitCredentialsHistoryAndResourcesTogether
 			require.NoError(t, err)
 			assert.Equal(t, entity.ID, owner.ID)
 			_, err = fixture.repo.FindByProtectedResource(ctx, "https://api.example/original")
-			assert.Error(t, err, "successful versioned replacement releases the old resource index")
+			require.Error(t, err, "successful versioned replacement releases the old resource index")
 			if nextSource == model.CredentialSourceFilesystem {
 				assert.True(t, after.ClientID.IsZero())
 				assert.True(t, after.Secret.IsAbsent())
 				_, err := after.Secret.GetCiphertext()
-				assert.Error(t, err, "old ciphertext must be removed, not retained behind filesystem selection")
+				require.Error(t, err, "old ciphertext must be removed, not retained behind filesystem selection")
 				assert.Equal(t, encryptCalls, fixture.crypto.encryptCalls)
 			} else {
 				assert.Equal(t, id.ClientID("explicit-reverse-client"), after.ClientID)
@@ -121,7 +121,7 @@ func TestCredentialSourceTransitionCASConflictRetainsOldCredentialsHistoryAndInd
 			assertCredentialSourceConflict(t, err)
 			assertCredentialSourceUnchanged(t, fixture, before)
 			_, err = fixture.repo.GetByCanonicalID(ctx, newCanonicalID)
-			assert.Error(t, err)
+			require.Error(t, err)
 			_, err = fixture.repo.FindByProtectedResource(ctx, "https://api.example/rejected")
 			assert.Error(t, err)
 		})

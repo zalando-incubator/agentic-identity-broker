@@ -212,7 +212,7 @@ func TestImpersonate_HumanConsentStatus(t *testing.T) {
 		assert.Equal(t, tokenexchange.ServerErrorCode, tokenErr.Code())
 		assert.Empty(t, tokenErr.ErrorURI())
 		assert.Nil(t, outcome.Response)
-		assert.ErrorIs(t, err, assert.AnError)
+		require.ErrorIs(t, err, assert.AnError)
 		assert.Equal(t, tokenexchange.StageGrantAuthorization, tokenErr.Diagnostic().Stage())
 		assert.Equal(t, tokenexchange.DetailGrantRepositoryUnavailable, tokenErr.Diagnostic().Detail())
 		assert.Equal(t, tokenexchange.OutcomeInfrastructureError, tokenErr.Diagnostic().Outcome())
@@ -230,7 +230,7 @@ func TestImpersonate_HumanConsentStatus(t *testing.T) {
 		assert.Equal(t, tokenexchange.ServerErrorCode, tokenErr.Code())
 		assert.Empty(t, tokenErr.ErrorURI())
 		assert.Nil(t, outcome.Response)
-		assert.ErrorIs(t, err, assert.AnError)
+		require.ErrorIs(t, err, assert.AnError)
 		assert.Equal(t, tokenexchange.StageSessionLookup, tokenErr.Diagnostic().Stage())
 		assert.Equal(t, tokenexchange.DetailSessionRepositoryUnavailable, tokenErr.Diagnostic().Detail())
 		assert.False(t, issuer.called)
@@ -717,7 +717,7 @@ func TestNewService_AudienceRequirementAbsent(t *testing.T) {
 			return stubJWKSProvider{}, nil
 		}, stubAgentRepository{}, &stubIssuer{}, 0, nil, allowConsentChecker{}, "https://broker.example.com")
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "audience_requirement")
+		require.ErrorContains(t, err, "audience_requirement")
 		assert.ErrorContains(t, err, "client_assertion")
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -168,10 +169,10 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 				GrantedPermissionSets: tt.grantedPermissionSets,
 			})
 
-			assert.ErrorIs(t, err, ErrGrantValidation)
-			assert.True(t, grant == nil, "rejected consent must not return a grant")
+			require.ErrorIs(t, err, ErrGrantValidation)
+			assert.Nil(t, grant, "rejected consent must not return a grant")
 			if !tt.seedExistingGrant {
-				assert.Zero(t, len(grantRepo.grants), "rejected consent must not save a grant")
+				assert.Empty(t, grantRepo.grants, "rejected consent must not save a grant")
 			}
 			assert.Equal(t, originalGrants, grantRepo.grants, "rejected consent must leave storage unchanged")
 			assert.Zero(t, grantRepo.createCalls, "rejected consent must not create a grant")

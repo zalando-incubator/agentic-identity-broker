@@ -247,12 +247,12 @@ func TestMetadataService_UnavailableServicesExposeNeitherMetadataNorKeys(t *test
 
 			metadata, metadataErr := service.Metadata(context.Background(), serviceID)
 			require.ErrorIs(t, metadataErr, ports.ErrCIMDPublicKeyUnavailable)
-			assert.NotErrorIs(t, metadataErr, ports.ErrNotFound)
+			require.NotErrorIs(t, metadataErr, ports.ErrNotFound)
 			assert.Nil(t, metadata)
 
 			set, keyErr := service.JWKSet(context.Background(), serviceID)
 			require.ErrorIs(t, keyErr, ports.ErrCIMDPublicKeyUnavailable)
-			assert.NotErrorIs(t, keyErr, ports.ErrNotFound)
+			require.NotErrorIs(t, keyErr, ports.ErrNotFound)
 			assert.Nil(t, set)
 		})
 	}

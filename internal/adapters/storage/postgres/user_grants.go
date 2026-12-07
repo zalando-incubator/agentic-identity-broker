@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -189,7 +190,7 @@ func (r *UserGrantRepository) Get(ctx context.Context, grantID id.GrantID) (_ *s
 	)
 
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"GetUserGrant",
 				storage.ErrorKindNotFound,
@@ -283,7 +284,7 @@ func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGra
 	).Scan(&returnedCreatedAt, &returnedUpdatedAt, &returnedValidUntil)
 
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return storage.NewStorageError(
 				"UpdateUserGrant",
 				storage.ErrorKindNotFound,
@@ -466,7 +467,7 @@ func (r *UserGrantRepository) FindByPrincipalAndAgent(ctx context.Context, princ
 	)
 
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"FindUserGrant",
 				storage.ErrorKindNotFound,
@@ -769,7 +770,7 @@ func (r *UserGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, p
 		&grant.UpdatedAt,
 	)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"DeleteByPrincipalAndAgentID",
 				storage.ErrorKindNotFound,
@@ -796,7 +797,7 @@ func (r *UserGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, p
 
 // handlePostgresError converts PostgreSQL errors to StorageError.
 func (r *UserGrantRepository) handlePostgresError(operation string, err error) error {
-	if pgErr, ok := err.(*pgconn.PgError); ok {
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 		switch pgErr.Code {
 		case "23505": // unique_violation
 			return storage.NewStorageError(
@@ -816,7 +817,7 @@ func (r *UserGrantRepository) handlePostgresError(operation string, err error) e
 	}
 
 	// Check for context errors in the wrapped error
-	if err == context.DeadlineExceeded {
+	if errors.Is(err, context.DeadlineExceeded) {
 		return storage.NewStorageError(
 			operation,
 			storage.ErrorKindTimeout,

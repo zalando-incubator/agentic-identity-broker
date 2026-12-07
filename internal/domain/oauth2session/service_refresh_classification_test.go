@@ -88,12 +88,12 @@ func TestGetValidAccessToken_ClassifiesUnusableSessions(t *testing.T) {
 			}
 			assert.Equal(t, wantMetadataCode, metadata.OAuthCode())
 			if tc.detail == oauth2session.DetailRefreshRejected {
-				assert.ErrorIs(t, err, oauth2session.ErrRefreshRejected)
+				require.ErrorIs(t, err, oauth2session.ErrRefreshRejected)
 			} else {
-				assert.NotErrorIs(t, err, oauth2session.ErrRefreshRejected)
+				require.NotErrorIs(t, err, oauth2session.ErrRefreshRejected)
 			}
 			if tc.status != 0 {
-				assert.ErrorIs(t, err, oauth2session.ErrRefreshFailed)
+				require.ErrorIs(t, err, oauth2session.ErrRefreshFailed)
 				var rejected *oauth2session.RefreshRejectedError
 				if assert.ErrorAs(t, err, &rejected) {
 					assert.Equal(t, tc.status, rejected.StatusCode)

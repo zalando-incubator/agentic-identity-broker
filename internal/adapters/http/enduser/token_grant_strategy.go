@@ -114,7 +114,7 @@ func (s *proxyTokenGrantStrategy) HandleTokenGrant(w http.ResponseWriter, r *htt
 		}
 
 		if s.logger != nil {
-			if mismatch, ok := err.(*oauth2.AgentIDMismatchError); ok {
+			if mismatch, ok := errors.AsType[*oauth2.AgentIDMismatchError](err); ok {
 				s.logger.ErrorContext(r.Context(), "agent id claim mismatch",
 					"event", "oauth2.agent_id_claim.mismatched",
 					"expected_agent_id", mismatch.Expected,

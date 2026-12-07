@@ -134,6 +134,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.get_canonical_ids.thirdparty_provider`](#storageget_canonical_idsthirdparty_provider) | Client | `storage` | Yes | Retrieves the canonical IDs of the given third-party services. The session health gauge calls it at each metric export after `storage.count_by_expiry.user_session`, in a separate trace. |
 | [`storage.get_current.signing_key`](#storageget_currentsigning_key) | Client | `storage` | Yes | Retrieves the key of a domain to sign with. It is the current key once it activates, and the most recently activated key before that. |
 | [`storage.get_key_set_version.signing_key`](#storageget_key_set_versionsigning_key) | Client | `storage` | Yes | Reads the version of the signing key set, which changes with every committed key change. |
+| [`storage.get_references.domain_event`](#storageget_referencesdomain_event) | Client | `storage` | Yes | Reads current operator-defined display names for agents, permission sets, and third-party services in one query for typed audit records. Missing IDs are left out. |
 | [`storage.get_version.approval_sync`](#storageget_versionapproval_sync) | Client | `storage` | Yes | Retrieves the current approval sync version. |
 | [`storage.increment_version.approval_sync`](#storageincrement_versionapproval_sync) | Client | `storage` | Yes | Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent. |
 | [`storage.list.agent`](#storagelistagent) | Client | `storage` | Yes | Lists all agents with their client URIs. |
@@ -1556,6 +1557,19 @@ Started in `internal/adapters/storage/postgres/signing_key_repo.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `SigningKeyRepo.KeySetVersion` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.get_references.domain_event
+
+Reads current operator-defined display names for agents, permission sets, and third-party services in one query for typed audit records. Missing IDs are left out.
+
+Started in `internal/adapters/storage/postgres/domain_event.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `GetReferences` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |

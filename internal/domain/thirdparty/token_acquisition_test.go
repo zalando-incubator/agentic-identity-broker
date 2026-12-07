@@ -25,8 +25,8 @@ func TestTokenAcquisitionRetainsDecryptionCauseWithoutSerializingIt(t *testing.T
 	service := NewThirdpartyOAuth2ProviderService(repo, encryption, newNoopBranchKeyManager(), nil, false, slog.New(slog.NewJSONHandler(&logs, nil)))
 	result, err := service.GetForTokenAcquisition(context.Background(), serviceID)
 	assert.Nil(t, result)
-	assert.ErrorIs(t, err, ErrSecretDecryption)
-	assert.ErrorIs(t, err, cause)
+	require.ErrorIs(t, err, ErrSecretDecryption)
+	require.ErrorIs(t, err, cause)
 	var original *url.Error
 	require.ErrorAs(t, err, &original)
 	assert.Same(t, cause, original)

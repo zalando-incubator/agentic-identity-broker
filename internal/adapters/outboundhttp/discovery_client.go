@@ -47,8 +47,9 @@ func NewGuardedTransport(extraBlockedCIDRs []string) (*http.Transport, error) {
 	if err != nil {
 		return nil, err
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil // A proxy would bypass the target-IP dial-time guard.
+	transport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // http.DefaultTransport is an *http.Transport, and this program does not replace it
+	// A proxy would bypass the target-IP dial-time guard.
+	transport.Proxy = nil
 	transport.DialContext = (&net.Dialer{Control: buildSSRFControl(blocklist)}).DialContext
 	config := &tls.Config{}
 	if transport.TLSClientConfig != nil {

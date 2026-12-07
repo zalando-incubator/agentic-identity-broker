@@ -135,8 +135,8 @@ func TestRequestedServiceConsent(t *testing.T) {
 		f.snapshots[f.github] = servicescope.SessionSnapshot{Usability: servicescope.UsabilityUsable, Scopes: []string{"repo", "user:email"}}
 		req := f.request()
 		_, err := f.svc.GrantConsent(context.Background(), req)
-		assert.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
-		assert.ErrorContains(t, err, f.github.String())
+		require.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
+		require.ErrorContains(t, err, f.github.String())
 		assert.Zero(t, f.grants.updateCalls+f.grants.createCalls, "no grant is written before the check")
 	})
 
@@ -144,10 +144,10 @@ func TestRequestedServiceConsent(t *testing.T) {
 		f := newRequestedConsentFixture(t)
 		f.snapshots[f.github] = servicescope.SessionSnapshot{Usability: servicescope.UsabilityUsable, Scopes: []string{"repo", "user:email"}}
 		_, err := f.svc.GrantConsent(context.Background(), f.request(f.triageSet))
-		assert.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
+		require.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
 		f.snapshots[f.github] = servicescope.SessionSnapshot{Usability: servicescope.UsabilityMissing}
 		_, err = f.svc.GrantConsent(context.Background(), f.request(f.readSet))
-		assert.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
+		require.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
 		assert.Zero(t, f.grants.updateCalls+f.grants.createCalls)
 	})
 

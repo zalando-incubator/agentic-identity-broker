@@ -89,12 +89,12 @@ func TestExternalIDConcurrentMixedWrites(t *testing.T) {
 			key := id.ExternalID(fmt.Sprintf("registry-%d", i))
 			moved := id.ExternalID(fmt.Sprintf("moved-%d", i))
 			a := externalAgent(&key)
-			if !assert.NoError(t, r.Create(ctx, a)) {
+			if !assert.NoError(t, r.Create(ctx, a)) { //nolint:testifylint // require must not stop a goroutine that is not the test goroutine
 				return
 			}
 			for range 10 {
 				a.ExternalID = &moved
-				if !assert.NoError(t, r.Update(ctx, a)) {
+				if !assert.NoError(t, r.Update(ctx, a)) { //nolint:testifylint // require must not stop a goroutine that is not the test goroutine
 					return
 				}
 				found, err := r.GetByExternalID(ctx, moved)
@@ -112,7 +112,7 @@ func TestExternalIDConcurrentMixedWrites(t *testing.T) {
 				}
 			}
 			_, err := r.Delete(ctx, a.ID)
-			assert.NoError(t, err)
+			assert.NoError(t, err) //nolint:testifylint // require must not stop a goroutine that is not the test goroutine
 			replacement := externalAgent(&key)
 			assert.NoError(t, r.Create(ctx, replacement))
 		})

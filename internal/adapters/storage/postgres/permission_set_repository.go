@@ -85,7 +85,7 @@ func (r *PermissionSetRepository) Get(ctx context.Context, psID id.PermissionSet
 		&ps.ID, &ps.CanonicalID, &ps.Name, &ps.Description, &labels, &annotations, &ps.CreatedAt, &ps.UpdatedAt,
 	)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError("GetPermissionSet", storage.ErrorKindNotFound, ports.ErrNotFound, "permission set not found")
 		}
 		return nil, r.handlePostgresError("GetPermissionSet", err)

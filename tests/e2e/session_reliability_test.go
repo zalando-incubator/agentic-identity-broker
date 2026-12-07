@@ -187,7 +187,7 @@ var _ = Describe("Third-Party Session Reliability", func() {
 		Expect(ok && refreshedToken == "account-b-refreshed").To(BeTrue())
 		form, err := url.ParseQuery(mockUpstream.GetLastBody())
 		Expect(err).NotTo(HaveOccurred())
-		Expect(form.Get("refresh_token") == "account-b-refresh").To(BeTrue())
+		Expect(form.Get("refresh_token")).To(Equal("account-b-refresh"))
 	})
 
 	// US2-S11 from specs/008-thirdparty-oauth2-sessions/spec.md

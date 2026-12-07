@@ -168,11 +168,11 @@ func NewJWKSAdapter(
 func startFetchSpan(ctx context.Context) (context.Context, func(err error)) {
 	ctx, span := otel.Tracer("jwks").Start(ctx, "jwks.fetch", trace.WithSpanKind(trace.SpanKindInternal))
 	return ctx, func(err error) {
+		defer span.End()
 		if err != nil {
 			span.SetAttributes(attribute.String("error.type", "jwks_unavailable"))
 			span.SetStatus(codes.Error, "JWKS retrieval failed")
 		}
-		span.End()
 	}
 }
 

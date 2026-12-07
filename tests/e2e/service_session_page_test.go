@@ -145,7 +145,7 @@ var _ = Describe("Incremental Authorization Service Session Page", func() {
 				Expect(data["service"]).To(HaveKeyWithValue("scope_url", config.Server.EndUser.PublicURL+"/sessions/github"))
 				Expect(data["dependent_agents"]).To(HaveLen(1))
 				Expect(data["dependent_agents"]).To(ContainElement(HaveKeyWithValue("agent_id", agent.ID.String())))
-				Expect(len(provider.GetTokenRequests())).To(Equal(before))
+				Expect(provider.GetTokenRequests()).To(HaveLen(before))
 
 				returnURL := config.Server.EndUser.PublicURL + "/sessions/" + identifier
 				location := connect("/api/third-party/" + service.ID.String() + "/oauth2/authorize?redirect_uri=" + url.QueryEscape(returnURL))

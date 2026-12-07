@@ -52,7 +52,7 @@ func TestResolveRequestedServices(t *testing.T) {
 		agent := castAgent()
 		agent.ServiceRequirements = agent.ServiceRequirements[:1]
 		_, err := newTestResolver(newFakeServices(), &fakePermissionSets{sets: castPermissionSets()}).Resolve(context.Background(), jira, agent, nil)
-		assert.ErrorIs(t, err, ErrServiceNotEligible)
+		require.ErrorIs(t, err, ErrServiceNotEligible)
 		_, err = newTestResolver(newFakeServices(), &fakePermissionSets{sets: castPermissionSets()}).Resolve(context.Background(), testPublicURL+"/sessions/salesforce", castAgent(), nil)
 		assert.ErrorIs(t, err, ErrServiceNotEligible)
 	})
@@ -60,10 +60,10 @@ func TestResolveRequestedServices(t *testing.T) {
 	t.Run("unknown and malformed scopes are permission failures", func(t *testing.T) {
 		for _, scope := range []string{testPublicURL + "/sessions/unknown", testPublicURL + "/sessions/" + id.NewServiceID().String()} {
 			_, err := newTestResolver(newFakeServices(), &fakePermissionSets{sets: castPermissionSets()}).Resolve(context.Background(), scope, castAgent(), nil)
-			assert.ErrorIs(t, err, ErrUnknownService, scope)
+			require.ErrorIs(t, err, ErrUnknownService, scope)
 		}
 		_, err := newTestResolver(newFakeServices(), &fakePermissionSets{sets: castPermissionSets()}).Resolve(context.Background(), github+"/", castAgent(), nil)
-		assert.ErrorIs(t, err, ErrMalformedScope)
+		require.ErrorIs(t, err, ErrMalformedScope)
 		assert.True(t, IsPermissionFailure(err))
 	})
 
@@ -71,13 +71,13 @@ func TestResolveRequestedServices(t *testing.T) {
 		services := newFakeServices()
 		services.err = errStorage
 		_, err := newTestResolver(services, &fakePermissionSets{sets: castPermissionSets()}).Resolve(context.Background(), github, castAgent(), nil)
-		assert.ErrorIs(t, err, errStorage)
+		require.ErrorIs(t, err, errStorage)
 		assert.False(t, IsPermissionFailure(err))
 
 		agent := castAgent()
 		agent.ServiceRequirements = nil
 		_, err = newTestResolver(newFakeServices(), &fakePermissionSets{err: errStorage}).Resolve(context.Background(), github, agent, nil)
-		assert.ErrorIs(t, err, errStorage)
+		require.ErrorIs(t, err, errStorage)
 		assert.False(t, IsPermissionFailure(err))
 	})
 
@@ -91,10 +91,10 @@ func TestResolveRequestedServices(t *testing.T) {
 		services.services[jiraID].CanonicalID = ptrTo("github")
 		services.services[githubID].CanonicalID = ptrTo("github-production")
 		_, err = resolver.Resolve(context.Background(), github, castAgent(), map[string]id.ServiceID{github: githubID})
-		assert.ErrorIs(t, err, ErrBindingMismatch)
+		require.ErrorIs(t, err, ErrBindingMismatch)
 
 		_, err = resolver.Resolve(context.Background(), githubUUID, castAgent(), map[string]id.ServiceID{github: githubID})
-		assert.ErrorIs(t, err, ErrBindingMismatch, "a virtual scope without a sealed binding fails closed")
+		require.ErrorIs(t, err, ErrBindingMismatch, "a virtual scope without a sealed binding fails closed")
 		set, err = resolver.Resolve(context.Background(), githubUUID, castAgent(), map[string]id.ServiceID{githubUUID: githubID})
 		require.NoError(t, err)
 		assert.Equal(t, []id.ServiceID{githubID}, set.ServiceIDs())

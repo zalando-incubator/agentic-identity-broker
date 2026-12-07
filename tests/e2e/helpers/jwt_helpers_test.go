@@ -17,7 +17,7 @@ import (
 func TestGenerateTestRSAKeyPair(t *testing.T) {
 	privateKeyPEM, publicKeyPEM, err := GenerateTestRSAKeyPair()
 
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.NotEmpty(t, privateKeyPEM)
 	assert.NotEmpty(t, publicKeyPEM)
 	assert.Contains(t, privateKeyPEM, "RSA PRIVATE KEY")
@@ -37,7 +37,7 @@ func TestSignTestJWT(t *testing.T) {
 	}
 
 	tokenString, err := SignTestJWT(claims, privateKeyPEM)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.NotEmpty(t, tokenString)
 
 	// Verify token has 3 parts (header.payload.signature)
@@ -66,7 +66,7 @@ func TestGenerateJWKSFromPublicKey(t *testing.T) {
 	require.NoError(t, err)
 
 	jwksSet, err := GenerateJWKSFromPublicKey(publicKeyPEM)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.NotNil(t, jwksSet)
 
 	// Verify JWKS Set structure
@@ -97,7 +97,7 @@ func TestMockUpstreamJWKSEndpoint(t *testing.T) {
 
 	// Fetch JWKS from mock server
 	resp, err := HTTPClient().Get(mockServer.URL() + "/.well-known/jwks.json")
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.NotNil(t, resp)
 	defer func() { _ = resp.Body.Close() }()
 
@@ -107,7 +107,7 @@ func TestMockUpstreamJWKSEndpoint(t *testing.T) {
 	// Parse JWKS response
 	var jwksSet map[string]interface{}
 	err = json.NewDecoder(resp.Body).Decode(&jwksSet)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Verify JWKS structure
 	keys, ok := jwksSet["keys"].([]interface{})
