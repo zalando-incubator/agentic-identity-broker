@@ -28,7 +28,7 @@ type report struct {
 }
 
 func compare(err error) bool {
-	if err.Error() == "context deadline exceeded" { // want `^errortext: comparison with the text of an error; decide with errors\.Is or errors\.As on a sentinel or a typed error \(AGENTS\.md, Code Style\)$`
+	if err.Error() == "context deadline exceeded" { // want `^errortext: comparison with the text of an error; decide with errors\.Is or errors\.As on a sentinel or a typed error \(tools/repolint/errortext\.go\)$`
 		return true
 	}
 	return "EOF" != (err.Error()) // want `errortext: comparison with the text of an error`

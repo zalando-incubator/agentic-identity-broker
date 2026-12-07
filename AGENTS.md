@@ -34,7 +34,7 @@ Read the source that governs the change. The summaries here do not replace the c
 `coding-standards/LOGGING.md` | Structured logging: plumbing, record shape, levels, principals, permitted data. Read before you add or change a log call.
 `coding-standards/OPENTELEMETRY.md` | Traces and metrics: plumbing, span names and status, attribute keys, instruments, permitted data. Read before you add or change a span or metric.
 `.golangci.yml`, `tools/telemetrylint/` | Lint enforcement of both standards. Each standard's Lint Enforcement section lists which checklist items lint covers. The configuration also enables code-quality linters for production and test code, and `depguard` rules for the import boundaries in `internal/AGENTS.md`.
-`tools/repolint/` | Analyzers for repository rules that are not part of a coding standard. Each message starts with the analyzer name and ends with the document that owns the rule.
+`tools/repolint/` | Analyzers for repository rules that are not part of a coding standard. `just check` runs them. Each message starts with the analyzer name, gives the correction, and ends with the source of the rule.
 
 ### Section-Specific Agent Context
 
@@ -316,7 +316,6 @@ Use these rules for all monorepo code (Go, TypeScript, CDK):
 - **Structured logging** — Follow `coding-standards/LOGGING.md`. Log principals only as `id.Principal`. Never log credentials.
 - **OpenTelemetry** — Follow `coding-standards/OPENTELEMETRY.md`. Use constant span names. Set principals on spans only through `id.Principal.SpanAttribute`. Never put a principal in a metric or a credential in any signal.
 - **No test-only production APIs** — Put test helpers in `_test.go` or `tests/`. Assert through production APIs.
-- **Error decisions** — Decide on an error with `errors.Is` or `errors.As` on a sentinel or a typed error. Do not compare, switch on, or search the text of `err.Error()`. A wrapped error or a changed dependency message breaks such a decision silently. Lint (`repolint`, rule `errortext`) rejects it in production code.
 - **Lint suppressions** — Correct a lint finding. If the code cannot avoid it, write `//nolint:<linter> // <reason>` on the same line. Do not add an exclusion to `.golangci.yml` for new code.
 
 ## Database Migrations

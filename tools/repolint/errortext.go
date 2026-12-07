@@ -11,7 +11,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-const errorTextSource = "AGENTS.md, Code Style"
+const errorTextSource = "tools/repolint/errortext.go"
 
 // ErrorText reports decisions on the text of an error.
 var ErrorText = &analysis.Analyzer{
