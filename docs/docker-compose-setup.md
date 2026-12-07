@@ -34,7 +34,7 @@ This command does the following:
 1. Creates `.env.compose` from `.env.compose.example` when required.
 2. Builds Docker images for all services.
 3. Starts PostgreSQL and applies the broker migrations before the broker starts.
-4. Runs seed-data scripts.
+4. Seeds sample data if the database does not contain it. Later starts keep the existing data and skip seeding.
 
 The command shows service startup messages and container logs. Seed-data scripts finish after
 the broker health check.
@@ -256,16 +256,13 @@ Registers the mock OAuth2 service via `scripts/register-mock-thirdparty-service.
 - Creates OAuth2 endpoints for testing
 - Registers scopes (profile, email, read, write)
 
-### Manual Seed Execution
+### Seed Again
 
-If automatic seeding fails, or you want to seed the stack again, run:
+Seeding runs once for each database. To seed again, delete the database and start the stack:
 
 ```bash
-# Seed broker data
-just compose-seed-data
-
-# Register third-party service
-just compose-register-third-party
+just compose-clean
+just compose-up
 ```
 
 ---
