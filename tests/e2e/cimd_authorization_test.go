@@ -259,7 +259,7 @@ var _ = Describe("CIMD Authorization", func() {
 		})
 
 		// US2-S6 from specs/055-wildcard-redirect-uri/spec.md
-		It("rejects a callback matched only by the Agent host pattern", func() {
+		It("rejects a callback matched only by the Agent host pattern", example("client-registration-and-authentication.wildcard-redirect.cimd-stays-exact"), func() {
 			response, err := authorize(wildcardCallback, "cimd-wildcard")
 			Expect(err).ToNot(HaveOccurred())
 			defer func() { _ = response.Body.Close() }()

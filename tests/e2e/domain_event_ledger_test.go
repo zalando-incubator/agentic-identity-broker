@@ -130,7 +130,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 		})
 
 		// Scenario US1.1 from specs/20261118-125900-domain-event-ledger/spec.md (User Story 1)
-		It("stores exactly one consent.grant.revoked event with request and resource identities", func(ctx SpecContext) {
+		It("stores exactly one consent.grant.revoked event with request and resource identities", example("observability-and-audit.ledger.revocation-stored"), func(ctx SpecContext) {
 			traceID := revoke(http.StatusNoContent)
 			events := helpers.CommittedDomainEvents(db)
 			Expect(events).To(HaveLen(1))
@@ -199,7 +199,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 		})
 
 		// Scenario US1.5 from specs/20261118-125900-domain-event-ledger/spec.md (User Story 1)
-		It("stores the deleted grant snapshot when refresh cleanup returns an HTTP error", func() {
+		It("stores the deleted grant snapshot when refresh cleanup returns an HTTP error", example("observability-and-audit.ledger.cleanup-failure"), func() {
 			started := time.Now()
 			traceID := revoke(http.StatusInternalServerError)
 			finished := time.Now()
@@ -244,7 +244,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 		})
 
 		// Scenario US1.2 from specs/20261118-125900-domain-event-ledger/spec.md (User Story 1)
-		It("keeps exactly one event when a second revocation returns 404", func() {
+		It("keeps exactly one event when a second revocation returns 404", example("observability-and-audit.ledger.second-revocation"), func() {
 			revoke(http.StatusNotFound)
 			Expect(helpers.CommittedDomainEvents(db)).To(Equal(original))
 			Expect(proactiveEvents(logs, "consent.grant.revoked")).To(HaveLen(1))
@@ -255,7 +255,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 		BeforeEach(func() { cfg.DomainEvents.Enabled = false })
 
 		// Scenario US1.3 from specs/20261118-125900-domain-event-ledger/spec.md (User Story 1)
-		It("stores no event and still logs the revocation when the ledger is disabled", func() {
+		It("stores no event and still logs the revocation when the ledger is disabled", example("observability-and-audit.ledger.disabled"), func() {
 			traceID := revoke(http.StatusNoContent)
 			Expect(helpers.CommittedDomainEvents(db)).To(BeEmpty())
 			records := proactiveEvents(logs, "consent.grant.revoked")
@@ -279,7 +279,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 		})
 
 		// Scenario US1.4 from specs/20261118-125900-domain-event-ledger/spec.md (User Story 1)
-		It("returns 204 and reports exactly one failed write without losing the audit record", func() {
+		It("returns 204 and reports exactly one failed write without losing the audit record", example("observability-and-audit.ledger.write-failure"), func() {
 			before := helpers.DomainEventCounterValues(reader)["domain_events/domain_events.write_failures"]
 			traceID := revoke(http.StatusNoContent)
 			Expect(helpers.CommittedDomainEvents(db)).To(BeEmpty())
@@ -336,7 +336,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 		})
 
 		// Scenario US2.1 from specs/20261118-125900-domain-event-ledger/spec.md (User Story 2)
-		It("deletes only the expired event without a deletion log or counter", func() {
+		It("deletes only the expired event without a deletion log or counter", example("observability-and-audit.ledger.retention"), func() {
 			revoke(http.StatusNoContent)
 			first := helpers.CommittedDomainEvents(db)
 			Expect(first).To(HaveLen(1))

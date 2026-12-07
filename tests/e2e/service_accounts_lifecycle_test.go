@@ -94,7 +94,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 1 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should rotate the credential in place and change summary and ETag", func() {
+			It("should rotate the credential in place and change summary and ETag", example("service-accounts.change.rotate"), func() {
 				replacement := fixtures.ServiceAccountTokenT2()
 				exp, err := helpers.ServiceAccountTokenExp(replacement)
 				Expect(err).To(Succeed())
@@ -117,7 +117,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 2 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should change the ceiling and keep credential and summary", func() {
+			It("should change the ceiling and keep credential and summary", example("service-accounts.change.ceiling"), func() {
 				response := update("", fixtures.ServiceAccountUpdateBody([]string{"write", "read"}, ""))
 
 				Expect(response.StatusCode).To(Equal(http.StatusOK), string(response.Body))
@@ -131,7 +131,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 4 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should leave the account unchanged when an update carries an invalid credential", func() {
+			It("should leave the account unchanged when an update carries an invalid credential", example("service-accounts.change.invalid-credential"), func() {
 				invalid := map[string]string{
 					"unsigned":  fixtures.UnsignedServiceAccountTokens()["alg none"],
 					"malformed": fixtures.MalformedServiceAccountTokens()["leading space"],
@@ -150,7 +150,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 5 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should answer 200 with the same ETag when nothing changes", func() {
+			It("should answer 200 with the same ETag when nothing changes", example("service-accounts.change.no-change"), func() {
 				response := update(`"1"`, fixtures.ServiceAccountUpdateBody([]string{"read"}, token))
 
 				Expect(response.StatusCode).To(Equal(http.StatusOK), string(response.Body))
@@ -161,7 +161,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 6 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should answer 404 for an unknown account and for an account of another service", func() {
+			It("should answer 404 for an unknown account and for an account of another service", example("service-accounts.change.other-service"), func() {
 				seedServiceAccountService(testStorage, "other-platform")
 				foreign := createServiceAccount(server, "other-platform", "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT2())
 				for _, ref := range []string{foreign.ID, id.NewServiceID().String(), "unknown-bot"} {
@@ -173,7 +173,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 8 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should rename the account and stop addressing it by the old name", func() {
+			It("should rename the account and stop addressing it by the old name", example("service-accounts.change.rename"), func() {
 				response := update("", map[string]any{"canonical_id": "platform-triage", "scopes": []string{"read"}})
 
 				Expect(response.StatusCode).To(Equal(http.StatusOK), string(response.Body))
@@ -197,7 +197,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 3 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should return a failed account to ready when a valid JWT replaces the expired one", func() {
+			It("should return a failed account to ready when a valid JWT replaces the expired one", example("service-accounts.status.recovers"), func() {
 				replacement := fixtures.ServiceAccountTokenT2()
 
 				response := update("", fixtures.ServiceAccountUpdateBody([]string{"read"}, replacement))
@@ -215,7 +215,7 @@ var _ = Describe("Service accounts", func() {
 
 		Context("when concurrent writers address one account", func() {
 			// Scenario 7 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should answer 412 for a stale If-Match and carry out a current or absent one", Label("docker"), func() {
+			It("should answer 412 for a stale If-Match and carry out a current or absent one", Label("docker"), example("service-accounts.change.if-match"), func() {
 				for _, backend := range serviceAccountBackends {
 					withServiceAccountBackend(backend, func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 						seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
@@ -245,7 +245,7 @@ var _ = Describe("Service accounts", func() {
 
 		Context("when the service holds two accounts", func() {
 			// Scenario 9 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should refuse a rename to a name taken on the same service", Label("docker"), func() {
+			It("should refuse a rename to a name taken on the same service", Label("docker"), example("service-accounts.change.rename-taken"), func() {
 				for _, backend := range serviceAccountBackends {
 					withServiceAccountBackend(backend, func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 						seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
@@ -272,7 +272,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 1 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 4)
-			It("should report ready with the stated expiry and no failure reason", func() {
+			It("should report ready with the stated expiry and no failure reason", example("service-accounts.status.ready"), func() {
 				response := read(statusPath)
 
 				Expect(response.StatusCode).To(Equal(http.StatusOK))
@@ -292,7 +292,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 2 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 4)
-			It("should report failed with credential_expired in status once exp has passed", func() {
+			It("should report failed with credential_expired in status once exp has passed", example("service-accounts.status.expired"), func() {
 				Eventually(func(g Gomega) {
 					status, err := read(statusPath).Status()
 					g.Expect(err).To(Succeed())
@@ -312,7 +312,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 3 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 4)
-			It("should keep an account without exp ready", func() {
+			It("should keep an account without exp ready", example("service-accounts.status.no-expiry"), func() {
 				response := read(statusPath)
 
 				Expect(response.StatusCode).To(Equal(http.StatusOK))
@@ -345,7 +345,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 1 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 5)
-			It("should delete the account and remove it from the list", func() {
+			It("should delete the account and remove it from the list", example("service-accounts.remove.delete"), func() {
 				response := serviceAccountCall(server, http.MethodDelete, accountPath, "", nil)
 
 				Expect(response.StatusCode).To(Equal(http.StatusNoContent))
@@ -356,7 +356,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 2 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 5)
-			It("should answer 404 when deleting an unknown account", func() {
+			It("should answer 404 when deleting an unknown account", example("service-accounts.remove.unknown"), func() {
 				Expect(serviceAccountCall(server, http.MethodDelete, accountPath, "", nil).StatusCode).To(Equal(http.StatusNoContent))
 				for _, ref := range []string{created.ID, "platform-triage-bot", "unknown-bot"} {
 					response := serviceAccountCall(server, http.MethodDelete, helpers.ServiceAccountPath(fixtures.CompanyPlatformCanonicalID, ref), "", nil)
@@ -372,7 +372,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 3 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 5)
-			It("should answer 412 and keep the account when a delete carries a stale If-Match", func() {
+			It("should answer 412 and keep the account when a delete carries a stale If-Match", example("service-accounts.remove.stale-if-match"), func() {
 				response := serviceAccountCall(server, http.MethodDelete, accountPath, `"1"`, nil)
 
 				Expect(response.StatusCode).To(Equal(http.StatusPreconditionFailed))
@@ -384,7 +384,7 @@ var _ = Describe("Service accounts", func() {
 
 		Context("when a service holds a service account", func() {
 			// Scenario 4 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 5)
-			It("should refuse deleting a service that holds an account and allow it after the last one is removed", Label("docker"), func() {
+			It("should refuse deleting a service that holds an account and allow it after the last one is removed", Label("docker"), example("service-accounts.remove.service-kept"), func() {
 				for _, backend := range serviceAccountBackends {
 					withServiceAccountBackend(backend, func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 						service := seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)

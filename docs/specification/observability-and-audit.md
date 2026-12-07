@@ -268,34 +268,130 @@ material, request bodies, and end-user profile data. See "Sources".
 
 ## Audit records
 
-An audit record is a structured log record written after a change commits. It is operational
-evidence, not a durable ledger.
+An audit record is a structured log record written after a change commits. Its field `event`
+names what happened. The value is an identifier with three parts, such as `consent.grant.revoked`.
+The log is operational evidence. For selected events the broker can also keep the record itself;
+see "The domain event ledger" below.
 
 When Alice grants the *Research Assistant* access, the broker writes one record per committed
-write. The record names the action (`grant_created` or `grant_updated`), the `principal`, the
-`agent_id`, the `grant_id`, the timestamps of the grant, and the granted permission sets with
-their included services. It does not contain the agent's display name or description, or the
-permission set's description. Two concurrent first submissions produce one grant and two records,
-one for each write. A later identical submission changes nothing and writes no record. `example:observability-and-audit.audit.grant-records`
+write. The record names the event (`consent.grant.created` or `consent.grant.updated`), the
+`principal`, the `agent_id`, the `grant_id`, the timestamps of the grant, and the granted
+permission sets with their included services. It does not contain the agent's display name or
+description, or the permission set's description. Two concurrent first submissions produce one
+grant and two records, one for each write. A later identical submission changes nothing and writes
+no record. `example:observability-and-audit.audit.grant-records`
 
 A record written inside a request also gets `trace_id` and `actor` from the request security
 context, as described above for the authorization audit record.
 
 Changes by an administrator are recorded the same way. Creating or updating an agent or a
-permission set writes one record: `agent_created`, `agent_updated`, `permission_set_created`, or
-`permission_set_updated`. The record has the ID, the new permission sets and service requirements
-or service scopes, and for an update the values and `updated_at` that the broker saw before. Its
-`actor` is the administrator, or `anonymous` when the request names nobody, and its `trace_id` is
-that of the request. A rejected edit writes no record. `example:observability-and-audit.audit.definition-changes`
+permission set writes one record: `agents.agent.created`, `agents.agent.updated`,
+`permissionset.permission_set.created`, or `permissionset.permission_set.updated`. The record has
+the ID, the new permission sets and service requirements or service scopes, and for an update the
+values and `updated_at` that the broker saw before. Its `actor` is the administrator, or
+`anonymous` when the request names nobody, and its `trace_id` is that of the request. A rejected
+edit writes no record. `example:observability-and-audit.audit.definition-changes`
 
-A deletion writes `grant_revoked`, `agent_deleted`, or `permission_set_deleted` once. A second
-delete of the same thing finds nothing and writes no record. `example:observability-and-audit.audit.deletions`
+A deletion writes `consent.grant.revoked`, `agents.agent.deleted`, or
+`permissionset.permission_set.deleted` once, with the `actor` and the `trace_id` of the request. A
+second delete of the same thing finds nothing and writes no record. `example:observability-and-audit.audit.deletions`
+
+The revocation record describes the grant that is now gone: the `principal`, the `agent_id`, the
+`grant_id`, `valid_until`, `updated_at`, the granted permission sets, and the time `revoked_at`.
+It also has a list `references`. Each entry names one related object, which is the agent, a
+granted permission set, or an included service, with its `type`, its `id`, and the `display_name`
+that it had at that moment. `example:observability-and-audit.audit.deletions`
+The record looks like this (illustration, shortened):
+
+```json
+{
+  "level": "INFO",
+  "msg": "grant revoked",
+  "event": "consent.grant.revoked",
+  "principal": "user@example.com",
+  "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+  "grant_id": "990e8400-e29b-41d4-a716-446655440020",
+  "references": [
+    {"type": "agent", "id": "550e8400-e29b-41d4-a716-446655440000", "display_name": "Research Assistant"},
+    {"type": "permission_set", "id": "770e8400-e29b-41d4-a716-446655440001", "display_name": "GitHub Read Access"},
+    {"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "GitHub"}
+  ],
+  "revoked_at": "2026-11-12T10:15:00.123Z",
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "actor": "user@example.com"
+}
+```
 
 Each generate, promote, and remove of a CIMD client-authentication key writes a record with only
-`key_id`, `operation`, and `outcome` (`success` or `rejected`). It holds no key material. `example:observability-and-audit.audit.cimd-key-lifecycle`
+`event`, `key_id`, `operation`, and `outcome` (`success` or `rejected`). The event is, for
+example, `cimd.client_key.generated`, or `cimd.client_key.generate_rejected` for a refused
+attempt. The record holds no key material. `example:observability-and-audit.audit.cimd-key-lifecycle`
 
-The `impersonation_decision` audit event is on [Impersonation](impersonation.md). The audit event
-for protected resources is on [Third-party service registration](third-party-service-registration.md).
+The `impersonation.decision.recorded` audit event is on [Impersonation](impersonation.md). The
+audit event for protected resources is on [Third-party service registration](third-party-service-registration.md).
+
+### The domain event ledger
+
+A log store keeps records only for some time, and it is not part of the broker. The **Domain
+Event Ledger** is part of the broker's own storage; in PostgreSQL it is the table `domain_events`.
+When the ledger is on, the broker stores there the audit record of each selected event. One event
+is selected today: `consent.grant.revoked`.
+
+The ledger is off by default. The operator turns it on and limits how long a row stays
+(illustration, from the configuration reference, with the default values):
+
+```yaml
+domain_events:
+  enabled: true        # default false
+  write_timeout: 1s    # 100ms to 10s
+  retention:
+    period: 2160h      # 90 days; 24h to 8760h
+    interval: 1h       # time between retention runs; 1s to 24h
+    batch_size: 1000   # rows per delete statement; 1 to 10000
+```
+
+The broker refuses a value outside these ranges, also while the ledger is off. `example:observability-and-audit.ledger.configuration-bounds`
+
+Alice revokes her grant for the *Research Assistant*, and the broker answers `204`. The ledger
+then has exactly one row. The row has an ID, the event `consent.grant.revoked`, the time of the
+record, and the time of storage. Alice is its `principal` and its `actor`, and its `trace_id` is
+the Trace ID of her request. Its `attributes` hold the `agent_id`, the `grant_id`, and the
+`references` to the agent, the permission set, and the service. Creating the grant stored no row.
+When an administrator later renames the agent and deletes it, the row does not change: it still
+has the old name. `example:observability-and-audit.ledger.revocation-stored`
+
+The row and the log record say the same. The broker stores the row only after the grant is gone,
+and the `attributes` of the row equal the remaining fields of the log record. `example:observability-and-audit.ledger.same-as-audit-record`
+The ledger gets `principal`, `actor`, and `operator_principal` as the central principal policy
+renders them for the log. It never holds another form of these values. `example:observability-and-audit.ledger.principal-policy`
+
+The ledger does not depend on the level of the log output. A broker whose log shows only errors
+still stores a selected event that it logs at `Info`. `example:observability-and-audit.ledger.log-level`
+
+Only a committed change gets a row. When Alice revokes the same grant again, the broker answers
+`404`, writes no audit record, and the ledger keeps its one row. `example:observability-and-audit.ledger.second-revocation`
+With the ledger off, the revocation succeeds and the audit record is logged as before, and the
+table gets no row. `example:observability-and-audit.ledger.disabled`
+
+The broker writes the row after the change commits, in a separate write. A failure of that write
+does not fail the request. When PostgreSQL rejects the insert, Alice still gets `204` and the
+audit record is still logged. No row is stored. The broker writes one `ERROR` record with the
+event `domain_event.ledger.write_failed`, the `failed_event`, the `error_kind`, and the Trace ID
+of the request. It adds one to the counter `domain_events.write_failures` and records one
+measurement with `outcome=failed` in the histogram `domain_events.write.duration`. `example:observability-and-audit.ledger.write-failure`
+
+A revocation can commit and still end in an error. The broker deletes the grant and then cannot
+clean up the refresh sessions that belong to it. It answers `500`, and the grant stays deleted.
+The ledger has one row for the deletion, with `refresh_cleanup` set to `failed` and the full
+snapshot of the deleted grant: `valid_until`, `updated_at`, `granted_permission_sets`, and
+`revoked_at`. A repeated request gets `404` and adds no row. `example:observability-and-audit.ledger.cleanup-failure`
+
+The ledger holds principals, so no row stays for ever. The broker deletes each row whose time of
+storage is older than `domain_events.retention.period`. With a period of 24 hours, a row that was
+stored two days ago is gone after the next run, and a fresh row stays. The broker writes no log
+record for the deletion and counts nothing. `example:observability-and-audit.ledger.retention`
+Retention runs only while the ledger is on. The first run is at start, and shutdown stops the
+runs. A broker that starts with the ledger off leaves old rows in the table. `example:observability-and-audit.ledger.retention-follows-switch`
 
 ## The system in aggregate
 
@@ -319,6 +415,8 @@ to `session_sweep_failed_total` for the second, with the reason as `failure_deta
 | `session_sweep_refreshed_total`, `session_sweep_failed_total` | Counter | `triggered_by`, `service_id`, `failure_detail` on failures |
 | `proactive_refresh_triggered_total`, `proactive_refresh_failed_total` | Counter | `triggered_by`, `service_id`, `failure_detail` on failures |
 | `session_sweep_duration_seconds` | Histogram | `outcome`, `dry_run` |
+| `domain_events.write_failures` | Counter | `error_kind` |
+| `domain_events.write.duration` | Histogram | `outcome` |
 
 What the sweep and the refresh do is on [Third-party sessions](third-party-sessions.md).
 
@@ -369,19 +467,34 @@ who must act from a system that is broken. The span never carries the requested 
   collector. Tests cover only how these options are loaded and validated.
 - Audit records for services, stored credentials, signing keys, and token issuance other than
   impersonation.
+- Other events in the ledger, and any API or screen that reads it. Only `consent.grant.revoked`
+  is selected, and tests read the table directly.
+- A ledger write that times out, and a broker that stops between the commit and the ledger write.
+  The decision accepts that such a row can be missing. No scenario shows either case.
+- Retention with more than one broker replica, and the time within which an expired row is
+  deleted. Only integration and unit tests cover them.
+- The limits of `references`: 64 entries, 255 bytes for each name, and the flag
+  `references_truncated`. Only a unit test covers them.
+- The latency that the ledger adds to a revocation. A separate measurement compares the two
+  settings; it is not part of this check.
 - Principals on spans. The standard reserves the rule; the mechanism does not exist yet.
 
 ## Sources
 
 The behavior on this page was decided in `specs/017-opentelemetry-support/spec.md`,
-`specs/027-extproc-otel/spec.md`, `specs/033-request-security-context/spec.md`, and the metrics
-part of `specs/053-session-auto-refresh/spec.md`. The decisions are
+`specs/027-extproc-otel/spec.md`, `specs/033-request-security-context/spec.md`, the metrics
+part of `specs/053-session-auto-refresh/spec.md`, and
+`specs/20261118-125900-domain-event-ledger/spec.md`. The decisions are
 `adrs/011-opentelemetry-provider-pattern.md`, `adrs/027-extproc-telemetry-shared-dependency.md`,
+`adrs/20261118-125900-domain-events-as-typed-log-records.md`,
+`adrs/20261202-115313-domain-event-references.md`,
 and `adrs/033-request-security-context-propagation.md`, which still has the status Proposed. The
 binding standards are `coding-standards/OPENTELEMETRY.md` and `coding-standards/LOGGING.md`. The
 options are in `docs/configuration.md`. The scenarios are in `tests/e2e/telemetry_test.go`,
 `tests/e2e/request_security_context_test.go`, `tests/e2e/session_metrics_test.go`,
 `tests/e2e/extproc/telemetry_test.go`, `tests/e2e/extproc/request_trace_context_test.go`,
-`tests/e2e/extproc/agentgateway_otel_e2e_test.go`, `tests/e2e/grant_diagnostics_test.go`, and
-`tests/integration/grant_lifecycle_audit_test.go`. Unit tests under `internal/` prove the child
-spans, the telemetry configuration, and the key audit records.
+`tests/e2e/extproc/agentgateway_otel_e2e_test.go`, `tests/e2e/grant_diagnostics_test.go`,
+`tests/e2e/domain_event_ledger_test.go`, and `tests/integration/grant_lifecycle_audit_test.go`.
+The ledger scenarios need PostgreSQL in a container. Unit tests under `internal/` prove the child
+spans, the telemetry configuration, the key audit records, and the ledger's configuration,
+principal policy, log level, and retention switch.

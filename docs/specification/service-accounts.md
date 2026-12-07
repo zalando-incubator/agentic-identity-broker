@@ -1,0 +1,404 @@
+---
+title: "Service accounts"
+description: Living specification of how an administrator attaches a ready-signed JWT to a third-party service as a service account, recognises it, replaces it, and removes it. Every example on this page is checked against tests.
+---
+
+# Service accounts
+
+A **Service Account** is a machine credential that a third-party service issued to software, not
+to a person. An administrator registers it with the broker and attaches it to one third-party
+service. This page describes what the broker checks, what it keeps, and what it shows afterwards,
+in the order an administrator meets the behavior.
+
+:::note How to read this page
+This is a living specification. A badge after a sentence links to the test that proves it and
+names its type: "e2e test" for an acceptance scenario on a running broker, "integration test", or
+"unit test". Each HTTP exchange shown here is compared with what its scenario really sent and
+received. `just living-docs` runs the comparison and fails when the page and the broker disagree.
+UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by which of
+them are equal.
+:::
+
+## The cast
+
+A company runs an internal service, the *Company Platform*. The broker knows it as a third-party
+service with the canonical ID `company-platform`. Users already hold sessions with it.
+
+The company also runs a triage agent. The company's identity provider, `https://idp.example.com`,
+signed a JWT for that agent with the subject `triage-bot` and the key ID `2026-11`. The JWT is
+valid for 30 days. The broker took no part in signing it and holds no key for it.
+
+The platform administrator, `admin@example.com`, wants the broker to keep this JWT for the
+Company Platform, under a name, and with a limit on the scopes it may ever stand for. That limit
+is the account's **Ceiling**.
+
+## Registering a ready-signed JWT
+
+The administrator sends the JWT to the service's account collection. The **Kind** `jwt_bearer`
+and the **Credential Format** `signed_jwt` say what the credential is. The broker creates the
+account and says where it lives: `example:service-accounts.register.create`
+
+```http example="service-accounts.register.create"
+POST /api/services/company-platform/service-accounts HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "platform-triage-bot",
+  "kind": "jwt_bearer",
+  "scopes": ["read"],
+  "credential": {
+    "format": "signed_jwt",
+    "use": "access_token",
+    "jwt": "…"
+  }
+}
+
+HTTP/1.1 201 Created
+Location: /api/services/880e8400-e29b-41d4-a716-446655440010/service-accounts/990e8400-e29b-41d4-a716-446655440011
+ETag: "1"
+
+{
+  "id": "990e8400-e29b-41d4-a716-446655440011",
+  "service_id": "880e8400-e29b-41d4-a716-446655440010",
+  "canonical_id": "platform-triage-bot",
+  "kind": "jwt_bearer",
+  "scopes": ["read"],
+  "narrowing": "none",
+  "credential_summary": {
+    "format": "signed_jwt",
+    "use": "access_token",
+    "iss": "https://idp.example.com",
+    "sub": "triage-bot",
+    "kid": "2026-11",
+    "fingerprint": "SHA256:…",
+    "…": "…"
+  },
+  "created_at": "2026-12-01T09:00:00Z",
+  "updated_at": "2026-12-01T09:00:00Z"
+}
+```
+
+Four details are worth noticing:
+
+- The request names the service as `company-platform`. `Location` and `service_id` show the
+  service's UUID. The account has a UUID of its own, and its name is unique within the service.
+- The response does not contain the JWT, and neither does any later response. The broker shows a
+  **Credential Summary** in its place.
+- `narrowing` is `none`: the broker can only keep this JWT as it is. It cannot ask for less than
+  the Ceiling. The administrator does not set this value.
+- The response has no status. The status is a separate resource, described below.
+
+### What the summary shows
+
+The summary lets an administrator recognise a credential without access to it. It repeats the
+issuer (`iss`), the subject (`sub`), and the key ID (`kid`) that the JWT states. It also carries
+`exp`, the expiry as the JWT states it, in seconds since 1970. The `fingerprint` is `SHA256:`
+followed by the base64 SHA-256 digest of the exact JWT. `example:service-accounts.register.create`
+Two different JWTs have two different fingerprints, so an administrator who lists the accounts of
+a service can tell which token each account holds. The list is ordered by name and contains no
+credential. `example:service-accounts.register.list`
+
+A member that the JWT does not state is absent from the summary. A JWT without `exp` is accepted,
+and its summary has no `exp` member. `example:service-accounts.register.no-expiry`
+
+The administrator reads one account by its UUID or by its name. Both reads return the
+representation that the list shows, with the header `ETag: "1"`. `example:service-accounts.register.read`
+
+A service account can also carry labels and annotations in a `metadata` member. `example:service-accounts.metadata.labels`
+
+### The broker checks the form, not the signature
+
+The broker never verifies the signature of the JWT, and it has no key to do so. In every scenario
+on this page a key that exists only inside the test signs the JWT, and the broker accepts it. `example:service-accounts.register.create`
+This is deliberate. The broker never accepts the stored JWT as proof of anything: the values in
+the summary are for display and for the account's status only. The rule that the broker verifies
+the signature of client assertions, actor tokens, and signed subject tokens is unchanged; a stored
+JWT is none of these.
+
+The broker keeps the JWT exactly as the administrator submitted it. `example:service-accounts.storage.as-submitted`
+
+### What is stored
+
+The broker encrypts the JWT before it stores it. The stored bytes do not contain the JWT, and
+they can be decrypted only for the service that owns the account, not for another service. `example:service-accounts.storage.encrypted`
+When encryption fails, the broker stores nothing. There is no plaintext fallback. `example:service-accounts.storage.no-plaintext-fallback`
+[Storage and encryption](storage-and-encryption.md) describes the keys.
+
+### An account belongs to one service
+
+The account collection exists only under a service that the broker knows. For an unknown service
+UUID or name, create and list both answer `404 Not Found` with the error `service not found`. `example:service-accounts.register.unknown-service`
+
+A name is taken per service. A second account named `platform-triage-bot` on the Company
+Platform gets `409 Conflict` with the message
+`service account canonical_id already exists on this service`. The same name on another service
+is accepted. `example:service-accounts.register.name-taken`
+
+An account can only be addressed through its own service. An update that addresses the UUID of
+an account of another service gets `404 Not Found`, and both accounts stay as they were. `example:service-accounts.change.other-service`
+
+## Credentials that cannot work are refused
+
+The broker does not verify the signature, but it refuses a credential that could never work.
+Suppose the administrator pastes a JWT whose header says `"alg": "none"`: `example:service-accounts.refuse.unsigned`
+
+```http example="service-accounts.refuse.unsigned"
+POST /api/services/company-platform/service-accounts HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "platform-planner-bot",
+  "kind": "jwt_bearer",
+  "scopes": ["read", "write"],
+  "credential": {
+    "format": "signed_jwt",
+    "use": "access_token",
+    "jwt": "…"
+  }
+}
+
+HTTP/1.1 400 Bad Request
+
+{
+  "error": "validation failed",
+  "message": "credential.jwt must be a signed compact JWS"
+}
+```
+
+Nothing is stored: the service still has no accounts. A JWT whose header has no `alg` gets the
+same answer. `example:service-accounts.refuse.unsigned`
+
+Every refusal is `400 Bad Request` with the error `validation failed`. The message names the rule:
+
+| The credential | Message |
+|---|---|
+| Is not a compact JWS with a JSON header and JSON claims. A leading space or a trailing line break is enough. `example:service-accounts.refuse.malformed` | `credential.jwt must be a compact JWS with valid JWT claims` |
+| States an `exp` that is at or before the time of the request `example:service-accounts.refuse.expired` | `credential.jwt is expired` |
+| Is longer than 16384 bytes `example:service-accounts.refuse.too-large` | `credential.jwt must be at most 16384 bytes` |
+| States a `use` other than `access_token` `example:service-accounts.refuse.unsupported` | `credential.use must be access_token` |
+| States a `format` other than `signed_jwt` `example:service-accounts.refuse.unsupported` | `credential.format must be signed_jwt` |
+
+The rest of the request follows the same pattern. A `kind` other than `jwt_bearer` is refused
+with `kind must be jwt_bearer`. `example:service-accounts.refuse.unsupported` A request without a
+credential, with an empty or missing Ceiling, or with a name that contains a space is refused
+too. `example:service-accounts.refuse.incomplete`
+
+A refusal never repeats the JWT or a part of it. The administrator learns which rule failed, and
+the credential does not travel back in an error message. `example:service-accounts.refuse.no-echo`
+
+## Is the account usable?
+
+The status resource answers this question. For the account from the first example:
+
+```http example="service-accounts.status.ready"
+GET /api/services/company-platform/service-accounts/platform-triage-bot/status HTTP/1.1
+X-Remote-User: admin@example.com
+
+HTTP/1.1 200 OK
+
+{
+  "status": "ready",
+  "failure_reason": null,
+  "credential_expires_at": "2026-12-31T09:00:00Z"
+}
+```
+
+`credential_expires_at` is the expiry that the JWT states. The status response has no `ETag`
+header. `example:service-accounts.status.ready`
+
+The broker does not renew the JWT. When nobody replaces it in time, the status changes at the
+stated expiry: `example:service-accounts.status.expired`
+
+```http example="service-accounts.status.expired"
+GET /api/services/company-platform/service-accounts/platform-triage-bot/status HTTP/1.1
+X-Remote-User: admin@example.com
+
+HTTP/1.1 200 OK
+
+{
+  "status": "failed",
+  "failure_reason": "credential_expired",
+  "credential_expires_at": "2026-12-31T09:00:00Z"
+}
+```
+
+The account is still listed, with the same summary. Expiry changes what the status resource
+says and nothing else. `example:service-accounts.status.expired`
+
+An account whose JWT states no `exp` is `ready`, and its `credential_expires_at` is
+`null`. `example:service-accounts.status.no-expiry`
+
+## Replacing the JWT
+
+The identity provider issues a new JWT for the agent, signed with the key `2026-12`. The
+administrator sends it to the same account. This works in the same way for an account that is
+still `ready` and for one that has already failed: `example:service-accounts.change.rotate`
+
+```http example="service-accounts.change.rotate"
+PUT /api/services/company-platform/service-accounts/platform-triage-bot HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "scopes": ["read"],
+  "credential": {
+    "format": "signed_jwt",
+    "jwt": "…"
+  }
+}
+
+HTTP/1.1 200 OK
+ETag: "2"
+
+{
+  "id": "990e8400-e29b-41d4-a716-446655440011",
+  "service_id": "880e8400-e29b-41d4-a716-446655440010",
+  "canonical_id": "platform-triage-bot",
+  "kind": "jwt_bearer",
+  "scopes": ["read"],
+  "narrowing": "none",
+  "credential_summary": {
+    "format": "signed_jwt",
+    "use": "access_token",
+    "iss": "https://idp.example.com",
+    "sub": "triage-bot",
+    "kid": "2026-12",
+    "fingerprint": "SHA256:…",
+    "…": "…"
+  },
+  "created_at": "2026-12-01T09:00:00Z",
+  "updated_at": "2026-12-20T09:00:00Z"
+}
+```
+
+The account keeps its UUID and its name. The summary now shows the new key ID, the new expiry,
+and the fingerprint of the new JWT. The request left out `use`, and the summary shows the
+default, `access_token`. An account that had failed because its JWT expired is `ready` again
+after the replacement. `example:service-accounts.status.recovers`
+
+A replacement goes through the same checks as a first registration. When it is refused, the
+account keeps its JWT, its Ceiling, its summary, and its ETag. `example:service-accounts.change.invalid-credential`
+
+## Changing the Ceiling or the name
+
+An update without a credential keeps the stored JWT. Here the administrator widens the Ceiling: `example:service-accounts.change.ceiling`
+
+```http example="service-accounts.change.ceiling"
+PUT /api/services/company-platform/service-accounts/platform-triage-bot HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "scopes": ["write", "read"]
+}
+
+HTTP/1.1 200 OK
+ETag: "2"
+
+{
+  "id": "990e8400-e29b-41d4-a716-446655440011",
+  "canonical_id": "platform-triage-bot",
+  "scopes": ["read", "write"],
+  "credential_summary": {
+    "kid": "2026-11",
+    "fingerprint": "SHA256:…",
+    "…": "…"
+  },
+  "…": "…"
+}
+```
+
+The summary is the one from the registration. The broker returns the Ceiling in sorted order.
+The JWT in this example carries a claim `scope` with the value `read`, and the broker still
+accepts `write` in the Ceiling: the administrator declares the Ceiling, and the broker does not
+compare it with the JWT.
+
+An update that states another `canonical_id` renames the account. The account keeps its UUID,
+its summary, and its Ceiling. It answers under the new name, and the old name gets
+`404 Not Found`. `example:service-accounts.change.rename` A name that another account of the
+same service holds is refused with `409 Conflict`, and neither account changes. `example:service-accounts.change.rename-taken`
+
+### The ETag counts the changes
+
+Every change to an account raises its ETag by one. An update that repeats the stored JWT and the
+stored Ceiling changes nothing: the answer is `200 OK` with the same representation and the same
+ETag. `example:service-accounts.change.no-change`
+
+Two administrators can work on the same account. One of them read the account at `"1"`. The
+other has changed the Ceiling since then, so the account is at `"2"`. The first now tries to
+delete it and protects the call with the ETag that they read: `example:service-accounts.remove.stale-if-match`
+
+```http example="service-accounts.remove.stale-if-match"
+DELETE /api/services/company-platform/service-accounts/platform-triage-bot HTTP/1.1
+X-Remote-User: admin@example.com
+If-Match: "1"
+
+HTTP/1.1 412 Precondition Failed
+
+{
+  "error": "precondition failed",
+  "message": "service account was changed; read it again and retry"
+}
+```
+
+The account still exists at `"2"`. An update with a stale `If-Match` gets the same answer.
+`If-Match` is optional: with the current ETag, or without the header, the broker carries out the
+update. `example:service-accounts.change.if-match`
+
+## Removing an account
+
+The administrator deletes the account by its name or its UUID: `example:service-accounts.remove.delete`
+
+```http example="service-accounts.remove.delete"
+DELETE /api/services/company-platform/service-accounts/platform-triage-bot HTTP/1.1
+X-Remote-User: admin@example.com
+
+HTTP/1.1 204 No Content
+```
+
+```http example="service-accounts.remove.delete"
+GET /api/services/company-platform/service-accounts HTTP/1.1
+X-Remote-User: admin@example.com
+
+HTTP/1.1 200 OK
+
+[]
+```
+
+Unlike the deletion of an agent, this call cannot be repeated: a second delete of the same
+account answers `404 Not Found`. `example:service-accounts.remove.unknown`
+
+The broker never erases a machine credential as a side effect. A service that holds an account
+cannot be deleted. The answer is `409 Conflict` with the message
+`cannot delete service: 1 service account(s) are attached to it`, and the service and its account
+stay. After the administrator removes the last account, the service can be deleted. `example:service-accounts.remove.service-kept`
+
+## Not yet on this page
+
+- No test shows a token exchange, or any other request of an agent or a user, that uses a
+  service account. The tests cover the inventory only: registering, reading, changing, and
+  removing an account. The page therefore does not say how an agent obtains the stored JWT.
+- No test shows that deleting an account is refused while an agent is bound to it. The admin API
+  contract defines that conflict.
+- The audit records that the broker writes for each change to an account, and the rule that the
+  JWT never appears in a log, a span, or a metric, are covered by unit tests only and are not
+  shown here.
+- How concurrent updates without `If-Match` are merged is left to the unit tests.
+- The schema migration that creates the account table is not shown here.
+- How the broker authenticates itself to a provider for user sessions is on
+  [Broker credentials at a third-party service](broker-credentials-at-third-party-services.md).
+  How an administrator describes the provider is on
+  [Third-party service registration](third-party-service-registration.md).
+
+## Sources
+
+The behavior on this page was decided in
+`specs/20261125-152113-service-accounts-stored-jwt/spec.md`,
+`specs/20261127-093439-object-labels-annotations/spec.md`, and
+`adrs/20261125-154231-service-accounts-stored-jwt.md`. The contract is `api/admin/openapi.yaml`.
+The scenarios are in `tests/e2e/service_accounts_register_test.go`,
+`tests/e2e/service_accounts_lifecycle_test.go`, and `tests/e2e/object_metadata_test.go`. The
+storage claims are proven by `tests/integration/service_account_encryption_test.go` and
+`internal/domain/model/service_account_credential_test.go`.

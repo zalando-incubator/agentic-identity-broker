@@ -229,6 +229,7 @@ func (r grantAuditFailingRefreshRepo) RevokeByPrincipalAndAgent(context.Context,
 }
 
 func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.ledger.same-as-audit-record")
 	for _, tc := range []struct {
 		name       string
 		cleanupErr error

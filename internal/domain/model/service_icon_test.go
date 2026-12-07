@@ -8,9 +8,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func TestValidateServiceIcon(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.icons.checks")
 	const root = `<svg xmlns="http://www.w3.org/2000/svg"`
 	cases := []struct {
 		name   string
@@ -116,6 +119,7 @@ func TestValidateServiceIcon(t *testing.T) {
 }
 
 func TestValidateServiceIconDecodedByteLimit(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.icons.size-limit")
 	const prefix = `<svg xmlns="http://www.w3.org/2000/svg"><text>`
 	const suffix = `</text></svg>`
 	for _, size := range []int{65535, 65536, 65537} {

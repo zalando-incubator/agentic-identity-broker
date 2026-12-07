@@ -88,7 +88,8 @@ stored credential stays as it was. `example:client-registration-and-authenticati
 An agent's `redirect_uris` list says where the broker may send the user after authorization. The
 broker accepts three kinds of entry:
 
-- an `https` URI, such as `https://agent.example.com/callback`;
+- an `https` URI, such as `https://agent.example.com/callback`; its host can have `*` in one or
+  more labels, as the next section describes;
 - an `http` URI on a loopback host, such as `http://127.0.0.1/callback`;
 - a URI with a private-use scheme, such as `com.example.app:/oauth2redirect/example-provider`,
   for a native app.
@@ -101,15 +102,46 @@ information, a `..` segment, or a percent-encoded character. `example:client-reg
 
 ### The broker compares the redirect URI of each request with the list
 
-Two rules decide whether a requested `redirect_uri` is registered:
+Three rules decide whether a requested `redirect_uri` is registered:
 
 - **A loopback URI matches on any port.** A native app listens on a port that the operating
   system picks at run time. An agent registered with `http://localhost:3000/callback` can ask
   for `http://localhost:9999/callback`, and the broker delivers the code there. `example:client-registration-and-authentication.redirect.loopback-uuid-agent`
+- **An `https` entry with `*` in its host matches a family of hosts.** A preview deployment gets
+  a new host name for each pull request. The administrator registers one pattern for all of
+  them, such as `https://preview*.app-*.example.com/api/oidc/callback`.
 - **Every other URI must match exactly.** For an agent registered with
   `com.example.app:/oauth2redirect/example-provider`, a different path, an upper-case scheme, a
   double slash, a trailing slash, and an added query are all refused. The broker answers `400`
   with `invalid_redirect_uri` itself. It does not redirect to an address that it does not trust. `example:client-registration-and-authentication.private-use.look-alike`
+
+The Research Assistant has the pattern above. A preview asks for its own callback, and the user
+grants the agent on the consent screen. The broker then delivers the code to the URI of the
+request. It never builds the destination from the pattern: `example:client-registration-and-authentication.wildcard-redirect.preview-host`
+
+```http example="client-registration-and-authentication.wildcard-redirect.preview-host"
+GET /oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&code_challenge=…&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fpreview-pr-123.app-test.example.com%2Fapi%2Foidc%2Fcallback&response_type=code&state=pr-123&session_token=… HTTP/1.1
+
+HTTP/1.1 302 Found
+Location: https://preview-pr-123.app-test.example.com/api/oidc/callback?code=…&state=pr-123
+
+<a href="…">Found</a>.
+```
+
+A pattern is a narrow exception to exact matching. These rules bound it:
+
+- **A `*` stands for characters inside one host label.** It can stand for no character:
+  `preview.app-test.example.com` also matches the pattern. `example:client-registration-and-authentication.wildcard-redirect.empty-match`
+  It never stands for a dot, so `preview-pr-123.extra.app-test.example.com` does not match. `example:client-registration-and-authentication.wildcard-redirect.one-label`
+- **Everything outside the host stays exact.** The broker answers `400` with
+  `invalid_redirect_uri` and does not redirect when a request for a matching host uses `http` or
+  the path `/other/callback`. `example:client-registration-and-authentication.wildcard-redirect.scheme-and-path`
+  A port or a query that differs from the entry also prevents a match. `example:client-registration-and-authentication.wildcard-redirect.one-label`
+- **The registrable domain and the public suffix are literal.** A request for
+  `preview-pr-123.app-test.example.net` is refused in the same way. `example:client-registration-and-authentication.wildcard-redirect.other-domain`
+  The admin API does not accept a pattern that could reach another domain. It answers `400` with
+  `validation failed` to `https://preview*.app-*.example.*/…`, `https://preview*.app-*.*.com/…`,
+  and `https://*/…`. `example:client-registration-and-authentication.wildcard-redirect.unsafe-pattern`
 
 ## Identify by a metadata document URL
 
@@ -213,7 +245,8 @@ For a client with a metadata document, the redirect URIs come from the document.
 `redirect_uri` that the document does not list is refused with `400` and `invalid_request`, and
 the broker does not redirect. `example:client-registration-and-authentication.cimd.redirect-not-in-document`
 
-The two matching rules of the previous section apply here as well:
+The loopback rule and the exact rule of the previous section apply here as well. The rule for a
+`*` in the host does not:
 
 - A document that lists `http://localhost:3000/callback` lets the client use
   `http://localhost:9999/callback`. `example:client-registration-and-authentication.redirect.loopback-any-port`
@@ -221,6 +254,9 @@ The two matching rules of the previous section apply here as well:
   `http://localhost:52341/other`. `example:client-registration-and-authentication.redirect.loopback-path`
 - A URI that is not loopback keeps its port. With `https://…:443/callback` in the document, the
   broker refuses the same host and path on port 9000. `example:client-registration-and-authentication.redirect.https-exact-port`
+- A host pattern in the agent's `redirect_uris` does not widen the document. The broker refuses
+  a preview callback that only the agent's pattern covers with `invalid_request`. `example:client-registration-and-authentication.wildcard-redirect.cimd-stays-exact`
+  A `*` in the host of a document entry is not a pattern either. `example:client-registration-and-authentication.wildcard-redirect.client-kind`
 
 ### A private-use redirect URI needs two approvals
 
@@ -417,6 +453,9 @@ signed assertion is refused with `401`. `example:client-registration-and-authent
   the exact lifetime that the broker applies when the document host asks for too much.
 - An assertion that is signed with a weak key. The scenario proves only that the broker finds no
   usable key in a key set of weak, symmetric, and encryption keys.
+- A host pattern that arrives through an update of an agent: the scenario sends unsafe patterns
+  only when it creates an agent. Also a scenario for a pattern on an IP address or on a host
+  with one label, and a test that a `*` outside an `https` host matches only itself.
 - Allowed scopes, token contents, and refresh ("Token issuance and refresh"); the consent screen
   for a client with a metadata document ("Consent and delegation"); and how the broker
   identifies itself to a third-party provider, which is a different capability.
@@ -425,17 +464,20 @@ signed assertion is refused with `401`. `example:client-registration-and-authent
 
 The behavior on this page was decided in `specs/025-oauth2-server/spec.md`,
 `specs/028-cimd-support/spec.md`, `specs/028b-portless-registration/spec.md`,
-`specs/028c-cimd-wildcard-client-uris/spec.md`, `specs/051-private-key-jwt-auth/spec.md`, and
-`specs/021-multi-agent-clientid/spec.md`, and in
+`specs/028c-cimd-wildcard-client-uris/spec.md`, `specs/051-private-key-jwt-auth/spec.md`,
+`specs/055-wildcard-redirect-uri/spec.md`, and `specs/021-multi-agent-clientid/spec.md`, and in
+`adrs/048-wildcard-web-redirect-uris.md`,
 `adrs/042-agent-allowlisted-private-use-redirect-uris.md`,
 `adrs/043-inbound-cimd-private-key-jwt.md`, and `adrs/015-cimd-fetcher-architecture.md`. The
 contracts are `api/admin/openapi.yaml` and `api/enduser/openapi.yaml`.
 
 The scenarios are in `tests/e2e/`: `oauth2_client_credentials_e2e_test.go`,
-`oauth2_private_use_redirect_test.go`, `portless_opaque_test.go`, `multi_agent_client_test.go`,
+`oauth2_private_use_redirect_test.go`, `wildcard_redirect_uri_test.go`,
+`portless_opaque_test.go`, `multi_agent_client_test.go`,
 `cimd_authorization_test.go`, `cimd_wildcard_client_uri_test.go`, `cimd_redirect_uri_test.go`,
 `cimd_private_use_redirect_test.go`, `cimd_ssrf_test.go`, `cimd_caching_test.go`, and the
-`cimd_private_key_jwt_…_test.go` files. Three tests are outside the acceptance suite:
+`cimd_private_key_jwt_…_test.go` files. Four tests are outside the acceptance suite:
 `internal/domain/urivalidation/cimd_pattern_test.go`,
+`internal/domain/urivalidation/redirect_test.go`,
 `internal/adapters/http/handlers/admin/agents_handler_test.go`, and
 `internal/adapters/storage/postgres/agent_repository_test.go`.

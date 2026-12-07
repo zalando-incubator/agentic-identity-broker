@@ -16,6 +16,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -34,6 +35,7 @@ func domainEventsBuilderConfig(enabled bool) *ports.Config {
 }
 
 func TestBuilderDomainEventPipeline(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.ledger.log-level")
 	for _, enabled := range []bool{false, true} {
 		t.Run(map[bool]string{false: "disabled", true: "enabled"}[enabled], func(t *testing.T) {
 			cfg := domainEventsBuilderConfig(enabled)
@@ -67,6 +69,7 @@ func TestBuilderDomainEventsRequiresAppender(t *testing.T) {
 }
 
 func TestBuilderDomainEventRetentionLifecycle(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.ledger.retention-follows-switch")
 	for _, enabled := range []bool{false, true} {
 		t.Run(map[bool]string{false: "disabled", true: "enabled"}[enabled], func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

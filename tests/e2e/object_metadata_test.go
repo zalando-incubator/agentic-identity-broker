@@ -503,7 +503,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US4.1 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should return Service Account labels and annotations on create, read, and list, but not on status", func() {
+			It("should return Service Account labels and annotations on create, read, and list, but not on status", example("service-accounts.metadata.labels"), func() {
 				random := rand.New(rand.NewPCG(4, 1))
 				body := metadataServiceAccountBody("platform-triage-bot", jwt, helpers.ShuffledMetadataJSON(fixtures.SentinelLabels(), fixtures.SentinelAnnotations(), random))
 				created := broker.expectAdmin(http.MethodPost, broker.serviceAccountsPath(""), body, http.StatusCreated)

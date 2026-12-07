@@ -451,6 +451,79 @@ HTTP/1.1 200 OK
 The failed update changed nothing else. The service, its `ETag`, and Alice's session are the same
 as before, and Alice's token can still be refreshed.
 
+## An icon for the service
+
+The administrator can give a service a **Service Icon**: one SVG document in the field
+`icon_svg`. The broker accepts no address of an image and fetches nothing. A URL, a path, or an
+empty text is refused with `400 Bad Request`, and the service stays as it was. `example:third-party-service-registration.icons.not-a-document`
+
+The service *Atlas Files* has an icon, and Alice is connected to it. The administrator sends the
+full update again with new artwork: `example:third-party-service-registration.icons.replace`
+
+```http example="third-party-service-registration.icons.replace"
+PUT /api/services/660e8400-e29b-41d4-a716-446655440005 HTTP/1.1
+Content-Type: application/json
+
+{
+  "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><title>Atlas replacement — cercle</title><circle fill=\"#16a34a\" cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+  "…": "…"
+}
+
+HTTP/1.1 200 OK
+
+{
+  "id": "660e8400-e29b-41d4-a716-446655440005",
+  "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><title>Atlas replacement — cercle</title><circle fill=\"#16a34a\" cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+  "…": "…"
+}
+```
+
+The broker returns the document exactly as sent. Only the icon and the update time of the service
+changed; Alice's grant and session are the same. Her next consent data carries the document as
+`iconSvg`, and her session data carries it as `service_icon_svg`: a session shows the current icon
+of its service. With the PostgreSQL store, the icon survives a restart of the broker. `example:third-party-service-registration.icons.kept-after-restart`
+An update that does not mention `icon_svg` keeps the icon. An update that sends `null` removes
+it, and the answers then have no icon field. `example:third-party-service-registration.icons.omit-keeps-null-clears`
+
+An SVG document can carry a program, so the broker checks it. A document with a `script` element
+is refused, and the message never repeats the document: `example:third-party-service-registration.icons.protected`
+
+```http example="third-party-service-registration.icons.protected"
+PUT /api/services/660e8400-e29b-41d4-a716-446655440005 HTTP/1.1
+Content-Type: application/json
+
+{
+  "display_name": "Rejected service rename",
+  "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>document.title='rejected-icon'</script></svg>",
+  "…": "…"
+}
+
+HTTP/1.1 400 Bad Request
+
+{
+  "error": "validation failed",
+  "message": "icon_svg contains prohibited content"
+}
+```
+
+The refusal covers the whole update: the broker did not store the new name either. The same holds
+for a link element, a `foreignObject` element, an attribute whose name starts with `on`, a
+`javascript:` address, an entity declaration, and a document that is not
+well-formed. `example:third-party-service-registration.icons.active-content`
+Upper case or a namespace prefix does not hide such a name. Gradients, masks, filters, styles,
+text, and animation are allowed. `example:third-party-service-registration.icons.checks`
+A document can have at most 65,536 bytes of UTF-8 text. `example:third-party-service-registration.icons.size-limit`
+A request without a Principal for consent or session data gets `401 Unauthorized` and no
+SVG. `example:third-party-service-registration.icons.protected`
+
+![Session cards of Cobalt Notes and Atlas Files, each with its icon before the name](../../tests/e2e/screenshots/service_icons_configured_original_visual_features_session_cards.png)
+
+The consent and session screens show the icon beside the name of the service, only as an image.
+The browser runs nothing in it and requests no file that it names. `example:third-party-service-registration.icons.shown-as-image`
+A service without an icon keeps its initials or its name alone. `example:third-party-service-registration.icons.no-icon`
+When the browser cannot draw an icon, the screens show the same fallback, and the controls still
+work. `example:third-party-service-registration.icons.broken-image`
+
 ## Not yet on this page
 
 - How the broker proves its identity to the provider: stored secret, public client, hosted client
@@ -461,6 +534,10 @@ as before, and Alice's token can still be refreshed.
   overwrite each other. No test makes such changes in parallel.
 - The refusal to delete a service in use, seen through the admin API on a running broker. Only
   storage and handler tests prove the parts.
+- How an open screen takes up a changed icon without a reload, and how the icon stays out of
+  keyboard and screen-reader use. Browser scenarios cover both.
+- The guarantee that no icon source reaches logs, traces, or metrics. Only a handler test looks
+  at the logs.
 
 ## Sources
 
@@ -468,8 +545,10 @@ The behavior on this page was decided in `specs/006-domain-model-apis/spec.md`,
 `specs/013-token-exchange/spec.md`, `specs/018-oauth2-provider-flavors/spec.md`,
 `specs/034-provider-auth-params/spec.md`, `specs/035-protected-resource-subresources/spec.md`,
 `specs/050-oauth2-protected-resource-discovery/spec.md`,
-`adrs/030-normalize-protected-resources.md`, and
-`adrs/040-protected-resource-discovery-and-dcr.md`. The contract is `api/admin/openapi.yaml`.
+`specs/20261118-224349-configure-service-icons/spec.md`,
+`adrs/030-normalize-protected-resources.md`,
+`adrs/040-protected-resource-discovery-and-dcr.md`, and
+`adrs/20261119-211813-service-icons-image-mode.md`. The contract is `api/admin/openapi.yaml`.
 The scenarios are in `tests/e2e/oauth2_provider_flavor_test.go`,
 `tests/e2e/oauth2_provider_github_flavor_test.go`,
 `tests/e2e/provider_authorization_params_test.go`,
@@ -477,7 +556,8 @@ The scenarios are in `tests/e2e/oauth2_provider_flavor_test.go`,
 `tests/e2e/thirdparty_protected_resource_discovery_test.go`,
 `tests/e2e/thirdparty_protected_resource_dcr_test.go`,
 `tests/e2e/thirdparty_protected_resource_rejection_test.go`,
-`tests/e2e/thirdparty_protected_resource_status_test.go`, and
+`tests/e2e/thirdparty_protected_resource_status_test.go`,
+`tests/e2e/service_icons_test.go`, `tests/e2e/frontend/service_icons_test.go`, and
 `tests/integration/service_credential_source_api_test.go`. Unit tests under
-`internal/adapters/http/handlers/admin/`, `internal/adapters/storage/`, and
-`internal/domain/storage/` prove the claims that no scenario covers.
+`internal/adapters/http/handlers/admin/`, `internal/adapters/storage/`,
+`internal/domain/model/`, and `internal/domain/storage/` prove the claims that no scenario covers.

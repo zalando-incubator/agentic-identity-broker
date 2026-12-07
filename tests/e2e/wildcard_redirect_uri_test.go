@@ -193,7 +193,7 @@ var _ = Describe("Wildcard Redirect URI", func() {
 	})
 
 	// US1-S1 from specs/055-wildcard-redirect-uri/spec.md
-	It("redirects to the first matching pull-request preview callback", func() {
+	It("redirects to the first matching pull-request preview callback", example("client-registration-and-authentication.wildcard-redirect.preview-host"), func() {
 		const callback = "https://preview-pr-123.app-test.example.com/api/oidc/callback"
 		response, err := authorize(wildcardAgent, callback, "pr-123")
 		Expect(err).ToNot(HaveOccurred())
@@ -209,7 +209,7 @@ var _ = Describe("Wildcard Redirect URI", func() {
 	})
 
 	// US1-S3 from specs/055-wildcard-redirect-uri/spec.md
-	It("accepts the stable test callback host", func() {
+	It("accepts the stable test callback host", example("client-registration-and-authentication.wildcard-redirect.empty-match"), func() {
 		const callback = "https://preview.app-test.example.com/api/oidc/callback"
 		response, err := authorize(wildcardAgent, callback, "stable-test")
 		Expect(err).ToNot(HaveOccurred())
@@ -233,7 +233,7 @@ var _ = Describe("Wildcard Redirect URI", func() {
 	})
 
 	// US2-S1 from specs/055-wildcard-redirect-uri/spec.md
-	It("rejects callbacks outside the registered domain", func() {
+	It("rejects callbacks outside the registered domain", example("client-registration-and-authentication.wildcard-redirect.other-domain"), func() {
 		validCallback := "https://preview-pr-123.app-test.example.com/api/oidc/callback"
 		validResponse, err := authorize(wildcardAgent, validCallback, "valid-control")
 		Expect(err).ToNot(HaveOccurred())
@@ -245,7 +245,7 @@ var _ = Describe("Wildcard Redirect URI", func() {
 	})
 
 	// US2-S2 from specs/055-wildcard-redirect-uri/spec.md
-	It("rejects scheme and path mismatches", func() {
+	It("rejects scheme and path mismatches", example("client-registration-and-authentication.wildcard-redirect.scheme-and-path"), func() {
 		validCallback := "https://preview-pr-123.app-test.example.com/api/oidc/callback"
 		validResponse, err := authorize(wildcardAgent, validCallback, "valid-control")
 		Expect(err).ToNot(HaveOccurred())
@@ -262,7 +262,7 @@ var _ = Describe("Wildcard Redirect URI", func() {
 	})
 
 	// US2-S3 from specs/055-wildcard-redirect-uri/spec.md
-	It("rejects patterns that wildcard the registrable domain or full host", func() {
+	It("rejects patterns that wildcard the registrable domain or full host", example("client-registration-and-authentication.wildcard-redirect.unsafe-pattern"), func() {
 		for _, pattern := range []string{
 			"https://preview*.app-*.example.*/api/oidc/callback",
 			"https://preview*.app-*.*.com/api/oidc/callback",

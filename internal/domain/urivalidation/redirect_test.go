@@ -3,6 +3,7 @@ package urivalidation
 import (
 	"testing"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -91,6 +92,7 @@ func TestMatchesRedirectURI(t *testing.T) {
 }
 
 func TestIsRegisteredRedirectURI(t *testing.T) {
+	evidence.ForTest(t, "client-registration-and-authentication.wildcard-redirect.client-kind")
 	callback := "github-app://oauth/callback"
 	wildcard := "https://preview*.app-*.example.com/callback"
 	tests := []struct {
@@ -144,6 +146,7 @@ func TestIsAgentRedirectURIHostPattern(t *testing.T) {
 }
 
 func TestMatchesAgentRedirectURI(t *testing.T) {
+	evidence.ForTest(t, "client-registration-and-authentication.wildcard-redirect.one-label")
 	pattern := "https://preview*.app-*.example.com/api/oidc/callback"
 	tests := []struct {
 		name       string
