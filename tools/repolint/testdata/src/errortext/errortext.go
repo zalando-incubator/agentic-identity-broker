@@ -9,6 +9,12 @@ import (
 
 var errSentinel = errors.New("sentinel")
 
+var predicate = func(err error) bool {
+	return err.Error() == "EOF" // want `errortext: comparison with the text of an error`
+}
+
+var initialized = errSentinel.Error() == "sentinel" // want `errortext: comparison with the text of an error`
+
 type codedError struct{ code int }
 
 func (e codedError) Error() string { return "coded" }
@@ -145,4 +151,16 @@ func builder(err error) string {
 	var b strings.Builder
 	b.WriteString(err.Error())
 	return b.String()
+}
+
+func writtenBytes(err error) bool {
+	b := []byte(err.Error())
+	b[0] = 'X'
+	return b[0] == 'X'
+}
+
+func writtenParts(err error) bool {
+	parts := strings.Split(err.Error(), ":")
+	parts[0] = "pq"
+	return parts[0] == "pq"
 }

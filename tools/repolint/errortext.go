@@ -44,17 +44,22 @@ var errorInterface = types.Universe.Lookup("error").Type().Underlying().(*types.
 
 type errorTextChecker struct {
 	pass     *analysis.Pass
+	skipped  map[string]bool
 	switches map[token.Pos]token.Pos
 	reported map[token.Pos]bool
 }
 
 func runErrorText(pass *analysis.Pass) (any, error) {
-	c := &errorTextChecker{pass: pass, switches: map[token.Pos]token.Pos{}, reported: map[token.Pos]bool{}}
-	skipped := map[string]bool{}
+	c := &errorTextChecker{
+		pass:     pass,
+		skipped:  map[string]bool{},
+		switches: map[token.Pos]token.Pos{},
+		reported: map[token.Pos]bool{},
+	}
 	for _, file := range pass.Files {
 		name := pass.Fset.File(file.Pos()).Name()
 		if strings.HasSuffix(name, "_test.go") || ast.IsGenerated(file) {
-			skipped[name] = true
+			c.skipped[name] = true
 			continue
 		}
 		c.collectSwitchCases(file)
@@ -63,12 +68,28 @@ func runErrorText(pass *analysis.Pass) (any, error) {
 	if !ok {
 		return nil, nil
 	}
-	for _, fn := range result.SrcFuncs {
-		if fn.Pos().IsValid() && !skipped[pass.Fset.File(fn.Pos()).Name()] {
-			c.checkFunction(fn)
-		}
+	for _, fn := range sourceFunctions(result) {
+		c.checkFunction(fn)
 	}
 	return nil, nil
+}
+
+// sourceFunctions returns the functions of SrcFuncs and the synthetic package initializer with its
+// function literals, which SrcFuncs omits. The initializer holds the package-level variable
+// initializations.
+func sourceFunctions(result *buildssa.SSA) []*ssa.Function {
+	funcs := append([]*ssa.Function(nil), result.SrcFuncs...)
+	var addAnons func(*ssa.Function)
+	addAnons = func(fn *ssa.Function) {
+		funcs = append(funcs, fn)
+		for _, anon := range fn.AnonFuncs {
+			addAnons(anon)
+		}
+	}
+	if init := result.Pkg.Func("init"); init != nil {
+		addAnons(init)
+	}
+	return funcs
 }
 
 // collectSwitchCases maps the position of each case expression of a tagged switch to the position
@@ -114,7 +135,7 @@ func (c *errorTextChecker) checkFunction(fn *ssa.Function) {
 }
 
 func (c *errorTextChecker) report(pos token.Pos, what string) {
-	if c.reported[pos] {
+	if !pos.IsValid() || c.reported[pos] || c.skipped[c.pass.Fset.File(pos).Name()] {
 		return
 	}
 	c.reported[pos] = true
@@ -163,20 +184,46 @@ func derivesText(text map[ssa.Value]bool, v ssa.Value) bool {
 	case *ssa.BinOp:
 		return v.Op == token.ADD && (text[v.X] || text[v.Y])
 	case *ssa.UnOp:
-		_, isIndex := v.X.(*ssa.IndexAddr)
-		return v.Op == token.MUL && isIndex && text[v.X]
-	case *ssa.IndexAddr:
-		return text[v.X]
+		element, isIndex := v.X.(*ssa.IndexAddr)
+		return v.Op == token.MUL && isIndex && text[element.X] && onlyRead(element.X)
 	case *ssa.Index:
 		return text[v.X]
 	case *ssa.Slice:
-		return text[v.X]
+		return isString(v.Type()) && text[v.X]
 	case *ssa.ChangeType:
-		return text[v.X]
+		return isString(v.Type()) && text[v.X]
 	case *ssa.Convert:
-		return text[v.X]
+		return isString(v.Type()) && text[v.X]
 	}
 	return false
+}
+
+// onlyRead reports whether the elements of slice are only loaded: no store, re-slice, or call
+// other than len and cap can change what a later load reads.
+func onlyRead(slice ssa.Value) bool {
+	for _, ref := range *slice.Referrers() {
+		switch ref := ref.(type) {
+		case *ssa.IndexAddr:
+			for _, use := range *ref.Referrers() {
+				if load, ok := use.(*ssa.UnOp); !ok || load.Op != token.MUL {
+					return false
+				}
+			}
+		case *ssa.Call:
+			builtin, ok := ref.Call.Value.(*ssa.Builtin)
+			if !ok || (builtin.Name() != "len" && builtin.Name() != "cap") {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func isString(t types.Type) bool {
+	basic, ok := t.Underlying().(*types.Basic)
+	return ok && basic.Info()&types.IsString != 0
 }
 
 func anyText(text map[ssa.Value]bool, args []ssa.Value) bool {
