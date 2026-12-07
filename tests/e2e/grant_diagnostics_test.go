@@ -573,15 +573,15 @@ var _ = Describe("Grant Denial Classification", func() {
 				fixture.AssertAuthorizationContext(observation, fixture.Agent.ID, fixture.Grant)
 			}
 		},
-		Entry("when consent omits S2", func(f *grantDiagnosticsFixture) {
+		Entry("when consent omits S2", example("token-exchange.diagnostics.denial"), func(f *grantDiagnosticsFixture) {
 			f.Grant.GrantedPermissionSets[0].IncludedServiceIDs = []id.ServiceID{f.S1.ID, f.S0.ID}
 			Expect(f.Storage.UserGrants().Update(context.Background(), f.Grant)).To(Succeed())
 		}, "grant_service_omitted"),
-		Entry("when nonempty agent requirements exclude included and defined S2", func(f *grantDiagnosticsFixture) {
+		Entry("when nonempty agent requirements exclude included and defined S2", example("token-exchange.scope.requirement-excludes-service"), func(f *grantDiagnosticsFixture) {
 			f.Agent.ServiceRequirements = []storagedomain.ServiceRequirement{f.Agent.ServiceRequirements[0], f.Agent.ServiceRequirements[2]}
 			Expect(f.Storage.Agents().Update(context.Background(), f.Agent)).To(Succeed())
 		}, "grant_service_requirement_excluded"),
-		Entry("when S2's nonempty scope union has no scope below the explicit agent ceiling", func(f *grantDiagnosticsFixture) {
+		Entry("when S2's nonempty scope union has no scope below the explicit agent ceiling", example("token-exchange.scope.no-common-scope"), func(f *grantDiagnosticsFixture) {
 			f.PermissionSet.ServiceScopes[1].Scopes = []string{"write"}
 			Expect(f.Storage.PermissionSets().Update(context.Background(), f.PermissionSet)).To(Succeed())
 		}, "grant_scope_intersection_empty"),
@@ -770,7 +770,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 	})
 
 	// GD-S1 from specs/013-token-exchange/spec.md.
-	It("[GD-S1] correlates missing consent, one creation, and a successful exchange with the stored grant", func() {
+	It("[GD-S1] correlates missing consent, one creation, and a successful exchange with the stored grant", example("token-exchange.diagnostics.one-record"), func() {
 		Expect(fixture.Storage.UserGrants().Delete(context.Background(), fixture.Grant.ID)).To(Succeed())
 		fixture.AssertLifecycleExchange(fixture.S1, nil, "grant_missing")
 		Expect(fixture.LifecycleRecords()).To(BeEmpty())

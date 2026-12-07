@@ -322,7 +322,7 @@ var _ = Describe("Session Metrics", func() {
 
 		Describe("User Story 3: sweep runs in metrics", func() {
 			// US3-S1 from specs/053-session-auto-refresh/spec.md
-			It("records a completed run with its dry_run value in the duration histogram", func() {
+			It("records a completed run with its dry_run value in the duration histogram", example("third-party-sessions.metrics.sweep-runs"), func() {
 				due := fixtures.GitHubSessionForPrincipal(fixtures.DefaultPrincipal().String())
 				soon := time.Now().Add(2 * time.Minute)
 				due.AccessTokenExpiresAt = &soon
@@ -334,7 +334,7 @@ var _ = Describe("Session Metrics", func() {
 			})
 
 			// US3-S3 from specs/053-session-auto-refresh/spec.md
-			It("increments the skipped counter for already-refreshed or deleted candidates", func() {
+			It("increments the skipped counter for already-refreshed or deleted candidates", example("third-party-sessions.sweep.skipped"), func() {
 				now := time.Now()
 				principals := []string{fixtures.DefaultPrincipal().String(), fixtures.AnotherPrincipal().String(), fixtures.AdminPrincipal().String()}
 				for i, principal := range principals {
@@ -386,7 +386,7 @@ var _ = Describe("Session Metrics", func() {
 
 		Describe("User Story 4: refresh outcomes per service", func() {
 			// US4-S1 from specs/053-session-auto-refresh/spec.md
-			It("counts sweep refreshes and failures under their service and failure detail", example("observability-and-audit.metrics.refresh-outcomes"), func() {
+			It("counts sweep refreshes and failures under their service and failure detail", example("observability-and-audit.metrics.refresh-outcomes"), example("third-party-sessions.metrics.refresh-outcomes"), func() {
 				now := time.Now()
 				due := fixtures.GitHubSessionForPrincipal(fixtures.DefaultPrincipal().String())
 				soon := now.Add(2 * time.Minute)
@@ -451,7 +451,7 @@ var _ = Describe("Session Metrics", func() {
 				})
 
 				// US4-S2 from specs/053-session-auto-refresh/spec.md
-				It("counts the background refresh under its service and the failure with its detail", func() {
+				It("counts the background refresh under its service and the failure with its detail", example("third-party-sessions.metrics.background-refresh"), func() {
 					body := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)
 					Expect(body).To(HaveKey("access_token"))
 					Eventually(func() map[string]int64 { return refreshCounts(reader, "proactive_refresh_failed_total") }).
@@ -550,7 +550,7 @@ var _ = Describe("Session Metrics", func() {
 		})
 
 		// US3-S2 from specs/053-session-auto-refresh/spec.md
-		It("records rejected, aborted, and canceled runs under their outcome and no completed run", func() {
+		It("records rejected, aborted, and canceled runs under their outcome and no completed run", example("third-party-sessions.metrics.sweep-outcomes"), func() {
 			due := fixtures.GitHubSessionForPrincipal(fixtures.DefaultPrincipal().String())
 			soon := time.Now().Add(2 * time.Minute)
 			due.AccessTokenExpiresAt = &soon

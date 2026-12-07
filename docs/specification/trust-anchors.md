@@ -139,9 +139,8 @@ the issuer's key signed. `example:trust-anchors.remote.discovery` A client-asser
 that declares no source and no issuer uses the keys of the upstream issuer. In hybrid mode, a
 ClientAssertion that the upstream issuer's key signed is then accepted. `example:trust-anchors.remote.upstream-keys`
 
-The broker refreshes a remote key set in the background. When the refresh fails and the time of
-the next refresh has passed, the key set is `degraded`, and a successful refresh makes it
-`healthy` again. `example:trust-anchors.remote.refresh-recovers` While it is in that state, the
+The broker refreshes a remote key set in the background. When the refreshes fail, the key set
+becomes `degraded`, and a later successful refresh makes it `healthy` again. `example:trust-anchors.remote.refresh-recovers` While it is in that state, the
 broker gets no keys from it. `example:trust-anchors.remote.refresh-expired`
 
 ## Keys in a file
@@ -181,9 +180,9 @@ an assertion signed by the new key is accepted, and an assertion signed by the o
 milliseconds so that the change is visible within three seconds.
 
 Without these settings, the broker re-reads a key-set file of the client-assertion trust anchor
-or of a trusted issuer every 15 minutes, and uses the last valid set for at most one hour. A
-`jwks_min_refresh` above 20 minutes raises that maximum to three times its value. An explicit
-`jwks_max_refresh` applies when it is not below the minimum. JWT pre-authentication has no such
+or of a trusted issuer every 15 minutes, and uses the last valid set for at most one hour. With
+a longer `jwks_min_refresh`, the default maximum is three times that value and at least one hour.
+An explicit `jwks_max_refresh` applies when it is not below the minimum. JWT pre-authentication has no such
 settings: its bounds are fixed at 5 and 15 minutes. `example:trust-anchors.file.default-refresh-bounds`
 
 ### A bad file does not replace a good one

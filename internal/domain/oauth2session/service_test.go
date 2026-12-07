@@ -32,6 +32,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 type noopBranchKeyManager struct{}
@@ -1398,6 +1399,7 @@ func TestHandleCallback_InvalidStateToken(t *testing.T) {
 }
 
 func TestHandleCallback_ExpiredStateToken(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.connect.state-expired")
 	service, _, _ := setupService(t)
 	principal := id.Principal("user@example.com")
 	serviceID := id.NewServiceID()

@@ -29,6 +29,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 type noopBranchKeyManager struct{}
@@ -1208,6 +1209,7 @@ func TestResolveEffectiveScopes_PerServiceInclusion(t *testing.T) {
 
 // TestResolveEffectiveScopes_MultiPSCrossScopeCeiling tests scope union with SR ceiling across multiple PSets
 func TestResolveEffectiveScopes_MultiPSCrossScopeCeiling(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.scope.union-within-requirement")
 	t.Parallel()
 
 	svcA := id.NewServiceID()
@@ -2429,6 +2431,7 @@ func TestExchange_FinalizesSecurityContextWithoutDuplicatingCallingPeer(t *testi
 // privileged-client policy DENIES the exchange, the request SecurityContext must still be
 // finalized so downstream audit logging retains actor + calling_peer on this failure path.
 func TestExchange_FinalizesSecurityContextWhenAuthorizationDenied(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.policy.denied")
 	t.Parallel()
 
 	privateKey, keySet := generateTestRSAKeySet(t)
@@ -2526,6 +2529,9 @@ func TestExchange_AuthorizationContext(t *testing.T) {
 		}, wantDetail: DetailSessionScopeInsufficient, wantCode: "invalid_grant", wantStatus: http.StatusBadRequest, wantGrant: true, wantSessionCalls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.wantDetail == DetailSessionScopeInsufficient {
+				evidence.ForTest(t, "token-exchange.scope.session-insufficient")
+			}
 			t.Parallel()
 			future := time.Now().Add(time.Hour)
 			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{

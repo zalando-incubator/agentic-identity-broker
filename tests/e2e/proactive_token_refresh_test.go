@@ -211,7 +211,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 			})
 
 			// US1-S1 from specs/029-proactive-token-refresh/spec.md
-			It("should drop a saturated refresh without delaying due or healthy exchanges", func() {
+			It("should drop a saturated refresh without delaying due or healthy exchanges", example("third-party-sessions.refresh.background-limit"), func() {
 				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, first, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
 				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, second, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
 				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, healthy, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))

@@ -21,6 +21,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/go-chi/chi/v5"
 	"github.com/lestrrat-go/jwx/v4/jwk"
 	"github.com/stretchr/testify/assert"
@@ -28,6 +29,7 @@ import (
 )
 
 func TestHandleCallback_RejectsStateFromOtherPrincipalOrService(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.connect.state-other-user")
 	key, err := jwk.Import[jwk.Key]([]byte("test-secret-key-must-be-32-bytes"))
 	require.NoError(t, err)
 	require.NoError(t, key.Set(jwk.KeyIDKey, "test-key"))

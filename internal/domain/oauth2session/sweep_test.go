@@ -25,6 +25,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -177,6 +178,7 @@ func assertSweepCounts(t *testing.T, got oauth2session.SweepResult, refreshed, s
 }
 
 func TestSessionSweepRequestBoundsAndConfiguredDefaults(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.sweep.request-bounds")
 	for _, tc := range []struct {
 		name   string
 		req    oauth2session.SweepRequest

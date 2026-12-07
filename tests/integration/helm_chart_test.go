@@ -485,6 +485,7 @@ func TestHelmTemplate_SessionSweep(t *testing.T) {
 
 	// US1-S12 from specs/053-session-auto-refresh/spec.md
 	t.Run("allows the configured number of job retries", func(t *testing.T) {
+		evidence.ForTest(t, "third-party-sessions.sweep.scheduled-retries")
 		output := renderHelmTemplate(t, sessionSweepArgs(
 			"--show-only", "templates/cronjob-session-sweep.yaml",
 			"--set", "sessionSweep.backoffLimit=1",
@@ -520,6 +521,7 @@ func TestHelmTemplate_SessionSweep(t *testing.T) {
 	// US1-S5 from specs/053-session-auto-refresh/spec.md (render-time part)
 	t.Run("reads file headers through curl config variables and never renders their value", func(t *testing.T) {
 		evidence.ForTest(t, "deployment.sweep.file-headers")
+		evidence.ForTest(t, "third-party-sessions.sweep.scheduled-file-headers")
 		output := renderHelmTemplate(t, sessionSweepArgs(
 			"--show-only", "templates/cronjob-session-sweep.yaml",
 			"--set-string", "sessionSweep.headersFromFile.Authorization.path=/var/run/secrets/session-sweep/token",
@@ -551,6 +553,7 @@ func TestHelmTemplate_SessionSweep(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				evidence.ForTest(t, "deployment.sweep.identity-required")
+				evidence.ForTest(t, "third-party-sessions.sweep.scheduled-invalid")
 				output, err := runHelmTemplate(t, tt.args...)
 				require.Error(t, err, output)
 				require.Contains(t, output, tt.wantErr)

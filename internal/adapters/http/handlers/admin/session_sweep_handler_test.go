@@ -18,6 +18,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -200,6 +201,7 @@ func TestSessionSweepHandlerAuditsServiceReportedEffectiveControls(t *testing.T)
 }
 
 func TestSessionSweepHandlerRequiresOperator(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.sweep.no-operator")
 	fake := &fakeSessionSweeper{sweep: func(_ context.Context, _ oauth2session.SweepRequest) (oauth2session.SweepResult, error) {
 		t.Fatal("unauthenticated request reached session sweep")
 		return oauth2session.SweepResult{}, nil
@@ -215,6 +217,7 @@ func TestSessionSweepHandlerRequiresOperator(t *testing.T) {
 }
 
 func TestSessionSweepHandlerRejectsInvalidPayloads(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.sweep.invalid-request")
 	tests := []struct {
 		name, body, message string
 	}{

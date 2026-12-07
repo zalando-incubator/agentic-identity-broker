@@ -1452,7 +1452,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Given: multi_agent_client is disabled and agent_id_expression uses resolveAgentIdByClientId,
 			// When: a subject token with azp=<upstream client_id> is presented for exchange,
 			// Then: the token exchange resolves the agent by upstream client_id and succeeds.
-			It("[US7-S1] should resolve agent via resolveAgentIdByClientId when feature is disabled", Label("US7"), func() {
+			It("[US7-S1] should resolve agent via resolveAgentIdByClientId when feature is disabled", Label("US7"), example("token-exchange.identity.agent-by-client-id"), func() {
 				// Create agent with a distinct upstream client_id
 				resolveAgent := fixtures.AgentWithClientID("test-upstream-client-id")
 
@@ -1664,7 +1664,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 		// US7 Scenario 3 from specs/021-multi-agent-clientid/spec.md
 		// Startup validation — resolveAgentIdByClientId is NOT registered
 		// when multi_agent_client is enabled.
-		It("[US7-S3] should fail to compile agent_id_expression using resolveAgentIdByClientId when feature is enabled", Label("US7"), func() {
+		It("[US7-S3] should fail to compile agent_id_expression using resolveAgentIdByClientId when feature is enabled", Label("US7"), example("token-exchange.identity.client-id-lookup-unavailable"), func() {
 			// When multi_agent_client is enabled, resolveAgentIdByClientId is NOT registered.
 			// An expression using it will fail at startup (unknown function).
 			badConfig := fixtures.OAuth2ConfigWithTokenExchange(mockUpstream.URL())
