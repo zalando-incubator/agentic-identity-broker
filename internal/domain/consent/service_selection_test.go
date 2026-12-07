@@ -98,7 +98,9 @@ func TestService_GrantConsentReadOnlyIntent(t *testing.T) {
 
 		grant, err := svc.VerifyAgentAccess(context.Background(), f.principal, f.agent.ID)
 		require.NoError(t, err)
-		assert.Equal(t, []id.CapabilityID{f.read, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
+		view, err := svc.GrantView(context.Background(), grant)
+		require.NoError(t, err)
+		assert.Equal(t, []id.CapabilityID{f.read, f.audit}, view.CapabilitySelections[f.set.ID].ResolvedCapabilityIDs)
 
 		f.set.Capabilities[1].RequirementType = storage.RequirementTypeMandatory
 		status, err := svc.CheckConsent(context.Background(), f.principal, f.agent)
@@ -283,4 +285,69 @@ func TestService_GrantConsentAuditRecordsFullIntent(t *testing.T) {
 			assert.Len(t, entry["granted_capability_ids"], 3)
 		})
 	}
+}
+
+// A capability selection must keep every mandatory service requirement that the set can supply,
+// as the included-service form does, so authorization never asks for a service the screen did
+// not offer a login for.
+func TestService_GrantConsentCapabilitySelectionKeepsMandatoryServiceRequirements(t *testing.T) {
+	t.Parallel()
+	requirements := func(f *capabilityConsentFixture) []storage.ServiceRequirement {
+		return []storage.ServiceRequirement{
+			{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional},
+			{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeMandatory},
+			{ServiceID: f.serviceC, RequirementType: storage.RequirementTypeOptional},
+		}
+	}
+
+	t.Run("an explicit selection without a capability for a mandatory service is invalid", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.agent.ServiceRequirements = requirements(f)
+		svc := f.service()
+		_, _, err := svc.GrantConsent(context.Background(), f.explicit(f.read, f.audit))
+		require.ErrorIs(t, err, ErrInvalidCapabilitySelection)
+		require.ErrorIs(t, err, capability.ErrMandatoryServiceNotSelected)
+		assert.Contains(t, err.Error(), f.serviceB.String())
+		assert.Zero(t, f.grants.createCalls)
+	})
+
+	t.Run("Read-only intent that leaves out a mandatory service is invalid", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.agent.ServiceRequirements = requirements(f)
+		f.markReadOnly(f.read)
+		_, _, err := f.service().GrantConsent(context.Background(), f.readOnly())
+		require.ErrorIs(t, err, capability.ErrMandatoryServiceNotSelected)
+	})
+
+	t.Run("a selection with a capability for the mandatory service is stored", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.agent.ServiceRequirements = requirements(f)
+		grant, _, err := f.service().GrantConsent(context.Background(), f.explicit(f.write, f.audit))
+		require.NoError(t, err)
+		assert.Equal(t, []id.CapabilityID{f.write, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
+	})
+
+	t.Run("a mandatory service the set cannot supply does not constrain the selection", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		other := id.NewServiceID()
+		f.agent.ServiceRequirements = append(requirements(f)[:1], storage.ServiceRequirement{ServiceID: f.serviceC, RequirementType: storage.RequirementTypeOptional},
+			storage.ServiceRequirement{ServiceID: other, RequirementType: storage.RequirementTypeMandatory})
+		_, _, err := f.service().GrantConsent(context.Background(), f.explicit(f.read, f.audit))
+		require.NoError(t, err)
+	})
+}
+
+// GrantConsent fails when a set includes a capability that has no definition, instead of
+// offering or storing it.
+func TestService_GrantConsentFailsOnMissingDefinition(t *testing.T) {
+	t.Parallel()
+	f := newCapabilityConsentFixture()
+	delete(f.defs, f.read)
+	_, _, err := f.service().GrantConsent(context.Background(), f.explicit(f.audit))
+	require.ErrorIs(t, err, capability.ErrDefinitionMissing)
+	assert.Zero(t, f.grants.createCalls)
 }

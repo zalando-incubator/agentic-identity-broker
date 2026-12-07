@@ -23,7 +23,7 @@ import (
 )
 
 // grantResponseKeys are the members of the end-user GrantResponse (api/enduser/openapi.yaml).
-var grantResponseKeys = []string{"agent_id", "capability_selections", "created_at", "granted_permission_sets", "id", "principal", "updated_at", "valid_until"}
+var grantResponseKeys = []string{"agent_id", "approval_required", "capability_selections", "created_at", "granted_permission_sets", "id", "principal", "updated_at", "valid_until"}
 
 func sortedKeys(object map[string]any) []string {
 	keys := make([]string, 0, len(object))
@@ -121,7 +121,7 @@ func TestGetGrant_CapabilityModelKeepsResponseShape(t *testing.T) {
 	var envelope map[string]map[string]any
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
 	data := envelope["data"]
-	assert.Equal(t, []string{"agent_id", "capability_selections", "created_at", "granted_permission_sets", "id", "principal", "updated_at"}, sortedKeys(data),
+	assert.Equal(t, []string{"agent_id", "approval_required", "capability_selections", "created_at", "granted_permission_sets", "id", "principal", "updated_at"}, sortedKeys(data),
 		"an indefinite grant omits valid_until as before")
 	assert.Equal(t, map[string]any{setID.String(): []any{serviceA.String(), serviceB.String()}}, data["granted_permission_sets"])
 }

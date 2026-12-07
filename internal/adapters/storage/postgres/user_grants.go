@@ -844,7 +844,8 @@ func (r *UserGrantRepository) handlePostgresError(operation string, err error) e
 }
 
 // CountActiveGrantsReferencingCapability counts active user grants whose granted_permission_sets
-// hold the capability in any entry.
+// list the capability in an entry's explicit granted_capability_ids; see the port for why intent
+// entries are not counted.
 func (r *UserGrantRepository) CountActiveGrantsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (_ int, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.count_referencing_capability.user_grant", "CountActiveGrantsReferencingCapability")
 	defer func() { endSpan(err) }()

@@ -3249,27 +3249,23 @@ func TestGrantConsentValidatesAgainstCurrentPermissionSets(t *testing.T) {
 	require.NoError(t, err, "the cached sets still include the capability")
 }
 
-func TestService_VerifyAgentAccessResolvesFullIntent(t *testing.T) {
+// VerifyAgentAccess returns the grant as stored: its callers check its identity and validity,
+// and every reader of its entries resolves them once through servicescope.ResolveGrant.
+func TestService_VerifyAgentAccessReturnsStoredGrant(t *testing.T) {
 	principal := id.Principal("alice@example.com")
-	google, zoom := id.NewServiceID(), id.NewServiceID()
+	agentID := id.NewAgentID()
 	setID := id.NewPermissionSetID()
-	set := testCapabilities.Set(setID, "Google Workspace", capabilitytest.ServiceScope{ServiceID: google}, capabilitytest.ServiceScope{ServiceID: zoom})
-	agent := &storage.Agent{ConsentGranularity: storage.ConsentGranularityServices, ID: id.NewAgentID(), DisplayName: "Workspace Assistant", Description: "d",
-		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID, RequirementType: storage.RequirementTypeMandatory}}}
-	stored := &storage.UserGrant{ID: id.NewGrantID(), Principal: principal, AgentID: agent.ID,
+	stored := &storage.UserGrant{ID: id.NewGrantID(), Principal: principal, AgentID: agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, Intent: storage.GrantIntentFull}}}
 	repo := &mockGrantRepo{findByPrincipalAndAgentFunc: func(context.Context, id.Principal, id.AgentID) (*storage.UserGrant, error) {
 		return stored, nil
 	}}
-	agents := &mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agent.ID: agent}}
-	sets := &mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{setID: set}}
-	service := newTestService(agents, nil, repo, nil, nil, sets, nil)
+	agents := &mockAgentRepo{agents: map[id.AgentID]*storage.Agent{}}
+	service := newTestService(agents, nil, repo, nil, nil, &mockPermissionSetService{}, nil)
 
-	grant, err := service.VerifyAgentAccess(context.Background(), principal, agent.ID)
+	grant, err := service.VerifyAgentAccess(context.Background(), principal, agentID)
 
-	require.NoError(t, err)
-	require.Len(t, grant.GrantedPermissionSets, 1)
-	assert.Equal(t, storage.GrantIntentFull, grant.GrantedPermissionSets[0].Intent)
-	assert.Equal(t, []id.CapabilityID{testCapabilities.ID(setID, google), testCapabilities.ID(setID, zoom)}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
-	assert.Empty(t, stored.GrantedPermissionSets[0].GrantedCapabilityIDs, "the stored grant keeps its Full form")
+	require.NoError(t, err, "the agent is not loaded to resolve the grant")
+	assert.Equal(t, stored.GrantedPermissionSets, grant.GrantedPermissionSets)
+	assert.NotSame(t, stored, grant, "callers get a copy")
 }

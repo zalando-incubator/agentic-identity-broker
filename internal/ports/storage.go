@@ -321,8 +321,11 @@ type UserGrantRepository interface {
 	// Returns the count of user grants referencing this permission set.
 	CountGrantsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (int, error)
 
-	// CountActiveGrantsReferencingCapability counts active user grants that hold the capability
-	// in any granted permission-set entry. Used for capability deletion protection.
+	// CountActiveGrantsReferencingCapability counts active user grants that hold the capability as
+	// explicit granted capability IDs. Intent entries store no IDs and are not counted: an intent
+	// resolves only to capabilities its set includes, and capability removal is refused first while
+	// any permission set includes the capability, so no intent grant can resolve to it by then.
+	// Used for capability deletion protection after CountPermissionSetsReferencingCapability.
 	CountActiveGrantsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (int, error)
 }
 

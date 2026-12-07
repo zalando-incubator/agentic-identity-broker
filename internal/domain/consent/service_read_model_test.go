@@ -118,7 +118,7 @@ func TestService_GrantView(t *testing.T) {
 	t.Parallel()
 	f := newCapabilityConsentFixture()
 	otherSet := id.NewPermissionSetID()
-	grant := &storage.UserGrant{GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
+	grant := &storage.UserGrant{AgentID: f.agent.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
 		{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{f.write, f.read}},
 		{PermissionSetID: otherSet, GrantedCapabilityIDs: []id.CapabilityID{f.audit, id.NewCapabilityID()}},
 	}}
@@ -130,6 +130,23 @@ func TestService_GrantView(t *testing.T) {
 		otherSet: {f.serviceC},
 	}, view.IncludedServices, "services are deduplicated in first-seen order; an undefined capability contributes nothing")
 	assert.Equal(t, CapabilitySelectionView{ResolvedCapabilityIDs: []id.CapabilityID{f.write, f.read}}, view.CapabilitySelections[f.set.ID])
+	assert.True(t, view.ApprovalRequired, "the grant names a set the agent does not declare")
+
+	t.Run("approval is required exactly when the grant fails validity", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		valid := &storage.UserGrant{AgentID: f.agent.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
+			{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{f.read, f.audit}}}}
+		view, err := f.service().GrantView(context.Background(), valid)
+		require.NoError(t, err)
+		assert.False(t, view.ApprovalRequired)
+
+		lacking := &storage.UserGrant{AgentID: f.agent.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
+			{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{f.read}}}}
+		view, err = f.service().GrantView(context.Background(), lacking)
+		require.NoError(t, err)
+		assert.True(t, view.ApprovalRequired, "the grant lacks the mandatory audit capability")
+	})
 
 	t.Run("a Full entry is resolved and keeps its intent", func(t *testing.T) {
 		t.Parallel()
@@ -144,7 +161,7 @@ func TestService_GrantView(t *testing.T) {
 
 	t.Run("a grant granting nothing lists no services", func(t *testing.T) {
 		t.Parallel()
-		view, err := f.service().GrantView(context.Background(), &storage.UserGrant{})
+		view, err := f.service().GrantView(context.Background(), &storage.UserGrant{AgentID: f.agent.ID})
 		require.NoError(t, err)
 		assert.Empty(t, view.IncludedServices)
 		assert.Empty(t, view.CapabilitySelections)

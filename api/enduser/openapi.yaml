@@ -126,7 +126,9 @@ info:
       capabilities added later and never resolves to a write capability. The array form never
       stores an intent.
     - Grant responses carry `capability_selections`, the authoritative view of the grant: the
-      stored `intent`, if any, and the `resolved_capability_ids` it resolves to now.
+      stored `intent`, if any, and the `resolved_capability_ids` it resolves to now. They also
+      carry `approval_required`, true when the grant authorizes nothing until the user approves
+      again.
       `granted_permission_sets` stays a derived projection of included services.
     - An invalid selection returns `400 invalid capability selection`.
     - The token-exchange response, the AuthZEN permit and policy input are unchanged. The
@@ -627,6 +629,8 @@ paths:
         - Delegated OAuth2 tokens (services and scopes)
         - `capability_selections` (2.3.0): per granted set, its stored intent, if any, and the
           capabilities it resolves to now
+        - `approval_required` (2.3.0): whether the grant needs a new approval before it
+          authorizes anything
         - Creation timestamp
         - Last update timestamp
 
@@ -668,6 +672,7 @@ paths:
                             - 880e8400-e29b-41d4-a716-446655440011
                           770e8400-e29b-41d4-a716-446655440002:
                             - 880e8400-e29b-41d4-a716-446655440012
+                        approval_required: false
                         capability_selections:
                           770e8400-e29b-41d4-a716-446655440001:
                             intent: full
@@ -866,6 +871,7 @@ paths:
                           - 880e8400-e29b-41d4-a716-446655440011
                         770e8400-e29b-41d4-a716-446655440002:
                           - 880e8400-e29b-41d4-a716-446655440012
+                      approval_required: false
                       capability_selections:
                         770e8400-e29b-41d4-a716-446655440001:
                           resolved_capability_ids:
@@ -887,6 +893,7 @@ paths:
                       granted_permission_sets:
                         770e8400-e29b-41d4-a716-446655440001:
                           - 880e8400-e29b-41d4-a716-446655440010
+                      approval_required: false
                       capability_selections:
                         770e8400-e29b-41d4-a716-446655440001:
                           intent: full
@@ -4631,6 +4638,7 @@ components:
         - agent_id
         - granted_permission_sets
         - capability_selections
+        - approval_required
         - created_at
         - updated_at
       properties:
@@ -4709,6 +4717,13 @@ components:
                 - 9a7e0000-0000-4000-8000-000000000002
                 - 9a7e0000-0000-4000-8000-000000000004
                 - 9a7e0000-0000-4000-8000-000000000007
+        approval_required:
+          type: boolean
+          description: >
+            True when the grant no longer authorizes anything until the user approves again: it
+            names a permission set or capability the agent no longer declares, a capability that
+            no longer exists or that its set no longer includes, or it lacks a capability that is
+            now mandatory for the agent (2.3.0).
         created_at:
           type: string
           format: date-time

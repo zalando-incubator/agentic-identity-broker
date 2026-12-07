@@ -262,14 +262,17 @@ Content-Type: application/json
 
 `intent` is `full` or `read_only` when the set holds that intent, and absent for a fixed list. `resolved_capability_ids` lists the capabilities the grant holds now, with the intent resolved. To keep an intent, send the `intent` back; sending these IDs back stores a fixed list, or Full intent only while they still equal every offered capability. `granted_permission_sets` keeps its meaning: the services of the granted capabilities per set.
 
+`approval_required` is `true` when the grant authorizes nothing until the user approves again: it names a permission set or capability the agent no longer declares, a capability that no longer exists or that its set no longer includes, or it lacks a capability that is now mandatory for the agent.
+
 ### Errors
 
 | Condition | Status | `error` |
 |---|---|---|
 | The request mixes arrays and objects; an object has both, neither or an unknown member; `intent` is neither `full` nor `read_only` | `400` | `invalid request` |
 | A selection is empty, repeats a capability, contains a capability that is not offered, or omits a capability mandatory for the agent | `400` | `invalid capability selection` |
+| A selection leaves out every capability of the set that needs a service the agent's service requirements make mandatory | `400` | `invalid capability selection` |
 
-The `invalid capability selection` message names the permission set and the capability. The grant is unchanged.
+The `invalid capability selection` message names the permission set and the capability, or the mandatory service. The grant is unchanged.
 
 ```http
 HTTP/1.1 400 Bad Request
