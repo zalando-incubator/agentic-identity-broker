@@ -52,17 +52,19 @@ Standardizing on PostgreSQL eliminates this parallel maintenance burden and ensu
   - `storage.type` defaults to `"postgres"` in `values.yaml` and is constrained to `enum: ["postgres"]` in `values.schema.json`. Existing releases passing `--set storage.type=postgres` continue to pass schema validation, while `--set storage.type=memory` fails closed at schema validation.
   - `templates/configmap.yaml` always renders `storage.backend: postgres`.
   - `postgresql.external.enabled` and `postgresql.operator.enabled` remain mutually exclusive; enabling both fails template rendering.
-  - `templates/deployment.yaml`, `templates/job-migrate.yaml`, and `templates/serviceaccount-migrate.yaml` render PostgreSQL secret references and migration jobs when either `postgresql.external.enabled` or `postgresql.operator.enabled` is true. This allows `helm lint` with default values and external `extraEnv` URL injection without rendering empty `secretKeyRef` names, while keeping `configmap-grants.yaml` available whenever `migration.enabled` and `migration.grants.enabled` are true.
+  - Rendering fails closed when neither mode is enabled and `broker.extraEnv` does not name `IDENTITY_BROKER_STORAGE_POSTGRES_URL`. A release that relied on the former `memory` default therefore fails at `helm upgrade`, which leaves the running release unchanged, instead of rolling out pods that exit on an empty connection URL. `helm lint` and default render checks pass a PostgreSQL source.
+  - `templates/deployment.yaml`, `templates/job-migrate.yaml`, and `templates/serviceaccount-migrate.yaml` render PostgreSQL secret references and migration jobs when either `postgresql.external.enabled` or `postgresql.operator.enabled` is true. This allows external `extraEnv` URL injection without rendering empty `secretKeyRef` names, while keeping `configmap-grants.yaml` available whenever `migration.enabled` and `migration.grants.enabled` are true.
 
 ### 3. Unit Tests (`internal/domain/**`, `internal/adapters/http/**`, `internal/app/**`)
 
 - Domain and HTTP handler unit tests replace `internal/adapters/storage/memory` imports with focused, per-package or per-test port fakes implementing only the repository methods exercised by those tests, without recreating a shadow full-featured in-memory backend.
 - `internal/domain/architecture_test.go` enforces that no domain test imports `internal/adapters/storage/memory`.
 - `app.Builder.WithStorage` accepts a `Storage` interface (implemented by `*storage.Adapter`) so deterministic unit tests in `internal/app/` (including `testing/synctest` tests that cannot perform real network I/O inside a synctest bubble) can wire lightweight port fakes without a database container, while production code, integration tests, and E2E suites continue to pass `*storage.Adapter`.
+- Tests that wire a whole `app.Storage` without PostgreSQL (`internal/app`, `cmd/agentic-identity-broker`, HTTP routing, and E2E bootstrap unit tests) share one fake, `tests/storagefake`. Its default repositories implement only the operations that builder wiring, startup, and background jobs use. Tests replace individual repositories with focused fakes. A new repository on `app.Storage` changes this one fake.
 
 ### 4. Integration Tests, E2E Suites, Local Dev, and CI Topology
 
-- **PostgreSQL test isolation**: Integration and E2E suites use a shared PostgreSQL container (`postgres:15-alpine`, pinned digest) per suite process (or Ginkgo `SynchronizedBeforeSuite` across parallel workers) with one migrated template database created once and cloned per test (`CREATE DATABASE <clone> TEMPLATE <template>`), dropping each clone on cleanup.
+- **PostgreSQL test isolation**: Integration and E2E suites use a shared PostgreSQL container (the PostgreSQL 17 image pinned by digest in `build/docker/Dockerfile.postgres`) per suite process (or Ginkgo `SynchronizedBeforeSuite` across parallel workers) with one migrated template database created once and cloned per test (`CREATE DATABASE <clone> TEMPLATE <template>`), dropping each clone on cleanup.
 - **Integration suites**:
   - Memory-only storage tests (`tests/integration/agent_repository_service_requirements_memory_test.go`, `tests/integration/storage/lifecycle_test.go`, `tests/integration/storage/service_account_repository_test.go`) are removed because PostgreSQL integration suites in `tests/integration/storage/infra/` cover those contracts.
   - Memory-vs-PostgreSQL parity loops in `tests/integration/storage/infra/` become PostgreSQL-only assertions.
@@ -75,7 +77,8 @@ Standardizing on PostgreSQL eliminates this parallel maintenance burden and ensu
   - `docker-compose.yml` runs a `postgres` service and a one-shot `migrate` service before starting `identity-broker` with `IDENTITY_BROKER_STORAGE_BACKEND=postgres` and `IDENTITY_BROKER_STORAGE_POSTGRES_URL`.
   - `examples/config/storage-memory.yaml` is removed; remaining development, test, and example configs use `storage.backend: postgres` with `storage.postgres.connection_url`.
 - **CI workflows**:
-  - `.github/workflows/container-tests.yml` (`integration-infra`, `e2e-backend`, `e2e-frontend`, `e2e-docker`, invoked by `.github/workflows/ci.yml` and dispatched by Spec Kit) and `.github/workflows/scheduled-coverage.yml` pre-pull the pinned `postgres:15-alpine` image for PostgreSQL-backed suites.
+  - `.github/workflows/container-tests.yml` (`integration-infra`, `e2e-backend`, `e2e-frontend`, `e2e-docker`, invoked by `.github/workflows/ci.yml` and dispatched by Spec Kit) and `.github/workflows/scheduled-coverage.yml` pre-pull the pinned PostgreSQL image for PostgreSQL-backed suites.
+- **PostgreSQL image pin**: `build/docker/Dockerfile.postgres` is the only place that names the PostgreSQL image for Go test containers, Docker Compose, CI pre-pulls (`just postgres-image`), and `scripts/validate-helm-chart.sh`. Dependabot's Docker ecosystem updates its digest. Its major version matches the Helm chart's `postgresql.operator.version` and grants client image; `tests/postgresimage` enforces this.
 
 ## Consequences
 
