@@ -150,11 +150,7 @@ Content-Type: application/json
   "canonical_id": "platform-planner-bot",
   "kind": "jwt_bearer",
   "scopes": ["read", "write"],
-  "credential": {
-    "format": "signed_jwt",
-    "use": "access_token",
-    "jwt": "…"
-  }
+  "credential": {"format": "signed_jwt", "use": "access_token", "jwt": "…"}
 }
 
 HTTP/1.1 400 Bad Request
@@ -188,23 +184,9 @@ the credential does not travel back in an error message. `example:service-accoun
 
 ## Is the account usable?
 
-The status resource answers this question. For the account from the first example:
-
-```http example="service-accounts.status.ready"
-GET /api/services/company-platform/service-accounts/platform-triage-bot/status HTTP/1.1
-X-Remote-User: admin@example.com
-
-HTTP/1.1 200 OK
-
-{
-  "status": "ready",
-  "failure_reason": null,
-  "credential_expires_at": "2026-12-31T09:00:00Z"
-}
-```
-
-`credential_expires_at` is the expiry that the JWT states. The status response has no `ETag`
-header. `example:service-accounts.status.ready`
+The status resource of an account answers this question. For the account from the first
+example it says `ready`, with no failure reason, and with the expiry that the JWT states as
+`credential_expires_at`. The status response has no `ETag` header. `example:service-accounts.status.ready`
 
 The broker does not renew the JWT. When nobody replaces it in time, the status changes at the
 stated expiry: `example:service-accounts.status.expired`
@@ -252,22 +234,15 @@ ETag: "2"
 
 {
   "id": "990e8400-e29b-41d4-a716-446655440011",
-  "service_id": "880e8400-e29b-41d4-a716-446655440010",
   "canonical_id": "platform-triage-bot",
-  "kind": "jwt_bearer",
-  "scopes": ["read"],
-  "narrowing": "none",
   "credential_summary": {
-    "format": "signed_jwt",
     "use": "access_token",
-    "iss": "https://idp.example.com",
     "sub": "triage-bot",
     "kid": "2026-12",
     "fingerprint": "SHA256:…",
     "…": "…"
   },
-  "created_at": "2026-12-01T09:00:00Z",
-  "updated_at": "2026-12-20T09:00:00Z"
+  "…": "…"
 }
 ```
 
@@ -321,30 +296,17 @@ same service holds is refused with `409 Conflict`, and neither account changes. 
 ### The ETag counts the changes
 
 The ETag of an account starts at `"1"`, and each change in the examples above raised it to
-`"2"`. An update that repeats the stored JWT and the
-stored Ceiling changes nothing: the answer is `200 OK` with the same representation and the same
-ETag. `example:service-accounts.change.no-change`
+`"2"`. An update that repeats the stored JWT and the stored Ceiling changes nothing: the answer
+is `200 OK` with the same representation and the same ETag. `example:service-accounts.change.no-change`
 
 Two administrators can work on the same account. One of them read the account at `"1"`. The
 other has changed the Ceiling since then, so the account is at `"2"`. The first now tries to
-delete it and protects the call with the ETag that they read: `example:service-accounts.remove.stale-if-match`
+delete it and sends `If-Match: "1"`, the ETag that they read. The broker answers
+`412 Precondition Failed` with the message `service account was changed; read it again and retry`,
+and the account still exists at `"2"`. `example:service-accounts.remove.stale-if-match`
 
-```http example="service-accounts.remove.stale-if-match"
-DELETE /api/services/company-platform/service-accounts/platform-triage-bot HTTP/1.1
-X-Remote-User: admin@example.com
-If-Match: "1"
-
-HTTP/1.1 412 Precondition Failed
-
-{
-  "error": "precondition failed",
-  "message": "service account was changed; read it again and retry"
-}
-```
-
-The account still exists at `"2"`. An update with a stale `If-Match` gets the same answer.
-`If-Match` is optional: with the current ETag, or without the header, the broker carries out the
-update. `example:service-accounts.change.if-match`
+An update with a stale `If-Match` gets the same answer. `If-Match` is optional: with the current
+ETag, or without the header, the broker carries out the update. `example:service-accounts.change.if-match`
 
 ## Removing an account
 
@@ -357,17 +319,9 @@ X-Remote-User: admin@example.com
 HTTP/1.1 204 No Content
 ```
 
-```http example="service-accounts.remove.delete"
-GET /api/services/company-platform/service-accounts HTTP/1.1
-X-Remote-User: admin@example.com
-
-HTTP/1.1 200 OK
-
-[]
-```
-
-Unlike the deletion of an agent, this call cannot be repeated: a second delete of the same
-account answers `404 Not Found`. `example:service-accounts.remove.unknown`
+The service's list is empty afterwards, and a read of the account by its UUID answers
+`404 Not Found`. `example:service-accounts.remove.delete` A second delete of the same account
+also answers `404 Not Found`. `example:service-accounts.remove.unknown`
 
 The broker never erases a machine credential as a side effect. A service that holds an account
 cannot be deleted. The answer is `409 Conflict` with the message
@@ -381,11 +335,9 @@ stay. After the administrator removes the last account, the service can be delet
   removing an account. The page therefore does not say how an agent obtains the stored JWT.
 - No test shows that deleting an account is refused while an agent is bound to it. The admin API
   contract defines that conflict.
-- The audit records that the broker writes for each change to an account, and the rule that the
-  JWT never appears in a log, a span, or a metric, are covered by unit tests only and are not
-  shown here.
-- How concurrent updates without `If-Match` are merged is left to the unit tests.
-- The schema migration that creates the account table is not shown here.
+- The audit record for each change to an account, the rule that the JWT never appears in a log,
+  a span, or a metric, and the merging of concurrent updates without `If-Match` are covered by
+  unit tests only and are not shown here.
 - How the broker authenticates itself to a provider for user sessions is on
   [Broker credentials at a third-party service](broker-credentials-at-third-party-services.md).
   How an administrator describes the provider is on

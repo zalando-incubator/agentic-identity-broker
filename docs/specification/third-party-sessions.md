@@ -373,13 +373,13 @@ header. `example:third-party-sessions.sweep.scheduled`
 The operator can watch the result in metrics. A gauge reports, for each service, how many sessions
 are valid, expiring, or expired, and whether they can be refreshed. `example:third-party-sessions.metrics.health-per-service`
 
-- Each sweep adds one run to the histogram `session_sweep_duration_seconds`, with its outcome and
+- Each sweep adds one run to the histogram `oauth2session.sweep.duration`, with its outcome and
   whether it was a dry run. `example:third-party-sessions.metrics.sweep-runs`
   The outcome is `completed`, `rejected`, `canceled`, or `aborted`. `example:third-party-sessions.metrics.sweep-outcomes`
-- `session_sweep_refreshed_total` and `session_sweep_failed_total` count the sessions of a sweep
+- `oauth2session.sweep.refreshed` and `oauth2session.sweep.failed` count the sessions of a sweep
   for each service. A failure carries its reason as `failure_detail`. `example:third-party-sessions.metrics.refresh-outcomes`
-  `session_sweep_skipped_total` counts the skipped sessions. `example:third-party-sessions.sweep.skipped`
-- `proactive_refresh_triggered_total` and `proactive_refresh_failed_total` count the background
+  `oauth2session.sweep.skipped` counts the skipped sessions. `example:third-party-sessions.sweep.skipped`
+- `oauth2session.proactive_refresh.triggered` and `oauth2session.proactive_refresh.failed` count the background
   refreshes in the same way. `example:third-party-sessions.metrics.background-refresh`
 
 The page "Observability and audit" describes the metrics.

@@ -355,6 +355,165 @@ broker issued to the agent then gets an error and no tokens. `example:agent-regi
 The call can be repeated: for an agent that does not exist, the answer is also
 `204 No Content`. `example:agent-registration.delete.idempotent`
 
+## Labels and annotations
+
+An administrator categorizes an agent with **Object Metadata**: the `metadata` member of its
+definition. A **Label** is a short key and value that identifies a category, such as
+`deployment=local`. An **Annotation** is a note for tools and people, such as the Git revision
+that a definition came from.
+
+A second team keeps its agents in Git. Its GitOps controller reconciles the *Review Bot* under
+the External ID `review-bot` and sends both maps with the first call: `example:agent-registration.metadata.reconcile-label-change`
+
+```http example="agent-registration.metadata.reconcile-label-change"
+PUT /api/agents?external_id=review-bot HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "display_name": "Review Bot",
+  "description": "Reviews pull requests",
+  "permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440001",
+      "requirement_type": "optional"
+    }
+  ],
+  "metadata": {
+    "annotations": {
+      "gitops.example.com/revision": "4f2c9e1",
+      "sentinel.example.com/zz-annotation-7f3a9c": "zz-annotation-value-7f3a9c 東京"
+    },
+    "labels": {
+      "deployment": "local",
+      "sentinel.example.com/zz-label-7f3a9c": "zz-label-value-7f3a9c",
+      "team.example.com/owner": "platform"
+    }
+  }
+}
+
+HTTP/1.1 201 Created
+Location: /api/agents/880e8400-e29b-41d4-a716-446655440003
+
+{
+  "id": "880e8400-e29b-41d4-a716-446655440003",
+  "canonical_id": null,
+  "external_id": "review-bot",
+  "display_name": "Review Bot",
+  "description": "Reviews pull requests",
+  "permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440001",
+      "requirement_type": "optional"
+    }
+  ],
+  "metadata": {
+    "labels": {
+      "deployment": "local",
+      "sentinel.example.com/zz-label-7f3a9c": "zz-label-value-7f3a9c",
+      "team.example.com/owner": "platform"
+    },
+    "annotations": {
+      "gitops.example.com/revision": "4f2c9e1",
+      "sentinel.example.com/zz-annotation-7f3a9c": "zz-annotation-value-7f3a9c 東京"
+    }
+  },
+  "created_at": "2026-11-27T10:00:00Z",
+  "updated_at": "2026-11-27T10:00:00Z"
+}
+```
+
+The ordinary create call takes the same member. The response, a read by UUID, and the list
+return every key and value exactly as sent, with the keys of each map in ascending order. `example:agent-registration.metadata.create`
+
+### Reconciliation compares the maps, not their order
+
+A controller does not always write map keys in the same order. A reconciliation call that
+carries the same labels and annotations in another key order changes nothing: the answer is
+`200 OK` with the same `updated_at`, and no audit record is written. `example:agent-registration.metadata.reconcile-reordered`
+When the controller changes one label, here `deployment` from `local` to `production`, and
+nothing else, the call is a real update. `updated_at` advances and the broker writes one
+`agents.agent.updated` audit record. No log record, span, or metric carries a key or value of
+either map. `example:agent-registration.metadata.reconcile-label-change`
+
+Metadata is part of the definition, so each write replaces it whole. This holds for a `PUT` to
+the UUID and for reconciliation. A definition without `metadata`, or with `"metadata": {}`,
+leaves the agent with no labels and no annotations. A definition with only `labels` removes
+every annotation. Keys are never merged. A response omits an empty map, and omits `metadata`
+when both maps are empty. `example:agent-registration.metadata.full-replacement`
+
+`"metadata": null` is not a way to clear. The create call, the `PUT` to the UUID, and
+reconciliation reject it with `400 Bad Request` and the message `metadata must not be null`, and
+the agent stays as it was. A `null` for `labels` or for `annotations` means that this map is
+empty. `example:agent-registration.metadata.null`
+
+### Metadata that the broker refuses
+
+The broker compares keys and values literally. It does not trim them or change their case, so
+an agent can carry the labels `exposure` and `Exposure` side by side. An annotation key may have
+upper-case letters in its prefix, as in `Example.com/Owner`. A label key may not. `example:agent-registration.metadata.literal`
+
+A write with metadata that breaks a rule is refused whole with `400 Bad Request` and the error
+`validation failed`, and nothing is stored. Examples are a label key with a leading space, with
+an upper-case prefix, or with two `/` separators; a label value with a trailing space or with 64
+characters; and a key that appears twice in one map. `example:agent-registration.metadata.invalid-label`
+An agent holds at most 64 labels. The keys and values of its annotations together take at most
+65,536 bytes. One label or one byte more is refused. `example:agent-registration.metadata.limits`
+
+Keys with the prefix `agenticidentitybroker.dev`, or with a prefix that ends in
+`.agenticidentitybroker.dev`, are reserved for the broker in both maps. The message names the map
+and the rule. It never repeats the key or the value: `example:agent-registration.metadata.reserved-key`
+
+```http example="agent-registration.metadata.reserved-key"
+POST /api/agents HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "display_name": "Review Bot",
+  "description": "Reviews pull requests",
+  "permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440001",
+      "requirement_type": "optional"
+    }
+  ],
+  "metadata": {
+    "labels": {
+      "agenticidentitybroker.dev/tier": "gold"
+    }
+  }
+}
+
+HTTP/1.1 400 Bad Request
+
+{
+  "error": "validation failed",
+  "message": "metadata.labels contains a reserved key"
+}
+```
+
+A prefix that only contains the reserved name, such as
+`example.agenticidentitybroker.dev.evil.com`, is an ordinary prefix and is accepted. `example:agent-registration.metadata.reserved-key`
+
+Because an omitted `metadata` clears an agent's maps, a misspelled member must not pass as an
+omitted one. The decoder refuses a body that spells the member `Metadata` or repeats it, and a
+`metadata` object with a member other than `labels` and `annotations`. `example:agent-registration.metadata.single-member`
+
+### Who sees metadata, and where else it applies
+
+Only the admin API returns and accepts metadata. Alice's delegation overview and agent detail
+carry no `metadata`, and a `metadata` member in an end-user request writes nothing. Consent,
+token exchange, and tool approval give the same results for resources with and without
+metadata. `example:agent-registration.metadata.admin-only`
+A token claims policy can select Agent labels on purpose; see
+[Token issuance and refresh](token-issuance-and-refresh.md).
+
+Permission sets, third-party services, and service accounts take the same `metadata` member
+under the same rules. `example:agent-registration.metadata.permission-set`
+One difference matters: an update of a service or of a service account that omits `metadata`
+keeps the stored maps. `example:agent-registration.metadata.service` `example:agent-registration.metadata.service-account`
+
 ## Upgrading a broker that holds duplicate External IDs
 
 Earlier broker versions did not require an External ID to be unique. A database from that time
@@ -381,13 +540,21 @@ full procedure.
 
 - No test shows what happens to an agent's user grants when the agent is deleted, so the page
   does not state it.
+- No scenario sends a `metadata` member that is misspelled, repeated, or holds an unknown
+  member to a running broker. Only a unit test of the decoder proves that rule.
+- No test on this page's list proves the full grammar of keys and values, such as the length
+  limits of a key prefix and name, or that an annotation value cannot hold a NUL character.
 - How an agent is registered as an OAuth2 client is on
   [Client registration and authentication](client-registration-and-authentication.md).
 
 ## Sources
 
 The behavior on this page was decided in `specs/054-agent-external-id-filter/spec.md`,
-`specs/055-agent-external-id-upsert/spec.md`, and
-`adrs/047-unique-agent-external-id-reconcile.md`. The contract is `api/admin/openapi.yaml`.
+`specs/055-agent-external-id-upsert/spec.md`,
+`specs/20261127-093439-object-labels-annotations/spec.md`,
+`adrs/047-unique-agent-external-id-reconcile.md`, and
+`adrs/20261127-130441-object-labels-annotations.md`. The contract is `api/admin/openapi.yaml`.
 The scenarios are in `tests/e2e/agent_external_id_upsert_test.go`,
-`tests/e2e/canonical_resource_ids_test.go`, and `tests/e2e/refresh_consent_e2e_test.go`.
+`tests/e2e/canonical_resource_ids_test.go`, `tests/e2e/refresh_consent_e2e_test.go`, and
+`tests/e2e/object_metadata_test.go`. The decoder test is
+`internal/adapters/http/handlers/admin/object_metadata_test.go`.

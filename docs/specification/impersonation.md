@@ -136,7 +136,7 @@ The token also has the usual `iss`, `iat`, `exp`, and `jti` claims of a broker t
 `email` claim `user@example.com` from the subject token. It contains none of the submitted
 credentials. `example:impersonation.issue.claims`
 
-The broker records an `impersonation_decision` audit event for the request. The event contains
+The broker records an `impersonation.decision.recorded` audit event for the request. The event contains
 none of the three submitted tokens and not the issued token. `example:impersonation.audit.no-credentials`
 For an issued token, the event names the rule that matched, the gateway, and the Target Agent. `example:impersonation.audit.success`
 For a refused request, it has the OAuth error code, for example `access_denied`. `example:impersonation.audit.failure`

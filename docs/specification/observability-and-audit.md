@@ -397,7 +397,7 @@ runs. A broker that starts with the ledger off leaves old rows in the table. `ex
 
 Metrics have no user in them. No metric carries a principal, a session ID, or a grant ID.
 
-The session-health gauge `oauth2_sessions` counts stored **UserSession** records. Its only
+The session-health gauge `oauth2session.sessions` counts stored **UserSession** records. Its only
 attributes are `service_id`, `expiry`, and `refreshable`. `example:observability-and-audit.metrics.session-health-attributes`
 
 The gauge reads PostgreSQL once for each export. When that query fails, the gauge reports no
@@ -406,15 +406,15 @@ counts again. `example:observability-and-audit.metrics.health-query-failure`
 With `token_refresh.health_metrics.enabled` set to `false`, the broker issues no query at all. `example:observability-and-audit.metrics.health-disabled`
 
 Refresh outcomes are counted per service. A sweep that refreshes one session at GitHub and fails
-on a session of another service adds one to `session_sweep_refreshed_total` for the first and one
-to `session_sweep_failed_total` for the second, with the reason as `failure_detail`. `example:observability-and-audit.metrics.refresh-outcomes`
+on a session of another service adds one to `oauth2session.sweep.refreshed` for the first and one
+to `oauth2session.sweep.failed` for the second, with the reason as `failure_detail`. `example:observability-and-audit.metrics.refresh-outcomes`
 
 | Instrument | Kind | Attributes |
 |---|---|---|
-| `oauth2_sessions` | Gauge | `service_id`, `expiry` (`valid`, `expiring`, `expired`, `unknown`), `refreshable` |
-| `session_sweep_refreshed_total`, `session_sweep_failed_total` | Counter | `triggered_by`, `service_id`, `failure_detail` on failures |
-| `proactive_refresh_triggered_total`, `proactive_refresh_failed_total` | Counter | `triggered_by`, `service_id`, `failure_detail` on failures |
-| `session_sweep_duration_seconds` | Histogram | `outcome`, `dry_run` |
+| `oauth2session.sessions` | Gauge | `service_id`, `expiry` (`valid`, `expiring`, `expired`, `unknown`), `refreshable` |
+| `oauth2session.sweep.refreshed`, `oauth2session.sweep.failed` | Counter | `triggered_by`, `service_id`, `failure_detail` on failures |
+| `oauth2session.proactive_refresh.triggered`, `oauth2session.proactive_refresh.failed` | Counter | `triggered_by`, `service_id`, `failure_detail` on failures |
+| `oauth2session.sweep.duration` | Histogram | `outcome`, `dry_run` |
 | `domain_events.write_failures` | Counter | `error_kind` |
 | `domain_events.write.duration` | Histogram | `outcome` |
 

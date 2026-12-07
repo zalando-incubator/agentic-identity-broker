@@ -244,7 +244,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 		})
 
 		// Scenario US1.2 from specs/20261127-093439-object-labels-annotations/spec.md
-		It("should treat a reconcile with reordered metadata keys as a no-op without write or audit", func() {
+		It("should treat a reconcile with reordered metadata keys as a no-op without write or audit", example("agent-registration.metadata.reconcile-reordered"), func() {
 			selector := "/api/agents?external_id=" + url.QueryEscape("urn:example:ai-registry:agent:review-bot")
 			created := broker.expectAdmin(http.MethodPut, selector, metadataAgentBody(broker.setID, fixtures.SentinelMetadataJSON()), http.StatusCreated)
 			stored := broker.storedAgent(created.body["id"].(string))
@@ -268,7 +268,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 
 		Context("when an operator manages Agent metadata", func() {
 			// Scenario US1.1 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should return submitted labels and annotations on create, read, and list", func() {
+			It("should return submitted labels and annotations on create, read, and list", example("agent-registration.metadata.create"), func() {
 				random := rand.New(rand.NewPCG(1, 1))
 				created := broker.expectAdmin(http.MethodPost, "/api/agents", metadataAgentBody(broker.setID, helpers.ShuffledMetadataJSON(fixtures.SentinelLabels(), fixtures.SentinelAnnotations(), random)), http.StatusCreated)
 				want := map[string]any{"labels": stringMap(fixtures.SentinelLabels()), "annotations": stringMap(fixtures.SentinelAnnotations())}
@@ -282,7 +282,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US1.3 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should update and audit a label-only change without metadata in the audit record", func() {
+			It("should update and audit a label-only change without metadata in the audit record", example("agent-registration.metadata.reconcile-label-change"), func() {
 				selector := "/api/agents?external_id=review-bot"
 				created := broker.expectAdmin(http.MethodPut, selector, metadataAgentBody(broker.setID, fixtures.SentinelMetadataJSON()), http.StatusCreated)
 				before := broker.storedAgent(created.body["id"].(string)).UpdatedAt
@@ -297,7 +297,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US1.4 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should store omitted or empty metadata maps as empty on every Agent write path", func() {
+			It("should store omitted or empty metadata maps as empty on every Agent write path", example("agent-registration.metadata.full-replacement"), func() {
 				full := fixtures.SentinelMetadataJSON()
 				created := broker.expectAdmin(http.MethodPost, "/api/agents", metadataAgentBody(broker.setID, ""), http.StatusCreated)
 				Expect(created.body).NotTo(HaveKey("metadata"))
@@ -316,7 +316,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US1.5 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should reject null metadata and treat null labels or annotations as empty on every Agent write path", func() {
+			It("should reject null metadata and treat null labels or annotations as empty on every Agent write path", example("agent-registration.metadata.null"), func() {
 				selector := "/api/agents?external_id=review-bot"
 				created := broker.expectAdmin(http.MethodPut, selector, metadataAgentBody(broker.setID, fixtures.SentinelMetadataJSON()), http.StatusCreated)
 				before := broker.storedAgent(created.body["id"].(string))
@@ -342,7 +342,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 
 		Context("when an operator submits invalid metadata", func() {
 			// Scenario US2.1 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should reject invalid label keys and values on all three resources and store nothing", func() {
+			It("should reject invalid label keys and values on all three resources and store nothing", example("agent-registration.metadata.invalid-label"), func() {
 				before := broker.resourceCounts()
 				invalid := map[string]string{
 					`{"labels":{" deployment":"local"}}`:                          "metadata.labels contains an invalid key",
@@ -363,7 +363,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US2.2 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should reject reserved-prefix keys and accept look-alike prefixes on all three resources", func() {
+			It("should reject reserved-prefix keys and accept look-alike prefixes on all three resources", example("agent-registration.metadata.reserved-key"), func() {
 				for resource, create := range broker.metadataCreators() {
 					for _, metadata := range []string{
 						`{"labels":{"agenticidentitybroker.dev/tier":"gold"}}`,
@@ -380,7 +380,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US2.3 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should accept 64 labels and 65536 annotation bytes and reject one more", func() {
+			It("should accept 64 labels and 65536 annotation bytes and reject one more", example("agent-registration.metadata.limits"), func() {
 				selector := "/api/agents?external_id=boundaries"
 				created := broker.expectAdmin(http.MethodPut, selector, metadataAgentBody(broker.setID, ""), http.StatusCreated)
 				paths := []string{selector, "/api/agents/" + created.body["id"].(string)}
@@ -425,7 +425,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US2.5 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should keep keys that differ only in case distinct and exactly as sent", func() {
+			It("should keep keys that differ only in case distinct and exactly as sent", example("agent-registration.metadata.literal"), func() {
 				for resource, create := range broker.metadataCreators() {
 					reply := create(`{"labels":{"exposure":"internal","Exposure":"public"},"annotations":{"Example.com/Owner":"x","example.com/owner":"y"}}`)
 					Expect(reply.status).To(Equal(http.StatusCreated), resource+" "+reply.raw)
@@ -439,7 +439,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 
 		Context("when an operator manages Permission Set and Service metadata", func() {
 			// Scenario US3.1 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should return Permission Set labels and annotations on create, read, and list", func() {
+			It("should return Permission Set labels and annotations on create, read, and list", example("agent-registration.metadata.permission-set"), func() {
 				created := broker.expectAdmin(http.MethodPost, "/api/permission-sets", metadataPermissionSetBody("Repository read", broker.serviceID, fixtures.SentinelMetadataJSON()), http.StatusCreated)
 				want := map[string]any{"labels": stringMap(fixtures.SentinelLabels()), "annotations": stringMap(fixtures.SentinelAnnotations())}
 				Expect(created.body["metadata"]).To(Equal(want))
@@ -468,7 +468,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US3.3 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should preserve Service metadata on an update that omits it", func() {
+			It("should preserve Service metadata on an update that omits it", example("agent-registration.metadata.service"), func() {
 				created := broker.expectAdmin(http.MethodPost, "/api/services", metadataServiceBody("Atlas", fixtures.SentinelMetadataJSON()), http.StatusCreated)
 				path := "/api/services/" + created.body["id"].(string)
 				updated := broker.expectAdmin(http.MethodPut, path, metadataServiceBody("Atlas renamed", ""), http.StatusOK)
@@ -524,7 +524,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US4.2 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should keep Service Account metadata on an update that omits it", func() {
+			It("should keep Service Account metadata on an update that omits it", example("agent-registration.metadata.service-account"), func() {
 				created := broker.expectAdmin(http.MethodPost, broker.serviceAccountsPath(""), metadataServiceAccountBody("platform-triage-bot", jwt, fixtures.SentinelMetadataJSON()), http.StatusCreated)
 				path := broker.serviceAccountsPath("/platform-triage-bot")
 				unchanged := broker.adminRequestWithHeaders(http.MethodPut, path, `{"scopes":["read"]}`, map[string]string{"If-Match": `"1"`})
@@ -624,7 +624,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 		})
 
 		// Scenario US3.5 from specs/20261127-093439-object-labels-annotations/spec.md
-		It("should leave consent, token claims, approvals, and end-user responses unchanged by metadata", func() {
+		It("should leave consent, token claims, approvals, and end-user responses unchanged by metadata", example("agent-registration.metadata.admin-only"), func() {
 			plain := broker.runtimeJourney()
 			withMetadata := annotated.runtimeJourney()
 			Expect(plain).To(SatisfyAll(
