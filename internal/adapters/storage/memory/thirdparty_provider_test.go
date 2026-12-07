@@ -1079,3 +1079,25 @@ func TestInMemoryThirdpartyOAuth2ProviderRepository_DeleteRefusedWhileServiceAcc
 	require.NoError(t, repo.Create(ctx, provider))
 	require.NoError(t, repo.Delete(ctx, provider.ID))
 }
+
+func TestInMemoryThirdpartyOAuth2ProviderRepository_ClearsClientSecretRetained(t *testing.T) {
+	ctx := context.Background()
+	repo := NewInMemoryThirdpartyOAuth2ProviderRepository()
+	provider := testProvider(id.NewServiceID())
+	provider.ClientSecretRetained = true
+
+	require.NoError(t, repo.Create(ctx, provider))
+	stored, err := repo.Get(ctx, provider.ID)
+	require.NoError(t, err)
+	assert.False(t, stored.ClientSecretRetained)
+
+	updated := stored.Copy()
+	updated.DisplayName = "Updated Provider"
+	updated.ClientSecretRetained = true
+	require.NoError(t, repo.Update(ctx, updated, &stored.Version))
+
+	reloaded, err := repo.Get(ctx, provider.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Updated Provider", reloaded.DisplayName)
+	assert.False(t, reloaded.ClientSecretRetained)
+}

@@ -46,6 +46,7 @@ func (allowConsentChecker) CheckConsent(context.Context, id.Principal, *storage.
 
 type recordingConsentChecker struct {
 	status    ports.ConsentReason
+	selection []storage.GrantedPermissionSetEntry
 	err       error
 	calls     int
 	principal id.Principal
@@ -56,7 +57,7 @@ func (v *recordingConsentChecker) CheckConsent(_ context.Context, principal id.P
 	v.calls++
 	v.principal = principal
 	v.agentID = agent.ID
-	return ports.ConsentStatus{Reason: v.status}, v.err
+	return ports.ConsentStatus{Reason: v.status, GrantedPermissionSets: v.selection}, v.err
 }
 
 type stubAgentRepository struct {

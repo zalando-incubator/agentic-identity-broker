@@ -25,7 +25,7 @@ finding text and file links, then the code it points to.
 - Run `just check`, the smallest matching `just` test suites, and the
   feature's complete E2E acceptance journeys. Resolve failures caused by the
   change. The workflow runs `just install-tools` before this session.
-- The sandbox has no Docker or Podman, by design. Do not run or try to enable
+- The sandbox has no Docker, by design. Do not run or try to enable
   container-backed suites, such as `just test-integration-infra` and
   `just test-e2e-docker`, and never report their absence as a blocker. The
   container tests run them on the pushed commit after a completed phase, and a

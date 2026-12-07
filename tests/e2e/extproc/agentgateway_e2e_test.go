@@ -452,7 +452,10 @@ func startAgentgwContainer(ctx context.Context, extprocPort, mcpPort, prmPort in
 				FileMode:          0644,
 			},
 		},
-		WaitingFor: wait.ForListeningPort("4000/tcp").WithStartupTimeout(30 * time.Second),
+		WaitingFor: wait.ForHTTP("/").
+			WithPort("4000/tcp").
+			WithStatusCodeMatcher(func(status int) bool { return status > 0 }).
+			WithStartupTimeout(30 * time.Second),
 	}
 
 	agentgwLogger.InfoContext(ctx, "starting agentgateway container", "image", image)

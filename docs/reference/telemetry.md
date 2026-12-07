@@ -49,7 +49,7 @@ Error status: whether the span can end with status `Error`.
 | [`extproc.token_exchange`](#extproctoken_exchange) | Server | `extproc` | Yes | Handles the request headers of one gateway request in ExtProc. It validates the request metadata and gets an exchanged token from ExtProc's cache or from the broker. For a request with a body, the OPA decision on the body comes after the span ends. |
 | [`http.request`](#httprequest) | Client | `telemetryhttp` | Yes | Outbound HTTP call through `telemetryhttp`. The span does not record URLs, headers, bodies or error messages. |
 | [`jwks.fetch`](#jwksfetch) | Internal | `jwks` | Yes | Returns the JSON Web Key Set that the URL or file adapter holds, and fails when the set is stale. The URL adapter fetches the set on the first call. |
-| [`oauth2.token_proxy`](#oauth2token_proxy) | Internal | `upstream` | No | Forwards a token request to the upstream authorization server and returns its response. |
+| [`oauth2.token_proxy`](#oauth2token_proxy) | Internal | `upstream` | Yes | Forwards a token request to the upstream authorization server and returns its response. |
 | [`oauth2session.background_refresh`](#oauth2sessionbackground_refresh) | Internal | `oauth2session` | No | Third-party session refresh in the background. It is a new root span, with a link to the span of the request that triggered the refresh. |
 | [`storage.add_protected_resource.thirdparty_provider`](#storageadd_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Adds a protected resource to a third-party service and increments the service version. A resource of another service is a `conflict`. |
 | [`storage.append.domain_event`](#storageappenddomain_event) | Client | `storage` | Yes | Inserts a ledger row through the connection pool, outside the state-change transaction. |
@@ -466,8 +466,9 @@ Started in `internal/adapters/http/enduser/token_grant_strategy.go`.
 
 | Attribute | Values |
 |---|---|
+| `error.type` | `definitive`, `transient` |
 | `http.request.method` | `POST` |
-| `http.response.status_code` | any `int` |
+| `http.response.status_code` | `400`, `500`, any `int` |
 
 ### oauth2session.background_refresh
 
