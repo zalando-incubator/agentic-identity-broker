@@ -357,7 +357,7 @@ jobs:
       - name: Verify rendered deployment contracts
         env:
           REQUIRE_HELM: "1"
-        run: go test -count=1 -v ./tests/integration -run '^TestHelm(CredentialFiles|DomainEvents)'
+        run: go test -count=1 -v ./tests/integration -run '^TestHelm(CredentialFiles|DomainEvents|Storage)'
 
   # ---------------------------------------------------------------------------
   # The pipeline lints itself: syntax (actionlint) and security posture

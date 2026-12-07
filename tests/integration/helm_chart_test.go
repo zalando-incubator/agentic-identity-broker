@@ -289,6 +289,7 @@ func TestHelmCredentialFilesTargetDeployment(t *testing.T) {
 	require.Equal(t, map[string]string{
 		"IDENTITY_BROKER_JWE_SIGNING_KEY":           testJWESigningKey,
 		"IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY": testEncryptionKey,
+		"IDENTITY_BROKER_STORAGE_POSTGRES_URL":      helmTestPostgresURL,
 	}, environment)
 }
 
