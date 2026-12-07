@@ -223,12 +223,20 @@ HTTP/1.1 403 Forbidden
 {
   "error": "access_denied",
   "error_description": "User authorization is insufficient. Please re-consent.",
-  "error_uri": "http://localhost:8000/agents/550e8400-e29b-41d4-a716-446655440000"
+  "error_uri": "http://localhost:8000/agents/550e8400-e29b-41d4-a716-446655440000",
+  "scope": "http://localhost:8000/sessions/660e8400-e29b-41d4-a716-446655440010"
 }
 ```
 
 `error_uri` is a link for Alice, not for the gateway. It opens the broker page where she can grant
 this agent access. The UUID in the link is the agent's UUID.
+
+`scope` is the **Virtual Service Scope** of GitHub: the broker's public URL, `/sessions/`, and the
+service's canonical ID. GitHub has no canonical ID in these examples, so the value ends with the
+service's UUID. The value names the service that the exchange needs. A gateway can copy it into
+its own challenge to the agent, and the agent's client can then ask the broker for exactly this
+service in a new authorization request. The broker adds `scope` only to an error that has
+`error_uri`, and only when the agent may request the service.
 
 The answer is the same in two more situations:
 
@@ -248,6 +256,7 @@ ServiceRequirements. `example:token-exchange.scope.no-limit`
 The gateway gets the same `403 access_denied` answer in two more situations:
 
 - The agent has ServiceRequirements, but none for the requested service. `example:token-exchange.scope.requirement-excludes-service`
+  The agent may not request this service, so this answer has `error_uri` but no `scope` member.
 - No granted scope is among the scopes that the requirement names. `example:token-exchange.scope.no-common-scope`
 
 Alice's UserSession must hold every scope that the exchange needs. When it does not, the error is
@@ -275,14 +284,18 @@ HTTP/1.1 400 Bad Request
 {
   "error": "invalid_grant",
   "error_description": "User session is unavailable. Please re-authenticate.",
-  "error_uri": "http://localhost:8000/api/third-party/660e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fsessions"
+  "error_uri": "http://localhost:8000/api/third-party/660e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fsessions%2F660e8400-e29b-41d4-a716-446655440010",
+  "scope": "http://localhost:8000/sessions/660e8400-e29b-41d4-a716-446655440010"
 }
 ```
 
 This `error_uri` is different from the one for a missing grant. It starts the sign-in at the one
-service that the exchange needs, and it names the broker's sessions page as the place to return to.
-The UUID in the link is the service's UUID. The broker builds the link from its own public URL and
-from the service that it found for the resource.
+service that the exchange needs, and it names the broker's session page of that service as the
+place to return to. The UUID in the link is the service's UUID. The broker builds the link from
+its own public URL and from the service that it found for the resource.
+
+`scope` is again the Virtual Service Scope of GitHub. It is the same URL as the return page in
+`error_uri`: the session page of a service and its Virtual Service Scope are one address.
 
 ### The link repairs the session
 
@@ -291,7 +304,7 @@ The gateway shows the link, and the administrator opens it in a browser. The bro
 GitHub's authorization page: `example:token-exchange.session.recovery`
 
 ```http example="token-exchange.session.recovery"
-GET /api/third-party/660e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fsessions HTTP/1.1
+GET /api/third-party/660e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fsessions%2F660e8400-e29b-41d4-a716-446655440010 HTTP/1.1
 X-Remote-User: admin@example.com
 
 HTTP/1.1 302 Found
@@ -301,16 +314,17 @@ Location: http://127.0.0.1:…/oauth/authorize?client_id=github-client-id&…
 ```
 
 GitHub sends the browser back to the broker's callback with a code. The broker stores the new
-tokens and sends the browser to the sessions page:
+tokens and sends the browser to the session page of GitHub, so the administrator sees the service
+that was repaired:
 
 ```http example="token-exchange.session.recovery"
 GET /api/third-party/660e8400-e29b-41d4-a716-446655440010/oauth2/callback?code=mock-auth-code-123&state=… HTTP/1.1
 X-Remote-User: admin@example.com
 
 HTTP/1.1 302 Found
-Location: http://localhost:8000/sessions?service_id=660e8400-e29b-41d4-a716-446655440010&success=true
+Location: http://localhost:8000/sessions/660e8400-e29b-41d4-a716-446655440010?service_id=660e8400-e29b-41d4-a716-446655440010&success=true
 
-<a href="http://localhost:8000/sessions?service_id=660e8400-e29b-41d4-a716-446655440010&amp;success=true">Found</a>.
+<a href="http://localhost:8000/sessions/660e8400-e29b-41d4-a716-446655440010?service_id=660e8400-e29b-41d4-a716-446655440010&amp;success=true">Found</a>.
 ```
 
 The gateway repeats the same exchange, and now it succeeds:
@@ -404,6 +418,9 @@ For a failed exchange they also name the reason. When the grant does not include
 | `400 invalid_grant` with `error_uri` | The session is missing or cannot be refreshed | The user opens the link and signs in at the provider |
 | `500 server_error` | The broker or its registration at the provider is at fault | An administrator |
 
+An answer with `error_uri` can also have `scope`, the Virtual Service Scope of the service that
+the exchange needs. The other answers never have it.
+
 ## Not yet on this page
 
 - How the `scope` member of a success response relates to the scopes that the exchange needs.
@@ -421,8 +438,11 @@ page. The gateway filter that calls this endpoint for each request also has its 
 The behavior on this page was decided in `specs/013-token-exchange/spec.md`,
 `specs/019-permission-sets/spec.md`, `specs/023-extproc-mcp-elicitation/spec.md`,
 `specs/021-multi-agent-clientid/spec.md`, `specs/026-extproc-approval-sync/spec.md`,
-`specs/029-proactive-token-refresh/spec.md`, `specs/032-aggregated-jwks/spec.md`, and
-`adrs/044-service-specific-session-recovery-url.md`. The contract is `api/enduser/openapi.yaml`.
+`specs/029-proactive-token-refresh/spec.md`, `specs/032-aggregated-jwks/spec.md`,
+`specs/055-incremental-service-authorization/spec.md`,
+`adrs/044-service-specific-session-recovery-url.md`,
+`adrs/20261106-141214-service-session-recovery-return.md`, and
+`adrs/20261106-141214-virtual-service-scopes.md`. The contract is `api/enduser/openapi.yaml`.
 The scenarios are in `tests/e2e/token_exchange_test.go`, `tests/e2e/grant_diagnostics_test.go`,
 `tests/e2e/session_reliability_test.go`, `tests/e2e/proactive_token_refresh_test.go`,
 `tests/e2e/local_token_exchange_e2e_test.go`, and `tests/e2e/hybrid_token_exchange_e2e_test.go`.

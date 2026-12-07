@@ -237,12 +237,14 @@ A company seldom moves all agents at once. In `hybrid` mode the Research Assista
 upstream client, and a new agent without one works next to it. Both use the same endpoints.
 
 The user consents to the Research Assistant, whose upstream client ID is `upstream-client-abc`
-in this example. The broker then forwards the authorization request to the upstream server, as
-in `proxy` mode. The agent later exchanges the upstream code at the broker and receives the
-upstream server's token unchanged. `example:authorization-server-modes.hybrid.proxy-agent`
+in this example. The consent screen then sends the browser back to the original authorization
+request, with the sealed `session_token` of the consent step as an added parameter. The broker
+checks the token and forwards the request to the upstream server, as in `proxy` mode. The token
+stays at the broker: the upstream URL does not carry it. The agent later exchanges the upstream
+code at the broker and receives the upstream server's token unchanged. `example:authorization-server-modes.hybrid.proxy-agent`
 
 ```http example="authorization-server-modes.hybrid.proxy-agent"
-GET /oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&redirect_uri=https%3A%2F%2Fexample.com%2Fcb&response_type=code&state=hybrid-proxy-state HTTP/1.1
+GET /oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&redirect_uri=https%3A%2F%2Fexample.com%2Fcb&response_type=code&state=hybrid-proxy-state&session_token=… HTTP/1.1
 X-Remote-User: user@example.com
 
 HTTP/1.1 302 Found
@@ -251,12 +253,13 @@ Location: http://127.0.0.1:…/oauth/authorize?client_id=upstream-client-abc&red
 <a href="…">Found</a>.
 ```
 
-The user also consents to a `LocalClient`. For that agent the same endpoint of the same broker
-issues an authorization code itself and returns it to the agent's redirect URI. The agent
+The user also consents to a `LocalClient`. The browser returns in the same way, with the
+`session_token`. For that agent the same endpoint of the same broker issues an authorization
+code itself and returns it to the agent's redirect URI, without the token. The agent
 exchanges the code at the broker for an access token. `example:authorization-server-modes.hybrid.local-agent`
 
 ```http example="authorization-server-modes.hybrid.local-agent"
-GET /oauth2/authorize?client_id=660e8400-e29b-41d4-a716-446655440001&code_challenge=…&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A9999%2Fcallback&response_type=code&state=hybrid-local-state HTTP/1.1
+GET /oauth2/authorize?client_id=660e8400-e29b-41d4-a716-446655440001&code_challenge=…&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A9999%2Fcallback&response_type=code&state=hybrid-local-state&session_token=… HTTP/1.1
 X-Remote-User: user@example.com
 
 HTTP/1.1 302 Found
@@ -378,7 +381,9 @@ answering. `example:authorization-server-modes.jwks.health-component`
 The behavior on this page was decided in `specs/009-oauth2-auth-server/spec.md`,
 `specs/021-multi-agent-clientid/spec.md`, `specs/025-oauth2-server/spec.md`,
 `specs/030-hybrid-oauth-modes/spec.md`, `specs/032-aggregated-jwks/spec.md`, and
-`adrs/014-oauth2-server-mode.md`. The contract is `api/enduser/openapi.yaml`. The configuration
+`adrs/014-oauth2-server-mode.md`. The `session_token` on the return from consent was decided in
+`specs/055-incremental-service-authorization/spec.md` and
+`adrs/20261106-141214-virtual-service-scopes.md`. The contract is `api/enduser/openapi.yaml`. The configuration
 reference is `docs/configuration.md`. The scenarios are in
 `tests/e2e/mode_boundary_e2e_test.go`, `tests/e2e/mode_configuration_e2e_test.go`,
 `tests/e2e/hybrid_oauth_modes_e2e_test.go`, `tests/e2e/multi_agent_client_test.go`,

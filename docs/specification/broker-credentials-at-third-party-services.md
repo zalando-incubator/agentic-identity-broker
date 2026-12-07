@@ -191,7 +191,7 @@ POST /api/services HTTP/1.1
 Content-Type: application/json
 
 {
-  "display_name": "CIMD confidential service",
+  "display_name": "cimd confidential service",
   "token_endpoint_auth_method": "private_key_jwt",
   "issuer_uri": "https://cimd-provider.example.test",
   "…": "…"

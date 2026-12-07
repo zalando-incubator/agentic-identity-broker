@@ -286,7 +286,7 @@ The answer is `400 Bad Request` with the error `unconnected services`. `example:
 
 Alice came from an authorization request, so the screen sends the `session_token` along when
 she approves. The broker stores the grant, opens the token, and returns the original request
-URL as `redirect_url`: `example:consent-and-delegation.grant.return-to-agent`
+URL as `redirect_url`. It adds the same `session_token` to that URL as the last parameter: `example:consent-and-delegation.grant.return-to-agent`
 
 ```http example="consent-and-delegation.grant.return-to-agent"
 POST /api/consent/agents/550e8400-e29b-41d4-a716-446655440000/grants?session_token=… HTTP/1.1
@@ -307,16 +307,22 @@ HTTP/1.1 201 Created
     "agent_id": "550e8400-e29b-41d4-a716-446655440000",
     "…": "…"
   },
-  "redirect_url": "/oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&redirect_uri=https%3A%2F%2Fclient.example.com%2Fcb&response_type=code&state=originalstate456&code_challenge=…&code_challenge_method=S256"
+  "redirect_url": "/oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&redirect_uri=https%3A%2F%2Fclient.example.com%2Fcb&response_type=code&state=originalstate456&code_challenge=…&code_challenge_method=S256&session_token=…"
 }
 ```
 
-The URL is the agent's request as it first arrived, with its `state` and its PKCE challenge. The
-browser follows it. This time the grant exists, so the broker completes the request. In this
-example the broker is its own authorization server and returns Alice to the agent with a code:
+The URL is the agent's request as it first arrived, with its `state` and its PKCE challenge,
+followed by the token. The browser follows it unchanged. The token lets the broker check the
+returning request on its own: it must still be the request that the broker sealed, for the same
+user and the same agent, within the same ten minutes. The check at the time of approval is not
+enough, because the request could change between the approval and the return.
+
+This time the grant exists, so the broker completes the request. In this example the broker is
+its own authorization server and returns Alice to the agent with a code. The broker keeps the
+token to itself; the agent's callback receives only the code and the `state`:
 
 ```http example="consent-and-delegation.grant.return-to-agent"
-GET /oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&redirect_uri=https%3A%2F%2Fclient.example.com%2Fcb&response_type=code&state=originalstate456&code_challenge=…&code_challenge_method=S256 HTTP/1.1
+GET /oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&redirect_uri=https%3A%2F%2Fclient.example.com%2Fcb&response_type=code&state=originalstate456&code_challenge=…&code_challenge_method=S256&session_token=… HTTP/1.1
 X-Remote-User: user@example.com
 
 HTTP/1.1 302 Found
@@ -411,9 +417,10 @@ next authorization request.
 The behavior on this page was decided in `specs/006-domain-model-apis/spec.md`,
 `specs/007-consent-frontend/spec.md`, `specs/011-agent-permission-requirements/spec.md`,
 `specs/019-permission-sets/spec.md`, `specs/022-revoke-agent-consent/spec.md`,
-`specs/031-unified-session-token/spec.md`, and, for parts of it, `specs/009-oauth2-auth-server/spec.md`
-and `specs/028-cimd-support/spec.md`. The decisions are in
-`adrs/016-authorization-session-anti-spoofing.md` and `adrs/035-root-mounted-spa.md`. The
+`specs/031-unified-session-token/spec.md`, and, for parts of it, `specs/009-oauth2-auth-server/spec.md`,
+`specs/028-cimd-support/spec.md`, and `specs/055-incremental-service-authorization/spec.md`. The
+decisions are in `adrs/016-authorization-session-anti-spoofing.md`, `adrs/035-root-mounted-spa.md`,
+and, for the token on the return URL, `adrs/20261106-141214-virtual-service-scopes.md`. The
 contract is `api/enduser/openapi.yaml`.
 
 The API scenarios are in `tests/e2e/unified_session_token_test.go`,

@@ -268,20 +268,27 @@ grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
 &subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
 &subject_token=…
 
-HTTP/1.1 403 Forbidden
+HTTP/1.1 400 Bad Request
 Content-Type: application/json
 Cache-Control: no-store
 
 {
-  "error": "access_denied",
+  "error": "invalid_grant",
   "error_description": "User authorization is insufficient. Please re-consent.",
   "error_uri": "http://localhost:8000/agents/550e8400-e29b-41d4-a716-446655440000"
 }
 ```
 
-`error_uri` is the broker's consent page for the agent. The gateway can show the link to the
-user. A user whose UserGrant has expired gets the identical answer, so the response does not
+The error is `invalid_grant` with status `400`, not `access_denied`. Nothing is forbidden for the
+gateway: the user's grant to the agent is missing, and the user can repair that. This is how the
+token endpoint reports an unusable grant under RFC 6749, and a gateway recognizes the case by
+`error_uri`. The answer has no `WWW-Authenticate` header. `error_uri` is the broker's consent page
+for the agent. The gateway can show the link to the user and repeat the request after the user
+consented. A user whose UserGrant has expired gets the identical answer, so the response does not
 reveal that a grant once existed. `example:impersonation.delegation.expired`
+
+A request that no rule permits is different. It keeps `403 Forbidden` with `access_denied` and has
+no `error_uri`, as the section about rules shows.
 
 When the broker cannot read the stored UserGrants, it does not guess. The answer is
 `500 Internal Server Error` with the error `server_error` and no `error_uri`. `example:impersonation.delegation.storage-unavailable`
@@ -301,7 +308,7 @@ The exception has firm bounds:
   start. `example:impersonation.unsigned-subject.predicate-must-bind` The predicate is the only
   control over which subjects the gateway can assert, so it cannot be left open.
 - The user delegation is still required. An asserted user without a UserGrant gets the same
-  `access_denied` answer with the consent link. `example:impersonation.unsigned-subject.delegation-missing`
+  `400 invalid_grant` answer with the consent link. `example:impersonation.unsigned-subject.delegation-missing`
 
 ## A token for the agent itself
 
@@ -325,8 +332,8 @@ broker creates no UserGrant and no UserSession for the agent. `example:impersona
 ### Each rule says which subjects it accepts
 
 A rule accepts `human`, `agent`, or both. A rule that omits the list accepts `human` only. The
-acceptance suite uses Alice as `alice@example.com` here, with a UserGrant, and tries both
-subjects against each kind of rule: `example:impersonation.agent-subject.categories`
+acceptance suite uses Alice as `alice@example.com` here, with a UserGrant and a UserSession, and
+tries both subjects against each kind of rule: `example:impersonation.agent-subject.categories`
 
 | Rule accepts | Subject `alice@example.com` | Subject is the Target Agent's UUID |
 |---|---|---|
@@ -394,7 +401,8 @@ matches a token whose `sub` equals its `agent_id`. An operator can set another e
 
 - A replacement that also matches the token gives the same `access_denied` answer. `example:impersonation.agent-subject.detector-replacement`
 - A replacement that does not match the token lets the request go on to the checks for a user.
-  Here the answer is the `access_denied` with the consent link, because no UserGrant exists. `example:impersonation.agent-subject.detector-non-matching`
+  Here the answer is the `403 access_denied` of an ordinary token exchange with the consent
+  link, because no UserGrant exists. `example:impersonation.agent-subject.detector-non-matching`
 - A replacement that does not return a boolean fails closed. The answer is
   `500 Internal Server Error` with `server_error`, and the broker reads no UserGrant and no
   UserSession. `example:impersonation.agent-subject.detector-failure`
@@ -415,6 +423,10 @@ These parts of the capability have no test that this page can cite:
   the broker issues no token.
 - A complete request with a credential that has no `aud` claim. The policy for such credentials
   is proven by unit tests only.
+- A user whose UserGrant is active but whose consent is not complete, for example because a
+  mandatory service has no usable UserSession. `adrs/20261120-145501-human-impersonation-consent-status.md`
+  decides that the broker then applies the checks of the browser sign-in and gives the same
+  `400 invalid_grant` answer with the consent link. No example on this page shows it.
 
 ## Sources
 
@@ -422,8 +434,9 @@ The behavior on this page was decided in `specs/037-oauth2-user-impersonation/sp
 `specs/054-agent-subject-impersonation/spec.md`,
 `adrs/031-unverified-subject-unsigned-jwt.md`,
 `adrs/032-impersonation-requires-user-delegation.md`,
-`adrs/034-audience-absent-impersonation-credentials.md`, and
-`adrs/045-agent-subject-impersonation.md`. The contract is `api/enduser/openapi.yaml`. An example
+`adrs/034-audience-absent-impersonation-credentials.md`,
+`adrs/045-agent-subject-impersonation.md`, and
+`adrs/20261120-145501-human-impersonation-consent-status.md`. The contract is `api/enduser/openapi.yaml`. An example
 configuration is `examples/config/impersonation-agent-subject.yaml`. The scenarios are in
 `tests/e2e/impersonation_test.go` and `tests/e2e/agent_subject_impersonation_test.go`. Unit tests
 in `internal/config/`, `internal/domain/impersonation/`, and `internal/adapters/http/enduser/`

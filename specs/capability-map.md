@@ -13,7 +13,9 @@ Use this map to find the specs to read before you write or change a capability p
 - Read the specs of a capability in directory order. A later spec overrides an earlier one. The
   "Outdated parts" column lists the overrides that were found.
 - **Page and last check** names the living-specification page and the result of `just living-docs`
-  on 2026-11-17, without Docker, Helm, or a browser. "Not run" citations need one of those.
+  on 2026-12-07 without Docker, Helm, or a browser: citations that passed, citations that did not
+  run because they need one of those, and in parentheses how many citations rest on end-to-end,
+  integration, and unit tests. CI runs all of them.
 - This map was made on 2026-11-16 from the spec headers, user stories, requirement headings, and
   the test references in `tests/`. Scenario counts are approximate. A test mapping marked
   "inferred" comes from a file name or a `Describe` text, not from a spec reference in the test.
@@ -24,42 +26,42 @@ Use this map to find the specs to read before you write or change a capability p
 
 | Capability | The job | Primary specs | Also read | Outdated parts | Page and last check |
 |---|---|---|---|---|---|
-| **Agent registration** | Make an agent known to the broker and keep its definition current | `006-domain-model-apis` (agents), `054-agent-external-id-filter`, `055-agent-external-id-upsert` | `036-canonical-resource-ids`, `011-agent-permission-requirements`, `028c-cimd-wildcard-client-uris` | `054` FR-011 (several matches) is replaced by `055`. `006` paths and its "all services for all agents" rule are replaced by `011`. | `docs/specification/agent-registration.md`: 12 passed, 3 not run (Docker) |
-| **Third-party service registration** | Describe an external OAuth2 provider, its scopes, and the resources it protects | `006-domain-model-apis` (services), `018-oauth2-provider-flavors`, `034-provider-auth-params`, `035-protected-resource-subresources`, `050-oauth2-protected-resource-discovery` | `036-canonical-resource-ids`, `013-token-exchange` (protected resources) | `006` service paths. `035` changes full-service `PUT` for protected resources (needs `If-Match`). | `docs/specification/third-party-service-registration.md`: 38 passed |
-| **Broker credentials at a third-party service** | Decide how the broker proves its identity to a provider: secret, public client with PKCE, hosted CIMD client, or mounted files | `042-thirdparty-public-pkce`, `046-cimd-upstream-client`, `051-oauth2-secret-file-overrides` | `050-oauth2-protected-resource-discovery` (DCR), `032-aggregated-jwks` (key-domain separation) | The `051` directory name is outdated: the behavior is an explicit credential source per service, not a secret override. | `docs/specification/broker-credentials-at-third-party-services.md`: 51 passed |
-| **Permission sets** | Bundle provider scopes into named permissions that a user can understand | `019-permission-sets` | `011-agent-permission-requirements`, `036-canonical-resource-ids`, `design-permission-sets-tool-authorization.md` (background) | `019` removes the per-scope grant model of `006` and `007`. | `docs/specification/permission-sets.md`: 22 passed |
-| **Resource identifiers** | Address agents, services, and permission sets by UUID or by a readable canonical ID | `036-canonical-resource-ids` | `054-agent-external-id-filter`, `055-agent-external-id-upsert` | None found | `docs/specification/resource-identifiers.md`: 19 passed |
+| **Agent registration** | Make an agent known to the broker and keep its definition current | `006-domain-model-apis` (agents), `054-agent-external-id-filter`, `055-agent-external-id-upsert` | `036-canonical-resource-ids`, `011-agent-permission-requirements`, `028c-cimd-wildcard-client-uris` | `054` FR-011 (several matches) is replaced by `055`. `006` paths and its "all services for all agents" rule are replaced by `011`. | `docs/specification/agent-registration.md`: 22 passed, 7 not run (28 e2e, 1 unit) |
+| **Third-party service registration** | Describe an external OAuth2 provider, its scopes, and the resources it protects | `006-domain-model-apis` (services), `018-oauth2-provider-flavors`, `034-provider-auth-params`, `035-protected-resource-subresources`, `050-oauth2-protected-resource-discovery` | `036-canonical-resource-ids`, `013-token-exchange` (protected resources) | `006` service paths. `035` changes full-service `PUT` for protected resources (needs `If-Match`). | `docs/specification/third-party-service-registration.md`: 59 passed, 1 not run (53 e2e, 2 integration, 6 unit) |
+| **Broker credentials at a third-party service** | Decide how the broker proves its identity to a provider: secret, public client with PKCE, hosted CIMD client, or mounted files | `042-thirdparty-public-pkce`, `046-cimd-upstream-client`, `051-oauth2-secret-file-overrides` | `050-oauth2-protected-resource-discovery` (DCR), `032-aggregated-jwks` (key-domain separation) | The `051` directory name is outdated: the behavior is an explicit credential source per service, not a secret override. | `docs/specification/broker-credentials-at-third-party-services.md`: 76 passed, 1 not run (74 e2e, 1 integration, 2 unit) |
+| **Permission sets** | Bundle provider scopes into named permissions that a user can understand | `019-permission-sets` | `011-agent-permission-requirements`, `036-canonical-resource-ids`, `design-permission-sets-tool-authorization.md` (background) | `019` removes the per-scope grant model of `006` and `007`. | `docs/specification/permission-sets.md`: 22 passed (22 e2e) |
+| **Resource identifiers** | Address agents, services, and permission sets by UUID or by a readable canonical ID | `036-canonical-resource-ids` | `054-agent-external-id-filter`, `055-agent-external-id-upsert` | None found | `docs/specification/resource-identifiers.md`: 19 passed (19 e2e) |
 
 ### For end users
 
 | Capability | The job | Primary specs | Also read | Outdated parts | Page and last check |
 |---|---|---|---|---|---|
-| **Consent and delegation** | Let an agent act for me, see what I allowed, and take it back | `006-domain-model-apis` (grants), `007-consent-frontend`, `011-agent-permission-requirements`, `019-permission-sets` (consent screen, grants), `022-revoke-agent-consent`, `031-unified-session-token` | `028-cimd-support` (client name and logo on the consent screen), `049-fix-refresh-consent`, `009-oauth2-auth-server` (consent gate) | `007` scope selection and edit mode are replaced by `011` and `019`. The `007` mount path `/consent` is replaced by the root-mounted SPA (`adrs/035-root-mounted-spa.md`). The raw `redirect_uri` on the consent URL is replaced by `031`. `022` writes `/consent/agent/`; the code uses `/consent/agents/`. | `docs/specification/consent-and-delegation.md`: 30 passed, 13 not run (browser) |
-| **Third-party sessions** | Connect my account at a provider, keep it connected, and reconnect when the provider rejects it | `008-thirdparty-oauth2-sessions`, `029-proactive-token-refresh`, `053-session-auto-refresh` | `023-extproc-mcp-elicitation` (recovery URL), `034-provider-auth-params`, `042-thirdparty-public-pkce`, `adrs/046-observed-refresh-token-rejection.md` | Predicted session expiry in `008` is replaced by "requires reauthentication". The observability contract of `029` is replaced by `053`. | `docs/specification/third-party-sessions.md`: 37 passed, 8 not run (browser, Helm) |
-| **Tool approvals** | Approve or deny one tool call of an agent, once or permanently | `024-approval-api-ui`, `026-extproc-approval-sync` | `020-extproc-opa-authorization` (`approval_required`), `design-permission-sets-tool-authorization.md` (background), `adrs/035-shared-tool-pattern-matching.md` | The delta sync wording in `024` is replaced by full snapshots in `026`. `020` FR-016 is replaced by `026` for `approval_required`. | `docs/specification/tool-approvals.md`: 46 passed, 6 not run (browser) |
-| **End-user authentication** | Tell the broker who the user is, from a trusted proxy header or a JWT | `005-session-management`, `016-jwt-preauth` | `052-inline-jwks-trust-anchors`, `033-request-security-context` | `005` FR-009 (default header name) is outdated: the header name must be configured. The title of `005` says session management, but the spec covers principal extraction only. | `docs/specification/end-user-authentication.md`: 32 passed |
+| **Consent and delegation** | Let an agent act for me, see what I allowed, and take it back | `006-domain-model-apis` (grants), `007-consent-frontend`, `011-agent-permission-requirements`, `019-permission-sets` (consent screen, grants), `022-revoke-agent-consent`, `031-unified-session-token` | `028-cimd-support` (client name and logo on the consent screen), `049-fix-refresh-consent`, `009-oauth2-auth-server` (consent gate) | `007` scope selection and edit mode are replaced by `011` and `019`. The `007` mount path `/consent` is replaced by the root-mounted SPA (`adrs/035-root-mounted-spa.md`). The raw `redirect_uri` on the consent URL is replaced by `031`. `022` writes `/consent/agent/`; the code uses `/consent/agents/`. | `docs/specification/consent-and-delegation.md`: 36 passed, 17 not run (47 e2e, 6 unit) |
+| **Third-party sessions** | Connect my account at a provider, keep it connected, and reconnect when the provider rejects it | `008-thirdparty-oauth2-sessions`, `029-proactive-token-refresh`, `053-session-auto-refresh` | `023-extproc-mcp-elicitation` (recovery URL), `034-provider-auth-params`, `042-thirdparty-public-pkce`, `adrs/046-observed-refresh-token-rejection.md` | Predicted session expiry in `008` is replaced by "requires reauthentication". The observability contract of `029` is replaced by `053`. | `docs/specification/third-party-sessions.md`: 51 passed, 12 not run (44 e2e, 12 integration, 7 unit) |
+| **Tool approvals** | Approve or deny one tool call of an agent, once or permanently | `024-approval-api-ui`, `026-extproc-approval-sync` | `020-extproc-opa-authorization` (`approval_required`), `design-permission-sets-tool-authorization.md` (background), `adrs/035-shared-tool-pattern-matching.md` | The delta sync wording in `024` is replaced by full snapshots in `026`. `020` FR-016 is replaced by `026` for `approval_required`. | `docs/specification/tool-approvals.md`: 62 passed, 8 not run (58 e2e, 12 unit) |
+| **End-user authentication** | Tell the broker who the user is, from a trusted proxy header or a JWT | `005-session-management`, `016-jwt-preauth` | `052-inline-jwks-trust-anchors`, `033-request-security-context` | `005` FR-009 (default header name) is outdated: the header name must be configured. The title of `005` says session management, but the spec covers principal extraction only. | `docs/specification/end-user-authentication.md`: 38 passed (27 e2e, 6 integration, 5 unit) |
 
 ### For agents and clients
 
 | Capability | The job | Primary specs | Also read | Outdated parts | Page and last check |
 |---|---|---|---|---|---|
-| **Authorization server modes** | Choose whether the broker forwards to an upstream server, issues its own tokens, or does both | `009-oauth2-auth-server`, `025-oauth2-server`, `030-hybrid-oauth-modes`, `032-aggregated-jwks` | `021-multi-agent-clientid` (proxy mode) | Mode names `delegate_upstream` (`009`) and `issue_token` (`025`) are replaced by `proxy`, `local`, and `hybrid` in `030`. `030` FR-012 and `025` User Story 6 Scenario 3 are replaced by `032`. The `client_id` rule of `009` is replaced by `021`. | `docs/specification/authorization-server-modes.md`: 37 passed |
-| **Token issuance and refresh** | Get an access token, and a refresh token that stops working when consent ends | `025-oauth2-server` (grants, claims, signing keys), `033-offline-access-refresh`, `049-fix-refresh-consent` | `030-hybrid-oauth-modes` | None found | `docs/specification/token-issuance-and-refresh.md`: 35 passed |
-| **Client registration and authentication** | Register how an agent identifies itself: issued credentials, a metadata document URL, redirect URIs, or a signed assertion | `025-oauth2-server` (credentials, redirect URIs), `028-cimd-support`, `028b-portless-registration`, `028c-cimd-wildcard-client-uris`, `051-private-key-jwt-auth`, `021-multi-agent-clientid` | `adrs/042-agent-allowlisted-private-use-redirect-uris.md`, `adrs/044-client-registration-independent-of-authentication.md` | `028` FR-000 (`issue_token` only) is replaced by `030`. `028` exact-port matching is replaced by `028b`. `028` FR-022 (public clients only) is replaced by `051-private-key-jwt-auth`. | `docs/specification/client-registration-and-authentication.md`: 44 passed, 1 not run (Docker) |
-| **Token exchange** | A gateway swaps a user's token for that user's token at a third-party service | `013-token-exchange` | `019-permission-sets` (effective scopes), `023-extproc-mcp-elicitation` (`error_uri`), `029-proactive-token-refresh`, `026-extproc-approval-sync` (response fields), `052-inline-jwks-trust-anchors` | The session recovery target in `013` User Story 5 is replaced by `023` FR-001. | `docs/specification/token-exchange.md`: 31 passed |
-| **Impersonation** | A privileged client obtains a broker token that represents a user or an agent | `037-oauth2-user-impersonation`, `054-agent-subject-impersonation` | `052-inline-jwks-trust-anchors`, `036-canonical-resource-ids` | `054-agent-subject-impersonation` tightens `037`: a signed `sub` equal to the target agent UUID is rejected on a human-only rule. | `docs/specification/impersonation.md`: 31 passed |
-| **Trust anchors** | Supply the public keys that the broker trusts, from a URL, inline, or a file | `052-inline-jwks-trust-anchors` | `013-token-exchange`, `016-jwt-preauth`, `037-oauth2-user-impersonation`, `adrs/040-trust-anchor-local-key-sets.md` | None found | `docs/specification/trust-anchors.md`: 39 passed |
+| **Authorization server modes** | Choose whether the broker forwards to an upstream server, issues its own tokens, or does both | `009-oauth2-auth-server`, `025-oauth2-server`, `030-hybrid-oauth-modes`, `032-aggregated-jwks` | `021-multi-agent-clientid` (proxy mode) | Mode names `delegate_upstream` (`009`) and `issue_token` (`025`) are replaced by `proxy`, `local`, and `hybrid` in `030`. `030` FR-012 and `025` User Story 6 Scenario 3 are replaced by `032`. The `client_id` rule of `009` is replaced by `021`. | `docs/specification/authorization-server-modes.md`: 50 passed (43 e2e, 7 unit) |
+| **Token issuance and refresh** | Get an access token, and a refresh token that stops working when consent ends | `025-oauth2-server` (grants, claims, signing keys), `033-offline-access-refresh`, `049-fix-refresh-consent` | `030-hybrid-oauth-modes` | None found | `docs/specification/token-issuance-and-refresh.md`: 35 passed (35 e2e) |
+| **Client registration and authentication** | Register how an agent identifies itself: issued credentials, a metadata document URL, redirect URIs, or a signed assertion | `025-oauth2-server` (credentials, redirect URIs), `028-cimd-support`, `028b-portless-registration`, `028c-cimd-wildcard-client-uris`, `051-private-key-jwt-auth`, `021-multi-agent-clientid` | `adrs/042-agent-allowlisted-private-use-redirect-uris.md`, `adrs/044-client-registration-independent-of-authentication.md` | `028` FR-000 (`issue_token` only) is replaced by `030`. `028` exact-port matching is replaced by `028b`. `028` FR-022 (public clients only) is replaced by `051-private-key-jwt-auth`. | `docs/specification/client-registration-and-authentication.md`: 62 passed, 2 not run (61 e2e, 1 integration, 2 unit) |
+| **Token exchange** | A gateway swaps a user's token for that user's token at a third-party service | `013-token-exchange` | `019-permission-sets` (effective scopes), `023-extproc-mcp-elicitation` (`error_uri`), `029-proactive-token-refresh`, `026-extproc-approval-sync` (response fields), `052-inline-jwks-trust-anchors` | The session recovery target in `013` User Story 5 is replaced by `023` FR-001. | `docs/specification/token-exchange.md`: 48 passed (41 e2e, 7 unit) |
+| **Impersonation** | A privileged client obtains a broker token that represents a user or an agent | `037-oauth2-user-impersonation`, `054-agent-subject-impersonation` | `052-inline-jwks-trust-anchors`, `036-canonical-resource-ids` | `054-agent-subject-impersonation` tightens `037`: a signed `sub` equal to the target agent UUID is rejected on a human-only rule. | `docs/specification/impersonation.md`: 57 passed, 1 not run (52 e2e, 6 unit) |
+| **Trust anchors** | Supply the public keys that the broker trusts, from a URL, inline, or a file | `052-inline-jwks-trust-anchors` | `013-token-exchange`, `016-jwt-preauth`, `037-oauth2-user-impersonation`, `adrs/040-trust-anchor-local-key-sets.md` | None found | `docs/specification/trust-anchors.md`: 50 passed (44 e2e, 6 unit) |
 
 ### For platform operators
 
 | Capability | The job | Primary specs | Also read | Outdated parts | Page and last check |
 |---|---|---|---|---|---|
-| **Configuration** | Supply settings from files, environment, and flags, and fail early when they are wrong | `002-flexible-configuration` | `030-hybrid-oauth-modes`, `051-oauth2-secret-file-overrides` | None found | `docs/specification/configuration.md`: 16 passed |
-| **Deployment** | Run the two servers in a container and on Kubernetes | `003-dual-port-server`, `010-docker-setup`, `014-helm-charts` | `053-session-auto-refresh` (CronJob) | The single image of `010` is replaced by separate runtime and migration images in `014`. | `docs/specification/deployment.md`: 7 passed, 6 not run (Helm) |
-| **Storage and encryption at rest** | Choose a storage backend and keep stored provider tokens encrypted | `004-persistence-layer`, `012-aws-encryption-vault` | `055-agent-external-id-upsert` (migration runbook) | The configuration section of `012` is replaced by the shipped `encryption.aws_kms` and `encryption.memory` contract. | `docs/specification/storage-and-encryption.md`: 14 passed, 11 not run (Docker) |
-| **Observability and audit** | Follow a request through traces, metrics, logs, and audit records | `017-opentelemetry-support`, `027-extproc-otel`, `033-request-security-context` | `053-session-auto-refresh` (metrics) | None found | `docs/specification/observability-and-audit.md`: 31 passed |
-| **Gateway token exchange** | The gateway filter replaces the caller's token with the right third-party token on each request | `015-extproc-token-exchange`, `043-extproc-metadata-input`, `023-extproc-mcp-elicitation` | `013-token-exchange`, `adrs/012-extproc-in-memory-token-cache.md` | `015` FR-002 to FR-004, FR-009, and FR-013 (header input, pass-through) are replaced by `043`. `015` stays current for cache and circuit breaker. | `docs/specification/gateway-token-exchange.md`: 26 passed, 3 not run (Docker) |
-| **Gateway policy authorization** | Allow or deny a request, such as one MCP tool call, with an OPA policy | `020-extproc-opa-authorization`, `044-extproc-opa-mcp-target-server` | `026-extproc-approval-sync`, `019-permission-sets` | `020` FR-016 is replaced by `026` for `approval_required`. `ciba_required` is still denied. | `docs/specification/gateway-policy-authorization.md`: 29 passed, 2 not run (Docker) |
+| **Configuration** | Supply settings from files, environment, and flags, and fail early when they are wrong | `002-flexible-configuration` | `030-hybrid-oauth-modes`, `051-oauth2-secret-file-overrides` | None found | `docs/specification/configuration.md`: 16 passed (3 integration, 13 unit) |
+| **Deployment** | Run the two servers in a container and on Kubernetes | `003-dual-port-server`, `010-docker-setup`, `014-helm-charts` | `053-session-auto-refresh` (CronJob) | The single image of `010` is replaced by separate runtime and migration images in `014`. | `docs/specification/deployment.md`: 7 passed, 6 not run (9 integration, 4 unit) |
+| **Storage and encryption at rest** | Choose a storage backend and keep stored provider tokens encrypted | `004-persistence-layer`, `012-aws-encryption-vault` | `055-agent-external-id-upsert` (migration runbook) | The configuration section of `012` is replaced by the shipped `encryption.aws_kms` and `encryption.memory` contract. | `docs/specification/storage-and-encryption.md`: 17 passed, 20 not run (9 e2e, 18 integration, 10 unit) |
+| **Observability and audit** | Follow a request through traces, metrics, logs, and audit records | `017-opentelemetry-support`, `027-extproc-otel`, `033-request-security-context` | `053-session-auto-refresh` (metrics) | None found | `docs/specification/observability-and-audit.md`: 44 passed, 3 not run (35 e2e, 1 integration, 11 unit) |
+| **Gateway token exchange** | The gateway filter replaces the caller's token with the right third-party token on each request | `015-extproc-token-exchange`, `043-extproc-metadata-input`, `023-extproc-mcp-elicitation` | `013-token-exchange`, `adrs/012-extproc-in-memory-token-cache.md` | `015` FR-002 to FR-004, FR-009, and FR-013 (header input, pass-through) are replaced by `043`. `015` stays current for cache and circuit breaker. | `docs/specification/gateway-token-exchange.md`: 41 passed, 3 not run (16 e2e, 28 unit) |
+| **Gateway policy authorization** | Allow or deny a request, such as one MCP tool call, with an OPA policy | `020-extproc-opa-authorization`, `044-extproc-opa-mcp-target-server` | `026-extproc-approval-sync`, `019-permission-sets` | `020` FR-016 is replaced by `026` for `approval_required`. `ciba_required` is still denied. | `docs/specification/gateway-policy-authorization.md`: 34 passed, 2 not run (22 e2e, 14 unit) |
 
 ### Not a capability
 
@@ -126,6 +128,20 @@ Use this map to find the specs to read before you write or change a capability p
 | `054-agent-subject-impersonation` | Impersonation | |
 | `055-agent-external-id-upsert` | Agent registration | Storage and encryption at rest |
 | `design-permission-sets-tool-authorization.md` | Not a capability | |
+
+## Specs added since this map was made
+
+These specs arrived on `main` after 2026-11-16 and are not yet assigned to a capability. Their
+behavior is on a page only where it changed an example that a page already showed.
+
+- `054-authzen-delegation-pip`
+- `055-incremental-service-authorization`
+- `055-wildcard-redirect-uri`
+- `20261118-125900-domain-event-ledger`
+- `20261118-224349-configure-service-icons`
+- `20261125-152113-service-accounts-stored-jwt`
+- `20261127-093439-object-labels-annotations`
+- `20261204-153127-agent-label-token-claims`
 
 ## Findings
 
@@ -212,4 +228,54 @@ Behavior with no acceptance scenario (Principle XIII gaps):
 - The core of the Helm chart (Service, Ingresses, storage variants, migration Job) and the
   container images.
 - Child spans, broker request metrics, and audit records other than grants.
+
+### Found in the second pass
+
+On 2026-12-07 the items that a test already covered were moved from the "Not yet on this page"
+lists into the pages. Those lists now hold only untested behavior and pointers. The pass added
+these points.
+
+Behavior that may be a defect:
+
+- A session sweep without an operator identity answers `500 server_misconfiguration`. Three pages
+  met this answer where a `401` or `403` is expected.
+- An access token for a client with a metadata document carries the client URL in `agent_id`, not
+  the agent's UUID.
+- The `scope` member of a token-exchange answer is the full scope list of the stored session. It is
+  not narrowed to the scopes that the agent may use.
+- A subject token that lacks a claim which an expression reads appears to give `server_error`.
+- Deleting a service or an agent behaves differently between the stores. PostgreSQL refuses to
+  delete a service that an agent, a permission set, a grant, or a session uses; the in-memory store
+  checks sessions only. PostgreSQL removes the grants of a deleted agent; the in-memory store keeps
+  them.
+- An administrator `PUT` without a Principal succeeds, and its audit record names the actor
+  `anonymous`.
+- A blocked `jwks_uri` of a client answers with a server error. A blocked document URL answers
+  `400 invalid_client`.
+- A callback that another user completes answers with JSON on a browser navigation. Other callback
+  failures redirect to the sessions page.
+- `POST /api/agents` sends no `Location` header. The reconciliation `PUT` does.
+- `docs/configuration.md` says that HTTP request metrics are exported. A code comment says the
+  router instrumentation exports none, and no test reads them.
+
+Behavior with no test at any level:
+
+- Wake-up of waiting approval requests across broker instances
+  (`adrs/014-long-poll-listen-notify.md`).
+- A symbolic link that is retargeted outside the Trust Directory after startup, and an unreadable
+  key-set file.
+- The startup check for a database without applied migrations, and the broker process that
+  refuses to start on an unreachable database.
+- A running broker in `proxy` or `hybrid` mode that receives an impersonation request.
+- A changed Rego policy file while the gateway filter runs.
+
+Tests that prove less than their names say:
+
+- `token_exchange_test.go` US4 scenarios 1, 2, 5, and 6 name CEL evaluation, but the suite
+  expression is `true`.
+- The ExtProc scenario "times out" makes the stand-in broker answer `500`; nothing times out.
+- The browser scenario "consent summary with client name" asserts the agent's display name.
+- `TestEncryption_KeyRotationBackwardCompatibility` decrypts with a cached key and probably never
+  calls KMS after the rotation.
+- Several telemetry scenarios assert only that a request span exists.
 
