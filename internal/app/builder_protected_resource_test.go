@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -68,7 +67,7 @@ func builderProtectedResourceConfig() *ports.Config {
 			},
 			Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 		},
-		Storage:          ports.StorageConfig{Backend: "memory", Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 10 * time.Second}},
+		Storage:          testStorageConfig(),
 		ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))},
 		Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 		OAuth2AuthServer: ports.OAuth2AuthServerConfig{Mode: "local", Local: ports.LocalModeConfig{TokenTTL: time.Hour}},
@@ -77,8 +76,7 @@ func builderProtectedResourceConfig() *ports.Config {
 
 func TestBuilder_DiscoveryUsesInjectedClientWithoutChangingManualServices(t *testing.T) {
 	cfg := builderProtectedResourceConfig()
-	adapter, err := storage.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
+	adapter := newFakeAppStorage()
 	t.Cleanup(func() { assert.NoError(t, adapter.Close(context.Background())) })
 
 	client := &builderProtectedResourceClient{}
@@ -197,8 +195,7 @@ func TestBuilder_ShutdownClosesSharedAndDiscoveryTokenIdleConnections(t *testing
 			UpstreamJWKSMinRefresh: time.Hour, UpstreamJWKSMaxRefresh: time.Hour,
 		},
 	}
-	adapter, err := storage.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
+	adapter := newFakeAppStorage()
 	t.Cleanup(func() { assert.NoError(t, adapter.Close(context.Background())) })
 	app, err := NewBuilder().WithConfig(cfg).WithStorage(adapter).
 		WithLogger(slog.New(slog.DiscardHandler)).
@@ -238,8 +235,7 @@ func TestBuilder_ShutdownClosesSharedAndDiscoveryTokenIdleConnections(t *testing
 
 func TestBuilder_ShutdownClosesProductionSharedAndGuardedPools(t *testing.T) {
 	cfg := builderProtectedResourceConfig()
-	adapter, err := storage.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
+	adapter := newFakeAppStorage()
 	t.Cleanup(func() { assert.NoError(t, adapter.Close(context.Background())) })
 	app, err := NewBuilder().WithConfig(cfg).WithStorage(adapter).
 		WithLogger(slog.New(slog.DiscardHandler)).Build()
@@ -320,8 +316,7 @@ func TestBuilder_GuardedDiscoveryTracingDoesNotExportURLQueries(t *testing.T) {
 	config.Telemetry.Enabled = true
 	config.Telemetry.Traces.Enabled = true
 	config.OAuth2AuthServer.CIMD.SSRF.ExtraBlockedCIDRs = []string{"8.8.8.8/32"}
-	adapter, err := storage.NewAdapter(&config.Storage, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
+	adapter := newFakeAppStorage()
 	t.Cleanup(func() { assert.NoError(t, adapter.Close(context.Background())) })
 	application, err := NewBuilder().WithConfig(config).WithStorage(adapter).
 		WithLogger(slog.New(slog.DiscardHandler)).WithTracerProvider(tracer).Build()

@@ -43,6 +43,7 @@ var _ = Describe("OAuth2 Edge Cases and Error Scenarios", func() {
 
 		// Create context for test operations
 		ctx = context.Background()
+		Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage)).To(Succeed())
 
 		// Register a shared test agent so token endpoint tests can resolve
 		// the broker-internal UUID to an upstream client_id.

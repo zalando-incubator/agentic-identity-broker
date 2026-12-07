@@ -34,7 +34,7 @@ const grantDiagnosticPrivateProfile = "LIFECYCLE_PROFILE_SENTINEL"
 
 var grantDiagnosticPrivateFields = regexp.MustCompile(`(?i)"[^"]*(subject_token|client_assertion|access_token|refresh_token|id_token|credential|secret|unprojected_debug|resource|endpoint|recovery_uri|error|cause|exception|provider_response|response_body)[^"]*"\s*:`)
 
-// grantDiagnosticsFixture uses the production memory adapters and dual HTTP stack.
+// grantDiagnosticsFixture uses the production PostgreSQL storage adapter and dual HTTP stack.
 // It starts with an active grant and deliberately no sessions.
 type grantDiagnosticsFixture struct {
 	Storage         *storageadapter.Adapter
@@ -703,12 +703,12 @@ var _ = Describe("Grant Observation Context", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(sessions).To(BeEmpty())
 		}, http.StatusBadRequest, "session_missing", true, true),
-		Entry("unregistered subject-token candidate is not exported despite a stored grant", func(f *grantDiagnosticsFixture) {
+		Entry("unregistered subject-token candidate is not exported after agent deletion", func(f *grantDiagnosticsFixture) {
 			deleted, err := f.Storage.Agents().Delete(context.Background(), f.Agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(deleted).To(BeTrue())
 			_, err = f.Storage.UserGrants().Get(context.Background(), f.Grant.ID)
-			Expect(err).NotTo(HaveOccurred(), "the candidate must not expose even a still-stored grant")
+			Expect(ports.IsNotFoundErr(err)).To(BeTrue(), "PostgreSQL ON DELETE CASCADE removes grants when their agent is deleted")
 		}, http.StatusInternalServerError, "agent_missing", false, false),
 	)
 })

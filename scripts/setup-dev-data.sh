@@ -43,24 +43,57 @@ lookup_id_by_field() {
 	local endpoint="$1"
 	local field="$2"
 	local value="$3"
-	local response
-	response=$(curl -s "${ADMIN_API}/${endpoint}")
+	local response found
+	response=$(curl -s -f "${ADMIN_API}/${endpoint}") || {
+		echo -e "${RED}✗ Failed to fetch ${ADMIN_API}/${endpoint}${NC}" >&2
+		return 1
+	}
 	if command -v jq >/dev/null 2>&1; then
-		echo "$response" | jq -r --arg v "$value" '.items[] | select(.'"$field"' == $v) | .id' 2>/dev/null | head -1
+		found=$(printf '%s' "$response" | jq -r --arg f "$field" --arg v "$value" '(if type == "array" then . else (.items // []) end)[] | select(.[$f] == $v) | .id' | head -1)
 	else
 		# Fallback: requires python3 (host environments)
-		echo "$response" | python3 -c "
+		found=$(printf '%s' "$response" | python3 -c '
 import sys, json
-try:
-    data = json.load(sys.stdin)
-    for item in data.get('items', []):
-        if item.get('$field') == '$value':
-            print(item['id'])
-            sys.exit(0)
-except Exception:
-    pass
+field, value = sys.argv[1], sys.argv[2]
+data = json.load(sys.stdin)
+items = data if isinstance(data, list) else data.get("items", [])
+for item in items:
+    if isinstance(item, dict) and item.get(field) == value:
+        print(item["id"])
+        sys.exit(0)
 sys.exit(1)
-" 2>/dev/null
+' "$field" "$value" || true)
+	fi
+	if [ -z "$found" ] || [ "$found" = "null" ]; then
+		echo -e "${RED}✗ Could not resolve existing ${endpoint} record with ${field}=${value}${NC}" >&2
+		return 1
+	fi
+	printf '%s\n' "$found"
+}
+
+# Like lookup_id_by_field, but returns 0 with empty stdout when no record matches.
+find_id_by_field() {
+	local endpoint="$1"
+	local field="$2"
+	local value="$3"
+	local response
+	response=$(curl -s -f "${ADMIN_API}/${endpoint}") || {
+		echo -e "${RED}✗ Failed to fetch ${ADMIN_API}/${endpoint}${NC}" >&2
+		return 1
+	}
+	if command -v jq >/dev/null 2>&1; then
+		printf '%s' "$response" | jq -r --arg f "$field" --arg v "$value" '(if type == "array" then . else (.items // []) end)[] | select(.[$f] == $v) | .id' | head -1
+	else
+		printf '%s' "$response" | python3 -c '
+import sys, json
+field, value = sys.argv[1], sys.argv[2]
+data = json.load(sys.stdin)
+items = data if isinstance(data, list) else data.get("items", [])
+for item in items:
+    if isinstance(item, dict) and item.get(field) == value:
+        print(item["id"])
+        sys.exit(0)
+' "$field" "$value"
 	fi
 }
 
@@ -122,12 +155,16 @@ echo "Step 2: Creating Third-Party Services"
 echo "========================================="
 echo ""
 
-# Create Weather API Service
-echo "Creating Weather API service..."
-SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
-	-H "Content-Type: application/json" \
-	-w "\n%{http_code}" \
-	-d '{
+# Create Weather API Service (reuse existing record on persistent database restarts)
+WEATHER_SERVICE_ID=$(find_id_by_field "services" "client_id" "weather-api-client")
+if [ -n "$WEATHER_SERVICE_ID" ] && [ "$WEATHER_SERVICE_ID" != "null" ]; then
+	echo -e "${YELLOW}✓ Weather API service already exists (ID: $WEATHER_SERVICE_ID)${NC}"
+else
+	echo "Creating Weather API service..."
+	SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
+		-H "Content-Type: application/json" \
+		-w "\n%{http_code}" \
+		-d '{
     "display_name": "Weather API",
     "client_id": "weather-api-client",
     "client_secret": "weather-secret-12345",
@@ -144,29 +181,34 @@ SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
     ]
   }')
 
-HTTP_CODE=$(echo "$SERVICE_RESPONSE" | tail -n1)
-RESPONSE_BODY=$(echo "$SERVICE_RESPONSE" | sed '$d')
+	HTTP_CODE=$(echo "$SERVICE_RESPONSE" | tail -n1)
+	RESPONSE_BODY=$(echo "$SERVICE_RESPONSE" | sed '$d')
 
-if [ "$HTTP_CODE" = "201" ]; then
-	WEATHER_SERVICE_ID=$(echo "$RESPONSE_BODY" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
-	echo -e "${GREEN}✓ Weather API service created (ID: $WEATHER_SERVICE_ID)${NC}"
-elif [ "$HTTP_CODE" = "409" ]; then
-	WEATHER_SERVICE_ID=$(lookup_id_by_field "services" "client_id" "weather-api-client")
-	echo -e "${YELLOW}✓ Weather API service already exists (ID: $WEATHER_SERVICE_ID)${NC}"
-else
-	echo -e "${RED}✗ Failed to create Weather API service${NC}"
-	echo "  HTTP Status: $HTTP_CODE"
-	echo "  Response: $RESPONSE_BODY"
-	exit 1
+	if [ "$HTTP_CODE" = "201" ]; then
+		WEATHER_SERVICE_ID=$(echo "$RESPONSE_BODY" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+		echo -e "${GREEN}✓ Weather API service created (ID: $WEATHER_SERVICE_ID)${NC}"
+	elif [ "$HTTP_CODE" = "409" ]; then
+		WEATHER_SERVICE_ID=$(lookup_id_by_field "services" "client_id" "weather-api-client")
+		echo -e "${YELLOW}✓ Weather API service already exists (ID: $WEATHER_SERVICE_ID)${NC}"
+	else
+		echo -e "${RED}✗ Failed to create Weather API service${NC}"
+		echo "  HTTP Status: $HTTP_CODE"
+		echo "  Response: $RESPONSE_BODY"
+		exit 1
+	fi
 fi
 echo ""
 
-# Create Calendar API Service
-echo "Creating Calendar API service..."
-SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
-	-H "Content-Type: application/json" \
-	-w "\n%{http_code}" \
-	-d '{
+# Create Calendar API Service (reuse existing record on persistent database restarts)
+CALENDAR_SERVICE_ID=$(find_id_by_field "services" "client_id" "calendar-api-client")
+if [ -n "$CALENDAR_SERVICE_ID" ] && [ "$CALENDAR_SERVICE_ID" != "null" ]; then
+	echo -e "${YELLOW}✓ Calendar API service already exists (ID: $CALENDAR_SERVICE_ID)${NC}"
+else
+	echo "Creating Calendar API service..."
+	SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
+		-H "Content-Type: application/json" \
+		-w "\n%{http_code}" \
+		-d '{
     "display_name": "Calendar API",
     "client_id": "calendar-api-client",
     "client_secret": "calendar-secret-67890",
@@ -183,29 +225,34 @@ SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
     ]
   }')
 
-HTTP_CODE=$(echo "$SERVICE_RESPONSE" | tail -n1)
-RESPONSE_BODY=$(echo "$SERVICE_RESPONSE" | sed '$d')
+	HTTP_CODE=$(echo "$SERVICE_RESPONSE" | tail -n1)
+	RESPONSE_BODY=$(echo "$SERVICE_RESPONSE" | sed '$d')
 
-if [ "$HTTP_CODE" = "201" ]; then
-	CALENDAR_SERVICE_ID=$(echo "$RESPONSE_BODY" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
-	echo -e "${GREEN}✓ Calendar API service created (ID: $CALENDAR_SERVICE_ID)${NC}"
-elif [ "$HTTP_CODE" = "409" ]; then
-	CALENDAR_SERVICE_ID=$(lookup_id_by_field "services" "client_id" "calendar-api-client")
-	echo -e "${YELLOW}✓ Calendar API service already exists (ID: $CALENDAR_SERVICE_ID)${NC}"
-else
-	echo -e "${RED}✗ Failed to create Calendar API service${NC}"
-	echo "  HTTP Status: $HTTP_CODE"
-	echo "  Response: $RESPONSE_BODY"
-	exit 1
+	if [ "$HTTP_CODE" = "201" ]; then
+		CALENDAR_SERVICE_ID=$(echo "$RESPONSE_BODY" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+		echo -e "${GREEN}✓ Calendar API service created (ID: $CALENDAR_SERVICE_ID)${NC}"
+	elif [ "$HTTP_CODE" = "409" ]; then
+		CALENDAR_SERVICE_ID=$(lookup_id_by_field "services" "client_id" "calendar-api-client")
+		echo -e "${YELLOW}✓ Calendar API service already exists (ID: $CALENDAR_SERVICE_ID)${NC}"
+	else
+		echo -e "${RED}✗ Failed to create Calendar API service${NC}"
+		echo "  HTTP Status: $HTTP_CODE"
+		echo "  Response: $RESPONSE_BODY"
+		exit 1
+	fi
 fi
 echo ""
 
-# Create Email API Service
-echo "Creating Email API service..."
-SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
-	-H "Content-Type: application/json" \
-	-w "\n%{http_code}" \
-	-d '{
+# Create Email API Service (reuse existing record on persistent database restarts)
+EMAIL_SERVICE_ID=$(find_id_by_field "services" "client_id" "email-api-client")
+if [ -n "$EMAIL_SERVICE_ID" ] && [ "$EMAIL_SERVICE_ID" != "null" ]; then
+	echo -e "${YELLOW}✓ Email API service already exists (ID: $EMAIL_SERVICE_ID)${NC}"
+else
+	echo "Creating Email API service..."
+	SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
+		-H "Content-Type: application/json" \
+		-w "\n%{http_code}" \
+		-d '{
     "display_name": "Email API",
     "client_id": "email-api-client",
     "client_secret": "email-secret-abcde",
@@ -222,17 +269,19 @@ SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
     ]
   }')
 
-HTTP_CODE=$(echo "$SERVICE_RESPONSE" | tail -n1)
-RESPONSE_BODY=$(echo "$SERVICE_RESPONSE" | sed '$d')
+	HTTP_CODE=$(echo "$SERVICE_RESPONSE" | tail -n1)
+	RESPONSE_BODY=$(echo "$SERVICE_RESPONSE" | sed '$d')
 
-if [ "$HTTP_CODE" = "201" ]; then
-	echo -e "${GREEN}✓ Email API service created${NC}"
-elif [ "$HTTP_CODE" = "409" ]; then
-	echo -e "${YELLOW}✓ Email API service already exists${NC}"
-else
-	echo -e "${RED}✗ Failed to create Email API service${NC}"
-	echo "  HTTP Status: $HTTP_CODE"
-	exit 1
+	if [ "$HTTP_CODE" = "201" ]; then
+		echo -e "${GREEN}✓ Email API service created${NC}"
+	elif [ "$HTTP_CODE" = "409" ]; then
+		echo -e "${YELLOW}✓ Email API service already exists${NC}"
+	else
+		echo -e "${RED}✗ Failed to create Email API service${NC}"
+		echo "  HTTP Status: $HTTP_CODE"
+		echo "  Response: $RESPONSE_BODY"
+		exit 1
+	fi
 fi
 echo ""
 

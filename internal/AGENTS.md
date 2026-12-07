@@ -108,8 +108,7 @@ adapters/
   jwks/            JWKS fetcher, published-JWKS, static (inline), and file key-set adapters
   jwtauth/         JWT authenticator
   storage/
-    factory.go     Backend selection from configuration
-    memory/        In-memory storage
+    factory.go     PostgreSQL storage adapter factory
     postgres/      PostgreSQL storage with sqlx and pgx v5
   telemetry/       OpenTelemetry provider and slog handlers (context, principal policy, fan-out)
 

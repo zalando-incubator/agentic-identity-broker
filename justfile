@@ -14,7 +14,7 @@ LDFLAGS := env_var_or_default("LDFLAGS", "-s -w")
 # internally-mirrored/allowed base image (see delivery.yaml).
 BASE_IMAGE := env_var_or_default("BASE_IMAGE", "alpine:3@sha256:5b02b42e375f7426f8d65c3af331ca05d9878f9989230354504e0b9dfd431f60")
 GO_FAST_TEST_PACKAGES := `go list -e ./... | grep -Ev '(/assets/docusaurus/build/|/specs/|/web/node_modules/|/tests/e2e$|/tests/e2e/frontend$|/tests/e2e/extproc$|/tests/integration($|/))' | tr '\n' ' '`
-INTEGRATION_INFRA_TEST_PACKAGES := "./tests/integration/bootstrap/... ./tests/integration/infra/... ./tests/integration/migrations/... ./tests/integration/storage/infra/... ./internal/adapters/storage/postgres/..."
+INTEGRATION_INFRA_TEST_PACKAGES := "./cmd/agentic-identity-broker ./internal/config ./tests/integration/bootstrap/... ./tests/integration/infra/... ./tests/integration/migrations/... ./tests/integration/storage/infra/... ./internal/adapters/storage/postgres/..."
 INTEGRATION_INFRA_PACKAGE_PROCS := env_var_or_default("INTEGRATION_INFRA_PACKAGE_PROCS", "2")
 INTEGRATION_INFRA_GO_TEST_ARGS := "-count=1 -tags=integration -p " + INTEGRATION_INFRA_PACKAGE_PROCS + " " + INTEGRATION_INFRA_TEST_PACKAGES
 GINKGO_FRONTEND_PROCS := env_var_or_default("GINKGO_FRONTEND_PROCS", "2")
@@ -93,7 +93,7 @@ test-coverage-summary:
     go test -race -coverprofile=coverage/coverage.out -covermode=atomic {{GO_FAST_TEST_PACKAGES}}
     go tool cover -func=coverage/coverage.out
 
-# Run the backend E2E acceptance suite with Ginkgo
+# Run the backend E2E acceptance suite with Ginkgo and PostgreSQL in Docker
 test-e2e-backend: web-build
     @echo "Running backend E2E suite..."
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs={{GINKGO_BACKEND_PROCS}} --label-filter="!performance && !docker" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
@@ -141,7 +141,7 @@ test-e2e-extproc-coverage:
         exit 1; \
     fi
 
-# Run the frontend E2E acceptance suite against a built frontend bundle
+# Run the frontend E2E suite with a built bundle and PostgreSQL in Docker
 test-e2e-frontend: web-build
     #!/usr/bin/env bash
     set -euo pipefail
@@ -177,14 +177,13 @@ test-e2e-watch:
     @if command -v ginkgo > /dev/null; then E2E_FRONTEND_MODE=built ginkgo watch -v --label-filter="!performance && !docker" ./tests/e2e/ ./tests/e2e/extproc/ ./tests/e2e/frontend/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
 
-# Build and run the application
+# Build and run with a migrated PostgreSQL database and existing broker keys
 run: build
     @echo "Running {{NAME}}..."
-    IDENTITY_BROKER_JWE_SIGNING_KEY=`./scripts/generate-jwe-key.sh` IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY=`./scripts/generate-jwe-key.sh` ./bin/{{NAME}}
+    ./bin/{{NAME}}
 
-# Run with Air for hot-reload development (requires air to be installed)
+# Run with Air, a migrated PostgreSQL database, and existing broker keys
 dev:
-    IDENTITY_BROKER_JWE_SIGNING_KEY=`./scripts/generate-jwe-key.sh`
     @echo "Starting development server with hot reload..."
     @if command -v air > /dev/null; then \
         air; \
@@ -723,26 +722,65 @@ docker-build-all: docker-build-broker docker-build-migrate docker-build-extproc
 # Docker Compose - Development (Hot Reload)
 # =============================================================================
 
-# Create .env.compose from .env.compose.example if it doesn't exist
+# Create .env.compose, generate missing keys, and reject conflicting shell overrides
 compose-env:
-    @if [ -f .env.compose ]; then \
-        echo ".env.compose already exists"; \
-    else \
-        cp .env.compose.example .env.compose; \
-        echo "✓ Created: .env.compose (customize as needed)"; \
+    #!/usr/bin/env sh
+    set -eu
+    umask 077
+    if [ ! -f .env.compose ]; then
+        cp .env.compose.example .env.compose
+        echo "✓ Created: .env.compose (customize as needed)"
     fi
+    chmod go-rwx .env.compose
+    for name in IDENTITY_BROKER_JWE_SIGNING_KEY IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY; do
+        val=$(awk -v key="$name" '
+            {
+                line = $0
+                sub(/^[[:space:]]+/, "", line)
+                sub(/^export[[:space:]]+/, "", line)
+                if (index(line, key) != 1) next
+                rest = substr(line, length(key) + 1)
+                if (rest !~ /^[[:space:]]*=/) next
+                sub(/^[[:space:]]*=[[:space:]]*/, "", rest)
+                if (substr(rest, 1, 1) == "\"") {
+                    rest = substr(rest, 2)
+                    q = index(rest, "\"")
+                    val = (q > 0) ? substr(rest, 1, q - 1) : rest
+                } else if (substr(rest, 1, 1) == "'"'"'") {
+                    rest = substr(rest, 2)
+                    q = index(rest, "'"'"'")
+                    val = (q > 0) ? substr(rest, 1, q - 1) : rest
+                } else {
+                    sub(/[[:space:]]*#.*$/, "", rest)
+                    sub(/[[:space:]]+$/, "", rest)
+                    val = rest
+                }
+            }
+            END { printf "%s", val }
+        ' .env.compose)
+        if [ -z "$val" ]; then
+            val=$(./scripts/generate-jwe-key.sh)
+            printf '\n%s=%s\n' "$name" "$val" >> .env.compose
+        fi
+        eval "is_set=\${$name+set}"
+        eval "shell_val=\${$name-}"
+        if [ -n "$is_set" ] && [ "$shell_val" != "$val" ]; then
+            printf 'Error: %s is exported in your shell and differs from .env.compose.\nUnset it (unset %s) or update .env.compose so Compose does not encrypt PostgreSQL data with a different key.\n' "$name" "$name" >&2
+            exit 1
+        fi
+    done
 
 # Validate docker-compose.yml syntax
 compose-validate:
     @echo "Validating docker-compose.yml..."
-    @{{COMPOSE_CMD}} {{COMPOSE_FILE_ARGS}} config > /dev/null && echo "✓ Syntax valid" || echo "✗ Syntax error"
+    @{{COMPOSE_CMD}} {{COMPOSE_FILE_ARGS}} config --quiet
+    @echo "✓ Syntax valid"
 
 # Start all services with logs streaming (foreground)
 compose-up: compose-env
-    @echo "Generating JWE signing key..."
-    @echo "Generating encryption key..."
     @echo "Starting docker-compose services with hot reload..."
     @echo "Services:"
+    @echo "  - PostgreSQL (the migration job runs before the broker starts)"
     @echo "  - Identity Broker (8000, 14000) with Air hot reload"
     @echo "  - Frontend (3000) with Vite HMR"
     @echo "  - Upstream OAuth2 (9001)"
@@ -751,13 +789,12 @@ compose-up: compose-env
     @echo "  - Seed data will auto-run once broker is healthy"
     @echo ""
     @echo "Press Ctrl+C to stop"
-    IDENTITY_BROKER_JWE_SIGNING_KEY=`./scripts/generate-jwe-key.sh` IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY=`./scripts/generate-jwe-key.sh` {{COMPOSE_CMD}} {{COMPOSE_FILE_ARGS}} up --build
+    {{COMPOSE_CMD}} {{COMPOSE_FILE_ARGS}} up --build
 
 # Start all services in background
 compose-up-detached: compose-env
-    @echo "Generating JWE signing key..."
     @echo "Starting docker-compose services in background..."
-    @IDENTITY_BROKER_JWE_SIGNING_KEY=`./scripts/generate-jwe-key.sh` IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY=`./scripts/generate-jwe-key.sh` {{COMPOSE_CMD}} {{COMPOSE_FILE_ARGS}} up -d --build --wait --wait-timeout 600
+    @{{COMPOSE_CMD}} {{COMPOSE_FILE_ARGS}} up -d --build --wait --wait-timeout 600
     @just compose-health
     @echo ""
     @echo "Service URLs:"
@@ -852,11 +889,11 @@ helm-template-values VALUES_FILE:
     @echo "Rendering Helm templates with {{VALUES_FILE}}..."
     @helm template broker ./charts/agentic-identity-broker -f {{VALUES_FILE}}
 
-# Install Helm chart to local Kind cluster
-helm-install-kind RELEASE_NAME="broker":
+# Install Helm chart in Kind using values that configure PostgreSQL and the broker
+helm-install-kind VALUES_FILE RELEASE_NAME="broker":
     @echo "Installing Helm chart to Kind cluster..."
     @kind create cluster --name helm-test 2>/dev/null || echo "Kind cluster already exists"
-    @helm install {{RELEASE_NAME}} ./charts/agentic-identity-broker --wait
+    @helm install "{{RELEASE_NAME}}" ./charts/agentic-identity-broker -f "{{VALUES_FILE}}" --wait
     @echo "✓ Chart installed as {{RELEASE_NAME}}"
     @echo ""
     @echo "Check status: kubectl get pods"
@@ -985,7 +1022,7 @@ mock-mcp-server-start:
     cd mocks/mcp-server && go run cmd/mcp-server/main.go
 
 # Start the full ExtProc + agentgateway + MCP integration stack
-compose-extproc-up:
+compose-extproc-up: compose-env
     @echo "Starting ExtProc integration stack..."
     @echo "Services:"
     @echo "  - extproc-token-exchange (50051, container-internal)"
@@ -993,16 +1030,16 @@ compose-extproc-up:
     @echo "  - agentgateway (4000, 15000)"
     @echo ""
     @echo "Requires identity-broker and upstream-oauth2 to be running."
-    @IDENTITY_BROKER_JWE_SIGNING_KEY=`./scripts/generate-jwe-key.sh` IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY=`./scripts/generate-jwe-key.sh` {{COMPOSE_CMD}} -f docker-compose.yml up extproc-token-exchange mcp-server-mock agentgateway
+    @{{COMPOSE_CMD}} {{COMPOSE_FILE_ARGS}} up extproc-token-exchange mcp-server-mock agentgateway
 
 # Stop ExtProc integration services only
 compose-extproc-down:
     @echo "Stopping ExtProc integration services..."
-    {{COMPOSE_CMD}} -f docker-compose.yml stop extproc-token-exchange mcp-server-mock agentgateway
+    {{COMPOSE_CMD}} {{COMPOSE_FILE_ARGS}} stop extproc-token-exchange mcp-server-mock agentgateway
 
 # Show logs from ExtProc integration services
 compose-extproc-logs:
-    {{COMPOSE_CMD}} -f docker-compose.yml logs -f extproc-token-exchange mcp-server-mock agentgateway
+    {{COMPOSE_CMD}} {{COMPOSE_FILE_ARGS}} logs -f extproc-token-exchange mcp-server-mock agentgateway
 
 # =============================================================================
 # Mock Third-Party OAuth2 Service Targets (Manual Testing)

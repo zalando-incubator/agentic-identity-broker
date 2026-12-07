@@ -1,4 +1,6 @@
-package integration_test
+//go:build integration
+
+package integration
 
 import (
 	"bytes"
@@ -8,20 +10,54 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
+	e2ebootstrap "github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/integration/bootstrap"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 )
 
+var credentialPostgres struct {
+	sync.Once
+	err error
+}
+
+// Use the infrastructure package's database template for the shared E2E journey.
+func requireCredentialPostgres(t *testing.T) {
+	t.Helper()
+	pg := bootstrap.RequireSharedPostgres(t)
+	template := pg.MigratedTemplateName(t)
+	credentialPostgres.Do(func() {
+		conn, err := url.Parse(pg.ConnectionString("postgres"))
+		if err != nil {
+			credentialPostgres.err = err
+			return
+		}
+		password, _ := conn.User.Password()
+		data, err := json.Marshal(e2ebootstrap.SharedPostgresInfo{
+			Host: conn.Hostname(), Port: conn.Port(), User: conn.User.Username(), Password: password,
+			AdminDB: "postgres", TemplateDB: template,
+		})
+		if err != nil {
+			credentialPostgres.err = err
+			return
+		}
+		credentialPostgres.err = e2ebootstrap.ConfigureSharedPostgresFromBytes(data)
+	})
+	require.NoError(t, credentialPostgres.err)
+}
+
 // These contracts use the same loader, production Builder, separate administrative
 // and end-user routers, and protocol provider as the acceptance journeys.
 func newCredentialAPIJourney(t *testing.T) (*helpers.OAuth2CredentialJourney, map[string]string) {
 	t.Helper()
+	requireCredentialPostgres(t)
 	journey, err := helpers.NewOAuth2CredentialJourney()
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, journey.Close()) })
@@ -96,7 +132,7 @@ func credentialOpenAPINullable(value any) {
 
 func credentialAPISchemas(t *testing.T) map[string]*jsonschema.Schema {
 	t.Helper()
-	encoded, err := os.ReadFile("../../api/admin/openapi.yaml")
+	encoded, err := os.ReadFile("../../../api/admin/openapi.yaml")
 	require.NoError(t, err)
 	var document map[string]any
 	require.NoError(t, yaml.Unmarshal(encoded, &document))

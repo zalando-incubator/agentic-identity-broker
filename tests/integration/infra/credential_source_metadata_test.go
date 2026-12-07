@@ -1,4 +1,6 @@
-package integration_test
+//go:build integration
+
+package integration
 
 import (
 	"context"

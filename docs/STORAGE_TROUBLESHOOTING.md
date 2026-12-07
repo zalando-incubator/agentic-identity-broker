@@ -14,10 +14,10 @@ This guide helps you find and correct common storage-layer problems.
    ```bash
    # Check config file
    cat config.yaml | grep -A 5 "^storage:"
-   # Should show: backend: memory or backend: postgres
+   # Should show: backend: postgres
    ```
 
-2. If you use PostgreSQL, make sure that the connection URL is set. Then connect with
+2. Make sure that the PostgreSQL connection URL is set. Then connect with
    `psql`.
    ```bash
    # Verify connection URL is set
@@ -115,32 +115,6 @@ storage:
     read: 10s    # Increase from 5s
     write: 20s   # Increase from 10s
 ```
-
-### High memory use with the in-memory backend
-
-**Symptoms:** Memory use increases with the memory backend.
-
-**Cause:** The in-memory adapter does not evict data.
-
-**Solutions:**
-
-1. Restart the application at intervals.
-   ```bash
-   # Use deployment's rolling restart
-   kubectl rollout restart deployment/agentic-identity-broker
-   ```
-
-2. Use PostgreSQL in production.
-   ```yaml
-   # configs/config.prod.yaml
-   storage:
-     backend: postgres  # Better for persistent, scalable storage
-   ```
-
-3. Delete old users in development only.
-   ```bash
-   curl -X DELETE http://localhost:14000/admin/users/old_user_id
-   ```
 
 ### Duplicate Key Conflicts
 
@@ -255,12 +229,6 @@ openssl x509 -in /path/to/cert.pem -text -noout
 
 ### Users Missing After Restart
 
-**With the in-memory backend:**
-- This behavior is expected. The adapter loses data on restart.
-- Use PostgreSQL for persistent storage.
-- You can load seed data at startup.
-
-**With PostgreSQL:**
 
 1. Make sure that data is in the database.
    ```bash
@@ -283,11 +251,6 @@ openssl x509 -in /path/to/cert.pem -text -noout
 
 **Symptoms:** Occasional `ErrorKindConflict` or stale data.
 
-**In-memory adapter:**
-- Uses `sync.RWMutex` for concurrent access.
-- Run `go test -race ./...` to check for races in your build and configuration.
-
-**PostgreSQL adapter:**
 - The database controls concurrent access through transactions.
 - If the problem continues, examine locks:
   ```bash
@@ -352,44 +315,20 @@ agentic-identity-broker | jq -r '.error_kind' | sort | uniq -c
 
 ```bash
 #!/bin/bash
+set -euo pipefail
 
-echo "Testing storage connectivity..."
+echo "Testing PostgreSQL connectivity..."
 
-# Check in-memory backend
-echo "Testing in-memory backend..."
-cat > test.yaml <<EOF
-storage:
-  backend: memory
-  timeouts:
-    read: 5s
-    write: 10s
-EOF
-
-agentic-identity-broker --config test.yaml &
-sleep 2
-curl -f http://localhost:8000/health || echo "Health check failed"
-pkill -f agentic-identity-broker
-
-# Check PostgreSQL backend
-if [ ! -z "$IDENTITY_BROKER_STORAGE_POSTGRES_URL" ]; then
-  echo "Testing PostgreSQL backend..."
-  cat > test.yaml <<EOF
-storage:
-  backend: postgres
-  postgres:
-    connection_url: $IDENTITY_BROKER_STORAGE_POSTGRES_URL
-  timeouts:
-    read: 5s
-    write: 10s
-EOF
-
-  agentic-identity-broker --config test.yaml &
-  sleep 3
-  curl -f http://localhost:8000/health || echo "PostgreSQL health check failed"
-  pkill -f agentic-identity-broker
+if [ -z "${IDENTITY_BROKER_STORAGE_POSTGRES_URL:-}" ]; then
+  echo "IDENTITY_BROKER_STORAGE_POSTGRES_URL must be set" >&2
+  exit 1
 fi
 
-echo "Storage connectivity tests complete"
+psql "$IDENTITY_BROKER_STORAGE_POSTGRES_URL" -c "SELECT 1" >/dev/null
+echo "PostgreSQL connection OK"
+
+# If a broker is already running with your full configuration, verify its health endpoint:
+# curl -f http://localhost:8000/health
 ```
 
 ## Getting Help

@@ -44,8 +44,9 @@ server:
     timeout: 30s
 
 storage:
-  # Staging uses in-memory storage for quick iteration
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: "${IDENTITY_BROKER_STORAGE_POSTGRES_URL:postgresql://broker:broker@localhost:5432/broker?sslmode=disable}"
   timeouts:
     read: 5s
     write: 10s

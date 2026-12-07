@@ -27,7 +27,6 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwt"
 
 	httpmiddleware "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/middleware"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	agentsservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -107,15 +106,15 @@ func waitForHTTPRCGoroutineCount(t *testing.T, want func(int) bool, failure stri
 }
 
 // TestBuilderMinimalConfiguration validates that the builder can construct an application
-// with in-memory storage and the minimum required configuration.
+// with a storage port fake and the minimum required configuration.
 //
 // This test documents the minimal setup needed to start the application:
 // - Configuration with logging and server settings
-// - In-memory storage adapter
+// - Storage implementation
 // - Logger instance
 //
 // The test proves that the builder pattern works for dependency injection
-// and that the application can be wired up with in-memory storage for testing.
+// without requiring a live PostgreSQL database.
 func TestBuilderMinimalConfiguration(t *testing.T) {
 	// Generate a valid JWE signing key for testing (32 bytes = 256 bits)
 	jweKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
@@ -151,13 +150,7 @@ func TestBuilderMinimalConfiguration(t *testing.T) {
 				Timeout: 30 * time.Second,
 			},
 		},
-		Storage: ports.StorageConfig{
-			Backend: "memory",
-			Timeouts: ports.StorageTimeouts{
-				Read:  5 * time.Second,
-				Write: 5 * time.Second,
-			},
-		},
+		Storage: testStorageConfig(),
 		ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{
 			JWESigningKey: jweKey,
 		},
@@ -177,18 +170,7 @@ func TestBuilderMinimalConfiguration(t *testing.T) {
 		Level: slog.LevelInfo,
 	}))
 
-	// Create in-memory storage
-	adapter, err := storage.NewAdapter(&ports.StorageConfig{
-		Backend: "memory",
-		Timeouts: ports.StorageTimeouts{
-			Read:  5 * time.Second,
-			Write: 5 * time.Second,
-		},
-	}, slog.New(slog.DiscardHandler))
-
-	if err != nil {
-		t.Fatalf("failed to create storage adapter: %v", err)
-	}
+	adapter := newFakeAppStorage()
 
 	// Build application with minimal configuration
 	app, err := NewBuilder().
@@ -231,6 +213,10 @@ func TestBuilderMinimalConfiguration(t *testing.T) {
 
 	if app.EnduserHandlers.UserInfo == nil {
 		t.Error("expected UserInfo handler to be created")
+	}
+
+	if app.ApprovalSyncSubscriber == nil {
+		t.Error("expected ApprovalSyncSubscriber to be set")
 	}
 }
 
@@ -295,9 +281,7 @@ func TestBuilderAdminJWTAuthentication(t *testing.T) {
 				},
 				Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 			},
-			Storage: ports.StorageConfig{
-				Backend: "memory", Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-			},
+			Storage: testStorageConfig(),
 			ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{
 				JWESigningKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
 			},
@@ -310,8 +294,7 @@ func TestBuilderAdminJWTAuthentication(t *testing.T) {
 	build := func(t *testing.T, adminConfig *ports.JWTConfig) *App {
 		t.Helper()
 		cfg := newConfig(adminConfig)
-		store, err := storage.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-		require.NoError(t, err)
+		store := newFakeAppStorage()
 		app, err := NewBuilder().WithConfig(cfg).WithStorage(store).
 			WithLogger(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))).Build()
 		require.NoError(t, err)
@@ -398,17 +381,14 @@ func TestBuilderUpstreamClientReusesConcurrentConnections(t *testing.T) {
 			},
 			Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 		},
-		Storage: ports.StorageConfig{
-			Backend: "memory", Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		},
+		Storage: testStorageConfig(),
 		ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{
 			JWESigningKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
 		},
 		Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 		OAuth2AuthServer: ports.OAuth2AuthServerConfig{Mode: "local", Local: ports.LocalModeConfig{TokenTTL: time.Hour}},
 	}
-	store, err := storage.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
+	store := newFakeAppStorage()
 	app, err := NewBuilder().WithConfig(cfg).WithStorage(store).
 		WithLogger(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))).Build()
 	require.NoError(t, err)
@@ -506,19 +486,9 @@ func TestBuilderMissingRequiredDependency(t *testing.T) {
 	// fires after the nil-dependency checks. The test ensures that reordering or
 	// removing that guard would cause a failure here, not silently pass.
 	t.Run("missing encryption config", func(t *testing.T) {
-		storageAdapter, err := storage.NewAdapter(&ports.StorageConfig{
-			Backend: "memory",
-			Timeouts: ports.StorageTimeouts{
-				Read:  5 * time.Second,
-				Write: 5 * time.Second,
-			},
-		}, slog.New(slog.DiscardHandler))
+		storageAdapter := newFakeAppStorage()
 
-		if err != nil {
-			t.Fatalf("failed to create storage adapter: %v", err)
-		}
-
-		_, err = NewBuilder().
+		_, err := NewBuilder().
 			WithConfig(&ports.Config{
 				OAuth2AuthServer: ports.OAuth2AuthServerConfig{
 					Mode: "proxy",
@@ -581,17 +551,7 @@ func TestBuilderTokenExchangeExpectedAudience(t *testing.T) {
 	// using the provided config modifier to adjust individual fields.
 	buildAppWithTokenExchange := func(t *testing.T, modifyConfig func(*ports.Config)) (*App, error) {
 		t.Helper()
-		storageAdapter, err := storage.NewAdapter(&ports.StorageConfig{
-			Backend: "memory",
-			Timeouts: ports.StorageTimeouts{
-				Read:  5 * time.Second,
-				Write: 5 * time.Second,
-			},
-		}, slog.New(slog.DiscardHandler))
-
-		if err != nil {
-			t.Fatalf("failed to create storage adapter: %v", err)
-		}
+		storageAdapter := newFakeAppStorage()
 
 		cfg := &ports.Config{
 			Log: ports.LogConfig{Level: ports.LogLevelInfo, Format: ports.LogFormatText},
@@ -614,10 +574,7 @@ func TestBuilderTokenExchangeExpectedAudience(t *testing.T) {
 				},
 				Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 			},
-			Storage: ports.StorageConfig{
-				Backend:  "memory",
-				Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-			},
+			Storage:          testStorageConfig(),
 			ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: jweKey},
 			Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 			OAuth2AuthServer: ports.OAuth2AuthServerConfig{
@@ -766,26 +723,15 @@ func TestBuilder_ModeStrategyWiring(t *testing.T) {
 				},
 				Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 			},
-			Storage: ports.StorageConfig{
-				Backend:  "memory",
-				Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-			},
+			Storage:          testStorageConfig(),
 			ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: jweKey},
 			Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 		}
 	}
 
-	newStorage := func(t *testing.T) *storage.Adapter {
+	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		a, err := storage.NewAdapter(&ports.StorageConfig{
-			Backend:  "memory",
-			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		}, slog.New(slog.DiscardHandler))
-
-		if err != nil {
-			t.Fatalf("storage.NewAdapter: %v", err)
-		}
-		return a
+		return newFakeAppStorage()
 	}
 
 	jweKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
@@ -1098,17 +1044,9 @@ func (r *builderTestAgentRepo) GetByClientURI(context.Context, string) (*domstor
 }
 
 func TestBuilder_ProxyJWKSFailsWhenStartupMetadataDiscoveryFails(t *testing.T) {
-	newStorage := func(t *testing.T) *storage.Adapter {
+	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		a, err := storage.NewAdapter(&ports.StorageConfig{
-			Backend:  "memory",
-			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		}, slog.New(slog.DiscardHandler))
-
-		if err != nil {
-			t.Fatalf("storage.NewAdapter: %v", err)
-		}
-		return a
+		return newFakeAppStorage()
 	}
 
 	newConfig := func(jweKey string, upstreamURL string) *ports.Config {
@@ -1129,10 +1067,7 @@ func TestBuilder_ProxyJWKSFailsWhenStartupMetadataDiscoveryFails(t *testing.T) {
 				},
 				Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 			},
-			Storage: ports.StorageConfig{
-				Backend:  "memory",
-				Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-			},
+			Storage:          testStorageConfig(),
 			ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: jweKey},
 			Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 			Security:         ports.SecurityConfig{SkipThirdpartyHTTPSValidation: true},
@@ -1176,17 +1111,9 @@ func TestBuilder_ProxyJWKSFailsWhenStartupMetadataDiscoveryFails(t *testing.T) {
 }
 
 func TestBuilder_HybridJWKSWarnsWhenStartupProbeFails(t *testing.T) {
-	newStorage := func(t *testing.T) *storage.Adapter {
+	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		a, err := storage.NewAdapter(&ports.StorageConfig{
-			Backend:  "memory",
-			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		}, slog.New(slog.DiscardHandler))
-
-		if err != nil {
-			t.Fatalf("storage.NewAdapter: %v", err)
-		}
-		return a
+		return newFakeAppStorage()
 	}
 
 	newConfig := func(jweKey string, upstreamURL string) *ports.Config {
@@ -1207,10 +1134,7 @@ func TestBuilder_HybridJWKSWarnsWhenStartupProbeFails(t *testing.T) {
 				},
 				Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 			},
-			Storage: ports.StorageConfig{
-				Backend:  "memory",
-				Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-			},
+			Storage:          testStorageConfig(),
 			ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: jweKey},
 			Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 			Security:         ports.SecurityConfig{SkipThirdpartyHTTPSValidation: true},
@@ -1275,17 +1199,9 @@ func TestBuilder_HybridJWKSWarnsWhenStartupProbeFails(t *testing.T) {
 }
 
 func TestBuilder_ShutdownStopsUpstreamJWKSAdapterWorkers(t *testing.T) {
-	newStorage := func(t *testing.T) *storage.Adapter {
+	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		a, err := storage.NewAdapter(&ports.StorageConfig{
-			Backend:  "memory",
-			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		}, slog.New(slog.DiscardHandler))
-
-		if err != nil {
-			t.Fatalf("storage.NewAdapter: %v", err)
-		}
-		return a
+		return newFakeAppStorage()
 	}
 
 	newConfig := func(jweKey string, mode string, upstreamURL string) *ports.Config {
@@ -1306,10 +1222,7 @@ func TestBuilder_ShutdownStopsUpstreamJWKSAdapterWorkers(t *testing.T) {
 				},
 				Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 			},
-			Storage: ports.StorageConfig{
-				Backend:  "memory",
-				Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-			},
+			Storage:          testStorageConfig(),
 			ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: jweKey},
 			Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 			Security:         ports.SecurityConfig{SkipThirdpartyHTTPSValidation: true},
@@ -1434,15 +1347,14 @@ func TestBuilderJWTPreauthClosesBothJWKSWorkers(t *testing.T) {
 				}},
 			},
 		},
-		Storage:          ports.StorageConfig{Backend: "memory"},
+		Storage:          testStorageConfig(),
 		ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))},
 		Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 		OAuth2AuthServer: ports.OAuth2AuthServerConfig{
 			Mode: "local", Local: ports.LocalModeConfig{TokenTTL: time.Hour},
 		},
 	}
-	adapter, err := storage.NewAdapter(&config.Storage, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
+	adapter := newFakeAppStorage()
 	t.Cleanup(func() { require.NoError(t, adapter.Close(context.Background())) })
 
 	baseline := countHTTPRCGoroutines(t)
@@ -1486,10 +1398,7 @@ func TestBuilder_LocalModeSigningKeyReadiness(t *testing.T) {
 				},
 				Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 			},
-			Storage: ports.StorageConfig{
-				Backend:  "memory",
-				Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-			},
+			Storage:          testStorageConfig(),
 			ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: jweKey},
 			Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 			OAuth2AuthServer: ports.OAuth2AuthServerConfig{
@@ -1499,17 +1408,9 @@ func TestBuilder_LocalModeSigningKeyReadiness(t *testing.T) {
 		}
 	}
 
-	newStorage := func(t *testing.T) *storage.Adapter {
+	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		a, err := storage.NewAdapter(&ports.StorageConfig{
-			Backend:  "memory",
-			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		}, slog.New(slog.DiscardHandler))
-
-		if err != nil {
-			t.Fatalf("storage.NewAdapter: %v", err)
-		}
-		return a
+		return newFakeAppStorage()
 	}
 
 	jweKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
@@ -1653,10 +1554,7 @@ func TestBuilder_HybridModeSigningKeyReadiness(t *testing.T) {
 				},
 				Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 			},
-			Storage: ports.StorageConfig{
-				Backend:  "memory",
-				Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-			},
+			Storage:          testStorageConfig(),
 			ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: jweKey},
 			Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 			Security:         ports.SecurityConfig{SkipThirdpartyHTTPSValidation: true},
@@ -1672,17 +1570,9 @@ func TestBuilder_HybridModeSigningKeyReadiness(t *testing.T) {
 		}
 	}
 
-	newStorage := func(t *testing.T) *storage.Adapter {
+	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		a, err := storage.NewAdapter(&ports.StorageConfig{
-			Backend:  "memory",
-			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		}, slog.New(slog.DiscardHandler))
-
-		if err != nil {
-			t.Fatalf("storage.NewAdapter: %v", err)
-		}
-		return a
+		return newFakeAppStorage()
 	}
 
 	jweKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
@@ -1748,14 +1638,7 @@ func TestBuilder_HybridModeSigningKeyReadiness(t *testing.T) {
 func TestBuilder_MissingOAuth2AuthServerConfig(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	adapter, err := storage.NewAdapter(&ports.StorageConfig{
-		Backend:  "memory",
-		Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-	}, slog.New(slog.DiscardHandler))
-
-	if err != nil {
-		t.Fatalf("failed to create storage adapter: %v", err)
-	}
+	adapter := newFakeAppStorage()
 
 	jweKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
 	cfg := &ports.Config{
@@ -1775,16 +1658,13 @@ func TestBuilder_MissingOAuth2AuthServerConfig(t *testing.T) {
 			},
 			Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 		},
-		Storage: ports.StorageConfig{
-			Backend:  "memory",
-			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		},
+		Storage:          testStorageConfig(),
 		ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: jweKey},
 		Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 		// OAuth2AuthServer intentionally absent — must cause startup failure
 	}
 
-	_, err = NewBuilder().WithConfig(cfg).WithStorage(adapter).WithLogger(logger).Build()
+	_, err := NewBuilder().WithConfig(cfg).WithStorage(adapter).WithLogger(logger).Build()
 	if err == nil {
 		t.Fatal("Build() with absent OAuth2AuthServerConfig must fail")
 	}
@@ -1829,17 +1709,9 @@ func TestBuilder_SharedUpstreamJWKSAdapter(t *testing.T) {
 	domstorage.SetHTTPClientForTesting(upstream.Client())
 	defer domstorage.SetHTTPClientForTesting(origClient)
 
-	newStorage := func(t *testing.T) *storage.Adapter {
+	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		a, err := storage.NewAdapter(&ports.StorageConfig{
-			Backend:  "memory",
-			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		}, slog.New(slog.DiscardHandler))
-
-		if err != nil {
-			t.Fatalf("storage.NewAdapter: %v", err)
-		}
-		return a
+		return newFakeAppStorage()
 	}
 
 	cfg := &ports.Config{
@@ -1859,10 +1731,7 @@ func TestBuilder_SharedUpstreamJWKSAdapter(t *testing.T) {
 			},
 			Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 		},
-		Storage: ports.StorageConfig{
-			Backend:  "memory",
-			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		},
+		Storage:          testStorageConfig(),
 		ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{JWESigningKey: jweKey},
 		Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 		Security:         ports.SecurityConfig{SkipThirdpartyHTTPSValidation: true},
@@ -1995,10 +1864,7 @@ func TestBuilder_CIMDKeyStartupReadiness(t *testing.T) {
 				},
 				Shutdown: ports.ShutdownConfig{Timeout: 5 * time.Second},
 			},
-			Storage: ports.StorageConfig{
-				Backend:  "memory",
-				Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-			},
+			Storage: testStorageConfig(),
 			ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{
 				JWESigningKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
 			},
@@ -2031,18 +1897,12 @@ func TestBuilder_CIMDKeyStartupReadiness(t *testing.T) {
 		return cfg
 	}
 
-	newStorage := func(t *testing.T) *storage.Adapter {
+	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		adapter, err := storage.NewAdapter(&ports.StorageConfig{
-			Backend:  "memory",
-			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-		}, slog.New(slog.DiscardHandler))
-
-		require.NoError(t, err)
-		return adapter
+		return newFakeAppStorage()
 	}
 
-	build := func(t *testing.T, mode string, adapter *storage.Adapter, publicURL string) (*App, error) {
+	build := func(t *testing.T, mode string, adapter Storage, publicURL string) (*App, error) {
 		t.Helper()
 		cfg := newConfig(mode)
 		cfg.Server.EndUser.PublicURL = publicURL
@@ -2064,14 +1924,14 @@ func TestBuilder_CIMDKeyStartupReadiness(t *testing.T) {
 		return app, err
 	}
 
-	countCIMDKeys := func(t *testing.T, adapter *storage.Adapter) int {
+	countCIMDKeys := func(t *testing.T, adapter Storage) int {
 		t.Helper()
 		count, err := adapter.SigningKeys().CountActiveInDomain(context.Background(), domstorage.KeyDomainCIMDClientAuthentication)
 		require.NoError(t, err)
 		return count
 	}
 
-	persistCIMDService := func(t *testing.T, adapter *storage.Adapter, method model.TokenEndpointAuthMethod) id.ServiceID {
+	persistCIMDService := func(t *testing.T, adapter Storage, method model.TokenEndpointAuthMethod) id.ServiceID {
 		t.Helper()
 		serviceID := id.NewServiceID()
 		service := &model.ThirdpartyOAuth2ProviderEntity{

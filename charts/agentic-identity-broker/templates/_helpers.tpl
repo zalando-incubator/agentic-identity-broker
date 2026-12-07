@@ -97,14 +97,20 @@ Uses namespace.name if set, otherwise falls back to the release namespace.
 {{- .Values.namespace.name | default .Release.Namespace }}
 {{- end }}
 
+{{- define "agentic-identity-broker.postgresql.validate" -}}
+{{- if and .Values.postgresql.external.enabled .Values.postgresql.operator.enabled }}
+{{- fail "Enable only one of postgresql.external.enabled and postgresql.operator.enabled." }}
+{{- end }}
+{{- end }}
+
 {{/*
 PostgreSQL broker secret name helper
 Returns the name of the secret containing broker database credentials
 */}}
 {{- define "agentic-identity-broker.brokerSecretName" -}}
-{{- if and (eq .Values.storage.type "postgres") .Values.postgresql.external.enabled }}
+{{- if .Values.postgresql.external.enabled }}
 {{- .Values.postgresql.external.brokerSecretName }}
-{{- else if and (eq .Values.storage.type "postgres") .Values.postgresql.operator.enabled }}
+{{- else if .Values.postgresql.operator.enabled }}
 {{- $hasSuffix := hasKey .Values.postgresql.operator "secretSuffix" }}
 {{- $suffix := "postgresql.acid.zalan.do" }}
 {{- if $hasSuffix }}
@@ -125,9 +131,9 @@ PostgreSQL migration secret name helper
 Returns the name of the secret containing migration database credentials
 */}}
 {{- define "agentic-identity-broker.migrationSecretName" -}}
-{{- if and (eq .Values.storage.type "postgres") .Values.postgresql.external.enabled }}
+{{- if .Values.postgresql.external.enabled }}
 {{- .Values.postgresql.external.migrationSecretName }}
-{{- else if and (eq .Values.storage.type "postgres") .Values.postgresql.operator.enabled }}
+{{- else if .Values.postgresql.operator.enabled }}
 {{- $hasSuffix := hasKey .Values.postgresql.operator "secretSuffix" }}
 {{- $suffix := "postgresql.acid.zalan.do" }}
 {{- if $hasSuffix }}

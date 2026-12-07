@@ -129,10 +129,10 @@ func (r *UserGrantRepository) Create(ctx context.Context, grant *storage.UserGra
 		candidateID,
 		grant.Principal,
 		grant.AgentID,
-		grant.ValidUntil,
+		utcTimePtr(grant.ValidUntil),
 		permissionSetsJSON,
-		grant.CreatedAt,
-		grant.UpdatedAt,
+		grant.CreatedAt.UTC(),
+		grant.UpdatedAt.UTC(),
 	).Scan(&returnedID, &returnedCreatedAt, &returnedUpdatedAt, &returnedValidUntil)
 
 	if err != nil {
@@ -278,9 +278,9 @@ func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGra
 		ctxTimeout,
 		query,
 		grant.ID,
-		grant.ValidUntil,
+		utcTimePtr(grant.ValidUntil),
 		permissionSetsJSON,
-		grant.UpdatedAt,
+		grant.UpdatedAt.UTC(),
 	).Scan(&returnedCreatedAt, &returnedUpdatedAt, &returnedValidUntil)
 
 	if err != nil {
@@ -314,6 +314,14 @@ func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGra
 	grant.ValidUntil = returnedValidUntil
 
 	return nil
+}
+
+func utcTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
 }
 
 // Delete deletes a user grant by ID.

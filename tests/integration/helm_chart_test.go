@@ -236,7 +236,6 @@ func TestHelmCredentialFilesPairsAndExistingMounts(t *testing.T) {
 func TestHelmCredentialFilesTargetDeployment(t *testing.T) {
 	configuration, pod, secrets := credentialHelmConfiguration(t, renderHelmTemplate(t,
 		"-f", "../e2e/fixtures/oauth2-secret-file-values.yaml",
-		"--set", "storage.type=memory",
 		"--set", "migration.enabled=false",
 		"--set-string", "broker.thirdPartyOauth2.jweSigningKeyBase64="+testJWESigningKey,
 		"--set-string", "broker.encryption.memory.rawKey="+testEncryptionKey,
@@ -664,4 +663,122 @@ func TestHelmDomainEventsRevokeRuntimeUpdate(t *testing.T) {
 	require.GreaterOrEqual(t, grant, 0)
 	revoke := strings.Index(grants, "REVOKE UPDATE ON TABLE public.domain_events FROM %I', :'broker_user'")
 	require.Greater(t, revoke, grant, "revoke ledger UPDATE after the runtime role receives table grants")
+}
+
+func TestHelmStorageRejectsMemoryType(t *testing.T) {
+	output, err := runHelmTemplate(t, "--set", "storage.type=memory")
+	require.Error(t, err, "Helm chart schema must reject storage.type=memory")
+	require.Contains(t, output, "/storage/type")
+}
+
+func TestHelmStorageRejectsConflictingPostgresModes(t *testing.T) {
+	output, err := runHelmTemplate(t,
+		"--set", "postgresql.external.enabled=true",
+		"--set", "postgresql.operator.enabled=true",
+		"--set", "postgresql.operator.teamId=test-team",
+	)
+	require.Error(t, err, "Helm chart must reject enabling both external and operator PostgreSQL")
+	require.Contains(t, output, "postgresql")
+}
+
+func TestHelmStorageDefaultsToPostgres(t *testing.T) {
+	configuration, _, _ := credentialHelmConfiguration(t, renderHelmTemplate(t))
+	storageCfg, ok := configuration["storage"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "postgres", storageCfg["backend"])
+}
+
+func TestHelmStoragePostgresModesRenderExpectedResources(t *testing.T) {
+	parseKinds := func(t *testing.T, output string) map[string]credentialHelmObject {
+		t.Helper()
+		objects := map[string]credentialHelmObject{}
+		decoder := yaml.NewDecoder(strings.NewReader(output))
+		for {
+			var obj credentialHelmObject
+			err := decoder.Decode(&obj)
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			require.NoError(t, err)
+			if obj.Kind != "" {
+				objects[obj.Kind+"/"+obj.Metadata.Name] = obj
+			}
+		}
+		return objects
+	}
+
+	hasEnv := func(pod credentialHelmPod, name string) (bool, string) {
+		for _, container := range pod.Containers {
+			for _, env := range container.Env {
+				if env.Name == name {
+					if env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil {
+						return true, env.ValueFrom.SecretKeyRef.Name
+					}
+					return true, env.Value
+				}
+			}
+		}
+		return false, ""
+	}
+
+	t.Run("default disabled modes omit postgres secrets and migration job", func(t *testing.T) {
+		output := renderHelmTemplate(t)
+		_, pod, _ := credentialHelmConfiguration(t, output)
+		objects := parseKinds(t, output)
+
+		hasURL, _ := hasEnv(pod, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+		require.False(t, hasURL, "default mode must not inject IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+		hasUser, _ := hasEnv(pod, "DB_USERNAME")
+		require.False(t, hasUser, "default mode must not inject DB_USERNAME")
+		require.NotContains(t, objects, "Job/broker-agentic-identity-broker-migrate")
+		require.NotContains(t, objects, "ServiceAccount/broker-agentic-identity-broker-migrate")
+		for key := range objects {
+			require.False(t, strings.HasPrefix(key, "postgresql/"), "default mode must not render postgresql CR: %s", key)
+		}
+	})
+
+	t.Run("external postgres renders broker secret refs and migration job", func(t *testing.T) {
+		output := renderHelmTemplate(t,
+			"--set", "postgresql.external.enabled=true",
+			"--set", "postgresql.external.host=db.internal",
+			"--set", "postgresql.external.database=broker",
+			"--set", "postgresql.external.brokerSecretName=ext-broker-creds",
+			"--set", "postgresql.external.migrationSecretName=ext-migrate-creds",
+		)
+		_, pod, _ := credentialHelmConfiguration(t, output)
+		objects := parseKinds(t, output)
+
+		hasURL, urlVal := hasEnv(pod, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+		require.True(t, hasURL)
+		require.Contains(t, urlVal, "db.internal")
+		hasUser, userSecret := hasEnv(pod, "DB_USERNAME")
+		require.True(t, hasUser)
+		require.Equal(t, "ext-broker-creds", userSecret)
+		hasPass, passSecret := hasEnv(pod, "DB_PASSWORD")
+		require.True(t, hasPass)
+		require.Equal(t, "ext-broker-creds", passSecret)
+		require.Contains(t, objects, "Job/broker-agentic-identity-broker-migrate")
+		require.Contains(t, objects, "ServiceAccount/broker-agentic-identity-broker-migrate")
+		for key := range objects {
+			require.False(t, strings.HasPrefix(key, "postgresql/"), "external mode must not render postgresql CR: %s", key)
+		}
+	})
+
+	t.Run("operator postgres renders postgresql CR, secret refs, and migration job", func(t *testing.T) {
+		output := renderHelmTemplate(t,
+			"--set", "postgresql.operator.enabled=true",
+			"--set", "postgresql.operator.teamId=identity",
+		)
+		_, pod, _ := credentialHelmConfiguration(t, output)
+		objects := parseKinds(t, output)
+
+		hasURL, _ := hasEnv(pod, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+		require.True(t, hasURL)
+		hasUser, userSecret := hasEnv(pod, "DB_USERNAME")
+		require.True(t, hasUser)
+		require.Contains(t, userSecret, "identity-broker-agentic-identity-broker")
+		require.Contains(t, objects, "Job/broker-agentic-identity-broker-migrate")
+		require.Contains(t, objects, "ServiceAccount/broker-agentic-identity-broker-migrate")
+		require.Contains(t, objects, "postgresql/identity-broker-agentic-identity-broker")
+	})
 }

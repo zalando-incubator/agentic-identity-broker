@@ -11,7 +11,7 @@ A flaw in AIB can let an agent impersonate a user without consent. This case arg
 
 We follow the [OpenSSF Best Practices](https://www.bestpractices.dev/en/criteria/1) `assurance_case` criterion. Section 1 describes the threat model, and section 2 identifies trust boundaries. Section 3 explains the secure design. Section 4 maps controls to common weaknesses. Section 5 lists assumptions and accepted risks. [Security posture](/docs/resources/security) covers operational controls and vulnerability reports.
 
-**Scope.** This argument covers a production deployment with an authenticating reverse proxy, PostgreSQL, and AWS KMS with DynamoDB branch keys. The in-memory storage adapter, the `memory` encryption backend (a static raw AES key from configuration), and the `security.skip_*` flags are for development and tests. When a deployment uses them, this argument does not hold.
+**Scope.** This argument covers a production deployment with an authenticating reverse proxy, PostgreSQL, and AWS KMS with DynamoDB branch keys. The `memory` encryption backend (a static raw AES key from configuration) and the `security.skip_*` flags are for development and tests. When a deployment uses them, this argument does not hold.
 
 | Requirement | Argued in |
 |---|---|
@@ -145,7 +145,7 @@ This argument depends on operator conditions that the broker cannot enforce:
 - When ExtProc runs with OPA authorization, agentgateway delivers the request body to ExtProc. ExtProc asks for a buffered body in its headers-phase response; the gateway's ext_proc configuration must honour that or set a buffered request body mode explicitly. Without a body phase, ExtProc cannot evaluate tool-call policy.
 - JWT pre-authentication in `jwks` mode sets `expected_audience` and `expected_issuer`. Without them, the broker accepts any token signed by the identity provider, including tokens issued to other applications.
 - In `proxy` and `hybrid` modes, `token_exchange.client_assertion.issuer_uri` names an issuer distinct from the one that issues agent subject tokens, or the CEL authorization policy identifies the gateway by claim. The default policy `true` accepts any valid assertion from the anchor.
-- PostgreSQL storage backs every deployment with more than one replica. The `memory` storage backend keeps codes, sessions, and signing keys per pod.
+- PostgreSQL storage backs every deployment, including multi-replica topologies.
 - TLS protects every connection, including PostgreSQL. The validator accepts `sslmode=disable`.
 - Production does not use the `memory` encryption backend, `security.skip_thirdparty_https_validation`, or JWT `verification: none`. The broker logs a warning for some of these but still starts. Production never sets `GO_ENV=development`. The configuration loader rejects `security.skip_cimd_ssrf_validation: true` unless `GO_ENV` is explicitly `development`.
 - The gateway runs with `preserveToken: false`. Thus, the agent's original token never reaches the upstream resource.

@@ -42,3 +42,8 @@ server:
   shutdown:
     # Standard timeout
     timeout: 30s
+
+storage:
+  backend: postgres
+  postgres:
+    connection_url: "postgresql://broker:broker@localhost:5432/broker?sslmode=disable"

@@ -26,14 +26,14 @@ and ExtProc use the same AuthZEN PDP identifier. Keep this development stack pri
 ### Step 1: Start All Services
 
 ```bash
-just dev-docker
+just compose-up
 ```
 
 This command does the following:
 
 1. Creates `.env.compose` from `.env.compose.example` when required.
 2. Builds Docker images for all services.
-3. Starts all services with hot reload.
+3. Starts PostgreSQL and applies the broker migrations before the broker starts.
 4. Runs seed-data scripts.
 
 The command shows service startup messages and container logs. Seed-data scripts finish after
@@ -83,6 +83,8 @@ just compose-down
 | Service | Port | Purpose | Notes |
 |---------|------|---------|-------|
 | `identity-broker` | 8000, 14000 | Main backend API | Hot reload with Air |
+| `postgres` | 5432 (internal) | Broker database | Stores data in the `postgres-data` volume |
+| `migrate` | - | Applies broker schema migrations | Runs once after PostgreSQL reports healthy and must succeed before the broker starts |
 | `frontend` | 3000 | React UI (Vite dev server) | HMR enabled |
 | `upstream-oauth2` | 9001 | Mock upstream OAuth2 provider | Fixed build |
 | `third-party-oauth2` | 9000 | Mock third-party service | Fixed build |
@@ -98,14 +100,16 @@ The project uses different configuration files for Docker Compose and native dev
 
 ### `config.yaml` (Native development)
 
-Use this configuration file when the broker runs directly on your host with `just run` or
-`just dev`. It uses `localhost` and `127.0.0.1` addresses:
+Use this configuration file when the broker runs on your host with `just run` or `just dev`.
+Set `IDENTITY_BROKER_STORAGE_POSTGRES_URL` to a PostgreSQL database with the broker migrations applied before you start the broker.
+The native OAuth2 proxy configuration uses `localhost` and `127.0.0.1` addresses:
 
 ```yaml
 oauth2_authorization_server:
-  upstream_issuer_uri: http://127.0.0.1:9001
-  upstream_authorize_endpoint: http://127.0.0.1:9001/oauth/authorize
-  upstream_token_endpoint: http://127.0.0.1:9001/oauth/token
+  proxy:
+    upstream_issuer_uri: http://127.0.0.1:9001
+    upstream_authorize_endpoint: http://127.0.0.1:9001/oauth/authorize
+    upstream_token_endpoint: http://127.0.0.1:9001/oauth/token
 ```
 
 Use this mode for native debugging or profiling. You can use it when you do not require the
@@ -113,18 +117,16 @@ complete stack.
 
 ### `configs/config.docker.yaml` (Docker Compose)
 
-Docker Compose uses this file for container-to-container communication. It uses internal
-container DNS names:
+Compose supplies the PostgreSQL connection URL. The broker sends database traffic to the `postgres` service over the Compose network:
 
 ```yaml
-oauth2_authorization_server:
-  upstream_issuer_uri: http://upstream-oauth2:9001
-  upstream_authorize_endpoint: http://upstream-oauth2:9001/oauth/authorize
-  upstream_token_endpoint: http://upstream-oauth2:9001/oauth/token
+storage:
+  backend: postgres
+  postgres:
+    connection_url: ${IDENTITY_BROKER_STORAGE_POSTGRES_URL}
 ```
 
-Use it with `just dev-docker` or `just compose-up`. `docker-compose.yml` sets
-`IDENTITY_BROKER_CONFIG_PATH=configs/config.docker.yaml`.
+`docker-compose.yml` selects the file with `IDENTITY_BROKER_CONFIG_PATH=configs/config.docker.yaml`.
 
 ### `configs/config.extproc.docker.yaml` (ExtProc)
 
@@ -313,6 +315,9 @@ just compose-down
 
 ### Clean containers, volumes, and temporary files
 
+`just compose-down` retains the PostgreSQL data volume.
+CAUTION: `just compose-clean` removes Compose volumes, including `postgres-data`. It deletes the local broker database.
+
 ```bash
 just compose-clean
 ```
@@ -477,7 +482,13 @@ IDENTITY_BROKER_LOG_LEVEL=debug              # Log verbosity
 IDENTITY_BROKER_LOG_FORMAT=text               # text or json
 IDENTITY_BROKER_JWE_SIGNING_KEY=...          # Encryption key
 IDENTITY_BROKER_STATE_TOKEN_TTL=10m          # Token lifetime
-IDENTITY_BROKER_STORAGE_BACKEND=memory       # memory or postgres
+```
+
+### PostgreSQL (set by `docker-compose.yml`)
+
+```bash
+IDENTITY_BROKER_STORAGE_BACKEND=postgres
+IDENTITY_BROKER_STORAGE_POSTGRES_URL=postgres://broker:broker@postgres:5432/broker?sslmode=disable
 ```
 
 ### Frontend (.env.compose)
@@ -569,8 +580,8 @@ ps aux | grep air
 # Check docker-compose.yml syntax
 just compose-validate
 
-# Check all environment variables are set
-cat .env.compose | grep -v "^#"
+# Check configured variable names without printing secret values
+grep -E '^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=' .env.compose | cut -d= -f1
 ```
 
 ### Network Isolation Testing
@@ -614,6 +625,8 @@ docker exec aib-broker ping upstream-oauth2  # Should work
 │  │                  │  │                  │  │  (one-shot)  │  │
 │  └──────────────────┘  └──────────────────┘  └──────────────┘  │
 │                                                                   │
+│  Backend → PostgreSQL (internal port 5432)                        │
+│  Migrate → PostgreSQL (finishes before the backend starts)        │
 └─────────────────────────────────────────────────────────────────┘
 
 Key Features:
@@ -621,7 +634,7 @@ Key Features:
   ✓ HMR: React changes apply in ~500ms (Vite)
   ✓ Auto-seed: Sample data created on startup
   ✓ Service DNS: Services communicate via names
-  ✓ Port mapping: All ports forwarded to host
+  ✓ Port mapping: The published service ports are reachable from the host
 ```
 
 ---

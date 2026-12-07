@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/credentialfile"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -156,7 +155,7 @@ func (e *credentialTokenEndpoint) captured(t *testing.T) []credentialTokenReques
 type credentialSessionHarness struct {
 	service   *oauth2session.OAuth2SessionService
 	providers *thirdparty.ThirdpartyOAuth2ProviderService
-	records   *memory.InMemoryThirdpartyOAuth2ProviderRepository
+	records   *testProviderRepository
 	sessions  ports.UserSessionRepository
 	reader    *credentialReaderSpy
 	endpoint  *credentialTokenEndpoint

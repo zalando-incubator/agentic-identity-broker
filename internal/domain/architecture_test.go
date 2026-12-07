@@ -11,20 +11,14 @@ import (
 )
 
 func TestDomainTestsDoNotImportEncryptionNoopAdapter(t *testing.T) {
-	assertNoImportInDomainTests(t,
-		"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop",
-		func(path string) bool { return strings.HasSuffix(path, "_test.go") },
-	)
+	assertNoImportInDomainTests(t, "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop")
 }
 
-func TestOAuth2ServerStrategiesTestsDoNotImportStorageMemoryAdapter(t *testing.T) {
-	assertNoImportInDomainTests(t,
-		"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory",
-		func(path string) bool { return path == filepath.Join("oauth2server", "strategies_test.go") },
-	)
+func TestDomainTestsDoNotImportStorageMemoryAdapter(t *testing.T) {
+	assertNoImportInDomainTests(t, "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory")
 }
 
-func assertNoImportInDomainTests(t *testing.T, forbiddenImport string, includePath func(string) bool) {
+func assertNoImportInDomainTests(t *testing.T, forbiddenImport string) {
 	t.Helper()
 
 	var offenders []string
@@ -34,7 +28,7 @@ func assertNoImportInDomainTests(t *testing.T, forbiddenImport string, includePa
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !includePath(path) {
+		if d.IsDir() || !strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 

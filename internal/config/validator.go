@@ -324,23 +324,21 @@ func validateCORSConfig(cfg *ports.CORSConfig, prefix string) error {
 }
 
 // validateStorageConfig validates the storage configuration.
-// Ensures backend is valid and backend-specific parameters are present.
+// PostgreSQL is the sole supported storage backend.
 func validateStorageConfig(sc *ports.StorageConfig) error {
-	// Validate backend value
-	if sc.Backend != "memory" && sc.Backend != "postgres" {
-		return formatValidationError("storage.backend", sc.Backend, "memory or postgres", nil)
+	if sc.Backend == "memory" {
+		return formatValidationError("storage.backend", sc.Backend, "postgres (in-memory storage backend has been removed; configure storage.postgres.connection_url)", nil)
+	}
+	if sc.Backend != "postgres" {
+		return formatValidationError("storage.backend", sc.Backend, "postgres", nil)
 	}
 
-	// Validate storage timeouts
 	if err := validateStorageTimeouts(&sc.Timeouts); err != nil {
 		return err
 	}
 
-	// Validate backend-specific parameters
-	if sc.Backend == "postgres" {
-		if err := validatePostgresConfig(&sc.Postgres); err != nil {
-			return err
-		}
+	if err := validatePostgresConfig(&sc.Postgres); err != nil {
+		return err
 	}
 
 	return nil

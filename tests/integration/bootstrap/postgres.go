@@ -93,7 +93,7 @@ func startSharedPostgres(ctx context.Context) (*SharedPostgres, error) {
 	}
 
 	req := testcontainers.ContainerRequest{
-		Image:        "postgres:15-alpine",
+		Image:        "postgres:15-alpine@sha256:09e4f20b14ddb3dfe3a0c825b206032aaf8f28300ba2070c0b60fc1c10c6abc7",
 		ExposedPorts: []string{"5432/tcp"},
 		Env: map[string]string{
 			"POSTGRES_USER":     "testuser",
@@ -143,7 +143,12 @@ func (pg *SharedPostgres) SetupDatabaseFromTemplate(
 	t.Helper()
 
 	templateName := pg.ensureTemplateDatabase(t, templateKey, provision)
-	dbName := pg.nextDatabaseName("test_" + templateKey)
+	return pg.cloneDatabase(t, "test_"+templateKey, templateName)
+}
+
+func (pg *SharedPostgres) cloneDatabase(t *testing.T, prefix, templateName string) (string, string, func()) {
+	t.Helper()
+	dbName := pg.nextDatabaseName(prefix)
 	pg.createDatabase(t, dbName, templateName)
 
 	cleanup := func() {
@@ -156,7 +161,13 @@ func (pg *SharedPostgres) SetupDatabaseFromTemplate(
 func (pg *SharedPostgres) SetupMigratedDatabase(t *testing.T) (string, string, func()) {
 	t.Helper()
 
-	return pg.SetupDatabaseFromTemplate(t, "full_migrations", func(t *testing.T, dbName string) {
+	return pg.cloneDatabase(t, "test_full_migrations", pg.MigratedTemplateName(t))
+}
+
+// MigratedTemplateName returns the shared, fully migrated template for other test fixtures.
+func (pg *SharedPostgres) MigratedTemplateName(t *testing.T) string {
+	t.Helper()
+	return pg.ensureTemplateDatabase(t, "full_migrations", func(t *testing.T, dbName string) {
 		migrationRunner := pg.newMigrationRunner(t, dbName)
 		defer func() { _, _ = migrationRunner.Close() }()
 		err := migrationRunner.Up()
