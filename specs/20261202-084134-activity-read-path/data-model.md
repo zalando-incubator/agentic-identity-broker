@@ -12,6 +12,7 @@ The feature stores nothing. It reads the table `domain_events` of migration
 | Activity Entry | Value object | `internal/domain/activity` | The owner-facing view of one Domain Event Occurrence. Exists only in a response. |
 | Supported Activity Event | Value object | `internal/domain/activity` | An event identifier with the projection that states its allowed attributes. |
 | Activity Cursor | Value object | `internal/domain/activity` | A position in the `(occurred_at, id)` order. Holds no identity. |
+| Owner-Matchable Principal Policy | Declared property | `internal/ports` (`PrincipalPolicy.OwnerMatchable`) | A principal policy that is declared deterministic and one-to-one, so that a stored principal identifies exactly one principal. Activity is served only under such a policy. |
 | Event Reference | Value object (existing) | `internal/domain/domainevent` | Type, ID, and recorded display name of a related object. Read here, never created. |
 | Domain Event Occurrence | Entity (existing) | `internal/domain/model` | The stored row. Read here, never changed. |
 
@@ -77,11 +78,16 @@ query.
 
 | Stored attribute | Form check | Result when the check fails |
 |---|---|---|
-| `agent_id` | String in the canonical UUID form | Attribute omitted |
+| `agent_id` | String in the canonical UUID form (see the definition that follows) | Attribute omitted |
 | `grant_id` | String in the canonical UUID form | Attribute omitted |
 | `granted_permission_sets` | List. Each element is an object with a UUID `permission_set_id` and a list of UUID `included_service_ids`. | Whole attribute omitted |
 | `references` | List. Each element is checked on its own, see below. | Element omitted; attribute omitted when no element remains |
 | every other key | — | Never copied |
+
+The canonical UUID form is the form that the broker writes: 36 characters in the groups
+8-4-4-4-12, with lowercase hexadecimal digits. Every UUID check of this file uses it. A value in
+another form that `uuid.Parse` accepts (uppercase digits, braces, a `urn:uuid:` prefix) fails the
+check. The projection returns a valid string unchanged.
 
 The projection builds new values. For `granted_permission_sets` it writes only
 `permission_set_id` and `included_service_ids` of each element, so an extra member of a stored

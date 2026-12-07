@@ -104,7 +104,8 @@ producer).
 entry's attribute map. It copies only allowed keys, and only after a form check. Details are in
 [data-model.md](./data-model.md#projection-of-consentgrantrevoked).
 
-- `agent_id`, `grant_id`: a string in the canonical 36-character UUID form. Otherwise omitted.
+- `agent_id`, `grant_id`: a string in the canonical 36-character UUID form with lowercase digits,
+  as the broker writes it. Otherwise omitted.
 - `granted_permission_sets`: checked as a whole. Every element must have a UUID
   `permission_set_id` and a list of UUID `included_service_ids`, and no other content is copied.
   One malformed element omits the whole attribute.
@@ -208,8 +209,11 @@ route wiring.
 **Decision**: A new package `internal/adapters/http/handlers/activity` with `ListHandler`. It
 parses the query strictly, calls the service, and writes the response. It holds no rule.
 
-- Only `limit` and `cursor` are accepted. Any other key, a repeated key, or an empty value is
-  `400`.
+- Only `limit` and `cursor` are accepted. Any other key is `400` with a message that does not
+  name the key.
+- A repeated or an empty `limit` or `cursor` is `400` with the message of that parameter. An empty
+  value is a value that FR-014 or FR-017 rejects, so it does not get the message for a key that
+  is not defined.
 - `limit` must match `^[1-9][0-9]{0,2}$`. The service checks the range 1 to 100 and applies the
   default 50.
 - The service returns typed errors: `ErrInvalidLimit`, `ErrInvalidCursor`, `ErrUnavailable`. Any
@@ -228,7 +232,8 @@ existing `{"error", "message"}` form with the codes `bad request`, `not found`, 
 `internal server error`.
 
 **Rationale**: The `data` envelope and the error form are those of the consent operations. The
-API's `info.version` rises from `2.0.0` to `2.1.0`: the change is additive.
+API's `info.version` rises from `2.1.0` to `2.2.0`: the change is additive. Version `2.1.0` is
+the contract of Feature 055 (virtual service scopes).
 
 **Pagination convention**: This is the first paginated operation of the end-user API. Later
 paginated operations of that API use the same form: the query parameters `limit` and `cursor`, the
@@ -287,11 +292,11 @@ needs a measured query first.
 
 | Document | Change |
 |---|---|
-| `api/enduser/openapi.yaml` | New operation, schemas, and examples; version `2.1.0` |
+| `api/enduser/openapi.yaml` | New operation, schemas, and examples; version `2.2.0` |
 | `docs/api/enduser-api.md` | Section "Activity": what a user gets and how to page |
 | `docs/configuration.md`, `examples/config/domain-events.yaml`, chart `values.yaml` and `README.md` | The description of `domain_events.enabled` also names the activity API. No key, default, or template changes |
-| `ARCHITECTURE.md` | Section 4.3 with the rule for a principal policy change (R3), glossary terms, package map, pagination convention (R11) |
-| `AGENTS.md`, `internal/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md` | Glossary, package map, port catalogue |
+| `ARCHITECTURE.md` | Section 4.3 with the rule for a principal policy change (R3), glossary terms, package map, pagination convention (R11), the End-User API `2.2.0` paragraph in section 5. The Domain Event Ledger glossary entry and section 4.3 say today that the ledger has no reader. Both change. |
+| `AGENTS.md`, `internal/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md` | Glossary, package map, port catalogue. The ledger rows of `internal/ports/AGENTS.md` ("No ledger read or update port") and `internal/adapters/AGENTS.md` ("Keep ledger ports … write-only") change together with the port, before the adapters. |
 | `docs/reference/telemetry-descriptions.yaml`, `docs/reference/telemetry.md` | The new span, then `just telemetry-doc` |
 
 ## R16 — No new ADR

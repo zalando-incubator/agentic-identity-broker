@@ -82,7 +82,8 @@ Expected: the oldest entry and no `next_cursor`.
 | Request | Expected |
 |---|---|
 | `?cursor=not-a-cursor` | `400`, `cursor is not valid` |
-| `?limit=0`, `?limit=101`, `?limit=abc` | `400`, `limit must be between 1 and 100` |
+| `?limit=0`, `?limit=101`, `?limit=abc`, `?limit=`, `?limit=2&limit=3` | `400`, `limit must be between 1 and 100` |
+| `?cursor=` | `400`, `cursor is not valid` |
 | `?principal=alice%40example.com` as Bob | `400`, `query parameter is not supported` |
 | No `X-Remote-User` header | `401` |
 | Any request with `domain_events.enabled: false`, after a restart | `404`, `activity is not available` |

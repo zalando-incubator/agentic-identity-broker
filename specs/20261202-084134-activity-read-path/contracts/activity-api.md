@@ -4,7 +4,7 @@
 
 This is the proposed addition to `api/enduser/openapi.yaml`. It becomes the contract when the
 maintainer confirms it (API-005). The implementation changes the OpenAPI file first and then
-follows it exactly. `info.version` rises from `2.0.0` to `2.1.0`.
+follows it exactly. `info.version` rises from `2.1.0` to `2.2.0`.
 
 ## Operation
 
@@ -62,8 +62,8 @@ follows it exactly. `info.version` rises from `2.0.0` to `2.1.0`.
       "400":
         description: |
           The request is not valid: `limit` is not an integer from 1 to 100, `cursor` is not a
-          cursor of this operation, a parameter is repeated or empty, or the request has a
-          query parameter that this operation does not define.
+          cursor of this operation, `limit` or `cursor` is repeated or empty, or the request
+          has a query parameter that this operation does not define.
         content:
           application/json:
             schema:
@@ -207,14 +207,17 @@ The OpenAPI file carries these examples, with the values of the [spec journeys](
 
 ## Error bodies
 
-| Status | `error` | `message` |
-|---|---|---|
-| `400` | `bad request` | `limit must be between 1 and 100` |
-| `400` | `bad request` | `cursor is not valid` |
-| `400` | `bad request` | `query parameter is not supported` |
-| `401` | `unauthorized` | `authentication required` |
-| `404` | `not found` | `activity is not available` |
-| `500` | `internal server error` | `an unexpected error occurred` |
+| Status | `error` | `message` | When |
+|---|---|---|---|
+| `400` | `bad request` | `limit must be between 1 and 100` | `limit` is not an integer from 1 to 100, is empty, or is repeated |
+| `400` | `bad request` | `cursor is not valid` | `cursor` cannot be read, is empty, or is repeated |
+| `400` | `bad request` | `query parameter is not supported` | The request has a query parameter other than `limit` and `cursor` |
+| `401` | `unauthorized` | `authentication required` | No authenticated user |
+| `404` | `not found` | `activity is not available` | Activity is not offered |
+| `500` | `internal server error` | `an unexpected error occurred` | The read failed |
+
+A message does not repeat a value of the request. The message for a parameter that the operation
+does not define does not name that parameter (FR-021).
 
 ## Points for the maintainer's confirmation
 
@@ -225,3 +228,5 @@ The OpenAPI file carries these examples, with the values of the [spec journeys](
    A `oneOf` with a discriminator on `event` is stricter but makes every new event a schema
    change for generated clients.
 3. The operation is tagged `User`, beside `GET /api/me`.
+4. A repeated or an empty `limit` or `cursor` gets the message of that parameter, not
+   `query parameter is not supported` (FR-021, research R10).

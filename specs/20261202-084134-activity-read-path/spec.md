@@ -236,6 +236,8 @@ again. It still must be defined, because the default deployment reaches it.
   the comparison is literal.
 - A client sends a parameter that only a later version defines, for example a filter: `400`. The
   broker never answers with unfiltered history.
+- A request repeats `limit` or `cursor`, or sends one of them without a value, for example
+  `cursor=`: `400` with the error of that parameter. An empty cursor is not an absent cursor.
 - The storage read fails or times out: `500` with the generic error body. No partial page is
   returned.
 - The broker's rendering of principals changes in a later build: activity is unavailable until a
@@ -410,14 +412,14 @@ Content-Type: application/json
       "attributes": {"agent_id": "660e8400-e29b-41d4-a716-446655440001", "grant_id": "990e8400-e29b-41d4-a716-446655440021", "granted_permission_sets": [...], "references": [...]}
     }
   ],
-  "next_cursor": "djE6c3ludGhldGljLWN1cnNvci1hZnRlci0wMWEyMzY0NA"
+  "next_cursor": "ARjtaJF8UiIAAaI2RK5IeyyNPk9aa3yNng"
 }
 ```
 
 **Step 2 — 10:30:05: Alice follows the cursor**
 
 ```http
-GET /api/me/activity?limit=2&cursor=djE6c3ludGhldGljLWN1cnNvci1hZnRlci0wMWEyMzY0NA HTTP/1.1
+GET /api/me/activity?limit=2&cursor=ARjtaJF8UiIAAaI2RK5IeyyNPk9aa3yNng HTTP/1.1
 Host: broker.example.com
 X-Remote-User: alice@example.com
 
@@ -452,8 +454,9 @@ Content-Type: application/json
 ```
 
 A limit of `0`, `101`, or `abc` gets the same status with the message
-`limit must be between 1 and 100`. The broker does not fall back to the first page or to the
-default limit.
+`limit must be between 1 and 100`. An empty or a repeated `limit` gets that message too. An empty
+or a repeated `cursor` gets `cursor is not valid`. The broker does not fall back to the first page
+or to the default limit.
 
 **Observable result**: two requests return Alice's three entries, newest first, each one time.
 The last page has no cursor. Invalid input returns no event data.
@@ -608,8 +611,9 @@ Assistant*, the name at the time of the revocation, not *Research Assistant* and
   without a principal belongs to no user. The actor of an occurrence gives no ownership.
 - **FR-007**: The broker MUST serve activity only while principals are rendered in a way that this
   feature declares safe for ownership matching: the same principal always gives the same stored
-  value, and two different principals never give the same stored value. The current rendering,
-  which stores the principal unchanged, is the only one declared safe. Under any other rendering
+  value, and two different principals never give the same stored value. Such a rendering is an
+  Owner-Matchable Principal Policy. The current rendering, which stores the principal unchanged,
+  is the only one declared safe. Under any other rendering
   every activity request MUST get the unavailable response of FR-019 and no event data. A change
   of rendering MUST NOT restore activity until a separate accepted decision defines how
   occurrences stored before the change are matched.
@@ -690,8 +694,10 @@ Assistant*, the name at the time of the revocation, not *Research Assistant* and
 **Request validation**
 
 - **FR-021**: The operation defines the query parameters `limit` and `cursor` only. A request with
-  any other query parameter MUST be rejected with `400` and no event data. The error MUST NOT
-  repeat the parameter name or value.
+  any other query parameter MUST be rejected with `400` and no event data. The error for such a
+  parameter MUST NOT repeat the parameter name. A request that repeats `limit` or `cursor`, or
+  sends one of them with an empty value, MUST be rejected with `400` and no event data, with the
+  error of that parameter (FR-014, FR-017). An error MUST NOT repeat a value of the request.
 
 ### Domain Model
 
@@ -763,10 +769,16 @@ sequenceDiagram
 - **Activity Cursor**: an opaque position in a user's history, made from the event time and ID of
   the last entry on a page. It holds no identity and no authorization.
 
+**Other terms**:
+
+- **Owner-Matchable Principal Policy**: a rendering of principals that FR-007 declares safe for
+  ownership matching. The broker serves activity only under such a policy.
+
 **Domain Events**: none new.
 
-*Add Activity Entry, Supported Activity Event, and Activity Cursor to the `ARCHITECTURE.md`
-glossary. Update the Domain Event Ledger entry, which states today that the ledger has no read.*
+*Add Activity Entry, Supported Activity Event, Activity Cursor, and Owner-Matchable Principal
+Policy to the `ARCHITECTURE.md` glossary. Update the Domain Event Ledger entry, which states today
+that the ledger has no read.*
 
 ### API Requirements
 

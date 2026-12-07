@@ -132,15 +132,17 @@ does not import an emitting package, an adapter, or `internal/app`.
 | Step | Result |
 |---|---|
 | No principal in the context | `401`, `unauthorized` (the middleware answers first in production) |
-| A query key other than `limit` or `cursor`, a repeated key, or an empty value | `400`, `bad request`, `query parameter is not supported` |
-| `limit` does not match `^[1-9][0-9]{0,2}$`, or `ErrInvalidLimit` | `400`, `bad request`, `limit must be between 1 and 100` |
-| `ErrInvalidCursor` | `400`, `bad request`, `cursor is not valid` |
+| A query key other than `limit` or `cursor` | `400`, `bad request`, `query parameter is not supported` |
+| `limit` is repeated, is empty, or does not match `^[1-9][0-9]{0,2}$`, or `ErrInvalidLimit` | `400`, `bad request`, `limit must be between 1 and 100` |
+| `cursor` is repeated or empty, or `ErrInvalidCursor` | `400`, `bad request`, `cursor is not valid` |
 | `ErrUnavailable` | `404`, `not found`, `activity is not available` |
 | Any other error | `500`, `internal server error`, `an unexpected error occurred` |
 | Success | `200` with the body of [activity-api.md](./activity-api.md) |
 
 The handler holds no rule about ownership, eligibility, or attributes. An error message never
-repeats a parameter name, a parameter value, or a cursor.
+repeats a value of the request, a cursor included. The message for a query key that the operation
+does not define never names that key. An empty `cursor` is rejected by the handler, because the
+empty `ListRequest.Cursor` means "no cursor" (FR-017).
 
 ## 5. Wiring
 
