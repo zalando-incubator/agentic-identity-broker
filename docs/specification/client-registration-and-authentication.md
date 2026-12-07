@@ -121,6 +121,12 @@ A URL alone does not make a client welcome. The administrator must first add the
 `client_uris` of an agent. The agent then stands for that client: grants and tokens refer to the
 agent's UUID.
 
+A client URI is an `https` URL with a path, or a pattern as described below. The admin API
+answers `400` with `validation failed` to an agent whose `client_uris` has another kind of entry,
+such as `not-a-valid-url` or an `http` URL. It answers `409` with `conflict` when the store
+reports that another agent already holds the client URI. `example:client-registration-and-authentication.client-uris.admin-api-refusal`
+The PostgreSQL store refuses such a duplicate and leaves the second agent as it was. `example:client-registration-and-authentication.client-uris.one-agent`
+
 ### A registered URL leads to the consent screen
 
 The Research Assistant has the client URI `https://cimd-e2e.test.invalid/client`. The vendor
@@ -184,12 +190,23 @@ Three rules keep a pattern from matching more than the administrator meant:
 - The broker does not guess between agents. When the patterns of two different agents match the
   same URL, the request is refused with `invalid_client`. `example:client-registration-and-authentication.wildcard.ambiguous`
 
+A pattern is valid only when `*` is a whole path segment. The validation refuses `*` as part of a
+segment (`codex-*`), in the host, and in the query. `example:client-registration-and-authentication.client-uris.pattern`
+
 ### The document must be consistent with the request
 
 The broker refuses the client with `invalid_client` when the `client_id` inside the document
 differs from the URL that served it. `example:client-registration-and-authentication.cimd.document-id-mismatch`
 It also refuses a document that asks for a shared-secret method such as `client_secret_post`: a
 client that anyone can install cannot keep a shared secret. `example:client-registration-and-authentication.cimd.shared-secret-method`
+
+Four more faults make the broker reject the whole document with `invalid_client`:
+
+- its `redirect_uris` list is empty; `example:client-registration-and-authentication.cimd.empty-redirect-uris`
+- it has a `client_secret` member; `example:client-registration-and-authentication.cimd.client-secret-member`
+- it lists a redirect URI on another origin than the client URL, such as
+  `https://other-domain.example.com/callback`; `example:client-registration-and-authentication.cimd.cross-origin-redirect`
+- its `client_name` is a reserved term, such as `admin`. `example:client-registration-and-authentication.cimd.blocked-client-name`
 
 For a client with a metadata document, the redirect URIs come from the document. A requested
 `redirect_uri` that the document does not list is refused with `400` and `invalid_request`, and
@@ -238,6 +255,12 @@ HTTP/1.1 400 Bad Request
 }
 ```
 
+The answer is the same for a loopback address such as `127.0.0.1` `example:client-registration-and-authentication.fetch.loopback-address`
+and for a link-local address such as `169.254.169.254`, where cloud providers serve instance
+metadata. `example:client-registration-and-authentication.fetch.link-local-address`
+A `client_id` URL with the scheme `http` `example:client-registration-and-authentication.fetch.plain-http`
+or with a dot segment, such as `https://example.com/./client`, is refused with `invalid_client`. `example:client-registration-and-authentication.fetch.dot-segments`
+
 The fetch is also bounded in size and time:
 
 - A document larger than `oauth2_authorization_server.cimd.max_response_bytes` gets the same
@@ -249,6 +272,12 @@ The broker keeps a valid document in a cache. A second authorization request for
 within the cache lifetime does not fetch the document again. `example:client-registration-and-authentication.fetch.cache-hit`
 A failed fetch is not kept: when the document host answers with an error, the next request tries
 again. `example:client-registration-and-authentication.fetch.failure-not-cached`
+
+The document host can ask for a cache lifetime with `Cache-Control: max-age`. A value above
+`oauth2_authorization_server.cimd.cache.max_ttl` does not make the broker refuse the document:
+the second request is still served from the cache. `example:client-registration-and-authentication.fetch.cache-lifetime-clamped`
+When the lifetime ends, the next request fetches the document again. The scenario uses
+`max-age=1` and a `min_ttl` of one second. `example:client-registration-and-authentication.fetch.cache-expiry`
 
 ## A client with a metadata document authenticates at the token endpoint
 
@@ -300,13 +329,38 @@ document:
 With each token request the client sends a short-lived JWT that it signs with that key, in the
 form fields `client_assertion` and `client_assertion_type`. The JWT names the client as issuer
 and subject, names the broker's token endpoint as audience, and carries a key ID (`kid`) and a
-unique ID (`jti`). The broker verifies it with the keys at `jwks_uri` and then issues tokens. `example:client-registration-and-authentication.assertion.code-exchange`
+unique ID (`jti`). The broker verifies it with the keys at `jwks_uri` and then issues tokens: `example:client-registration-and-authentication.assertion.code-exchange`
+
+```http example="client-registration-and-authentication.assertion.code-exchange"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code
+&client_id=https://private-key-jwt-e2e.test.invalid/client
+&code=…
+&redirect_uri=https://private-key-jwt-e2e.test.invalid/callback
+&code_verifier=…
+&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+&client_assertion=…
+
+HTTP/1.1 200 OK
+
+{
+  "access_token": "…",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "refresh_token": "…",
+  "scope": "read offline_access"
+}
+```
+
 A refresh needs a new assertion. `example:client-registration-and-authentication.assertion.refresh`
 
 The declared method is a promise that the broker enforces:
 
 - **No assertion, no token.** A code exchange or refresh without an assertion fails with `401`
   and `invalid_client`. `example:client-registration-and-authentication.assertion.required`
+  The exchange after this list shows the refusal.
 - **A wrong assertion fails without detail.** The answer is the same `401` for a bad signature,
   a wrong issuer, subject, or audience, an expired assertion, a lifetime above five minutes, a
   missing `kid` or `jti`, an algorithm other than the declared one, and an unsigned JWT. The
@@ -317,21 +371,51 @@ The declared method is a promise that the broker enforces:
   This holds across broker replicas that share a PostgreSQL database: of two simultaneous uses,
   one succeeds. `example:client-registration-and-authentication.assertion.replay-two-brokers`
 
+This is the code exchange without an assertion. The client of this scenario has the URL
+`https://private-key-jwt-shared.test.invalid/client`:
+
+```http example="client-registration-and-authentication.assertion.required"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code
+&client_id=https://private-key-jwt-shared.test.invalid/client
+&code=…
+&redirect_uri=https://private-key-jwt-shared.test.invalid/callback
+&code_verifier=…
+
+HTTP/1.1 401 Unauthorized
+
+{
+  "error": "invalid_client",
+  "error_description": "Client authentication failed"
+}
+```
+
 A client can rotate its key without telling the broker. When an assertion names a `kid` that the
 broker has not seen, the broker reads the key set again and accepts the new key. `example:client-registration-and-authentication.assertion.key-rotation`
+A client cannot use this to make the broker call its host without limit: three token requests
+with an unknown `kid` cause at most two reads of the key set. `example:client-registration-and-authentication.key-set.unknown-kid-limit`
+
+The broker reads `jwks_uri` with the same care as the document. When the URI points to an
+address that is not public, such as `https://10.0.0.1/jwks.json`, the token request fails with a
+server error and no token. `example:client-registration-and-authentication.key-set.blocked-address`
+The result is the same when the key-set host redirects, sends an oversized body or malformed
+JSON, or does not answer in time. `example:client-registration-and-authentication.key-set.fetch-failure`
+
+The broker selects only strong signature keys. When the key set offers a 1024-bit RSA key, a
+symmetric key, and the client's own key marked for encryption (`"use": "enc"`), a correctly
+signed assertion is refused with `401`. `example:client-registration-and-authentication.key-set.weak-keys`
 
 ## Not yet on this page
 
-- The exchanges of the token endpoint for a client with a metadata document. The scenarios that
-  prove the token rules above pass, but their HTTP traffic is not recorded, so the page cites
-  them without showing requests.
-- Registering `client_uris` through the admin API, including the refusal of a malformed pattern
-  and of a client URI that another agent already holds.
-- The other checks on a document: an empty `redirect_uris` list, a `client_secret` member, a
-  redirect URI on another origin, and a blocked client name.
-- The other limits on fetching: loopback and link-local addresses, plain `http` URLs, dot
-  segments, the cache lifetime bounds, the same protections for `jwks_uri`, the limit on how
-  often an unknown `kid` causes a new read of the key set, and the refusal of weak keys.
+- An acceptance scenario that registers `client_uris` through the admin API. Unit and
+  integration tests prove the refusals above, but no scenario shows the exchange, and no test
+  sends a malformed pattern or a held client URI through the admin API to a real store.
+- The lower bound of the cache lifetime, `oauth2_authorization_server.cimd.cache.min_ttl`, and
+  the exact lifetime that the broker applies when the document host asks for too much.
+- An assertion that is signed with a weak key. The scenario proves only that the broker finds no
+  usable key in a key set of weak, symmetric, and encryption keys.
 - Allowed scopes, token contents, and refresh ("Token issuance and refresh"); the consent screen
   for a client with a metadata document ("Consent and delegation"); and how the broker
   identifies itself to a third-party provider, which is a different capability.
@@ -350,4 +434,7 @@ The scenarios are in `tests/e2e/`: `oauth2_client_credentials_e2e_test.go`,
 `oauth2_private_use_redirect_test.go`, `portless_opaque_test.go`, `multi_agent_client_test.go`,
 `cimd_authorization_test.go`, `cimd_wildcard_client_uri_test.go`, `cimd_redirect_uri_test.go`,
 `cimd_private_use_redirect_test.go`, `cimd_ssrf_test.go`, `cimd_caching_test.go`, and the
-`cimd_private_key_jwt_…_test.go` files.
+`cimd_private_key_jwt_…_test.go` files. Three tests are outside the acceptance suite:
+`internal/domain/urivalidation/cimd_pattern_test.go`,
+`internal/adapters/http/handlers/admin/agents_handler_test.go`, and
+`internal/adapters/storage/postgres/agent_repository_test.go`.
