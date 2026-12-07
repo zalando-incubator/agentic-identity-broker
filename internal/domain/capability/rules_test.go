@@ -425,3 +425,31 @@ func TestSelectionErrorNamesTheCapability(t *testing.T) {
 		(&SelectionError{CapabilityID: capabilityID, Err: ErrDuplicateCapability}).Error())
 	assert.Equal(t, "no capability is selected", (&SelectionError{Err: ErrEmptySelection}).Error())
 }
+
+func TestMissingMandatoryService(t *testing.T) {
+	f := newFixture()
+	offered := []EffectiveCapability{{CapabilityID: f.view.ID, RequirementType: optional}, {CapabilityID: f.post.ID, RequirementType: optional}}
+	agent := &storage.Agent{ServiceRequirements: []storage.ServiceRequirement{
+		{ServiceID: f.google, RequirementType: optional},
+		{ServiceID: f.slack, RequirementType: mandatory},
+		{ServiceID: f.github, RequirementType: mandatory},
+	}}
+
+	missing, found := MissingMandatoryService(agent, offered, []id.CapabilityID{f.view.ID}, f.defs)
+	require.True(t, found)
+	assert.Equal(t, f.slack, missing, "Slack is mandatory and the set offers a capability for it")
+
+	_, found = MissingMandatoryService(agent, offered, []id.CapabilityID{f.view.ID, f.post.ID}, f.defs)
+	assert.False(t, found, "GitHub is mandatory but the set offers nothing for it")
+
+	_, found = MissingMandatoryService(&storage.Agent{}, offered, []id.CapabilityID{f.view.ID}, f.defs)
+	assert.False(t, found, "an agent without requirements has no mandatory service")
+}
+
+func TestRequireDefinitions(t *testing.T) {
+	f := newFixture()
+	ps := set(storage.CapabilityEntry{CapabilityID: f.view.ID, RequirementType: optional})
+	require.NoError(t, RequireDefinitions([]*storage.PermissionSet{ps}, f.defs))
+	ps.Capabilities = append(ps.Capabilities, storage.CapabilityEntry{CapabilityID: id.NewCapabilityID(), RequirementType: optional})
+	require.ErrorIs(t, RequireDefinitions([]*storage.PermissionSet{ps}, f.defs), ErrDefinitionMissing)
+}

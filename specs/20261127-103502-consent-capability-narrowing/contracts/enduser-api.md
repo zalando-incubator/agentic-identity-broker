@@ -147,6 +147,7 @@ The empty-object and empty-array revoke semantics are unchanged.
 |---|---|---|---|
 | Mixed forms; object with both, neither or an unknown member; `intent` other than `full` or `read_only` | 400 | `invalid request` | — |
 | Selection empty, duplicated, not offered, or missing a mandatory capability | 400 | `invalid capability selection` | permission set ID and capability ID |
+| Selection without a capability for a mandatory service requirement the set can supply | 400 | `invalid capability selection` | permission set ID and service ID |
 | Every existing condition | unchanged | unchanged | unchanged |
 
 Example:
@@ -163,12 +164,13 @@ Content-Type: application/json
 
 ## 3. Grant response — `POST` (201) and `GET /api/consent/agents/{agent-id}/grants`
 
-`UserGrant` gains one required member. `capability_selections` is the authoritative view of a grant for both Consent Granularities. `granted_permission_sets` keeps its meaning as a derived projection: the services of the granted capabilities per set, with intents resolved, kept for the per-service screen. Likewise, the agent detail's `capabilities[]` is the authoritative offer and `service_scopes` its derived projection.
+`UserGrant` gains two required members. `approval_required` is true when the grant authorizes nothing until the user approves again (`servicescope.ResolvedGrant.Validity` fails). `capability_selections` is the authoritative view of a grant for both Consent Granularities. `granted_permission_sets` keeps its meaning as a derived projection: the services of the granted capabilities per set, with intents resolved, kept for the per-service screen. Likewise, the agent detail's `capabilities[]` is the authoritative offer and `service_scopes` its derived projection.
 
 ```yaml
 UserGrant:
-  required: [..., capability_selections]
+  required: [..., capability_selections, approval_required]
   properties:
+    approval_required: { type: boolean, description: True when the grant authorizes nothing until the user approves again. }
     capability_selections:
       type: object
       additionalProperties:

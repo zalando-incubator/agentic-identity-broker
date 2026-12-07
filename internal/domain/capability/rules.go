@@ -2,6 +2,7 @@ package capability
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -245,7 +246,9 @@ func ReferencedIDs(sets []*storage.PermissionSet, entries []storage.GrantedPermi
 }
 
 // Offered returns the agent's Offered Capabilities of set: its effective capabilities, less
-// those needing a service outside the agent's service requirements. An agent with service
+// those needing a service outside the agent's service requirements. A capability without a
+// definition is kept, so grant validity fails closed on it; consent refuses to offer one
+// (RequireDefinitions). An agent with service
 // requirements can only be granted services among them, as consent ignored set services
 // outside the requirements before capabilities existed.
 func Offered(agent *storage.Agent, set *storage.PermissionSet, entry storage.AgentPermissionSetEntry, defs Definitions) []EffectiveCapability {
@@ -277,22 +280,28 @@ var (
 	// ErrMandatoryCapabilityNotSelected means a capability selection leaves out a capability
 	// mandatory for the agent.
 	ErrMandatoryCapabilityNotSelected = errors.New("mandatory capability is not selected")
+	// ErrMandatoryServiceNotSelected means a capability selection leaves out every offered
+	// capability that needs a service the agent requires.
+	ErrMandatoryServiceNotSelected = errors.New("no selected capability needs a mandatory service")
 )
 
-// SelectionError names the capability that makes a selection invalid.
+// SelectionError names the capability, or the mandatory service, that makes a selection invalid.
 type SelectionError struct {
 	CapabilityID id.CapabilityID
+	ServiceID    id.ServiceID
 	Err          error
 }
 
 func (e *SelectionError) Error() string {
-	switch e.Err {
-	case ErrDuplicateCapability:
+	switch {
+	case errors.Is(e.Err, ErrDuplicateCapability):
 		return "capability " + e.CapabilityID.String() + " is selected more than once"
-	case ErrCapabilityNotOffered:
+	case errors.Is(e.Err, ErrCapabilityNotOffered):
 		return "capability " + e.CapabilityID.String() + " is not offered"
-	case ErrMandatoryCapabilityNotSelected:
+	case errors.Is(e.Err, ErrMandatoryCapabilityNotSelected):
 		return "mandatory capability " + e.CapabilityID.String() + " is not selected"
+	case errors.Is(e.Err, ErrMandatoryServiceNotSelected):
+		return "no selected capability needs mandatory service " + e.ServiceID.String()
 	default:
 		return e.Err.Error()
 	}
@@ -347,6 +356,45 @@ func MissingMandatory(offered []EffectiveCapability, ids []id.CapabilityID) (id.
 		}
 	}
 	return id.CapabilityID{}, false
+}
+
+// MissingMandatoryService returns the first service that the agent's service requirements make
+// mandatory, that an offered capability needs, and that no capability in ids needs. It is the
+// capability-selection counterpart of a mandatory service an included-service request must
+// include.
+func MissingMandatoryService(agent *storage.Agent, offered []EffectiveCapability, ids []id.CapabilityID, defs Definitions) (id.ServiceID, bool) {
+	for _, requirement := range agent.ServiceRequirements {
+		if !requirement.IsMandatory() {
+			continue
+		}
+		needs := func(capabilityID id.CapabilityID) bool {
+			return slices.Contains(defs[capabilityID].ServiceIDs(), requirement.ServiceID)
+		}
+		if !slices.ContainsFunc(offered, func(candidate EffectiveCapability) bool { return needs(candidate.CapabilityID) }) {
+			continue
+		}
+		if !slices.ContainsFunc(ids, needs) {
+			return requirement.ServiceID, true
+		}
+	}
+	return id.ServiceID{}, false
+}
+
+// RequireDefinitions returns ErrDefinitionMissing when a capability that sets include has no
+// definition. Permission sets reference existing capabilities, so a missing one is an
+// inconsistent read that consent must not offer or store.
+func RequireDefinitions(sets []*storage.PermissionSet, defs Definitions) error {
+	for _, set := range sets {
+		if set == nil {
+			continue
+		}
+		for _, entry := range set.Capabilities {
+			if _, ok := defs[entry.CapabilityID]; !ok {
+				return fmt.Errorf("%w: capability %s", ErrDefinitionMissing, entry.CapabilityID)
+			}
+		}
+	}
+	return nil
 }
 
 // ReadOnly returns the offered capabilities classified read-only. A capability without a
