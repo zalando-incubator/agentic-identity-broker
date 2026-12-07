@@ -821,10 +821,6 @@ func TestTokenExchanger_Exchange_PropagatesTraceContext(t *testing.T) {
 	require.NoError(t, err)
 	defer te.Shutdown()
 
-	// Clear any spans from constructor's startup HTTP traffic.
-	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
-	spanRecorder.Ended()                // drain
-
 	// Start a parent span and pass its context to Exchange.
 	ctx, parentSpan := tp.Tracer("test").Start(context.Background(), "test-parent")
 	expectedTraceID := parentSpan.SpanContext().TraceID().String()
