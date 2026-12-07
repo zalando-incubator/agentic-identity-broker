@@ -17,9 +17,9 @@ names its type: "e2e test" for an acceptance scenario on a running broker, "inte
 received. `just living-docs` runs the comparison and fails when the page and the broker disagree.
 UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by which of
 them are equal.
-The scenarios record the evaluation call itself as an outcome, not as an exchange. The JSON
-documents, the configuration, and the policy on this page are therefore illustrations built from
-the test fixtures. The check compares only the blocks that show a request line.
+The scenarios record the evaluation call as an outcome, not as an exchange. The JSON documents,
+the configuration, and the policy below are illustrations built from the test fixtures. The check
+compares only the blocks that show a request line.
 :::
 
 ## The cast
@@ -36,21 +36,15 @@ also includes a wiki service. The agent's ServiceRequirement for Repository API 
 A gateway stands between the agent and the Repository API. It holds a ClientAssertion with the
 subject `authzen-gateway`, and it receives Alice's subject token with each request. The policy
 author writes the gateway's policy. The broker's public URL is `https://broker.example.com`.
-
 How Alice grants permission sets is on [Consent and delegation](consent-and-delegation.md).
 
 ## Finding the evaluation endpoint
 
-The gateway reads one public document. It names the broker as a Policy Decision Point (PDP) and
-gives the address of the evaluation endpoint. Both values come from the broker's public URL,
-`server.enduser.public_url`. `example:delegation-lookup.discovery.document`
+The gateway reads one public document, `GET /.well-known/authzen-configuration`. It names the
+broker as a Policy Decision Point (PDP) and gives the address of the evaluation endpoint. Both
+values come from the broker's public URL, `server.enduser.public_url`. `example:delegation-lookup.discovery.document`
 
-```http
-GET /.well-known/authzen-configuration HTTP/1.1
-
-HTTP/1.1 200 OK
-Content-Type: application/json
-
+```json
 {
   "policy_decision_point": "https://broker.example.com",
   "access_evaluation_endpoint": "https://broker.example.com/access/v1/evaluation"
@@ -67,16 +61,11 @@ URL. `example:delegation-lookup.discovery.separate-issuer`
 
 ## Asking what Alice delegated
 
-The gateway authenticates with its ClientAssertion as a bearer credential. The request body names
-three things: the subject, which is Alice's signed subject token; the action, which is always the
-token-exchange grant type; and the protected resource.
+The gateway sends a `POST` to `/access/v1/evaluation` with its ClientAssertion as the bearer
+credential. The JSON body names three things: the subject, which is Alice's signed subject token;
+the action, which is always the token-exchange grant type; and the protected resource.
 
-```http
-POST /access/v1/evaluation HTTP/1.1
-Authorization: Bearer …
-Content-Type: application/json
-X-Request-ID: delegation-001
-
+```json
 {
   "subject": {"type": "urn:ietf:params:oauth:token-type:jwt", "id": "…"},
   "action": {"name": "urn:ietf:params:oauth:grant-type:token-exchange"},
@@ -88,41 +77,26 @@ The broker verifies both credentials and takes Alice and the agent from the subj
 caller policy that guards token exchange also guards this call, with the same grant type value.
 A gateway that may exchange a token for a resource may also ask about it. `example:delegation-lookup.permit.context`
 
-Alice's grant covers the resource, so the answer is a permit with a **Grant Context**:
+Alice's grant covers the resource, so the answer is `200 OK` with a permit and a **Grant
+Context**:
 
-```http
-HTTP/1.1 200 OK
-Content-Type: application/json
-Cache-Control: private, max-age=60
-X-Request-ID: delegation-001
-
+```json
 {
   "decision": true,
   "context": {
     "subject": {"id": "alice@example.com"},
     "agent": {"id": "550e8400-e29b-41d4-a716-446655440000", "canonical_id": "data-assistant"},
-    "resource": {
-      "service_id": "660e8400-e29b-41d4-a716-446655440010",
-      "canonical_id": "repo-api",
-      "resource_uri": "https://authzen.example.com/repos",
-      "scopes": ["read:repo"]
-    },
+    "resource": {"service_id": "660e8400-e29b-41d4-a716-446655440010", "canonical_id": "repo-api",
+      "resource_uri": "https://authzen.example.com/repos", "scopes": ["read:repo"]},
     "grant": {"id": "990e8400-e29b-41d4-a716-446655440020", "updated_at": "2026-10-30T09:00:00Z"},
     "permission_sets": [
-      {
-        "id": "770e8400-e29b-41d4-a716-446655440001",
-        "canonical_id": "repo-reader",
-        "services": [
-          {"id": "660e8400-e29b-41d4-a716-446655440010", "canonical_id": "repo-api", "scopes": ["read:repo"]}
-        ]
-      },
-      {
-        "id": "770e8400-e29b-41d4-a716-446655440002",
-        "services": [
-          {"id": "660e8400-e29b-41d4-a716-446655440010", "canonical_id": "repo-api", "scopes": ["read:repo", "write:repo"]},
-          {"id": "660e8400-e29b-41d4-a716-446655440011", "scopes": []}
-        ]
-      }
+      {"id": "770e8400-e29b-41d4-a716-446655440001", "canonical_id": "repo-reader", "services": [
+        {"id": "660e8400-e29b-41d4-a716-446655440010", "canonical_id": "repo-api", "scopes": ["read:repo"]}
+      ]},
+      {"id": "770e8400-e29b-41d4-a716-446655440002", "services": [
+        {"id": "660e8400-e29b-41d4-a716-446655440010", "canonical_id": "repo-api", "scopes": ["read:repo", "write:repo"]},
+        {"id": "660e8400-e29b-41d4-a716-446655440011", "scopes": []}
+      ]}
     ]
   }
 }
@@ -139,8 +113,8 @@ Five details are worth noticing:
 - `canonical_id` appears where an administrator set one. Where none is set, the member is absent.
   It is never `null`, and the UUID never stands in for it. A grant without an expiry has no
   `valid_until`. `example:delegation-lookup.permit.canonical-ids`
-- The broker echoes the gateway's `X-Request-ID` on every answer on this page, and no answer
-  contains the subject token or the ClientAssertion. `example:delegation-lookup.permit.context`
+- When the gateway sends `X-Request-ID`, the broker echoes it on every answer on this page. No
+  answer contains the subject token or the ClientAssertion. `example:delegation-lookup.permit.context`
 - The request can carry members that the broker does not know, such as the `properties` objects
   of the AuthZEN standard or other `context` members. The broker ignores them. `example:delegation-lookup.request.unknown-members`
 
@@ -151,34 +125,14 @@ trailing slash gives the same Grant Context, with `resource_uri` in its register
 
 The lookup reads the grant and nothing else. Suppose Alice never connected her account at the
 Repository API. The evaluation still permits, and the broker sends no request to the provider.
-A token exchange for the same resource fails, because there is no UserSession: `example:delegation-lookup.permit.no-provider-session`
-
-```http example="delegation-lookup.permit.no-provider-session"
-POST /oauth2/token HTTP/1.1
-Content-Type: application/x-www-form-urlencoded
-
-grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
-&subject_token=…
-&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
-&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
-&client_assertion=…
-&resource=https%3A%2F%2Fauthzen.example.com%2Frepos
-
-HTTP/1.1 400 Bad Request
-
-{
-  "error": "invalid_grant",
-  "error_description": "User session is unavailable. Please re-authenticate.",
-  "…": "…"
-}
-```
-
+A token exchange for the same resource fails with `invalid_grant`, because there is no
+UserSession. `example:delegation-lookup.permit.no-provider-session`
 [Token exchange](token-exchange.md) describes how the gateway obtains Alice's provider token.
 
 ### How long a permit may be reused
 
-`Cache-Control` on a permit tells the gateway how long it may reuse the answer. The value is
-`private` with one `max-age` of at most 60 seconds. A grant without an expiry gets the full 60. `example:delegation-lookup.permit.context`
+`Cache-Control` on a permit tells the gateway how long it may reuse the answer. A grant without
+an expiry gets `private, max-age=60`, which is the longest time. `example:delegation-lookup.permit.context`
 A grant that expires in 15 seconds gets a `max-age` of at most 15, and the permit shows the
 moment in `grant.valid_until`. After that moment the answer is a denial. `example:delegation-lookup.permit.freshness`
 
@@ -196,11 +150,7 @@ HTTP/1.1 204 No Content
 The gateway asks again. The answer is still `200 OK`, because the broker did answer the question.
 The decision is now `false`: `example:delegation-lookup.denial.revoked`
 
-```http
-HTTP/1.1 200 OK
-Cache-Control: no-store
-X-Request-ID: delegation-001
-
+```json
 {
   "decision": false,
   "context": {
@@ -212,7 +162,7 @@ X-Request-ID: delegation-001
 
 `reason_admin.code` says why, for an operator. `reason_user.consent_url` is the agent's consent
 page at the broker's public URL, where Alice can repair the delegation. A denial has no Grant
-Context, and `no-store` forbids its reuse.
+Context, and its `Cache-Control: no-store` forbids reuse.
 
 A user who never granted anything gets the same code, `grant_missing`. `example:delegation-lookup.denial.no-grant`
 The code names the first thing that is wrong with the grant. A grant that includes the wiki
@@ -240,40 +190,16 @@ Two rules follow from this table. A gateway cannot name a user without proof: on
 subject token identifies Alice. And `context.agent` is a check, not a selector: when another
 agent also holds a grant from Alice, the gateway cannot read that grant by naming the other
 agent. `example:delegation-lookup.failure.agent-mismatch`
+A `401` carries a `WWW-Authenticate: Bearer` challenge and reveals nothing about the grant. `example:delegation-lookup.failure.missing-assertion`
 
-A `401` carries a `WWW-Authenticate: Bearer` challenge, and neither `401` reveals anything about
-the grant. `example:delegation-lookup.failure.missing-assertion`
-
-The `403` comes from the caller policy that the two operations share. The same gateway gets the
-matching refusal from token exchange:
-
-```http example="delegation-lookup.failure.caller-policy"
-POST /oauth2/token HTTP/1.1
-Content-Type: application/x-www-form-urlencoded
-
-grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
-&subject_token=…
-&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
-&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
-&client_assertion=…
-&resource=https%3A%2F%2Fauthzen.example.com%2Frepos
-
-HTTP/1.1 403 Forbidden
-
-{
-  "error": "access_denied",
-  "error_description": "token exchange is not authorized"
-}
-```
+The `403` comes from the caller policy that the two operations share. The same gateway gets
+`403` with `access_denied` from a token exchange for the same resource. `example:delegation-lookup.failure.caller-policy`
 
 ## ExtProc asks before every policy decision
 
 ExtProc can supply the Grant Context to its policy by itself. This is the **grant-context
-resolver**, and an operator turns it on. Without it, the policy sees the permission sets that
-came with the last token exchange, and ExtProc reuses an exchanged token for as long as an hour.
-
-With the resolver on, ExtProc sends exactly the evaluation request shown above, with its
-ClientAssertion as the bearer credential. `example:delegation-lookup.resolver.request`
+resolver**, and an operator turns it on. ExtProc then sends exactly the evaluation request shown
+above, with its ClientAssertion as the bearer credential. `example:delegation-lookup.resolver.request`
 What happens next depends on the request:
 
 - A request with a body, such as an MCP tool call: ExtProc resolves the delegation and exchanges
@@ -283,34 +209,16 @@ What happens next depends on the request:
 
 ### What the policy sees
 
-The members of the Grant Context sit directly in `input.context`, next to the members that
-[Gateway policy authorization](gateway-policy-authorization.md) describes:
+The policy finds the Grant Context directly in `input.context`, next to the members that
+[Gateway policy authorization](gateway-policy-authorization.md) describes: `principal`, `agent`,
+`resource`, `grant`, and `permission_sets`. They have the shape shown in the permit above, except
+that the permit's `subject.id` arrives as the string `principal`. There is no wrapper object and
+no second availability flag. `granted_permission_sets` and `granted_permission_sets_available`
+stay for existing policies, and their content now comes from the permit, not from the token
+exchange. `example:delegation-lookup.resolver.body-path`
 
-```json
-{
-  "context": {
-    "principal": "alice@example.com",
-    "agent": {"id": "550e8400-e29b-41d4-a716-446655440000", "canonical_id": "data-assistant"},
-    "resource": {
-      "service_id": "660e8400-e29b-41d4-a716-446655440010",
-      "canonical_id": "repo-api",
-      "resource_uri": "https://authzen.example.com/repos",
-      "scopes": ["read:repo"]
-    },
-    "grant": {"id": "990e8400-e29b-41d4-a716-446655440020", "updated_at": "2026-10-30T09:00:00Z"},
-    "permission_sets": [{"…": "…"}],
-    "granted_permission_sets_available": true,
-    "granted_permission_sets": {"…": "…"}
-  }
-}
-```
-
-The permit's `subject.id` arrives as `principal`. There is no wrapper object and no second
-availability flag. `granted_permission_sets` stays for existing policies, and its content now
-comes from the permit, not from the token exchange. `example:delegation-lookup.resolver.body-path`
-
-The canonical IDs let one policy serve several deployments. This rule is from the policy that
-the scenarios use. It names no UUID:
+The canonical IDs let one policy serve several deployments. This rule is a shortened extract of
+the policy that the scenarios use. It names no UUID:
 
 ```rego
 result := {"action": "allow"} if {
@@ -402,65 +310,24 @@ At startup ExtProc must find the broker it expects, before it accepts a single r
 - When the document names another PDP than the expected one, ExtProc refuses to start. The error
   shows both values, and no credential reaches that service. `example:delegation-lookup.rollout.identifier-mismatch`
 
-The expected identifier must equal the broker's public URL exactly. In the local Docker Compose
-setup the public URL is `http://aib.localhost:3000` while the OAuth2 issuer is
-`http://localhost:3000`, so ExtProc there must expect the public URL.
-
 ### Policies written for the exchange response keep working
 
-The token exchange still returns `principal`, `agent_id`, and `granted_permission_sets`: `example:delegation-lookup.rollout.exchange-fields`
-
-```http example="delegation-lookup.rollout.exchange-fields"
-POST /oauth2/token HTTP/1.1
-Content-Type: application/x-www-form-urlencoded
-
-grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
-&subject_token=…
-&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
-&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
-&client_assertion=…
-&resource=https%3A%2F%2Fauthzen.example.com%2Frepos
-
-HTTP/1.1 200 OK
-
-{
-  "access_token": "…",
-  "scope": "read:repo",
-  "granted_permission_sets": {
-    "770e8400-e29b-41d4-a716-446655440001": ["660e8400-e29b-41d4-a716-446655440010"],
-    "770e8400-e29b-41d4-a716-446655440002": [
-      "660e8400-e29b-41d4-a716-446655440010",
-      "660e8400-e29b-41d4-a716-446655440011"
-    ]
-  },
-  "principal": "alice@example.com",
-  "agent_id": "550e8400-e29b-41d4-a716-446655440000",
-  "…": "…"
-}
-```
-
-The contract marks `granted_permission_sets` in this response as deprecated, and `principal` and
-`agent_id` not. A policy author who turns the resolver on can move a policy from
-`granted_permission_sets` to `permission_sets` at any time, because both are present.
+The token exchange still returns `principal`, `agent_id`, and `granted_permission_sets`. The
+contract marks only `granted_permission_sets` as deprecated. `example:delegation-lookup.rollout.exchange-fields`
+A policy author who turns the resolver on can move a policy from `granted_permission_sets` to
+`permission_sets` at any time, because the policy input has both.
 
 ## Not yet on this page
 
-- The denial codes for an empty grant, an undeclared or deleted permission set, a missing service
-  definition, an excluded service, and an empty scope intersection have scenarios, but the page
-  shows only three codes.
-- The page omits further request failures that have tests: an expired subject token, malformed
-  JSON, and wrong member types.
+- Six more denial codes and further request failures (an expired subject token, malformed JSON,
+  wrong member types) have tests. The page shows only the cases above.
 - A narrowed grant does not narrow a provider token that Alice has not renewed, and two
   simultaneous requests with different permits can end with one `503`. Scenarios cover both
   cases; the page leaves them out.
-- The `WWW-Authenticate` challenge that ExtProc adds to a denial on a request with a body belongs
-  to [Gateway token exchange](gateway-token-exchange.md).
-- Audit records and telemetry of evaluations and of the resolver belong to
-  [Observability and audit](observability-and-audit.md).
-- No test on a running ExtProc shows a PDP identifier with a path prefix or the Docker Compose
-  setup, so the page states only what the unit tests prove about them.
-- No scenario records the evaluation exchange itself. The request and the answers above are
-  illustrations that follow the assertions of the scenarios.
+- ExtProc adds a `WWW-Authenticate` challenge to a denial on a request with a body, and both
+  sides write audit records and telemetry. Scenarios cover them; the page leaves them out.
+- No scenario records the evaluation exchange itself or runs ExtProc against a PDP identifier
+  with a path prefix. The page shows illustrations and unit-test claims for them.
 
 ## Sources
 
@@ -468,8 +335,7 @@ The behavior on this page was decided in `specs/054-authzen-delegation-pip/spec.
 `adrs/048-authzen-delegation-pip.md`, and `adrs/20261125-155107-compose-local-oauth-issuer.md`.
 The contract is `api/enduser/openapi.yaml`. The settings are in `docs/configuration.md` and
 `examples/config/extproc-grant-context.yaml`. The scenarios are in
-`tests/e2e/authzen_delegation_test.go`, `tests/e2e/authzen_delegation_denial_test.go`,
-`tests/e2e/authzen_delegation_errors_test.go`, `tests/e2e/authzen_delegation_compat_test.go`,
-`tests/e2e/grant_context_journey_test.go`, and `tests/e2e/extproc/grant_context_startup_test.go`.
-The policy is `tests/e2e/fixtures/policies/grant_context_canonical.rego`. The unit tests are in
+`tests/e2e/authzen_delegation_*_test.go`, `tests/e2e/grant_context_journey_test.go`, and
+`tests/e2e/extproc/grant_context_startup_test.go`, with the policy
+`tests/e2e/fixtures/policies/grant_context_canonical.rego`. The unit tests are in
 `internal/adapters/http/enduser/`, `internal/extproc/config/`, and `internal/extproc/grantcontext/`.

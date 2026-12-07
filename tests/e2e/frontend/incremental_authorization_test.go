@@ -208,7 +208,7 @@ var _ = Describe("Incremental Service Authorization UI", func() {
 		})
 
 		// US2 S2 from specs/055-incremental-service-authorization/spec.md.
-		It("shows the active session, refreshes it, and terminates it back to the no-session state", func() {
+		It("shows the active session, refreshes it, and terminates it back to the no-session state", example("third-party-sessions.service-page.screen"), func() {
 			sessionsPage := pages.NewSessionsPage(GetTestPage(), server.BaseURL())
 			Expect(sessionsPage.NavigateToServiceSession(ctx, "github", "GitHub Production")).To(Succeed())
 			status, err := sessionsPage.ServiceSessionStatus(ctx)

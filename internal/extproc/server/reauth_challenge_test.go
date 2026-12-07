@@ -76,6 +76,7 @@ func TestInsufficientScopeChallenge(t *testing.T) {
 
 // Challenge attributes from specs/055-incremental-service-authorization/contracts/extproc-challenge.md.
 func TestServiceScopeChallengeAttributes(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.reauth.challenge-attributes")
 	const (
 		description = "User session is unavailable. Please re-authenticate."
 		errorURI    = "https://broker.example.com/api/third-party/880e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub"

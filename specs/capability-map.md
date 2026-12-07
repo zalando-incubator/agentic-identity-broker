@@ -16,8 +16,8 @@ Use this map to find the specs to read before you write or change a capability p
   on 2026-12-07 without Docker, Helm, or a browser: citations that passed, citations that did not
   run because they need one of those, and in parentheses how many citations rest on end-to-end,
   integration, and unit tests. CI runs all of them.
-- Eight specs that arrived later were assigned on 2026-12-07 from their titles, user stories, and
-  test references. See "Specs not yet described on a page".
+- Eight specs that arrived later were assigned and added to the pages on 2026-12-07. Two of them
+  became capabilities of their own: Service accounts and Delegation lookup.
 - This map was made on 2026-11-16 from the spec headers, user stories, requirement headings, and
   the test references in `tests/`. Scenario counts are approximate. A test mapping marked
   "inferred" comes from a file name or a `Describe` text, not from a spec reference in the test.
@@ -30,8 +30,9 @@ Use this map to find the specs to read before you write or change a capability p
 |---|---|---|---|---|---|
 | **Agent registration** | Make an agent known to the broker and keep its definition current | `006-domain-model-apis` (agents), `054-agent-external-id-filter`, `055-agent-external-id-upsert`, `20261127-093439-object-labels-annotations` | `036-canonical-resource-ids`, `011-agent-permission-requirements`, `028c-cimd-wildcard-client-uris`, `20261204-153127-agent-label-token-claims` | `054` FR-011 (several matches) is replaced by `055`. `006` paths and its "all services for all agents" rule are replaced by `011`. | `docs/specification/agent-registration.md`: 22 passed, 7 not run (28 e2e, 1 unit) |
 | **Third-party service registration** | Describe an external OAuth2 provider, its scopes, and the resources it protects | `006-domain-model-apis` (services), `018-oauth2-provider-flavors`, `034-provider-auth-params`, `035-protected-resource-subresources`, `050-oauth2-protected-resource-discovery`, `20261118-224349-configure-service-icons` | `036-canonical-resource-ids`, `013-token-exchange` (protected resources), `20261127-093439-object-labels-annotations` | `006` service paths. `035` changes full-service `PUT` for protected resources (needs `If-Match`). | `docs/specification/third-party-service-registration.md`: 59 passed, 1 not run (53 e2e, 2 integration, 6 unit) |
-| **Broker credentials at a third-party service** | Decide how the broker proves its identity to a provider: secret, public client with PKCE, hosted CIMD client, or mounted files | `042-thirdparty-public-pkce`, `046-cimd-upstream-client`, `051-oauth2-secret-file-overrides`, `20261125-152113-service-accounts-stored-jwt` | `050-oauth2-protected-resource-discovery` (DCR), `032-aggregated-jwks` (key-domain separation), `20261127-093439-object-labels-annotations` | The `051` directory name is outdated: the behavior is an explicit credential source per service, not a secret override. | `docs/specification/broker-credentials-at-third-party-services.md`: 76 passed, 1 not run (74 e2e, 1 integration, 2 unit) |
+| **Broker credentials at a third-party service** | Decide how the broker proves its identity to a provider: secret, public client with PKCE, hosted CIMD client, or mounted files | `042-thirdparty-public-pkce`, `046-cimd-upstream-client`, `051-oauth2-secret-file-overrides` | `050-oauth2-protected-resource-discovery` (DCR), `032-aggregated-jwks` (key-domain separation), `20261127-093439-object-labels-annotations` | The `051` directory name is outdated: the behavior is an explicit credential source per service, not a secret override. | `docs/specification/broker-credentials-at-third-party-services.md`: 76 passed, 1 not run (74 e2e, 1 integration, 2 unit) |
 | **Permission sets** | Bundle provider scopes into named permissions that a user can understand | `019-permission-sets` | `011-agent-permission-requirements`, `036-canonical-resource-ids`, `design-permission-sets-tool-authorization.md` (background), `20261127-093439-object-labels-annotations` | `019` removes the per-scope grant model of `006` and `007`. | `docs/specification/permission-sets.md`: 22 passed (22 e2e) |
+| **Service accounts** | Keep a ready-signed JWT at a third-party service as a named credential with a scope ceiling. No agent can use one yet. | `20261125-152113-service-accounts-stored-jwt` | `20261127-093439-object-labels-annotations`, `adrs/20261125-154231-service-accounts-stored-jwt.md` | None found | `docs/specification/service-accounts.md` |
 | **Resource identifiers** | Address agents, services, and permission sets by UUID or by a readable canonical ID | `036-canonical-resource-ids` | `054-agent-external-id-filter`, `055-agent-external-id-upsert` | None found | `docs/specification/resource-identifiers.md`: 19 passed (19 e2e) |
 
 ### For end users
@@ -50,7 +51,8 @@ Use this map to find the specs to read before you write or change a capability p
 | **Authorization server modes** | Choose whether the broker forwards to an upstream server, issues its own tokens, or does both | `009-oauth2-auth-server`, `025-oauth2-server`, `030-hybrid-oauth-modes`, `032-aggregated-jwks` | `021-multi-agent-clientid` (proxy mode) | Mode names `delegate_upstream` (`009`) and `issue_token` (`025`) are replaced by `proxy`, `local`, and `hybrid` in `030`. `030` FR-012 and `025` User Story 6 Scenario 3 are replaced by `032`. The `client_id` rule of `009` is replaced by `021`. | `docs/specification/authorization-server-modes.md`: 50 passed (43 e2e, 7 unit) |
 | **Token issuance and refresh** | Get an access token, and a refresh token that stops working when consent ends | `025-oauth2-server` (grants, claims, signing keys), `033-offline-access-refresh`, `049-fix-refresh-consent`, `20261204-153127-agent-label-token-claims` | `030-hybrid-oauth-modes`, `055-incremental-service-authorization` | None found | `docs/specification/token-issuance-and-refresh.md`: 35 passed (35 e2e) |
 | **Client registration and authentication** | Register how an agent identifies itself: issued credentials, a metadata document URL, redirect URIs, or a signed assertion | `025-oauth2-server` (credentials, redirect URIs), `028-cimd-support`, `028b-portless-registration`, `028c-cimd-wildcard-client-uris`, `051-private-key-jwt-auth`, `021-multi-agent-clientid`, `055-wildcard-redirect-uri` | `adrs/042-agent-allowlisted-private-use-redirect-uris.md`, `adrs/044-client-registration-independent-of-authentication.md` | `028` FR-000 (`issue_token` only) is replaced by `030`. `028` exact-port matching is replaced by `028b`. `028` FR-022 (public clients only) is replaced by `051-private-key-jwt-auth`. | `docs/specification/client-registration-and-authentication.md`: 62 passed, 2 not run (61 e2e, 1 integration, 2 unit) |
-| **Token exchange** | A gateway swaps a user's token for that user's token at a third-party service | `013-token-exchange` | `019-permission-sets` (effective scopes), `023-extproc-mcp-elicitation` (`error_uri`), `029-proactive-token-refresh`, `026-extproc-approval-sync` (response fields), `052-inline-jwks-trust-anchors`, `054-authzen-delegation-pip`, `055-incremental-service-authorization`, `20261125-152113-service-accounts-stored-jwt` | The session recovery target in `013` User Story 5 is replaced by `023` FR-001. | `docs/specification/token-exchange.md`: 48 passed (41 e2e, 7 unit) |
+| **Token exchange** | A gateway swaps a user's token for that user's token at a third-party service | `013-token-exchange` | `019-permission-sets` (effective scopes), `023-extproc-mcp-elicitation` (`error_uri`), `029-proactive-token-refresh`, `026-extproc-approval-sync` (response fields), `052-inline-jwks-trust-anchors`, `054-authzen-delegation-pip`, `055-incremental-service-authorization` | The session recovery target in `013` User Story 5 is replaced by `023` FR-001. | `docs/specification/token-exchange.md`: 48 passed (41 e2e, 7 unit) |
+| **Delegation lookup** | A gateway asks what a user delegated to an agent, without receiving the user's provider token | `054-authzen-delegation-pip` | `adrs/048-authzen-delegation-pip.md`, `adrs/20261125-155107-compose-local-oauth-issuer.md`, `019-permission-sets` | The spec's statement that the AuthZEN metadata uses the issuer's base address is replaced by `adrs/20261125-155107-compose-local-oauth-issuer.md`. | `docs/specification/delegation-lookup.md` |
 | **Impersonation** | A privileged client obtains a broker token that represents a user or an agent | `037-oauth2-user-impersonation`, `054-agent-subject-impersonation` | `052-inline-jwks-trust-anchors`, `036-canonical-resource-ids`, `20261204-153127-agent-label-token-claims` | `054-agent-subject-impersonation` tightens `037`: a signed `sub` equal to the target agent UUID is rejected on a human-only rule. | `docs/specification/impersonation.md`: 57 passed, 1 not run (52 e2e, 6 unit) |
 | **Trust anchors** | Supply the public keys that the broker trusts, from a URL, inline, or a file | `052-inline-jwks-trust-anchors` | `013-token-exchange`, `016-jwt-preauth`, `037-oauth2-user-impersonation`, `adrs/040-trust-anchor-local-key-sets.md` | None found | `docs/specification/trust-anchors.md`: 50 passed (44 e2e, 6 unit) |
 
@@ -63,7 +65,7 @@ Use this map to find the specs to read before you write or change a capability p
 | **Storage and encryption at rest** | Choose a storage backend and keep stored provider tokens encrypted | `004-persistence-layer`, `012-aws-encryption-vault` | `055-agent-external-id-upsert` (migration runbook), `20261118-125900-domain-event-ledger`, `20261125-152113-service-accounts-stored-jwt` | The configuration section of `012` is replaced by the shipped `encryption.aws_kms` and `encryption.memory` contract. | `docs/specification/storage-and-encryption.md`: 17 passed, 20 not run (9 e2e, 18 integration, 10 unit) |
 | **Observability and audit** | Follow a request through traces, metrics, logs, and audit records | `017-opentelemetry-support`, `027-extproc-otel`, `033-request-security-context`, `20261118-125900-domain-event-ledger` | `053-session-auto-refresh` (metrics) | None found | `docs/specification/observability-and-audit.md`: 44 passed, 3 not run (35 e2e, 1 integration, 11 unit) |
 | **Gateway token exchange** | The gateway filter replaces the caller's token with the right third-party token on each request | `015-extproc-token-exchange`, `043-extproc-metadata-input`, `023-extproc-mcp-elicitation` | `013-token-exchange`, `adrs/012-extproc-in-memory-token-cache.md`, `055-incremental-service-authorization` | `015` FR-002 to FR-004, FR-009, and FR-013 (header input, pass-through) are replaced by `043`. `015` stays current for cache and circuit breaker. | `docs/specification/gateway-token-exchange.md`: 41 passed, 3 not run (16 e2e, 28 unit) |
-| **Gateway policy authorization** | Allow or deny a request, such as one MCP tool call, with an OPA policy | `020-extproc-opa-authorization`, `044-extproc-opa-mcp-target-server`, `054-authzen-delegation-pip` | `026-extproc-approval-sync`, `019-permission-sets` | `020` FR-016 is replaced by `026` for `approval_required`. `ciba_required` is still denied. | `docs/specification/gateway-policy-authorization.md`: 34 passed, 2 not run (22 e2e, 14 unit) |
+| **Gateway policy authorization** | Allow or deny a request, such as one MCP tool call, with an OPA policy | `020-extproc-opa-authorization`, `044-extproc-opa-mcp-target-server` | `026-extproc-approval-sync`, `019-permission-sets` | `020` FR-016 is replaced by `026` for `approval_required`. `ciba_required` is still denied. | `docs/specification/gateway-policy-authorization.md`: 34 passed, 2 not run (22 e2e, 14 unit) |
 
 ### Not a capability
 
@@ -129,37 +131,15 @@ Use this map to find the specs to read before you write or change a capability p
 | `054-agent-external-id-filter` | Agent registration | |
 | `054-agent-subject-impersonation` | Impersonation | |
 | `055-agent-external-id-upsert` | Agent registration | Storage and encryption at rest |
-| `054-authzen-delegation-pip` | Gateway policy authorization | Token exchange, Consent and delegation |
+| `054-authzen-delegation-pip` | Delegation lookup | Gateway policy authorization, Token exchange, Consent and delegation |
 | `055-incremental-service-authorization` | Consent and delegation | Token exchange, Third-party sessions, Token issuance and refresh, Gateway token exchange |
 | `055-wildcard-redirect-uri` | Client registration and authentication |  |
 | `20261118-125900-domain-event-ledger` | Observability and audit | Storage and encryption at rest |
 | `20261118-224349-configure-service-icons` | Third-party service registration | Consent and delegation, Third-party sessions |
-| `20261125-152113-service-accounts-stored-jwt` | Broker credentials at a third-party service | Token exchange, Storage and encryption at rest |
+| `20261125-152113-service-accounts-stored-jwt` | Service accounts | Storage and encryption at rest |
 | `20261127-093439-object-labels-annotations` | Agent registration | Third-party service registration, Permission sets, Broker credentials at a third-party service |
 | `20261204-153127-agent-label-token-claims` | Token issuance and refresh | Impersonation, Agent registration |
 | `design-permission-sets-tool-authorization.md` | Not a capability | |
-
-## Specs not yet described on a page
-
-These eight specs arrived on `main` after the pages were written. They are assigned to
-capabilities above, but the pages do not describe them yet, except where they changed an example
-that a page already showed.
-
-| Spec | What it adds | Tests |
-|---|---|---|
-| `054-authzen-delegation-pip` | A gateway asks the broker which delegation a user gave an agent, without receiving the user's provider token; the gateway filter can feed the answer to its policy | `tests/e2e/authzen_delegation_*_test.go`, `tests/e2e/extproc/grant_context_*_test.go` |
-| `055-incremental-service-authorization` | A client asks for one more service during authorization; the user consents to it alone; each service has a scope address and a page of its own | `tests/e2e/incremental_authorization_gateway_test.go`, `service_session_page_test.go` |
-| `055-wildcard-redirect-uri` | A registered HTTPS redirect URI can have a wildcard host label for preview deployments | `tests/e2e/wildcard_redirect_uri_test.go` |
-| `20261118-125900-domain-event-ledger` | Selected audit events are stored in a ledger with a retention time | `tests/e2e/domain_event_ledger_test.go` |
-| `20261118-224349-configure-service-icons` | An administrator gives a service an SVG icon that the consent and session screens show | `tests/e2e/service_icons_test.go`, `tests/e2e/frontend/service_icons_test.go` |
-| `20261125-152113-service-accounts-stored-jwt` | An administrator attaches a ready-signed JWT to a service as a service account for an agent | `tests/e2e/service_accounts_*_test.go` |
-| `20261127-093439-object-labels-annotations` | Labels and annotations on agents, services, permission sets, and service accounts | `tests/e2e/object_metadata_test.go` |
-| `20261204-153127-agent-label-token-claims` | Agent labels can be read by the expression that adds claims to a locally issued token | `tests/e2e/agent_label_claims_test.go` |
-
-Two of them may need a capability of their own when their pages are written:
-`054-authzen-delegation-pip` is a separate job for a gateway (learn the delegation, not obtain a
-token), and `20261125-152113-service-accounts-stored-jwt` gives an agent a credential that no user
-session backs.
 
 ## Findings
 
