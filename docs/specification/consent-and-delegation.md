@@ -315,7 +315,9 @@ The URL is the agent's request as it first arrived, with its `state` and its PKC
 followed by the token. The browser follows it unchanged. The token lets the broker check the
 returning request on its own: it must still be the request that the broker sealed, for the same
 user and the same agent, within the same ten minutes. The check at the time of approval is not
-enough, because the request could change between the approval and the return.
+enough, because the request could change between the approval and the return. A returning request
+with a changed token, or with the token twice, goes back to the agent with the error
+`access_denied` and without a code. The unchanged URL still works afterwards. `example:consent-and-delegation.one-more-service.altered-return`
 
 This time the grant exists, so the broker completes the request. In this example the broker is
 its own authorization server and returns Alice to the agent with a code. The broker keeps the
@@ -333,6 +335,8 @@ Location: https://client.example.com/cb?code=…&state=originalstate456
 
 Alice can also open the consent screen on her own, without any request from the agent. Then
 there is no token and nowhere to return to, and the answer has no `redirect_url`. `example:consent-and-delegation.grant.without-authorization-request`
+Only a missing `session_token` has this meaning. An empty one, or two of them, is refused on the
+consent screen and at approval with `400 Bad Request` and the error `invalid_token`. `example:consent-and-delegation.one-more-service.journey`
 
 ## Seeing what she allowed
 
@@ -401,6 +405,86 @@ next authorization request.
   that provider belongs to an optional permission set, because Alice included it. `example:consent-and-delegation.reconsent.missing-provider-session`
   She can reconnect the provider, or she can save the grant without it. After that, the request
   goes through. `example:consent-and-delegation.reconsent.deselect-provider`
+- **The request asks for a provider that the grant does not include, or that is not usable.**
+  The next section describes this case.
+
+## Asking for one more service
+
+Alice's grant can be valid while the agent still cannot use one provider: she never included
+it, or her connection to it is gone. The agent learns this from a failed token exchange. The
+answer names the provider by its **Virtual Service Scope**, an address of the form
+`<public URL>/sessions/<service identifier>`; see the page "Token exchange". In the examples,
+the agent is "Data Analysis Assistant" and the provider is "GitHub Production", with the scope
+`http://localhost:8000/sessions/github`.
+
+A refresh happens without Alice, and only Alice can include a provider. A refresh that adds
+the scope is therefore refused with `invalid_scope`, and the refresh token stays valid. `example:consent-and-delegation.one-more-service.refresh-cannot-add`
+The agent sends a new authorization request with the scope added. If the grant includes GitHub
+and the connection is usable, the broker returns a code at once. `example:consent-and-delegation.one-more-service.already-usable`
+Otherwise Alice comes to the consent screen, and the consent answer says what the agent asked for: `example:consent-and-delegation.one-more-service.focused-consent`
+
+```http example="consent-and-delegation.one-more-service.focused-consent"
+GET /api/consent/agents/550e8400-e29b-41d4-a716-446655440000?session_token=… HTTP/1.1
+X-Remote-User: user@example.com
+
+HTTP/1.1 200 OK
+
+{
+  "data": {
+    "requested_service_ids": ["880e8400-e29b-41d4-a716-446655440010"],
+    "requested_service_coverage": [{
+      "service_id": "880e8400-e29b-41d4-a716-446655440010",
+      "display_name": "GitHub Production",
+      "required_scopes": ["repo", "user:email"],
+      "usability": "missing",
+      "covering_permission_sets": [
+        {"permission_set_id": "770e8400-e29b-41d4-a716-446655440001", "supplied_required_scopes": ["repo", "user:email"], "usability": "missing"},
+        {"permission_set_id": "770e8400-e29b-41d4-a716-446655440003", "supplied_required_scopes": ["repo"], "usability": "missing"}
+      ]
+    }],
+    "…": "…"
+  }
+}
+```
+
+`usability` is `missing` because Alice has no GitHub session. `covering_permission_sets` lists
+each permission set that includes GitHub, with the needed provider scopes that it supplies. The
+second one does not supply `user:email`, so it is not enough alone.
+
+The screen shows one group for the requested provider, with these permission sets under it. It
+turns on none of them for Alice. GitHub appears under "Connect Your Accounts" with the mark
+"Asked for", and one sentence next to "Save" says what is still missing. `example:consent-and-delegation.one-more-service.screen`
+
+![Consent screen with the group "Data Analysis Assistant is asking for GitHub Production". Both GitHub permission sets are on, GitHub is not connected, and Save is disabled.](../../tests/e2e/screenshots/consent_requested_service_needs_login.png)
+
+The broker applies the same rule when Alice saves. A choice that includes GitHub while it is
+not connected is refused with `400 Bad Request` and the error `requested service not satisfied`. `example:consent-and-delegation.one-more-service.focused-consent`
+So is a choice that leaves GitHub out, even when it is connected. `example:consent-and-delegation.one-more-service.uncovered-choice`
+The grant stays as it was. When the request asks for two providers, both must be satisfied. The
+scopes apply to this request only; the agent's registered requirements do not change. `example:consent-and-delegation.one-more-service.every-requested-service`
+
+Alice keeps "GitHub Read Access" and logs in to GitHub. The login returns her to the same
+consent URL with the same `session_token`. She saves, and the request continues as in "Back to
+the agent". The agent's new token lists the Virtual Service Scope in its `scope`, and the token
+exchange that failed before now succeeds. `example:consent-and-delegation.one-more-service.journey`
+
+Some limits apply:
+
+- The broker accepts the scope only for a provider that exists and that the agent is registered
+  to use. Any other scope under `/sessions/` returns to the agent with `invalid_scope`. `example:consent-and-delegation.one-more-service.crafted-scopes`
+- The identifier is the provider's canonical ID or its UUID. The sealed token records which
+  provider the scope meant. If the canonical ID changes or moves to another provider before
+  Alice returns, the request fails with `invalid_scope`. `example:consent-and-delegation.one-more-service.identifier-forms`
+- When the broker cannot reach GitHub to check a connection that the grant includes, it returns
+  to the agent with `temporarily_unavailable`. `example:consent-and-delegation.one-more-service.provider-unavailable`
+- A later refresh that names the scope is checked again. If GitHub is no longer included or
+  usable, the answer is `invalid_scope`, and the refresh token stays valid. `example:consent-and-delegation.one-more-service.refresh-recheck`
+- The broker's discovery document does not list these scopes. `example:consent-and-delegation.one-more-service.not-advertised` When
+  a company identity provider issues the agent's tokens, the broker does not send them to it. `example:consent-and-delegation.one-more-service.upstream-identity-provider`
+
+Alice can also open the scope address in her browser. It is the page of that provider, where she
+can reconnect it; see "Third-party sessions". The page "Gateway token exchange" shows how the
+scope reaches the agent in a gateway challenge.
 
 ## Not yet on this page
 
@@ -410,6 +494,10 @@ next authorization request.
 - No test sends an authorization request after a revocation.
 - No scenario shows the logo of a metadata-document client or the client name from its document.
   The sentence on the screen is checked only for the agent's name.
+- For a returning request, only a changed and a doubled token are tested on a running broker,
+  not an expired or empty token or the token of another user.
+- No browser scenario shows a requested provider that no permission set includes, or the
+  "Retry" action while the broker cannot check a connection. No scenario covers hybrid mode.
 - Tool approvals and the definition of permission sets have their own pages.
 
 ## Sources
@@ -418,16 +506,23 @@ The behavior on this page was decided in `specs/006-domain-model-apis/spec.md`,
 `specs/007-consent-frontend/spec.md`, `specs/011-agent-permission-requirements/spec.md`,
 `specs/019-permission-sets/spec.md`, `specs/022-revoke-agent-consent/spec.md`,
 `specs/031-unified-session-token/spec.md`, and, for parts of it, `specs/009-oauth2-auth-server/spec.md`,
-`specs/028-cimd-support/spec.md`, and `specs/055-incremental-service-authorization/spec.md`. The
-decisions are in `adrs/016-authorization-session-anti-spoofing.md`, `adrs/035-root-mounted-spa.md`,
-and, for the token on the return URL, `adrs/20261106-141214-virtual-service-scopes.md`. The
-contract is `api/enduser/openapi.yaml`.
+and `specs/028-cimd-support/spec.md`. Asking for one more service and the token on the return URL
+were decided in `specs/055-incremental-service-authorization/spec.md`. The decisions are in
+`adrs/016-authorization-session-anti-spoofing.md`, `adrs/035-root-mounted-spa.md`,
+`adrs/20261106-141214-virtual-service-scopes.md` with
+`adrs/20261107-143056-virtual-service-scopes-revision-1.md` and
+`adrs/20261122-103452-virtual-service-scopes-revision-2.md`, and
+`adrs/20261106-141214-service-session-recovery-return.md`. The contract is
+`api/enduser/openapi.yaml`.
 
 The API scenarios are in `tests/e2e/unified_session_token_test.go`,
 `tests/e2e/session_token_consumption_test.go`, `tests/e2e/permission_sets_test.go`,
-`tests/e2e/revoke_grant_test.go`, `tests/e2e/cimd_consent_test.go`, and
-`tests/e2e/oauth2_authorize_test.go`. The browser scenarios are in
+`tests/e2e/revoke_grant_test.go`, `tests/e2e/cimd_consent_test.go`,
+`tests/e2e/oauth2_authorize_test.go`, `tests/e2e/incremental_authorization_test.go`,
+`tests/e2e/incremental_authorization_proxy_test.go`, and
+`tests/e2e/incremental_authorization_docs_test.go`. The browser scenarios are in
 `tests/e2e/frontend/consent_flow_test.go`, `tests/e2e/frontend/permission_sets_frontend_test.go`,
-`tests/e2e/frontend/revoke_grant_flow_test.go`, and `tests/e2e/frontend/cimd_consent_test.go`.
+`tests/e2e/frontend/revoke_grant_flow_test.go`, `tests/e2e/frontend/cimd_consent_test.go`, and
+`tests/e2e/frontend/incremental_authorization_test.go`.
 The unit tests are in `internal/domain/consent/service_test.go` and
 `internal/adapters/http/handlers/consent/`.
