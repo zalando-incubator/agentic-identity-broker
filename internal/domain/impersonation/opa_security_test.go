@@ -105,7 +105,7 @@ func TestOPAAudienceAbsentRolesKeepEveryCredentialCheck(t *testing.T) {
 					roleTokens[role](r, token)
 					h.issuer.called = false
 					_, err := svc.Impersonate(context.Background(), r, h.target)
-					assert.Error(t, err, "%s on %s", variant, role)
+					require.Error(t, err, "%s on %s", variant, role)
 					assert.False(t, h.issuer.called, "%s on %s even though OPA allows", variant, role)
 				}
 			}
@@ -116,10 +116,10 @@ func TestOPAAudienceAbsentRolesKeepEveryCredentialCheck(t *testing.T) {
 func TestCELRulesKeepTheirBindingChecks(t *testing.T) {
 	h := newOPAHarness(t)
 	_, err := h.service(unverified(celRule("chat", `client_assertion.sub == "gw"`)))
-	assert.ErrorContains(t, err, "requires the authorization predicate to reference subject_token (FR-007a)")
+	require.ErrorContains(t, err, "requires the authorization predicate to reference subject_token (FR-007a)")
 
 	_, err = h.service(audienceAbsent(celRule("audienceless", `subject_token.sub != ""`), "actor"))
-	assert.ErrorContains(t, err, "(CR-009)")
+	require.ErrorContains(t, err, "(CR-009)")
 
 	svc := h.mustService(unverified(celRule("chat", `!has(subject_token.nonce)`, "human", "agent")))
 	outcome, err := svc.Impersonate(context.Background(), h.request(unsignedSubjectJWT(t, map[string]any{"sub": h.target.Agent.ID.String(), "email": "a@example.com"})), h.target)

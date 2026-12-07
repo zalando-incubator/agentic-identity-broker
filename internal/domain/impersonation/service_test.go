@@ -876,21 +876,21 @@ func TestNewServiceRequiresAnEngineForOPARules(t *testing.T) {
 		return configurableJWKSProvider{set: h.keyset}, nil
 	}
 	_, err := NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", sourceFactory(h.source), "https://broker.example.com")
-	assert.ErrorContains(t, err, `oauth2_authorization_server.impersonation.opa: must be present when a rule selects authorization.type "opa"`)
+	require.ErrorContains(t, err, `oauth2_authorization_server.impersonation.opa: must be present when a rule selects authorization.type "opa"`)
 
 	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: "/policy"}}
 	_, err = NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", nil, "https://broker.example.com")
-	assert.ErrorContains(t, err, "no policy engine is available", "a nil factory with an OPA rule fails closed")
+	require.ErrorContains(t, err, "no policy engine is available", "a nil factory with an OPA rule fails closed")
 
 	_, err = NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com",
 		func(ports.ImpersonationOPAEngineConfig, []ports.ImpersonationPolicyDecisionRef, ports.ImpersonationPolicyAdmission) (ports.ImpersonationPolicySource, error) {
 			return nil, assert.AnError
 		}, "https://broker.example.com")
-	assert.ErrorIs(t, err, assert.AnError)
+	require.ErrorIs(t, err, assert.AnError)
 
 	empty := &fakePolicySource{}
 	_, err = NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", sourceFactory(empty), "https://broker.example.com")
-	assert.ErrorContains(t, err, "no admitted policy revision", "readiness without a revision fails closed")
+	require.ErrorContains(t, err, "no admitted policy revision", "readiness without a revision fails closed")
 	assert.Equal(t, int32(1), empty.stopped.Load())
 }
 

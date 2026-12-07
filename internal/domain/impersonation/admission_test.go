@@ -1,7 +1,6 @@
 package impersonation
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,7 +19,7 @@ func TestOPAAdmission(t *testing.T) {
 	t.Run("rejects the whole candidate at the first rule in rule order", func(t *testing.T) {
 		err := admit(map[string]bool{"first": true, "second": false, "third": false})
 		var admissionErr *ports.ImpersonationPolicyAdmissionError
-		require.True(t, errors.As(err, &admissionErr))
+		require.ErrorAs(t, err, &admissionErr)
 		assert.Equal(t, "second", admissionErr.Rule)
 		assert.ErrorIs(t, err, ErrPolicyDecisionAbsent)
 	})
@@ -28,7 +27,7 @@ func TestOPAAdmission(t *testing.T) {
 	t.Run("treats a missing flag as absent", func(t *testing.T) {
 		err := admit(map[string]bool{"first": true, "second": true})
 		var admissionErr *ports.ImpersonationPolicyAdmissionError
-		require.True(t, errors.As(err, &admissionErr))
+		require.ErrorAs(t, err, &admissionErr)
 		assert.Equal(t, "third", admissionErr.Rule)
 	})
 }
@@ -49,6 +48,6 @@ func TestOPAAdmissionReceivesOnlyOPARules(t *testing.T) {
 
 	require.Len(t, refs, 1)
 	assert.Equal(t, "opa-rule", refs[0].Rule)
-	assert.NoError(t, admission(map[string]bool{"opa-rule": true}))
+	require.NoError(t, admission(map[string]bool{"opa-rule": true}))
 	assert.Error(t, admission(map[string]bool{"cel-rule": true}))
 }

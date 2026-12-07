@@ -812,17 +812,14 @@ func rejectUnsupportedRuleOPAKeysHook() mapstructure.DecodeHookFuncType {
 
 var impersonationRuleIndex = regexp.MustCompile(`oauth2_authorization_server\.impersonation\.rules\[(\d+)\]`)
 
-// impersonationRuleField returns the indexed "rules[<i>] (<name>)" field of the decode error.
 // findUnsupportedRuleOPAKey returns the first unsupported rule OPA key in err and the name of the
 // innermost decode error that wraps it, so that its rule is named even when other rules failed too.
 func findUnsupportedRuleOPAKey(err error, path string) (*unsupportedRuleOPAKeyError, string) {
-	if decodeErr, ok := err.(*mapstructure.DecodeError); ok {
-		path = decodeErr.Name()
-	}
-	if keyErr, ok := err.(*unsupportedRuleOPAKeyError); ok {
-		return keyErr, path
-	}
-	switch wrapped := err.(type) {
+	switch wrapped := err.(type) { //nolint:errorlint // each wrapping level is examined to keep the name of the innermost decode error
+	case *unsupportedRuleOPAKeyError:
+		return wrapped, path
+	case *mapstructure.DecodeError:
+		return findUnsupportedRuleOPAKey(wrapped.Unwrap(), wrapped.Name())
 	case interface{ Unwrap() []error }:
 		for _, inner := range wrapped.Unwrap() {
 			if keyErr, found := findUnsupportedRuleOPAKey(inner, path); keyErr != nil {
@@ -835,6 +832,7 @@ func findUnsupportedRuleOPAKey(err error, path string) (*unsupportedRuleOPAKeyEr
 	return nil, ""
 }
 
+// impersonationRuleField returns the indexed "rules[<i>] (<name>)" field of the decode error.
 func impersonationRuleField(v *viper.Viper, decodeErr string) string {
 	const base = "oauth2_authorization_server.impersonation.rules"
 	match := impersonationRuleIndex.FindStringSubmatch(decodeErr)
