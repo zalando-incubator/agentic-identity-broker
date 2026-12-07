@@ -186,7 +186,7 @@ var _ = Describe("Continuing consent for local refresh", func() {
 				})
 
 				// S5 from specs/049-fix-refresh-consent/spec.md.
-				It("cannot mint tokens after agent deletion", example("token-issuance-and-refresh.consent.agent-deleted"), func() {
+				It("cannot mint tokens after agent deletion", example("token-issuance-and-refresh.consent.agent-deleted"), example("agent-registration.delete.tokens-end"), func() {
 					deleteAt(admin, "/api/agents/"+agent.ID.String(), "")
 					status, body := refresh(token)
 					Expect(status).To(BeNumerically(">=", http.StatusBadRequest))

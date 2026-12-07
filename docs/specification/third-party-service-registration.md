@@ -92,17 +92,17 @@ Three details are worth noticing:
 - The response never returns the secret. It shows the word `REDACTED` in its place.
 - `discovery.enable_discovery` is `false`, so the broker uses the two endpoints exactly as given.
 
-The administrator can read one service with `GET /api/services/…` `example:third-party-service-registration.service.read` and
-all services with `GET /api/services`. `example:third-party-service-registration.service.list`
+`GET /api/services/…` returns one service. `example:third-party-service-registration.service.read`
+`GET /api/services` returns all services. `example:third-party-service-registration.service.list`
 `DELETE /api/services/…` removes a service and answers `204 No Content`. When the store reports
 that other records still refer to the service, the answer is `409 Conflict`. `example:third-party-service-registration.service.delete`
 The PostgreSQL store reports that for a service that an agent requires, that a permission set or
 an active grant names, or that has a user session, and it keeps the service. `example:third-party-service-registration.service.delete-in-use`
 
 With `"enable_discovery": true` and no resource address, the broker reads the two endpoints from
-the issuer's metadata at `/.well-known/oauth-authorization-server` `example:third-party-service-registration.discovery.manual-well-known`
-or from the address in `discovery.metadata_url`. The service keeps the client ID and the secret
-that the administrator sent. `example:third-party-service-registration.discovery.manual-metadata-url`
+the issuer's metadata at `/.well-known/oauth-authorization-server`. `example:third-party-service-registration.discovery.manual-well-known`
+If the request names a `discovery.metadata_url`, the broker reads that address instead. The
+service keeps the client ID and the secret that the administrator sent. `example:third-party-service-registration.discovery.manual-metadata-url`
 
 ## The flavor says which dialect the provider speaks
 
@@ -362,8 +362,8 @@ The broker looks for metadata in a fixed order:
   `/tenant/.well-known/openid-configuration`. `example:third-party-service-registration.discovery.order-issuer-metadata`
 
 The administrator can choose another token audience by sending `authorization_params.resource`.
-The broker stores it apart from `discovery.resource_url` `example:third-party-service-registration.discovery.explicit-audience`
-and keeps it when a later update repeats discovery without it. `example:third-party-service-registration.discovery.audience-kept-on-refresh`
+The broker stores it apart from `discovery.resource_url`. `example:third-party-service-registration.discovery.explicit-audience`
+A later update that repeats discovery without it keeps it. `example:third-party-service-registration.discovery.audience-kept-on-refresh`
 An audience that is not an absolute URI is refused with `400 Bad Request` before the broker
 contacts anything. `example:third-party-service-registration.discovery.invalid-audience`
 

@@ -205,7 +205,7 @@ var _ = Describe("Canonical Resource IDs", func() {
 	})
 
 	// Scenario 1.3 from specs/036-canonical-resource-ids/spec.md
-	It("keeps a UUID-only resource manageable", example("resource-identifiers.assign.uuid-only"), func() {
+	It("keeps a UUID-only resource manageable", example("resource-identifiers.assign.uuid-only"), example("agent-registration.by-uuid.read"), func() {
 		created := createAgent(nil, serviceID.String(), permissionID.String())
 		Expect(created["canonical_id"]).To(BeNil())
 		resp, err := request(http.MethodGet, "/api/agents/"+created["id"].(string), nil, nil)

@@ -317,6 +317,7 @@ func TestGetKeySet_RejectsOversizedResponse(t *testing.T) {
 }
 
 func TestGetKeySet_RecordsSpanErrorOnFailure(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.spans.key-fetch")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

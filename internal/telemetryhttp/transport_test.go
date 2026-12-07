@@ -21,6 +21,8 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func installRecorder(t *testing.T) *tracetest.SpanRecorder {
@@ -39,6 +41,7 @@ func installRecorder(t *testing.T) *tracetest.SpanRecorder {
 }
 
 func TestTransportNetworkPreservesSecretsWithoutRecordingThem(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.spans.outbound-http")
 	// Construct before installing the provider to exercise lazy global resolution.
 	base := http.DefaultTransport.(*http.Transport).Clone()
 	client := &http.Client{Transport: NewTransport(base)}

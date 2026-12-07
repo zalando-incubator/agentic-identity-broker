@@ -820,7 +820,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 	})
 
 	// GD-S3 from specs/013-token-exchange/spec.md.
-	It("[GD-S3] audits real admin definition changes and diagnoses their coverage limits without changing the user grant", func() {
+	It("[GD-S3] audits real admin definition changes and diagnoses their coverage limits without changing the user grant", example("observability-and-audit.audit.definition-changes"), func() {
 		grant, err := fixture.Storage.UserGrants().Get(context.Background(), fixture.Grant.ID)
 		Expect(err).NotTo(HaveOccurred())
 		beforeAgent, err := fixture.Storage.Agents().Get(context.Background(), fixture.Agent.ID)
@@ -943,7 +943,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 	})
 
 	// GD-S4 from specs/013-token-exchange/spec.md.
-	It("[GD-S4] preserves rejected empty consent, audits the deleted snapshot once, and omits absent-delete audits", func() {
+	It("[GD-S4] preserves rejected empty consent, audits the deleted snapshot once, and omits absent-delete audits", example("observability-and-audit.audit.deletions"), func() {
 		grant, err := fixture.Storage.UserGrants().Get(context.Background(), fixture.Grant.ID)
 		Expect(err).NotTo(HaveOccurred())
 		grantPath := "/api/consent/agents/" + fixture.Agent.ID.String() + "/grants"

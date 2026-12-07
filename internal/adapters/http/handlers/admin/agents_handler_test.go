@@ -763,6 +763,7 @@ func TestAgentsHandler_UpdateAgent(t *testing.T) {
 }
 
 func TestAgentsHandler_DeleteAgent(t *testing.T) {
+	evidence.ForTest(t, "agent-registration.delete.idempotent")
 	logger := slog.Default()
 
 	for _, tc := range []struct {

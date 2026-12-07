@@ -511,7 +511,7 @@ var _ = Describe("Session Metrics", func() {
 		})
 
 		// US2-S7 from specs/053-session-auto-refresh/spec.md
-		It("reports no points and logs a warning when the query fails, then recovers", func() {
+		It("reports no points and logs a warning when the query fails, then recovers", example("observability-and-audit.metrics.health-query-failure"), func() {
 			seed(fixtures.HealthJourneySessions(time.Now(), calendar, tickets)...)
 			boot()
 			unlock := lockSessions()
@@ -526,7 +526,7 @@ var _ = Describe("Session Metrics", func() {
 		})
 
 		// US2-S8 from specs/053-session-auto-refresh/spec.md
-		It("issues no health query when health metrics are disabled", func() {
+		It("issues no health query when health metrics are disabled", example("observability-and-audit.metrics.health-disabled"), func() {
 			config.TokenRefresh.HealthMetrics.Enabled = false
 			seed(fixtures.HealthJourneySessions(time.Now(), calendar, tickets)...)
 			boot()

@@ -316,6 +316,7 @@ func TestGetValidAccessToken_UnusableRefreshTokenDoesNotAdmitBackgroundWork(t *t
 }
 
 func TestBackgroundRefresh_CreatesRootSpanLinkedToSubmittingRequest(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.spans.background-refresh")
 	session := backgroundSession(id.NewServiceID(), "linked-user")
 	service, _, _ := newBackgroundFixture(t, session)
 	service.httpClient.Transport = operationTransport(func(_ *http.Request) (*http.Response, error) {

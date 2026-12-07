@@ -154,6 +154,14 @@ again. `example:consent-and-delegation.screen.optional-adds-providers`
 
 ![The same screen after Alice turned on the optional permission set. Google and Microsoft now appear under Connect Your Accounts.](../../tests/e2e/screenshots/consent_permission_sets_after_optional_toggle_on.png)
 
+A permission set can cover more than one provider. A provider that the agent always needs is
+marked "required". A provider that is optional for the agent has its own switch inside the card,
+so Alice can keep the permission set and leave that provider out. `example:consent-and-delegation.screen.provider-switch`
+A permission set can also declare one of its providers as mandatory. That provider is then
+marked "required" and has no switch once Alice turned the permission set on. `example:consent-and-delegation.screen.provider-locked-by-set`
+
+![A required permission set with two providers. GitHub is marked required, and Slack has its own switch.](../../tests/e2e/screenshots/consent_permission_sets_mixed_sr_per_service_toggles.png)
+
 Under "End Date", Alice can leave the grant open-ended or pick a date in the future. `example:consent-and-delegation.screen.end-date`
 
 ### Approve waits for the provider connections
@@ -198,6 +206,12 @@ she started the request herself. `example:consent-and-delegation.screen.cimd-loc
 
 ![Consent screen for a metadata-document client, with the verified domain, the warning about a redirect to the local machine, and the collapsed Advanced Details.](../../tests/e2e/screenshots/cimd_cs003_localhost_warning.png)
 
+Under the domain, one sentence names the agent and says what it wants to access. `example:consent-and-delegation.screen.cimd-summary`
+"Advanced Details" is collapsed at first. When Alice opens it, she sees the client ID URL, the
+redirect URI, and the requested scopes. `example:consent-and-delegation.screen.cimd-advanced-details`
+
+![The same kind of request with Advanced Details open: client ID, redirect URI, and requested scopes.](../../tests/e2e/screenshots/cimd_cs004_advanced_details_expanded.png)
+
 ## What a grant records
 
 Alice has connected GitHub and Google, kept the mandatory permission set, and turned on the
@@ -235,7 +249,9 @@ HTTP/1.1 201 Created
 
 The UserGrant holds the principal, the agent, and the chosen permission sets with their
 providers. It holds no tokens. The grant has no `valid_until` member here, because Alice set no
-end date.
+end date. When she sets one, the request carries it as `valid_until`, and so does the grant in
+the answer. `example:consent-and-delegation.grant.end-date` An end date in the past is refused
+with `400 Bad Request` and the message `valid_until must be in the future`. `example:consent-and-delegation.grant.end-date-in-past`
 
 There is one UserGrant for each pair of user and agent. When Alice approves the same agent
 again with only the mandatory permission set, the broker answers with the same grant `id`, and
@@ -260,6 +276,10 @@ HTTP/1.1 400 Bad Request
   "message": "missing mandatory permission set: at least one permission set must be granted for agents that use permission sets"
 }
 ```
+
+The broker checks the provider connections too. A choice that includes a provider without an
+active UserSession fails the check, and the error names that provider. `example:consent-and-delegation.grant.unconnected-provider`
+The answer is `400 Bad Request` with the error `unconnected services`. `example:consent-and-delegation.grant.unconnected-provider-refused`
 
 ## Back to the agent
 
@@ -311,6 +331,11 @@ there is no token and nowhere to return to, and the answer has no `redirect_url`
 
 The page "My Agent Delegations" lists the agents that hold a grant from Alice. Each card shows
 the agent and a "Revoke" action. `example:consent-and-delegation.screen.overview`
+
+The list has one entry for each agent, in the order of the agent names. A grant that has passed
+its end date is not in it, and neither are the grants of other users. `example:consent-and-delegation.delegations.list`
+The screen reads the list with `GET /api/consent/agents`. Each entry has the agent's name and,
+where Alice set one, the end date. `example:consent-and-delegation.delegations.api`
 
 ![Overview with one delegated agent. The card shows the agent name, "1 service", and a Revoke button.](../../tests/e2e/screenshots/revoke_action_overview_page.png)
 
@@ -372,18 +397,12 @@ next authorization request.
 
 ## Not yet on this page
 
-- No scenario saves a grant with an end date through the API. The page therefore shows the end
-  date only as a control on the screen, not as the `valid_until` member of a grant.
 - No browser scenario confirms a revocation. The page shows the dialog and the API call, but not
-  the screen after the grant is gone. No scenario checks that a UserSession still exists after
-  a revocation; the page reports only what the dialog says.
-- No acceptance scenario sends an authorization request after a revocation, and none reads the
-  list of delegated agents through the API.
-- The broker also refuses, on its side, a grant that includes a provider without a connection.
-  Only unit tests cover that rule, so the page describes the disabled button and not the
-  refusal.
-- The Advanced Details of a metadata-document client, its name and logo, and the per-provider
-  switches inside a permission set are specified but not described here.
+  the screen after the grant is gone. No test checks that a UserSession still exists after a
+  revocation; the page reports only what the dialog says.
+- No test sends an authorization request after a revocation.
+- No scenario shows the logo of a metadata-document client or the client name from its document.
+  The sentence on the screen is checked only for the agent's name.
 - Tool approvals and the definition of permission sets have their own pages.
 
 ## Sources
@@ -402,3 +421,5 @@ The API scenarios are in `tests/e2e/unified_session_token_test.go`,
 `tests/e2e/oauth2_authorize_test.go`. The browser scenarios are in
 `tests/e2e/frontend/consent_flow_test.go`, `tests/e2e/frontend/permission_sets_frontend_test.go`,
 `tests/e2e/frontend/revoke_grant_flow_test.go`, and `tests/e2e/frontend/cimd_consent_test.go`.
+The unit tests are in `internal/domain/consent/service_test.go` and
+`internal/adapters/http/handlers/consent/`.

@@ -475,6 +475,7 @@ func TestValidate_WithJWTConfig(t *testing.T) {
 }
 
 func TestValidateTelemetryConfig(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.telemetry.invalid-configuration")
 	// valid base config used as the starting point for each test case;
 	// only the field under test is changed so that exactly one rule fires at a time.
 	validEnabled := func() ports.TelemetryConfig {

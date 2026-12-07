@@ -394,6 +394,7 @@ func TestKeyService_RetiredCIMDKeyIsNoLongerPublished(t *testing.T) {
 }
 
 func TestKeyService_LifecycleAuditRecordsAreCredentialFree(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.audit.cimd-key-lifecycle")
 	ctx := context.Background()
 	var logOutput bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logOutput, nil))
