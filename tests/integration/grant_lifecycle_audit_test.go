@@ -329,7 +329,8 @@ func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, capabi
 	agents := newInMemoryAgentRepo()
 	operatorAgent := &storage.Agent{
 		ID: grant.AgentID, DisplayName: "Travel Assistant", Description: "Internal Agent description",
-		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: entry.PermissionSetID, RequirementType: storage.RequirementTypeMandatory}},
+		ConsentGranularity: storage.ConsentGranularityServices,
+		PermissionSets:     []storage.AgentPermissionSetEntry{{PermissionSetID: entry.PermissionSetID, RequirementType: storage.RequirementTypeMandatory}},
 	}
 	require.NoError(t, agents.Create(ctx, operatorAgent))
 	psRepo := newAuditMutablePermissionSetRepo()
