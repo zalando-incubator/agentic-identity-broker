@@ -323,7 +323,7 @@ func TestAdminSweepJWTRejectsUnsignedPrincipalHeader(t *testing.T) {
 		ExpectedIssuer: "https://auth.example.com", ExpectedAudience: "agentic-identity-broker",
 		ClaimExtraction: ports.JWTClaimExtractionConfig{PrincipalExpression: "claims.sub"},
 	}
-	store := &fakeAppStorage{}
+	store := newRoutingStorage(t, routingStorageSeed{})
 	var logs strings.Builder
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	application, err := app.NewBuilder().WithConfig(cfg).WithStorage(store).WithLogger(logger).
@@ -367,10 +367,10 @@ func newAdminRouter(t *testing.T, publicURL string) http.Handler {
 	cfg := routingTestConfig()
 	cfg.Server.Admin.PublicURL = publicURL
 	cfg.Server.Admin.CORS.AllowedOrigins = []string{"https://console.example.com"}
-	store := &fakeAppStorage{sets: routingPermissionSetRepository{set: &domainstorage.PermissionSet{
+	store := newRoutingStorage(t, routingStorageSeed{set: &domainstorage.PermissionSet{
 		ID: fixtures.PlaceholderPermissionSetID, Name: "Security test permission set",
 		ServiceScopes: []domainstorage.ServiceScope{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: domainstorage.RequirementTypeOptional}},
-	}}}
+	}})
 	application, err := app.NewBuilder().WithConfig(cfg).WithStorage(store).
 		WithLogger(slog.New(slog.DiscardHandler)).
 		WithJWKSPublisher(&mockJWKSPublisher{}).Build()

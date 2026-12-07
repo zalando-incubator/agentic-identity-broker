@@ -208,13 +208,13 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 
 	cfg := routingTestConfig()
 	testAgent := fixtures.ValidAgent()
-	store := &fakeAppStorage{
-		agents: routingAgentRepository{agent: testAgent},
+	store := newRoutingStorage(t, routingStorageSeed{
+		agent: testAgent,
 		provider: &model.ThirdpartyOAuth2ProviderEntity{
 			ID: fixtures.PlaceholderServiceID, DisplayName: "Router test provider", ClientID: "router-test-client",
 			Secret: model.NewEncryptedSecret([]byte("opaque-credential")), IssuerURI: "https://provider.example.test",
 		},
-		sets: routingPermissionSetRepository{set: &domainstorage.PermissionSet{
+		set: &domainstorage.PermissionSet{
 			ID:          fixtures.PlaceholderPermissionSetID,
 			Name:        "Router Permission Set",
 			Description: "Permission set for consent route tests",
@@ -222,7 +222,7 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 				ServiceID:       fixtures.PlaceholderServiceID,
 				RequirementType: domainstorage.RequirementTypeOptional,
 			}},
-		}},
+		},
 		session: &domainstorage.UserSession{
 			ID:                   id.NewSessionID(),
 			Principal:            id.Principal("user@example.com"),
@@ -231,7 +231,7 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 			TokenType:            "Bearer",
 			EncryptionContext:    domainstorage.EncryptionContext{ServiceID: fixtures.PlaceholderServiceID},
 		},
-	}
+	})
 
 	application, err := app.NewBuilder().
 		WithConfig(cfg).

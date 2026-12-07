@@ -19,6 +19,7 @@ import (
 	domstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/storagefake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -48,7 +49,7 @@ func TestBuilder_SessionCleanupLifecycle(t *testing.T) {
 						UpstreamTokenEndpoint:     "https://issuer.example.com/token",
 					}
 				}
-				adapter := newFakeAppStorage()
+				adapter := storagefake.New()
 				seed := func(signature string, expiresAt time.Time) {
 					t.Helper()
 					require.NoError(t, adapter.AuthorizationCodes().Create(t.Context(), &domstorage.AuthorizationCode{
@@ -129,7 +130,7 @@ func TestBuilder_ShutdownDrainsTokenCommitAndRejectsBackgroundWork(t *testing.T)
 			Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 			OAuth2AuthServer: ports.OAuth2AuthServerConfig{Mode: "local", Local: ports.LocalModeConfig{TokenTTL: time.Hour}},
 		}
-		adapter := newFakeAppStorage()
+		adapter := storagefake.New()
 		logger := slog.New(slog.DiscardHandler)
 		application, err := NewBuilder().WithConfig(cfg).WithStorage(adapter).WithLogger(logger).Build()
 		require.NoError(t, err)

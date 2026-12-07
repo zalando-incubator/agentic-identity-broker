@@ -29,6 +29,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/storagefake"
 )
 
 type trustAnchorKey struct {
@@ -138,7 +139,7 @@ func withClientAssertion(cfg *ports.Config, trust ports.ClientAssertionTrustConf
 
 func buildTrustAnchorApp(t *testing.T, cfg *ports.Config) (*App, *logBuffer, error) {
 	t.Helper()
-	store := newFakeAppStorage()
+	store := storagefake.New()
 	logs := &logBuffer{}
 	app, err := NewBuilder().WithConfig(cfg).WithStorage(store).
 		WithLogger(slog.New(slog.NewJSONHandler(logs, nil))).Build()

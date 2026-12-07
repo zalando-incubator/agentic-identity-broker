@@ -35,6 +35,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/storagefake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -170,7 +171,7 @@ func TestBuilderMinimalConfiguration(t *testing.T) {
 		Level: slog.LevelInfo,
 	}))
 
-	adapter := newFakeAppStorage()
+	adapter := storagefake.New()
 
 	// Build application with minimal configuration
 	app, err := NewBuilder().
@@ -294,7 +295,7 @@ func TestBuilderAdminJWTAuthentication(t *testing.T) {
 	build := func(t *testing.T, adminConfig *ports.JWTConfig) *App {
 		t.Helper()
 		cfg := newConfig(adminConfig)
-		store := newFakeAppStorage()
+		store := storagefake.New()
 		app, err := NewBuilder().WithConfig(cfg).WithStorage(store).
 			WithLogger(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))).Build()
 		require.NoError(t, err)
@@ -388,7 +389,7 @@ func TestBuilderUpstreamClientReusesConcurrentConnections(t *testing.T) {
 		Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 		OAuth2AuthServer: ports.OAuth2AuthServerConfig{Mode: "local", Local: ports.LocalModeConfig{TokenTTL: time.Hour}},
 	}
-	store := newFakeAppStorage()
+	store := storagefake.New()
 	app, err := NewBuilder().WithConfig(cfg).WithStorage(store).
 		WithLogger(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))).Build()
 	require.NoError(t, err)
@@ -486,7 +487,7 @@ func TestBuilderMissingRequiredDependency(t *testing.T) {
 	// fires after the nil-dependency checks. The test ensures that reordering or
 	// removing that guard would cause a failure here, not silently pass.
 	t.Run("missing encryption config", func(t *testing.T) {
-		storageAdapter := newFakeAppStorage()
+		storageAdapter := storagefake.New()
 
 		_, err := NewBuilder().
 			WithConfig(&ports.Config{
@@ -551,7 +552,7 @@ func TestBuilderTokenExchangeExpectedAudience(t *testing.T) {
 	// using the provided config modifier to adjust individual fields.
 	buildAppWithTokenExchange := func(t *testing.T, modifyConfig func(*ports.Config)) (*App, error) {
 		t.Helper()
-		storageAdapter := newFakeAppStorage()
+		storageAdapter := storagefake.New()
 
 		cfg := &ports.Config{
 			Log: ports.LogConfig{Level: ports.LogLevelInfo, Format: ports.LogFormatText},
@@ -731,7 +732,7 @@ func TestBuilder_ModeStrategyWiring(t *testing.T) {
 
 	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		return newFakeAppStorage()
+		return storagefake.New()
 	}
 
 	jweKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
@@ -1046,7 +1047,7 @@ func (r *builderTestAgentRepo) GetByClientURI(context.Context, string) (*domstor
 func TestBuilder_ProxyJWKSFailsWhenStartupMetadataDiscoveryFails(t *testing.T) {
 	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		return newFakeAppStorage()
+		return storagefake.New()
 	}
 
 	newConfig := func(jweKey string, upstreamURL string) *ports.Config {
@@ -1113,7 +1114,7 @@ func TestBuilder_ProxyJWKSFailsWhenStartupMetadataDiscoveryFails(t *testing.T) {
 func TestBuilder_HybridJWKSWarnsWhenStartupProbeFails(t *testing.T) {
 	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		return newFakeAppStorage()
+		return storagefake.New()
 	}
 
 	newConfig := func(jweKey string, upstreamURL string) *ports.Config {
@@ -1201,7 +1202,7 @@ func TestBuilder_HybridJWKSWarnsWhenStartupProbeFails(t *testing.T) {
 func TestBuilder_ShutdownStopsUpstreamJWKSAdapterWorkers(t *testing.T) {
 	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		return newFakeAppStorage()
+		return storagefake.New()
 	}
 
 	newConfig := func(jweKey string, mode string, upstreamURL string) *ports.Config {
@@ -1354,7 +1355,7 @@ func TestBuilderJWTPreauthClosesBothJWKSWorkers(t *testing.T) {
 			Mode: "local", Local: ports.LocalModeConfig{TokenTTL: time.Hour},
 		},
 	}
-	adapter := newFakeAppStorage()
+	adapter := storagefake.New()
 	t.Cleanup(func() { require.NoError(t, adapter.Close(context.Background())) })
 
 	baseline := countHTTPRCGoroutines(t)
@@ -1410,7 +1411,7 @@ func TestBuilder_LocalModeSigningKeyReadiness(t *testing.T) {
 
 	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		return newFakeAppStorage()
+		return storagefake.New()
 	}
 
 	jweKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
@@ -1572,7 +1573,7 @@ func TestBuilder_HybridModeSigningKeyReadiness(t *testing.T) {
 
 	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		return newFakeAppStorage()
+		return storagefake.New()
 	}
 
 	jweKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
@@ -1638,7 +1639,7 @@ func TestBuilder_HybridModeSigningKeyReadiness(t *testing.T) {
 func TestBuilder_MissingOAuth2AuthServerConfig(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	adapter := newFakeAppStorage()
+	adapter := storagefake.New()
 
 	jweKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
 	cfg := &ports.Config{
@@ -1711,7 +1712,7 @@ func TestBuilder_SharedUpstreamJWKSAdapter(t *testing.T) {
 
 	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		return newFakeAppStorage()
+		return storagefake.New()
 	}
 
 	cfg := &ports.Config{
@@ -1899,7 +1900,7 @@ func TestBuilder_CIMDKeyStartupReadiness(t *testing.T) {
 
 	newStorage := func(t *testing.T) Storage {
 		t.Helper()
-		return newFakeAppStorage()
+		return storagefake.New()
 	}
 
 	build := func(t *testing.T, mode string, adapter Storage, publicURL string) (*App, error) {

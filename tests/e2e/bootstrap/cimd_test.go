@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/storagefake"
 	"github.com/stretchr/testify/require"
 )
 
 func TestCIMDServerRejectsIncompleteAuthorizationRequest(t *testing.T) {
 	logger := TestLogger(slog.LevelError)
-	storage := newFakeBootstrapStorage()
+	storage := storagefake.New()
 
 	fetcher, err := NewCIMDTestFetcherFromClient(&http.Client{}, 5120)
 	if err != nil {
@@ -38,7 +39,7 @@ func TestNewCIMDEndUserTestServerPreservesHTTPSPublicURL(t *testing.T) {
 	const publicURL = "https://broker.e2e.test"
 
 	logger := TestLogger(slog.LevelError)
-	storage := newFakeBootstrapStorage()
+	storage := storagefake.New()
 
 	config := fixtures.LocalConfig()
 	config.Server.EndUser.PublicURL = publicURL

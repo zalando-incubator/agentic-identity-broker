@@ -18,6 +18,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/storagefake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -76,7 +77,7 @@ func builderProtectedResourceConfig() *ports.Config {
 
 func TestBuilder_DiscoveryUsesInjectedClientWithoutChangingManualServices(t *testing.T) {
 	cfg := builderProtectedResourceConfig()
-	adapter := newFakeAppStorage()
+	adapter := storagefake.New()
 	t.Cleanup(func() { assert.NoError(t, adapter.Close(context.Background())) })
 
 	client := &builderProtectedResourceClient{}
@@ -195,7 +196,7 @@ func TestBuilder_ShutdownClosesSharedAndDiscoveryTokenIdleConnections(t *testing
 			UpstreamJWKSMinRefresh: time.Hour, UpstreamJWKSMaxRefresh: time.Hour,
 		},
 	}
-	adapter := newFakeAppStorage()
+	adapter := storagefake.New()
 	t.Cleanup(func() { assert.NoError(t, adapter.Close(context.Background())) })
 	app, err := NewBuilder().WithConfig(cfg).WithStorage(adapter).
 		WithLogger(slog.New(slog.DiscardHandler)).
@@ -235,7 +236,7 @@ func TestBuilder_ShutdownClosesSharedAndDiscoveryTokenIdleConnections(t *testing
 
 func TestBuilder_ShutdownClosesProductionSharedAndGuardedPools(t *testing.T) {
 	cfg := builderProtectedResourceConfig()
-	adapter := newFakeAppStorage()
+	adapter := storagefake.New()
 	t.Cleanup(func() { assert.NoError(t, adapter.Close(context.Background())) })
 	app, err := NewBuilder().WithConfig(cfg).WithStorage(adapter).
 		WithLogger(slog.New(slog.DiscardHandler)).Build()
@@ -316,7 +317,7 @@ func TestBuilder_GuardedDiscoveryTracingDoesNotExportURLQueries(t *testing.T) {
 	config.Telemetry.Enabled = true
 	config.Telemetry.Traces.Enabled = true
 	config.OAuth2AuthServer.CIMD.SSRF.ExtraBlockedCIDRs = []string{"8.8.8.8/32"}
-	adapter := newFakeAppStorage()
+	adapter := storagefake.New()
 	t.Cleanup(func() { assert.NoError(t, adapter.Close(context.Background())) })
 	application, err := NewBuilder().WithConfig(config).WithStorage(adapter).
 		WithLogger(slog.New(slog.DiscardHandler)).WithTracerProvider(tracer).Build()
