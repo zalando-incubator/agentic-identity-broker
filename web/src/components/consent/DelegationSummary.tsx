@@ -14,9 +14,9 @@ import { Button } from '@design-system/components/primitives/Button';
 import { Card } from '@design-system/components/data-display/Card';
 import type { CapabilitySelection, ResolvedPermissionSetEntry } from '../../types/consent';
 import {
-  capabilityPreset,
   groupCapabilities,
   isFixedAtApproval,
+  storedPreset,
   presetLabel,
   servicesToConnect,
   withheldCapabilities,
@@ -48,7 +48,7 @@ export const DelegationSummary: React.FC<DelegationSummaryProps> = ({
   const granted = Object.fromEntries(
     grantedSets.map((entry) => [
       entry.permission_set.id,
-      capabilitySelections[entry.permission_set.id].granted_capability_ids,
+      capabilitySelections[entry.permission_set.id].resolved_capability_ids,
     ]),
   );
   const accounts = servicesToConnect(grantedSets, granted);
@@ -63,12 +63,12 @@ export const DelegationSummary: React.FC<DelegationSummaryProps> = ({
         <Card padding="none" border="subtle" hover="none" className="overflow-hidden">
           {grantedSets.map((entry, index) => {
             const stored = capabilitySelections[entry.permission_set.id];
-            const ids = new Set(stored.granted_capability_ids);
-            const preset = capabilityPreset(entry, stored.granted_capability_ids);
+            const ids = new Set(stored.resolved_capability_ids);
+            const preset = storedPreset(entry, stored);
             const groups = groupCapabilities(
               (entry.capabilities ?? []).filter((capability) => ids.has(capability.id)),
             );
-            const withheld = withheldCapabilities(entry, stored.granted_capability_ids);
+            const withheld = withheldCapabilities(entry, stored.resolved_capability_ids);
             const isMandatory = entry.requirement_type === 'mandatory';
             return (
               <React.Fragment key={entry.permission_set.id}>
@@ -93,6 +93,11 @@ export const DelegationSummary: React.FC<DelegationSummaryProps> = ({
                   {isFixedAtApproval(entry, stored) && (
                     <p className="text-sm text-neutral-700">
                       Fixed at approval. New capabilities need your approval
+                    </p>
+                  )}
+                  {stored.intent === 'read_only' && (
+                    <p className="text-sm text-neutral-700">
+                      Read-only. New write capabilities need your approval
                     </p>
                   )}
                   {groups.length > 0 && (

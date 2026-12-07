@@ -13,16 +13,98 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
 func (f *capabilityConsentFixture) explicit(ids ...id.CapabilityID) *GrantRequest {
 	return &GrantRequest{Principal: f.principal, AgentID: f.agent.ID,
-		GrantedPermissionSets: []SetSelection{{PermissionSetID: f.set.ID, CapabilityIDs: append([]id.CapabilityID{}, ids...)}}}
+		GrantedPermissionSets: []SetGrantRequest{{PermissionSetID: f.set.ID, CapabilityIDs: append([]id.CapabilityID{}, ids...)}}}
 }
 
 func (f *capabilityConsentFixture) full() *GrantRequest {
 	return &GrantRequest{Principal: f.principal, AgentID: f.agent.ID,
-		GrantedPermissionSets: []SetSelection{{PermissionSetID: f.set.ID, Full: true}}}
+		GrantedPermissionSets: []SetGrantRequest{{PermissionSetID: f.set.ID, Intent: storage.GrantIntentFull}}}
+}
+
+func (f *capabilityConsentFixture) readOnly() *GrantRequest {
+	return &GrantRequest{Principal: f.principal, AgentID: f.agent.ID,
+		GrantedPermissionSets: []SetGrantRequest{{PermissionSetID: f.set.ID, Intent: storage.GrantIntentReadOnly}}}
+}
+
+func (f *capabilityConsentFixture) markReadOnly(ids ...id.CapabilityID) {
+	for _, capabilityID := range ids {
+		definition := f.defs[capabilityID]
+		definition.ReadOnly = true
+		f.defs[capabilityID] = definition
+	}
+}
+
+func TestService_GrantConsentReadOnlyIntent(t *testing.T) {
+	t.Parallel()
+
+	t.Run("read-only intent is stored as Read-only intent", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.markReadOnly(f.read, f.audit)
+		grant, _, err := f.service().GrantConsent(context.Background(), f.readOnly())
+		require.NoError(t, err)
+		assert.Equal(t, []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, Intent: storage.GrantIntentReadOnly}}, grant.GrantedPermissionSets)
+	})
+
+	t.Run("read-only intent equal to Full stays Read-only intent", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.markReadOnly(f.read, f.write, f.audit)
+		grant, _, err := f.service().GrantConsent(context.Background(), f.readOnly())
+		require.NoError(t, err)
+		assert.Equal(t, []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, Intent: storage.GrantIntentReadOnly}}, grant.GrantedPermissionSets,
+			"a write capability added later is never granted to a Read-only approval")
+	})
+
+	t.Run("read-only intent with a mandatory write capability stores the Read-only preset explicitly", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.markReadOnly(f.read)
+		grant, _, err := f.service().GrantConsent(context.Background(), f.readOnly())
+		require.NoError(t, err)
+		assert.Equal(t, []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{f.read, f.audit}}}, grant.GrantedPermissionSets)
+	})
+
+	t.Run("read-only intent without a read-only or mandatory capability is an invalid selection", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.set.Capabilities[2].RequirementType = storage.RequirementTypeOptional
+		_, _, err := f.service().GrantConsent(context.Background(), f.readOnly())
+		require.ErrorIs(t, err, ErrInvalidCapabilitySelection)
+		require.ErrorIs(t, err, capability.ErrEmptySelection)
+	})
+
+	t.Run("an unknown intent is an invalid selection", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		request := f.full()
+		request.GrantedPermissionSets[0].Intent = "write_only"
+		_, _, err := f.service().GrantConsent(context.Background(), request)
+		require.ErrorIs(t, err, ErrInvalidCapabilitySelection)
+	})
+
+	t.Run("a Read-only grant resolves to the read-only capabilities and drops a write capability made mandatory", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.markReadOnly(f.read, f.audit)
+		svc := f.service()
+		_, _, err := svc.GrantConsent(context.Background(), f.readOnly())
+		require.NoError(t, err)
+
+		grant, err := svc.VerifyAgentAccess(context.Background(), f.principal, f.agent.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []id.CapabilityID{f.read, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
+
+		f.set.Capabilities[1].RequirementType = storage.RequirementTypeMandatory
+		status, err := svc.CheckConsent(context.Background(), f.principal, f.agent)
+		require.NoError(t, err)
+		assert.Equal(t, ports.ConsentMandatoryCapabilityMissing, status.Reason)
+	})
 }
 
 func TestService_GrantConsentCapabilitySelection(t *testing.T) {
@@ -33,7 +115,7 @@ func TestService_GrantConsentCapabilitySelection(t *testing.T) {
 		f := newCapabilityConsentFixture()
 		grant, _, err := f.service().GrantConsent(context.Background(), f.full())
 		require.NoError(t, err)
-		assert.Equal(t, []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, Full: true}}, grant.GrantedPermissionSets)
+		assert.Equal(t, []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, Intent: storage.GrantIntentFull}}, grant.GrantedPermissionSets)
 	})
 
 	t.Run("an explicit selection equal to Full is stored as Full intent", func(t *testing.T) {
@@ -41,7 +123,7 @@ func TestService_GrantConsentCapabilitySelection(t *testing.T) {
 		f := newCapabilityConsentFixture()
 		grant, _, err := f.service().GrantConsent(context.Background(), f.explicit(f.audit, f.write, f.read))
 		require.NoError(t, err)
-		assert.Equal(t, []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, Full: true}}, grant.GrantedPermissionSets)
+		assert.Equal(t, []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, Intent: storage.GrantIntentFull}}, grant.GrantedPermissionSets)
 	})
 
 	t.Run("a narrower explicit selection is stored as explicit IDs", func(t *testing.T) {
@@ -194,10 +276,10 @@ func TestService_GrantConsentAuditRecordsFullIntent(t *testing.T) {
 			require.Len(t, entries, 1)
 			entry := entries[0].(map[string]any)
 			if tc.full {
-				assert.Equal(t, map[string]any{"permission_set_id": f.set.ID.String(), "full": true}, entry)
+				assert.Equal(t, map[string]any{"permission_set_id": f.set.ID.String(), "intent": "full"}, entry)
 				return
 			}
-			assert.NotContains(t, entry, "full")
+			assert.NotContains(t, entry, "intent")
 			assert.Len(t, entry["granted_capability_ids"], 3)
 		})
 	}

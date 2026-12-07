@@ -1,13 +1,13 @@
 DO $$
 DECLARE
-    full_entries INTEGER;
+    intent_entries INTEGER;
 BEGIN
-    SELECT COUNT(*) INTO full_entries
+    SELECT COUNT(*) INTO intent_entries
     FROM user_grants ug
     CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
-    WHERE (entry ->> 'full')::boolean IS TRUE;
-    IF full_entries > 0 THEN
-        RAISE EXCEPTION 'migration 058 down refused: % grant entr(y/ies) hold Full intent; revoke those grants or have users approve again before downgrading', full_entries;
+    WHERE entry ->> 'intent' IS NOT NULL;
+    IF intent_entries > 0 THEN
+        RAISE EXCEPTION 'migration 058 down refused: % grant entr(y/ies) hold an intent; revoke those grants or have users approve again before downgrading', intent_entries;
     END IF;
 END
 $$;

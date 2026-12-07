@@ -157,28 +157,41 @@ that label against provider scopes. The agent receives only the scopes of the gr
 capabilities. Whether a tool call is blocked depends on the gateway policy that your
 organization runs.
 
-### Full approval
+### Full and Read-only approval
 
 Approving a set at **Full** means "everything this agent asks for in this set". If an
 administrator later adds a capability that the agent may request in that set, the agent
 receives it without a new approval. That can include capabilities that change data.
 Administrator changes are recorded in the audit log.
 
-Any other selection, including **Read-only**, is fixed: the agent never receives a capability
-you did not check. If an administrator makes a capability required that a fixed selection
-lacks, the agent cannot use that set until you approve again. The consent screen then shows that
-capability checked and locked. A selection approved before this screen existed, or on the
-per-service screen, also stays fixed, even if it included everything.
+Approving a set at **Read-only**, or with Read-only mode on, means "only what is labelled
+read-only in this set". If an administrator later adds a read-only capability, the agent
+receives it without a new approval. The agent never receives a capability that can change data
+through a Read-only approval, even when every capability in the set was read-only when you
+approved. If a required capability in the set can already change data when you approve, your
+approval keeps exactly the capabilities you saw, as a fixed selection.
 
-If Full adds a capability that needs a service you have not connected, the agent keeps its
-other access. The delegation shows that service as **Not connected** with a **Login** action.
+Any other selection is fixed: the agent never receives a capability you did not check. A
+selection approved before this screen existed, or on the per-service screen, also stays fixed,
+even if it included everything.
+
+If an administrator makes a capability required that your approval lacks, the agent cannot use
+any of this delegation until you approve again. This happens to a fixed selection without that
+capability, and to a Read-only approval when the capability can change data. The consent screen
+then shows that capability checked and locked.
+
+If an approval adds a capability that needs a service you have not connected, the agent keeps
+calling the services you did connect. Before the agent can sign you in again or act as you
+locally, you connect the new service on the consent screen. The delegation shows that service
+as **Not connected** with a **Login** action.
 
 ### Reviewing and changing a delegation
 
 From **My Agent Delegations**, an agent with the capability screen opens its delegation
 detail. It shows, per set, the granted capabilities by group, the preset, the capabilities
 **Not granted**, the connected accounts and the validity. A fixed selection that matches Full
-shows the note "Fixed at approval. New capabilities need your approval". **Change
+shows the note "Fixed at approval. New capabilities need your approval". A Read-only approval
+shows the note "Read-only. New write capabilities need your approval". **Change
 permissions** reopens the consent screen with your stored selection. An agent with the
 per-service screen opens that screen directly.
 

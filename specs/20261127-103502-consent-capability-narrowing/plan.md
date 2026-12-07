@@ -14,7 +14,7 @@ The consent screen lets users narrow an agent per capability. It offers:
 
 No service or scope appears on a permission-set row.
 
-**Grant storage**: a set approved at Full, or at a selection equal to Full, is stored as **Full intent**: a `full` flag on the granted entry. Every other selection is stored as explicit capability IDs, as the capability model already does.
+**Grant storage**: a set approved at Full, or at a selection equal to Full, is stored as **Full intent**, and a set approved at Read-only as **Read-only intent**: an `intent` attribute on the granted entry (R1). Every other selection is stored as explicit capability IDs, as the capability model already does.
 
 **Resolution**: one pure rule in `internal/domain/capability/rules.go` resolves Full intent to the agent's current effective capabilities within its service requirements. It is applied by:
 
@@ -65,7 +65,7 @@ No technical unknowns remain. Phase 0 recorded every design choice in [research.
 - [x] **API Design First**: [contracts/enduser-api.md](contracts/enduser-api.md) goes into `api/enduser/openapi.yaml`, and [contracts/admin-api.md](contracts/admin-api.md) into `api/admin/openapi.yaml`, in Phase 2c, before handlers.
 - [x] **API Documentation**: `api/enduser/openapi.yaml` (2.3.0), `api/admin/openapi.yaml` (4.1.0), `docs/api/enduser-api.md` (2.3.0 section), `docs/reference/api.md` (new error code and the agent member).
 - [x] **API Changes**: The maintainer confirmed D1–D11, including D1 and D10, on 2026-12-05 (see Stakeholder decisions).
-- [x] **Database Design**: `058_user_grant_full_intent.{up,down}.sql` ([contracts/migration-058.md](contracts/migration-058.md)) and `059_agent_consent_granularity.{up,down}.sql` ([contracts/migration-059.md](contracts/migration-059.md)) use go-migrate naming.
+- [x] **Database Design**: `058_user_grant_intent.{up,down}.sql` ([contracts/migration-058.md](contracts/migration-058.md)) and `059_agent_consent_granularity.{up,down}.sql` ([contracts/migration-059.md](contracts/migration-059.md)) use go-migrate naming.
 - [x] **E2E Acceptance Tests**: Every scenario from US1.1 to US6.5 is written before implementation (Phase 2f).
 - [x] **E2E Test Mapping**: Each scenario maps 1:1 to one `It()` (table below).
 - [x] **E2E Red Phase**: Assertions target real responses, stored grants, policy decisions and rendered states. There are no placeholder failures and no `Skip`, `XIt` or `PIt`.
@@ -118,6 +118,22 @@ No technical unknowns remain. Phase 0 recorded every design choice in [research.
 
 **Confirmation**: The maintainer approved D1–D11 as written on 2026-12-05.
 
+## Architecture review decisions
+
+The architecture review of PR #650 raised findings F1–F7. The maintainer decided them on 2026-12-07:
+
+| ID | Finding | Decision |
+|---|---|---|
+| R1 | F1: a Read-only approval equal to Full was stored as Full intent and widened to write capabilities added later | Store **Read-only intent**. One `intent` attribute (`full` or `read_only`) replaces the `full` flag in storage and in End-User API 2.3.0. Read-only intent resolves to the read-only Offered Capabilities and never to a write capability. A write capability that becomes mandatory makes the grant fail closed until the user approves again. With a write capability mandatory at approval, the Read-only preset is stored in explicit form. |
+| R2 | F2: a Full intent grant widened to an unconnected service sends authorize to consent and makes impersonation return `consent_required` | Keep the grant-wide session check. Authorize and impersonation require connecting the new service first; token exchange keeps deciding per service. ADR decision 4, FR-013 and the docs say so. |
+| R3 | F3: the Offered Capability rule exists in Go and SQL, and each reader had to call the resolver | One domain read path: `servicescope.ResolveGrant` returns a `ResolvedGrant`, and coverage and evaluation accept only that type. The `058` view stays the single, parity-tested secondary copy. |
+| R4 | F4: cross-service widening was not reconciled with `20261127-190555-capability-model` § 1 | The ADR supersedes the no-broadening property of § 1 and migration `057` for intent entries and states why; the § 1 rule that a capability's services are fixed stays binding. |
+| R5 | F5: a missing mandatory capability blocks the whole grant, but the docs said only its set | Keep blocking the whole grant, correct the docs, and give the three readers one shared check order, `ResolvedGrant.Validity`. |
+| R6 | F6: no end-to-end test of OAuth2 authorize with the new grant semantics, and no screen-built grant through the gateway | Add both tests. |
+| R7 | F7: the agent repositories derived the Consent Granularity default again | The agents domain service sets it; the repositories reject an agent without a valid value. |
+
+The review's naming suggestions were also applied: `capability.Offered`, `capability.EqualsOffered`, `consent.SetGrantRequest` and the grant response's `resolved_capability_ids`.
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -146,7 +162,7 @@ specs/20261127-103502-consent-capability-narrowing/
 adrs/YYYYMMDD-HHMMSS-consent-capability-selection.md     # new ADR
 ARCHITECTURE.md                                          # glossary, grant entry shape, view, API version
 api/enduser/openapi.yaml                                 # 2.3.0
-migrations/058_user_grant_full_intent.{up,down}.sql
+migrations/058_user_grant_intent.{up,down}.sql
 migrations/059_agent_consent_granularity.{up,down}.sql
 api/admin/openapi.yaml                                   # 4.1.0
 
@@ -155,8 +171,8 @@ internal/domain/storage/agent.go                         # ConsentGranularity, C
 internal/domain/agents/service.go, reconcile.go          # DeriveConsentGranularity, validation, no-op comparison, audit
 internal/adapters/storage/{memory,postgres}/agent_repository.go   # store and read the column
 internal/adapters/http/handlers/admin/agents_handler.go  # decode and render consent_granularity
-internal/domain/capability/rules.go                      # EffectiveWithinRequirements (moved), ValidateSelection,
-                                                         # IsFullSelection, ResolveGrantEntries, MissingMandatory
+internal/domain/capability/rules.go                      # Offered (moved), ReadOnly, ReadOnlyPreset, ValidateSelection,
+                                                         # EqualsOffered, ResolveIntents, MissingMandatory
 internal/domain/capability/service.go                    # GroupNames from the existing capability cache
 internal/domain/consent/service.go                       # selection forms, ErrInvalidCapabilitySelection, read models
 internal/domain/consent/check.go                         # resolve entries, ConsentMandatoryCapabilityMissing
@@ -164,7 +180,8 @@ internal/domain/oauth2server/service_scopes.go           # receives resolved ent
 internal/domain/servicescope/evaluator.go                # Evaluate resolves its selection
 internal/adapters/storage/factory.go                     # agent and permission-set ports for the memory grant repository
 internal/domain/consent/requested_services.go            # coverage per capability, resolved selection
-internal/domain/servicescope/grant_coverage.go           # resolve entries, FirstMissingMandatoryCapability
+internal/domain/servicescope/grant_coverage.go           # coverage of a ResolvedGrant
+internal/domain/servicescope/resolved_grant.go           # ResolveGrant, ResolvedGrant, Validity (R3, R5)
 internal/domain/servicescope/evaluate.go                 # covering capabilities
 internal/domain/tokenexchange/grant_resolver.go, evaluation.go   # resolve before checks and projection
 internal/domain/oauth2/service.go                        # handle ConsentMandatoryCapabilityMissing
@@ -188,7 +205,7 @@ web/src/types/consent.ts, services/api/consent.ts, services/storage/session.ts
 docs/api/enduser-api.md, docs/reference/api.md, docs/concepts/delegation-and-consent.md
 docs/reference/telemetry.md                              # regenerated by just telemetry-doc if it changes
 
-tests/integration/migrations/full_intent_migration_test.go (new)
+tests/integration/migrations/grant_intent_migration_test.go (new)
 tests/integration/migrations/agent_consent_granularity_migration_test.go (new)
 tests/e2e/agent_consent_granularity_test.go (new)       # US6.4 per-service approval
 tests/integration/incremental_authorization_contract_test.go     # version 2.3.0
@@ -206,7 +223,7 @@ tests/e2e/fixtures/capabilities.go                       # Workspace Assistant, 
 
 1. **Phase 0 refactor**: move `effectiveWithinRequirements` into `capability/rules.go` unchanged, with its tests. This is a behavior-neutral PR.
 2. **Model and storage**: the `Full` flag and the two-form invariant; both adapters; migration `058` and its tests.
-3. **Resolution everywhere (US5)**: `ResolveGrantEntries` and `MissingMandatory`, then switch every reader to resolve first (research R2, R7). The PostgreSQL view lands with step 2, and the Go/SQL parity test guards both.
+3. **Resolution everywhere (US5)**: `ResolveIntents` and `MissingMandatory`, then switch every reader to resolve first through `servicescope.ResolveGrant` (R3) (research R2, R7). The PostgreSQL view lands with step 2, and the Go/SQL parity test guards both.
 4. **Selection and API (US1, US2, US4)**: the domain selection forms and validation (R6); the read models; OpenAPI 2.3.0; handlers that only decode and render.
 5. **Policy outcomes (US3)**: no ExtProc change. The existing capability-policy journey gains the narrowed-grant cases.
 6. **SPA (US1, US2, US4)**:
@@ -227,7 +244,7 @@ tests/e2e/fixtures/capabilities.go                       # Workspace Assistant, 
 | **Phase 1** | Setup | None beyond the existing toolchain |
 | **Phase 2** | Design Preconditions | **MANDATORY**: 2a (ADR, glossary), 2b (no-config confirmation), 2c (OpenAPI 2.3.0), 2d (migration `058`), 2e (design-system review, SegmentedControl), 2f (E2E red phase), 2g (audit-field tests) |
 | **Phase 2.7** | Entity boilerplate | **Skip.** There is no new entity |
-| **Phase 2.5** | Foundational infrastructure | Storage shape, both adapters, migrations `058` and `059`, `ResolveGrantEntries`, readers switched to resolve first, the agent Consent Granularity and the selection backend. Every user story depends on these |
+| **Phase 2.5** | Foundational infrastructure | Storage shape, both adapters, migrations `058` and `059`, `servicescope.ResolveGrant`, readers switched to resolve first, the agent Consent Granularity and the selection backend. Every user story depends on these |
 | **Phase 3** | User Story 1: Read-only mode (P1) | |
 | **Phase 4** | User Story 2: individual capabilities (P1) | |
 | **Phase 5** | User Story 3: gateway enforcement (P1) | |

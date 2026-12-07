@@ -21,7 +21,7 @@ npm --prefix web test -- --run
 
 Expected:
 
-- **Domain**: the `capability/rules.go` tests for `EffectiveWithinRequirements`, `ValidateSelection`, `IsFullSelection`, `ResolveGrantEntries` and `MissingMandatory` pass. So do the consent selection tests (every `400` row of [contracts/enduser-api.md](contracts/enduser-api.md) § 2), the `servicescope.Cover` tests with Full and missing-mandatory entries, and `CheckConsent` with `ConsentMandatoryCapabilityMissing`.
+- **Domain**: the `capability/rules.go` tests for `Offered`, `ReadOnly`, `ReadOnlyPreset`, `ValidateSelection`, `EqualsOffered`, `ResolveIntents` and `MissingMandatory` pass, and so do the `servicescope/resolved_grant.go` tests for `ResolveGrant` and `Validity`. So do the consent selection tests (every `400` row of [contracts/enduser-api.md](contracts/enduser-api.md) § 2), the `servicescope.Cover` tests with intent and missing-mandatory entries, and `CheckConsent` with `ConsentMandatoryCapabilityMissing`.
 - **SPA**: the `capabilitySelection.ts` table tests (presets, Custom, Partly, Keeps write access, services to connect) and the `SegmentedControl` tests pass.
 - **Storybook**: `npm --prefix web run storybook` shows `Design System/Inputs/SegmentedControl` with no a11y addon violations.
 

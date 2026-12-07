@@ -98,10 +98,12 @@ func (o Outcome) Reason() OutcomeReason {
 	}
 }
 
-// Evaluate checks one requested service against the selected grant entries and a session
-// snapshot. sets must contain every selected and declared permission set the caller resolved,
-// and defs every capability they reference; declared sets absent from sets are not candidates.
-func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions, serviceID id.ServiceID, snapshot SessionSnapshot) Outcome {
+// Evaluate checks one requested service against a resolved grant selection and a session
+// snapshot. The grant must be resolved with every selected and declared permission set the
+// caller found, and every capability they reference; declared sets absent from it are not
+// candidates.
+func Evaluate(agent *storage.Agent, grant ResolvedGrant, serviceID id.ServiceID, snapshot SessionSnapshot) Outcome {
+	sets, defs := grant.sets, grant.defs
 	required, fixed := RequiredScopes(agent, serviceID)
 	outcome := Outcome{ServiceID: serviceID, RequiredScopes: slices.Clone(required)}
 	if outcome.RequiredScopes == nil {
@@ -117,7 +119,7 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 		// A set is a candidate only when coverage would accept it as the sole selection: a fixed
 		// requirement without matching scopes, or requirements that leave the service out, make
 		// it supply nothing.
-		if !covers || Cover(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: set.ID, GrantedCapabilityIDs: granted}}, sets, defs, serviceID).Failure != CoverageSatisfied {
+		if !covers || Cover(agent, ResolvedGrant{entries: []storage.GrantedPermissionSetEntry{{PermissionSetID: set.ID, GrantedCapabilityIDs: granted}}, sets: sets, defs: defs}, serviceID).Failure != CoverageSatisfied {
 			continue
 		}
 		supplied := []string{}
@@ -136,7 +138,7 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 		})
 	}
 
-	coverage := Cover(agent, selection, sets, defs, serviceID)
+	coverage := Cover(agent, grant, serviceID)
 	outcome.Failure = coverage.Failure
 	outcome.Selected = coverage.Failure != CoverageServiceOmitted && coverage.Failure != CoveragePermissionSetMissing
 	outcome.RequiredScopesCovered = coverage.Failure == CoverageSatisfied && coverage.RequiredScopesCovered
@@ -168,13 +170,12 @@ func coveringCapabilities(granted []id.CapabilityID, defs capability.Definitions
 	return covering
 }
 
-// candidateContribution returns the scopes for serviceID of the capabilities that a consent for
-// set would grant (FR-010). That consent includes serviceID, every other service of a capability
+// candidateContribution returns the scopes for serviceID of the Offered Capabilities that a
+// consent for set would grant (FR-010). That consent includes serviceID, every other service of a capability
 // needing serviceID, and the services of the agent's mandatory capabilities, as consent requires.
-// Like consent, it considers only capabilities whose services the agent's service requirements
-// allow. A set covers the service only when that consent would grant a capability needing it.
+// A set covers the service only when that consent would grant a capability needing it.
 func candidateContribution(agent *storage.Agent, set *storage.PermissionSet, declared storage.AgentPermissionSetEntry, defs capability.Definitions, serviceID id.ServiceID) (map[string]bool, []id.CapabilityID, bool) {
-	effective := capability.EffectiveWithinRequirements(agent, set, declared, defs)
+	effective := capability.Offered(agent, set, declared, defs)
 	included := []id.ServiceID{serviceID}
 	for _, candidate := range effective {
 		services := defs[candidate.CapabilityID].ServiceIDs()

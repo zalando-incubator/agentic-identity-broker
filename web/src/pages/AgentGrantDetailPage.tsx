@@ -296,10 +296,10 @@ export function AgentGrantDetailPage() {
   // Build structured granted_permission_sets from current selection.
   // Uses perPsIncludedServiceIds from PermissionSetsList for per-service inclusion (FR-011).
   const buildGrantedPermissionSets = (): GrantedPermissionSetsRequest => {
-    // The capability screen posts the explicit-ID form for every included set; the broker
-    // stores Full intent itself when the IDs equal the offer (FR-004).
+    // The capability screen posts Read-only or Full intent for a set at that preset and
+    // explicit IDs otherwise (FR-004).
     if (isCapabilityScreen) {
-      return capabilityGrantRequest(permissionSets, liveCapabilitySelection);
+      return capabilityGrantRequest(permissionSets, liveCapabilitySelection, grants?.capability_selections);
     }
 
     // perPsIncludedServiceIds is populated by PermissionSetsList on mount (including initial

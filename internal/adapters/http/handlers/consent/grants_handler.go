@@ -61,17 +61,17 @@ type GrantRequest struct {
 }
 
 // CapabilitySelectionRequest is the object form of a permission-set selection: exactly one of
-// full (true) and granted_capability_ids.
+// intent (full or read_only) and granted_capability_ids.
 type CapabilitySelectionRequest struct {
-	Full                 *bool     `json:"full"`
+	Intent               *string   `json:"intent"`
 	GrantedCapabilityIDs *[]string `json:"granted_capability_ids"`
 }
 
-// CapabilitySelectionResponse is a granted set's capability selection, with Full intent
-// resolved.
+// CapabilitySelectionResponse is a granted set's capability selection: the stored intent, if
+// any, and the capabilities it resolves to now.
 type CapabilitySelectionResponse struct {
-	Full                 bool     `json:"full"`
-	GrantedCapabilityIDs []string `json:"granted_capability_ids"`
+	Intent                string   `json:"intent,omitempty"`
+	ResolvedCapabilityIDs []string `json:"resolved_capability_ids"`
 }
 
 // GrantResponse represents a user grant in the response.
@@ -386,11 +386,11 @@ func toGrantResponse(grant *storage.UserGrant, view consent.GrantView) GrantResp
 		}
 		psMap[entry.PermissionSetID.String()] = svcIDs
 		selection := view.CapabilitySelections[entry.PermissionSetID]
-		capabilityIDs := make([]string, len(selection.GrantedCapabilityIDs))
-		for i, capabilityID := range selection.GrantedCapabilityIDs {
+		capabilityIDs := make([]string, len(selection.ResolvedCapabilityIDs))
+		for i, capabilityID := range selection.ResolvedCapabilityIDs {
 			capabilityIDs[i] = capabilityID.String()
 		}
-		selections[entry.PermissionSetID.String()] = CapabilitySelectionResponse{Full: selection.Full, GrantedCapabilityIDs: capabilityIDs}
+		selections[entry.PermissionSetID.String()] = CapabilitySelectionResponse{Intent: string(selection.Intent), ResolvedCapabilityIDs: capabilityIDs}
 	}
 
 	return GrantResponse{
@@ -407,8 +407,8 @@ func toGrantResponse(grant *storage.UserGrant, view consent.GrantView) GrantResp
 
 // decodeSetSelections decodes granted_permission_sets. Every value is an array of included
 // service IDs or a CapabilitySelection object, and one request uses one form.
-func decodeSetSelections(raw map[string]json.RawMessage) ([]consent.SetSelection, error) {
-	entries := make([]consent.SetSelection, 0, len(raw))
+func decodeSetSelections(raw map[string]json.RawMessage) ([]consent.SetGrantRequest, error) {
+	entries := make([]consent.SetGrantRequest, 0, len(raw))
 	var objectForm, arrayForm bool
 	for psStr, value := range raw {
 		psID, err := id.ParsePermissionSetID(psStr)
@@ -431,7 +431,7 @@ func decodeSetSelections(raw map[string]json.RawMessage) ([]consent.SetSelection
 				}
 				svcIDs[i] = svcID
 			}
-			entries = append(entries, consent.SetSelection{PermissionSetID: psID, IncludedServiceIDs: svcIDs})
+			entries = append(entries, consent.SetGrantRequest{PermissionSetID: psID, IncludedServiceIDs: svcIDs})
 		case len(trimmed) > 0 && trimmed[0] == '{':
 			objectForm = true
 			entry, err := decodeCapabilitySelection(psID, trimmed)
@@ -449,34 +449,35 @@ func decodeSetSelections(raw map[string]json.RawMessage) ([]consent.SetSelection
 	return entries, nil
 }
 
-func decodeCapabilitySelection(psID id.PermissionSetID, value []byte) (consent.SetSelection, error) {
+func decodeCapabilitySelection(psID id.PermissionSetID, value []byte) (consent.SetGrantRequest, error) {
 	var selection CapabilitySelectionRequest
 	decoder := json.NewDecoder(bytes.NewReader(value))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&selection); err != nil {
-		return consent.SetSelection{}, fmt.Errorf("permission set %s: the capability selection must hold only full or granted_capability_ids", psID)
+		return consent.SetGrantRequest{}, fmt.Errorf("permission set %s: the capability selection must hold only intent or granted_capability_ids", psID)
 	}
 	switch {
-	case selection.Full != nil && selection.GrantedCapabilityIDs != nil, selection.Full == nil && selection.GrantedCapabilityIDs == nil:
-		return consent.SetSelection{}, fmt.Errorf("permission set %s: the capability selection must hold exactly one of full and granted_capability_ids", psID)
-	case selection.Full != nil:
-		if !*selection.Full {
-			return consent.SetSelection{}, fmt.Errorf("permission set %s: full must be true", psID)
+	case selection.Intent != nil && selection.GrantedCapabilityIDs != nil, selection.Intent == nil && selection.GrantedCapabilityIDs == nil:
+		return consent.SetGrantRequest{}, fmt.Errorf("permission set %s: the capability selection must hold exactly one of intent and granted_capability_ids", psID)
+	case selection.Intent != nil:
+		intent := storage.GrantIntent(*selection.Intent)
+		if !intent.Valid() {
+			return consent.SetGrantRequest{}, fmt.Errorf("permission set %s: intent must be full or read_only", psID)
 		}
-		return consent.SetSelection{PermissionSetID: psID, Full: true}, nil
+		return consent.SetGrantRequest{PermissionSetID: psID, Intent: intent}, nil
 	}
 	if *selection.GrantedCapabilityIDs == nil {
-		return consent.SetSelection{}, fmt.Errorf("permission set %s: granted_capability_ids must be an array", psID)
+		return consent.SetGrantRequest{}, fmt.Errorf("permission set %s: granted_capability_ids must be an array", psID)
 	}
 	capabilityIDs := make([]id.CapabilityID, len(*selection.GrantedCapabilityIDs))
 	for i, value := range *selection.GrantedCapabilityIDs {
 		capabilityID, err := id.ParseCapabilityID(value)
 		if err != nil {
-			return consent.SetSelection{}, fmt.Errorf("capability ID %q must be a valid UUID", value)
+			return consent.SetGrantRequest{}, fmt.Errorf("capability ID %q must be a valid UUID", value)
 		}
 		capabilityIDs[i] = capabilityID
 	}
-	return consent.SetSelection{PermissionSetID: psID, CapabilityIDs: capabilityIDs}, nil
+	return consent.SetGrantRequest{PermissionSetID: psID, CapabilityIDs: capabilityIDs}, nil
 }
 
 // writeJSON writes a JSON response.

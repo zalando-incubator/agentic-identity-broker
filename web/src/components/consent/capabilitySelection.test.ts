@@ -17,6 +17,7 @@ import {
   readOnlyPreset,
   fullPreset,
   servicesToConnect,
+  storedPreset,
   toggleCapability,
   updateSet,
   withheldCapabilities,
@@ -239,16 +240,49 @@ describe('services to connect', () => {
 });
 
 describe('request body', () => {
-  it('posts the explicit-ID form for every included set, in set order', () => {
+  it('posts Full intent for a set at its Full preset', () => {
     expect(
       capabilityGrantRequest(opsSets, {
         slack: ['post-updates'],
         github: ['write-repos', 'read-repos'],
       }),
     ).toEqual({
-      github: { granted_capability_ids: ['read-repos', 'write-repos'] },
-      slack: { granted_capability_ids: ['post-updates'] },
+      github: { intent: 'full' },
+      slack: { intent: 'full' },
     });
+  });
+
+  it('posts Read-only intent for a set at its read-only preset', () => {
+    expect(capabilityGrantRequest([workspace], { workspace: readOnlyPreset(workspace) })).toEqual({
+      workspace: { intent: 'read_only' },
+    });
+  });
+
+  it('posts any other selection as explicit IDs in set order', () => {
+    expect(capabilityGrantRequest([workspace], { workspace: ['edit-events', 'view-events'] })).toEqual({
+      workspace: { granted_capability_ids: ['view-events', 'edit-events'] },
+    });
+  });
+
+  it('posts Read-only intent for equal presets while Read-only mode is on', () => {
+    const readOnlyOnly = set('reports', 'optional', [cap('view-reports', 'Reports', true)]);
+    const selection = applyReadOnlyMode([workspace, readOnlyOnly], { workspace: [], reports: [] }, true);
+    expect(readOnlyModeState([workspace, readOnlyOnly], selection)).toBe('on');
+    expect(capabilityGrantRequest([workspace, readOnlyOnly], selection)).toEqual({
+      workspace: { intent: 'read_only' },
+      reports: { intent: 'read_only' },
+    });
+  });
+
+  it('keeps stored Read-only intent for equal presets', () => {
+    const readOnlyOnly = set('reports', 'optional', [cap('view-reports', 'Reports', true)]);
+    const selection = { reports: ['view-reports'] };
+    expect(capabilityGrantRequest([readOnlyOnly], selection)).toEqual({ reports: { intent: 'full' } });
+    expect(
+      capabilityGrantRequest([readOnlyOnly], selection, {
+        reports: { intent: 'read_only', resolved_capability_ids: ['view-reports'] },
+      }),
+    ).toEqual({ reports: { intent: 'read_only' } });
   });
 
   it('reports a mandatory set without any capability', () => {
@@ -274,7 +308,7 @@ describe('initial selection', () => {
   it('rebuilds a stored grant, adding mandatory capabilities and dropping capabilities no longer offered', () => {
     expect(
       initialCapabilitySelection([workspace, incidents], {
-        workspace: { full: false, granted_capability_ids: ['edit-events', 'retired'] },
+        workspace: { resolved_capability_ids: ['edit-events', 'retired'] },
       }),
     ).toEqual({ workspace: ['view-events', 'edit-events'] });
   });
@@ -301,15 +335,21 @@ describe('delegation detail views', () => {
   });
 
   it('marks an explicit selection equal to the Full preset as fixed at approval', () => {
-    expect(isFixedAtApproval(workspace, { full: false, granted_capability_ids: workspaceFull })).toBe(
+    expect(isFixedAtApproval(workspace, { resolved_capability_ids: workspaceFull })).toBe(
       true,
     );
-    expect(isFixedAtApproval(workspace, { full: true, granted_capability_ids: workspaceFull })).toBe(
+    expect(isFixedAtApproval(workspace, { intent: 'full', resolved_capability_ids: workspaceFull })).toBe(
       false,
     );
     expect(
-      isFixedAtApproval(workspace, { full: false, granted_capability_ids: workspaceReadOnly }),
+      isFixedAtApproval(workspace, { resolved_capability_ids: workspaceReadOnly }),
     ).toBe(false);
+  });
+
+  it('shows the stored intent as the preset', () => {
+    expect(storedPreset(workspace, { intent: 'read_only', resolved_capability_ids: workspaceFull })).toBe('read-only');
+    expect(storedPreset(workspace, { intent: 'full', resolved_capability_ids: workspaceReadOnly })).toBe('full');
+    expect(storedPreset(workspace, { resolved_capability_ids: workspaceReadOnly })).toBe('read-only');
   });
 
   it('lists withheld capabilities in set order', () => {

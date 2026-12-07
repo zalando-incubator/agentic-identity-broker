@@ -29,7 +29,7 @@ func newWorkspaceJourney() *workspaceJourney {
 	return newWorkspaceJourneyWith(newCapabilityEnv())
 }
 
-func newWorkspaceJourneyWith(env *capabilityEnv) *workspaceJourney {
+func newWorkspaceJourneyWith(env *capabilityEnv, configure ...func(*fixtures.AgentBody)) *workspaceJourney {
 	j := &workspaceJourney{
 		capabilityPolicyJourney: &capabilityPolicyJourney{capabilityEnv: env, sets: map[string]fixtures.PermissionSetResponseBody{}},
 		groups:                  map[string]fixtures.CapabilityGroupResponseBody{},
@@ -53,6 +53,9 @@ func newWorkspaceJourneyWith(env *capabilityEnv) *workspaceJourney {
 		ServiceRequirements: []fixtures.AgentServiceRequirementBody{
 			{ServiceID: googleID, RequirementType: "optional", RequiredScopes: fixtures.WorkspaceGoogleScopes},
 		},
+	}
+	for _, apply := range configure {
+		apply(&j.agent)
 	}
 	j.agentID = j.createAgent(j.agent)
 	j.subjectToken = j.sign(map[string]any{"sub": j.user.String(), "azp": j.agentID.String()})
@@ -105,15 +108,15 @@ func (j *workspaceJourney) customGrant() {
 
 // grantSelections returns capability_selections of Alice's grant through the end-user API.
 func (j *workspaceJourney) grantSelections() map[string]struct {
-	Full                 bool     `json:"full"`
-	GrantedCapabilityIDs []string `json:"granted_capability_ids"`
+	Intent                string   `json:"intent"`
+	ResolvedCapabilityIDs []string `json:"resolved_capability_ids"`
 } {
 	resp := j.userRequest(http.MethodGet, "/api/consent/agents/"+j.agentID.String()+"/grants", nil)
 	Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
 	grant := capabilityDecode[struct {
 		CapabilitySelections map[string]struct {
-			Full                 bool     `json:"full"`
-			GrantedCapabilityIDs []string `json:"granted_capability_ids"`
+			Intent                string   `json:"intent"`
+			ResolvedCapabilityIDs []string `json:"resolved_capability_ids"`
 		} `json:"capability_selections"`
 	}](resp)
 	return grant.CapabilitySelections

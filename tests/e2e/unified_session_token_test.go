@@ -101,13 +101,14 @@ var _ = Describe("Unified Session Token State Transport", func() {
 			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 			now := time.Now()
 			agent = &storage.Agent{
-				ID:             id.NewAgentID(),
-				DisplayName:    "Local Test Agent",
-				Description:    "E2E test agent for unified session token scenarios",
-				RedirectURIs:   []string{"https://client.example.com/cb"},
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				DisplayName:        "Local Test Agent",
+				Description:        "E2E test agent for unified session token scenarios",
+				RedirectURIs:       []string{"https://client.example.com/cb"},
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 		})
@@ -222,14 +223,15 @@ var _ = Describe("Unified Session Token State Transport", func() {
 
 			now := time.Now()
 			agent = &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientID:       ptr.To(id.ClientID("proxy-test-client")),
-				DisplayName:    "Proxy Test Agent",
-				Description:    "E2E test agent for proxy mode unified session token scenarios",
-				RedirectURIs:   []string{"https://client.example.com/cb"},
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientID:           ptr.To(id.ClientID("proxy-test-client")),
+				DisplayName:        "Proxy Test Agent",
+				Description:        "E2E test agent for proxy mode unified session token scenarios",
+				RedirectURIs:       []string{"https://client.example.com/cb"},
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(proxyStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 		})
@@ -288,13 +290,14 @@ var _ = Describe("Unified Session Token State Transport", func() {
 			Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 			now := time.Now()
 			agent = &storage.Agent{
-				ID:             id.NewAgentID(),
-				DisplayName:    "Consent Handler Test Agent",
-				Description:    "E2E test agent for consent handler unified session token scenarios",
-				RedirectURIs:   []string{"https://client.example.com/cb"},
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				DisplayName:        "Consent Handler Test Agent",
+				Description:        "E2E test agent for consent handler unified session token scenarios",
+				RedirectURIs:       []string{"https://client.example.com/cb"},
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 

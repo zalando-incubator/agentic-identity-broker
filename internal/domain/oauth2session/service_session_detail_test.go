@@ -37,8 +37,8 @@ func TestGetServiceSessionDetail(t *testing.T) {
 	require.NoError(t, services.Create(ctx, github))
 
 	declared := []storage.AgentPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), RequirementType: storage.RequirementTypeOptional}}
-	ownAgent := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Data Analysis Assistant", Description: "Analyzes repositories", RedirectURIs: []string{"https://client.example.com/cb"}, PermissionSets: declared}
-	foreignAgent := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Foreign Agent", Description: "Belongs to another user", RedirectURIs: []string{"https://client.example.com/cb"}, PermissionSets: declared}
+	ownAgent := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Data Analysis Assistant", Description: "Analyzes repositories", RedirectURIs: []string{"https://client.example.com/cb"}, PermissionSets: declared, ConsentGranularity: storage.ConsentGranularityServices}
+	foreignAgent := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Foreign Agent", Description: "Belongs to another user", RedirectURIs: []string{"https://client.example.com/cb"}, PermissionSets: declared, ConsentGranularity: storage.ConsentGranularityServices}
 	require.NoError(t, agents.Create(ctx, ownAgent))
 	require.NoError(t, agents.Create(ctx, foreignAgent))
 	catalog := capabilitytest.New()

@@ -149,12 +149,12 @@ The story phases then add the capability screen, enforcement checks, the delegat
 
 **Constitution Reference**: Principle IX
 
-- [X] T017 Create `migrations/058_user_grant_full_intent.up.sql` and `.down.sql` per [contracts/migration-058.md](contracts/migration-058.md):
+- [X] T017 Create `migrations/058_user_grant_intent.up.sql` and `.down.sql` per [contracts/migration-058.md](contracts/migration-058.md):
       - up replaces `user_grant_included_services` with the two-branch view and rewrites no data;
       - down raises a count-only exception while any `granted_permission_sets` element has `"full": true`, and otherwise restores the `057` view exactly;
       - both are atomic, with no `-- migrate:no-transaction` and explicit columns.
       (DB-001, FR-004, FR-011, research R3, R4, D2; `data-model.md` `GrantedPermissionSetEntry.Full`)
-- [X] T018 [P] Write `tests/integration/migrations/full_intent_migration_test.go` with:
+- [X] T018 [P] Write `tests/integration/migrations/grant_intent_migration_test.go` with:
       - `TestMigration058KeepsExplicitGrants`;
       - `TestMigration058ViewResolvesFullIntent`, a Go/SQL parity test against `capability.IncludedServices(capability.ResolveGrantEntries(…))` for an entry with a capability list, one without, service requirements that exclude a capability's service, an undeclared set, and a capability added to a set whose agent entry lists none (US5.5);
       - `TestMigration058DownRefusesFullIntent`;
@@ -521,6 +521,24 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 
 ---
 
+## Architecture Review Follow-up (plan.md § Architecture review decisions, R1–R7)
+
+**Purpose**: apply the maintainer's 2026-12-07 decisions on the PR #650 architecture review findings F1–F7.
+
+- [X] T153 [R1] Write failing tests, then replace `GrantedPermissionSetEntry.Full` with `Intent storage.GrantIntent` (`full`, `read_only`) in `internal/domain/storage/user_grant.go`; add `capability.ReadOnly`, `capability.ReadOnlyPreset` and `capability.ResolveIntents` in `internal/domain/capability/rules.go`; store Read-only intent in `consent.grantedEntries`, or the Read-only preset explicitly when a write capability is mandatory
+- [X] T154 [R1] Change End-User API 2.3.0 in place (`api/enduser/openapi.yaml`, `docs/api/enduser-api.md`, contracts/enduser-api.md): request `{"intent": "full" | "read_only"}`, response `capability_selections` with `intent` and `resolved_capability_ids`; update `internal/adapters/http/handlers/consent/grants_handler.go` and its tests
+- [X] T155 [R1] Rewrite migration `058_user_grant_intent` (renamed from `058_user_grant_full_intent`) so the view resolves both intents, the down guard counts intent entries, and `tests/integration/migrations/grant_intent_migration_test.go` checks parity for a Read-only intent grant
+- [X] T156 [R1] SPA: send Read-only intent for a set at its read-only preset (also for equal presets while Read-only mode is on or the stored grant holds Read-only intent), Full intent at Full, explicit IDs otherwise; show the stored intent as the preset and the Read-only note on the delegation detail (`web/src/components/consent/capabilitySelection.ts`, `DelegationSummary.tsx`, `AgentGrantDetailPage.tsx`, `web/src/types/consent.ts`) with Vitest coverage
+- [X] T157 [R3] Add `servicescope.ResolveGrant`, `NewResolvedGrant` and `ResolvedGrant` (`internal/domain/servicescope/resolved_grant.go`); make `Cover` and `Evaluate` accept only a `ResolvedGrant`; switch token exchange, `consent.CheckConsent`, `consent.Service` read paths, `servicescope.Evaluator` and the memory adapter to it
+- [X] T158 [R5] Add `ResolvedGrant.Validity` with one check order and use it in token exchange, coverage and `CheckConsent`; test that a missing mandatory capability invalidates every set of the grant
+- [X] T159 [R7] Remove the Consent Granularity derivation from the memory and PostgreSQL agent repositories, reject an agent without a valid value, and give test fixtures explicit values
+- [X] T160 [Naming] Rename `EffectiveWithinRequirements` to `capability.Offered`, `IsFullSelection` to `capability.EqualsOffered` and `consent.SetSelection` to `consent.SetGrantRequest`; list only Offered Capabilities in `covering_capabilities`
+- [X] T161 [R6] Add `tests/e2e/capability_authorize_journey_test.go`: OAuth2 authorize → code → token for Full intent (also after widening), custom and Read-only intent grants; consent redirect after a write capability becomes mandatory and after Full intent widens to unconnected Zoom
+- [X] T162 [R6] Send the Playwright Read-only grant of US1.2 through the ExtProc gateway in `tests/e2e/frontend/capability_selection_test.go`: a read tool is forwarded, a write tool is denied
+- [X] T163 [R2, R4, R5] Update the ADR (Supersedes in part of § 1/`057`, decisions 1, 2, 4, 5, 7, 8, invariants, alternatives), spec (clarifications 2026-12-07, FR-004, FR-008, FR-011–FR-013, FR-015), plan.md, data-model.md, contracts, `ARCHITECTURE.md`, `AGENTS.md` and `docs/concepts/delegation-and-consent.md`
+
+---
+
 ## 🔒 Phase N: Constitution Compliance Verification [MANDATORY COMPLIANCE SECTION]
 
 **Purpose**: Verify constitution requirements and feature-scope compliance.
@@ -614,6 +632,7 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 - **US5** (T098–T108): after Phase 2.5. T107 extends `DelegationSummary.tsx` from T094. The backend part (T098–T106) does not depend on US1–US4.
 - **US6** (T109–T111): after US1 (T078) and US4 (T095, T096).
 - **Finishing** (T112–T114) and **Phase N** (T115–T152): after all stories.
+- **Architecture review follow-up** (T153–T163): after the review of PR #650; Phase N re-runs over it.
 
 ### User Story Dependencies
 

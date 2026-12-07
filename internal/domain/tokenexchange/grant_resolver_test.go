@@ -197,7 +197,7 @@ func TestResolveGrantCoverage_CapabilityResolutionFailureIsServerError(t *testin
 func TestResolveGrantCoverage_ResolvesFullIntentBeforeCoverage(t *testing.T) {
 	t.Parallel()
 	f := newCapabilityCoverageFixture()
-	f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Full: true}}
+	f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Intent: storagedomain.GrantIntentFull}}
 
 	scopes, defs, detail, err := f.resolve(t)
 
@@ -205,7 +205,7 @@ func TestResolveGrantCoverage_ResolvesFullIntentBeforeCoverage(t *testing.T) {
 	assert.Equal(t, DetailNone, detail)
 	assert.Equal(t, map[id.ServiceID][]string{f.serviceID: {"admin", "read", "write"}}, scopes)
 	assert.Contains(t, defs, f.admin.ID)
-	assert.Equal(t, []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Full: true,
+	assert.Equal(t, []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Intent: storagedomain.GrantIntentFull,
 		GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.edit.ID, f.admin.ID}}}, f.grant.GrantedPermissionSets)
 }
 
@@ -213,7 +213,7 @@ func TestResolveGrantCoverage_FullIntentFollowsTheAgentEntry(t *testing.T) {
 	t.Parallel()
 	f := newCapabilityCoverageFixture()
 	f.agent.PermissionSets[0].Capabilities = []storagedomain.CapabilityEntry{{CapabilityID: f.view.ID, RequirementType: storagedomain.RequirementTypeMandatory}}
-	f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Full: true}}
+	f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: f.setID, Intent: storagedomain.GrantIntentFull}}
 
 	scopes, _, detail, err := f.resolve(t)
 

@@ -79,7 +79,7 @@ func TestCreateGrant_CapabilityModelKeepsRequestAndResponseShape(t *testing.T) {
 
 	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
 	require.NotNil(t, captured)
-	assert.Equal(t, []consent.SetSelection{
+	assert.Equal(t, []consent.SetGrantRequest{
 		{PermissionSetID: firstSet, IncludedServiceIDs: []id.ServiceID{serviceA}},
 		{PermissionSetID: secondSet, IncludedServiceIDs: []id.ServiceID{serviceC, serviceB}},
 	}, captured.GrantedPermissionSets, "sets are sorted and each set's included services pass through as submitted")
@@ -186,7 +186,7 @@ func TestGetAgentDetail_CapabilityModelKeepsServiceScopesShape(t *testing.T) {
 	service := &mockAgentDetailService{
 		getAgentConsentDetailFunc: func(context.Context, id.AgentID, id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
-				Agent:               &storage.Agent{ID: agentID, DisplayName: "Agent"},
+				Agent:               &storage.Agent{ID: agentID, DisplayName: "Agent", ConsentGranularity: storage.ConsentGranularityServices},
 				ServiceRequirements: []consent.ServiceRequirementStatus{},
 				ResolvedPermissionSets: []consent.ResolvedPermissionSetEntry{{
 					PermissionSet:   &storage.PermissionSet{ID: setID, Name: "Engineering", Description: "Engineering access"},

@@ -74,8 +74,7 @@ const accounts = () => screen.getByRole('region', { name: 'Connected accounts' }
 describe('DelegationSummary', () => {
   it('summarises granted capabilities by group, the derived preset and what was not granted', () => {
     renderSummary({
-      full: false,
-      granted_capability_ids: ['view-events', 'edit-events', 'view-files', 'read-messages'],
+      resolved_capability_ids: ['view-events', 'edit-events', 'view-files', 'read-messages'],
     });
     const summary = setSummary();
     expect(within(summary).getByRole('heading', { level: 3, name: 'Google Workspace' })).toBeInTheDocument();
@@ -97,22 +96,31 @@ describe('DelegationSummary', () => {
   });
 
   it('lists connected accounts in their own section', () => {
-    renderSummary({ full: true, granted_capability_ids: allEight });
+    renderSummary({ intent: 'full', resolved_capability_ids: allEight });
     const list = accounts();
     expect(within(list).getByText('Google')).toBeInTheDocument();
     expect(within(list).getByText('Connected')).toBeInTheDocument();
     expect(within(setSummary()).queryByText('Google')).not.toBeInTheDocument();
   });
 
+  it('shows Read-only with a note for Read-only intent, even when every capability is granted', () => {
+    renderSummary({ intent: 'read_only', resolved_capability_ids: allEight });
+    expect(within(setSummary()).getByText('Read-only')).toBeInTheDocument();
+    expect(
+      within(setSummary()).getByText('Read-only. New write capabilities need your approval'),
+    ).toBeInTheDocument();
+    expect(within(setSummary()).queryByText(/Fixed at approval/)).not.toBeInTheDocument();
+  });
+
   it('shows Full without a note for Full intent', () => {
-    renderSummary({ full: true, granted_capability_ids: allEight });
+    renderSummary({ intent: 'full', resolved_capability_ids: allEight });
     expect(within(setSummary()).getByText('Full')).toBeInTheDocument();
     expect(screen.queryByText(/Fixed at approval/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('not-granted')).not.toBeInTheDocument();
   });
 
   it('shows Full with the fixed-at-approval note for an explicit entry equal to the Full preset', () => {
-    renderSummary({ full: false, granted_capability_ids: allEight });
+    renderSummary({ resolved_capability_ids: allEight });
     expect(within(setSummary()).getByText('Full')).toBeInTheDocument();
     expect(
       screen.getByText('Fixed at approval. New capabilities need your approval'),
@@ -121,7 +129,7 @@ describe('DelegationSummary', () => {
 
   it('shows Custom with the added capability under Not granted once the agent offers more', () => {
     renderSummary(
-      { full: false, granted_capability_ids: allEight },
+      { resolved_capability_ids: allEight },
       { capabilities: [...offers, cap('manage-spaces', 'Manage spaces', 'Chat', false)] },
     );
     expect(within(setSummary()).getByText('Custom')).toBeInTheDocument();
@@ -133,7 +141,7 @@ describe('DelegationSummary', () => {
     const onLogin = vi.fn();
     const withZoom = [...offers, cap('join-meetings', 'Join meetings', 'Meetings', false, 'optional', [zoom])];
     renderSummary(
-      { full: true, granted_capability_ids: withZoom.map((offer) => offer.id) },
+      { intent: 'full', resolved_capability_ids: withZoom.map((offer) => offer.id) },
       { capabilities: withZoom, onLogin },
     );
     const zoomItem = within(accounts()).getByText('Zoom').closest('li')!;

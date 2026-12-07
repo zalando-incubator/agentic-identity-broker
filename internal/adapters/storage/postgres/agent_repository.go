@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	"strings"
 
 	"github.com/lib/pq"
@@ -117,6 +116,10 @@ func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) (err
 	ctx, endSpan := startStorageSpan(ctx, "storage.create.agent", "CreateAgent")
 	defer func() { endSpan(err) }()
 
+	if err := requireConsentGranularity("CreateAgent", agent); err != nil {
+		return err
+	}
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError(
 			"CreateAgent",
@@ -218,7 +221,7 @@ func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) (err
 		agent.GovernanceURL, agent.UserDocumentationURL, agent.AgentInterfaceURL,
 		serviceReqsJSON, permissionSetsJSON, pq.Array(emptyIfNil(agent.RedirectURIs)),
 		pq.Array(emptyIfNil(agent.AllowedScopes)), labelsJSON, annotationsJSON, agent.CreatedAt, agent.UpdatedAt,
-		consentGranularity(agent),
+		agent.ConsentGranularity,
 	)
 	if err != nil {
 		if mapped := mapAgentExternalIDError("CreateAgent", err); mapped != nil {
@@ -435,6 +438,10 @@ func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) (err
 	ctx, endSpan := startStorageSpan(ctx, "storage.update.agent", "UpdateAgent")
 	defer func() { endSpan(err) }()
 
+	if err := requireConsentGranularity("UpdateAgent", agent); err != nil {
+		return err
+	}
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError(
 			"UpdateAgent",
@@ -511,7 +518,7 @@ func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) (err
 		agent.ID, agent.CanonicalID, agent.ClientID, agent.ExternalID, agent.DisplayName, agent.Description,
 		agent.GovernanceURL, agent.UserDocumentationURL, agent.AgentInterfaceURL, serviceReqsJSON, permissionSetsJSON,
 		pq.Array(emptyIfNil(agent.RedirectURIs)), pq.Array(emptyIfNil(agent.AllowedScopes)), labelsJSON, annotationsJSON, agent.UpdatedAt,
-		consentGranularity(agent),
+		agent.ConsentGranularity,
 	)
 	if err != nil {
 		if mapped := mapAgentExternalIDError("UpdateAgent", err); mapped != nil {
@@ -1026,11 +1033,11 @@ func (r *AgentRepository) GetByClientURI(ctx context.Context, uri string) (_ *st
 	return agent.Copy(), nil
 }
 
-// consentGranularity returns the agent's Consent Granularity to store. A caller that writes an
-// agent without one gets the value the agents domain derives, as the memory adapter does.
-func consentGranularity(agent *storage.Agent) storage.ConsentGranularity {
-	if agent.ConsentGranularity == "" {
-		agent.ConsentGranularity = agents.DeriveConsentGranularity(agent.PermissionSets)
+// requireConsentGranularity rejects an agent without a valid Consent Granularity. The agents
+// domain service sets it before every write; the repository never derives it.
+func requireConsentGranularity(operation string, agent *storage.Agent) error {
+	if agent == nil || !agent.ConsentGranularity.Valid() {
+		return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "consent_granularity must be services or capabilities")
 	}
-	return agent.ConsentGranularity
+	return nil
 }

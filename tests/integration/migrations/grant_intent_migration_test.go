@@ -12,14 +12,15 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
 
-// fullIntentSeed (migration 057 schema) holds four capabilities in two sets and Full-intent
+// intentSeed (migration 057 schema) holds four capabilities in two sets and Full intent
 // grants for: an agent entry without a capability list, one with a list, an agent whose
 // service requirements exclude one capability's service, and an agent that no longer declares
-// the set. Grant ...405 is explicit.
-const fullIntentSeed = `
+// the set. Grant ...405 is explicit and grant ...406 holds Read-only intent.
+const intentSeed = `
 INSERT INTO thirdparty_oauth2_services (id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes) VALUES
 	('58000000-0000-0000-0000-000000000001', 'google-workspace', 'Google', 'g', decode('0102', 'hex'), 'stored', 'standard', 'https://google.example.test', '[]'),
 	('58000000-0000-0000-0000-000000000002', 'slack', 'Slack', 's', decode('0102', 'hex'), 'stored', 'standard', 'https://slack.example.test', '[]'),
@@ -57,15 +58,17 @@ INSERT INTO agents (id, display_name, description, permission_sets, service_requ
 	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000201","requirement_type":"optional"}]', NULL);
 INSERT INTO user_grants (id, principal, agent_id, granted_permission_sets) VALUES
 	('58000000-0000-0000-0000-000000000401', 'alice@example.com', '58000000-0000-0000-0000-000000000301',
-	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000200","full":true}]'),
+	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000200","intent":"full"}]'),
 	('58000000-0000-0000-0000-000000000402', 'alice@example.com', '58000000-0000-0000-0000-000000000302',
-	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000200","full":true}]'),
+	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000200","intent":"full"}]'),
 	('58000000-0000-0000-0000-000000000403', 'alice@example.com', '58000000-0000-0000-0000-000000000303',
-	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000200","full":true}]'),
+	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000200","intent":"full"}]'),
 	('58000000-0000-0000-0000-000000000404', 'alice@example.com', '58000000-0000-0000-0000-000000000304',
-	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000200","full":true},{"permission_set_id":"58000000-0000-0000-0000-000000000201","full":true}]'),
+	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000200","intent":"full"},{"permission_set_id":"58000000-0000-0000-0000-000000000201","intent":"full"}]'),
 	('58000000-0000-0000-0000-000000000405', 'bob@example.com', '58000000-0000-0000-0000-000000000301',
-	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000200","granted_capability_ids":["58000000-0000-0000-0000-000000000101"]}]');
+	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000200","granted_capability_ids":["58000000-0000-0000-0000-000000000101"]}]'),
+	('58000000-0000-0000-0000-000000000406', 'carol@example.com', '58000000-0000-0000-0000-000000000301',
+	 '[{"permission_set_id":"58000000-0000-0000-0000-000000000200","intent":"read_only"}]');
 `
 
 // usCapabilityAddition adds Join meetings (Zoom) to Google Workspace, which the agent entry of
@@ -76,10 +79,10 @@ const usCapabilityAddition = `
 
 const includedServicesView = `SELECT grant_id::text, permission_set_id::text, service_id::text FROM user_grant_included_services ORDER BY 1, 2, 3`
 
-func seedFullIntent(t *testing.T, f *MigrationTestFramework) {
+func seedIntents(t *testing.T, f *MigrationTestFramework) {
 	t.Helper()
 	require.NoError(t, f.Up(t, 57))
-	require.NoError(t, f.ExecuteSQL(t, fullIntentSeed))
+	require.NoError(t, f.ExecuteSQL(t, intentSeed))
 }
 
 // goIncludedServices computes the view rows with the Go rule from the rows the database holds.
@@ -104,10 +107,14 @@ func goIncludedServices(t *testing.T, f *MigrationTestFramework) [][]string {
 	}
 
 	byCapability := map[id.CapabilityID]*storage.Capability{}
+	readOnly := map[string]bool{}
+	for _, row := range queryRows(t, f, `SELECT id::text, read_only::text FROM capabilities`) {
+		readOnly[row[0]] = row[1] == "true"
+	}
 	for _, row := range queryRows(t, f, `SELECT capability_id::text, service_id::text FROM capability_service_scopes ORDER BY capability_id, position`) {
 		capabilityID := id.MustParseCapabilityID(row[0])
 		if byCapability[capabilityID] == nil {
-			byCapability[capabilityID] = &storage.Capability{ID: capabilityID}
+			byCapability[capabilityID] = &storage.Capability{ID: capabilityID, ReadOnly: readOnly[row[0]]}
 		}
 		byCapability[capabilityID].ServiceScopes = append(byCapability[capabilityID].ServiceScopes,
 			storage.CapabilityServiceScope{ServiceID: id.MustParseServiceID(row[1])})
@@ -122,7 +129,7 @@ func goIncludedServices(t *testing.T, f *MigrationTestFramework) [][]string {
 		var entries []storage.GrantedPermissionSetEntry
 		require.NoError(t, json.Unmarshal([]byte(row[2]), &entries))
 		seen := map[[2]string]bool{}
-		for _, entry := range capability.ResolveGrantEntries(agents[row[1]], entries, sets, defs) {
+		for _, entry := range servicescope.NewResolvedGrant(agents[row[1]], entries, sets, defs).Entries() {
 			for _, serviceID := range capability.IncludedServices(entry.GrantedCapabilityIDs, defs) {
 				key := [2]string{entry.PermissionSetID.String(), serviceID.String()}
 				if !seen[key] {
@@ -147,7 +154,7 @@ func TestMigration058KeepsExplicitGrants(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	require.NoError(t, f.Up(t, 57))
-	require.NoError(t, f.ExecuteSQL(t, fullIntentSeed))
+	require.NoError(t, f.ExecuteSQL(t, intentSeed))
 	require.NoError(t, f.ExecuteSQL(t, `DELETE FROM user_grants WHERE id <> '58000000-0000-0000-0000-000000000405'`))
 	grantsBefore, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
@@ -161,10 +168,10 @@ func TestMigration058KeepsExplicitGrants(t *testing.T) {
 	assert.Equal(t, viewBefore, queryRows(t, f, includedServicesView))
 }
 
-func TestMigration058ViewResolvesFullIntent(t *testing.T) {
+func TestMigration058ViewResolvesIntents(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
-	seedFullIntent(t, f)
+	seedIntents(t, f)
 	require.NoError(t, f.Up(t, 58))
 
 	view := queryRows(t, f, includedServicesView)
@@ -176,8 +183,9 @@ func TestMigration058ViewResolvesFullIntent(t *testing.T) {
 		{"58000000-0000-0000-0000-000000000403", "58000000-0000-0000-0000-000000000200", "58000000-0000-0000-0000-000000000001"},
 		{"58000000-0000-0000-0000-000000000404", "58000000-0000-0000-0000-000000000201", "58000000-0000-0000-0000-000000000003"},
 		{"58000000-0000-0000-0000-000000000405", "58000000-0000-0000-0000-000000000200", "58000000-0000-0000-0000-000000000001"},
+		{"58000000-0000-0000-0000-000000000406", "58000000-0000-0000-0000-000000000200", "58000000-0000-0000-0000-000000000001"},
 	}, view)
-	assert.Equal(t, goIncludedServices(t, f), view, "the view and capability.ResolveGrantEntries agree")
+	assert.Equal(t, goIncludedServices(t, f), view, "the view and servicescope.ResolveGrant agree")
 
 	require.NoError(t, f.ExecuteSQL(t, usCapabilityAddition))
 	widened := queryRows(t, f, includedServicesView)
@@ -185,13 +193,17 @@ func TestMigration058ViewResolvesFullIntent(t *testing.T) {
 		"a Full grant widens when a capability is added to a set its agent entry does not list")
 	assert.NotContains(t, widened, []string{"58000000-0000-0000-0000-000000000405", "58000000-0000-0000-0000-000000000200", "58000000-0000-0000-0000-000000000003"},
 		"an explicit grant does not widen")
+	assert.Contains(t, widened, []string{"58000000-0000-0000-0000-000000000406", "58000000-0000-0000-0000-000000000200", "58000000-0000-0000-0000-000000000003"},
+		"a Read-only grant widens to an added read-only capability")
+	assert.NotContains(t, widened, []string{"58000000-0000-0000-0000-000000000406", "58000000-0000-0000-0000-000000000200", "58000000-0000-0000-0000-000000000002"},
+		"a Read-only grant never resolves to a write capability")
 	assert.Equal(t, goIncludedServices(t, f), widened)
 }
 
-func TestMigration058DownRefusesFullIntent(t *testing.T) {
+func TestMigration058DownRefusesIntents(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
-	seedFullIntent(t, f)
+	seedIntents(t, f)
 	require.NoError(t, f.Up(t, 58))
 	grantsBefore, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
@@ -200,7 +212,7 @@ func TestMigration058DownRefusesFullIntent(t *testing.T) {
 	err = f.Down(t, 57)
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "migration 058 down refused: 5 grant entr(y/ies) hold Full intent")
+	assert.Contains(t, err.Error(), "migration 058 down refused: 6 grant entr(y/ies) hold an intent")
 	assert.NotContains(t, err.Error(), "alice@example.com", "the refusal names no principal")
 	require.NoError(t, f.Force(t, 58))
 	version, dirty, err := f.Version(t)
@@ -216,7 +228,7 @@ func TestMigration058DownRefusesFullIntent(t *testing.T) {
 func TestMigration058DownUpRoundTrip(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
-	seedFullIntent(t, f)
+	seedIntents(t, f)
 	require.NoError(t, f.ExecuteSQL(t, `DELETE FROM user_grants WHERE id <> '58000000-0000-0000-0000-000000000405'`))
 	require.NoError(t, f.Up(t, 58))
 	definition058, err := f.QuerySQL(t, `SELECT pg_get_viewdef('user_grant_included_services')`)

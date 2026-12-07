@@ -520,7 +520,7 @@ var _ = Describe("Capability Policy journey for a narrowed grant", Label("grant-
 
 		BeforeEach(func() {
 			j = newWorkspaceJourney()
-			resp := j.selectCapabilities(map[string]any{"full": true})
+			resp := j.selectCapabilities(map[string]any{"intent": "full"})
 			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
 			Expect(j.grantedCanonicalIDs(fixtures.GoogleMCPResource)).NotTo(ContainElement(fixtures.CapabilityGoogleChatSpaces))
 		})
@@ -545,8 +545,8 @@ var _ = Describe("Capability Policy journey for a narrowed grant", Label("grant-
 			Expect(j.permitScopes(fixtures.GoogleMCPResource)).To(ContainElement(fixtures.GoogleChatSpacesScope), "the next exchange requests chat.spaces")
 			Expect(j.grantedCanonicalIDs(fixtures.GoogleMCPResource)).To(ContainElement(fixtures.CapabilityGoogleChatSpaces))
 			selection := j.grantSelections()[j.workspace.ID]
-			Expect(selection.Full).To(BeTrue())
-			Expect(selection.GrantedCapabilityIDs).To(ContainElement(j.capabilityIDs(fixtures.CapabilityGoogleChatSpaces)[0]),
+			Expect(selection.Intent).To(Equal("full"))
+			Expect(selection.ResolvedCapabilityIDs).To(ContainElement(j.capabilityIDs(fixtures.CapabilityGoogleChatSpaces)[0]),
 				"Alice's grant read through the end-user API lists Manage spaces")
 		})
 	})
@@ -592,8 +592,8 @@ var _ = Describe("Capability Policy journey for a narrowed grant", Label("grant-
 			j.agentID = j.createAgent(j.agent)
 			j.subjectToken = j.sign(map[string]any{"sub": j.user.String(), "azp": j.agentID.String()})
 			resp := j.userRequest(http.MethodPost, "/api/consent/agents/"+j.agentID.String()+"/grants", map[string]any{"granted_permission_sets": map[string]any{
-				ops["github-repositories"].ID: map[string]any{"full": true},
-				ops["incident-timeline"].ID:   map[string]any{"full": true},
+				ops["github-repositories"].ID: map[string]any{"intent": "full"},
+				ops["incident-timeline"].ID:   map[string]any{"intent": "full"},
 			}})
 			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
 			Expect(j.permitScopes(fixtures.PagerDutyMCPResource)).To(Equal([]string{fixtures.PagerDutyReadScope}))

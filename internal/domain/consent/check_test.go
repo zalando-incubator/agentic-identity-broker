@@ -96,7 +96,7 @@ func TestCheckConsent(t *testing.T) {
 		{name: "mandatory session repository failure is not consent", mandatory: true, sessionError: assert.AnError, want: ports.ConsentSessionLookupFailed, calls: 1, wantError: assert.AnError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			agent := &storage.Agent{ID: id.NewAgentID()}
+			agent := &storage.Agent{ID: id.NewAgentID(), ConsentGranularity: storage.ConsentGranularityServices}
 			if tc.declared {
 				agent.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID}}
 				if tc.secondSet {
@@ -197,9 +197,9 @@ func TestCheckConsentResolvesFullIntent(t *testing.T) {
 	setID := id.NewPermissionSetID()
 	catalog := capabilitytest.New()
 	catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: google}, capabilitytest.ServiceScope{ServiceID: zoom})
-	agent := &storage.Agent{ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID}}}
+	agent := &storage.Agent{ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID}}, ConsentGranularity: storage.ConsentGranularityServices}
 	grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, Principal: principal,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, Full: true}}}
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, Intent: storage.GrantIntentFull}}}
 	usable := &storage.UserSession{Scope: []string{"read"}}
 
 	t.Run("a service Full now resolves to needs a login, not new consent", func(t *testing.T) {
@@ -216,7 +216,7 @@ func TestCheckConsentResolvesFullIntent(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, ports.ConsentReady, got.Reason)
 		require.Len(t, got.GrantedPermissionSets, 1)
-		assert.True(t, got.GrantedPermissionSets[0].Full)
+		assert.Equal(t, storage.GrantIntentFull, got.GrantedPermissionSets[0].Intent)
 		assert.Equal(t, []id.CapabilityID{catalog.ID(setID, google), catalog.ID(setID, zoom)}, got.GrantedPermissionSets[0].GrantedCapabilityIDs)
 		assert.Empty(t, grant.GrantedPermissionSets[0].GrantedCapabilityIDs, "the stored grant is not changed")
 	})
@@ -228,7 +228,7 @@ func TestCheckConsentMandatoryCapabilityMissing(t *testing.T) {
 	setID := id.NewPermissionSetID()
 	catalog := capabilitytest.New()
 	catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: google}, capabilitytest.ServiceScope{ServiceID: zoom})
-	agent := &storage.Agent{ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID,
+	agent := &storage.Agent{ConsentGranularity: storage.ConsentGranularityServices, ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID,
 		Capabilities: []storage.CapabilityEntry{
 			{CapabilityID: catalog.ID(setID, google), RequirementType: storage.RequirementTypeOptional},
 			{CapabilityID: catalog.ID(setID, zoom), RequirementType: storage.RequirementTypeMandatory},

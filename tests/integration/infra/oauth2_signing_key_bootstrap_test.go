@@ -330,12 +330,13 @@ func createCIMDIntegrationService(t *testing.T, store *storageadapter.Adapter) {
 func newLocalIntegrationAgent() *domstorage.Agent {
 	now := time.Now().UTC()
 	return &domstorage.Agent{
-		ID:           id.NewAgentID(),
-		DisplayName:  "HA test agent",
-		Description:  "Agent used to verify cross-replica signing-key bootstrap",
-		RedirectURIs: []string{"https://client.example.com/callback"},
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ConsentGranularity: domstorage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		DisplayName:        "HA test agent",
+		Description:        "Agent used to verify cross-replica signing-key bootstrap",
+		RedirectURIs:       []string{"https://client.example.com/callback"},
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 }
 

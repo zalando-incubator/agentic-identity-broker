@@ -90,7 +90,7 @@ func TestAgentDetailRequestedServices(t *testing.T) {
 	icon := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>`
 	mockService := &mockConsentService{
 		getAgentConsentDetailFunc: func(context.Context, id.AgentID, id.Principal) (*consent.AgentConsentDetail, error) {
-			return &consent.AgentConsentDetail{Agent: &storage.Agent{ID: agentID, DisplayName: "Data Analysis Assistant"}}, nil
+			return &consent.AgentConsentDetail{Agent: &storage.Agent{ID: agentID, DisplayName: "Data Analysis Assistant", ConsentGranularity: storage.ConsentGranularityServices}}, nil
 		},
 		requestedServiceCoverageFunc: func(_ context.Context, _ id.Principal, _ id.AgentID, ids []id.ServiceID) ([]consent.RequestedServiceStatus, error) {
 			require.Equal(t, []id.ServiceID{serviceID}, ids)

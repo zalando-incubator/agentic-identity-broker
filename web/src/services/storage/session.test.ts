@@ -157,7 +157,7 @@ describe('consent selection session storage', () => {
       'd0000000-0000-4000-8000-000000000008',
       JSON.stringify({
         expiresAt: testTime.getTime() + recordLifetimeMilliseconds,
-        capabilitySelections: { 'permission-set-1': [{ full: true }] },
+        capabilitySelections: { 'permission-set-1': [{ intent: 'full' }] },
         serviceID,
         returnURL,
       }),

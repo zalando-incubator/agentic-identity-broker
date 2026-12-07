@@ -153,7 +153,7 @@ func TestOAuth2AuthorizeEndpoint_CIMDFetchFailuresAreDirect(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			service, agents := newCIMDIntegrationOAuth2Service(t, test.fetcher)
-			agent := &storage.Agent{ID: id.NewAgentID(), ClientURIs: []string{clientURL}, DisplayName: "CIMD Integration Agent"}
+			agent := &storage.Agent{ID: id.NewAgentID(), ClientURIs: []string{clientURL}, DisplayName: "CIMD Integration Agent", ConsentGranularity: storage.ConsentGranularityServices}
 			require.NoError(t, agents.Create(context.Background(), agent))
 			handler := &enduser.OAuth2AuthorizeHandler{Service: service}
 			query := url.Values{"client_id": {clientURL}, "redirect_uri": {"https://client.example/callback"}, "response_type": {"code"}, "state": {"test-state"}}
@@ -223,10 +223,11 @@ func TestOAuth2AuthorizeEndpoint_NoGrantRedirectsToConsent(t *testing.T) {
 
 	// Register agent
 	agent := &storage.Agent{
-		ID:           id.NewAgentID(),
-		ClientID:     ptr.To(id.NewClientID("client-1")),
-		DisplayName:  "Test Client",
-		RedirectURIs: []string{"https://client.example.com/callback"},
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		ClientID:           ptr.To(id.NewClientID("client-1")),
+		DisplayName:        "Test Client",
+		RedirectURIs:       []string{"https://client.example.com/callback"},
 	}
 	_ = agentRepo.Create(context.Background(), agent)
 
@@ -266,11 +267,12 @@ func TestOAuth2AuthorizeEndpoint_ActiveGrantRedirectsToUpstream(t *testing.T) {
 	agentID := id.NewAgentID()
 	permissionSetID := id.NewPermissionSetID()
 	agent := &storage.Agent{
-		ID:             agentID,
-		ClientID:       ptr.To(id.NewClientID("client-1")),
-		DisplayName:    "Test Client",
-		RedirectURIs:   []string{"https://client.example.com/callback"},
-		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storage.RequirementTypeOptional}},
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 agentID,
+		ClientID:           ptr.To(id.NewClientID("client-1")),
+		DisplayName:        "Test Client",
+		RedirectURIs:       []string{"https://client.example.com/callback"},
+		PermissionSets:     []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storage.RequirementTypeOptional}},
 	}
 	_ = agentRepo.Create(context.Background(), agent)
 
@@ -329,10 +331,11 @@ func TestOAuth2AuthorizeEndpoint_ExpiredGrantRedirectsToConsent(t *testing.T) {
 	// Register agent
 	agentID := id.NewAgentID()
 	agent := &storage.Agent{
-		ID:           agentID,
-		ClientID:     ptr.To(id.NewClientID("client-1")),
-		DisplayName:  "Test Client",
-		RedirectURIs: []string{"https://client.example.com/callback"},
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 agentID,
+		ClientID:           ptr.To(id.NewClientID("client-1")),
+		DisplayName:        "Test Client",
+		RedirectURIs:       []string{"https://client.example.com/callback"},
 	}
 	_ = agentRepo.Create(context.Background(), agent)
 
@@ -386,11 +389,12 @@ func TestOAuth2AuthorizeEndpoint_WithMiddleware(t *testing.T) {
 	agentID := id.NewAgentID()
 	permissionSetID := id.NewPermissionSetID()
 	agent := &storage.Agent{
-		ID:             agentID,
-		ClientID:       ptr.To(id.NewClientID("client-1")),
-		DisplayName:    "Test Client",
-		RedirectURIs:   []string{"https://client.example.com/callback"},
-		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storage.RequirementTypeOptional}},
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 agentID,
+		ClientID:           ptr.To(id.NewClientID("client-1")),
+		DisplayName:        "Test Client",
+		RedirectURIs:       []string{"https://client.example.com/callback"},
+		PermissionSets:     []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storage.RequirementTypeOptional}},
 	}
 	_ = agentRepo.Create(context.Background(), agent)
 
@@ -445,11 +449,12 @@ func TestOAuth2AuthorizeEndpoint_PKCEParametersPreserved(t *testing.T) {
 	agentID := id.NewAgentID()
 	permissionSetID := id.NewPermissionSetID()
 	agent := &storage.Agent{
-		ID:             agentID,
-		ClientID:       ptr.To(id.NewClientID("client-1")),
-		DisplayName:    "Test Client",
-		RedirectURIs:   []string{"https://client.example.com/callback"},
-		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storage.RequirementTypeOptional}},
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 agentID,
+		ClientID:           ptr.To(id.NewClientID("client-1")),
+		DisplayName:        "Test Client",
+		RedirectURIs:       []string{"https://client.example.com/callback"},
+		PermissionSets:     []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storage.RequirementTypeOptional}},
 	}
 	_ = agentRepo.Create(context.Background(), agent)
 

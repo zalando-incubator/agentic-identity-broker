@@ -47,11 +47,12 @@ func TestAgentRepository_Get_EmitsSpan(t *testing.T) {
 	// Create an agent so Get can find it
 	now := time.Now().UTC()
 	agent := &storage.Agent{
-		ClientID:    ptr.To(id.ClientID("span-test-client")),
-		DisplayName: "Span Test Agent",
-		Description: "Agent for span testing",
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ClientID:           ptr.To(id.ClientID("span-test-client")),
+		DisplayName:        "Span Test Agent",
+		Description:        "Agent for span testing",
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 	attachTestPermissionSet(t, adapter, agent)
 	err := repo.Create(ctx, agent)
@@ -96,11 +97,12 @@ func TestAgentRepository_Get_SpanResult(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	agent := &storage.Agent{
-		ClientID:    ptr.To(id.ClientID("span-result-client")),
-		DisplayName: "Span Result Agent",
-		Description: "Agent for span result testing",
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ClientID:           ptr.To(id.ClientID("span-result-client")),
+		DisplayName:        "Span Result Agent",
+		Description:        "Agent for span result testing",
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 	attachTestPermissionSet(t, adapter, agent)
 	require.NoError(t, repo.Create(ctx, agent))
@@ -212,8 +214,8 @@ func TestAgentRepository_UndecodableStoredValue(t *testing.T) {
 			repo := NewAgentRepository(adapter)
 			ctx := context.Background()
 			now := time.Now().UTC()
-			withClientID := &storage.Agent{ClientID: ptr.To(clientID), DisplayName: "Client ID", Description: "Client ID", CreatedAt: now, UpdatedAt: now}
-			withClientURI := &storage.Agent{ClientURIs: []string{clientURI}, DisplayName: "Client URI", Description: "Client URI", CreatedAt: now, UpdatedAt: now}
+			withClientID := &storage.Agent{ClientID: ptr.To(clientID), DisplayName: "Client ID", Description: "Client ID", CreatedAt: now, UpdatedAt: now, ConsentGranularity: storage.ConsentGranularityServices}
+			withClientURI := &storage.Agent{ClientURIs: []string{clientURI}, DisplayName: "Client URI", Description: "Client URI", CreatedAt: now, UpdatedAt: now, ConsentGranularity: storage.ConsentGranularityServices}
 			for _, agent := range []*storage.Agent{withClientID, withClientURI} {
 				attachTestPermissionSet(t, adapter, agent)
 				require.NoError(t, repo.Create(ctx, agent))
@@ -258,11 +260,12 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 		t.Run("successful creation", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				ClientID:    ptr.To(id.ClientID("basic-create-client-1")),
-				DisplayName: "Test Agent",
-				Description: "Test agent description",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           ptr.To(id.ClientID("basic-create-client-1")),
+				DisplayName:        "Test Agent",
+				Description:        "Test agent description",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 
 			err := createAgent(t, agent)
@@ -284,6 +287,7 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 			agentURL := "https://example.com/agent"
 
 			agent := &storage.Agent{
+				ConsentGranularity:   storage.ConsentGranularityServices,
 				ClientID:             ptr.To(id.ClientID("basic-create-client-2")),
 				ExternalID:           &externalID,
 				DisplayName:          "Test Agent 2",
@@ -310,20 +314,22 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 			now := time.Now().UTC()
 			sharedClientID := id.ClientID("basic-duplicate-client")
 			agent1 := &storage.Agent{
-				ClientID:    &sharedClientID,
-				DisplayName: "Agent 1",
-				Description: "First agent",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           &sharedClientID,
+				DisplayName:        "Agent 1",
+				Description:        "First agent",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			require.NoError(t, createAgent(t, agent1))
 
 			agent2 := &storage.Agent{
-				ClientID:    &sharedClientID,
-				DisplayName: "Agent 2",
-				Description: "Second agent",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           &sharedClientID,
+				DisplayName:        "Agent 2",
+				Description:        "Second agent",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 
 			err := createAgent(t, agent2)
@@ -334,11 +340,12 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 		t.Run("validation failure - blank client_id", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				ClientID:    ptr.To(id.ClientID("")),
-				DisplayName: "Test Agent",
-				Description: "Test description",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           ptr.To(id.ClientID("")),
+				DisplayName:        "Test Agent",
+				Description:        "Test description",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 
 			err := repo.Create(ctx, agent)
@@ -351,11 +358,12 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 		t.Run("validation failure - empty display_name", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				ClientID:    ptr.To(id.ClientID("basic-create-client-3")),
-				DisplayName: "",
-				Description: "Test description",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           ptr.To(id.ClientID("basic-create-client-3")),
+				DisplayName:        "",
+				Description:        "Test description",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 
 			err := repo.Create(ctx, agent)
@@ -369,12 +377,13 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 			now := time.Now().UTC()
 			invalidURL := "not-a-url"
 			agent := &storage.Agent{
-				ClientID:      ptr.To(id.ClientID("basic-create-client-4")),
-				DisplayName:   "Test Agent",
-				Description:   "Test description",
-				GovernanceURL: &invalidURL,
-				CreatedAt:     now,
-				UpdatedAt:     now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           ptr.To(id.ClientID("basic-create-client-4")),
+				DisplayName:        "Test Agent",
+				Description:        "Test description",
+				GovernanceURL:      &invalidURL,
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 
 			err := repo.Create(ctx, agent)
@@ -389,11 +398,12 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 		t.Run("existing agent", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				ClientID:    ptr.To(id.ClientID("basic-get-client")),
-				DisplayName: "Get Test Agent",
-				Description: "Agent for get testing",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           ptr.To(id.ClientID("basic-get-client")),
+				DisplayName:        "Get Test Agent",
+				Description:        "Agent for get testing",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 
 			require.NoError(t, createAgent(t, agent))
@@ -428,11 +438,12 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 		t.Run("returns copy prevents mutation", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				ClientID:    ptr.To(id.ClientID("basic-mutation-client")),
-				DisplayName: "Mutation Test",
-				Description: "Test mutation protection",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           ptr.To(id.ClientID("basic-mutation-client")),
+				DisplayName:        "Mutation Test",
+				Description:        "Test mutation protection",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 
 			require.NoError(t, createAgent(t, agent))
@@ -452,11 +463,12 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 		t.Run("successful update", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				ClientID:    ptr.To(id.ClientID("basic-update-client")),
-				DisplayName: "Original Name",
-				Description: "Original description",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           ptr.To(id.ClientID("basic-update-client")),
+				DisplayName:        "Original Name",
+				Description:        "Original description",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			require.NoError(t, createAgent(t, agent))
 
@@ -476,11 +488,12 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 		t.Run("update with client_id change", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				ClientID:    ptr.To(id.ClientID("basic-update-original-client-id")),
-				DisplayName: "Test Agent",
-				Description: "Test description",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           ptr.To(id.ClientID("basic-update-original-client-id")),
+				DisplayName:        "Test Agent",
+				Description:        "Test description",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			require.NoError(t, createAgent(t, agent))
 
@@ -498,12 +511,13 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 		t.Run("update non-existent agent", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				ID:          id.MustParseAgentID("00000000-0000-0000-0000-000000000002"),
-				ClientID:    ptr.To(id.ClientID("basic-update-missing-client")),
-				DisplayName: "Test Agent",
-				Description: "Test description",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.MustParseAgentID("00000000-0000-0000-0000-000000000002"),
+				ClientID:           ptr.To(id.ClientID("basic-update-missing-client")),
+				DisplayName:        "Test Agent",
+				Description:        "Test description",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 
 			attachTestPermissionSet(t, adapter, agent)
@@ -518,20 +532,22 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 			now := time.Now().UTC()
 			sharedClientID := id.ClientID("basic-update-shared-client")
 			agent1 := &storage.Agent{
-				ClientID:    &sharedClientID,
-				DisplayName: "Agent 1",
-				Description: "First agent",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           &sharedClientID,
+				DisplayName:        "Agent 1",
+				Description:        "First agent",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			require.NoError(t, createAgent(t, agent1))
 
 			agent2 := &storage.Agent{
-				ClientID:    ptr.To(id.ClientID("basic-update-second-client")),
-				DisplayName: "Agent 2",
-				Description: "Second agent",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           ptr.To(id.ClientID("basic-update-second-client")),
+				DisplayName:        "Agent 2",
+				Description:        "Second agent",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			require.NoError(t, createAgent(t, agent2))
 
@@ -547,11 +563,12 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 		t.Run("validation failure on update", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				ClientID:    ptr.To(id.ClientID("basic-update-validation-client")),
-				DisplayName: "Test Agent",
-				Description: "Test description",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           ptr.To(id.ClientID("basic-update-validation-client")),
+				DisplayName:        "Test Agent",
+				Description:        "Test description",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			require.NoError(t, createAgent(t, agent))
 
@@ -568,11 +585,12 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 		t.Run("successful deletion", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				ClientID:    ptr.To(id.ClientID("basic-delete-client")),
-				DisplayName: "Delete Test Agent",
-				Description: "Agent for delete testing",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           ptr.To(id.ClientID("basic-delete-client")),
+				DisplayName:        "Delete Test Agent",
+				Description:        "Agent for delete testing",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			require.NoError(t, createAgent(t, agent))
 
@@ -618,11 +636,12 @@ func TestAgentRepository_CIMD(t *testing.T) {
 		t.Run("round-trip through Create and Get", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				DisplayName: "CIMD Create/Get Agent",
-				Description: "Tests ClientURIs round-trip",
-				ClientURIs:  []string{"https://example.com/client1"},
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				DisplayName:        "CIMD Create/Get Agent",
+				Description:        "Tests ClientURIs round-trip",
+				ClientURIs:         []string{"https://example.com/client1"},
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			attachTestPermissionSet(t, adapter, agent)
 			require.NoError(t, repo.Create(ctx, agent))
@@ -635,11 +654,12 @@ func TestAgentRepository_CIMD(t *testing.T) {
 		t.Run("round-trip through Create and List", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				DisplayName: "CIMD List Agent",
-				Description: "Tests ClientURIs in List",
-				ClientURIs:  []string{"https://example.com/list-client1"},
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				DisplayName:        "CIMD List Agent",
+				Description:        "Tests ClientURIs in List",
+				ClientURIs:         []string{"https://example.com/list-client1"},
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			attachTestPermissionSet(t, adapter, agent)
 			require.NoError(t, repo.Create(ctx, agent))
@@ -660,11 +680,12 @@ func TestAgentRepository_CIMD(t *testing.T) {
 		t.Run("round-trip through Update and Get", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				DisplayName: "CIMD Update Agent",
-				Description: "Tests ClientURIs update",
-				ClientURIs:  []string{"https://example.com/update-original"},
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				DisplayName:        "CIMD Update Agent",
+				Description:        "Tests ClientURIs update",
+				ClientURIs:         []string{"https://example.com/update-original"},
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			attachTestPermissionSet(t, adapter, agent)
 			require.NoError(t, repo.Create(ctx, agent))
@@ -682,11 +703,12 @@ func TestAgentRepository_CIMD(t *testing.T) {
 			now := time.Now().UTC()
 			clientID := id.ClientID("proxy-getclientid-client")
 			agent := &storage.Agent{
-				ClientID:    &clientID,
-				DisplayName: "Proxy GetByClientID Agent",
-				Description: "Tests GetByClientID returns empty ClientURIs for proxy agents",
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ClientID:           &clientID,
+				DisplayName:        "Proxy GetByClientID Agent",
+				Description:        "Tests GetByClientID returns empty ClientURIs for proxy agents",
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			attachTestPermissionSet(t, adapter, agent)
 			require.NoError(t, repo.Create(ctx, agent))
@@ -701,11 +723,12 @@ func TestAgentRepository_CIMD(t *testing.T) {
 		t.Run("returns agent with ClientURIs populated", func(t *testing.T) {
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				DisplayName: "CIMD GetByClientURI Agent",
-				Description: "Tests GetByClientURI",
-				ClientURIs:  []string{"https://example.com/lookup-uri"},
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				DisplayName:        "CIMD GetByClientURI Agent",
+				Description:        "Tests GetByClientURI",
+				ClientURIs:         []string{"https://example.com/lookup-uri"},
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			attachTestPermissionSet(t, adapter, agent)
 			require.NoError(t, repo.Create(ctx, agent))
@@ -728,21 +751,23 @@ func TestAgentRepository_CIMD(t *testing.T) {
 			now := time.Now().UTC()
 			sharedURI := "https://example.com/conflict-uri"
 			agent1 := &storage.Agent{
-				DisplayName: "Conflict Agent 1",
-				Description: "Agent with the URI that will conflict",
-				ClientURIs:  []string{sharedURI},
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				DisplayName:        "Conflict Agent 1",
+				Description:        "Agent with the URI that will conflict",
+				ClientURIs:         []string{sharedURI},
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			attachTestPermissionSet(t, adapter, agent1)
 			require.NoError(t, repo.Create(ctx, agent1))
 
 			agent2 := &storage.Agent{
-				DisplayName: "Conflict Agent 2",
-				Description: "Agent that conflicts on URI",
-				ClientURIs:  []string{sharedURI},
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				DisplayName:        "Conflict Agent 2",
+				Description:        "Agent that conflicts on URI",
+				ClientURIs:         []string{sharedURI},
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			attachTestPermissionSet(t, adapter, agent2)
 			err := repo.Create(ctx, agent2)
@@ -763,21 +788,23 @@ func TestAgentRepository_CIMD(t *testing.T) {
 			uri1 := "https://example.com/update-conflict-uri1"
 			uri2 := "https://example.com/update-conflict-uri2"
 			agentA := &storage.Agent{
-				DisplayName: "Update Conflict Agent A",
-				Description: "Holds URI1 permanently",
-				ClientURIs:  []string{uri1},
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				DisplayName:        "Update Conflict Agent A",
+				Description:        "Holds URI1 permanently",
+				ClientURIs:         []string{uri1},
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			attachTestPermissionSet(t, adapter, agentA)
 			require.NoError(t, repo.Create(ctx, agentA))
 
 			agentB := &storage.Agent{
-				DisplayName: "Update Conflict Agent B",
-				Description: "Tries to steal URI1 on update",
-				ClientURIs:  []string{uri2},
-				CreatedAt:   now,
-				UpdatedAt:   now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				DisplayName:        "Update Conflict Agent B",
+				Description:        "Tries to steal URI1 on update",
+				ClientURIs:         []string{uri2},
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			attachTestPermissionSet(t, adapter, agentB)
 			require.NoError(t, repo.Create(ctx, agentB))
@@ -804,12 +831,13 @@ func TestAgentRepository_CIMD(t *testing.T) {
 			}
 			now := time.Now().UTC()
 			agent := &storage.Agent{
-				DisplayName:  "Native CIMD Agent",
-				Description:  "Tests private-use redirect URI persistence",
-				ClientURIs:   []string{"https://example.com/native-client"},
-				RedirectURIs: redirectURIs,
-				CreatedAt:    now,
-				UpdatedAt:    now,
+				ConsentGranularity: storage.ConsentGranularityServices,
+				DisplayName:        "Native CIMD Agent",
+				Description:        "Tests private-use redirect URI persistence",
+				ClientURIs:         []string{"https://example.com/native-client"},
+				RedirectURIs:       redirectURIs,
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			attachTestPermissionSet(t, adapter, agent)
 			require.NoError(t, repo.Create(ctx, agent))
@@ -877,33 +905,36 @@ func TestAgentRepository_List(t *testing.T) {
 
 		// Create multiple agents
 		agent1 := &storage.Agent{
-			ClientID:    ptr.To(id.ClientID("list-client-1")),
-			DisplayName: "Agent 1",
-			Description: "First agent",
-			CreatedAt:   now,
-			UpdatedAt:   now,
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ClientID:           ptr.To(id.ClientID("list-client-1")),
+			DisplayName:        "Agent 1",
+			Description:        "First agent",
+			CreatedAt:          now,
+			UpdatedAt:          now,
 		}
 		attachTestPermissionSet(t, adapter, agent1)
 		err = repo.Create(ctx, agent1)
 		require.NoError(t, err)
 
 		agent2 := &storage.Agent{
-			ClientID:    ptr.To(id.ClientID("list-client-2")),
-			DisplayName: "Agent 2",
-			Description: "Second agent",
-			CreatedAt:   now.Add(1 * time.Second),
-			UpdatedAt:   now.Add(1 * time.Second),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ClientID:           ptr.To(id.ClientID("list-client-2")),
+			DisplayName:        "Agent 2",
+			Description:        "Second agent",
+			CreatedAt:          now.Add(1 * time.Second),
+			UpdatedAt:          now.Add(1 * time.Second),
 		}
 		attachTestPermissionSet(t, adapter, agent2)
 		err = repo.Create(ctx, agent2)
 		require.NoError(t, err)
 
 		agent3 := &storage.Agent{
-			ClientID:    ptr.To(id.ClientID("list-client-3")),
-			DisplayName: "Agent 3",
-			Description: "Third agent",
-			CreatedAt:   now.Add(2 * time.Second),
-			UpdatedAt:   now.Add(2 * time.Second),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ClientID:           ptr.To(id.ClientID("list-client-3")),
+			DisplayName:        "Agent 3",
+			Description:        "Third agent",
+			CreatedAt:          now.Add(2 * time.Second),
+			UpdatedAt:          now.Add(2 * time.Second),
 		}
 		attachTestPermissionSet(t, adapter, agent3)
 		err = repo.Create(ctx, agent3)
@@ -923,11 +954,12 @@ func TestAgentRepository_List(t *testing.T) {
 	t.Run("returns copies prevent mutation", func(t *testing.T) {
 		now := time.Now().UTC()
 		agent := &storage.Agent{
-			ClientID:    ptr.To(id.ClientID("list-mutation-client")),
-			DisplayName: "Mutation Test",
-			Description: "Test mutation protection",
-			CreatedAt:   now,
-			UpdatedAt:   now,
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ClientID:           ptr.To(id.ClientID("list-mutation-client")),
+			DisplayName:        "Mutation Test",
+			Description:        "Test mutation protection",
+			CreatedAt:          now,
+			UpdatedAt:          now,
 		}
 
 		attachTestPermissionSet(t, adapter, agent)
@@ -961,7 +993,7 @@ func TestAgentRepository_ExternalIDFormat(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 	repo := NewAgentRepository(adapter)
-	valid := &storage.Agent{DisplayName: "Valid", Description: "Definition", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	valid := &storage.Agent{DisplayName: "Valid", Description: "Definition", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(), ConsentGranularity: storage.ConsentGranularityServices}
 	attachTestPermissionSet(t, adapter, valid)
 	require.NoError(t, repo.Create(ctx, valid))
 	before, err := repo.Get(ctx, valid.ID)
@@ -993,7 +1025,8 @@ func TestAgentRepository_GetByExternalID(t *testing.T) {
 	newAgent := func(t *testing.T, name string, externalID *id.ExternalID) *storage.Agent {
 		t.Helper()
 		agent := &storage.Agent{
-			ExternalID: externalID, DisplayName: name, Description: "External ID lookup test",
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ExternalID:         externalID, DisplayName: name, Description: "External ID lookup test",
 			CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 		}
 		attachTestPermissionSet(t, adapter, agent)
@@ -1024,7 +1057,8 @@ func TestAgentRepository_GetByExternalID(t *testing.T) {
 		canonical := "canonical-only"
 		clientID := id.ClientID("client-only")
 		withoutExternalID := &storage.Agent{
-			CanonicalID: &canonical, ClientID: &clientID, DisplayName: "No external ID", Description: "Other identifiers",
+			ConsentGranularity: storage.ConsentGranularityServices,
+			CanonicalID:        &canonical, ClientID: &clientID, DisplayName: "No external ID", Description: "Other identifiers",
 			CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 		}
 		attachTestPermissionSet(t, adapter, withoutExternalID)
@@ -1096,9 +1130,10 @@ func TestAgentRepository_PermissionSets_RoundTrip(t *testing.T) {
 	now := time.Now().UTC()
 	psRoundtripClientID := id.ClientID("ps-roundtrip-client")
 	agent := &storage.Agent{
-		ClientID:    &psRoundtripClientID,
-		DisplayName: "Permission Sets Round-trip",
-		Description: "Agent to verify permission_sets persistence",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ClientID:           &psRoundtripClientID,
+		DisplayName:        "Permission Sets Round-trip",
+		Description:        "Agent to verify permission_sets persistence",
 		PermissionSets: []storage.AgentPermissionSetEntry{
 			{PermissionSetID: psID1, RequirementType: storage.RequirementTypeMandatory},
 			{PermissionSetID: psID2, RequirementType: storage.RequirementTypeOptional},
@@ -1215,9 +1250,10 @@ func TestAgentRepository_ServiceRequirements_RoundTrip(t *testing.T) {
 		insertTestService(t, adapter, githubID)
 		insertTestService(t, adapter, gitlabID)
 		agent := &storage.Agent{
-			ClientID:    &clientID,
-			DisplayName: "Service Requirements Round-trip",
-			Description: "Agent to verify service requirement persistence",
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ClientID:           &clientID,
+			DisplayName:        "Service Requirements Round-trip",
+			Description:        "Agent to verify service requirement persistence",
 			ServiceRequirements: []storage.ServiceRequirement{
 				{
 					ServiceID:       githubID,
@@ -1258,9 +1294,10 @@ func TestAgentRepository_ServiceRequirements_RoundTrip(t *testing.T) {
 		insertTestService(t, adapter, githubID)
 		insertTestService(t, adapter, slackID)
 		agent := &storage.Agent{
-			ClientID:    &clientID,
-			DisplayName: "Service Requirements Update",
-			Description: "Agent to verify service requirement replacement",
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ClientID:           &clientID,
+			DisplayName:        "Service Requirements Update",
+			Description:        "Agent to verify service requirement replacement",
 			ServiceRequirements: []storage.ServiceRequirement{
 				{
 					ServiceID:       githubID,
@@ -1298,10 +1335,11 @@ func TestAgentRepository_ServiceRequirements_RoundTrip(t *testing.T) {
 		now := time.Now().UTC()
 		clientID := id.ClientID("sr-missing-service-client")
 		agent := &storage.Agent{
-			ID:          id.NewAgentID(),
-			ClientID:    &clientID,
-			DisplayName: "Missing Service Requirement",
-			Description: "Must not persist when its service is missing",
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientID:           &clientID,
+			DisplayName:        "Missing Service Requirement",
+			Description:        "Must not persist when its service is missing",
 			ServiceRequirements: []storage.ServiceRequirement{{
 				ServiceID: id.NewServiceID(), RequirementType: storage.RequirementTypeMandatory, RequiredScopes: []string{"read"},
 			}},
@@ -1326,11 +1364,12 @@ func TestAgentRepository_ServiceRequirements_RoundTrip(t *testing.T) {
 		now := time.Now().UTC()
 		clientID := id.ClientID("sr-nil-client")
 		agent := &storage.Agent{
-			ClientID:    &clientID,
-			DisplayName: "Service Requirements Nil",
-			Description: "Agent without service requirements",
-			CreatedAt:   now,
-			UpdatedAt:   now,
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ClientID:           &clientID,
+			DisplayName:        "Service Requirements Nil",
+			Description:        "Agent without service requirements",
+			CreatedAt:          now,
+			UpdatedAt:          now,
 		}
 
 		attachTestPermissionSet(t, adapter, agent)
@@ -1346,6 +1385,7 @@ func TestAgentRepository_ServiceRequirements_RoundTrip(t *testing.T) {
 		now := time.Now().UTC()
 		clientID := id.ClientID("sr-empty-client")
 		agent := &storage.Agent{
+			ConsentGranularity:  storage.ConsentGranularityServices,
 			ClientID:            &clientID,
 			DisplayName:         "Service Requirements Empty",
 			Description:         "Agent with empty service requirements",
@@ -1374,11 +1414,12 @@ func TestAgentRepository_GetByClientURIPattern(t *testing.T) {
 	newAgent := func(name, uri string) *storage.Agent {
 		now := time.Now().UTC()
 		return &storage.Agent{
-			DisplayName: name,
-			Description: "CIMD pattern lookup test",
-			ClientURIs:  []string{uri},
-			CreatedAt:   now,
-			UpdatedAt:   now,
+			ConsentGranularity: storage.ConsentGranularityServices,
+			DisplayName:        name,
+			Description:        "CIMD pattern lookup test",
+			ClientURIs:         []string{uri},
+			CreatedAt:          now,
+			UpdatedAt:          now,
 		}
 	}
 
@@ -1467,7 +1508,7 @@ func TestAgentRepository_ListByPermissionSet(t *testing.T) {
 	capabilityID := id.NewCapabilityID()
 	now := time.Now().UTC()
 	newAgent := func(name string, entries ...storage.AgentPermissionSetEntry) *storage.Agent {
-		return &storage.Agent{ID: id.NewAgentID(), DisplayName: name, Description: name, PermissionSets: entries, CreatedAt: now, UpdatedAt: now}
+		return &storage.Agent{ID: id.NewAgentID(), DisplayName: name, Description: name, PermissionSets: entries, CreatedAt: now, UpdatedAt: now, ConsentGranularity: storage.ConsentGranularityServices}
 	}
 	tightened := newAgent("tightened",
 		storage.AgentPermissionSetEntry{PermissionSetID: otherSetID, RequirementType: storage.RequirementTypeOptional},
@@ -1514,7 +1555,11 @@ func TestAgentRepository_ConsentGranularity(t *testing.T) {
 		return agent
 	}
 	explicit := newAgent("explicit", storage.ConsentGranularityCapabilities)
-	omitted := newAgent("omitted", "")
+	missing := &storage.Agent{DisplayName: "missing", Description: "Consent granularity", CreatedAt: now, UpdatedAt: now}
+	attachTestPermissionSet(t, adapter, missing)
+	require.ErrorContains(t, repo.Create(ctx, missing), "consent_granularity must be services or capabilities",
+		"the repository never derives a missing value")
+	omitted := newAgent("omitted", storage.ConsentGranularityServices)
 
 	read := func(agentID id.AgentID) []storage.ConsentGranularity {
 		t.Helper()
@@ -1541,10 +1586,12 @@ func TestAgentRepository_ConsentGranularity(t *testing.T) {
 	capabilities := storage.ConsentGranularityCapabilities
 	services := storage.ConsentGranularityServices
 	assert.Equal(t, []storage.ConsentGranularity{capabilities, capabilities, capabilities, capabilities}, read(explicit.ID))
-	assert.Equal(t, []storage.ConsentGranularity{services, services, services, services}, read(omitted.ID), "an omitted value is derived")
+	assert.Equal(t, []storage.ConsentGranularity{services, services, services, services}, read(omitted.ID))
 
 	updated, err := repo.Get(ctx, omitted.ID)
 	require.NoError(t, err)
+	updated.ConsentGranularity = ""
+	require.ErrorContains(t, repo.Update(ctx, updated), "consent_granularity must be services or capabilities")
 	updated.ConsentGranularity = storage.ConsentGranularityCapabilities
 	require.NoError(t, repo.Update(ctx, updated))
 	assert.Equal(t, []storage.ConsentGranularity{capabilities, capabilities, capabilities, capabilities}, read(omitted.ID))

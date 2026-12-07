@@ -7,17 +7,21 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
+	extprochelpers "github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/helpers"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/pages"
@@ -51,8 +55,8 @@ type capabilityAgent struct {
 
 // capabilityGrantSelection is one capability_selections member of the end-user grant.
 type capabilityGrantSelection struct {
-	Full                 bool     `json:"full"`
-	GrantedCapabilityIDs []string `json:"granted_capability_ids"`
+	Intent                string   `json:"intent"`
+	ResolvedCapabilityIDs []string `json:"resolved_capability_ids"`
 }
 
 func newCapabilityScreen() *capabilityScreen {
@@ -330,6 +334,39 @@ func (s *capabilityScreen) evaluate(agent *capabilityAgent, resource string) *he
 	return resp
 }
 
+// gateway starts ExtProc with the shipped sample policy that maps MCP tools to capabilities.
+func (s *capabilityScreen) gateway() extprocv3.ExternalProcessorClient {
+	GinkgoHelper()
+	policy, err := filepath.Abs("../../../examples/policies/capability-tool-map.rego")
+	Expect(err).NotTo(HaveOccurred())
+	env, err := bootstrap.NewExtProcEnvironmentWithOptions(s.broker.BaseURL(), s.clientAssertion, policy, bootstrap.TestLogger(0), bootstrap.ExtProcOptions{
+		DisableToolApprovals: true,
+		GrantContext:         extprocconfig.GrantContextConfig{Enabled: true, RequestTimeout: 2 * time.Second, MaxStaleness: time.Minute},
+	})
+	Expect(err).NotTo(HaveOccurred())
+	DeferCleanup(env.Close)
+	client, conn := extprochelpers.ConnectToExtProc(env.Address)
+	DeferCleanup(func() { _ = conn.Close() })
+	return client
+}
+
+// callTool sends an MCP tools/call for the agent through ExtProc to the Google MCP resource and
+// reports whether ExtProc forwarded it with an exchanged token.
+func (s *capabilityScreen) callTool(client extprocv3.ExternalProcessorClient, agent *capabilityAgent, tool string) bool {
+	GinkgoHelper()
+	headers := extprochelpers.NewRequestHeaders().
+		WithHeader(":method", http.MethodPost).
+		WithPath(fixtures.GoogleMCPResource).
+		WithTokenExchangeMetadata(s.subjectToken(agent), fixtures.GoogleMCPResource).
+		WithHeader("Mcp-Session-Id", "capability-screen").
+		WithAgentgatewayProtocol("mcp").
+		WithEndOfStream(false)
+	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": map[string]any{}}})
+	Expect(err).NotTo(HaveOccurred())
+	headersResp, bodyResp := extprochelpers.SendHeadersAndBody(context.Background(), client, headers.BuildWithMetadata(), body)
+	return bodyResp.GetRequestBody() != nil && extprochelpers.ExtractMutatedAuthorizationHeader(headersResp) != ""
+}
+
 // permit returns the requested scopes, sorted, and the granted capability canonical IDs, in
 // order, of the agent's permit for resource.
 func (s *capabilityScreen) permit(agent *capabilityAgent, resource string) ([]string, []string) {
@@ -495,8 +532,13 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 			Expect(s.consent.CheckedCapabilities(s.ctx, googleWorkspace)).To(Equal(workspaceReadOnlyNames))
 			s.approveOnScreen()
 			Expect(s.selections(agent)).To(Equal(map[string]capabilityGrantSelection{s.workspace.ID: {
-				GrantedCapabilityIDs: s.capabilityIDs(fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleChatRead),
+				Intent: "read_only", ResolvedCapabilityIDs: s.capabilityIDs(fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleChatRead),
 			}}))
+
+			By("sending the screen-built grant through the ExtProc gateway")
+			gateway := s.gateway()
+			Expect(s.callTool(gateway, agent, "calendar_list_events")).To(BeTrue(), "a read tool reaches the MCP target")
+			Expect(s.callTool(gateway, agent, "calendar_create_event")).To(BeFalse(), "a write tool is denied before the MCP target")
 		})
 
 		// Scenario US2.1 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 2)
@@ -541,7 +583,7 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 
 			s.approveOnScreen()
 			Expect(s.selections(agent)).To(Equal(map[string]capabilityGrantSelection{s.workspace.ID: {
-				GrantedCapabilityIDs: s.capabilityIDs(fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleCalendarEdit,
+				ResolvedCapabilityIDs: s.capabilityIDs(fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleCalendarEdit,
 					fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleChatRead),
 			}}))
 		})
@@ -556,7 +598,7 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 			s.expectReadOnlyMode(true, "")
 			s.approveOnScreen()
 			Expect(s.selections(agent)).To(Equal(map[string]capabilityGrantSelection{s.workspace.ID: {
-				GrantedCapabilityIDs: s.capabilityIDs(fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleChatRead),
+				Intent: "read_only", ResolvedCapabilityIDs: s.capabilityIDs(fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleChatRead),
 			}}), "identical to the grant that the Read-only preset stores")
 
 			By("deriving Full from a hand-checked Full selection and storing Full intent")
@@ -568,7 +610,7 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 			s.expectReadOnlyMode(false, "")
 			s.saveOnScreen()
 			Expect(s.selections(agent)).To(Equal(map[string]capabilityGrantSelection{s.workspace.ID: {
-				Full: true, GrantedCapabilityIDs: s.capabilityIDs(fixtures.WorkspaceCanonicalIDs...),
+				Intent: "full", ResolvedCapabilityIDs: s.capabilityIDs(fixtures.WorkspaceCanonicalIDs...),
 			}}))
 		})
 	})
@@ -595,7 +637,7 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 
 			s.approveOnScreen()
 			Expect(s.selections(agent)).To(Equal(map[string]capabilityGrantSelection{s.workspace.ID: {
-				GrantedCapabilityIDs: s.capabilityIDs(fixtures.WorkspaceCanonicalIDs...),
+				ResolvedCapabilityIDs: s.capabilityIDs(fixtures.WorkspaceCanonicalIDs...),
 			}}), "the grant holds the eight Google capabilities without Join meetings")
 		})
 	})
@@ -684,9 +726,9 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 
 			s.approveOnScreen()
 			Expect(s.selections(agent)).To(Equal(map[string]capabilityGrantSelection{
-				ops["github-repositories"].ID: {GrantedCapabilityIDs: []string{readRepositories}},
-				ops["incident-timeline"].ID:   {Full: true, GrantedCapabilityIDs: []string{viewIncidents}},
-			}), "the grant has no entry for Slack Notifications")
+				ops["github-repositories"].ID: {Intent: "read_only", ResolvedCapabilityIDs: []string{readRepositories}},
+				ops["incident-timeline"].ID:   {Intent: "read_only", ResolvedCapabilityIDs: []string{viewIncidents}},
+			}), "the grant has no entry for Slack Notifications, and Incident Timeline, whose presets are equal, keeps Read-only intent")
 			slackDecision := s.evaluate(agent, slack.ProtectedResources[0])
 			Expect(slackDecision.Body).To(HaveKeyWithValue("decision", false), "the broker requests no Slack scopes for this grant: %s", slackDecision.Raw)
 		})
@@ -742,7 +784,7 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 			Expect(err).NotTo(HaveOccurred())
 			Expect(locked.Locked).To(BeTrue())
 			s.expectNoServiceOrScope([]*model.ThirdpartyOAuth2ProviderEntity{s.google})
-			Expect(s.selections(agent)[s.workspace.ID].GrantedCapabilityIDs).To(HaveLen(4))
+			Expect(s.selections(agent)[s.workspace.ID].ResolvedCapabilityIDs).To(HaveLen(4))
 		})
 	})
 
@@ -782,7 +824,7 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 			Expect(s.detail.NotGranted(s.ctx, googleWorkspace)).To(Equal("Not granted: Manage spaces"))
 			Expect(s.detail.HasFixedAtApprovalNote(s.ctx, googleWorkspace)).To(BeFalse())
 			Expect(s.selections(agent)).To(Equal(map[string]capabilityGrantSelection{s.workspace.ID: {
-				GrantedCapabilityIDs: s.capabilityIDs(fixtures.WorkspaceCanonicalIDs...),
+				ResolvedCapabilityIDs: s.capabilityIDs(fixtures.WorkspaceCanonicalIDs...),
 			}}))
 		})
 	})
@@ -826,7 +868,7 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 
 			s.saveOnScreen()
 			Expect(s.selections(agent)).To(Equal(map[string]capabilityGrantSelection{s.workspace.ID: {
-				GrantedCapabilityIDs: s.capabilityIDs(fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleCalendarEdit,
+				ResolvedCapabilityIDs: s.capabilityIDs(fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleCalendarEdit,
 					fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleChatRead),
 			}}))
 			status, body = s.exchange(agent, fixtures.GoogleMCPResource)
@@ -843,7 +885,7 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 		BeforeEach(func() {
 			agent = s.workspaceAssistant()
 			s.seedSession(s.google, fixtures.WorkspaceGoogleScopes...)
-			s.approve(agent, map[string]any{s.workspace.ID: map[string]any{"full": true}})
+			s.approve(agent, map[string]any{s.workspace.ID: map[string]any{"intent": "full"}})
 			s.addManageSpaces(agent)
 			zoom = s.addJoinMeetings(agent)
 		})
@@ -867,9 +909,9 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 			Expect(s.detail.ConnectedAccounts(s.ctx)).To(Equal(map[string]string{"Google": "Connected", "Zoom": "Not connected"}))
 			Expect(s.detail.HasLogin(s.ctx, "Zoom")).To(BeTrue())
 			selection := s.selections(agent)[s.workspace.ID]
-			Expect(selection.Full).To(BeTrue())
-			Expect(selection.GrantedCapabilityIDs).To(ContainElements(s.capabilityIDs(fixtures.CapabilityGoogleChatSpaces, fixtures.CapabilityZoomMeetingsJoin)))
-			Expect(selection.GrantedCapabilityIDs).To(HaveLen(10))
+			Expect(selection.Intent).To(Equal("full"))
+			Expect(selection.ResolvedCapabilityIDs).To(ContainElements(s.capabilityIDs(fixtures.CapabilityGoogleChatSpaces, fixtures.CapabilityZoomMeetingsJoin)))
+			Expect(selection.ResolvedCapabilityIDs).To(HaveLen(10))
 		})
 	})
 
@@ -917,7 +959,7 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 			Expect(s.consent.HasPresetControl(s.ctx, googleWorkspace)).To(BeFalse())
 			approveEverything()
 			Expect(s.selections(agent)).To(Equal(map[string]capabilityGrantSelection{s.workspace.ID: {
-				GrantedCapabilityIDs: s.capabilityIDs(fixtures.WorkspaceCanonicalIDs...),
+				ResolvedCapabilityIDs: s.capabilityIDs(fixtures.WorkspaceCanonicalIDs...),
 			}}), "the per-service screen stores explicit IDs")
 
 			Expect(s.consent.NavigateToOverview(s.ctx)).To(Succeed())

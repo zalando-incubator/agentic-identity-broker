@@ -17,6 +17,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
@@ -51,6 +52,20 @@ func newCapabilityEnv() *capabilityEnv {
 // newCapabilityEnvWithLogger builds the environment with the given broker logger, so a scenario
 // can read audit records.
 func newCapabilityEnvWithLogger(logger *slog.Logger) *capabilityEnv {
+	return newCapabilityEnvFor(logger, fixtures.OAuth2ConfigWithTokenExchange)
+}
+
+// newHybridCapabilityEnv builds the environment with the broker's own authorization server
+// beside the upstream proxy, so a local agent can run the authorization code flow.
+func newHybridCapabilityEnv() *capabilityEnv {
+	return newCapabilityEnvFor(bootstrap.TestLogger(slog.LevelWarn), func(upstreamURL string) *ports.Config {
+		config := fixtures.HybridConfig(upstreamURL)
+		config.TokenExchange = fixtures.OAuth2ConfigWithTokenExchange(upstreamURL).TokenExchange
+		return config
+	})
+}
+
+func newCapabilityEnvFor(logger *slog.Logger, configFor func(upstreamURL string) *ports.Config) *capabilityEnv {
 	e := &capabilityEnv{operator: fixtures.AdminPrincipal().String(), user: id.Principal("alice@example.com")}
 	e.upstream = helpers.NewMockUpstreamOAuth2Server().WithSuccessfulTokenResponse()
 	DeferCleanup(e.upstream.Close)
@@ -59,7 +74,7 @@ func newCapabilityEnvWithLogger(logger *slog.Logger) *capabilityEnv {
 	e.store, err = factory.NewTestStorage()
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(func() { Expect(factory.CloseStorage(e.store)).To(Succeed()) })
-	config := fixtures.OAuth2ConfigWithTokenExchange(e.upstream.URL())
+	config := configFor(e.upstream.URL())
 	builder, err := bootstrap.NewTestServerBuilder(config, e.store, bootstrap.NewServerFactory(config, logger), logger)
 	Expect(err).NotTo(HaveOccurred())
 	e.enduser, err = builder.Build()

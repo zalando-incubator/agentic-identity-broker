@@ -31,8 +31,8 @@ func NewEvaluator(permissionSets PermissionSetLookup, capabilities capability.Re
 	return &Evaluator{permissionSets: permissionSets, capabilities: capabilities, sessions: sessions}
 }
 
-// Evaluate returns one outcome per requested service, in request order. It resolves Full intent
-// in selection before coverage. Only a permission-set
+// Evaluate returns one outcome per requested service, in request order. It resolves the
+// intents of the stored selection before coverage. Only a permission-set
 // or capability lookup failure is an error; session failures are usability outcomes.
 func (e *Evaluator) Evaluate(ctx context.Context, principal id.Principal, agent *storage.Agent, selection []storage.GrantedPermissionSetEntry, serviceIDs []id.ServiceID) ([]Outcome, error) {
 	ids := make([]id.PermissionSetID, 0, len(agent.PermissionSets)+len(selection))
@@ -65,10 +65,10 @@ func (e *Evaluator) Evaluate(ctx context.Context, principal id.Principal, agent 
 	if err != nil {
 		return nil, err
 	}
-	selection = capability.ResolveGrantEntries(agent, selection, sets, defs)
+	grant := NewResolvedGrant(agent, selection, sets, defs)
 	outcomes := make([]Outcome, len(serviceIDs))
 	for i, serviceID := range serviceIDs {
-		outcomes[i] = Evaluate(agent, selection, sets, defs, serviceID, e.sessions.ServiceSessionSnapshot(ctx, principal, serviceID))
+		outcomes[i] = Evaluate(agent, grant, serviceID, e.sessions.ServiceSessionSnapshot(ctx, principal, serviceID))
 	}
 	return outcomes, nil
 }

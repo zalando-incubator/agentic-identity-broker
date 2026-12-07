@@ -22,7 +22,7 @@ func TestServiceIconUsesCurrentRequirementMetadata(t *testing.T) {
 		serviceID: provider, unrelatedID: {ID: unrelatedID, DisplayName: "Not a requirement", IconSVG: &second, Secret: model.NewAbsentSecret()},
 	}}
 	svc := &Service{providerService: newTestProviderService(repo), logger: slog.New(slog.DiscardHandler)}
-	agent := &storage.Agent{ID: id.NewAgentID(), ServiceRequirements: []storage.ServiceRequirement{{ServiceID: serviceID, RequirementType: storage.RequirementTypeMandatory}}}
+	agent := &storage.Agent{ID: id.NewAgentID(), ServiceRequirements: []storage.ServiceRequirement{{ServiceID: serviceID, RequirementType: storage.RequirementTypeMandatory}}, ConsentGranularity: storage.ConsentGranularityServices}
 	for _, icon := range []*string{&first, &second, nil} {
 		provider.IconSVG = icon
 		result, err := svc.resolveServiceRequirements(context.Background(), agent, nil, []id.ServiceID{serviceID})

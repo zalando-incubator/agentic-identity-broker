@@ -1047,7 +1047,7 @@ describe('AgentGrantDetailPage - capability screen', () => {
     expect(screen.getByRole('button', { name: 'Approve & Delegate' })).toBeEnabled();
   });
 
-  it('posts the explicit-ID form for every included set and no entry for a switched-off set', async () => {
+  it('posts Read-only intent for a set at its read-only preset and no entry for a switched-off set', async () => {
     const submit = vi
       .spyOn(consentApi, 'createOrUpdateGrant')
       .mockResolvedValue({ kind: 'created', grant: storedGrant() });
@@ -1066,7 +1066,7 @@ describe('AgentGrantDetailPage - capability screen', () => {
       'agent-123',
       {
         granted_permission_sets: {
-          workspace: { granted_capability_ids: ['view-events', 'view-files', 'read-messages'] },
+          workspace: { intent: 'read_only' },
         },
         valid_until: undefined,
       },
@@ -1075,7 +1075,7 @@ describe('AgentGrantDetailPage - capability screen', () => {
     await waitFor(() => expect(refetch).toHaveBeenCalled());
   });
 
-  it('posts a hand-checked Full selection as explicit IDs too', async () => {
+  it('posts a set at its Full preset as Full intent', async () => {
     const submit = vi
       .spyOn(consentApi, 'createOrUpdateGrant')
       .mockResolvedValue({ kind: 'created', grant: storedGrant() });
@@ -1084,16 +1084,8 @@ describe('AgentGrantDetailPage - capability screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve & Delegate' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0][1].granted_permission_sets).toEqual({
-      workspace: {
-        granted_capability_ids: [
-          'view-events',
-          'edit-events',
-          'view-files',
-          'back-up-files',
-          'read-messages',
-        ],
-      },
-      slack: { granted_capability_ids: ['post-updates'] },
+      workspace: { intent: 'full' },
+      slack: { intent: 'full' },
     });
   });
 
@@ -1103,8 +1095,7 @@ describe('AgentGrantDetailPage - capability screen', () => {
       storedGrant({
         capability_selections: {
           workspace: {
-            full: false,
-            granted_capability_ids: ['view-events', 'edit-events', 'view-files', 'read-messages'],
+            resolved_capability_ids: ['view-events', 'edit-events', 'view-files', 'read-messages'],
           },
         },
       }),
@@ -1156,8 +1147,7 @@ describe('AgentGrantDetailPage - capability screen', () => {
           granted_permission_sets: { workspace: [google, dropbox] },
           capability_selections: {
             workspace: {
-              full: false,
-              granted_capability_ids: [
+              resolved_capability_ids: [
                 'view-events',
                 'edit-events',
                 'view-files',
@@ -1179,8 +1169,8 @@ describe('AgentGrantDetailPage - capability screen', () => {
         storedGrant({
           granted_permission_sets: { workspace: [google], slack: [slackService] },
           capability_selections: {
-            workspace: { full: false, granted_capability_ids: ['view-events', 'view-files'] },
-            slack: { full: true, granted_capability_ids: ['post-updates'] },
+            workspace: { resolved_capability_ids: ['view-events', 'view-files'] },
+            slack: { intent: 'full', resolved_capability_ids: ['post-updates'] },
           },
         }),
       );

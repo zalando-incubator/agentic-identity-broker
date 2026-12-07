@@ -40,7 +40,7 @@ func TestConsentRejectsInvalidSessionToken(t *testing.T) {
 					logger := slog.New(slog.NewJSONHandler(&logs, nil))
 					detail := NewAgentDetailHandler(&mockAgentDetailService{
 						getAgentConsentDetailFunc: func(context.Context, id.AgentID, id.Principal) (*consent.AgentConsentDetail, error) {
-							return &consent.AgentConsentDetail{Agent: &storage.Agent{ID: agentID}}, nil
+							return &consent.AgentConsentDetail{Agent: &storage.Agent{ID: agentID, ConsentGranularity: storage.ConsentGranularityServices}}, nil
 						},
 					}, logger, newTestSessionTokenValidator())
 					grant := NewGrantsHandler(&mockConsentService{
@@ -105,7 +105,7 @@ func TestConsentAuditsAuthorizationSessionRejections(t *testing.T) {
 					logger := slog.New(slog.NewJSONHandler(&logs, nil))
 					detail := NewAgentDetailHandler(&mockAgentDetailService{
 						getAgentConsentDetailFunc: func(context.Context, id.AgentID, id.Principal) (*consent.AgentConsentDetail, error) {
-							return &consent.AgentConsentDetail{Agent: &storage.Agent{ID: agentID}}, nil
+							return &consent.AgentConsentDetail{Agent: &storage.Agent{ID: agentID, ConsentGranularity: storage.ConsentGranularityServices}}, nil
 						},
 					}, logger, newTestSessionTokenValidator())
 					grant := NewGrantsHandler(&mockConsentService{
