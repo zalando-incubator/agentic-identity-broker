@@ -91,6 +91,7 @@ Plain `golangci-lint run` cannot load `.golangci.yml`, because the configuration
 The configuration also enables code-quality linters: `bodyclose`, `errorlint`, `exhaustive`, `forcetypeassert`,
 `nilerr`, and `spancheck` for production code, and `testifylint` and `ginkgolinter` for test code.
 `nolintlint` rejects a `//nolint` directive that does not name its linter or does not give its reason on the same line.
+`depguard` enforces the hexagonal import boundaries that `internal/AGENTS.md` lists.
 `tools/lintrules/testdata` has a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
 Security scanner versions are pinned in `scripts/security-scan.sh`.
 

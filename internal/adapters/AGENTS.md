@@ -18,6 +18,11 @@ Factories and helpers within one adapter subsystem already import their implemen
 HTTP routing also imports app handler structs, HTTP middleware, and read-only configuration.
 These composition paths do not permit dependencies between unrelated adapters.
 
+Lint enforces these boundaries for production code. The `adapters-<name>` `depguard` rules in `.golangci.yml` reject an import of a different adapter subsystem.
+The `adapters-app` rule rejects an import of `internal/app/` outside `internal/adapters/http/routing/`.
+When you add a subsystem under `internal/adapters/`, add its `adapters-<name>` rule and its negation in `adapters-unlisted`.
+Read `internal/AGENTS.md` for the full list of import boundaries.
+
 ## Encryption
 
 | Path | Purpose |

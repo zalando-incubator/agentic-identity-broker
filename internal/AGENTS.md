@@ -42,6 +42,17 @@ Read `internal/adapters/AGENTS.md` for existing subsystem factories and shared h
 
 Before you add a cross-layer dependency, read the port contracts and applicable ADR.
 
+Lint enforces these import boundaries. The `depguard` rules in `.golangci.yml` reject these imports:
+
+- Domain code or a domain test imports `internal/adapters/`, `internal/app/`, or `internal/testutil/`, except as Testing Conventions permits.
+- `internal/ports/` imports `internal/adapters/` or `internal/app/`.
+- Production code in `cmd/` or `internal/` imports `internal/testutil/`.
+- Production code in one adapter subsystem (`internal/adapters/<name>/`) imports a different subsystem.
+- Production adapter code other than `internal/adapters/http/routing/` imports `internal/app/`.
+
+Each adapter subsystem has its own `adapters-<name>` rule. Add one when you add a subsystem.
+`tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
+
 ## Package Map
 
 Paths in this map are relative to `internal/`.
@@ -119,7 +130,7 @@ app/
 
 config/            Broker configuration adapter
 telemetryhttp/     Credential-free outbound HTTP instrumentation
-testutil/          Adapter-backed test helpers, not for domain tests
+testutil/          Adapter-backed test helpers, not for domain tests (see Testing Conventions)
 ptr/               Pointer helper
 ```
 
@@ -163,6 +174,19 @@ Read `coding-standards/OPENTELEMETRY.md` before you add or change a span or metr
 ## Testing Conventions
 
 - Use the root TDD requirements. Keep domain tests independent of infrastructure adapters.
+  Use local port doubles. The tests of these domain packages have permitted exceptions, and lint rejects all others:
+
+  | Domain package | Tests may import |
+  |---|---|
+  | `consent/` | `adapters/storage/memory` |
+  | `oauth2server/` | `adapters/storage/memory`, except in `strategies_test.go` |
+  | `oauth2session/` | `adapters/storage/memory`, `adapters/credentialfile`, `testutil` |
+  | `thirdparty/` | `adapters/storage/memory`, `testutil` |
+  | `tokenexchange/` | `adapters/credentialfile` |
+
+  These tests use the in-memory repositories as stateful stores, and the credential-file reader for its read failures.
+  A local double would copy that behavior. Do not add another exception.
+  When you replace an exception with local port doubles, remove it from this table and from the `domain-tests-<package>` rule in `.golangci.yml`.
 - Put `_test.go` files beside the package. Use the existing package convention.
 - **Assertions**: Use `testify`. Use `require` for fatal preconditions. Use `assert` for soft checks.
 - **Subtests**: Use `t.Run("description", ...)`. Use table-driven tests for validation and parameter sets.
