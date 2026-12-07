@@ -1,7 +1,9 @@
 package integration
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -12,11 +14,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
@@ -159,29 +165,29 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, records, 2)
 			require.Len(t, barrier.committed, 2)
-			expectedByAction := make(map[string]*storage.UserGrant, 2)
+			expectedByEvent := make(map[string]*storage.UserGrant, 2)
 			for candidate, snapshot := range barrier.committed {
-				action := "grant_updated"
+				event := "consent.grant.updated"
 				if candidate == snapshot.ID {
-					action = "grant_created"
+					event = "consent.grant.created"
 				}
-				expectedByAction[action] = snapshot
+				expectedByEvent[event] = snapshot
 			}
-			require.Len(t, expectedByAction, 2)
-			actions := map[string]int{}
+			require.Len(t, expectedByEvent, 2)
+			events := map[string]int{}
 			for _, record := range records {
-				action, ok := record["action"].(string)
+				event, ok := record["event"].(string)
 				require.True(t, ok)
-				actions[action]++
+				events[event]++
 				assert.Equal(t, principal.String(), record["principal"])
 				assert.Equal(t, agentID.String(), record["agent_id"])
 				assert.Equal(t, stored.ID.String(), record["grant_id"])
 				assert.Equal(t, stored.CreatedAt.UTC().Format(time.RFC3339Nano), record["created_at"])
-				snapshot, exists := expectedByAction[action]
-				require.True(t, exists, "each action must identify its own actual committed write")
+				snapshot, exists := expectedByEvent[event]
+				require.True(t, exists, "each event must identify its own actual committed write")
 				assert.Equal(t, snapshot.UpdatedAt.UTC().Format(time.RFC3339Nano), record["updated_at"])
 				assert.Equal(t, snapshot.ValidUntil.UTC().Format(time.RFC3339Nano), record["valid_until"])
-				delete(expectedByAction, action)
+				delete(expectedByEvent, event)
 				assert.Equal(t, []any{map[string]any{"permission_set_id": psID.String(), "included_service_ids": []any{serviceID.String()}}}, record["granted_permission_sets"])
 				for key := range record {
 					assert.False(t, strings.HasPrefix(key, "previous_observed_"), "neither raced initial write observed a before-snapshot")
@@ -189,8 +195,8 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				assert.NotContains(t, record, "actor")
 				assert.NotContains(t, record, "trace_id")
 			}
-			assert.Empty(t, expectedByAction, "each successful write must be observed exactly once")
-			assert.Equal(t, map[string]int{"grant_created": 1, "grant_updated": 1}, actions)
+			assert.Empty(t, expectedByEvent, "each successful write must be observed exactly once")
+			assert.Equal(t, map[string]int{"consent.grant.created": 1, "consent.grant.updated": 1}, events)
 			assert.NotContains(t, logs.Raw(), "PRIVATE_AGENT_PROFILE_SENTINEL")
 			assert.NotContains(t, logs.Raw(), "PRIVATE_PS_DESCRIPTION_SENTINEL")
 
@@ -205,4 +211,142 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			assert.Len(t, records, 2)
 		})
 	}
+}
+
+type grantAuditEventAppender func(context.Context, *model.DomainEvent) error
+
+func (f grantAuditEventAppender) Append(ctx context.Context, event *model.DomainEvent) error {
+	return f(ctx, event)
+}
+
+type grantAuditFailingRefreshRepo struct {
+	ports.RefreshTokenSessionRepository
+	err error
+}
+
+func (r grantAuditFailingRefreshRepo) RevokeByPrincipalAndAgent(context.Context, id.Principal, id.AgentID) (int, error) {
+	return 0, r.err
+}
+
+func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		cleanupErr error
+	}{
+		{name: "success"},
+		{name: "cleanup failure", cleanupErr: errors.New("refresh cleanup unavailable")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			grants := memory.NewUserGrantRepository()
+			validUntil := time.Now().Add(time.Hour).UTC()
+			grant := &storage.UserGrant{
+				ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
+				ValidUntil: &validUntil, UpdatedAt: validUntil.Add(-time.Hour),
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
+					PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()},
+				}},
+			}
+			require.NoError(t, grants.Create(ctx, grant))
+			var refreshRepo ports.RefreshTokenSessionRepository = memory.NewRefreshTokenSessionStore()
+			if tc.cleanupErr != nil {
+				refreshRepo = grantAuditFailingRefreshRepo{refreshRepo, tc.cleanupErr}
+			}
+			var events []*model.DomainEvent
+			appender := grantAuditEventAppender(func(ctx context.Context, event *model.DomainEvent) error {
+				_, err := grants.FindByPrincipalAndAgent(ctx, grant.Principal, grant.AgentID)
+				require.ErrorIs(t, err, ports.ErrNotFound, "audit emission must follow committed deletion")
+				events = append(events, event)
+				return nil
+			})
+			var operational bytes.Buffer
+			base := slog.NewJSONHandler(&operational, nil)
+			fallback := telemetry.NewContextHandler(telemetry.NewPrincipalPolicyHandler(base))
+			ledger := telemetry.NewLedgerHandler(appender, fallback, time.Second)
+			logger := slog.New(telemetry.NewContextHandler(telemetry.NewPrincipalPolicyHandler(telemetry.NewMultiHandler(base, ledger))))
+			service, wantReferences := consentWithReferenceFixtures(t, grant, grants, refreshRepo, logger)
+			err := service.RevokeConsentForPrincipal(ctx, grant.Principal, grant.AgentID)
+			require.ErrorIs(t, err, tc.cleanupErr)
+			require.Len(t, events, 1)
+			event := events[0]
+			assert.Equal(t, "consent.grant.revoked", event.Event)
+			require.NotNil(t, event.Principal)
+			assert.Equal(t, grant.Principal.String(), *event.Principal)
+			stored, err := json.Marshal(event.Attributes)
+			require.NoError(t, err)
+			var attributes map[string]any
+			require.NoError(t, json.Unmarshal(stored, &attributes))
+			assert.Equal(t, grant.ID.String(), attributes["grant_id"])
+			assert.Equal(t, grant.AgentID.String(), attributes["agent_id"])
+			assert.Equal(t, wantReferences, attributes["references"])
+			if tc.cleanupErr != nil {
+				assert.Equal(t, "failed", event.Attributes["refresh_cleanup"])
+			} else {
+				assert.NotContains(t, event.Attributes, "refresh_cleanup")
+			}
+			decoder := json.NewDecoder(&operational)
+			var revocations []map[string]any
+			for decoder.More() {
+				var record map[string]any
+				require.NoError(t, decoder.Decode(&record))
+				if record["event"] == event.Event {
+					revocations = append(revocations, record)
+				}
+			}
+			require.Len(t, revocations, 1)
+			assert.Equal(t, *event.Principal, revocations[0]["principal"])
+			for _, key := range []string{"time", "level", "msg", "event", "principal"} {
+				delete(revocations[0], key)
+			}
+			logged, err := json.Marshal(revocations[0])
+			require.NoError(t, err)
+			assert.JSONEq(t, string(logged), string(stored), "ledger attributes must match the operational audit snapshot")
+			require.ErrorIs(t, service.RevokeConsentForPrincipal(ctx, grant.Principal, grant.AgentID), consent.ErrGrantNotFound)
+			assert.Len(t, events, 1, "an unchanged retry must persist no event")
+		})
+	}
+}
+
+type unusedGrantAuditEncryption struct{ ports.EncryptionPort }
+
+func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, grants ports.UserGrantRepository, refresh ports.RefreshTokenSessionRepository, logger *slog.Logger) (*consent.Service, []any) {
+	t.Helper()
+	ctx := t.Context()
+	entry := grant.GrantedPermissionSets[0]
+	ungranted := fixtures.ServiceWithID(id.NewServiceID().String())
+	ungranted.ProtectedResources = nil
+	agents := memory.NewAgentRepository()
+	operatorAgent := &storage.Agent{
+		ID: grant.AgentID, DisplayName: "Travel Assistant", Description: "Internal Agent description",
+		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: entry.PermissionSetID, RequirementType: storage.RequirementTypeMandatory}},
+	}
+	require.NoError(t, agents.Create(ctx, operatorAgent))
+	psRepo := memory.NewPermissionSetRepository()
+	ps := &storage.PermissionSet{
+		ID: entry.PermissionSetID, Name: "Old name", Description: "Internal permission-set description",
+		ServiceScopes: []storage.ServiceScope{
+			{ServiceID: entry.IncludedServiceIDs[0], RequirementType: storage.RequirementTypeMandatory},
+			{ServiceID: ungranted.ID, RequirementType: storage.RequirementTypeOptional},
+		},
+	}
+	require.NoError(t, psRepo.Create(ctx, ps))
+	psService := permissionset.NewPermissionSetService(psRepo, grants, logger)
+	t.Cleanup(psService.Close)
+	_, err := psService.Get(ctx, ps.ID)
+	require.NoError(t, err)
+	ps.Name = "Calendar read"
+	require.NoError(t, psRepo.Update(ctx, ps))
+
+	providers := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
+	provider := fixtures.ServiceWithID(entry.IncludedServiceIDs[0].String())
+	require.NoError(t, providers.Create(ctx, provider))
+	require.NoError(t, providers.Create(ctx, ungranted))
+	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(providers, unusedGrantAuditEncryption{}, &noop.BranchKeyManager{}, nil, false, logger)
+	want := []any{
+		map[string]any{"type": "agent", "id": operatorAgent.ID.String(), "display_name": operatorAgent.DisplayName},
+		map[string]any{"type": "permission_set", "id": ps.ID.String(), "display_name": "Calendar read"},
+		map[string]any{"type": "service", "id": provider.ID.String(), "display_name": provider.DisplayName},
+	}
+	refReader := memory.NewDomainEventReferenceReader(agents, psRepo, providers)
+	return consent.NewService(agents, providerService, grants, nil, refresh, psService, logger).WithEventReferenceReader(refReader), want
 }

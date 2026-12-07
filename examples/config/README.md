@@ -22,6 +22,36 @@ GO_ENV=production ./agentic-identity-broker --config ./examples/config/config.pr
 
 ## Configuration Files
 
+### `domain-events.yaml`
+
+This [broker configuration excerpt](domain-events.yaml) enables the domain event ledger with a 90-day retention period.
+Copy its `domain_events` block into your broker configuration file.
+It includes all five keys, with default values except `enabled: true`.
+
+Retention runs inside each broker replica while the ledger is enabled.
+Disabling the ledger stops writes and retention, but leaves existing rows unchanged.
+Use PostgreSQL for durable rows. Memory storage loses rows on process exit.
+
+The write timeout limits the append call, not total logging or request latency.
+A timed-out write can still commit. The ledger has an accepted post-commit loss window and no principal-erasure operation.
+See the [ledger configuration contract](../../specs/20261118-125900-domain-event-ledger/contracts/configuration.md) for bounds, retention changes, and recovery.
+
+### Incremental service authorization
+
+- [`incremental-authorization.yaml`](incremental-authorization.yaml) is a broker overlay using the existing `server.enduser.public_url` and `oauth2_authorization_server.mode`. Merge it with a complete secure deployment configuration. It does not configure credentials or authentication by itself.
+- [`incremental-authorization-agentgateway.yaml`](incremental-authorization-agentgateway.yaml) configures the separate Agentgateway producer with strict JWT validation, `preserveToken: false` and fail-closed ExtProc. Its optional `aib.tokenexchange.resource_metadata_url` is a route metadata field, not a broker/ExtProc configuration key.
+
+For the absent/default variant, omit `resource_metadata_url`:
+
+```yaml
+metadataContext:
+  aib.tokenexchange:
+    subject_token: "jwt.rawToken.unredacted()"
+    resource_uri: "'https://agentgateway.example.com/mcp'"
+```
+
+ExtProc omits only the `resource_metadata` challenge attribute when this field is absent or invalid; it preserves the service scope and recovery URL. No process default, environment variable, CLI flag or precedence chain is added. See [configuration ownership and validation](../../docs/configuration.md#incremental-service-authorization), [the gateway guide](../../docs/guides/token-exchange-gateway.md#incremental-authorization-metadata) and [the incremental authorization guide](../../docs/guides/incremental-authorization.md).
+
 ### `extproc-tool-approvals.yaml`
 
 This file configures OPA approval gating for the standalone ExtProc service. It contains the required approval API URL and session-header setting.
@@ -30,6 +60,14 @@ Use it as a full ExtProc configuration file:
 
 ```bash
 EXTPROC_CONFIG_PATH=./examples/config/extproc-tool-approvals.yaml ./extproc-token-exchange
+```
+
+### `extproc-grant-context.yaml`
+
+This file enables broker grant context for the standalone ExtProc service (ADR 048). ExtProc discovers the broker's AuthZEN Policy Decision Point at startup and supplies a fresh delegation permit to OPA before every policy decision. It requires `authorization.enabled` and shows the four `grant_context` keys with their defaults (`enabled: false`, `policy_decision_point` from the origin of `oauth2.token_endpoint`, `request_timeout: 5s`, `max_staleness: 60s`).
+
+```bash
+EXTPROC_CONFIG_PATH=./examples/config/extproc-grant-context.yaml ./extproc-token-exchange
 ```
 
 ### `config.minimal.yaml`
@@ -333,7 +371,7 @@ OpenTelemetry observability configuration for the **Identity Broker** service. D
 - Service name and resource attribute configuration
 - Trace sampling rate and propagator selection
 - Metrics export interval configuration
-- Session-health gauge (`token_refresh.health_metrics.enabled`, `query_timeout`), which publishes `oauth2_sessions` per service and health state
+- Session-health gauge (`token_refresh.health_metrics.enabled`, `query_timeout`), which publishes `oauth2session.sessions` per service and health state
 - OTLP exporter protocol (gRPC or HTTP), endpoint, headers with `${ENV_VAR}` substitution
 - TLS configuration (enabled by default; `insecure: false` is the secure default)
 
@@ -460,7 +498,7 @@ Key settings:
 
 ### `impersonation.yaml` — RFC 8693 User Impersonation
 
-Complete, bootable `local`-mode configuration demonstrating RFC 8693 user impersonation. A privileged client presents client-assertion, actor, and subject JWT credentials; the broker authorizes that client, resolves the registered target agent from the suffixed routing audience, verifies the subject's active user delegation to that agent, and mints a token whose `sub` represents the impersonated subject and whose `act` records the actor. A request activates only when its single `audience` is `<audience_prefix>/<canonical lower-case AgentID UUID or canonical_id>`.
+This `local`-mode example configures RFC 8693 user impersonation. A privileged client presents signed client-assertion and actor JWTs plus a subject credential. The broker authorizes the rule, resolves the target agent from the suffixed audience, and checks browser-equivalent consent checks for human subjects before minting. The token's `sub` represents the human subject; `act` identifies the actor. Exactly one `audience` of `<audience_prefix>/<canonical lower-case AgentID UUID or canonical_id>` activates the request.
 
 Key settings (`oauth2_authorization_server.impersonation`):
 - `audience_prefix` — routing-only HTTP(S) URI prefix; requests append one target agent's canonical lower-case UUID or `canonical_id`. It is not an issued-token audience.
@@ -471,7 +509,7 @@ Key settings (`oauth2_authorization_server.impersonation`):
 
 The audience-selected target supplies minted `agent_id` and local policy `agent.*`; the asserted privileged-client identity is retained only for authorization and audit. `token_claims_expression` alone controls issued `aud`.
 
-An active `UserGrant` for `(extracted subject, target agent)` is mandatory for every rule, including unverified subjects. A missing or expired grant returns generic `403 access_denied` and an `error_uri` to the existing target-agent consent page; no configuration option disables this check.
+Every authorized human request, including one with an unverified subject, needs an active `UserGrant` for `(extracted subject, target agent)`, current permission-set declarations, usable sessions for included services, and mandatory service sessions with required scopes. An unmet condition returns terminal `400 invalid_grant` with the target agent's consent `error_uri`. Repository failures return `500 server_error` without a recovery signal. Eligible agent-category subjects do not require human consent.
 
 **Usage:**
 ```bash
@@ -480,7 +518,7 @@ An active `UserGrant` for `(extracted subject, target agent)` is mandatory for e
 
 ### `impersonation-agent-subject.yaml` — Signed Self-Agent Issuance
 
-Complete local-mode configuration for [feature 054 Journeys 1–2](../../specs/054-agent-subject-impersonation/spec.md). Replace example trust URLs and register the target Agent. The signed subject's raw `sub` must exactly equal the audience-selected target UUID. The example binds client, actor, subject and target explicitly in CEL and enables `allowed_subject_categories: [agent]`. It needs no human delegation and creates no grant/session. The token has reserved `sub == agent_id`, existing `act`, and no category claim. Human-only and dual alternatives are included; nonmatching human subjects always require active delegation.
+Complete local-mode configuration for [feature 054 Journeys 1–2](../../specs/054-agent-subject-impersonation/spec.md). Replace example trust URLs and register the target Agent. The signed subject's raw `sub` must exactly equal the audience-selected target UUID. The example binds client, actor, subject and target explicitly in CEL and enables `allowed_subject_categories: [agent]`. It needs no human consent and creates no grant/session. The token has reserved `sub == agent_id`, existing `act`, and no category claim. Human-only and dual alternatives are included; nonmatching human subjects require a browser-equivalent consent check.
 
 Omitting `allowed_subject_categories` means `[human]`; signed exact-target collisions are rejected even with active same-text delegation. An unsigned subject is agent-category only when the rule's predicate binds `subject_token.sub`. The [token-exchange example](token-exchange.yaml) describes default third-party rejection, replacing overrides and their security responsibility.
 

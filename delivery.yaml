@@ -190,7 +190,7 @@ pipeline:
           apt-get --yes install nodejs
           export GOBIN=/go/bin PATH="/go/bin:$PATH"
           just install-tools
-          go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6201.1 install-deps chromium
+          go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6401.0 install-deps chromium
           just web-ci
       - desc: "Run frontend E2E suite"
         cmd: |

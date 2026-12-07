@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ func TestAgentRepositoryServiceRequirements_Memory(t *testing.T) {
 			Write: 0,
 		},
 	}
-	adapter, err := storageadapter.NewAdapter(config)
+	adapter, err := storageadapter.NewAdapter(config, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 
 	permissionSets := []domainStorage.AgentPermissionSetEntry{{
@@ -162,7 +163,7 @@ func TestAgentRepositoryServiceRequirements_Memory(t *testing.T) {
 		retrieved, err := adapter.Agents().Get(ctx, agent.ID)
 		require.NoError(t, err)
 		assert.NotNil(t, retrieved.ServiceRequirements)
-		assert.Len(t, retrieved.ServiceRequirements, 0)
+		assert.Empty(t, retrieved.ServiceRequirements)
 	})
 
 	t.Run("agent with multiple service requirements", func(t *testing.T) {

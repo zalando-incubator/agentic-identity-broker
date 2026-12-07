@@ -98,11 +98,11 @@ test-e2e-backend: web-build
     @echo "Running backend E2E suite..."
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs={{GINKGO_BACKEND_PROCS}} --label-filter="!performance && !docker" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
-# Run E2E scenarios that require Docker or Podman
+# Run the agentgateway policy scenario and six ledger acceptance scenarios with Docker
 test-e2e-docker:
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs=1 --label-filter="docker" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
-# Run the SC-001 backend performance measurement separately from functional E2E tests
+# Run the SC-001 impersonation and SC-004 ledger measurements separately from functional E2E tests
 test-e2e-performance:
     @echo "Running backend E2E performance measurement..."
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs=1 --label-filter="performance" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
@@ -249,22 +249,36 @@ deps:
     @echo "Verifying Go modules..."
     go mod verify
 
-# Run golangci-lint if available
+# Run golangci-lint with the telemetrylint plugin, then check that each rule rejects its fixture
 lint:
-    @echo "Running linter..."
-    @if command -v golangci-lint > /dev/null; then \
-        golangci-lint run ./...; \
-    else \
-        echo "Warning: golangci-lint is not installed. Install it from: https://golangci-lint.run/usage/install/"; \
-        echo "Running basic go vet instead..."; \
-        go vet ./...; \
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo "Running linter..."
+    if ! command -v golangci-lint > /dev/null; then
+        echo "Warning: golangci-lint is not installed. Install it with: just install-tools"
+        echo "Running basic go vet instead..."
+        go vet ./...
+        exit 0
     fi
+    linter="$(bash scripts/golangci-lint-custom.sh)"
+    "$linter" run ./...
+    go run ./tools/lintrules -bin "$linter"
+
+# Run the telemetrylint analyzer tests (tools/telemetrylint is a separate Go module)
+lint-plugin-test:
+    cd tools/telemetrylint && go test -race ./...
 
 # Format Go code with gofmt
 fmt:
     @echo "Formatting Go code..."
     "$(go env GOROOT)/bin/gofmt" -s -w .
     @echo "Format complete"
+
+# Run it locally after a change to a span, a metric or an attribute, and commit the page. CI does
+# not run it: TestReferenceIsCurrent in the unit tests fails while the page is out of date.
+# Regenerate docs/reference/telemetry.md from the code (coding-standards/OPENTELEMETRY.md section 10)
+telemetry-doc:
+    @page="$(go run ./tools/telemetrydoc)" && printf '%s\n' "$page" > docs/reference/telemetry.md
 
 # Run go vet for static analysis
 vet:
@@ -278,10 +292,10 @@ install-tools:
     @GOTOOLCHAIN="$(go env GOVERSION)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
     @go install github.com/jstemmer/go-junit-report/v2@v2.1.0
     @go install github.com/onsi/ginkgo/v2/ginkgo@v2.34.0
-    @if [ -d "$HOME/.cache/ms-playwright" ] && [ -n "$(ls -A "$HOME/.cache/ms-playwright" 2>/dev/null)" ] && [ -f "$HOME/.cache/ms-playwright-go/1.62.1/package/cli.js" ]; then \
+    @if [ -d "$HOME/.cache/ms-playwright" ] && [ -n "$(ls -A "$HOME/.cache/ms-playwright" 2>/dev/null)" ] && [ -f "$HOME/.cache/ms-playwright-go/1.64.1/package/cli.js" ]; then \
         echo "Playwright driver and browsers already installed, skipping download"; \
     else \
-        go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6201.1 install --with-deps; \
+        go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6401.0 install --with-deps; \
     fi
     @npm ci --prefix tools/wireloom --silent
     @echo "Tools installation complete"
@@ -313,7 +327,7 @@ verify-unit-junit:
     set -u
 
     mkdir -p test-results
-    rm -f test-results/{unit-junit.xml,fast-junit.xml,web-unit-junit.xml,cdk-junit.xml,mock-agent-junit.xml,mock-oauth2-junit.xml,fast-tests-output.json,cdk-tests-output.json,mock-sample-agent-output.json,mock-oauth2-output.json,fast-tests-stderr.log,cdk-tests-stderr.log,mock-sample-agent-stderr.log,mock-oauth2-stderr.log,web-unit.log,web-unit-install.log}
+    rm -f test-results/{unit-junit.xml,fast-junit.xml,web-unit-junit.xml,cdk-junit.xml,mock-agent-junit.xml,mock-oauth2-junit.xml,lint-plugin-junit.xml,fast-tests-output.json,cdk-tests-output.json,mock-sample-agent-output.json,mock-oauth2-output.json,lint-plugin-output.json,fast-tests-stderr.log,cdk-tests-stderr.log,mock-sample-agent-stderr.log,mock-oauth2-stderr.log,lint-plugin-stderr.log,web-unit.log,web-unit-install.log}
 
     WEB_INSTALL_EXIT=0
     if [ ! -d web/node_modules ]; then
@@ -332,6 +346,9 @@ verify-unit-junit:
     (cd mocks/upstream-oauth2-server && go test -json ./internal/handlers/...) \
         > test-results/mock-oauth2-output.json 2> test-results/mock-oauth2-stderr.log &
     MOCK_OAUTH2_PID=$!
+    (cd tools/telemetrylint && go test -json -race ./...) \
+        > test-results/lint-plugin-output.json 2> test-results/lint-plugin-stderr.log &
+    LINT_PLUGIN_PID=$!
     if [ "$WEB_INSTALL_EXIT" -eq 0 ]; then
         (cd web && npm test --silent -- --run --reporter=junit) \
             > test-results/web-unit-junit.xml 2> test-results/web-unit.log &
@@ -339,10 +356,10 @@ verify-unit-junit:
     fi
 
     TEST_FAILED=0
-    go_pids=("$FAST_PID" "$CDK_PID" "$MOCK_AGENT_PID" "$MOCK_OAUTH2_PID")
-    go_outputs=(fast-tests-output.json cdk-tests-output.json mock-sample-agent-output.json mock-oauth2-output.json)
-    go_stderr=(fast-tests-stderr.log cdk-tests-stderr.log mock-sample-agent-stderr.log mock-oauth2-stderr.log)
-    go_reports=(fast-junit.xml cdk-junit.xml mock-agent-junit.xml mock-oauth2-junit.xml)
+    go_pids=("$FAST_PID" "$CDK_PID" "$MOCK_AGENT_PID" "$MOCK_OAUTH2_PID" "$LINT_PLUGIN_PID")
+    go_outputs=(fast-tests-output.json cdk-tests-output.json mock-sample-agent-output.json mock-oauth2-output.json lint-plugin-output.json)
+    go_stderr=(fast-tests-stderr.log cdk-tests-stderr.log mock-sample-agent-stderr.log mock-oauth2-stderr.log lint-plugin-stderr.log)
+    go_reports=(fast-junit.xml cdk-junit.xml mock-agent-junit.xml mock-oauth2-junit.xml lint-plugin-junit.xml)
     for index in "${!go_pids[@]}"; do
         if ! wait "${go_pids[$index]}"; then
             TEST_FAILED=1
@@ -374,7 +391,8 @@ verify-unit-junit:
 
     reports=()
     for report in test-results/fast-junit.xml test-results/web-unit-junit.xml \
-        test-results/cdk-junit.xml test-results/mock-agent-junit.xml test-results/mock-oauth2-junit.xml; do
+        test-results/cdk-junit.xml test-results/mock-agent-junit.xml test-results/mock-oauth2-junit.xml \
+        test-results/lint-plugin-junit.xml; do
         if [ -s "$report" ]; then
             reports+=("$report")
         else
@@ -621,7 +639,7 @@ verify-junit:
     exit "$MERGE_EXIT"
 
 # Run the full local verification gate with security scanning and E2E as the final guard layer
-verify: check security test web-test cdk-test mock-sample-agent-test mock-upstream-oauth2-test test-integration-all test-e2e
+verify: check security test lint-plugin-test web-test cdk-test mock-sample-agent-test mock-upstream-oauth2-test test-integration-all test-e2e
     @echo "Verification suite completed"
 
 # Run non-mutating format, vet, and lint checks (no tests)
@@ -780,7 +798,7 @@ compose-up-detached: compose-env
     @just compose-health
     @echo ""
     @echo "Service URLs:"
-    @echo "  - Browser UI (Vite proxy includes development identity): http://localhost:3000/"
+    @echo "  - Browser UI (Vite proxy includes development identity): http://aib.localhost:3000/"
     @echo "  - End-user broker (protected API requires upstream auth): http://localhost:8000/"
     @echo "  - Admin API: http://localhost:14000/api/agents"
     @echo "  - Admin health: http://localhost:14000/health"

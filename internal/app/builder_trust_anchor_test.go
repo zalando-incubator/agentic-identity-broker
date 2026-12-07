@@ -141,7 +141,7 @@ func withClientAssertion(cfg *ports.Config, trust ports.ClientAssertionTrustConf
 
 func buildTrustAnchorApp(t *testing.T, cfg *ports.Config) (*App, *logBuffer, error) {
 	t.Helper()
-	store, err := storage.NewAdapter(&cfg.Storage)
+	store, err := storage.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	logs := &logBuffer{}
 	app, err := NewBuilder().WithConfig(cfg).WithStorage(store).
@@ -329,9 +329,9 @@ func TestBuilderJWTLocalKeySetsPerServer(t *testing.T) {
 	assert.Equal(t, id.Principal("operator"), operator.Principal)
 
 	_, err = app.AdminJWTAuthenticator.Authenticate(ctx, enduserKey.bearer(t, "mesh", "broker", "alice"))
-	assert.Error(t, err, "the admin server verifies only against its own key set")
+	require.Error(t, err, "the admin server verifies only against its own key set")
 	_, err = app.EnduserJWTAuthenticator.Authenticate(ctx, adminKey.bearer(t, "proxy", "admin", "operator"))
-	assert.Error(t, err, "the end-user server verifies only against its own key set")
+	require.Error(t, err, "the end-user server verifies only against its own key set")
 
 	loaded := logs.records(t, "trust anchor key set loaded")
 	require.Len(t, loaded, 2)
@@ -398,7 +398,8 @@ func TestImpersonationJWKSFactorySharesOnlyIdenticalSources(t *testing.T) {
 	issuerB := ports.TrustedTokenIssuerConfig{IssuerURI: "https://gateway.example.com", JWKS: keyB.set}
 	require.NotEqual(t, impersonationSourceKeyOf(issuerA), impersonationSourceKeyOf(issuerB),
 		"the same issuer with a different key source never shares a provider")
-	assert.Equal(t, impersonationSourceKeyOf(issuerA), impersonationSourceKeyOf(issuerA))
+	sameAsA := ports.TrustedTokenIssuerConfig{IssuerURI: issuerA.IssuerURI, JWKS: keyA.set}
+	assert.Equal(t, impersonationSourceKeyOf(issuerA), impersonationSourceKeyOf(sameAsA))
 
 	providerA, providerB := &stubKeyProvider{}, &stubKeyProvider{}
 	factory := (&Builder{}).newImpersonationJWKSFactory(nil, map[impersonationSourceKey]tokenexchange.JWKSProvider{

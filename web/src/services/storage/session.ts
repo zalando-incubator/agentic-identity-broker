@@ -7,7 +7,8 @@ const uuidPattern =
 
 interface StoredConsentSelections {
   expiresAt: number;
-  selections: ConsentSelections;
+  // Absent when the user had not changed the selection; an empty map is an explicit choice.
+  selections?: ConsentSelections;
   serviceID: string;
   returnURL: string;
 }
@@ -44,7 +45,7 @@ function isStoredConsentSelections(
     Number.isFinite(record.expiresAt) &&
     typeof record.serviceID === 'string' &&
     typeof record.returnURL === 'string' &&
-    isConsentSelections(record.selections)
+    (record.selections === undefined || isConsentSelections(record.selections))
   );
 }
 
@@ -81,7 +82,7 @@ function pruneExpiredConsentSelections(storage: Storage, now: number): void {
 }
 
 export function saveConsentSelections(
-  selections: ConsentSelections,
+  selections: ConsentSelections | undefined,
   serviceID: string,
   returnURL: string,
 ): string | undefined {

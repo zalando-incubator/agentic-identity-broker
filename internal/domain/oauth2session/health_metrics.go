@@ -17,7 +17,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
-// SessionHealthExpiry classifies a stored session's access-token expiry for the oauth2_sessions gauge.
+// SessionHealthExpiry classifies a stored session's access-token expiry for the oauth2session.sessions gauge.
 type SessionHealthExpiry string
 
 const (
@@ -35,7 +35,7 @@ var sessionHealthExpiries = []SessionHealthExpiry{
 	SessionHealthExpiryValid, SessionHealthExpiryExpiring, SessionHealthExpiryExpired, SessionHealthExpiryUnknown,
 }
 
-// SessionHealthKey identifies one oauth2_sessions series of a service: the access-token expiry
+// SessionHealthKey identifies one oauth2session.sessions series of a service: the access-token expiry
 // class and whether the refresh token is present and not expired.
 type SessionHealthKey struct {
 	Expiry      SessionHealthExpiry
@@ -92,7 +92,7 @@ type ServiceCanonicalIDReader interface {
 	CanonicalIDs(ctx context.Context, ids []id.ServiceID) (map[id.ServiceID]string, error)
 }
 
-// SessionHealthMetrics publishes the oauth2_sessions gauge. Each metric collection runs one
+// SessionHealthMetrics publishes the oauth2session.sessions gauge. Each metric collection runs one
 // grouped count query and one canonical ID lookup; a failed query publishes nothing for that
 // collection, while a failed lookup falls back to UUIDs.
 type SessionHealthMetrics struct {
@@ -107,18 +107,18 @@ type SessionHealthMetrics struct {
 	closeErr     error
 }
 
-// NewSessionHealthMetrics registers the oauth2_sessions gauge on the global meter provider.
+// NewSessionHealthMetrics registers the oauth2session.sessions gauge on the global meter provider.
 func NewSessionHealthMetrics(repo ports.UserSessionHealthRepository, services ServiceCanonicalIDReader, lookahead, queryTimeout time.Duration, logger *slog.Logger) (*SessionHealthMetrics, error) {
 	meter := otel.Meter("oauth2session")
-	gauge, err := meter.Int64ObservableGauge("oauth2_sessions",
+	gauge, err := meter.Int64ObservableGauge("oauth2session.sessions",
 		metric.WithDescription("Stored third-party sessions by service, access-token expiry class and refreshability"), metric.WithUnit("{session}"))
 	if err != nil {
-		return nil, fmt.Errorf("create oauth2_sessions gauge: %w", err)
+		return nil, fmt.Errorf("create oauth2session.sessions gauge: %w", err)
 	}
 	m := &SessionHealthMetrics{repo: repo, services: services, lookahead: lookahead, queryTimeout: queryTimeout, logger: logger, gauge: gauge}
 	m.registration, err = meter.RegisterCallback(m.observe, gauge)
 	if err != nil {
-		return nil, fmt.Errorf("register oauth2_sessions callback: %w", err)
+		return nil, fmt.Errorf("register oauth2session.sessions callback: %w", err)
 	}
 	return m, nil
 }
@@ -154,7 +154,7 @@ func (m *SessionHealthMetrics) snapshot(ctx context.Context) (SessionHealthSnaps
 	snapshot.CanonicalIDs, err = m.services.CanonicalIDs(queryCtx, serviceIDs)
 	if err != nil {
 		// Same rule as the counters: a service without a resolvable canonical ID keeps its UUID.
-		m.logger.WarnContext(ctx, "session health canonical ID lookup failed, using service UUIDs", "error_kind", string(storageErrorKind(err)))
+		m.logger.WarnContext(ctx, "session health canonical id lookup failed, using service uuids", "error_kind", string(storageErrorKind(err)))
 		snapshot.CanonicalIDs = nil
 	}
 	return snapshot, nil

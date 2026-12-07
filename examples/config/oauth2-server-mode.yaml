@@ -38,11 +38,11 @@ oauth2_authorization_server:
     token_ttl: "1h"
 
     # CEL expression evaluated at token issuance to produce custom JWT claims.
-    # Available variables: agent (Agent struct), principal (string), request (map).
+    # Available variables: agent (id, client_id, display_name, labels), principal (map), request (map), scope (list).
     # Must return map[string]dyn. Base claims (iss, sub, exp, etc.) cannot be overridden.
     # Empty string means no custom claims.
-    # Example: adds team label from agent display name
-    token_claims_expression: '{"team": agent.display_name}'
+    # Admin Agent label writers influence this claim; missing labels use a fallback.
+    token_claims_expression: '{"team": "team" in agent.labels ? agent.labels["team"] : "unassigned"}'
 
     signing_keys:
       # Startup budget for initial signing-key bootstrap in local mode.

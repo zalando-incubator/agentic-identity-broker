@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -215,7 +216,6 @@ func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
 
 		jsonBody, _ := json.Marshal(reqBody)
 		req := httptest.NewRequest("POST", "/api/consent/agent/"+testAgentID.String()+"/grants", bytes.NewBuffer(jsonBody))
-		//nolint:staticcheck // Using string key for test simplicity
 		ctx := principal.WithPrincipal(req.Context(), "alice@example.com")
 		rctx := chi.NewRouteContext()
 		rctx.URLParams.Add("agent-id", testAgentID.String())
@@ -280,7 +280,6 @@ func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
 		agentGrantsHandler := NewGrantsHandler(consentService, slog.Default(), newTestSessionTokenValidator())
 
 		req := httptest.NewRequest("GET", "/api/consent/agent/"+testAgentID.String()+"/grants", nil)
-		//nolint:staticcheck // Using string key for test simplicity
 		ctx := principal.WithPrincipal(req.Context(), "alice@example.com")
 		rctx := chi.NewRouteContext()
 		rctx.URLParams.Add("agent-id", testAgentID.String())
@@ -309,7 +308,6 @@ func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
 		revokeHandler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 		req := httptest.NewRequest("DELETE", "/api/consent/agent/"+testAgentID.String()+"/grants", nil)
-		//nolint:staticcheck // Using string key for test simplicity
 		ctx := principal.WithPrincipal(req.Context(), "alice@example.com")
 		rctx := chi.NewRouteContext()
 		rctx.URLParams.Add("agent-id", testAgentID.String())
@@ -397,7 +395,7 @@ func TestGrantsIntegration_SessionToken_CreateGrantWithRedirect(t *testing.T) {
 
 	var resp map[string]any
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
-	assert.Equal(t, originalURL, resp["redirect_url"])
+	assert.Equal(t, originalURL+"&session_token="+url.QueryEscape(sessionToken), resp["redirect_url"], "the continuation carries the same session token (API-CONSENT)")
 
 	storedGrant, err := grantRepo.FindByPrincipalAndAgent(ctx, principalValue, agentID)
 	require.NoError(t, err)
@@ -613,7 +611,6 @@ func TestGrantsIntegration_Validation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			jsonBody, _ := json.Marshal(tt.reqBody)
 			req := httptest.NewRequest("POST", "/api/consent/agent/"+tt.agentID+"/grants", bytes.NewBuffer(jsonBody))
-			//nolint:staticcheck // Using string key for test simplicity
 			ctx := principal.WithPrincipal(req.Context(), "test@example.com")
 			rctx := chi.NewRouteContext()
 			rctx.URLParams.Add("agent-id", tt.agentID)

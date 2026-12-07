@@ -23,8 +23,8 @@ import (
 	"encoding/json"
 	"fmt"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
-	. "github.com/onsi/ginkgo/v2" //nolint:staticcheck
-	. "github.com/onsi/gomega"    //nolint:staticcheck
+	. "github.com/onsi/ginkgo/v2" //nolint:staticcheck // the dot import is the Ginkgo and Gomega convention
+	. "github.com/onsi/gomega"    //nolint:staticcheck // the dot import is the Ginkgo and Gomega convention
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"log/slog"
@@ -37,6 +37,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/approval"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/authorization"
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/grantcontext"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/httpclient"
 	extprocserver "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/server"
 )
@@ -67,6 +68,7 @@ type TestEnvironment struct {
 	approvalSyncCancel     context.CancelFunc
 	approvalSyncDone       chan struct{}
 	ownsMockApprovalBroker bool
+	grantContextResolver   *grantcontext.PermitResolver
 	logger                 *slog.Logger
 	stopOnce               sync.Once
 }
@@ -109,28 +111,88 @@ func (e *TestEnvironment) Start() {
 		e.authorizer = authorizer
 	}
 
-	var approvalGate extprocserver.ApprovalGate
-	if e.Config.ToolApprovals.Enabled {
-		approvalHTTPClient, err := httpclient.New(e.Config, 0)
-		Expect(err).NotTo(HaveOccurred(), "failed to create approval HTTP client")
-		client, err := approval.NewClient(e.Config.ToolApprovals.URL, e.Config.ToolApprovals.RequestTimeout, exchanger, approvalHTTPClient)
-		Expect(err).NotTo(HaveOccurred(), "failed to create approval client")
-		e.approvalClient = client
-		e.approvalCache = approval.NewCache(e.Config.ToolApprovals.ApprovalCacheIdleTTL, e.Config.ToolApprovals.MaxStaleness)
-		approvalGate = approval.NewGate(e.approvalCache, client)
-	}
+	approvalGate, err := e.newApprovalGate(exchanger)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(e.startGRPCServer(e.newServer(exchanger, authorizer, approvalGate))).To(Succeed())
+	e.startApprovalSync()
+}
 
-	var svc *extprocserver.Server
+// newApprovalGate builds the approval client, cache and gate when tool approvals are
+// enabled; it returns a nil gate otherwise.
+func (e *TestEnvironment) newApprovalGate(exchanger *extprocserver.TokenExchanger) (extprocserver.ApprovalGate, error) {
+	if !e.Config.ToolApprovals.Enabled {
+		return nil, nil
+	}
+	approvalHTTPClient, err := httpclient.New(e.Config, 0)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create approval HTTP client: %w", err)
+	}
+	client, err := approval.NewClient(e.Config.ToolApprovals.URL, e.Config.ToolApprovals.RequestTimeout, exchanger, approvalHTTPClient)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create approval client: %w", err)
+	}
+	e.approvalClient = client
+	e.approvalCache = approval.NewCache(e.Config.ToolApprovals.ApprovalCacheIdleTTL, e.Config.ToolApprovals.MaxStaleness, e.logger)
+	return approval.NewGate(e.approvalCache, client, e.logger), nil
+}
+
+// newServer selects the server constructor that production startup selects.
+func (e *TestEnvironment) newServer(exchanger *extprocserver.TokenExchanger, authorizer authorization.Authorizer, approvalGate extprocserver.ApprovalGate) *extprocserver.Server {
 	switch {
 	case e.Config.ToolApprovals.Enabled:
-		svc = extprocserver.NewServerWithApprovalGate(e.Config, exchanger, authorizer, approvalGate, e.logger)
+		return extprocserver.NewServerWithApprovalGate(e.Config, exchanger, authorizer, approvalGate, e.logger)
 	case authorizer != nil:
-		svc = extprocserver.NewServerWithAuthorizer(e.Config, exchanger, authorizer, e.logger)
+		return extprocserver.NewServerWithAuthorizer(e.Config, exchanger, authorizer, e.logger)
 	default:
-		svc = extprocserver.NewServer(e.Config, exchanger, e.logger)
+		return extprocserver.NewServer(e.Config, exchanger, e.logger)
 	}
-	e.startGRPCServer(svc)
+}
+
+// StartWithGrantContext follows production startup order for grant context:
+// validate configuration, build the exchanger, authorizer and approval gate, then discover
+// and verify the PDP before listening. It returns the startup error instead of failing the
+// test so startup-failure scenarios can observe it. On failure it stops every server it
+// started, so no mock server or gRPC listener survives.
+func (e *TestEnvironment) StartWithGrantContext() (err error) {
+	defer func() {
+		if err != nil {
+			e.Stop()
+		}
+	}()
+	e.startMockServers()
+	if err := extprocconfig.Validate(e.Config); err != nil {
+		return err
+	}
+	exchanger, err := extprocserver.NewTokenExchanger(e.Config, e.logger)
+	if err != nil {
+		return err
+	}
+	e.exchanger = exchanger
+	var authorizer authorization.Authorizer
+	if e.Config.Authorization.Enabled {
+		if authorizer, err = NewOPAAuthorizer(e.Config, e.logger); err != nil {
+			return err
+		}
+		e.authorizer = authorizer
+	}
+	approvalGate, err := e.newApprovalGate(exchanger)
+	if err != nil {
+		return err
+	}
+	svc := e.newServer(exchanger, authorizer, approvalGate)
+	if e.Config.GrantContext.Enabled {
+		resolver, err := grantcontext.NewPermitResolverFromConfig(context.Background(), e.Config, exchanger, e.logger)
+		if err != nil {
+			return err
+		}
+		e.grantContextResolver = resolver
+		svc.WithPermitResolver(resolver)
+	}
+	if err := e.startGRPCServer(svc); err != nil {
+		return err
+	}
 	e.startApprovalSync()
+	return nil
 }
 
 // startMockServers initializes and starts the mock OAuth2 and token exchange servers
@@ -176,9 +238,11 @@ func (e *TestEnvironment) startApprovalSync() {
 }
 
 // startGRPCServer creates and starts the gRPC server with the provided ExtProc service.
-func (e *TestEnvironment) startGRPCServer(svc *extprocserver.Server) {
+func (e *TestEnvironment) startGRPCServer(svc *extprocserver.Server) error {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	Expect(err).NotTo(HaveOccurred(), "failed to create gRPC listener")
+	if err != nil {
+		return fmt.Errorf("failed to create gRPC listener: %w", err)
+	}
 	e.grpcListener = listener
 	e.grpcAddress = listener.Addr().String()
 
@@ -190,6 +254,7 @@ func (e *TestEnvironment) startGRPCServer(svc *extprocserver.Server) {
 			e.logger.Error("gRPC server error", "error", serveErr)
 		}
 	}()
+	return nil
 }
 
 // Stop shuts down all servers. Safe to call multiple times.
@@ -207,6 +272,9 @@ func (e *TestEnvironment) Stop() {
 		}
 		if e.grpcServer != nil {
 			e.grpcServer.GracefulStop()
+		}
+		if e.grantContextResolver != nil {
+			e.grantContextResolver.Shutdown()
 		}
 		if e.exchanger != nil {
 			e.exchanger.Shutdown()
@@ -340,12 +408,12 @@ func (m *MockOAuth2Server) handleToken(w http.ResponseWriter, r *http.Request) {
 
 	if statusCode != http.StatusOK {
 		w.WriteHeader(statusCode)
-		fmt.Fprintf(w, `{"error":%q}`, errorCode) //nolint:errcheck
+		fmt.Fprintf(w, `{"error":%q}`, errorCode) //nolint:errcheck // a failed write fails the request of the test
 		return
 	}
 
 	w.WriteHeader(http.StatusOK)
-	fmt.Fprintf(w, `{"access_token":%q,"id_token":%q,"token_type":"Bearer","expires_in":3600}`, //nolint:errcheck
+	fmt.Fprintf(w, `{"access_token":%q,"id_token":%q,"token_type":"Bearer","expires_in":3600}`, //nolint:errcheck // a failed write fails the request of the test
 		accessToken, idToken)
 }
 
@@ -366,6 +434,7 @@ type MockTokenExchangeServer struct {
 	errorURI              string
 	lastBody              string
 	lastRequestHeaders    http.Header
+	unroutedCount         int
 }
 
 // NewMockTokenExchangeServer creates a mock token exchange server with default responses.
@@ -385,6 +454,7 @@ func (m *MockTokenExchangeServer) Start() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/oauth2/token", m.handleExchange)
 	mux.HandleFunc("/api/approvals", m.handleApprovals)
+	mux.HandleFunc("/", m.handleUnrouted)
 	m.server = httptest.NewServer(mux)
 }
 
@@ -408,6 +478,21 @@ func (m *MockTokenExchangeServer) CallCount() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.callCount
+}
+
+// UnroutedRequestCount returns the number of requests to paths the mock does not serve,
+// such as AuthZEN discovery or evaluation at the token endpoint origin (thread-safe).
+func (m *MockTokenExchangeServer) UnroutedRequestCount() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.unroutedCount
+}
+
+func (m *MockTokenExchangeServer) handleUnrouted(w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	m.unroutedCount++
+	m.mu.Unlock()
+	http.NotFound(w, r)
 }
 
 // ApprovalCreateCount returns the number of approval creation requests.
@@ -528,9 +613,9 @@ func (m *MockTokenExchangeServer) handleExchange(w http.ResponseWriter, r *http.
 	if statusCode != http.StatusOK {
 		w.WriteHeader(statusCode)
 		if errorURI != "" {
-			fmt.Fprintf(w, `{"error":%q,"error_description":"mock exchange error","error_uri":%q}`, errorCode, errorURI) //nolint:errcheck
+			fmt.Fprintf(w, `{"error":%q,"error_description":"mock exchange error","error_uri":%q}`, errorCode, errorURI) //nolint:errcheck // a failed write fails the request of the test
 		} else {
-			fmt.Fprintf(w, `{"error":%q,"error_description":"mock exchange error"}`, errorCode) //nolint:errcheck
+			fmt.Fprintf(w, `{"error":%q,"error_description":"mock exchange error"}`, errorCode) //nolint:errcheck // a failed write fails the request of the test
 		}
 		return
 	}
@@ -542,9 +627,9 @@ func (m *MockTokenExchangeServer) handleExchange(w http.ResponseWriter, r *http.
 	}
 	w.WriteHeader(http.StatusOK)
 	if expiresIn != nil && *expiresIn > 0 {
-		fmt.Fprintf(w, `{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","expires_in":%d,"granted_permission_sets":%s,"principal":%q,"agent_id":%q}`, exchangedToken, *expiresIn, grantedPermissionSetsJSON, principal, agentID) //nolint:errcheck
+		fmt.Fprintf(w, `{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","expires_in":%d,"granted_permission_sets":%s,"principal":%q,"agent_id":%q}`, exchangedToken, *expiresIn, grantedPermissionSetsJSON, principal, agentID) //nolint:errcheck // a failed write fails the request of the test
 	} else {
-		fmt.Fprintf(w, `{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","granted_permission_sets":%s,"principal":%q,"agent_id":%q}`, exchangedToken, grantedPermissionSetsJSON, principal, agentID) //nolint:errcheck
+		fmt.Fprintf(w, `{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","granted_permission_sets":%s,"principal":%q,"agent_id":%q}`, exchangedToken, grantedPermissionSetsJSON, principal, agentID) //nolint:errcheck // a failed write fails the request of the test
 	}
 }
 

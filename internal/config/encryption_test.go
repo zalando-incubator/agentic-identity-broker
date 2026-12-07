@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -38,6 +39,7 @@ func TestEncryptionConfigBackend_AWSKMSBackend(t *testing.T) {
 		},
 		OAuth2AuthServer: createValidOAuth2Config(),
 		TokenRefresh:     validTokenRefreshConfig(),
+		DomainEvents:     validDomainEventsConfig(),
 	}
 
 	err := Validate(cfg)
@@ -72,6 +74,7 @@ func TestEncryptionConfigBackend_MemoryBackend(t *testing.T) {
 		},
 		OAuth2AuthServer: createValidOAuth2Config(),
 		TokenRefresh:     validTokenRefreshConfig(),
+		DomainEvents:     validDomainEventsConfig(),
 	}
 
 	err := Validate(cfg)
@@ -109,6 +112,7 @@ func TestEncryptionConfigBackend_BothBackends(t *testing.T) {
 		},
 		OAuth2AuthServer: createValidOAuth2Config(),
 		TokenRefresh:     validTokenRefreshConfig(),
+		DomainEvents:     validDomainEventsConfig(),
 	}
 
 	err := Validate(cfg)
@@ -143,6 +147,7 @@ func TestEncryptionConfigBackend_NoBackends(t *testing.T) {
 		},
 		OAuth2AuthServer: createValidOAuth2Config(),
 		TokenRefresh:     validTokenRefreshConfig(),
+		DomainEvents:     validDomainEventsConfig(),
 	}
 
 	err := Validate(cfg)
@@ -252,6 +257,7 @@ func TestEncryptionConfigValidation_AWSKMSValidation(t *testing.T) {
 				},
 				OAuth2AuthServer: createValidOAuth2Config(),
 				TokenRefresh:     validTokenRefreshConfig(),
+				DomainEvents:     validDomainEventsConfig(),
 			}
 
 			err := Validate(cfg)
@@ -332,6 +338,7 @@ func TestEncryptionConfigValidation_MemoryValidation(t *testing.T) {
 				},
 				OAuth2AuthServer: createValidOAuth2Config(),
 				TokenRefresh:     validTokenRefreshConfig(),
+				DomainEvents:     validDomainEventsConfig(),
 			}
 
 			err := Validate(cfg)
@@ -359,7 +366,7 @@ func TestEncryptionConfigFactory_AdapterFactory(t *testing.T) {
 	t.Run("memory backend encrypts and binds its context", func(t *testing.T) {
 		adapter, manager, err := aws.NewEncryptionAdapter(&ports.EncryptionConfig{
 			Memory: &ports.MemoryConfig{RawKey: generateBase64EncodedString(t, 32)},
-		})
+		}, slog.New(slog.DiscardHandler))
 		require.NoError(t, err)
 		require.NotNil(t, adapter)
 		require.Nil(t, manager)
@@ -389,7 +396,7 @@ func TestEncryptionConfigFactory_AdapterFactory(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			adapter, manager, err := aws.NewEncryptionAdapter(&tc.cfg)
+			adapter, manager, err := aws.NewEncryptionAdapter(&tc.cfg, slog.New(slog.DiscardHandler))
 			require.Error(t, err)
 			require.Nil(t, adapter)
 			require.Nil(t, manager)
@@ -413,6 +420,7 @@ func TestValidateEncryptionConfigMissingBackend(t *testing.T) {
 		},
 		OAuth2AuthServer: createValidOAuth2Config(),
 		TokenRefresh:     validTokenRefreshConfig(),
+		DomainEvents:     validDomainEventsConfig(),
 	}
 
 	err := Validate(cfg)
@@ -444,6 +452,7 @@ func TestValidateEncryptionConfigValidAWSKMSARN(t *testing.T) {
 		},
 		OAuth2AuthServer: createValidOAuth2Config(),
 		TokenRefresh:     validTokenRefreshConfig(),
+		DomainEvents:     validDomainEventsConfig(),
 	}
 
 	err := Validate(cfg)
@@ -470,6 +479,7 @@ func TestValidateEncryptionConfigValidMemoryBackend(t *testing.T) {
 		},
 		OAuth2AuthServer: createValidOAuth2Config(),
 		TokenRefresh:     validTokenRefreshConfig(),
+		DomainEvents:     validDomainEventsConfig(),
 	}
 
 	err := Validate(cfg)
@@ -496,6 +506,7 @@ func TestValidateEncryptionConfigInvalidMemoryKey(t *testing.T) {
 		},
 		OAuth2AuthServer: createValidOAuth2Config(),
 		TokenRefresh:     validTokenRefreshConfig(),
+		DomainEvents:     validDomainEventsConfig(),
 	}
 
 	err := Validate(cfg)
@@ -526,6 +537,7 @@ func TestValidateEncryptionConfigWrongMemoryKeyLength(t *testing.T) {
 		},
 		OAuth2AuthServer: createValidOAuth2Config(),
 		TokenRefresh:     validTokenRefreshConfig(),
+		DomainEvents:     validDomainEventsConfig(),
 	}
 
 	err := Validate(cfg)
@@ -552,6 +564,7 @@ func TestValidateEncryptionConfigInvalidAWSKMSARN(t *testing.T) {
 		},
 		OAuth2AuthServer: createValidOAuth2Config(),
 		TokenRefresh:     validTokenRefreshConfig(),
+		DomainEvents:     validDomainEventsConfig(),
 	}
 
 	err := Validate(cfg)

@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"log/slog"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewAdapter(t *testing.T) {
@@ -22,16 +24,16 @@ func TestNewAdapter(t *testing.T) {
 		},
 	}
 
-	adapter, err := NewAdapter(config)
+	adapter, err := NewAdapter(config, slog.New(slog.DiscardHandler))
 
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.NotNil(t, adapter)
 }
 
 func TestNewAdapter_NilConfig(t *testing.T) {
-	adapter, err := NewAdapter(nil)
+	adapter, err := NewAdapter(nil, slog.New(slog.DiscardHandler))
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, adapter)
 	if storErr, ok := err.(*storage.StorageError); ok {
 		assert.Equal(t, storage.ErrorKindValidation, storErr.Kind)
@@ -50,9 +52,9 @@ func TestNewAdapter_WrongBackend(t *testing.T) {
 		},
 	}
 
-	adapter, err := NewAdapter(config)
+	adapter, err := NewAdapter(config, slog.New(slog.DiscardHandler))
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, adapter)
 	if storErr, ok := err.(*storage.StorageError); ok {
 		assert.Equal(t, storage.ErrorKindValidation, storErr.Kind)
@@ -71,9 +73,9 @@ func TestNewAdapter_EmptyConnectionURL(t *testing.T) {
 		},
 	}
 
-	adapter, err := NewAdapter(config)
+	adapter, err := NewAdapter(config, slog.New(slog.DiscardHandler))
 
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Nil(t, adapter)
 	if storErr, ok := err.(*storage.StorageError); ok {
 		assert.Equal(t, storage.ErrorKindValidation, storErr.Kind)
@@ -93,9 +95,9 @@ func TestNewAdapter_DefaultTimeouts(t *testing.T) {
 		},
 	}
 
-	adapter, err := NewAdapter(config)
+	adapter, err := NewAdapter(config, slog.New(slog.DiscardHandler))
 
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.NotNil(t, adapter)
 	// Verify defaults were set
 	assert.Equal(t, 5*time.Second, adapter.timeouts.Read)

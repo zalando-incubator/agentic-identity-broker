@@ -125,7 +125,7 @@ func TestConfigurationSources(t *testing.T) {
 	require.NoError(t, err)
 
 	sources := loader.GetSources()
-	assert.Greater(t, len(sources), 0)
+	assert.NotEmpty(t, sources)
 
 	// Verify defaults source is present
 	hasDefaults := false
@@ -183,7 +183,7 @@ func TestAWSKMSConfigurationEnvironmentVariables(t *testing.T) {
 		assert.Equal(t, "production", cfg.Encryption.AWSKMS.Profile)
 		assert.Equal(t, "AKIAIOSFODNN7EXAMPLE", cfg.Encryption.AWSKMS.AccessKeyID)
 		assert.Equal(t, "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", cfg.Encryption.AWSKMS.SecretAccessKey)
-		assert.Equal(t, false, cfg.Encryption.AWSKMS.DisableSSL)
+		assert.False(t, cfg.Encryption.AWSKMS.DisableSSL)
 	})
 
 	t.Run("DynamoDB timeout configuration from environment variables", func(t *testing.T) {

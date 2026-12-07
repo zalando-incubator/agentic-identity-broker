@@ -67,7 +67,7 @@ func TestAgentClientResolver_OpaqueUUID_NotFound(t *testing.T) {
 	require.Error(t, err)
 
 	var clientErr *ports.ClientIDError
-	require.True(t, errors.As(err, &clientErr))
+	require.ErrorAs(t, err, &clientErr)
 	assert.Equal(t, "invalid_client", clientErr.Code)
 }
 
@@ -80,7 +80,7 @@ func TestAgentClientResolver_InvalidURL_Rejected(t *testing.T) {
 	require.Error(t, err)
 
 	var clientErr *ports.ClientIDError
-	require.True(t, errors.As(err, &clientErr))
+	require.ErrorAs(t, err, &clientErr)
 	assert.Equal(t, "invalid_client", clientErr.Code)
 }
 
@@ -93,7 +93,7 @@ func TestAgentClientResolver_URLNotRegistered(t *testing.T) {
 	require.Error(t, err)
 
 	var clientErr *ports.ClientIDError
-	require.True(t, errors.As(err, &clientErr))
+	require.ErrorAs(t, err, &clientErr)
 	assert.Equal(t, "invalid_client", clientErr.Code)
 	assert.Equal(t, "Client not registered", clientErr.Desc)
 }
@@ -133,7 +133,7 @@ func TestAgentClientResolver_CIMDFetchFails(t *testing.T) {
 	require.Error(t, err)
 
 	var clientErr *ports.ClientIDError
-	require.True(t, errors.As(err, &clientErr))
+	require.ErrorAs(t, err, &clientErr)
 	assert.Equal(t, "server_error", clientErr.Code)
 }
 
@@ -297,7 +297,7 @@ func TestAgentClientResolver_Disabled_URLFormat_Rejected(t *testing.T) {
 		require.Error(t, err, "expected error for %s", clientID)
 
 		var clientErr *ports.ClientIDError
-		require.True(t, errors.As(err, &clientErr))
+		require.ErrorAs(t, err, &clientErr)
 		assert.Equal(t, "invalid_client", clientErr.Code)
 	}
 }
@@ -311,7 +311,7 @@ func TestAgentClientResolver_Disabled_NonUUID_Rejected(t *testing.T) {
 	require.Error(t, err)
 
 	var clientErr *ports.ClientIDError
-	require.True(t, errors.As(err, &clientErr))
+	require.ErrorAs(t, err, &clientErr)
 	assert.Equal(t, "invalid_client", clientErr.Code)
 }
 
@@ -342,7 +342,7 @@ func TestAgentClientResolver_Disabled_AgentNotFound(t *testing.T) {
 	require.Error(t, err)
 
 	var clientErr *ports.ClientIDError
-	require.True(t, errors.As(err, &clientErr))
+	require.ErrorAs(t, err, &clientErr)
 	assert.Equal(t, "invalid_client", clientErr.Code)
 }
 
@@ -407,7 +407,7 @@ func TestOpaqueClientResolver_CIMDAgent_URLRejectedBefore_Lookup(t *testing.T) {
 
 	require.Error(t, err)
 	var clientErr *ports.ClientIDError
-	require.True(t, errors.As(err, &clientErr))
+	require.ErrorAs(t, err, &clientErr)
 	assert.Equal(t, "invalid_client", clientErr.Code)
 	assert.Contains(t, clientErr.Desc, "CIMD")
 }
@@ -433,7 +433,7 @@ func TestOpaqueClientResolver_CIMDAgent_UUIDRejectedWithCIMDEnabled(t *testing.T
 
 	require.Error(t, err)
 	var clientErr *ports.ClientIDError
-	require.True(t, errors.As(err, &clientErr))
+	require.ErrorAs(t, err, &clientErr)
 	assert.Equal(t, "invalid_client", clientErr.Code)
 	assert.Equal(t, "CIMD client must use URL-form client_id", clientErr.Desc,
 		"error should not say CIMD is disabled when CIMD is enabled")
@@ -457,7 +457,7 @@ func TestOpaqueClientResolver_CIMDAgent_UUIDRejected(t *testing.T) {
 
 	require.Error(t, err)
 	var clientErr *ports.ClientIDError
-	require.True(t, errors.As(err, &clientErr))
+	require.ErrorAs(t, err, &clientErr)
 	assert.Equal(t, "invalid_client", clientErr.Code)
 }
 
@@ -482,7 +482,7 @@ func TestOpaqueClientResolver_AmbiguousAgent_UUIDRejected(t *testing.T) {
 
 	require.Error(t, err)
 	var clientErr *ports.ClientIDError
-	require.True(t, errors.As(err, &clientErr))
+	require.ErrorAs(t, err, &clientErr)
 	assert.Equal(t, "invalid_client", clientErr.Code)
 }
 

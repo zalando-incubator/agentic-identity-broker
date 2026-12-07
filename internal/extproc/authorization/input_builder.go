@@ -32,9 +32,18 @@ func NewInputBuilder(protocol string, headers map[string]string, targetServerNam
 
 func (b *InputBuilder) Build(body []byte, parsed any) (OPAInput, error) {
 	input := maps.Clone(b.base)
-	attributes := maps.Clone(input["attributes"].(map[string]any))
-	request := maps.Clone(attributes["request"].(map[string]any))
-	http := maps.Clone(request["http"].(map[string]any))
+	attributes, err := cloneObject(input, "attributes")
+	if err != nil {
+		return nil, err
+	}
+	request, err := cloneObject(attributes, "request")
+	if err != nil {
+		return nil, err
+	}
+	http, err := cloneObject(request, "http")
+	if err != nil {
+		return nil, err
+	}
 	if len(body) > 0 {
 		http["body"] = string(body)
 	}
@@ -49,6 +58,14 @@ func (b *InputBuilder) Build(body []byte, parsed any) (OPAInput, error) {
 		return input, nil
 	}
 	return buildMCPInput(input, parsed, b.sessionID, b.targetServerName)
+}
+
+func cloneObject(parent map[string]any, key string) (map[string]any, error) {
+	object, ok := parent[key].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("input builder: %q is not an object", key)
+	}
+	return maps.Clone(object), nil
 }
 
 // buildCheckRequest bridges ExtProc headers to the ext_authz type used by the plugin.
@@ -90,6 +107,13 @@ func buildCheckRequest(headers map[string]string) *ext_authz_v3.CheckRequest {
 // from non-MCP traffic rather than mapping both to type="unknown".
 // For any other protocol: type="unknown".
 func BuildOPAInputHeadersOnly(protocol string, headers map[string]string, targetServerName string) (OPAInput, error) {
+	return BuildOPAInputHeadersOnlyWithContext(protocol, headers, targetServerName,
+		ContextInput{GrantedPermissionSetsAvailable: false, AgentSessionID: extractSessionID(headers)})
+}
+
+// BuildOPAInputHeadersOnlyWithContext builds the header-only input with a supplied
+// context, used when a delegation permit was resolved before policy evaluation.
+func BuildOPAInputHeadersOnlyWithContext(protocol string, headers map[string]string, targetServerName string, contextInput ContextInput) (OPAInput, error) {
 	checkReq := buildCheckRequest(headers)
 	input, err := envoyauth.RequestToInput(checkReq, nopLogger{}, nil, true)
 	if err != nil {
@@ -97,7 +121,7 @@ func BuildOPAInputHeadersOnly(protocol string, headers map[string]string, target
 	}
 	input["parsed_body"] = nil
 	input["truncated_body"] = false
-	input["context"] = ContextInput{GrantedPermissionSetsAvailable: false, AgentSessionID: extractSessionID(headers)}
+	input["context"] = contextInput
 
 	if protocol == "mcp" {
 		input["type"] = "mcp_headers_only"
@@ -197,10 +221,10 @@ type slogOPALogger struct {
 	fields map[string]any
 }
 
-func (l *slogOPALogger) Debug(fmt string, a ...any) { l.logger.Debug(fmt, toSlogAttrs(l.fields, a)...) }
-func (l *slogOPALogger) Info(fmt string, a ...any)  { l.logger.Info(fmt, toSlogAttrs(l.fields, a)...) }
-func (l *slogOPALogger) Warn(fmt string, a ...any)  { l.logger.Warn(fmt, toSlogAttrs(l.fields, a)...) }
-func (l *slogOPALogger) Error(fmt string, a ...any) { l.logger.Error(fmt, toSlogAttrs(l.fields, a)...) }
+func (l *slogOPALogger) Debug(fmt string, a ...any) { l.logger.Debug(fmt, toSlogAttrs(l.fields, a)...) } //nolint:sloglint // The OPA SDK supplies the message.
+func (l *slogOPALogger) Info(fmt string, a ...any)  { l.logger.Info(fmt, toSlogAttrs(l.fields, a)...) }  //nolint:sloglint // The OPA SDK supplies the message.
+func (l *slogOPALogger) Warn(fmt string, a ...any)  { l.logger.Warn(fmt, toSlogAttrs(l.fields, a)...) }  //nolint:sloglint // The OPA SDK supplies the message.
+func (l *slogOPALogger) Error(fmt string, a ...any) { l.logger.Error(fmt, toSlogAttrs(l.fields, a)...) } //nolint:sloglint // The OPA SDK supplies the message.
 func (l *slogOPALogger) WithFields(fields map[string]any) logging.Logger {
 	merged := make(map[string]any, len(l.fields)+len(fields))
 	for k, v := range l.fields {

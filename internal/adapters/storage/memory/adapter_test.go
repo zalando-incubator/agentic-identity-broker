@@ -137,7 +137,7 @@ func TestCreateUser(t *testing.T) {
 			err := adapter.CreateUser(ctx, tt.user)
 
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 				if storErr, ok := err.(*storage.StorageError); ok {
 					assert.Equal(t, tt.errKind, storErr.Kind)
 				}
@@ -167,7 +167,7 @@ func TestCreateUser_Duplicate(t *testing.T) {
 
 	// Try to create again
 	err = adapter.CreateUser(ctx, user)
-	assert.Error(t, err)
+	require.Error(t, err)
 	if storErr, ok := err.(*storage.StorageError); ok {
 		assert.Equal(t, storage.ErrorKindConflict, storErr.Kind)
 	}
@@ -190,7 +190,7 @@ func TestGetUser(t *testing.T) {
 	_ = adapter.CreateUser(ctx, user)
 
 	retrieved, err := adapter.GetUser(ctx, userID1)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.NotNil(t, retrieved)
 	assert.Equal(t, user.ID, retrieved.ID)
 	assert.Equal(t, user.Email, retrieved.Email)
@@ -204,7 +204,7 @@ func TestGetUser_NotFound(t *testing.T) {
 	_ = adapter.Initialize(ctx)
 
 	_, err := adapter.GetUser(ctx, nonexistentUID)
-	assert.Error(t, err)
+	require.Error(t, err)
 	if storErr, ok := err.(*storage.StorageError); ok {
 		assert.Equal(t, storage.ErrorKindNotFound, storErr.Kind)
 	}
@@ -231,7 +231,7 @@ func TestUpdateUser(t *testing.T) {
 	user.UpdatedAt = time.Now()
 
 	err := adapter.UpdateUser(ctx, user)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Verify update
 	retrieved, _ := adapter.GetUser(ctx, userID1)
@@ -253,7 +253,7 @@ func TestUpdateUser_NotFound(t *testing.T) {
 	}
 
 	err := adapter.UpdateUser(ctx, user)
-	assert.Error(t, err)
+	require.Error(t, err)
 	if storErr, ok := err.(*storage.StorageError); ok {
 		assert.Equal(t, storage.ErrorKindNotFound, storErr.Kind)
 	}
@@ -276,7 +276,7 @@ func TestDeleteUser(t *testing.T) {
 	_ = adapter.CreateUser(ctx, user)
 
 	err := adapter.DeleteUser(ctx, userID1)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Verify deletion
 	_, err = adapter.GetUser(ctx, userID1)
@@ -314,7 +314,7 @@ func TestListUsers(t *testing.T) {
 	}
 
 	users, err := adapter.ListUsers(ctx, nil)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Len(t, users, 3)
 }
 
@@ -342,7 +342,7 @@ func TestListUsers_WithPagination(t *testing.T) {
 	}
 
 	users, err := adapter.ListUsers(ctx, filter)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Len(t, users, 5)
 }
 
@@ -455,7 +455,7 @@ func TestContextCancellation(t *testing.T) {
 
 	// Operations should fail with context error
 	_, err := adapter.GetUser(ctx, userID1)
-	assert.Error(t, err)
+	require.Error(t, err)
 	if storErr, ok := err.(*storage.StorageError); ok {
 		assert.Equal(t, storage.ErrorKindTimeout, storErr.Kind)
 	}

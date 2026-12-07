@@ -59,7 +59,7 @@ func TestListSessions_Success(t *testing.T) {
 		},
 	}
 	err := serviceRepo.Create(ctx, service)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Create a session
 	session := &storage.UserSession{
@@ -73,7 +73,7 @@ func TestListSessions_Success(t *testing.T) {
 		CreatedAt:            time.Now(),
 	}
 	err = sessionRepo.Create(ctx, session)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	seedOtherPrincipalSessionAndGrants(t, sessionRepo, grantRepo, serviceUUID, principal, otherPrincipal)
 
@@ -108,7 +108,7 @@ func TestListSessions_Success(t *testing.T) {
 		} `json:"data"`
 	}
 	err = json.Unmarshal(w.Body.Bytes(), &resp)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Len(t, resp.Data.Sessions, 1)
 
 	// Verify session data
@@ -149,7 +149,7 @@ func TestListSessions_MissingPrincipal(t *testing.T) {
 
 	var resp map[string]interface{}
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, "unauthorized", resp["error"])
 }
 
@@ -188,7 +188,7 @@ func TestListSessions_EmptySessions(t *testing.T) {
 		} `json:"data"`
 	}
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Empty(t, resp.Data.Sessions)
 }
 
@@ -225,7 +225,7 @@ func TestAuthorizeEndpoint_Success(t *testing.T) {
 		UpdatedAt: time.Now(),
 	}
 	err := serviceRepo.Create(ctx, thirdPartyService)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Create JWE key for state tokens
 	jweKey := createTestJWEKey(t)
@@ -270,7 +270,7 @@ func TestAuthorizeEndpoint_Success(t *testing.T) {
 
 	// Verify: Location contains required OAuth2 parameters
 	authURL, err := url.Parse(location)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	query := authURL.Query()
 
 	// Verify state parameter (JWE token)
@@ -318,7 +318,7 @@ func TestAuthorizeEndpoint_MissingPrincipal(t *testing.T) {
 
 	var resp map[string]string
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, "unauthorized", resp["error"])
 }
 
@@ -359,7 +359,7 @@ func TestAuthorizeEndpoint_ServiceNotFound(t *testing.T) {
 
 	var resp map[string]string
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, "service_not_found", resp["error"])
 }
 
@@ -391,7 +391,7 @@ func TestAuthorizeEndpoint_InvalidRedirectURI(t *testing.T) {
 		UpdatedAt: time.Now(),
 	}
 	err := serviceRepo.Create(ctx, thirdPartyService)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	jweKey := createTestJWEKey(t)
 
@@ -439,7 +439,7 @@ func TestAuthorizeEndpoint_InvalidRedirectURI(t *testing.T) {
 
 			var resp map[string]string
 			err = json.Unmarshal(w.Body.Bytes(), &resp)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, "invalid_redirect_uri", resp["error"])
 		})
 	}
@@ -475,7 +475,7 @@ func TestAuthorizeEndpoint_VerifyAuthorizationURL(t *testing.T) {
 		UpdatedAt: time.Now(),
 	}
 	err := serviceRepo.Create(ctx, thirdPartyService)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	jweKey := createTestJWEKey(t)
 
@@ -512,7 +512,7 @@ func TestAuthorizeEndpoint_VerifyAuthorizationURL(t *testing.T) {
 
 	// Parse and verify authorization URL
 	authURL, err := url.Parse(location)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, "github.com", authURL.Host)
 	assert.Equal(t, "/login/oauth/authorize", authURL.Path)
 
@@ -573,7 +573,7 @@ func TestCallbackEndpoint_Success(t *testing.T) {
 		UpdatedAt: time.Now(),
 	}
 	err := serviceRepo.Create(ctx, thirdPartyService)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	jweKey := createTestJWEKey(t)
 
@@ -644,7 +644,7 @@ func TestCallbackEndpoint_MissingPrincipal(t *testing.T) {
 
 	var resp map[string]string
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, "unauthorized", resp["error"])
 }
 
@@ -892,7 +892,7 @@ func TestDeleteSession_SuccessfullyTerminatesSessionWithStatusOK(t *testing.T) {
 		UpdatedAt: time.Now(),
 	}
 	err := serviceRepo.Create(ctx, thirdPartyService)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Create session
 	principal := "user@example.com"
@@ -907,7 +907,7 @@ func TestDeleteSession_SuccessfullyTerminatesSessionWithStatusOK(t *testing.T) {
 		CreatedAt:            time.Now(),
 	}
 	err = sessionRepo.Create(ctx, session)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Create service
 	jweKey := createTestJWEKey(t)
@@ -1029,7 +1029,7 @@ func TestDeleteSession_ReturnsForbiddenWhenPrincipalDoesntMatch(t *testing.T) {
 		UpdatedAt: time.Now(),
 	}
 	err := serviceRepo.Create(ctx, thirdPartyService)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Create session for user1
 	owner := "owner@example.com"
@@ -1044,7 +1044,7 @@ func TestDeleteSession_ReturnsForbiddenWhenPrincipalDoesntMatch(t *testing.T) {
 		CreatedAt:            time.Now(),
 	}
 	err = sessionRepo.Create(ctx, session)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	jweKey := createTestJWEKey(t)
 	service := createOAuth2SessionService(t,
@@ -1101,7 +1101,7 @@ func TestDeleteSession_VerifiesSessionDeletedFromDatabase(t *testing.T) {
 		UpdatedAt: time.Now(),
 	}
 	err := serviceRepo.Create(ctx, thirdPartyService)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Create session
 	principal := "user@example.com"
@@ -1116,7 +1116,7 @@ func TestDeleteSession_VerifiesSessionDeletedFromDatabase(t *testing.T) {
 		CreatedAt:            time.Now(),
 	}
 	err = sessionRepo.Create(ctx, session)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	jweKey := createTestJWEKey(t)
 	service := createOAuth2SessionService(t,
@@ -1170,7 +1170,7 @@ func TestDeleteSession_VerifiesTokensDeleted(t *testing.T) {
 		UpdatedAt: time.Now(),
 	}
 	err := serviceRepo.Create(ctx, thirdPartyService)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Create session with encrypted tokens
 	principal := "user@example.com"
@@ -1186,7 +1186,7 @@ func TestDeleteSession_VerifiesTokensDeleted(t *testing.T) {
 		CreatedAt:             time.Now(),
 	}
 	err = sessionRepo.Create(ctx, session)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	jweKey := createTestJWEKey(t)
 	service := createOAuth2SessionService(t,
@@ -1226,7 +1226,7 @@ func TestRefreshSession_ReturnsRefreshedSummary(t *testing.T) {
 
 	var requests []url.Values
 	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.NoError(t, r.ParseForm())
+		assert.NoError(t, r.ParseForm())
 		requests = append(requests, r.Form)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"access_token":"new-access-token","token_type":"Bearer","expires_in":3600,"refresh_token":"rotated-refresh-token","scope":"repo"}`))
@@ -1498,7 +1498,7 @@ func TestRefreshSession_ReturnsBadGatewayWhenProviderRefreshFails(t *testing.T) 
 	serviceUUID := id.NewServiceID()
 
 	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.NoError(t, r.ParseForm())
+		assert.NoError(t, r.ParseForm())
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"error":"server_error","error_description":"refresh failed"}`))
@@ -1744,7 +1744,7 @@ func newSessionDetailIsolationFixture(t *testing.T) sessionDetailIsolationFixtur
 // newTestEncryption creates a real encryption adapter using a deterministic test key.
 func newTestEncryption(t *testing.T) ports.EncryptionPort {
 	t.Helper()
-	adapter, _, err := awsencryption.NewAWSEncryption("ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA=", "", 0)
+	adapter, _, err := awsencryption.NewAWSEncryption("ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA=", "", 0, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	return adapter
 }

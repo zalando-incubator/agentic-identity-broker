@@ -81,7 +81,7 @@ var _ = Describe("Continuing consent for local refresh", func() {
 				Expect(body["access_token"]).NotTo(BeEmpty())
 				Expect(body["refresh_token"]).To(BeAssignableToTypeOf(""))
 				Expect(body["refresh_token"]).NotTo(BeEmpty())
-				Expect(body["refresh_token"] == value).To(BeFalse(), "refresh must rotate the token")
+				Expect(body["refresh_token"]).ToNot(BeIdenticalTo(value), "refresh must rotate the token")
 				return body["refresh_token"].(string)
 			}
 			deleteAt := func(server *bootstrap.TestServer, path, user string) {

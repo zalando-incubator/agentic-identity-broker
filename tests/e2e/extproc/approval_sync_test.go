@@ -54,7 +54,7 @@ var _ = Describe("ExtProc Approval Cache Sync", func() {
 		waitForBootstrap(broker)
 
 		client, conn := env.NewExtProcClient()
-		defer conn.Close() //nolint:errcheck
+		defer conn.Close() //nolint:errcheck // test cleanup
 		headers := approvalRequest().
 			WithHeader("Mcp-Session-Id", "mcp-session").
 			WithHeader("X-Agent-Session", "agent-session").
@@ -404,7 +404,7 @@ var _ = Describe("ExtProc Approval Cache Sync", func() {
 		defer stop()
 		body := []byte(`[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_issue","arguments":{"repo":"acme/app"}}}]`)
 		client, conn := env.NewExtProcClient()
-		defer conn.Close() //nolint:errcheck
+		defer conn.Close() //nolint:errcheck // test cleanup
 		_, response := helpers.SendHeadersAndBody(context.Background(), client, approvalRequest().BuildWithMetadata(), body)
 
 		Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusForbidden)))
@@ -505,7 +505,7 @@ func waitForLongPoll(broker *bootstrap.MockApprovalBroker, count int) {
 
 func sendApprovalToolCall(env *bootstrap.TestEnvironment, toolName, sessionID string) (*extprocv3.ProcessingResponse, *extprocv3.ProcessingResponse) {
 	client, conn := env.NewExtProcClient()
-	defer conn.Close() //nolint:errcheck
+	defer conn.Close() //nolint:errcheck // test cleanup
 	headers := approvalRequest().WithHeader("Mcp-Session-Id", sessionID).BuildWithMetadata()
 	return helpers.SendHeadersAndBody(context.Background(), client, headers, toolCallBody(toolName))
 }

@@ -215,10 +215,7 @@ type buildResult struct {
 }
 
 func containerRuntimeAvailable() bool {
-	if err := exec.Command("docker", "ps").Run(); err == nil {
-		return true
-	}
-	return exec.Command("podman", "ps").Run() == nil
+	return exec.Command("docker", "ps").Run() == nil
 }
 
 func setupMigratedPostgresDatabase(t *testing.T) (string, func()) {
@@ -242,7 +239,8 @@ func newPostgresStorageAdapter(t *testing.T, connStr string) (*storageadapter.Ad
 			Read:  5 * time.Second,
 			Write: 10 * time.Second,
 		},
-	})
+	}, slog.New(slog.DiscardHandler))
+
 	require.NoError(t, err)
 
 	return adapter, func() {

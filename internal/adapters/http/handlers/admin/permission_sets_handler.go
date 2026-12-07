@@ -2,6 +2,7 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -67,13 +68,14 @@ type ServiceScopeResponse struct {
 
 // PermissionSetResponse represents the response body for permission set operations.
 type PermissionSetResponse struct {
-	ID            string                 `json:"id"`
-	CanonicalID   *string                `json:"canonical_id"`
-	Name          string                 `json:"name"`
-	Description   string                 `json:"description"`
-	ServiceScopes []ServiceScopeResponse `json:"service_scopes"`
-	CreatedAt     string                 `json:"created_at"`
-	UpdatedAt     string                 `json:"updated_at"`
+	ID            string                  `json:"id"`
+	CanonicalID   *string                 `json:"canonical_id"`
+	Name          string                  `json:"name"`
+	Description   string                  `json:"description"`
+	ServiceScopes []ServiceScopeResponse  `json:"service_scopes"`
+	Metadata      *ObjectMetadataResponse `json:"metadata,omitempty"`
+	CreatedAt     string                  `json:"created_at"`
+	UpdatedAt     string                  `json:"updated_at"`
 }
 
 // PermissionSetListResponse represents a list of permission sets.
@@ -85,17 +87,28 @@ type PermissionSetListResponse struct {
 func (h *PermissionSetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		h.logger.WarnContext(ctx, "failed to read request body", "error", err)
+		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
+		return
+	}
 	var req CreatePermissionSetRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&req); err != nil {
 		h.logger.WarnContext(ctx, "failed to decode request body", "error", err)
-		h.writeError(w, http.StatusBadRequest, "invalid request body", err.Error())
+		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
+		return
+	}
+
+	metadata, ok := h.requestMetadata(w, r, body)
+	if !ok {
 		return
 	}
 
 	// Validate request
 	if err := h.validateCreateRequest(ctx, &req); err != nil {
 		h.logger.WarnContext(ctx, "validation failed", "error", err)
-		h.writeError(w, http.StatusBadRequest, "validation failed", err.Error())
+		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", err.Error())
 		return
 	}
 
@@ -103,20 +116,21 @@ func (h *PermissionSetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	serviceScopes, err := h.convertServiceScopes(ctx, req.ServiceScopes)
 	if err != nil {
 		h.logger.WarnContext(ctx, "invalid service scopes", "error", err)
-		h.writeError(w, http.StatusBadRequest, "validation failed", err.Error())
+		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", err.Error())
 		return
 	}
 
 	// Create permission set entity
 	now := time.Now().UTC()
 	ps := &storage.PermissionSet{
-		ID:            id.NewPermissionSetID(),
-		CanonicalID:   req.CanonicalID,
-		Name:          req.Name,
-		Description:   req.Description,
-		ServiceScopes: serviceScopes,
-		CreatedAt:     now,
-		UpdatedAt:     now,
+		ID:             id.NewPermissionSetID(),
+		CanonicalID:    req.CanonicalID,
+		Name:           req.Name,
+		Description:    req.Description,
+		ServiceScopes:  serviceScopes,
+		ObjectMetadata: metadata,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 
 	// Create in service
@@ -128,7 +142,7 @@ func (h *PermissionSetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	resp := h.toResponse(ps)
 	w.Header().Set("Location", fmt.Sprintf("/api/permission-sets/%s", ps.ID))
-	h.writeJSON(w, http.StatusCreated, resp)
+	h.writeJSON(ctx, w, http.StatusCreated, resp)
 }
 
 // Get handles GET /api/permission-sets/:id
@@ -138,7 +152,7 @@ func (h *PermissionSetsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	psIDStr := chi.URLParam(r, "id")
 
 	if psIDStr == "" {
-		h.writeError(w, http.StatusBadRequest, "permission set ID is required", "")
+		h.writeError(ctx, w, http.StatusBadRequest, "permission set ID is required", "")
 		return
 	}
 
@@ -165,7 +179,7 @@ func (h *PermissionSetsHandler) Get(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Preference-Applied", "reference-id=canonical")
 		}
 	}
-	h.writeJSON(w, http.StatusOK, resp)
+	h.writeJSON(ctx, w, http.StatusOK, resp)
 }
 
 // List handles GET /api/permission-sets
@@ -190,7 +204,7 @@ func (h *PermissionSetsHandler) List(w http.ResponseWriter, r *http.Request) {
 			parsedServiceID, err = id.ParseServiceID(serviceIDStr)
 		}
 		if err != nil {
-			h.writeError(w, http.StatusBadRequest, "invalid service_id", err.Error())
+			h.writeError(ctx, w, http.StatusBadRequest, "invalid service_id", err.Error())
 			return
 		}
 		serviceID = parsedServiceID
@@ -225,7 +239,7 @@ func (h *PermissionSetsHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := PermissionSetListResponse{Items: items}
-	h.writeJSON(w, http.StatusOK, resp)
+	h.writeJSON(ctx, w, http.StatusOK, resp)
 }
 
 // Update handles PUT /api/permission-sets/:id
@@ -234,7 +248,7 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	psIDStr := chi.URLParam(r, "id")
 
 	if psIDStr == "" {
-		h.writeError(w, http.StatusBadRequest, "permission set ID is required", "")
+		h.writeError(ctx, w, http.StatusBadRequest, "permission set ID is required", "")
 		return
 	}
 
@@ -246,26 +260,31 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid request body", err.Error())
+		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
 		return
 	}
 	var req CreatePermissionSetRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		h.logger.WarnContext(ctx, "failed to decode request body", "error", err)
-		h.writeError(w, http.StatusBadRequest, "invalid request body", err.Error())
+		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
 		return
 	}
 	var rawFields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &rawFields); err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid request body", err.Error())
+		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
 		return
 	}
 	_, canonicalIDPresent := rawFields["canonical_id"]
 
+	metadata, ok := h.requestMetadata(w, r, body)
+	if !ok {
+		return
+	}
+
 	// Validate request
 	if err := h.validateCreateRequest(ctx, &req); err != nil {
 		h.logger.WarnContext(ctx, "validation failed", "error", err)
-		h.writeError(w, http.StatusBadRequest, "validation failed", err.Error())
+		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", err.Error())
 		return
 	}
 
@@ -273,7 +292,7 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	serviceScopes, err := h.convertServiceScopes(ctx, req.ServiceScopes)
 	if err != nil {
 		h.logger.WarnContext(ctx, "invalid service scopes", "error", err)
-		h.writeError(w, http.StatusBadRequest, "validation failed", err.Error())
+		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", err.Error())
 		return
 	}
 
@@ -292,6 +311,7 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Name:             req.Name,
 		Description:      req.Description,
 		ServiceScopes:    serviceScopes,
+		ObjectMetadata:   metadata,
 		CreatedAt:        existing.CreatedAt,
 		UpdatedAt:        time.Now().UTC(),
 	}
@@ -309,7 +329,7 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	// Return updated permission set
 	resp := h.toResponse(ps)
-	h.writeJSON(w, http.StatusOK, resp)
+	h.writeJSON(ctx, w, http.StatusOK, resp)
 }
 
 // Delete handles DELETE /api/permission-sets/:id
@@ -318,7 +338,7 @@ func (h *PermissionSetsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	psIDStr := chi.URLParam(r, "id")
 
 	if psIDStr == "" {
-		h.writeError(w, http.StatusBadRequest, "permission set ID is required", "")
+		h.writeError(ctx, w, http.StatusBadRequest, "permission set ID is required", "")
 		return
 	}
 
@@ -436,6 +456,7 @@ func (h *PermissionSetsHandler) toResponse(ps *storage.PermissionSet) Permission
 		CanonicalID: ps.CanonicalID,
 		Name:        ps.Name,
 		Description: ps.Description,
+		Metadata:    objectMetadataResponse(ps.ObjectMetadata),
 		CreatedAt:   ps.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:   ps.UpdatedAt.Format(time.RFC3339),
 	}
@@ -488,39 +509,51 @@ func (h *PermissionSetsHandler) handleStorageError(w http.ResponseWriter, r *htt
 	var storageErr *storage.StorageError
 	if !errors.As(err, &storageErr) {
 		h.logger.ErrorContext(r.Context(), "unexpected error type", "operation", operation, "error", err)
-		h.writeError(w, http.StatusInternalServerError, "internal server error", "")
+		h.writeError(r.Context(), w, http.StatusInternalServerError, "internal server error", "")
 		return
 	}
 
 	switch storageErr.Kind {
 	case storage.ErrorKindNotFound:
-		h.writeError(w, http.StatusNotFound, "permission set not found", storageErr.Message)
+		h.writeError(r.Context(), w, http.StatusNotFound, "permission set not found", storageErr.Message)
 	case storage.ErrorKindConflict:
-		h.writeError(w, http.StatusConflict, "conflict", storageErr.Message)
+		h.writeError(r.Context(), w, http.StatusConflict, "conflict", storageErr.Message)
 	case storage.ErrorKindValidation:
-		h.writeError(w, http.StatusBadRequest, "validation failed", storageErr.Message)
+		h.writeError(r.Context(), w, http.StatusBadRequest, "validation failed", storageErr.Message)
 	case storage.ErrorKindTimeout:
-		h.writeError(w, http.StatusGatewayTimeout, "operation timed out", storageErr.Message)
+		h.writeError(r.Context(), w, http.StatusGatewayTimeout, "operation timed out", storageErr.Message)
 	default:
 		h.logger.ErrorContext(r.Context(), "storage operation failed", "operation", operation, "kind", storageErr.Kind, "error", storageErr)
-		h.writeError(w, http.StatusInternalServerError, "internal server error", "")
+		h.writeError(r.Context(), w, http.StatusInternalServerError, "internal server error", "")
 	}
 }
 
 // writeJSON writes a JSON response.
-func (h *PermissionSetsHandler) writeJSON(w http.ResponseWriter, statusCode int, data interface{}) {
+func (h *PermissionSetsHandler) writeJSON(ctx context.Context, w http.ResponseWriter, statusCode int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	if err := json.NewEncoder(w).Encode(data); err != nil {
-		h.logger.Error("failed to encode response", "error", err)
+		h.logger.ErrorContext(ctx, "failed to encode response", "error", err)
 	}
 }
 
 // writeError writes an error response.
-func (h *PermissionSetsHandler) writeError(w http.ResponseWriter, statusCode int, error string, message string) {
+func (h *PermissionSetsHandler) writeError(ctx context.Context, w http.ResponseWriter, statusCode int, error string, message string) {
 	resp := ErrorResponse{
 		Error:   error,
 		Message: message,
 	}
-	h.writeJSON(w, statusCode, resp)
+	h.writeJSON(ctx, w, statusCode, resp)
+}
+
+// requestMetadata reads the metadata member. A PUT that omits it clears the
+// stored metadata, as it replaces every other field.
+func (h *PermissionSetsHandler) requestMetadata(w http.ResponseWriter, r *http.Request, body []byte) (model.ObjectMetadata, bool) {
+	metadata, _, err := decodeRequestMetadata(body)
+	if err != nil {
+		h.logger.WarnContext(r.Context(), "metadata validation failed", "error", err)
+		h.writeError(r.Context(), w, http.StatusBadRequest, "validation failed", err.Error())
+		return model.ObjectMetadata{}, false
+	}
+	return metadata, true
 }

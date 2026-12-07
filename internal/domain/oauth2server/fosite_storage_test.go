@@ -292,7 +292,7 @@ func TestFositeStorage_AuthorizeCodeExpiry(t *testing.T) {
 				if tt.wantErr == fosite.ErrInvalidatedAuthorizeCode {
 					require.NotNil(t, req)
 				} else {
-					assert.NotErrorIs(t, err, fosite.ErrInvalidatedAuthorizeCode)
+					require.NotErrorIs(t, err, fosite.ErrInvalidatedAuthorizeCode)
 				}
 			} else {
 				require.NoError(t, err)
@@ -596,7 +596,7 @@ func TestFositeStorage_InfrastructureErrors(t *testing.T) {
 		store := NewFositeStorage(codeRepo, memory.NewRefreshTokenSessionStore(), memory.NewPKCESessionStore(), memory.NewClientCredentialStore(), &testClientResolver{agentRepo: memory.NewAgentRepository()}, nil, testSlogger())
 
 		_, err := store.GetAuthorizeCodeSession(context.Background(), "anycode", nil)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.NotErrorIs(t, err, fosite.ErrNotFound)
 	})
 
@@ -630,7 +630,7 @@ func TestFositeStorage_InfrastructureErrors(t *testing.T) {
 		store := NewFositeStorage(memory.NewAuthorizationCodeStore(), memory.NewRefreshTokenSessionStore(), memory.NewPKCESessionStore(), memory.NewClientCredentialStore(), resolver, nil, testSlogger())
 
 		_, err := store.GetClient(context.Background(), agentID.String())
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.NotErrorIs(t, err, fosite.ErrNotFound)
 	})
 
@@ -670,8 +670,8 @@ func TestFositeStorage_InfrastructureErrors(t *testing.T) {
 		store := NewFositeStorage(codeRepo, memory.NewRefreshTokenSessionStore(), memory.NewPKCESessionStore(), memory.NewClientCredentialStore(), &testClientResolver{agentRepo: memory.NewAgentRepository()}, nil, testSlogger())
 
 		err := store.InvalidateAuthorizeCodeSession(context.Background(), "anycode")
-		assert.Error(t, err)
-		assert.NotErrorIs(t, err, fosite.ErrInvalidatedAuthorizeCode)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, fosite.ErrInvalidatedAuthorizeCode)
 		assert.NotErrorIs(t, err, fosite.ErrNotFound)
 	})
 
@@ -703,7 +703,7 @@ func TestFositeStorage_InfrastructureErrors(t *testing.T) {
 		store := NewFositeStorage(memory.NewAuthorizationCodeStore(), memory.NewRefreshTokenSessionStore(), pkceRepo, memory.NewClientCredentialStore(), &testClientResolver{agentRepo: memory.NewAgentRepository()}, nil, testSlogger())
 
 		err := store.DeletePKCERequestSession(context.Background(), "anysig")
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.NotErrorIs(t, err, fosite.ErrNotFound)
 	})
 

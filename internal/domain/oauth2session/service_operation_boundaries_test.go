@@ -11,6 +11,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type operationReadFunc func([]byte) (int, error)
@@ -76,7 +77,7 @@ func TestRefreshProviderRejectionKeepsCallerCancellationPrecedence(t *testing.T)
 			if shared {
 				detail, kind = DetailRefreshRejected, KindProvider
 			} else {
-				assert.ErrorIs(t, err, context.Canceled)
+				require.ErrorIs(t, err, context.Canceled)
 			}
 			metadata := requireOperationError(t, err, OperationRefresh, detail)
 			assert.Equal(t, kind, metadata.Kind())
@@ -113,7 +114,7 @@ func TestRefreshProviderLookupKeepsConfigurationCauses(t *testing.T) {
 			assert.Equal(t, KindConfiguration, metadata.Kind())
 			assert.Equal(t, DependencyProviderRepository, metadata.Dependency())
 			if missing {
-				assert.ErrorIs(t, err, ports.ErrNotFound)
+				require.ErrorIs(t, err, ports.ErrNotFound)
 				assert.ErrorIs(t, err, ErrServiceNotFound)
 			} else {
 				assert.ErrorIs(t, err, thirdparty.ErrProviderConfiguration)

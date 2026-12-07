@@ -29,7 +29,10 @@ func NewPermissionSetRepository(adapter *Adapter) *PermissionSetRepository {
 
 // Create stores a new permission set with its service scopes.
 // Uses a transaction to insert into both permission_sets and permission_set_service_scopes.
-func (r *PermissionSetRepository) Create(ctx context.Context, ps *storage.PermissionSet) error {
+func (r *PermissionSetRepository) Create(ctx context.Context, ps *storage.PermissionSet) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.create.permission_set", "CreatePermissionSet")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError("CreatePermissionSet", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -44,9 +47,13 @@ func (r *PermissionSetRepository) Create(ctx context.Context, ps *storage.Permis
 	defer func() { _ = tx.Rollback() }()
 
 	// Insert into permission_sets
-	query := `INSERT INTO permission_sets (id, canonical_id, name, description, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)`
-	_, err = tx.ExecContext(ctxTimeout, query, ps.ID, ps.CanonicalID, ps.Name, ps.Description, ps.CreatedAt, ps.UpdatedAt)
+	labels, annotations, err := marshalObjectMetadata(ps.ObjectMetadata)
+	if err != nil {
+		return storage.NewStorageError("CreatePermissionSet", storage.ErrorKindValidation, err, "failed to marshal metadata to JSON")
+	}
+	query := `INSERT INTO permission_sets (id, canonical_id, name, description, labels, annotations, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+	_, err = tx.ExecContext(ctxTimeout, query, ps.ID, ps.CanonicalID, ps.Name, ps.Description, labels, annotations, ps.CreatedAt, ps.UpdatedAt)
 	if err != nil {
 		return r.handlePostgresError("CreatePermissionSet", err)
 	}
@@ -60,7 +67,10 @@ func (r *PermissionSetRepository) Create(ctx context.Context, ps *storage.Permis
 }
 
 // Get retrieves a permission set by ID, including its service scopes.
-func (r *PermissionSetRepository) Get(ctx context.Context, psID id.PermissionSetID) (*storage.PermissionSet, error) {
+func (r *PermissionSetRepository) Get(ctx context.Context, psID id.PermissionSetID) (_ *storage.PermissionSet, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get.permission_set", "GetPermissionSet")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("GetPermissionSet", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -68,16 +78,20 @@ func (r *PermissionSetRepository) Get(ctx context.Context, psID id.PermissionSet
 	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 
-	query := `SELECT id, canonical_id, name, description, created_at, updated_at FROM permission_sets WHERE id = $1`
+	query := `SELECT id, canonical_id, name, description, labels, annotations, created_at, updated_at FROM permission_sets WHERE id = $1`
 	var ps storage.PermissionSet
-	err := r.adapter.db.QueryRowContext(ctxTimeout, query, psID).Scan(
-		&ps.ID, &ps.CanonicalID, &ps.Name, &ps.Description, &ps.CreatedAt, &ps.UpdatedAt,
+	var labels, annotations []byte
+	err = r.adapter.db.QueryRowContext(ctxTimeout, query, psID).Scan(
+		&ps.ID, &ps.CanonicalID, &ps.Name, &ps.Description, &labels, &annotations, &ps.CreatedAt, &ps.UpdatedAt,
 	)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError("GetPermissionSet", storage.ErrorKindNotFound, ports.ErrNotFound, "permission set not found")
 		}
 		return nil, r.handlePostgresError("GetPermissionSet", err)
+	}
+	if ps.ObjectMetadata, err = restoreObjectMetadata("GetPermissionSet", labels, annotations); err != nil {
+		return nil, err
 	}
 
 	scopes, err := r.loadServiceScopes(ctxTimeout, ps.ID)
@@ -89,7 +103,10 @@ func (r *PermissionSetRepository) Get(ctx context.Context, psID id.PermissionSet
 	return ps.Copy(), nil
 }
 
-func (r *PermissionSetRepository) GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.PermissionSet, error) {
+func (r *PermissionSetRepository) GetByCanonicalID(ctx context.Context, canonicalID string) (_ *storage.PermissionSet, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_by_canonical_id.permission_set", "GetPermissionSetByCanonicalID")
+	defer func() { endSpan(err) }()
+
 	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 	var permissionSetID id.PermissionSetID
@@ -102,7 +119,10 @@ func (r *PermissionSetRepository) GetByCanonicalID(ctx context.Context, canonica
 	return r.Get(ctx, permissionSetID)
 }
 
-func (r *PermissionSetRepository) GetCanonicalIDs(ctx context.Context, ids []id.PermissionSetID) (map[id.PermissionSetID]string, error) {
+func (r *PermissionSetRepository) GetCanonicalIDs(ctx context.Context, ids []id.PermissionSetID) (_ map[id.PermissionSetID]string, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_canonical_ids.permission_set", "GetCanonicalIDsPermissionSet")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("GetCanonicalIDsPermissionSet", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -135,7 +155,10 @@ func (r *PermissionSetRepository) GetCanonicalIDs(ctx context.Context, ids []id.
 
 // GetByIDs retrieves multiple permission sets by IDs.
 // Returns only found permission sets (missing IDs are silently absent).
-func (r *PermissionSetRepository) GetByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+func (r *PermissionSetRepository) GetByIDs(ctx context.Context, ids []id.PermissionSetID) (_ []*storage.PermissionSet, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_by_ids.permission_set", "GetByIDsPermissionSet")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("GetByIDsPermissionSet", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -152,7 +175,7 @@ func (r *PermissionSetRepository) GetByIDs(ctx context.Context, ids []id.Permiss
 		idStrings[i] = psID.String()
 	}
 
-	query := `SELECT id, canonical_id, name, description, created_at, updated_at FROM permission_sets WHERE id = ANY($1::uuid[])`
+	query := `SELECT id, canonical_id, name, description, labels, annotations, created_at, updated_at FROM permission_sets WHERE id = ANY($1::uuid[])`
 	rows, err := r.adapter.db.QueryContext(ctxTimeout, query, pq.Array(idStrings))
 	if err != nil {
 		return nil, r.handlePostgresError("GetByIDsPermissionSet", err)
@@ -162,9 +185,15 @@ func (r *PermissionSetRepository) GetByIDs(ctx context.Context, ids []id.Permiss
 	var results []*storage.PermissionSet
 	for rows.Next() {
 		var ps storage.PermissionSet
-		if err := rows.Scan(&ps.ID, &ps.CanonicalID, &ps.Name, &ps.Description, &ps.CreatedAt, &ps.UpdatedAt); err != nil {
+		var labels, annotations []byte
+		if err := rows.Scan(&ps.ID, &ps.CanonicalID, &ps.Name, &ps.Description, &labels, &annotations, &ps.CreatedAt, &ps.UpdatedAt); err != nil {
 			return nil, storage.NewStorageError("GetByIDsPermissionSet", storage.ErrorKindUnknown, err, "failed to scan row")
 		}
+		metadata, err := restoreObjectMetadata("GetByIDsPermissionSet", labels, annotations)
+		if err != nil {
+			return nil, err
+		}
+		ps.ObjectMetadata = metadata
 		results = append(results, &ps)
 	}
 
@@ -198,7 +227,10 @@ func (r *PermissionSetRepository) GetByIDs(ctx context.Context, ids []id.Permiss
 
 // Update replaces a permission set's fields and service scopes.
 // Uses a transaction: updates the parent row and replaces all service scope rows.
-func (r *PermissionSetRepository) Update(ctx context.Context, ps *storage.PermissionSet) error {
+func (r *PermissionSetRepository) Update(ctx context.Context, ps *storage.PermissionSet) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.update.permission_set", "UpdatePermissionSet")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return storage.NewStorageError("UpdatePermissionSet", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -212,14 +244,18 @@ func (r *PermissionSetRepository) Update(ctx context.Context, ps *storage.Permis
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	labels, annotations, err := marshalObjectMetadata(ps.ObjectMetadata)
+	if err != nil {
+		return storage.NewStorageError("UpdatePermissionSet", storage.ErrorKindValidation, err, "failed to marshal metadata to JSON")
+	}
 	canonicalIDOmitted := !ps.ClearCanonicalID && ps.CanonicalID == nil
 	query := `
 		UPDATE permission_sets
 		SET canonical_id = CASE WHEN $2 THEN NULL WHEN $3 THEN canonical_id ELSE $4 END,
-		    name = $5, description = $6, updated_at = $7
+		    name = $5, description = $6, labels = $7, annotations = $8, updated_at = $9
 		WHERE id = $1
 	`
-	result, err := tx.ExecContext(ctxTimeout, query, ps.ID, ps.ClearCanonicalID, canonicalIDOmitted, ps.CanonicalID, ps.Name, ps.Description, ps.UpdatedAt)
+	result, err := tx.ExecContext(ctxTimeout, query, ps.ID, ps.ClearCanonicalID, canonicalIDOmitted, ps.CanonicalID, ps.Name, ps.Description, labels, annotations, ps.UpdatedAt)
 	if err != nil {
 		return r.handlePostgresError("UpdatePermissionSet", err)
 	}
@@ -248,7 +284,10 @@ func (r *PermissionSetRepository) Update(ctx context.Context, ps *storage.Permis
 // set does not exist. Uses a serializable transaction to atomically verify no agents
 // reference the permission set before deleting, preventing TOCTOU races with concurrent
 // agent creates/updates. Retries up to 3 times on serialization failure (PG code 40001).
-func (r *PermissionSetRepository) Delete(ctx context.Context, psID id.PermissionSetID) (bool, error) {
+func (r *PermissionSetRepository) Delete(ctx context.Context, psID id.PermissionSetID) (_ bool, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.delete.permission_set", "DeletePermissionSet")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return false, storage.NewStorageError("DeletePermissionSet", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -326,7 +365,10 @@ func (r *PermissionSetRepository) deleteInSerializableTx(ctx context.Context, ps
 
 // List returns all permission sets, optionally filtered by service ID.
 // When serviceID is zero, returns all permission sets.
-func (r *PermissionSetRepository) List(ctx context.Context, serviceID id.ServiceID) ([]*storage.PermissionSet, error) {
+func (r *PermissionSetRepository) List(ctx context.Context, serviceID id.ServiceID) (_ []*storage.PermissionSet, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list.permission_set", "ListPermissionSets")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError("ListPermissionSets", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -335,14 +377,13 @@ func (r *PermissionSetRepository) List(ctx context.Context, serviceID id.Service
 	defer cancel()
 
 	var rows *sql.Rows
-	var err error
 
 	if serviceID.IsZero() {
-		query := `SELECT id, canonical_id, name, description, created_at, updated_at FROM permission_sets ORDER BY name`
+		query := `SELECT id, canonical_id, name, description, labels, annotations, created_at, updated_at FROM permission_sets ORDER BY name`
 		rows, err = r.adapter.db.QueryContext(ctxTimeout, query)
 	} else {
 		query := `
-			SELECT DISTINCT ps.id, ps.canonical_id, ps.name, ps.description, ps.created_at, ps.updated_at
+			SELECT DISTINCT ps.id, ps.canonical_id, ps.name, ps.description, ps.labels, ps.annotations, ps.created_at, ps.updated_at
 			FROM permission_sets ps
 			JOIN permission_set_service_scopes psss ON psss.permission_set_id = ps.id
 			WHERE psss.service_id = $1
@@ -358,9 +399,15 @@ func (r *PermissionSetRepository) List(ctx context.Context, serviceID id.Service
 	var results []*storage.PermissionSet
 	for rows.Next() {
 		var ps storage.PermissionSet
-		if err := rows.Scan(&ps.ID, &ps.CanonicalID, &ps.Name, &ps.Description, &ps.CreatedAt, &ps.UpdatedAt); err != nil {
+		var labels, annotations []byte
+		if err := rows.Scan(&ps.ID, &ps.CanonicalID, &ps.Name, &ps.Description, &labels, &annotations, &ps.CreatedAt, &ps.UpdatedAt); err != nil {
 			return nil, storage.NewStorageError("ListPermissionSets", storage.ErrorKindUnknown, err, "failed to scan row")
 		}
+		metadata, err := restoreObjectMetadata("ListPermissionSets", labels, annotations)
+		if err != nil {
+			return nil, err
+		}
+		ps.ObjectMetadata = metadata
 		results = append(results, &ps)
 	}
 
@@ -393,7 +440,10 @@ func (r *PermissionSetRepository) List(ctx context.Context, serviceID id.Service
 
 // CountAgentsReferencingPermissionSet counts agents that reference this permission set
 // via the agents.permission_sets JSONB column.
-func (r *PermissionSetRepository) CountAgentsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (int, error) {
+func (r *PermissionSetRepository) CountAgentsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (_ int, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.count_referencing_agents.permission_set", "CountAgentsReferencingPermissionSet")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return 0, storage.NewStorageError("CountAgentsReferencingPermissionSet", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -420,7 +470,10 @@ func (r *PermissionSetRepository) CountAgentsReferencingPermissionSet(ctx contex
 }
 
 // CountPermissionSetsForService counts permission sets containing a scope for the given service.
-func (r *PermissionSetRepository) CountPermissionSetsForService(ctx context.Context, serviceID id.ServiceID) (int, error) {
+func (r *PermissionSetRepository) CountPermissionSetsForService(ctx context.Context, serviceID id.ServiceID) (_ int, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.count_by_service.permission_set", "CountPermissionSetsForService")
+	defer func() { endSpan(err) }()
+
 	if r.adapter.db == nil {
 		return 0, storage.NewStorageError("CountPermissionSetsForService", storage.ErrorKindConnection, nil, "database not initialized")
 	}
@@ -435,7 +488,7 @@ func (r *PermissionSetRepository) CountPermissionSetsForService(ctx context.Cont
 	`
 
 	var count int
-	err := r.adapter.db.QueryRowContext(ctxTimeout, query, serviceID).Scan(&count)
+	err = r.adapter.db.QueryRowContext(ctxTimeout, query, serviceID).Scan(&count)
 	if err != nil {
 		return 0, r.handlePostgresError("CountPermissionSetsForService", err)
 	}

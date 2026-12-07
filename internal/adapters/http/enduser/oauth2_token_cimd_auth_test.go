@@ -134,7 +134,7 @@ func TestNonCIMDClientsKeepExistingAssertionHandling(t *testing.T) {
 	t.Run("proxy request is forwarded unchanged", func(t *testing.T) {
 		var upstreamForm url.Values
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			require.NoError(t, r.ParseForm())
+			assert.NoError(t, r.ParseForm())
 			upstreamForm = r.Form
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"access_token":"upstream-token","token_type":"Bearer"}`))

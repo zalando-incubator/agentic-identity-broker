@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -20,14 +21,16 @@ import (
 // Service orchestrates impersonation rule selection, credential validation, authorization,
 // target-agent context, and local token minting. It is safe for concurrent use.
 type Service struct {
-	audiencePrefix     string
-	rules              []*compiledRule
-	agents             ports.AgentRepository
-	canonicalAgents    ports.AgentCanonicalIDRepository
-	issuer             ports.ImpersonationTokenIssuer
-	delegationVerifier ports.UserDelegationVerifier
-	consentBaseURL     string
-	logger             *slog.Logger
+	audiencePrefix   string
+	rules            []*compiledRule
+	agents           ports.AgentRepository
+	canonicalAgents  ports.AgentCanonicalIDRepository
+	issuer           ports.ImpersonationTokenIssuer
+	consentChecker   ports.ConsentChecker
+	consentBaseURL   string
+	serviceScopes    *servicescope.Resolver
+	serviceEvaluator *servicescope.Evaluator
+	logger           *slog.Logger
 }
 
 // NewService compiles the impersonation rules at startup and validates direct construction.
@@ -38,7 +41,7 @@ func NewService(
 	issuer ports.ImpersonationTokenIssuer,
 	clockSkew time.Duration,
 	logger *slog.Logger,
-	delegationVerifier ports.UserDelegationVerifier,
+	consentChecker ports.ConsentChecker,
 	consentBaseURL string,
 ) (*Service, error) {
 	if cfg == nil {
@@ -54,8 +57,8 @@ func NewService(
 	if issuer == nil {
 		return nil, fmt.Errorf("impersonation token issuer is nil")
 	}
-	if delegationVerifier == nil {
-		return nil, fmt.Errorf("impersonation user delegation verifier is nil")
+	if consentChecker == nil {
+		return nil, fmt.Errorf("impersonation consent checker is nil")
 	}
 	if consentBaseURL == "" {
 		return nil, fmt.Errorf("impersonation consent base URL is required")
@@ -82,7 +85,16 @@ func NewService(
 		}
 		rules = append(rules, rule)
 	}
-	return &Service{audiencePrefix: cfg.AudiencePrefix, rules: rules, agents: agents, canonicalAgents: canonicalAgents, issuer: issuer, delegationVerifier: delegationVerifier, consentBaseURL: consentBaseURL, logger: logger}, nil
+	return &Service{audiencePrefix: cfg.AudiencePrefix, rules: rules, agents: agents, canonicalAgents: canonicalAgents, issuer: issuer, consentChecker: consentChecker, consentBaseURL: consentBaseURL, logger: logger}, nil
+}
+
+// WithServiceScopes enables Virtual Service Scopes (ADR 20261106-141214-virtual-service-scopes) with the resolver and evaluator
+// shared by authorization, consent and local refresh. Without them every broker-prefixed scope is
+// refused.
+func (s *Service) WithServiceScopes(resolver *servicescope.Resolver, evaluator *servicescope.Evaluator) *Service {
+	s.serviceScopes = resolver
+	s.serviceEvaluator = evaluator
+	return s
 }
 
 // AuditRecord is the credential-free decision record emitted for every impersonation attempt
@@ -114,7 +126,7 @@ func (s *Service) Impersonate(ctx context.Context, req *Request, target *Target)
 	}
 	request := requestContext{Scope: req.Scope, GrantType: GrantType, AgentID: target.Agent.ID.String()}
 	for _, scope := range req.Scopes {
-		if !oauth2.IsScopeAllowed(target.Agent.AllowedScopes, scope) {
+		if !s.isBrokerScope(scope) && !oauth2.IsScopeAllowed(target.Agent.AllowedScopes, scope) {
 			err := invalidScope("requested scope is not permitted")
 			return &Outcome{Audit: failureAudit(target.Agent.ID.String(), nil, err)}, err
 		}
@@ -272,26 +284,51 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, req *Req
 		return res
 	}
 
+	var selection []storage.GrantedPermissionSetEntry
 	if res.category == SubjectCategoryHuman {
-		delegationStatus, err := s.delegationVerifier.VerifyUserDelegation(ctx, id.Principal(subjectID), targetAgent.ID)
+		status, err := s.consentChecker.CheckConsent(ctx, id.Principal(subjectID), targetAgent)
 		if err != nil {
-			res.abort = originError(ctx, serverError("user delegation verification failed"), err, tokenexchange.StageGrantAuthorization, tokenexchange.DetailGrantRepositoryUnavailable)
+			stage, detail := tokenexchange.StageGrantAuthorization, tokenexchange.DetailGrantRepositoryUnavailable
+			if status.Reason == ports.ConsentSessionLookupFailed {
+				stage, detail = tokenexchange.StageSessionLookup, tokenexchange.DetailSessionRepositoryUnavailable
+			}
+			res.abort = originError(ctx, serverError("user consent check failed"), err, stage, detail)
 			return res
 		}
-		switch delegationStatus {
-		case ports.UserDelegationActive:
-		case ports.UserDelegationMissing:
-			res.abort = consentRequired(strings.TrimRight(s.consentBaseURL, "/") + "/agents/" + targetAgent.ID.String()).
-				WithDiagnostic(impersonationDiagnostic(tokenexchange.StageGrantAuthorization, tokenexchange.DetailGrantMissing))
-			return res
-		case ports.UserDelegationExpired:
-			res.abort = consentRequired(strings.TrimRight(s.consentBaseURL, "/") + "/agents/" + targetAgent.ID.String()).
-				WithDiagnostic(impersonationDiagnostic(tokenexchange.StageGrantAuthorization, tokenexchange.DetailGrantExpired))
-			return res
+		var detail tokenexchange.FailureDetail
+		switch status.Reason {
+		case ports.ConsentReady:
+		case ports.ConsentGrantMissing:
+			detail = tokenexchange.DetailGrantMissing
+		case ports.ConsentGrantExpired:
+			detail = tokenexchange.DetailGrantExpired
+		case ports.ConsentPermissionSetUndeclared:
+			detail = tokenexchange.DetailGrantPermissionSetUndeclared
+		case ports.ConsentIncludedSessionMissing:
+			detail = tokenexchange.DetailConsentIncludedSessionMissing
+		case ports.ConsentIncludedSessionUnusable:
+			detail = tokenexchange.DetailConsentIncludedSessionUnusable
+		case ports.ConsentMandatorySessionMissing:
+			detail = tokenexchange.DetailConsentMandatorySessionMissing
+		case ports.ConsentMandatorySessionUnusable:
+			detail = tokenexchange.DetailConsentMandatorySessionUnusable
+		case ports.ConsentMandatoryScopeInsufficient:
+			detail = tokenexchange.DetailConsentMandatoryScopeInsufficient
 		default:
-			res.abort = originError(ctx, serverError("user delegation verification returned an unknown status"), nil, tokenexchange.StageGrantAuthorization, tokenexchange.DetailInternalUnclassified)
+			res.abort = originError(ctx, serverError("user consent status is unknown"), nil, tokenexchange.StageGrantAuthorization, tokenexchange.DetailInternalUnclassified)
 			return res
 		}
+		if detail != "" {
+			res.abort = consentRequired(strings.TrimRight(s.consentBaseURL, "/") + "/agents/" + targetAgent.ID.String()).
+				WithDiagnostic(impersonationDiagnostic(tokenexchange.StageGrantAuthorization, detail))
+			return res
+		}
+		selection = status.GrantedPermissionSets
+	}
+
+	if abort := s.checkServiceScopes(ctx, req.Scopes, res.category, id.Principal(subjectID), targetAgent, selection); abort != nil {
+		res.abort = abort
+		return res
 	}
 
 	token, err := s.issuer.IssueImpersonationToken(ctx, ports.ImpersonationMintInput{
@@ -312,6 +349,61 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, req *Req
 	response.Scope = strings.Join(req.Scopes, " ")
 	res.response = response
 	return res
+}
+
+func (s *Service) isBrokerScope(scope string) bool {
+	return servicescope.IsBrokerScope(scope, s.consentBaseURL)
+}
+
+// checkServiceScopes applies the authorization and local-refresh rules to the requested Virtual
+// Service Scopes: each must resolve to an existing service eligible for the agent, and the
+// user's grant must cover a usable session for it. An agent subject has no user, so, like
+// client_credentials, it never receives a service scope. The minted access token is the only
+// artifact, so there is no authorization code or refresh session to carry bindings.
+func (s *Service) checkServiceScopes(ctx context.Context, scopes []string, category SubjectCategory, principal id.Principal, agent *storage.Agent, selection []storage.GrantedPermissionSetEntry) *tokenexchange.TokenExchangeError {
+	var requested []string
+	for _, scope := range scopes {
+		if s.isBrokerScope(scope) {
+			requested = append(requested, scope)
+		}
+	}
+	if len(requested) == 0 {
+		return nil
+	}
+	if category != SubjectCategoryHuman {
+		return invalidScope("service scopes require a user authorization")
+	}
+	if s.serviceScopes == nil || s.serviceEvaluator == nil {
+		return invalidScope(serviceScopeNotPermittedDescription)
+	}
+	// Resolve splits on any whitespace, so a malformed element such as one containing a tab
+	// must be refused here rather than resolved as a valid scope plus an unchecked remainder.
+	for _, scope := range requested {
+		if _, kind := servicescope.Parse(scope, s.consentBaseURL); kind == servicescope.KindMalformed {
+			return invalidScope(serviceScopeNotPermittedDescription)
+		}
+	}
+	if servicescope.UndeclaredPermissionSet(agent, selection) {
+		return invalidScope("grant references a permission set the agent no longer declares; interactive authorization required")
+	}
+	services, err := s.serviceScopes.Resolve(ctx, strings.Join(requested, " "), agent, nil)
+	if err != nil {
+		if servicescope.IsPermissionFailure(err) {
+			return invalidScope(serviceScopeNotPermittedDescription)
+		}
+		return originError(ctx, serverError("requested service resolution failed"), err, tokenexchange.StageScopeValidation, tokenexchange.DetailInternalUnclassified)
+	}
+	outcomes, err := s.serviceEvaluator.Evaluate(ctx, principal, agent, selection, services.ServiceIDs())
+	if err != nil {
+		return originError(ctx, serverError("requested service evaluation failed"), err, tokenexchange.StageGrantAuthorization, tokenexchange.DetailGrantRepositoryUnavailable)
+	}
+	if servicescope.AnyTransient(outcomes) {
+		return originError(ctx, serverError("requested service usability cannot be verified"), nil, tokenexchange.StageScopeValidation, tokenexchange.DetailInternalUnclassified)
+	}
+	if !servicescope.AllSatisfied(outcomes) {
+		return invalidScope("requested service scope is not satisfied; interactive authorization required")
+	}
+	return nil
 }
 
 func credentialError(ctx context.Context, envelope *tokenexchange.TokenExchangeError, cause error, stage tokenexchange.FailureStage) *tokenexchange.TokenExchangeError {

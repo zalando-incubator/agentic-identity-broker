@@ -93,6 +93,7 @@ web/src/
     ConsentOverviewPage     /delegations — agent delegation list
     AgentGrantDetailPage    /agents/:agentId — per-agent grants
     ThirdPartySessionsPage  /sessions — session management
+    ThirdPartySessionDetailPage /sessions/:service — one service's session (Virtual Service Scope page)
     ApprovalPage            /approvals/:id — tool-approval review
     ToolAuthorizationsPage  /approvals — permanent approvals
     ErrorPage               * — fallback
@@ -215,6 +216,7 @@ Preserve redirect URL validation and full-page navigation, as required by ADR 01
 | DELETE | `/api/consent/agents/:id/grants`       | `consentApi.deleteGrant(id)`                  |
 | GET    | `/api/third-party/sessions`            | `sessionsApi.listSessions()`                  |
 | GET    | `/api/third-party/:id/session`         | `sessionsApi.getSessionDetails(id)`           |
+| GET    | `/api/third-party/sessions/:service`   | `sessionsApi.getServiceSessionDetail(service)` |
 | DELETE | `/api/third-party/:id/session`         | `sessionsApi.terminateSession(id)`            |
 | POST   | `/api/third-party/:id/session/refresh` | `sessionsApi.refreshSession(id)`              |
 | GET    | `/api/approvals/pending`               | `approvalApi.listPendingApprovals()`          |
@@ -237,7 +239,7 @@ just web-test             # Run frontend tests
 just web-test-coverage    # Run frontend tests with coverage
 ```
 
-Vite defaults to port 3000. It proxies `/api`, `/oauth2`, `/.well-known`, and `/health` to Go.
+Vite defaults to port 3000. It proxies `/api`, `/access`, `/oauth2`, `/.well-known`, and `/health` to Go.
 `VITE_API_URL` overrides the default backend target, `http://localhost:8000`.
 Set `VITE_USE_POLLING=true` for Docker.
 

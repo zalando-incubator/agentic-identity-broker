@@ -24,7 +24,7 @@ func requireCategory(t *testing.T, err error, want Category) *Error {
 	t.Helper()
 	require.Error(t, err)
 	var anchorErr *Error
-	require.True(t, errors.As(err, &anchorErr), "expected *trustanchor.Error, got %T", err)
+	require.ErrorAs(t, err, &anchorErr, "expected *trustanchor.Error, got %T", err)
 	assert.Equal(t, want, anchorErr.Category)
 	return anchorErr
 }
@@ -243,7 +243,7 @@ func TestResolveKeySetSourceRefreshBounds(t *testing.T) {
 
 func TestValidateTrustDirectory(t *testing.T) {
 	for _, dir := range []string{"/etc/trust", "/etc/trust/", "/var/run/secrets/jwks"} {
-		assert.NoError(t, ValidateTrustDirectory(dir), dir)
+		require.NoError(t, ValidateTrustDirectory(dir), dir)
 	}
 	for _, dir := range []string{"", "trust", "./trust", "/", "//", "/etc/.."} {
 		_ = requireCategory(t, ValidateTrustDirectory(dir), CategoryInvalidTrustDirectory)

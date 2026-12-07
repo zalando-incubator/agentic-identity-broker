@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -45,7 +46,7 @@ func newTestTokenHandler(upstreamURL string, agentID id.AgentID) *enduser.OAuth2
 		ClientID: ptr.To(id.ClientID("test-upstream-client-id")),
 	}
 	transport := enduser.NewOAuth2TokenProxy(upstreamURL, nil)
-	outcomes := oauth2.NewTokenOutcomeService(transport, nil)
+	outcomes := oauth2.NewTokenOutcomeService(transport, nil, slog.New(slog.DiscardHandler))
 	return &enduser.OAuth2TokenHandler{
 		OAuth2Service: &stubOAuth2Service{agent: agent},
 		GrantHandler:  enduser.NewProxyTokenGrantStrategy(upstreamURL, outcomes, nil),
@@ -63,7 +64,7 @@ func TestOAuth2TokenEndpoint_SuccessfulTokenExchange(t *testing.T) {
 
 		// Verify required token request parameters
 		err := r.ParseForm()
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		assert.Equal(t, "authorization_code", r.FormValue("grant_type"))
 		assert.Equal(t, "auth_code_123", r.FormValue("code"))
 
@@ -105,7 +106,7 @@ func TestOAuth2TokenEndpoint_RefreshTokenGrant(t *testing.T) {
 
 	mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		err := r.ParseForm()
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		assert.Equal(t, "refresh_token", r.FormValue("grant_type"))
 		assert.Equal(t, "refresh_token_abc", r.FormValue("refresh_token"))
 

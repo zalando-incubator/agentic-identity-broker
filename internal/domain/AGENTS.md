@@ -46,11 +46,12 @@ For other feature changes, read the relevant specification, plan, and tasks befo
 | `internal/domain/principal/` | Authenticated identity context | `WithPrincipal()`, `FromContext()` |
 | `internal/domain/security/` | Request security context and identity normalization | `SecurityContext`, `CaptureHolder` |
 | `internal/domain/server/` | Server configuration validation | `ValidateServerConfig()` |
+| `internal/domain/servicescope/` | Virtual Service Scope grammar, requested-service resolution, shared grant coverage and requested-service evaluation (ADR 20261106-141214-virtual-service-scopes) | `Parse()`, `Resolver`, `Cover()`, `Evaluator` |
 | `internal/domain/storage/` | Domain data models and endpoint discovery | `Agent`, `UserGrant`, `UserSession` |
 | `internal/domain/thirdparty/` | Third-party OAuth2 provider management | `ThirdpartyOAuth2ProviderService` |
 | `internal/domain/tokenexchange/` | RFC 8693 token exchange and CEL evaluation | `TokenExchangeService` |
 | `internal/domain/trustanchor/` | Trust-anchor key-source resolution and local key-set validation | `ResolveKeySetSource()`, `ParseLocalKeySet()` |
-| `internal/domain/urivalidation/` | Redirect and resource URI validation | `MatchesRedirectURI()`, `NormalizeResourceURI()` |
+| `internal/domain/urivalidation/` | Redirect and resource URI validation | `IsRegisteredRedirectURI()`, `RedirectURIClientKind`, `IsAgentRedirectURIHostPattern()`, `MatchesRedirectURI()`, `MatchesAgentRedirectURI()`, `NormalizeResourceURI()` |
 
 ## Critical Rules
 
@@ -58,10 +59,12 @@ For other feature changes, read the relevant specification, plan, and tasks befo
 
 Do not import database clients, HTTP frameworks, AWS SDKs, `internal/adapters/`, or `internal/app/` into domain implementations.
 Use port interfaces for infrastructure dependencies.
+Lint (`depguard`, rules `domain-boundary` and `domain-tests-<package>`) rejects an import of `internal/adapters/`, `internal/app/`, or `internal/testutil/` in domain code and tests.
+`internal/AGENTS.md` (Testing Conventions) lists the permitted exceptions for tests.
 Existing `net/http` use is limited to `internal/domain/oauth2session/`, `internal/domain/storage/`, and `internal/domain/oauth2server/`.
 Read those call sites before changes. They include upstream calls, metadata discovery, and protocol error classification.
 SQL serialization uses `database/sql/driver` in domain values. This does not permit database access.
-Use declared domain libraries such as `jwx`, `oauth2`, and `cel-go`.
+Use declared domain libraries such as `jwx`, `oauth2`, `cel-go`, and `golang.org/x/net` (`idna`, `publicsuffix`).
 Keep fosite types inside `internal/domain/oauth2server/`, as required by ADR 014.
 
 ### Domain Services Pattern

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -200,7 +201,7 @@ func (f *grantDiagnosticsFixture) DeletionRecords() []map[string]any {
 	var deletions []map[string]any
 	for _, record := range records {
 		switch record["msg"] {
-		case "grant revoked", "agent deleted", "PermissionSetDeleted", "permission set deleted":
+		case "grant revoked", "agent deleted", "permission set deleted":
 			f.AssertPrivateObservation(record)
 			deletions = append(deletions, record)
 		}
@@ -236,7 +237,7 @@ func (f *grantDiagnosticsFixture) ExchangeSpans() []sdktrace.ReadOnlySpan {
 
 func (f *grantDiagnosticsFixture) ExchangeObservationFields() []map[string]any {
 	records := f.ExchangeRecords()
-	Expect(len(records)).To(Equal(1), "one exchange observation must describe the HTTP request")
+	Expect(records).To(HaveLen(1), "one exchange observation must describe the HTTP request")
 	return f.LastExchangeObservationFields()
 }
 
@@ -301,9 +302,7 @@ func (f *grantDiagnosticsFixture) AssertPrivateObservation(observation map[strin
 		f.Upstream.GetPrivateKeyPEM(),
 		grantDiagnosticPrivateClaim,
 		grantDiagnosticPrivateProfile,
-		f.Agent.DisplayName,
 		f.Agent.Description,
-		f.PermissionSet.Name,
 		f.PermissionSet.Description,
 		"PROVIDER_ACCESS_SENTINEL",
 		"PROVIDER_REFRESH_SENTINEL",
@@ -322,6 +321,14 @@ func (f *grantDiagnosticsFixture) AssertPrivateObservation(observation map[strin
 	for _, value := range forbidden {
 		Expect(strings.Contains(string(encoded), value)).To(BeFalse(), "observation must not contain private material")
 	}
+	if observation["event"] == "consent.grant.revoked" {
+		outsideReferences := maps.Clone(observation)
+		delete(outsideReferences, "references")
+		encoded, err = json.Marshal(outsideReferences)
+		Expect(err).NotTo(HaveOccurred())
+	}
+	Expect(string(encoded)).NotTo(ContainSubstring(f.Agent.DisplayName))
+	Expect(string(encoded)).NotTo(ContainSubstring(f.PermissionSet.Name))
 }
 
 func grantDiagnosticResponseTrace(response *http.Response) string {
@@ -344,43 +351,42 @@ func (f *grantDiagnosticsFixture) LifecycleRecords() []map[string]any {
 	records, err := f.Logs.Records()
 	Expect(err).NotTo(HaveOccurred())
 	messages := map[string]string{
-		"grant_created":          "grant created",
-		"grant_updated":          "grant updated",
-		"grant_revoked":          "grant revoked",
-		"agent_created":          "agent created",
-		"agent_updated":          "agent updated",
-		"agent_deleted":          "agent deleted",
-		"permission_set_created": "PermissionSetCreated",
-		"permission_set_updated": "PermissionSetUpdated",
-		"permission_set_deleted": "PermissionSetDeleted",
+		"consent.grant.created":                "grant created",
+		"consent.grant.updated":                "grant updated",
+		"consent.grant.revoked":                "grant revoked",
+		"agents.agent.created":                 "agent created",
+		"agents.agent.updated":                 "agent updated",
+		"agents.agent.deleted":                 "agent deleted",
+		"permissionset.permission_set.created": "permission set created",
+		"permissionset.permission_set.updated": "permission set updated",
+		"permissionset.permission_set.deleted": "permission set deleted",
 	}
 	fields := map[string]string{
-		"grant_created":          "principal agent_id grant_id valid_until created_at updated_at granted_permission_sets",
-		"grant_updated":          "principal agent_id grant_id valid_until created_at updated_at granted_permission_sets previous_observed_valid_until previous_observed_updated_at previous_observed_granted_permission_sets",
-		"grant_revoked":          "principal agent_id grant_id valid_until updated_at granted_permission_sets revoked_at",
-		"agent_created":          "agent_id permission_sets service_requirements",
-		"agent_updated":          "agent_id permission_sets service_requirements previous_observed_permission_sets previous_observed_service_requirements previous_observed_updated_at",
-		"agent_deleted":          "agent_id",
-		"permission_set_created": "permission_set_id service_scopes",
-		"permission_set_updated": "permission_set_id service_scopes previous_observed_service_scopes previous_observed_updated_at",
-		"permission_set_deleted": "permission_set_id",
+		"consent.grant.created":                "principal agent_id grant_id valid_until created_at updated_at granted_permission_sets",
+		"consent.grant.updated":                "principal agent_id grant_id valid_until created_at updated_at granted_permission_sets previous_observed_valid_until previous_observed_updated_at previous_observed_granted_permission_sets",
+		"consent.grant.revoked":                "principal agent_id grant_id valid_until updated_at granted_permission_sets revoked_at references references_truncated",
+		"agents.agent.created":                 "agent_id permission_sets service_requirements",
+		"agents.agent.updated":                 "agent_id permission_sets service_requirements previous_observed_permission_sets previous_observed_service_requirements previous_observed_updated_at",
+		"agents.agent.deleted":                 "agent_id",
+		"permissionset.permission_set.created": "permission_set_id service_scopes",
+		"permissionset.permission_set.updated": "permission_set_id service_scopes previous_observed_service_scopes previous_observed_updated_at",
+		"permissionset.permission_set.deleted": "permission_set_id",
 	}
 	var audits []map[string]any
 	for _, record := range records {
-		action, _ := record["action"].(string)
-		_, lifecycle := messages[action]
+		event, _ := record["event"].(string)
+		_, lifecycle := messages[event]
 		for _, message := range messages {
 			lifecycle = lifecycle || record["msg"] == message
 		}
-		lifecycle = lifecycle || record["msg"] == "permission set created" || record["msg"] == "permission set updated" || record["msg"] == "permission set deleted"
 		if !lifecycle {
 			continue
 		}
-		expectedMessage, implemented := messages[action]
-		Expect(implemented).To(BeTrue(), "every lifecycle success must have a fixed domain-owned action; handler-only successes are duplicates")
+		expectedMessage, implemented := messages[event]
+		Expect(implemented).To(BeTrue(), "every lifecycle success must have a fixed domain-owned event; handler-only successes are duplicates")
 		Expect(record["msg"]).To(Equal(expectedMessage))
 		Expect(record["level"]).To(Equal("INFO"))
-		allowed := strings.Fields("time level msg action actor trace_id calling_peer " + fields[action])
+		allowed := strings.Fields("time level msg event actor trace_id calling_peer " + fields[event])
 		for key := range record {
 			Expect(allowed).To(ContainElement(key), "lifecycle records must contain only approved operational and typed definition fields")
 		}
@@ -390,12 +396,12 @@ func (f *grantDiagnosticsFixture) LifecycleRecords() []map[string]any {
 	return audits
 }
 
-func (f *grantDiagnosticsFixture) LifecycleActions() []string {
-	var actions []string
+func (f *grantDiagnosticsFixture) LifecycleEvents() []string {
+	var events []string
 	for _, record := range f.LifecycleRecords() {
-		actions = append(actions, record["action"].(string))
+		events = append(events, record["event"].(string))
 	}
-	return actions
+	return events
 }
 
 func (f *grantDiagnosticsFixture) RequestJSON(server *bootstrap.TestServer, method, path, principal string, request any, status int) (map[string]any, string) {
@@ -462,7 +468,7 @@ func (f *grantDiagnosticsFixture) AssertGrantAudit(record map[string]any, grant 
 		Expect(value).To(Equal(grant.ValidUntil.UTC().Format(time.RFC3339Nano)))
 	}
 	Expect(record["granted_permission_sets"]).To(Equal(grantDiagnosticJSONValue(grant.GrantedPermissionSets)))
-	if record["action"] != "grant_revoked" {
+	if record["event"] != "consent.grant.revoked" {
 		Expect(record["created_at"]).To(Equal(grant.CreatedAt.UTC().Format(time.RFC3339Nano)))
 	}
 }
@@ -508,12 +514,12 @@ func (f *grantDiagnosticsFixture) AssertLifecycleExchange(service *model.Thirdpa
 		Expect(body["granted_permission_sets"]).To(Equal(grantDiagnosticJSONValue(provenance)))
 	} else {
 		Expect(response.StatusCode).To(Equal(http.StatusForbidden))
-		Expect(len(body)).To(Equal(3))
+		expectDenialServiceScope(body, f.Config.Server.EndUser.PublicURL, service.ID, detail)
 		Expect(body["error"]).To(Equal("access_denied"))
 		Expect(body["error_description"]).To(Equal("User authorization is insufficient. Please re-consent."))
 		Expect(body["error_uri"]).To(Equal(f.Config.Server.EndUser.PublicURL + "/agents/" + f.Agent.ID.String()))
 	}
-	Expect(len(f.ExchangeRecords())).To(Equal(before+1), "each HTTP exchange must emit exactly one observation")
+	Expect(f.ExchangeRecords()).To(HaveLen(before+1), "each HTTP exchange must emit exactly one observation")
 	observations := f.LastExchangeObservationFields()
 	for _, observation := range observations {
 		Expect(observation["token_exchange.service.id"]).To(Equal(service.ID.String()))
@@ -549,19 +555,19 @@ var _ = Describe("Grant Denial Classification", func() {
 			configure(fixture)
 			sessions, err := fixture.Storage.UserSessions().ListByPrincipal(context.Background(), fixture.Principal)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(len(sessions)).To(BeZero(), "denial fixture deliberately has no token-vault sessions")
+			Expect(sessions).To(BeEmpty(), "denial fixture deliberately has no token-vault sessions")
 
 			response := fixture.Exchange(fixture.S2)
 			defer func() { _ = response.Body.Close() }()
 			Expect(response.StatusCode).To(Equal(http.StatusForbidden))
 			var body map[string]any
 			Expect(json.NewDecoder(response.Body).Decode(&body)).To(Succeed())
-			Expect(len(body)).To(Equal(3), "denial wire schema must contain only the established OAuth error fields")
+			expectDenialServiceScope(body, fixture.Config.Server.EndUser.PublicURL, fixture.S2.ID, detail)
 			Expect(body["error"]).To(Equal("access_denied"))
 			Expect(body["error_description"]).To(Equal("User authorization is insufficient. Please re-consent."))
 			Expect(body["error_uri"]).To(Equal(fixture.Config.Server.EndUser.PublicURL + "/agents/" + fixture.Agent.ID.String()))
 			Expect(fixture.Upstream.GetTokenCalled()).To(BeFalse(), "authorization denial must not contact the provider token endpoint")
-			Expect(len(fixture.Upstream.GetTokenRequests())).To(BeZero())
+			Expect(fixture.Upstream.GetTokenRequests()).To(BeEmpty())
 
 			for _, observation := range fixture.ExchangeObservationFields() {
 				Expect(observation["token_exchange.failure_detail"]).To(Equal(detail))
@@ -636,25 +642,28 @@ var _ = Describe("Grant Observation Context", func() {
 				}))
 			case http.StatusForbidden:
 				outcome = "authorization_denied"
-				Expect(len(body)).To(Equal(3), "denial JSON must retain only the established OAuth fields")
+				Expect(body).To(HaveLen(4), "denial JSON adds only the service scope to the established OAuth fields")
+				Expect(body["scope"]).To(Equal(fixture.Config.Server.EndUser.PublicURL + "/sessions/" + fixture.S1.ID.String()))
 				Expect(body["error"]).To(Equal("access_denied"))
 				Expect(body["error_description"]).To(Equal("User authorization is insufficient. Please re-consent."))
 				Expect(body["error_uri"]).To(Equal(fixture.Config.Server.EndUser.PublicURL + "/agents/" + fixture.Agent.ID.String()))
 			case http.StatusBadRequest:
 				outcome = "reauth_required"
-				Expect(len(body)).To(Equal(3), "missing-session JSON must retain only the established OAuth fields")
+				Expect(body).To(HaveLen(4), "missing-session JSON adds only the service scope to the established OAuth fields")
 				Expect(body["error"]).To(Equal("invalid_grant"))
 				Expect(body["error_description"]).To(Equal("User session is unavailable. Please re-authenticate."))
 				publicURL := fixture.Config.Server.EndUser.PublicURL
-				recoveryURI := publicURL + "/api/third-party/" + fixture.S1.ID.String() + "/oauth2/authorize?redirect_uri=" + url.QueryEscape(publicURL+"/sessions")
+				serviceScope := publicURL + "/sessions/" + fixture.S1.ID.String()
+				recoveryURI := publicURL + "/api/third-party/" + fixture.S1.ID.String() + "/oauth2/authorize?redirect_uri=" + url.QueryEscape(serviceScope)
 				Expect(body["error_uri"]).To(Equal(recoveryURI))
+				Expect(body["scope"]).To(Equal(serviceScope))
 			case http.StatusInternalServerError:
 				outcome = "configuration_error"
-				Expect(len(body)).To(Equal(2), "an unregistered candidate must not add identity or recovery fields to the OAuth error")
+				Expect(body).To(HaveLen(2), "an unregistered candidate must not add identity or recovery fields to the OAuth error")
 				Expect(body["error"]).To(Equal("server_error"))
 			}
 			Expect(fixture.Upstream.GetTokenCalled()).To(BeFalse(), "no scenario needs provider refresh or token issuance")
-			Expect(len(fixture.Upstream.GetTokenRequests())).To(BeZero())
+			Expect(fixture.Upstream.GetTokenRequests()).To(BeEmpty())
 
 			for _, observation := range fixture.ExchangeObservationFields() {
 				Expect(observation["token_exchange.outcome"]).To(Equal(outcome))
@@ -692,7 +701,7 @@ var _ = Describe("Grant Observation Context", func() {
 		Entry("missing session retains all previously resolved grant context", func(f *grantDiagnosticsFixture) {
 			sessions, err := f.Storage.UserSessions().ListByPrincipal(context.Background(), f.Principal)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(len(sessions)).To(BeZero())
+			Expect(sessions).To(BeEmpty())
 		}, http.StatusBadRequest, "session_missing", true, true),
 		Entry("unregistered subject-token candidate is not exported despite a stored grant", func(f *grantDiagnosticsFixture) {
 			deleted, err := f.Storage.Agents().Delete(context.Background(), f.Agent.ID)
@@ -720,7 +729,8 @@ var _ = Describe("Grant Deletion Outcomes", func() {
 		records := fixture.DeletionRecords()
 		Expect(records).To(HaveLen(1), "only the actual revocation must produce a successful deletion record")
 		Expect(records[0]["msg"]).To(Equal("grant revoked"))
-		Expect(records[0]["action"]).To(Equal("grant_revoked"))
+		Expect(records[0]["event"]).To(Equal("consent.grant.revoked"))
+		Expect(records[0]).NotTo(HaveKey("action"))
 		Expect(records[0]["principal"]).To(Equal(fixture.Principal.String()))
 		Expect(records[0]["agent_id"]).To(Equal(fixture.Agent.ID.String()))
 		Expect(records[0]["grant_id"]).To(Equal(fixture.Grant.ID.String()))
@@ -753,8 +763,8 @@ var _ = Describe("Grant Deletion Outcomes", func() {
 
 		records := fixture.DeletionRecords()
 		Expect(records).To(HaveLen(1), "an absent delete and the handler must not add successful deletion records")
-		Expect(records[0]["msg"]).To(Equal("PermissionSetDeleted"))
-		Expect(records[0]["action"]).To(Equal("permission_set_deleted"))
+		Expect(records[0]["msg"]).To(Equal("permission set deleted"))
+		Expect(records[0]["event"]).To(Equal("permissionset.permission_set.deleted"))
 		Expect(records[0]["permission_set_id"]).To(Equal(fixture.PermissionSet.ID.String()))
 	})
 })
@@ -776,7 +786,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		Expect(fixture.LifecycleRecords()).To(BeEmpty())
 
 		grant, traceID := fixture.PostConsent(nil, []id.ServiceID{fixture.S1.ID, fixture.S2.ID, fixture.S0.ID})
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"grant_created"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"consent.grant.created"}))
 		record := fixture.LifecycleRecords()[0]
 		fixture.AssertGrantAudit(record, grant)
 		fixture.AssertAuditIdentity(record, fixture.Principal.String(), traceID)
@@ -785,7 +795,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		}
 		observation := fixture.AssertLifecycleExchange(fixture.S1, grant, "")
 		Expect(observation["actor"]).To(Equal(record["actor"]))
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"grant_created"}), "exchange must not create a duplicate lifecycle event")
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"consent.grant.created"}), "exchange must not create a duplicate lifecycle event")
 	})
 
 	// GD-S2 from specs/013-token-exchange/spec.md.
@@ -796,7 +806,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		updated, traceID := fixture.PostConsent(nil, services)
 		Expect(updated.ID).To(Equal(before.ID))
 		Expect(updated.CreatedAt).To(Equal(before.CreatedAt))
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"grant_updated"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"consent.grant.updated"}))
 		record := fixture.LifecycleRecords()[0]
 		fixture.AssertGrantAudit(record, updated)
 		fixture.AssertAuditIdentity(record, fixture.Principal.String(), traceID)
@@ -807,7 +817,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 
 		unchanged, _ := fixture.PostConsent(nil, services)
 		Expect(unchanged).To(Equal(updated), "an identical POST must preserve all stored grant metadata and inclusions")
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"grant_updated"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"consent.grant.updated"}))
 		body, _ := fixture.RequestJSON(fixture.Enduser, http.MethodPost, "/api/consent/agents/"+fixture.Agent.ID.String()+"/grants", fixture.Principal.String(), map[string]any{
 			"granted_permission_sets": map[string][]string{},
 		}, http.StatusBadRequest)
@@ -815,7 +825,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		stored, err := fixture.Storage.UserGrants().Get(context.Background(), updated.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(stored).To(Equal(updated), "empty grant POST must not revoke or alter consent")
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"grant_updated"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"consent.grant.updated"}))
 		fixture.AssertLifecycleExchange(fixture.S1, stored, "")
 	})
 
@@ -832,7 +842,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		}, http.StatusCreated)
 		createdPSID, err := id.ParsePermissionSetID(createdPSBody["id"].(string))
 		Expect(err).NotTo(HaveOccurred())
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"permission_set_created"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"permissionset.permission_set.created"}))
 		createdRecord := fixture.LifecycleRecords()[0]
 		fixture.AssertAuditIdentity(createdRecord, operator, createPSTrace)
 		Expect(createdRecord["permission_set_id"]).To(Equal(createdPSID.String()))
@@ -847,7 +857,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		}, http.StatusCreated)
 		createdAgentID, err := id.ParseAgentID(createdAgentBody["id"].(string))
 		Expect(err).NotTo(HaveOccurred())
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"agent_created"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.created"}))
 		createdRecord = fixture.LifecycleRecords()[0]
 		fixture.AssertAuditIdentity(createdRecord, operator, createAgentTrace)
 		Expect(createdRecord["agent_id"]).To(Equal(createdAgentID.String()))
@@ -875,7 +885,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		afterAgent, err := fixture.Storage.Agents().Get(context.Background(), fixture.Agent.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(afterAgent.ServiceRequirements).To(Equal(excluded))
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"agent_updated"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated"}))
 		record := fixture.LifecycleRecords()[0]
 		fixture.AssertAuditIdentity(record, "anonymous", excludeTrace)
 		Expect(record["agent_id"]).To(Equal(fixture.Agent.ID.String()))
@@ -887,7 +897,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		fixture.AssertLifecycleExchange(fixture.S2, grant, "grant_service_requirement_excluded")
 
 		_, restoreTrace := fixture.RequestJSON(fixture.Admin, http.MethodPut, agentPath, operator, agentRequest(beforeAgent.ServiceRequirements), http.StatusOK)
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"agent_updated", "agent_updated"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated"}))
 		restored, err := fixture.Storage.Agents().Get(context.Background(), fixture.Agent.ID)
 		Expect(err).NotTo(HaveOccurred())
 		record = fixture.LifecycleRecords()[1]
@@ -906,7 +916,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 			"name": "", "description": grantDiagnosticPrivateProfile, "service_scopes": beforePS.ServiceScopes,
 		}, http.StatusBadRequest)
 		Expect(body["error"]).To(Equal("validation failed"))
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"agent_updated", "agent_updated"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated"}))
 		newScopes := beforePS.Copy().ServiceScopes
 		newScopes[1].Scopes = []string{"write"}
 		_, psTrace := fixture.RequestJSON(fixture.Admin, http.MethodPut, psPath, "", map[string]any{
@@ -915,7 +925,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		afterPS, err := fixture.Storage.PermissionSets().Get(context.Background(), fixture.PermissionSet.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(afterPS.ServiceScopes).To(Equal(newScopes))
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"agent_updated", "agent_updated", "permission_set_updated"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "permissionset.permission_set.updated"}))
 		record = fixture.LifecycleRecords()[2]
 		fixture.AssertAuditIdentity(record, "anonymous", psTrace)
 		Expect(record["permission_set_id"]).To(Equal(fixture.PermissionSet.ID.String()))
@@ -928,7 +938,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		}, http.StatusOK)
 		updatedPS, err := fixture.Storage.PermissionSets().Get(context.Background(), fixture.PermissionSet.ID)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"agent_updated", "agent_updated", "permission_set_updated", "permission_set_updated"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "permissionset.permission_set.updated", "permissionset.permission_set.updated"}))
 		record = fixture.LifecycleRecords()[3]
 		fixture.AssertAuditIdentity(record, operator, authenticatedPSTrace)
 		Expect(record["permission_set_id"]).To(Equal(fixture.PermissionSet.ID.String()))
@@ -939,7 +949,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		storedGrant, err := fixture.Storage.UserGrants().Get(context.Background(), grant.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(storedGrant).To(Equal(grant), "definition changes must not mutate the grant ID, inclusions, or metadata")
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"agent_updated", "agent_updated", "permission_set_updated", "permission_set_updated"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "permissionset.permission_set.updated", "permissionset.permission_set.updated"}))
 	})
 
 	// GD-S4 from specs/013-token-exchange/spec.md.
@@ -960,9 +970,17 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		revokeStarted := time.Now().UTC()
 		traceID := fixture.Delete(fixture.Enduser, grantPath, http.StatusNoContent)
 		revokeFinished := time.Now().UTC()
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"grant_revoked"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"consent.grant.revoked"}))
 		record := fixture.LifecycleRecords()[0]
 		fixture.AssertGrantAudit(record, grant)
+		wantReferences := []any{
+			map[string]any{"type": "agent", "id": fixture.Agent.ID.String(), "display_name": fixture.Agent.DisplayName},
+			map[string]any{"type": "permission_set", "id": fixture.PermissionSet.ID.String(), "display_name": fixture.PermissionSet.Name},
+		}
+		for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{fixture.S1, fixture.S2, fixture.S0} {
+			wantReferences = append(wantReferences, map[string]any{"type": "service", "id": service.ID.String(), "display_name": service.DisplayName})
+		}
+		Expect(record["references"]).To(ConsistOf(wantReferences))
 		fixture.AssertAuditIdentity(record, fixture.Principal.String(), traceID)
 		revokedAt, ok := record["revoked_at"].(string)
 		Expect(ok).To(BeTrue())
@@ -974,7 +992,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		Expect(errors.Is(err, ports.ErrNotFound)).To(BeTrue())
 		fixture.AssertLifecycleExchange(fixture.S1, nil, "grant_missing")
 		fixture.Delete(fixture.Enduser, grantPath, http.StatusNotFound)
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"grant_revoked"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"consent.grant.revoked"}))
 
 		agentPath := "/api/agents/" + fixture.Agent.ID.String()
 		agentTrace := fixture.Delete(fixture.Admin, agentPath, http.StatusNoContent)
@@ -982,7 +1000,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		psPath := "/api/permission-sets/" + fixture.PermissionSet.ID.String()
 		psTrace := fixture.Delete(fixture.Admin, psPath, http.StatusNoContent)
 		fixture.Delete(fixture.Admin, psPath, http.StatusNoContent)
-		Expect(fixture.LifecycleActions()).To(Equal([]string{"grant_revoked", "agent_deleted", "permission_set_deleted"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"consent.grant.revoked", "agents.agent.deleted", "permissionset.permission_set.deleted"}))
 		records := fixture.LifecycleRecords()
 		Expect(records[1]["agent_id"]).To(Equal(fixture.Agent.ID.String()))
 		fixture.AssertAuditIdentity(records[1], fixture.Principal.String(), agentTrace)
@@ -990,3 +1008,16 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		fixture.AssertAuditIdentity(records[2], fixture.Principal.String(), psTrace)
 	})
 })
+
+// expectDenialServiceScope checks that a grant denial adds only the service scope to the established
+// OAuth error fields, and omits it when the agent's requirements exclude the service.
+func expectDenialServiceScope(body map[string]any, publicURL string, serviceID id.ServiceID, detail string) {
+	GinkgoHelper()
+	if detail == "grant_service_requirement_excluded" {
+		Expect(body).NotTo(HaveKey("scope"), "a service the agent may not request has no scope to step up to")
+		Expect(body).To(HaveLen(3))
+		return
+	}
+	Expect(body).To(HaveLen(4), "denial wire schema adds only the service scope to the established OAuth error fields")
+	Expect(body["scope"]).To(Equal(publicURL + "/sessions/" + serviceID.String()))
+}

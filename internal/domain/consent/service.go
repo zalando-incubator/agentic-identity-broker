@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -58,8 +59,12 @@ type Service struct {
 	psService       PermissionSetQuerier
 	sessionRepo     ports.UserSessionRepository
 	refreshRepo     ports.RefreshTokenSessionRepository
+	referenceReader ports.DomainEventReferenceReader
 	now             func() time.Time
 	logger          *slog.Logger
+
+	requestedServices *servicescope.Resolver
+	serviceEvaluator  *servicescope.Evaluator
 }
 
 // NewService creates a new ConsentService.
@@ -84,6 +89,13 @@ func NewService(
 	}
 }
 
+// WithEventReferenceReader configures the single-query reader used to snapshot
+// operator-defined display names on typed audit records.
+func (s *Service) WithEventReferenceReader(reader ports.DomainEventReferenceReader) *Service {
+	s.referenceReader = reader
+	return s
+}
+
 // ServiceScopeInfo is an OAuth2 scope with its human-readable description.
 type ServiceScopeInfo struct {
 	Name        string
@@ -94,6 +106,7 @@ type ServiceScopeInfo struct {
 type ServiceRequirementStatus struct {
 	ServiceID       id.ServiceID
 	DisplayName     string
+	IconSVG         *string
 	RequirementType storage.RequirementType
 	RequiredScopes  []ServiceScopeInfo
 	IsConnected     bool
@@ -231,6 +244,7 @@ func (s *Service) resolveServiceRequirements(ctx context.Context, agent *storage
 		requirements = append(requirements, ServiceRequirementStatus{
 			ServiceID:       req.ServiceID,
 			DisplayName:     svc.DisplayName,
+			IconSVG:         svc.IconSVG,
 			RequirementType: req.RequirementType,
 			RequiredScopes:  scopes,
 			IsConnected:     connected[req.ServiceID],
@@ -279,6 +293,10 @@ type GrantRequest struct {
 	AgentID               id.AgentID
 	ValidUntil            *time.Time
 	GrantedPermissionSets []storage.GrantedPermissionSetEntry
+	// RequestedServiceIDs and ServiceScopeBindings come only from the validated, server-sealed
+	// authorization session; browser-supplied values never populate them.
+	RequestedServiceIDs  []id.ServiceID
+	ServiceScopeBindings map[string]id.ServiceID
 }
 
 // GrantConsent creates or updates a user grant (upsert semantics per FR-013, FR-015).
@@ -331,6 +349,12 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 		return nil, err
 	}
 
+	// Requested services (Feature 055) are checked before the generic session-presence rule so
+	// the submission reports which requested service is unsatisfied.
+	if err := s.validateRequestedServices(ctx, agent, req); err != nil {
+		return nil, err
+	}
+
 	// FR-020: Validate every included service has an active OAuth2 session.
 	if len(req.GrantedPermissionSets) > 0 {
 		sessions, sessErr := s.sessionRepo.ListActiveByPrincipal(ctx, req.Principal)
@@ -354,7 +378,7 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 
 	var grant *storage.UserGrant
 	var previousFields []any
-	action, message := "grant_created", "grant created"
+	event := "consent.grant.created"
 	if existingGrant != nil {
 		if grantMatchesRequest(existingGrant, req) {
 			return existingGrant.Copy(), nil
@@ -384,7 +408,7 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 			return nil, fmt.Errorf("failed to update grant: %w", err)
 		}
 		grant = existingGrant
-		action, message = "grant_updated", "grant updated"
+		event = "consent.grant.updated"
 	} else {
 		// Create new grant (FR-011)
 		grant = &storage.UserGrant{
@@ -406,12 +430,12 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 			return nil, fmt.Errorf("failed to create grant: %w", err)
 		}
 		if grant.ID != candidateID {
-			action, message = "grant_updated", "grant updated"
+			event = "consent.grant.updated"
 		}
 	}
 
 	fields := []any{
-		"action", action,
+		"event", event,
 		"principal", grant.Principal,
 		"agent_id", grant.AgentID,
 		"grant_id", grant.ID,
@@ -421,7 +445,11 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 		"granted_permission_sets", (&storage.UserGrant{GrantedPermissionSets: grant.GrantedPermissionSets}).Copy().GrantedPermissionSets,
 	}
 	fields = append(fields, previousFields...)
-	s.logger.InfoContext(ctx, message, fields...)
+	if event == "consent.grant.updated" {
+		s.logger.InfoContext(ctx, "grant updated", fields...)
+	} else {
+		s.logger.InfoContext(ctx, "grant created", fields...)
+	}
 
 	return grant.Copy(), nil
 }
@@ -633,7 +661,7 @@ func (s *Service) revokeRefreshSessions(ctx context.Context, principal id.Princi
 //
 // Revocation behavior:
 // - Is NOT idempotent: absence of grant returns ErrGrantNotFound (handler maps to 404)
-// - Emits a structured audit log on success from the atomically deleted grant snapshot
+// - Emits one audit record from the committed deletion, even if refresh cleanup fails
 func (s *Service) RevokeConsentForPrincipal(ctx context.Context, principal id.Principal, agentID id.AgentID) error {
 	grant, err := s.grantRepo.DeleteByPrincipalAndAgentID(ctx, principal, agentID)
 	if err != nil {
@@ -642,27 +670,26 @@ func (s *Service) RevokeConsentForPrincipal(ctx context.Context, principal id.Pr
 		}
 		return fmt.Errorf("failed to revoke consent: %w", err)
 	}
-	if err := s.revokeRefreshSessions(ctx, principal, agentID, "consent_revoked"); err != nil {
-		s.logger.InfoContext(ctx, "grant deleted but refresh cleanup failed",
-			"action", "grant_deleted",
-			"principal", grant.Principal,
-			"agent_id", grant.AgentID,
-			"grant_id", grant.ID,
-			"refresh_cleanup", "failed")
+	err = s.revokeRefreshSessions(ctx, principal, agentID, "consent_revoked")
+	if !s.logger.Enabled(ctx, slog.LevelInfo) {
 		return err
 	}
-
-	s.logger.InfoContext(ctx, "grant revoked",
-		"action", "grant_revoked",
-		"principal", grant.Principal,
-		"agent_id", grant.AgentID,
-		"grant_id", grant.ID,
-		"valid_until", grantAuditValidUntil(grant.ValidUntil),
-		"updated_at", grant.UpdatedAt.UTC().Format(time.RFC3339Nano),
-		"granted_permission_sets", (&storage.UserGrant{GrantedPermissionSets: grant.GrantedPermissionSets}).Copy().GrantedPermissionSets,
-		"revoked_at", time.Now().UTC().Format(time.RFC3339Nano))
-
-	return nil
+	attrs := []slog.Attr{
+		slog.Any("event", GrantRevoked),
+		slog.Any("principal", grant.Principal),
+		slog.Any("agent_id", grant.AgentID),
+		slog.Any("grant_id", grant.ID),
+		slog.Any("valid_until", grantAuditValidUntil(grant.ValidUntil)),
+		slog.String("updated_at", grant.UpdatedAt.UTC().Format(time.RFC3339Nano)),
+		slog.Any("granted_permission_sets", (&storage.UserGrant{GrantedPermissionSets: grant.GrantedPermissionSets}).Copy().GrantedPermissionSets),
+		slog.String("revoked_at", time.Now().UTC().Format(time.RFC3339Nano)),
+	}
+	if err != nil {
+		attrs = append(attrs, slog.String("refresh_cleanup", "failed"))
+	}
+	attrs = s.grantRevocationReferences(ctx, grant).AppendAttrs(attrs)
+	s.logger.LogAttrs(ctx, slog.LevelInfo, "grant revoked", attrs...)
+	return err
 }
 
 // GetActiveGrants retrieves all active grants for a principal and agent.
@@ -703,22 +730,22 @@ func (s *Service) VerifyAgentAccess(ctx context.Context, principal id.Principal,
 	if err != nil {
 		// Check if it's a NotFound error
 		if errors.Is(err, ports.ErrNotFound) {
-			return nil, fmt.Errorf("%w: user has not granted permission for agent (principal: %s, agent: %s)",
-				ErrAgentAccessDenied, principal, agentID)
+			return nil, fmt.Errorf("%w: user has not granted permission for agent (agent: %s)",
+				ErrAgentAccessDenied, agentID)
 		}
 		return nil, fmt.Errorf("failed to verify user grant: %w", err)
 	}
 
 	// Defensive check: ensure grant is not nil
 	if grant == nil {
-		return nil, fmt.Errorf("%w: user has not granted permission for agent (principal: %s, agent: %s)",
-			ErrAgentAccessDenied, principal, agentID)
+		return nil, fmt.Errorf("%w: user has not granted permission for agent (agent: %s)",
+			ErrAgentAccessDenied, agentID)
 	}
 
 	// Check grant is active (not expired)
 	if grant.ValidUntil != nil && !grant.ValidUntil.UTC().After(s.now().UTC()) {
-		return grant.Copy(), fmt.Errorf("%w: user grant expired at %s (principal: %s, agent: %s)",
-			ErrGrantExpired, grant.ValidUntil.Format(time.RFC3339), principal, agentID)
+		return grant.Copy(), fmt.Errorf("%w: user grant expired at %s (agent: %s)",
+			ErrGrantExpired, grant.ValidUntil.Format(time.RFC3339), agentID)
 	}
 
 	// Hard deletion is the revocation mechanism: a missing grant (ports.ErrNotFound) is treated

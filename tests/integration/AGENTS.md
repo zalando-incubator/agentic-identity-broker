@@ -12,7 +12,7 @@ Use standard `go test` with testify assertions. Use `require` for fatal assertio
 Organize related cases with `t.Run`.
 
 Self-contained tests use in-memory adapters, `httptest`, or local configuration and chart tooling.
-Container-backed tests require the `integration` build tag and a compatible Docker or Podman runtime.
+Container-backed tests require the `integration` build tag and a compatible Docker runtime.
 The infra recipe includes PostgreSQL repository tests under `internal/adapters/storage/postgres/`.
 
 ```bash

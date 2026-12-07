@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/lestrrat-go/jwx/v4/jwa"
@@ -111,7 +110,7 @@ func TestJWKSHandler_ServeJWKS(t *testing.T) {
 
 		// Also verify via raw body that no "d" JSON key (private exponent) is present
 		rawBody := rec.Body.String()
-		assert.False(t, strings.Contains(rawBody, `"d":`), "raw response must not contain '\"d\":' private key field")
+		assert.NotContains(t, rawBody, `"d":`, "raw response must not contain '\"d\":' private key field")
 	})
 
 	t.Run("returns 503 when upstream unavailable", func(t *testing.T) {

@@ -115,7 +115,7 @@ func credentialFailurePendingCode(subject *credentialFailureSubject, clientID st
 	Expect(location.Scheme + "://" + location.Host).To(Equal(subject.journey.Upstream.URL()))
 	Expect(location.Path).To(Equal("/oauth/authorize"))
 	Expect(location.Query().Get("client_id")).To(Equal(clientID))
-	Expect(len(subject.journey.Upstream.GetTokenRequests())).To(Equal(beforeTokens))
+	Expect(subject.journey.Upstream.GetTokenRequests()).To(HaveLen(beforeTokens))
 	Expect(subject.journey.Upstream.GetAuthorizationRequestCount()).To(Equal(beforeAuthorizations))
 	callback, err := helpers.ProviderAuthorizationCallback(location.String())
 	Expect(err).NotTo(HaveOccurred())
@@ -209,7 +209,7 @@ func expectCredentialSourceFailure(subject *credentialFailureSubject, operation,
 	elapsed := time.Since(started)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(elapsed).To(BeNumerically("<", time.Second), "non-regular sources must fail promptly rather than wait for data")
-	Expect(len(subject.journey.Upstream.GetTokenRequests())).To(Equal(beforeTokens), "source failures must never authenticate with stored or previous credentials")
+	Expect(subject.journey.Upstream.GetTokenRequests()).To(HaveLen(beforeTokens), "source failures must never authenticate with stored or previous credentials")
 	Expect(subject.journey.Upstream.GetAuthorizationRequestCount()).To(Equal(beforeAuthorizations))
 	if operation == "code_exchange" {
 		location, err := url.Parse(response.Header.Get("Location"))

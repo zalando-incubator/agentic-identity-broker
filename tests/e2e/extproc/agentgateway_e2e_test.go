@@ -65,7 +65,7 @@ type agentgwContextKey string
 const agentgwAuthHeaderKey agentgwContextKey = "authorization"
 
 const (
-	defaultAgentgatewayImage = "cr.agentgateway.dev/agentgateway:v1.5.0"
+	defaultAgentgatewayImage = "cr.agentgateway.dev/agentgateway:v1.7.0"
 
 	agentgwJWTIssuer   = "https://agentgateway.e2e.test"
 	agentgwJWTAudience = "agentgateway-mcp"
@@ -104,10 +104,10 @@ var _ = Describe("Agentgateway Integration", Ordered, func() {
 		ctx, cancel = context.WithCancel(context.Background())
 		DeferCleanup(func() {
 			if mcpClient != nil {
-				mcpClient.Close() //nolint:errcheck
+				mcpClient.Close() //nolint:errcheck // test cleanup
 			}
 			if mcpHTTPServer != nil {
-				mcpHTTPServer.Close() //nolint:errcheck
+				mcpHTTPServer.Close() //nolint:errcheck // test cleanup
 			}
 			if extprocGRPC != nil {
 				extprocGRPC.GracefulStop()
@@ -213,7 +213,7 @@ func newAgentgwMockOAuth2Srv() *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/oauth/token", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, //nolint:errcheck
+		fmt.Fprintf(w, //nolint:errcheck // a failed write fails the request of the test
 			`{"access_token":%q,"id_token":"mock-id-token","token_type":"Bearer","expires_in":3600}`,
 			agentgwMockAccessToken,
 		)
@@ -242,7 +242,7 @@ func newAgentgwMockTokenExchangeSrv() *agentgwMockTokenExchangeSrv {
 		m.mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, //nolint:errcheck
+		fmt.Fprintf(w, //nolint:errcheck // a failed write fails the request of the test
 			`{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","expires_in":3600}`,
 			agentgwExchangedToken,
 		)
@@ -314,7 +314,7 @@ func startAgentgwMCPServer() (net.Listener, *http.Server) {
 	httpServer := &http.Server{Handler: httpSrv}
 	go func() {
 		if serveErr := httpServer.Serve(listener); serveErr != nil && serveErr != http.ErrServerClosed {
-			agentgwLogger.Error("MCP server error", "err", serveErr)
+			agentgwLogger.Error("MCP server error", "error", serveErr)
 		}
 	}()
 
@@ -372,7 +372,7 @@ func startAgentgwExtProc(
 
 	go func() {
 		if serveErr := grpcSrv.Serve(listener); serveErr != nil {
-			agentgwLogger.Error("ExtProc gRPC server error", "err", serveErr)
+			agentgwLogger.Error("ExtProc gRPC server error", "error", serveErr)
 		}
 	}()
 
@@ -452,7 +452,10 @@ func startAgentgwContainer(ctx context.Context, extprocPort, mcpPort, prmPort in
 				FileMode:          0644,
 			},
 		},
-		WaitingFor: wait.ForListeningPort("4000/tcp").WithStartupTimeout(30 * time.Second),
+		WaitingFor: wait.ForHTTP("/").
+			WithPort("4000/tcp").
+			WithStatusCodeMatcher(func(status int) bool { return status > 0 }).
+			WithStartupTimeout(30 * time.Second),
 	}
 
 	agentgwLogger.InfoContext(ctx, "starting agentgateway container", "image", image)
@@ -541,7 +544,7 @@ func newAgentgwReAuthBroker() *agentgwReAuthBroker {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/oauth/token", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"access_token":%q,"id_token":"mock-id-token","token_type":"Bearer","expires_in":3600}`, agentgwMockAccessToken) //nolint:errcheck
+		fmt.Fprintf(w, `{"access_token":%q,"id_token":"mock-id-token","token_type":"Bearer","expires_in":3600}`, agentgwMockAccessToken) //nolint:errcheck // a failed write fails the request of the test
 	})
 	mux.HandleFunc("/oauth2/token", func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
@@ -555,10 +558,10 @@ func newAgentgwReAuthBroker() *agentgwReAuthBroker {
 		w.Header().Set("Content-Type", "application/json")
 		if failing {
 			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprintf(w, `{"error":"invalid_grant","error_description":%q,"error_uri":%q}`, agentgwRecoveryDescription, agentgwRecoveryURL) //nolint:errcheck
+			fmt.Fprintf(w, `{"error":"invalid_grant","error_description":%q,"error_uri":%q}`, agentgwRecoveryDescription, agentgwRecoveryURL) //nolint:errcheck // a failed write fails the request of the test
 			return
 		}
-		fmt.Fprintf(w, `{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","expires_in":0}`, agentgwUpstreamToken) //nolint:errcheck
+		fmt.Fprintf(w, `{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","expires_in":0}`, agentgwUpstreamToken) //nolint:errcheck // a failed write fails the request of the test
 	})
 	b.Server = httptest.NewServer(mux)
 	return b
@@ -599,11 +602,11 @@ func newAgentgwStepUpAuthServer(broker *agentgwReAuthBroker, fixture *fixtures.R
 		resource := a.resource
 		a.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"resource":%q,"authorization_servers":[%q]}`, resource, a.URL()) //nolint:errcheck
+		fmt.Fprintf(w, `{"resource":%q,"authorization_servers":[%q]}`, resource, a.URL()) //nolint:errcheck // a failed write fails the request of the test
 	})
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"response_types_supported":["code"],"grant_types_supported":["authorization_code"],"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["none"]}`, a.URL(), a.URL()+"/authorize", a.URL()+"/token") //nolint:errcheck
+		fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"response_types_supported":["code"],"grant_types_supported":["authorization_code"],"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["none"]}`, a.URL(), a.URL()+"/authorize", a.URL()+"/token") //nolint:errcheck // a failed write fails the request of the test
 	})
 	mux.HandleFunc("GET /authorize", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -633,7 +636,7 @@ func newAgentgwStepUpAuthServer(broker *agentgwReAuthBroker, fixture *fixtures.R
 		w.Header().Set("Content-Type", "application/json")
 		if r.PostForm.Get("grant_type") != "authorization_code" || r.PostForm.Get("code") != agentgwStepUpCode || r.PostForm.Get("code_verifier") == "" {
 			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprint(w, `{"error":"invalid_grant"}`) //nolint:errcheck
+			fmt.Fprint(w, `{"error":"invalid_grant"}`) //nolint:errcheck // a failed write fails the request of the test
 			return
 		}
 		token, err := a.jwtFixture.MintToken("agentgateway-stepup-user", time.Now().Add(20*time.Minute))
@@ -644,12 +647,12 @@ func newAgentgwStepUpAuthServer(broker *agentgwReAuthBroker, fixture *fixtures.R
 		a.mu.Lock()
 		a.issuedToken = token
 		a.mu.Unlock()
-		fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":600}`, token) //nolint:errcheck
+		fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":600}`, token) //nolint:errcheck // a failed write fails the request of the test
 	})
 	a.server = &http.Server{Handler: mux}
 	go func() {
 		if serveErr := a.server.Serve(a.listener); serveErr != nil && serveErr != http.ErrServerClosed {
-			agentgwLogger.Error("step-up authorization server error", "err", serveErr)
+			agentgwLogger.Error("step-up authorization server error", "error", serveErr)
 		}
 	}()
 	return a
@@ -693,13 +696,13 @@ var _ = Describe("Agentgateway Re-authentication Challenge", Ordered, func() {
 		ctx, cancel = context.WithCancel(context.Background())
 		DeferCleanup(func() {
 			if authServer != nil {
-				authServer.server.Close() //nolint:errcheck
+				authServer.server.Close() //nolint:errcheck // test cleanup
 			}
 			if extprocGRPC != nil {
 				extprocGRPC.GracefulStop()
 			}
 			if mcpHTTPServer != nil {
-				mcpHTTPServer.Close() //nolint:errcheck
+				mcpHTTPServer.Close() //nolint:errcheck // test cleanup
 			}
 			if exchanger != nil {
 				exchanger.Shutdown()
@@ -731,7 +734,7 @@ var _ = Describe("Agentgateway Re-authentication Challenge", Ordered, func() {
 		Expect(err).NotTo(HaveOccurred())
 		prmResp, err := e2ehelpers.HTTPClient().Do(prmReq)
 		Expect(err).NotTo(HaveOccurred())
-		defer prmResp.Body.Close() //nolint:errcheck
+		defer prmResp.Body.Close() //nolint:errcheck // test cleanup
 		Expect(prmResp.StatusCode).To(Equal(http.StatusOK))
 		var prm struct {
 			Resource             string   `json:"resource"`
@@ -758,7 +761,7 @@ var _ = Describe("Agentgateway Re-authentication Challenge", Ordered, func() {
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := e2ehelpers.HTTPClient().Do(req)
 		Expect(err).NotTo(HaveOccurred())
-		defer resp.Body.Close() //nolint:errcheck
+		defer resp.Body.Close() //nolint:errcheck // test cleanup
 		Expect(resp.StatusCode).To(Equal(http.StatusForbidden))
 		Expect(resp.Header.Get("WWW-Authenticate")).To(Equal(agentgwRecoveryChallenge))
 		Expect(resp.Header.Get("Content-Type")).To(Equal("application/json"))
@@ -799,7 +802,7 @@ var _ = Describe("Agentgateway Re-authentication Challenge", Ordered, func() {
 			if err != nil {
 				return nil, err
 			}
-			defer resp.Body.Close() //nolint:errcheck
+			defer resp.Body.Close() //nolint:errcheck // test cleanup
 			if resp.StatusCode != http.StatusFound {
 				return nil, fmt.Errorf("authorization endpoint returned HTTP %d", resp.StatusCode)
 			}

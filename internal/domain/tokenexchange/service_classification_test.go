@@ -49,7 +49,7 @@ func TestExchangeIdentityFailurePreservesClassificationAndCause(t *testing.T) {
 			assert.Nil(t, response)
 			var failure *TokenExchangeError
 			require.ErrorAs(t, err, &failure)
-			assert.ErrorIs(t, err, tc.cause)
+			require.ErrorIs(t, err, tc.cause)
 			assert.Equal(t, "server_error", failure.Code())
 			assert.Equal(t, tc.detail, failure.Diagnostic().Detail())
 			assert.Equal(t, StageIdentityResolution, failure.Diagnostic().Stage())
@@ -65,7 +65,7 @@ func TestExchangeCallerCancellationRetainsCurrentStage(t *testing.T) {
 	_, err := fixture.svc.Exchange(ctx, fixture.req)
 	var failure *TokenExchangeError
 	require.ErrorAs(t, err, &failure)
-	assert.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, OutcomeCanceled, failure.Diagnostic().Outcome())
 	assert.Equal(t, StageRequestValidation, failure.Diagnostic().Stage())
 	assert.Equal(t, DetailCallerCanceled, failure.Diagnostic().Detail())
@@ -89,7 +89,7 @@ func TestExchangeRepositoryCancellationUsesMatchingCallerCause(t *testing.T) {
 			_, err := fixture.svc.Exchange(ctx, fixture.req)
 			var failure *TokenExchangeError
 			require.ErrorAs(t, err, &failure)
-			assert.ErrorIs(t, err, tc.cause)
+			require.ErrorIs(t, err, tc.cause)
 			assert.Equal(t, tc.outcome, failure.Diagnostic().Outcome())
 			assert.Equal(t, StageIdentityResolution, failure.Diagnostic().Stage())
 			assert.Equal(t, tc.detail, failure.Diagnostic().Detail())
@@ -115,7 +115,7 @@ func TestExchangeCallerCancellationDuringGrantLookupPreservesStage(t *testing.T)
 	_, err := fixture.svc.Exchange(ctx, fixture.req)
 	var failure *TokenExchangeError
 	require.ErrorAs(t, err, &failure)
-	assert.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, OutcomeCanceled, failure.Diagnostic().Outcome())
 	assert.Equal(t, StageGrantAuthorization, failure.Diagnostic().Stage())
 	assert.Equal(t, DetailCallerCanceled, failure.Diagnostic().Detail())

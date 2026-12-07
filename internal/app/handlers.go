@@ -23,6 +23,9 @@ type AdminHandlers struct {
 	// ProtectedResources handler manages a service's protected-resource set.
 	ProtectedResources *admin.ProtectedResourcesHandler
 
+	// ServiceAccounts manages the service accounts of a third-party service.
+	ServiceAccounts *admin.ServiceAccountsHandler
+
 	// PermissionSets handler for admin API - manages permission set CRUD operations
 	PermissionSets *admin.PermissionSetsHandler
 
@@ -57,6 +60,10 @@ type EnduserHandlers struct {
 	OAuth2Authorize *enduser.OAuth2AuthorizeHandler
 	OAuth2Token     *enduser.OAuth2TokenHandler
 	OAuth2Metadata  *enduser.OAuth2MetadataHandler
+
+	// AuthZEN delegation PIP handlers; nil unless token exchange is configured
+	AuthZENConfiguration *enduser.AuthZENConfigurationHandler
+	AuthZENEvaluation    *enduser.AuthZENEvaluationHandler
 
 	// Approval handlers for /api/approvals routes
 	ApprovalCreate       *approval.CreateHandler

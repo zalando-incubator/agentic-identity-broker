@@ -81,7 +81,7 @@ var _ = Describe("US032: Discovery and JWKS", func() {
 		Expect(jwks).To(HaveKey("keys"))
 
 		keys := jwks["keys"].([]interface{})
-		Expect(len(keys)).To(BeNumerically(">=", 1))
+		Expect(keys).ToNot(BeEmpty())
 
 		// Verify no private key material
 		for _, k := range keys {

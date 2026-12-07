@@ -62,8 +62,8 @@ func TestOperationErrorPreservesCausesWithoutSerializingThem(t *testing.T) {
 	cause := errors.New("sentinel-token-url-header-body")
 	rejected := &RefreshRejectedError{StatusCode: 400, OAuthError: "invalid_grant"}
 	err := NewOperationError(NewErrorMetadata(OperationRefresh, DetailRefreshRejected), errors.Join(cause, rejected))
-	assert.ErrorIs(t, err, cause)
-	assert.ErrorIs(t, err, ErrRefreshRejected)
+	require.ErrorIs(t, err, cause)
+	require.ErrorIs(t, err, ErrRefreshRejected)
 	var found *RefreshRejectedError
 	require.ErrorAs(t, err, &found)
 	assert.Same(t, rejected, found)

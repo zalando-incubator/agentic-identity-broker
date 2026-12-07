@@ -17,8 +17,9 @@ import (
 )
 
 var (
-	ErrSecretDecryption      = errors.New("provider secret decryption failed")
-	ErrProviderConfiguration = errors.New("provider identity configuration is invalid")
+	ErrSecretDecryption          = errors.New("provider secret decryption failed")
+	ErrProviderConfiguration     = errors.New("provider identity configuration is invalid")
+	errExplicitStoredCredentials = errors.New("explicit client_id and client_secret are required when returning to stored credential_source")
 )
 
 // ThirdpartyOAuth2ProviderService manages external OAuth2 providers, coordinating
@@ -30,9 +31,8 @@ var (
 //     Secret{plaintext} → Secret{ciphertext}, or stores a public Secret{absent} unchanged.
 //   - Get/List: retrieve confidential entities with Secret{ciphertext} and decrypt them,
 //     or return public entities with Secret{absent} unchanged.
-//   - Update: validates entity, provisions the branch key idempotently, encrypts a
-//     confidential Secret{plaintext} → Secret{ciphertext}, or stores a public
-//     Secret{absent} unchanged.
+//   - Update: validates the entity, provisions the branch key, and either encrypts a
+//     plaintext secret, retains eligible ciphertext, or stores an absent secret.
 //
 // The repository (ThirdpartyOAuth2ProviderRepository) is unaware of encryption mechanics
 // and treats Secret ciphertext as opaque binary data.
@@ -47,6 +47,7 @@ type ThirdpartyOAuth2ProviderService struct {
 	dcrClientName        string
 	permissionSetRepo    ports.PermissionSetRepository // may be nil
 	userSessions         ports.UserSessionRepository
+	serviceAccounts      ServiceAccountCounter
 	skipHTTPSValidation  bool
 	logger               *slog.Logger
 }
@@ -115,6 +116,12 @@ func (s *ThirdpartyOAuth2ProviderService) WithUserSessions(repo ports.UserSessio
 	return s
 }
 
+// WithServiceAccounts makes Delete refuse a service that holds service accounts.
+func (s *ThirdpartyOAuth2ProviderService) WithServiceAccounts(counter ServiceAccountCounter) *ThirdpartyOAuth2ProviderService {
+	s.serviceAccounts = counter
+	return s
+}
+
 // WithDiscoveryStatusWriter supplies the same-row failure-only storage port.
 func (s *ThirdpartyOAuth2ProviderService) WithDiscoveryStatusWriter(writer ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter) *ThirdpartyOAuth2ProviderService {
 	s.statusWriter = writer
@@ -126,17 +133,43 @@ func (s *ThirdpartyOAuth2ProviderService) WithDiscoveryStatusWriter(writer ports
 var errDiscoveryInfrastructure = errors.New("discovery infrastructure unavailable")
 
 func (s *ThirdpartyOAuth2ProviderService) auditCIMD(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, operation, outcome string) {
-	message := "CIMD confidential service"
 	if entity.IsCIMDPublicClient() {
-		message = "CIMD public service"
+		s.logger.InfoContext(ctx, "cimd public service", "event", cimdPublicServiceAuditEvent(operation, outcome), "service_id", entity.ID, "operation", operation, "outcome", outcome)
+		return
 	}
-	s.logger.InfoContext(ctx, message, "service_id", entity.ID, "operation", operation, "outcome", outcome)
+	s.logger.InfoContext(ctx, "cimd confidential service", "event", cimdConfidentialServiceAuditEvent(operation, outcome), "service_id", entity.ID, "operation", operation, "outcome", outcome)
+}
+
+func cimdPublicServiceAuditEvent(operation, outcome string) string {
+	switch {
+	case operation == "create" && outcome == "success":
+		return "service.thirdparty.cimd_public_service_created"
+	case operation == "create":
+		return "service.thirdparty.cimd_public_service_create_rejected"
+	case outcome == "success":
+		return "service.thirdparty.cimd_public_service_updated"
+	default:
+		return "service.thirdparty.cimd_public_service_update_rejected"
+	}
+}
+
+func cimdConfidentialServiceAuditEvent(operation, outcome string) string {
+	switch {
+	case operation == "create" && outcome == "success":
+		return "service.thirdparty.cimd_confidential_service_created"
+	case operation == "create":
+		return "service.thirdparty.cimd_confidential_service_create_rejected"
+	case outcome == "success":
+		return "service.thirdparty.cimd_confidential_service_updated"
+	default:
+		return "service.thirdparty.cimd_confidential_service_update_rejected"
+	}
 }
 
 // auditDiscovery uses validated metadata or persisted state for issuer and method.
 // It never records URL queries, remote bodies, or credentials.
 func (s *ThirdpartyOAuth2ProviderService) auditDiscovery(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, operation string, result error, known *model.ThirdpartyOAuth2ProviderEntity) {
-	fields := []any{"service_id", entity.ID, "operation", operation}
+	fields := []any{"event", discoveredServiceAuditEvent(operation, result == nil), "service_id", entity.ID, "operation", operation}
 	if known != nil {
 		fields = append(fields, "issuer", known.IssuerURI, "client_method", known.Discovery.ClientMethod)
 	}
@@ -167,6 +200,19 @@ func (s *ThirdpartyOAuth2ProviderService) auditDiscovery(ctx context.Context, en
 		}
 	}
 	s.logger.InfoContext(ctx, "protected-resource discovery", fields...)
+}
+
+func discoveredServiceAuditEvent(operation string, succeeded bool) string {
+	switch {
+	case operation == "create" && succeeded:
+		return "service.thirdparty.discovered_service_created"
+	case operation == "create":
+		return "service.thirdparty.discovered_service_create_rejected"
+	case succeeded:
+		return "service.thirdparty.discovered_service_updated"
+	default:
+		return "service.thirdparty.discovered_service_update_rejected"
+	}
 }
 
 // DiscoveryAttemptTimeout bounds resource discovery and registration together.
@@ -359,6 +405,15 @@ func (s *ThirdpartyOAuth2ProviderService) ResolveID(ctx context.Context, value s
 	return entity.ID, nil
 }
 
+// GetByCanonicalID returns the provider currently named by a type-scoped canonical ID.
+func (s *ThirdpartyOAuth2ProviderService) GetByCanonicalID(ctx context.Context, canonicalID string) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	repo, ok := s.repo.(ports.ThirdpartyOAuth2ProviderCanonicalIDRepository)
+	if !ok {
+		return nil, storage.NewStorageError("GetByCanonicalID", storage.ErrorKindNotFound, nil, "provider not found")
+	}
+	return repo.GetByCanonicalID(ctx, canonicalID)
+}
+
 // CanonicalIDs returns canonical IDs for the requested providers.
 func (s *ThirdpartyOAuth2ProviderService) CanonicalIDs(ctx context.Context, ids []id.ServiceID) (map[id.ServiceID]string, error) {
 	if repo, ok := s.repo.(ports.ThirdpartyOAuth2ProviderCanonicalIDRepository); ok {
@@ -398,6 +453,12 @@ func (s *ThirdpartyOAuth2ProviderService) Create(
 	ctx context.Context,
 	entity *model.ThirdpartyOAuth2ProviderEntity,
 ) (resultErr error) {
+	if err := model.ValidateServiceIcon(entity.IconSVG); err != nil {
+		return err
+	}
+	if err := entity.ObjectMetadata.Validate(); err != nil {
+		return err
+	}
 	discovered := entity.Discovery.ResourceURL != nil
 	var attemptedAt time.Time
 	var selected *model.ThirdpartyOAuth2ProviderEntity
@@ -480,7 +541,7 @@ func (s *ThirdpartyOAuth2ProviderService) Create(
 		ciphertext, err := s.encryption.Encrypt(ctx, []byte(plaintext), serviceSubject.EncryptionContext())
 		if err != nil {
 			if !discovered {
-				s.logger.ErrorContext(ctx, "encryption_failed", "operation", "create_provider", "service_id", entity.ID, "reason", err)
+				s.logger.ErrorContext(ctx, "service secret encryption failed", "event", "service.thirdparty.secret_encrypt_failed", "operation", "create_provider", "service_id", entity.ID, "reason", err)
 			}
 			if discovered && errors.Is(ctx.Err(), context.Canceled) {
 				return context.Canceled
@@ -492,7 +553,7 @@ func (s *ThirdpartyOAuth2ProviderService) Create(
 		}
 		entity.Secret = model.NewEncryptedSecret(ciphertext)
 		if !discovered {
-			s.logger.InfoContext(ctx, "service_secret_encrypted", "operation", "create", "service_id", entity.ID)
+			s.logger.InfoContext(ctx, "service secret encrypted", "event", "service.thirdparty.secret_encrypted", "operation", "create", "service_id", entity.ID)
 		}
 	}
 
@@ -513,7 +574,7 @@ func (s *ThirdpartyOAuth2ProviderService) Create(
 		s.auditCIMD(ctx, entity, "create", "success")
 		return nil
 	}
-	s.logger.InfoContext(ctx, "provider_created", "event", "service.thirdparty.provider_created", "service_id", entity.ID, "display_name", entity.DisplayName, "public_client", entity.IsPublicClient())
+	s.logger.InfoContext(ctx, "provider created", "event", "service.thirdparty.provider_created", "service_id", entity.ID, "display_name", entity.DisplayName, "public_client", entity.IsPublicClient())
 	return nil
 }
 
@@ -536,7 +597,8 @@ func (s *ThirdpartyOAuth2ProviderService) Get(
 
 	// Guard: verify ID consistency for data integrity
 	if entity.ID != serviceID {
-		s.logger.ErrorContext(ctx, "service_id_mismatch",
+		s.logger.ErrorContext(ctx, "service id mismatch",
+			"event", "service.thirdparty.service_id_mismatched",
 			"expected_id", serviceID,
 			"actual_id", entity.ID)
 		return nil, fmt.Errorf("provider ID mismatch: expected %s, got %s", serviceID, entity.ID)
@@ -548,12 +610,13 @@ func (s *ThirdpartyOAuth2ProviderService) Get(
 
 	dec, decErr := s.decryptSecret(ctx, entity)
 	if decErr != nil {
-		s.logger.WarnContext(ctx, "secret_decryption_failed_returning_encrypted",
+		s.logger.WarnContext(ctx, "secret decryption failed, returning encrypted secret",
+			"event", "service.thirdparty.secret_decrypt_failed",
 			"operation", "get",
 			"service_id", entity.ID,
 			"error_kind", "decryption_failed",
 			"dependency", "encryption")
-		return entity, nil
+		return entity, nil //nolint:nilerr // the entity keeps its encrypted secret, and the warning records the failure
 	}
 	return dec, nil
 }
@@ -644,7 +707,8 @@ func (s *ThirdpartyOAuth2ProviderService) GetByIDs(ctx context.Context, ids []id
 		}
 		dec, decErr := s.decryptSecret(ctx, entity)
 		if decErr != nil {
-			s.logger.WarnContext(ctx, "secret_decryption_failed_returning_encrypted",
+			s.logger.WarnContext(ctx, "secret decryption failed, returning encrypted secret",
+				"event", "service.thirdparty.secret_decrypt_failed",
 				"operation", "get_by_ids", "service_id", entity.ID, "reason", decErr)
 			continue
 		}
@@ -655,16 +719,92 @@ func (s *ThirdpartyOAuth2ProviderService) GetByIDs(ctx context.Context, ids []id
 
 func (s *ThirdpartyOAuth2ProviderService) ValidateUpdate(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error {
 	candidate := *entity
-	if _, err := s.prepareUpdate(ctx, &candidate); err != nil {
+	persisted, err := s.prepareUpdate(ctx, &candidate)
+	if err != nil {
 		return err
 	}
 	if candidate.Discovery.ResourceURL != nil {
 		return candidate.ValidateDiscoveryRequest()
 	}
+	if candidate.ClientSecretRetained && candidate.Endpoints.TokenEndpoint != "" && candidate.Endpoints.TokenEndpoint != persisted.Endpoints.TokenEndpoint {
+		return changedClientValidationError()
+	}
 	return candidate.ValidateForUpdate(s.skipHTTPSValidation)
 }
 
+func requestsStoredSecretRetention(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
+	return entity.Secret.IsAbsent() && entity.TokenEndpointAuthMethod.IsAbsent() &&
+		!entity.IsCIMDClient() && entity.Flavor != model.OAuth2FlavorGoogle &&
+		entity.CredentialSource != model.CredentialSourceFilesystem && !entity.ClientID.IsZero()
+}
+
+func changedClientValidationError() error {
+	return storage.NewStorageError("UpdateProvider", storage.ErrorKindValidation, nil, "client_secret is required when client_id, issuer_uri, or token_endpoint changes")
+}
+
+func retainStoredClientSecret(entity, persisted *model.ThirdpartyOAuth2ProviderEntity) error {
+	persistedSource := persisted.CredentialSource
+	if persistedSource == "" {
+		persistedSource = model.CredentialSourceStored
+	}
+	effectiveSource := entity.CredentialSource
+	if effectiveSource == "" && !entity.CredentialSourceProvided {
+		effectiveSource = persistedSource
+	}
+	if persistedSource != model.CredentialSourceStored || effectiveSource != model.CredentialSourceStored ||
+		!persisted.TokenEndpointAuthMethod.IsAbsent() || persisted.IsCIMDClient() || persisted.Flavor == model.OAuth2FlavorGoogle ||
+		persisted.Discovery.ResourceURL != nil || persisted.Discovery.ClientMethod != "" || !persisted.Secret.IsEncrypted() {
+		return nil
+	}
+	if entity.ClientID != persisted.ClientID || entity.IssuerURI != persisted.IssuerURI {
+		return changedClientValidationError()
+	}
+	entity.Secret = persisted.Secret
+	entity.ClientSecretRetained = true
+	return nil
+}
+
+func (s *ThirdpartyOAuth2ProviderService) prepareManualUpdate(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	if entity.ID.IsZero() || entity.DisplayName == "" {
+		return nil, entity.ValidateForUpdate(s.skipHTTPSValidation)
+	}
+	if (entity.CredentialSource != model.CredentialSourceFilesystem && (!entity.Secret.IsAbsent() || !entity.ClientID.IsZero())) || entity.IsPublicClient() || entity.IsCIMDConfidentialClient() || entity.Flavor == model.OAuth2FlavorGoogle {
+		candidate := *entity
+		validationErr := candidate.ValidateForUpdate(s.skipHTTPSValidation)
+		if !errors.Is(validationErr, model.ErrClientSecretRequired) || !requestsStoredSecretRetention(entity) {
+			return nil, validationErr
+		}
+		return s.prepareRetainedSecretUpdate(ctx, entity)
+	}
+	return nil, nil
+}
+
+func (s *ThirdpartyOAuth2ProviderService) prepareRetainedSecretUpdate(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	persisted, err := s.repo.Get(ctx, entity.ID)
+	var storageErr *storage.StorageError
+	if errors.As(err, &storageErr) && storageErr.Kind == storage.ErrorKindNotFound {
+		return nil, model.ErrClientSecretRequired
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := retainStoredClientSecret(entity, persisted); err != nil {
+		return nil, err
+	}
+	candidate := *entity
+	return persisted, candidate.ValidateForUpdate(s.skipHTTPSValidation)
+}
+
 func (s *ThirdpartyOAuth2ProviderService) prepareUpdate(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	entity.ClientSecretRetained = false
+	if err := model.ValidateServiceIcon(entity.IconSVG); err != nil {
+		return nil, err
+	}
+	if err := entity.ObjectMetadata.Validate(); err != nil {
+		return nil, err
+	}
+	var persisted *model.ThirdpartyOAuth2ProviderEntity
+	var err error
 	if entity.Discovery.ResourceURL != nil {
 		candidate := *entity
 		if err := candidate.ValidateDiscoveryRequest(); err != nil {
@@ -673,20 +813,20 @@ func (s *ThirdpartyOAuth2ProviderService) prepareUpdate(ctx context.Context, ent
 		if entity.ID.IsZero() {
 			return nil, errors.New("provider ID cannot be empty")
 		}
-	} else {
-		if entity.ID.IsZero() || entity.DisplayName == "" {
-			return nil, entity.ValidateForUpdate(s.skipHTTPSValidation)
-		}
-		if (entity.CredentialSource != model.CredentialSourceFilesystem && (!entity.Secret.IsAbsent() || !entity.ClientID.IsZero())) || entity.IsPublicClient() || entity.IsCIMDConfidentialClient() || entity.Flavor == model.OAuth2FlavorGoogle {
-			candidate := *entity
-			if err := candidate.ValidateForUpdate(s.skipHTTPSValidation); err != nil {
-				return nil, err
-			}
+	} else if persisted, err = s.prepareManualUpdate(ctx, entity); err != nil {
+		return nil, err
+	}
+	if persisted == nil {
+		persisted, err = s.repo.Get(ctx, entity.ID)
+		if err != nil {
+			return nil, err
 		}
 	}
-	persisted, err := s.repo.Get(ctx, entity.ID)
-	if err != nil {
-		return nil, err
+	if entity.IconSVG == nil && !entity.IconSVGProvided {
+		entity.IconSVG = persisted.IconSVG
+	}
+	if !entity.ObjectMetadataProvided {
+		entity.ObjectMetadata = persisted.ObjectMetadata
 	}
 	previousSource := persisted.CredentialSource
 	if previousSource == "" {
@@ -701,7 +841,7 @@ func (s *ThirdpartyOAuth2ProviderService) prepareUpdate(ctx context.Context, ent
 	if persisted.CredentialSource == model.CredentialSourceFilesystem && entity.CredentialSource == model.CredentialSourceStored {
 		secret, secretErr := entity.Secret.GetPlaintext()
 		if !entity.ClientIDProvided || !entity.ClientSecretProvided || entity.ClientID.IsZero() || secretErr != nil || secret == "" {
-			return nil, errors.New("explicit client_id and client_secret are required when returning to stored credential_source")
+			return nil, errExplicitStoredCredentials
 		}
 	}
 	entity.CredentialSourceTransitioned = persisted.CredentialSourceTransitioned || previousSource != entity.CredentialSource
@@ -709,8 +849,8 @@ func (s *ThirdpartyOAuth2ProviderService) prepareUpdate(ctx context.Context, ent
 }
 
 // Update validates, provisions a branch key, conditionally encrypts the secret, and stores the entity.
-// A confidential entity.Secret must be in plaintext state on entry and is encrypted on success.
-// A public entity.Secret is absent and remains unchanged.
+// A confidential replacement supplies plaintext for encryption or omits the secret
+// when existing ciphertext can be retained. A public secret remains absent.
 //
 // Update provisions the branch key before encrypting. This handles the migration case
 // where a service was originally created with a different encryption backend (e.g. raw
@@ -756,6 +896,14 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 			return err
 		}
 		selected = entity
+	}
+	if entity.ClientSecretRetained {
+		if entity.Endpoints.TokenEndpoint != persisted.Endpoints.TokenEndpoint {
+			return changedClientValidationError()
+		}
+		if expectedVersion != nil && *expectedVersion != persisted.Version {
+			return storage.NewStorageError("UpdateProvider", storage.ErrorKindConflict, nil, "provider version does not match")
+		}
 	}
 	if err := entity.ValidateForUpdate(s.skipHTTPSValidation); err != nil {
 		if !discovered && entity.IsCIMDClient() {
@@ -823,7 +971,7 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 	}
 
 	retainsEncryptedDCRSecret := discovered && persistedDiscovery.Discovery.ClientMethod == model.ClientBootstrapDCR && entity.Secret.IsEncrypted()
-	if entity.CredentialSource != model.CredentialSourceFilesystem && !entity.IsPublicClient() && !entity.IsCIMDConfidentialClient() && !retainsEncryptedDCRSecret {
+	if entity.CredentialSource != model.CredentialSourceFilesystem && !entity.IsPublicClient() && !entity.IsCIMDConfidentialClient() && !retainsEncryptedDCRSecret && !entity.ClientSecretRetained {
 		plaintext, err := entity.Secret.GetPlaintext()
 		if err != nil {
 			return fmt.Errorf("failed to read plaintext secret for update: %w", err)
@@ -831,7 +979,7 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 		ciphertext, err := s.encryption.Encrypt(ctx, []byte(plaintext), serviceSubject.EncryptionContext())
 		if err != nil {
 			if !discovered {
-				s.logger.ErrorContext(ctx, "encryption_failed", "operation", "update_provider", "service_id", entity.ID, "reason", err)
+				s.logger.ErrorContext(ctx, "service secret encryption failed", "event", "service.thirdparty.secret_encrypt_failed", "operation", "update_provider", "service_id", entity.ID, "reason", err)
 			}
 			if discovered && errors.Is(ctx.Err(), context.Canceled) {
 				return context.Canceled
@@ -843,7 +991,7 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 		}
 		entity.Secret = model.NewEncryptedSecret(ciphertext)
 		if !discovered {
-			s.logger.InfoContext(ctx, "service_secret_encrypted", "operation", "update", "service_id", entity.ID)
+			s.logger.InfoContext(ctx, "service secret encrypted", "event", "service.thirdparty.secret_encrypted", "operation", "update", "service_id", entity.ID)
 		}
 	}
 
@@ -872,7 +1020,7 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 		s.auditCIMD(ctx, entity, "update", "success")
 		return nil
 	}
-	s.logger.InfoContext(ctx, "provider_updated", "event", "service.thirdparty.provider_updated", "service_id", entity.ID, "display_name", entity.DisplayName, "public_client", entity.IsPublicClient())
+	s.logger.InfoContext(ctx, "provider updated", "event", "service.thirdparty.provider_updated", "service_id", entity.ID, "display_name", entity.DisplayName, "public_client", entity.IsPublicClient())
 	return nil
 }
 
@@ -898,7 +1046,8 @@ func (s *ThirdpartyOAuth2ProviderService) List(
 		}
 		dec, err := s.decryptSecret(ctx, entity)
 		if err != nil {
-			s.logger.WarnContext(ctx, "secret_decryption_failed_returning_encrypted",
+			s.logger.WarnContext(ctx, "secret decryption failed, returning encrypted secret",
+				"event", "service.thirdparty.secret_decrypt_failed",
 				"operation", "list",
 				"service_id", entity.ID,
 				"reason", err)
@@ -912,7 +1061,7 @@ func (s *ThirdpartyOAuth2ProviderService) List(
 }
 
 // Delete removes a provider by ID.
-// Returns a conflict error if permission sets reference this service.
+// Returns a conflict error if permission sets reference this service or it holds service accounts.
 func (s *ThirdpartyOAuth2ProviderService) Delete(
 	ctx context.Context,
 	serviceID id.ServiceID,
@@ -934,11 +1083,26 @@ func (s *ThirdpartyOAuth2ProviderService) Delete(
 		}
 	}
 
+	if s.serviceAccounts != nil {
+		count, err := s.serviceAccounts.CountByService(ctx, serviceID)
+		if err != nil {
+			return fmt.Errorf("failed to check service accounts: %w", err)
+		}
+		if count > 0 {
+			return storage.NewStorageError(
+				"DeleteService",
+				storage.ErrorKindConflict,
+				nil,
+				fmt.Sprintf("cannot delete service: %d service account(s) are attached to it", count),
+			)
+		}
+	}
+
 	if err := s.repo.Delete(ctx, serviceID); err != nil {
 		return fmt.Errorf("failed to delete provider: %w", err)
 	}
 
-	s.logger.InfoContext(ctx, "provider_deleted", "service_id", serviceID)
+	s.logger.InfoContext(ctx, "provider deleted", "event", "service.thirdparty.provider_deleted", "service_id", serviceID)
 	return nil
 }
 
@@ -1066,7 +1230,8 @@ func (s *ThirdpartyOAuth2ProviderService) decryptSecret(
 	result := entity.Copy()
 	result.Secret = model.NewPlaintextSecret(string(plaintext))
 
-	s.logger.InfoContext(ctx, "service_secret_decrypted",
+	s.logger.InfoContext(ctx, "service secret decrypted",
+		"event", "service.thirdparty.secret_decrypted",
 		"service_id", entity.ID)
 
 	return result, nil

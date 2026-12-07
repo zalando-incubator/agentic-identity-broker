@@ -128,7 +128,7 @@ Observations preserve authenticated actor and calling-peer correlation and exclu
 
 Successful deletes retain an empty HTTP 204 response. A repeated grant DELETE retains the existing HTTP 404 error schema and description.
 
-The grant revoke record retains `action=grant_revoked`, the owner `principal`, `agent_id`, and the ID of the deleted grant in `grant_id`.
+The grant revoke record uses `event=consent.grant.revoked` and retains the owner `principal`, `agent_id`, and the ID of the deleted grant in `grant_id`.
 The agent record retains `agent_id`. The permission-set record retains `action=permission_set_deleted` and `permission_set_id`.
 HTTP handlers emit no duplicate successful deletion records. Absent deletes emit no successful deletion records.
 Scenarios revoke grants and remove agent references before deleting a permission set. They do not change storage cascade behavior.
@@ -169,7 +169,7 @@ The agent has explicit read ceilings for S1/S2 and an empty ceiling for S0.
 
 **GD-S4** distinguishes successful revocation from rejected consent and absent deletes:
 
-- DELETE consent returns HTTP 204 and emits exactly one `grant_revoked` record. The record contains the atomically deleted snapshot and UTC RFC3339Nano revocation time.
+- DELETE consent returns HTTP 204 and emits exactly one `event=consent.grant.revoked` record. The record contains the atomically deleted snapshot and UTC RFC3339Nano revocation time.
 - A later exchange returns `grant_missing` without grant metadata.
 - Repeated DELETE returns HTTP 404 without another revoke record.
 - A rejected empty-map POST cannot revoke a valid grant.
@@ -178,6 +178,7 @@ The agent has explicit read ceilings for S1/S2 and an empty ceiling for S0.
 The domain mutation service owns lifecycle records. Handlers emit no duplicate successes. Unchanged consent, absent deletes, and rejected requests emit no successful mutation record.
 
 Grant audits contain the owner principal, registered IDs, typed `{permission_set_id,included_service_ids}` entries, and UTC RFC3339Nano operational timestamps.
+The revoke record also contains a `references` list with operator-defined display-name snapshots of the agent, the granted permission sets, and their included services (`20261202-115313-domain-event-references`).
 An indefinite expiry is JSON null. `previous_observed_*` describes state read before an update, not a guaranteed transactional predecessor.
 
 Definition audits contain only typed permission-set declarations, service requirements, or service scopes. They preserve declaration order and omit names, descriptions, profile text, credentials, and URIs.
@@ -186,6 +187,7 @@ Timestamps do not determine creation, update, or no-op outcomes.
 
 The lifecycle privacy oracle inspects only implemented lifecycle action/message records and exchange observations.
 It permits authenticated actor/calling peer, owner principal, registered IDs, operational times, and declared definition metadata.
+In the revoke record it also permits operator-defined display names, only inside `references`.
 It rejects raw tokens/JWTs, unprojected claims, raw errors/causes, sensitive request/recovery/provider URIs, provider response material, and unrelated profile fields.
 No token-bearing HTTP response body is printed. No audit identity or snapshot becomes a metric label.
 

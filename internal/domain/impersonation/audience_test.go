@@ -56,7 +56,7 @@ func TestResolveTarget(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, err := NewService(testImpersonationConfig(), func(ports.TrustedTokenIssuerConfig) (tokenexchange.JWKSProvider, error) {
 				return stubJWKSProvider{}, nil
-			}, stubAgentRepository{get: tc.lookup, getCanonical: tc.canonicalLookup}, &stubIssuer{}, 0, nil, allowDelegationVerifier{}, "https://broker.example.com")
+			}, stubAgentRepository{get: tc.lookup, getCanonical: tc.canonicalLookup}, &stubIssuer{}, 0, nil, allowConsentChecker{}, "https://broker.example.com")
 			require.NoError(t, err)
 
 			target, activated, err := svc.ResolveTarget(context.Background(), tc.audiences)
@@ -82,7 +82,7 @@ func TestResolveTarget(t *testing.T) {
 			case tokenexchange.InvalidTargetError:
 				assert.Equal(t, tokenexchange.DetailAgentMissing, exchangeErr.Diagnostic().Detail())
 			default:
-				assert.ErrorIs(t, err, lookupErr)
+				require.ErrorIs(t, err, lookupErr)
 				assert.Equal(t, tokenexchange.DetailAgentRepositoryUnavailable, exchangeErr.Diagnostic().Detail())
 			}
 			assert.Nil(t, target)
@@ -92,7 +92,7 @@ func TestResolveTarget(t *testing.T) {
 
 func TestValidateAudiencePrefix(t *testing.T) {
 	for _, prefix := range []string{"", "relative", "ftp://broker.example.com", "https:///missing-host", "https://user@broker.example.com", "https://broker.example.com?", "https://broker.example.com?query=x", "https://broker.example.com#fragment", "https://broker.example.com/"} {
-		assert.Error(t, ValidateAudiencePrefix(prefix), prefix)
+		require.Error(t, ValidateAudiencePrefix(prefix), prefix)
 	}
 	assert.NoError(t, ValidateAudiencePrefix("https://broker.example.com/impersonation"))
 }

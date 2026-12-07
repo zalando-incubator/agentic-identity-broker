@@ -66,6 +66,19 @@ func recordStorageResult(ctx context.Context, span trace.Span, err error) {
 	}
 }
 
+// handledAs returns err as a StorageError of the given kind when it matches one of targets, so that
+// the span records it as storage.outcome. A repository method that returns a domain error for a
+// result the caller handles passes its error through handledAs when it ends the span. The method
+// still returns the domain error.
+func handledAs(err error, kind storage.ErrorKind, targets ...error) error {
+	for _, target := range targets {
+		if errors.Is(err, target) {
+			return storage.NewStorageError("", kind, err, "")
+		}
+	}
+	return err
+}
+
 // canceledByCaller reports whether err comes from the caller canceling the operation. A transaction
 // can hide the cancellation: a statement on the connection that the cancellation closed returns
 // driver.ErrBadConn, and a commit after the resulting rollback returns sql.ErrTxDone. Any other

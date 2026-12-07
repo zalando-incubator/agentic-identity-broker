@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/trustanchor"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -126,7 +127,7 @@ func NewJWKSAdapter(
 			// httprc only routes worker-scheduled background sync failures through the
 			// errsink. Caller-driven ctrl.Refresh failures are recorded in startRefresh.
 			adapter.recordFailure(err)
-			adapter.logger.WarnContext(ctx, "JWKS refresh failed",
+			adapter.logger.WarnContext(ctx, "jwks refresh failed",
 				"dependency", "jwks",
 				"operation", "refresh",
 				"error_kind", "dependency_failed",
@@ -165,13 +166,13 @@ func NewJWKSAdapter(
 // startFetchSpan starts the jwks.fetch span that every key-set adapter records. The returned
 // function ends it and marks a failed retrieval without recording the error text.
 func startFetchSpan(ctx context.Context) (context.Context, func(err error)) {
-	ctx, span := otel.Tracer("jwks").Start(ctx, "jwks.fetch")
+	ctx, span := otel.Tracer("jwks").Start(ctx, "jwks.fetch", trace.WithSpanKind(trace.SpanKindInternal))
 	return ctx, func(err error) {
+		defer span.End()
 		if err != nil {
 			span.SetAttributes(attribute.String("error.type", "jwks_unavailable"))
 			span.SetStatus(codes.Error, "JWKS retrieval failed")
 		}
-		span.End()
 	}
 }
 
@@ -213,7 +214,7 @@ func (a *Adapter) GetKeySet(ctx context.Context) (_ jwk.Set, err error) {
 		return nil, fmt.Errorf("failed to fetch jwks from %s: %w", a.jwksURI, staleErr)
 	}
 	if a.markStaleServeLogged() {
-		a.logger.WarnContext(ctx, "serving cached JWKS after refresh failure",
+		a.logger.WarnContext(ctx, "serving cached jwks after refresh failure",
 			"dependency", "jwks",
 			"operation", "fetch",
 			"error_kind", "dependency_failed",
@@ -245,7 +246,7 @@ func (a *Adapter) HealthState() ports.ComponentHealth {
 
 func shutdownControllerWithWarning(ctrl controllerShutdowner, logger *slog.Logger, reason string) {
 	if err := ctrl.ShutdownContext(context.Background()); err != nil {
-		logger.Warn("failed to shut down JWKS controller during constructor cleanup",
+		logger.Warn("failed to shut down jwks controller during constructor cleanup",
 			"reason", reason,
 			"error_kind", "shutdown_failed",
 			"dependency", "jwks",

@@ -148,7 +148,7 @@ func sendOPATraceRequest(client extprocv3.ExternalProcessorClient, traceparent s
 
 var _ = Describe("Request Trace Context", func() {
 	const directSuccessMessage = "token exchanged successfully"
-	const opaSuccessMessage = "OPA: token exchanged in headers phase, buffering body for OPA evaluation"
+	const opaSuccessMessage = "opa: token exchanged in headers phase, buffering body for opa evaluation"
 
 	BeforeEach(func() {
 		installTraceTestTelemetry()
@@ -161,7 +161,7 @@ var _ = Describe("Request Trace Context", func() {
 			const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 
 			directEnv, directClient, directConn, directLogs := startDirectTraceEnvironment()
-			defer directConn.Close() //nolint:errcheck
+			defer directConn.Close() //nolint:errcheck // test cleanup
 			defer directEnv.Stop()
 			sendDirectTraceRequest(directClient, traceparent)
 
@@ -171,7 +171,7 @@ var _ = Describe("Request Trace Context", func() {
 			Expect(fieldString(findTraceRecord(directLogs.records(), directSuccessMessage), "trace_id")).To(Equal(traceID))
 
 			opaEnv, opaClient, opaConn, opaLogs := startOPATraceEnvironment()
-			defer opaConn.Close() //nolint:errcheck
+			defer opaConn.Close() //nolint:errcheck // test cleanup
 			defer opaEnv.Stop()
 			sendOPATraceRequest(opaClient, traceparent)
 
@@ -188,7 +188,7 @@ var _ = Describe("Request Trace Context", func() {
 			const traceIDPattern = "^[0-9a-f]{32}$"
 
 			directEnv, directClient, directConn, directLogs := startDirectTraceEnvironment()
-			defer directConn.Close() //nolint:errcheck
+			defer directConn.Close() //nolint:errcheck // test cleanup
 			defer directEnv.Stop()
 			sendDirectTraceRequest(directClient, "")
 
@@ -199,7 +199,7 @@ var _ = Describe("Request Trace Context", func() {
 			Expect(directTraceID).To(MatchRegexp(traceIDPattern))
 
 			opaEnv, opaClient, opaConn, opaLogs := startOPATraceEnvironment()
-			defer opaConn.Close() //nolint:errcheck
+			defer opaConn.Close() //nolint:errcheck // test cleanup
 			defer opaEnv.Stop()
 			sendOPATraceRequest(opaClient, "")
 
@@ -216,7 +216,7 @@ var _ = Describe("Request Trace Context", func() {
 		// Scenario 4.3 from specs/033-request-security-context/spec.md
 		It("records actor=anonymous and omits calling_peer consistently across the OPA-disabled and OPA-enabled paths", example("observability-and-audit.extproc.anonymous-actor"), func() {
 			directEnv, directClient, directConn, directLogs := startDirectTraceEnvironment()
-			defer directConn.Close() //nolint:errcheck
+			defer directConn.Close() //nolint:errcheck // test cleanup
 			defer directEnv.Stop()
 			sendDirectTraceRequest(directClient, "")
 
@@ -229,7 +229,7 @@ var _ = Describe("Request Trace Context", func() {
 			Expect(directHasCallingPeer).To(BeFalse())
 
 			opaEnv, opaClient, opaConn, opaLogs := startOPATraceEnvironment()
-			defer opaConn.Close() //nolint:errcheck
+			defer opaConn.Close() //nolint:errcheck // test cleanup
 			defer opaEnv.Stop()
 			sendOPATraceRequest(opaClient, "")
 

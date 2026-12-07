@@ -209,7 +209,7 @@ func TestRecordToEntity_RejectsDiscoveredCIMDPublicClient(t *testing.T) {
 	stored, err := recordToEntity(record)
 	require.Error(t, err)
 	assert.Nil(t, stored)
-	assert.ErrorContains(t, err, record.ID)
+	require.ErrorContains(t, err, record.ID)
 	var storageErr *storage.StorageError
 	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
@@ -263,6 +263,8 @@ func TestRecordToEntity_SecretIsEncryptedState(t *testing.T) {
 		CredentialSource:   string(model.CredentialSourceStored),
 		ClientRegistration: string(model.ClientRegistrationStatic),
 		IssuerURI:          "https://issuer.example.com",
+		Labels:             []byte(`{}`),
+		Annotations:        []byte(`{}`),
 		CreatedAt:          time.Now(),
 		UpdatedAt:          time.Now(),
 	}

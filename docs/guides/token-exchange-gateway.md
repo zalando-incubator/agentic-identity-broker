@@ -23,7 +23,8 @@ compare both options.
 
 ## What you need
 
-- An Agentgateway v1.5.0 instance with the ExtProc policy. Configure it with the `jwtAuth` syntax shown in this guide.
+- An Agentgateway instance with the ExtProc policy. The example uses v1.7.0.
+  Configure `jwtAuth` as shown in this guide.
 - A trusted JWT issuer and a JWKS source for the Agentgateway JWT provider.
 - A reachable broker token endpoint at `POST /oauth2/token` on end-user port 8000.
 - OAuth2 client credentials for the ExtProc sidecar. The sidecar uses them to obtain a client assertion for the broker.
@@ -104,6 +105,29 @@ Set `resource_uri` to a CEL string literal. It must resolve to an absolute `http
 
 The configured `resource_uri` must exactly match the protected resource that is registered with the broker.
 
+### Incremental authorization metadata
+
+The [incremental authorization guide](incremental-authorization.md) explains the full recovery
+flow. Agentgateway can supply optional `resource_metadata_url` beside `resource_uri` in the literal
+`aib.tokenexchange` namespace. The producer is the Agentgateway route, not the broker or the
+ExtProc process configuration. See the
+[complete route example](../../examples/config/incremental-authorization-agentgateway.yaml),
+[broker overlay](../../examples/config/incremental-authorization.yaml), and
+[configuration validation rules](../configuration.md#incremental-service-authorization).
+
+Omit that field for the default variant; no metadata URL is inferred. An absent/invalid value
+omits only the optional `resource_metadata` challenge attribute. The challenge also carries the
+broker's service `scope` and preserves `error_uri` and URL elicitation. With grant context enabled,
+a body-path delegation denial for a service named by the concurrent exchange keeps its
+`access_denied` body and adds the same challenge
+([details](incremental-authorization.md#initial-challenge)).
+
+ADRs 011 and 036 keep the producer/consumer deployment boundary explicit. The
+`charts/agentic-identity-broker/` chart does not deploy Agentgateway or the standalone ExtProc
+sidecar and must not receive this route metadata setting. Keep strict JWT authentication,
+`preserveToken: false` and `failureMode: failClosed`; optional metadata is not an authentication
+source and must never be sourced from an HTTP request header.
+
 ### Fail-closed behavior
 
 The sidecar rejects the request if either required metadata field is absent, empty, non-string, or invalid.
@@ -112,23 +136,29 @@ The response is a 503 JSON immediate response. Diagnostics never contain the sub
 
 If exchange fails, the sidecar does not forward the original credential. Generic errors, broker 4xx responses without `error_uri` (including 429), 5xx errors, network errors, and timeouts return HTTP 500. The body is `{"error":"token_exchange_failed","error_description":"token exchange request failed"}`.
 
-If a non-transient broker error contains `error_uri`, the sidecar returns HTTP 403 for every protocol. It forwards the broker URI unchanged in the RFC 6750 challenge and JSON-RPC `-32042` URL elicitation body (`id: null`). For provider-session recovery, the broker URI starts that service's third-party OAuth2 authorization with PKCE and returns to `/sessions` after the provider callback.
+If a non-transient broker error contains `error_uri`, the sidecar returns HTTP 403 for every protocol. It forwards the broker URI unchanged in the RFC 6750 challenge and JSON-RPC `-32042` URL elicitation body (`id: null`). The challenge appends the broker's service `scope` and the route's optional `resource_metadata`, in that order, when each value is valid. For provider-session recovery, the broker URI starts that service's third-party OAuth2 authorization with PKCE and returns to the service page `/sessions/<identifier>` after the provider callback.
 
 ```http
 HTTP/1.1 403 Forbidden
 Content-Type: application/json
-WWW-Authenticate: Bearer error="insufficient_scope", error_description="User session is unavailable. Please re-authenticate.", error_uri="https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions"
+WWW-Authenticate: Bearer error="insufficient_scope", error_description="User session is unavailable. Please re-authenticate.", error_uri="https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub", scope="https://broker.example.com/sessions/github"
 
-{"jsonrpc":"2.0","id":null,"error":{"code":-32042,"message":"User session is unavailable. Please re-authenticate.","data":{"elicitations":[{"mode":"url","elicitationId":"<fresh uuid v4>","url":"https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions","message":"User session is unavailable. Please re-authenticate."}]}}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32042,"message":"User session is unavailable. Please re-authenticate.","data":{"elicitations":[{"mode":"url","elicitationId":"<fresh uuid v4>","url":"https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub","message":"User session is unavailable. Please re-authenticate."}]}}}
 ```
 
-The challenge always has `error="insufficient_scope"`. It adds `error_description` and `error_uri` only when each value uses its RFC 6750 §3 character set. It does not provide `scope`, `resource_metadata`, or `realm`. Generic failures have no `WWW-Authenticate` header. Expired assertions and open circuits also have no challenge and keep their 503 responses.
+The challenge always has `error="insufficient_scope"`. It adds `error_description` and `error_uri` only when each value uses its RFC 6750 §3 character set. It does not provide `realm`. Generic failures have no `WWW-Authenticate` header. Expired assertions and open circuits also have no challenge and keep their 503 responses.
 
 An mcp-go client can read the URL from a tool-call error after initialization, but not from an `initialize` error.
 
 For automatic step-up, an MCP client must discover RFC 9728 protected-resource metadata for the gateway's MCP URL. This `jwtAuth` route does not provide metadata by itself. Add a separate gateway route for `/.well-known/oauth-protected-resource/mcp`. It must return the MCP resource URL and its authorization server. Match the MCP route on `/mcp`, so route order does not affect dispatch. [Feature 023's example journey](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/specs/023-extproc-mcp-elicitation/spec.md) shows the route and authorization-code retry.
 
-The Compose gateway includes this public metadata route. It advertises `http://localhost:4000/mcp` as the resource and `http://localhost:3000` as the authorization server. Vite proxies the broker's authorization-server metadata and OAuth2 endpoints on port 3000. The `/mcp` route still applies strict JWT validation and ExtProc exchange. Compose also exposes `WWW-Authenticate` to browser clients through CORS.
+The Compose gateway advertises `http://localhost:4000/mcp` as the resource.
+It advertises `http://localhost:3000` as the authorization server.
+Vite proxies the broker's metadata and OAuth2 endpoints on port 3000.
+The broker uses `http://aib.localhost:3000` for browser consent and the AuthZEN PDP.
+Claude Code permits HTTP token requests to literal `localhost`, not to `aib.localhost`.
+The `/mcp` route still applies strict JWT validation and ExtProc exchange.
+Compose also exposes `WWW-Authenticate` to browser clients through CORS.
 
 The existing JWT 401 response has no `resource_metadata` link. Clients must try the well-known URL when that link is absent.
 
@@ -259,6 +289,19 @@ An upstream JWT must contain `token-exchange-broker` in `aud` and identify a reg
 A broker-issued CIMD token keeps its metadata URL in `agent_id`. Compose also signs the registered agent UUID as `azp`. The issuer-gated exchange policy uses that UUID only for broker-issued tokens. When upstream tokens do not carry an `agent_id`, token exchange resolves their `azp` through the client ID registry. Tokens issued before this policy change may lack `azp` and require a new authorization flow.
 
 Compose uses in-memory broker storage. A restart discards grants, provider sessions, signing keys, and manually registered agents. The startup script re-registers Visual Studio Code and Claude Code with new agent UUIDs. Obtain a new token, approve delegation, and reconnect the provider after a restart.
+
+### Connect Claude Code to the Compose gateway
+
+From the host, add the HTTP MCP server:
+
+```bash
+claude mcp add --transport http local-broker http://localhost:4000/mcp
+```
+
+Claude Code discovers the token endpoint at `http://localhost:3000/oauth2/token`.
+When the consent UI opens, connect the mock provider.
+Then grant **Claude Code** access.
+The broker uses the Vite development proxy to identify the user as `dev@example.com`.
 
 ### Use a sample-client token
 

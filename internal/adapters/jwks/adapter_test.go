@@ -105,7 +105,7 @@ func TestShutdownControllerWithWarning_LogsCleanupFailure(t *testing.T) {
 	shutdownControllerWithWarning(ctrl, logger, "resource registration failure")
 
 	assert.Equal(t, 1, ctrl.calls)
-	assert.Contains(t, logs.String(), "failed to shut down JWKS controller during constructor cleanup")
+	assert.Contains(t, logs.String(), "failed to shut down jwks controller during constructor cleanup")
 	assert.Contains(t, logs.String(), "resource registration failure")
 }
 
@@ -199,10 +199,10 @@ func TestNewJWKSAdapter(t *testing.T) {
 			adapter, err := NewJWKSAdapter(tt.jwksURI, tt.httpClient, tt.minRefreshInterval, tt.maxRefreshInterval, testLogger())
 
 			if tt.expectError {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Nil(t, adapter)
 				if tt.errorContains != "" {
-					assert.ErrorContains(t, err, tt.errorContains)
+					require.ErrorContains(t, err, tt.errorContains)
 				}
 			} else {
 				require.NoError(t, err)
@@ -420,7 +420,7 @@ func TestGetKeySet_RefreshUsesFetchTimeoutWhenCallerContextExpires(t *testing.T)
 
 	_, err = adapter.GetKeySet(ctx)
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "context deadline exceeded")
+	require.ErrorContains(t, err, "context deadline exceeded")
 
 	select {
 	case deadline := <-transport.deadlineCh:
@@ -513,7 +513,7 @@ func TestGetKey_NotFound(t *testing.T) {
 
 	// Try to get key that doesn't exist
 	_, err = adapter.GetKey(ctx, "nonexistent-kid")
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.ErrorContains(t, err, "key not found")
 }
 
@@ -674,7 +674,7 @@ func TestBackgroundRefreshFailure_LogsWarn(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return logs.String() != ""
 	}, 5*time.Second, 100*time.Millisecond)
-	assert.Contains(t, logs.String(), "JWKS refresh failed")
+	assert.Contains(t, logs.String(), "jwks refresh failed")
 }
 
 func TestGetKeySet_LogsOnceWhenServingCachedKeysAfterRefreshFailure(t *testing.T) {
@@ -717,7 +717,7 @@ func TestGetKeySet_LogsOnceWhenServingCachedKeysAfterRefreshFailure(t *testing.T
 	require.NoError(t, err)
 
 	assert.Equal(t, ports.ComponentHealthHealthy, adapter.HealthState())
-	assert.Equal(t, 1, bytes.Count(logs.Bytes(), []byte("serving cached JWKS after refresh failure")))
+	assert.Equal(t, 1, bytes.Count(logs.Bytes(), []byte("serving cached jwks after refresh failure")))
 }
 
 func TestMarkStaleServeLogged_RelogsEveryTenthServe(t *testing.T) {

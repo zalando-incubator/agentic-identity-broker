@@ -274,7 +274,7 @@ func TestSigningKeyService_GenerateAndStoreKey(t *testing.T) {
 
 		assert.Equal(t, "ES256", key.Algorithm)
 		assert.False(t, key.KID.IsZero())
-		assert.True(t, len(key.PrivateKeyEncrypted) > 0)
+		assert.NotEmpty(t, key.PrivateKeyEncrypted)
 	})
 
 	t.Run("default algorithm is ES256", func(t *testing.T) {
@@ -287,7 +287,7 @@ func TestSigningKeyService_GenerateAndStoreKey(t *testing.T) {
 	t.Run("unsupported algorithm rejected", func(t *testing.T) {
 		svc, _ := newTestSigningKeyService()
 		_, err := svc.GenerateAndStoreKey(context.Background(), "RS384", true)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Contains(t, err.Error(), "unsupported algorithm")
 	})
 
@@ -339,7 +339,7 @@ func TestSigningKeyService_GenerateAndStoreKey(t *testing.T) {
 		require.NoError(t, err)
 
 		// Verify the stored key has the test encryption prefix
-		assert.True(t, len(key.PrivateKeyEncrypted) > 4)
+		assert.Greater(t, len(key.PrivateKeyEncrypted), 4)
 		assert.Equal(t, "ENC:", string(key.PrivateKeyEncrypted[:4]))
 	})
 }
@@ -1487,7 +1487,7 @@ func TestSetJWKMetadata(t *testing.T) {
 
 				err := setJWKMetadata(jwkKey, id.NewKeyID("test-kid"), jwa.ES256())
 				require.Error(t, err)
-				assert.ErrorContains(t, err, tt.wantErrMsg)
+				require.ErrorContains(t, err, tt.wantErrMsg)
 				assert.ErrorContains(t, err, "set failed")
 			})
 		}
@@ -1509,7 +1509,7 @@ func TestAlgorithmToJWA(t *testing.T) {
 
 	t.Run("unrecognized algorithm returns error and zero value", func(t *testing.T) {
 		alg, err := algorithmToJWA("BOGUS")
-		assert.ErrorContains(t, err, "unrecognized algorithm")
+		require.ErrorContains(t, err, "unrecognized algorithm")
 		assert.Equal(t, jwa.SignatureAlgorithm{}, alg)
 	})
 }
@@ -1557,7 +1557,7 @@ func TestSigningKeyService_EnsureInitialKey(t *testing.T) {
 
 		key, created, err := svc.EnsureInitialKey(context.Background(), "ES256")
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "failed to generate initial signing key")
+		require.ErrorContains(t, err, "failed to generate initial signing key")
 		assert.Nil(t, key)
 		assert.False(t, created)
 
@@ -1575,8 +1575,8 @@ func TestSigningKeyService_EnsureInitialKey(t *testing.T) {
 
 		key, created, err := svc.EnsureInitialKey(context.Background(), "ES256")
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "failed to count active keys")
-		assert.ErrorContains(t, err, "count failed")
+		require.ErrorContains(t, err, "failed to count active keys")
+		require.ErrorContains(t, err, "count failed")
 		assert.Nil(t, key)
 		assert.False(t, created)
 
@@ -1814,7 +1814,7 @@ func TestSigningKeyService_DecryptPrivateKey(t *testing.T) {
 
 		decrypted, err := svc.DecryptPrivateKey(context.Background(), key)
 		require.NoError(t, err)
-		assert.True(t, len(decrypted) > 0)
+		assert.NotEmpty(t, decrypted)
 		block, _ := pem.Decode(decrypted)
 		require.NotNil(t, block)
 		assert.Equal(t, "PRIVATE KEY", block.Type)
@@ -1860,7 +1860,7 @@ func TestSigningKeyService_AdminOperations(t *testing.T) {
 		for _, k := range keys {
 			assert.False(t, k.KID.IsZero(), "KID should not be zero")
 			assert.Equal(t, "ES256", k.Algorithm)
-			assert.True(t, len(k.PrivateKeyEncrypted) > 0, "encrypted private key should be stored")
+			assert.NotEmpty(t, k.PrivateKeyEncrypted, "encrypted private key should be stored")
 		}
 
 		// Verify is_current status
@@ -1947,7 +1947,7 @@ func TestSigningKeyService_AdminOperations(t *testing.T) {
 
 		err = svc.DeleteKey(ctx, fallback.KID)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ports.ErrEffectiveCurrentKey)
+		require.ErrorIs(t, err, ports.ErrEffectiveCurrentKey)
 
 		stored, err := repo.GetByKIDInDomain(ctx, storage.KeyDomainTokenSigning, fallback.KID)
 		require.NoError(t, err)
@@ -1976,7 +1976,7 @@ func TestSigningKeyService_DeleteKey_PreflightValidation(t *testing.T) {
 		err := svc.DeleteKey(context.Background(), kid)
 		require.Error(t, err)
 		assert.True(t, ports.IsNotFoundErr(err))
-		assert.ErrorContains(t, err, "failed to get signing key")
+		require.ErrorContains(t, err, "failed to get signing key")
 		assert.False(t, repo.deleteCalled)
 	})
 
@@ -2058,8 +2058,8 @@ func TestSigningKeyService_DeleteKey_PreflightValidation(t *testing.T) {
 
 		err := svc.DeleteKey(context.Background(), kid)
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "failed to list active keys")
-		assert.ErrorContains(t, err, "list failed")
+		require.ErrorContains(t, err, "failed to list active keys")
+		require.ErrorContains(t, err, "list failed")
 		assert.False(t, repo.deleteCalled)
 	})
 
@@ -2375,7 +2375,7 @@ func TestSigningKeyService_OrphanedBranchKeyWarning(t *testing.T) {
 		require.Error(t, err)
 
 		logOutput := logBuf.String()
-		assert.Contains(t, logOutput, "branch key ID is empty", "empty branch key IDs must leave a diagnostic breadcrumb")
+		assert.Contains(t, logOutput, "branch key id is empty", "empty branch key IDs must leave a diagnostic breadcrumb")
 		assert.Contains(t, logOutput, "kid", "debug breadcrumb must retain the signing key kid")
 		assert.NotContains(t, logOutput, "orphaned branch key", "empty branch key IDs must not emit manual-cleanup warnings")
 		assert.NotContains(t, logOutput, "branch_key_id", "empty branch key IDs must not log a branch_key_id field")

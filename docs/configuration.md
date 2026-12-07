@@ -180,6 +180,57 @@ Set `tool_approvals.enabled: true` only with `authorization.enabled: true`. Set 
 
 `sessions.extraction.http_header` defaults to `Mcp-Session-Id`. ExtProc uses this value to scope session approvals.
 
+## ExtProc grant context configuration
+
+The standalone ExtProc service can supply a fresh broker delegation permit to OPA before every policy decision ([ADR 048](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/adrs/048-authzen-delegation-pip.md)). These keys belong to ExtProc's `EXTPROC_` namespace (ADR 011). The broker has no new keys: its AuthZEN endpoints exist whenever token exchange is configured. The broker Helm chart does not deploy ExtProc and is unchanged.
+
+| Key | Environment variable | Flag | Default |
+|---|---|---|---|
+| `grant_context.enabled` | `EXTPROC_GRANT_CONTEXT_ENABLED` | `--grant_context.enabled` | `false` |
+| `grant_context.policy_decision_point` | `EXTPROC_GRANT_CONTEXT_POLICY_DECISION_POINT` | `--grant_context.policy_decision_point` | `""` (origin of `oauth2.token_endpoint`) |
+| `grant_context.request_timeout` | `EXTPROC_GRANT_CONTEXT_REQUEST_TIMEOUT` | `--grant_context.request_timeout` | `5s` |
+| `grant_context.max_staleness` | `EXTPROC_GRANT_CONTEXT_MAX_STALENESS` | `--grant_context.max_staleness` | `60s` |
+
+Precedence is flags, then environment variables, then YAML, then defaults. ExtProc validates the keys only when `grant_context.enabled` is `true`:
+
+- `grant_context.enabled requires authorization.enabled`.
+- `grant_context.policy_decision_point must be an absolute URL with a host and no userinfo, query, or fragment`.
+- `grant_context.policy_decision_point must use https://` unless `oauth2.tls.allow_http` is true for development.
+- `grant_context.request_timeout must be positive` and `grant_context.max_staleness must be positive`.
+
+An empty `policy_decision_point` defaults to the scheme, host and port of `oauth2.token_endpoint`; for `https://broker.example.com:8443/oauth2/token` the identifier is `https://broker.example.com:8443`. The value must equal the broker's `server.enduser.public_url` without a trailing slash. When the broker's public URL has a path prefix, for example `https://example.com/broker`, set the identifier explicitly. ExtProc then discovers `https://example.com/.well-known/authzen-configuration/broker` (the AuthZEN well-known string goes between the host and the path), so the reverse proxy must route that URL to the broker's `/.well-known/authzen-configuration`.
+
+At startup ExtProc fetches the metadata without credentials, requires the advertised `policy_decision_point` to equal the expected identifier exactly, and validates the advertised `access_evaluation_endpoint`. ExtProc never guesses an endpoint or silently disables the feature. A failed discovery (transport error, non-200, invalid or incomplete metadata) is retried with a backoff that starts at 1 s and doubles to a 10 s cap, logging Warn `event=extproc.grant_context.discovery_failed` each time; the gRPC port stays closed until discovery succeeds. A `policy_decision_point` mismatch or an invalid advertised endpoint stops startup. Give the ExtProc container a `tcpSocket` readiness probe on its gRPC port, so a rollout during a broker outage keeps the existing ready pods instead of replacing them with pods that cannot serve. A permit is reused for at most `min(max-age, max_staleness)` from the moment the evaluation request was sent; the broker caps `max-age` at 60 seconds and at the grant expiry. A delegation denial returns 403 with the consent URL, and a broker failure or an expired permit returns 503; a cached exchanged token is never a fallback. On a body-bearing request, a denial for a service that the concurrent exchange names also carries the `insufficient_scope` challenge with the service `scope` and the route's optional `resource_metadata` ([incremental service authorization](#incremental-service-authorization)).
+
+See [`examples/config/extproc-grant-context.yaml`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/extproc-grant-context.yaml).
+
+
+## Incremental service authorization
+
+Incremental service authorization ([guide](guides/incremental-authorization.md)) reuses
+`server.enduser.public_url` for service scopes and recovery URLs, and
+`oauth2_authorization_server.mode` for local/proxy/hybrid behavior. It adds no broker
+or ExtProc process configuration key. See the
+[broker overlay](../examples/config/incremental-authorization.yaml) and
+[Agentgateway example](../examples/config/incremental-authorization-agentgateway.yaml).
+
+Agentgateway owns the optional route field
+`extProc.metadataContext.aib.tokenexchange.resource_metadata_url`; `aib.tokenexchange`
+is one literal namespace. Its value is a CEL string expression producing an absolute HTTPS
+URL with a nonempty host, no userinfo or fragment, at most 2048 bytes, and only bytes
+`0x21`–`0x7E` excluding double quote and backslash. ExtProc validates the resulting string
+only when generating a challenge. Absent values omit `resource_metadata`; invalid or
+non-string values also omit it and produce a value-free `challenge_metadata_invalid`
+diagnostic without changing the exchange outcome. Service `scope`, `error_uri` and URL
+elicitation remain independent of this advisory field. With ExtProc grant context enabled,
+the same field also applies to the challenge that a body-path delegation denial carries
+when the concurrent exchange names the service.
+
+There is no default URL, environment variable, CLI flag or configuration-source precedence
+for route metadata. Do not put it in `internal/ports/config.go`, ExtProc YAML, or the broker
+Helm values/ConfigMap. Agentgateway and ExtProc are deployed separately from the broker chart
+under ADRs 011 and 036. Metadata hosting remains an operator responsibility, not a new service
+provided by this feature.
 
 ## Environment-Specific Configuration
 
@@ -300,7 +351,22 @@ This section lists all configuration options. See [Available Settings](#availabl
 | `log.level` | enum | `info` | `debug`, `info`, `warn`, `error` | No | `IDENTITY_BROKER_LOG_LEVEL` | `--log-level` | Sets logging verbosity. Use `info` to retain security audit events; `warn` and `error` suppress Info-level success records. |
 | `log.format` | enum | `text` | `text`, `json` | No | `IDENTITY_BROKER_LOG_FORMAT` | `--log-format` | Sets log output format. Use `json` for production and log aggregation systems. |
 
-Each successful confidential-provider secret decryption emits `service_secret_decrypted` at Info with the provider's `service_id`, including when listing services. The event does not include the secret.
+Each successful confidential-provider secret decryption emits `event` `service.thirdparty.secret_decrypted` at Info with the provider's `service_id`, including when listing services. The event does not include the secret.
+
+#### Domain Event Configuration
+
+| Option | Type | Default Value | Valid Values | Required? | Environment Variable | CLI Flag | Description |
+|--------|------|---------------|--------------|-----------|----------------------|----------|-------------|
+| `domain_events.enabled` | bool | `false` | `true`, `false` | No | `IDENTITY_BROKER_DOMAIN_EVENTS_ENABLED` | `--domain_events.enabled` | Enable ledger writes and retention. Disabling leaves existing rows in place. |
+| `domain_events.write_timeout` | Go duration string | `1s` | `100ms`–`10s` inclusive | No | `IDENTITY_BROKER_DOMAIN_EVENTS_WRITE_TIMEOUT` | `--domain_events.write_timeout` | Deadline for a ledger write, not for the request. A timed-out write can still commit. |
+| `domain_events.retention.period` | Go duration string | `2160h` (90 days) | `24h`–`8760h` inclusive | No | `IDENTITY_BROKER_DOMAIN_EVENTS_RETENTION_PERIOD` | `--domain_events.retention.period` | Storage age after which a row is eligible for deletion. Maximum is 365 days. |
+| `domain_events.retention.interval` | Go duration string | `1h` | `1s`–`24h` inclusive | No | `IDENTITY_BROKER_DOMAIN_EVENTS_RETENTION_INTERVAL` | `--domain_events.retention.interval` | Time between retention runs in each replica. The first run is immediate. |
+| `domain_events.retention.batch_size` | integer | `1000` | 1–10000 inclusive | No | `IDENTITY_BROKER_DOMAIN_EVENTS_RETENTION_BATCH_SIZE` | `--domain_events.retention.batch_size` | Maximum rows per delete statement. |
+
+For PostgreSQL, apply migrations through `053_create_domain_events` before you enable the ledger.
+Use a separate broker runtime role that does not own `domain_events`.
+Grant that role `SELECT`, `INSERT`, and `DELETE` on the table, but not `UPDATE`, directly or through role membership.
+See [Operating the ledger](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/specs/20261118-125900-domain-event-ledger/contracts/configuration.md#operating-the-ledger) for deployment and retention guidance.
 
 #### Token Refresh Configuration
 
@@ -309,7 +375,7 @@ Each successful confidential-provider secret decryption emits `service_secret_de
 | `token_refresh.lookahead_duration` | Go duration string | `5m` | Positive Go duration | No | `IDENTITY_BROKER_TOKEN_REFRESH_LOOKAHEAD_DURATION` | `--token_refresh.lookahead_duration` | Window before access-token expiry for background refresh. Set it shorter than the provider's access-token lifetime. |
 | `token_refresh.background_workers` | integer | `10` | 1–20 | No | `IDENTITY_BROKER_TOKEN_REFRESH_BACKGROUND_WORKERS` | `--token_refresh.background_workers` | Maximum concurrent background refreshes per replica. PostgreSQL separately limits all locked-session operations to 20 across background, on-demand, sweep, and reconnect traffic. |
 | `token_refresh.sweep.default_page_size` | integer | `100` | 1–1000 | No | `IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_DEFAULT_PAGE_SIZE` | `--token_refresh.sweep.default_page_size` | Number of candidates per admin sweep page when the request omits `page_size`. |
-| `token_refresh.health_metrics.enabled` | bool | `true` | `true`, `false` | No | `IDENTITY_BROKER_TOKEN_REFRESH_HEALTH_METRICS_ENABLED` | `--token_refresh.health_metrics.enabled` | Publish the `oauth2_sessions{service_id,expiry,refreshable}` gauge. Takes effect only when telemetry metrics are exported. |
+| `token_refresh.health_metrics.enabled` | bool | `true` | `true`, `false` | No | `IDENTITY_BROKER_TOKEN_REFRESH_HEALTH_METRICS_ENABLED` | `--token_refresh.health_metrics.enabled` | Publish the `oauth2session.sessions{service_id,expiry,refreshable}` gauge. Takes effect only when telemetry metrics are exported. |
 | `token_refresh.health_metrics.query_timeout` | Go duration string | `5s` | Positive Go duration | No | `IDENTITY_BROKER_TOKEN_REFRESH_HEALTH_METRICS_QUERY_TIMEOUT` | `--token_refresh.health_metrics.query_timeout` | Timeout of the per-export session count query, applied instead of `storage.timeouts.read`. A slower query reports no gauge data for that export cycle. |
 
 
@@ -347,7 +413,7 @@ The Identity Broker runs two independent HTTP servers on separate ports:
 |--------|------|---------------|--------------|-----------|----------------------|----------|-------------|
 | `server.enduser.port` | integer | `8000` | 1-65535 | No | `IDENTITY_BROKER_SERVER_ENDUSER_PORT` | `--server.enduser.port` | Port for end-user server. Must differ from admin port. |
 | `server.enduser.bind` | string | `::` | IPv4/IPv6 address or hostname | No | `IDENTITY_BROKER_SERVER_ENDUSER_BIND` | `--server.enduser.bind` | Bind address for end-user server. Use `::` for dual-stack (IPv6+IPv4), `0.0.0.0` for IPv4 only, or `127.0.0.1` for localhost only. |
-| `server.enduser.public_url` | URL | `http://localhost:8000` | HTTP or HTTPS URL | Yes | `IDENTITY_BROKER_SERVER_ENDUSER_PUBLIC_URL` | N/A | Public URL for callbacks and broker metadata. Hosted CIMD and DCR require a stable, public HTTPS URL. |
+| `server.enduser.public_url` | URL | `http://localhost:8000` | HTTP or HTTPS URL; no userinfo, query or fragment when token exchange is configured | Yes | `IDENTITY_BROKER_SERVER_ENDUSER_PUBLIC_URL` | N/A | Public URL for callbacks and broker metadata. Hosted CIMD and DCR require a stable, public HTTPS URL. With token exchange configured, it is also the AuthZEN policy decision point; HTTP is for local development only, and production requires HTTPS because evaluation requests carry credentials (ADR 048 §1). |
 | `server.admin.port` | integer | `14000` | 1-65535 | No | `IDENTITY_BROKER_SERVER_ADMIN_PORT` | `--server.admin.port` | Port for admin server. Must differ from end-user port. |
 | `server.admin.bind` | string | `::` | IPv4/IPv6 address or hostname | No | `IDENTITY_BROKER_SERVER_ADMIN_BIND` | `--server.admin.bind` | Bind address for admin server. In production, restrict to private network (for example `10.0.1.0`) or use firewall rules. |
 | `server.admin.public_url` | URL | `http://localhost:14000` | HTTP or HTTPS URL with a hostname, no userinfo, and no empty explicit port | Yes | `IDENTITY_BROKER_SERVER_ADMIN_PUBLIC_URL` | N/A | Public admin URL. All admin `/api` requests must match its Host authority. Reverse proxies must preserve this Host. |
@@ -806,7 +872,7 @@ The PostgreSQL adapter separately limits locked-session operations to 20 across 
 
 Each admitted refresh holds its connection through all provider attempts, retry waits, and token persistence. Two maximum `Retry-After` waits add 20 connection-seconds per refresh, before provider latency. The bounded refresh context limits the total duration. Lower background concurrency leaves more of the shared admission capacity for on-demand refreshes and sweeps.
 
-With `health_metrics.enabled`, each replica runs one grouped count of stored sessions per metric export cycle and publishes `oauth2_sessions` by service, access-token expiry class, and refreshability. The query reads no token material. A failed or slow query exports no points for that cycle and logs `session health query failed` at WARN. Consumers aggregate the gauge across replicas with `max`.
+With `health_metrics.enabled`, each replica runs one grouped count of stored sessions per metric export cycle and publishes `oauth2session.sessions` by service, access-token expiry class, and refreshability. The query reads no token material. A failed or slow query exports no points for that cycle and logs `session health query failed` at WARN. Consumers aggregate the gauge across replicas with `max`.
 
 The broker does not schedule the admin sweep. Enable the chart's `sessionSweep` CronJob, or schedule `POST /api/sessions/sweep` with another external job. See the [session sweep runbook](operations/session-sweep.md) for scheduling, credentials, and monitoring.
 
@@ -1520,6 +1586,7 @@ See `examples/config/trust-anchor-local-jwks.yaml` for a complete configuration 
 | `oauth2_authorization_server.proxy.upstream_token_endpoint` | string | — | Valid HTTPS URI | Yes (if `proxy` or `hybrid`) | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_PROXY_UPSTREAM_TOKEN_ENDPOINT` | — | Upstream token endpoint. |
 | `oauth2_authorization_server.proxy.upstream_jwks_min_refresh` | duration | `15m` | Go duration (e.g. `30s`, `5m`, `1h`) | No | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_PROXY_UPSTREAM_JWKS_MIN_REFRESH` | — | Minimum interval between upstream JWKS refresh attempts. Applies a floor to the cache cadence derived from upstream cache headers. |
 | `oauth2_authorization_server.proxy.upstream_jwks_max_refresh` | duration | `1h` | Go duration (e.g. `5m`, `30m`, `2h`) | No | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_PROXY_UPSTREAM_JWKS_MAX_REFRESH` | — | Maximum interval between upstream JWKS refresh attempts. Caps how stale the broker will allow upstream JWKS cache entries to become. |
+| `oauth2_authorization_server.local.issuer_uri` | URL | `server.enduser.public_url` | HTTPS outside local development | No | — | — | Issuer for locally minted JWTs and the base URL for RFC 8414 OAuth2 endpoints. Consent links and AuthZEN metadata still use `server.enduser.public_url`. |
 | `oauth2_authorization_server.local.token_ttl` | duration | `1h` | Go duration (e.g. `30m`, `2h`) | No | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_LOCAL_TOKEN_TTL` | — | Validity period for locally issued JWT access tokens. |
 | `oauth2_authorization_server.local.token_claims_expression` | string | `""` | CEL expression | No | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_LOCAL_TOKEN_CLAIMS_EXPRESSION` | — | CEL expression to inject custom claims into issued JWTs. |
 | `oauth2_authorization_server.local.signing_keys.bootstrap_timeout` | duration | `90s` | Positive duration | No | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_LOCAL_SIGNING_KEYS_BOOTSTRAP_TIMEOUT` | — | Startup budget for signing-key bootstrap in local/hybrid mode. Covers advisory locking, key generation, encryption, and persistence. |
@@ -1549,7 +1616,9 @@ oauth2_authorization_server:
   mode: "local"
   local:
     token_ttl: "1h"
-    token_claims_expression: '{"team": agent.display_name}'
+    token_claims_expression: >-
+      {"team": "team" in agent.labels
+        ? agent.labels["team"] : "unassigned"}
     signing_keys:
       bootstrap_timeout: 90s
 ```
@@ -1589,7 +1658,7 @@ Grant deletion, expiration, or replacement ends refresh authority. Renewal of ex
 Consent denial returns the existing `invalid_grant` response without tokens. Verifier or storage errors return `server_error` without rotating the token.
 Grant and credential deletion precede session revocation because these repositories do not share the refresh transaction. A revocation error does not undo deletion.
 
-If deletion commits but refresh cleanup fails, the audit event uses `action=grant_deleted` and `refresh_cleanup=failed`. The request still returns an error. Retrying DELETE returns 404 because the grant is already absent. The event does not report successful session cleanup.
+If refresh cleanup fails after grant deletion, the request returns the cleanup error. Retrying DELETE returns 404 because the grant is already absent.
 
 Memory storage rejects a late successor after lifecycle revocation, including renewal that retains the grant ID. Revocation also marks consumed predecessors. Successor insertion and its predecessor check share one lock. PostgreSQL retains the rotation transaction and agent lock through insertion. Neither backend retracts access tokens from a refresh that completed before revocation.
 
@@ -1600,11 +1669,53 @@ Memory storage rejects a late successor after lifecycle revocation, including re
 - Existing access tokens remain valid until `token_ttl` expires.
 
 
+### Agent labels in local token claims
+
+`oauth2_authorization_server.local.token_claims_expression` can read
+`agent.labels`, a string map from the Agent selected for issuance. It is always
+present and empty when no labels exist. For optional labels, use a membership
+guard:
+
+```yaml
+oauth2_authorization_server:
+  mode: local
+  local:
+    token_claims_expression: >-
+      {"team": "team" in agent.labels
+        ? agent.labels["team"] : "unassigned"}
+```
+
+This applies to local authorization-code, refresh and client-credentials tokens
+(also in hybrid mode), and to local-mode impersonation. Impersonation uses the
+audience-resolved target Agent's labels, not labels in the supplied credentials.
+The rule authorization and per-role extraction CEL variables are unchanged.
+Annotations and other resources' labels are not available.
+
+Keys and values are literal, including empty values and any stored
+broker-reserved keys. No label becomes a claim automatically. An unguarded
+lookup of a missing key fails issuance closed. Reserved base claims cannot be
+overridden. Labels are read with the Agent for the current request, without a
+separate label cache; a concurrent update after lookup may miss that token.
+Already-issued tokens keep old values until their configured expiry.
+
+**Security**: Admin Agent writers can influence any label-derived claims you
+configure. Keep those writes behind administrator authorization and review
+downstream trust in these claims. Existing mutation audits identify the writer,
+resource and operation but do not capture label values or reconstruct historical
+claims. Never store secrets in labels: configured values become visible to token
+recipients.
+
 ### OAuth2 User Impersonation Configuration
 
 #### oauth2_authorization_server.impersonation
 
-**Description**: Configures RFC 8693 user impersonation on `POST /oauth2/token`. In `local` mode only, exactly one request `audience` of `<impersonation.audience_prefix>/<canonical lower-case AgentID UUID or canonical_id>` selects a registered target agent before the third-party `resource` guard. Both forms resolve the same target and retain its UUID as minted `agent_id`; the target supplies local-token CEL `agent.*`, while the validated client assertion remains privileged-client authorization and audit material. Every eligible human-category request must also have an active `UserGrant` for the extracted subject identity and selected target agent. The extracted human subject is used unchanged as the grant principal; this remains mandatory for signed and unverified humans, with no configuration opt-out. Accepted ADR 045 narrowly exempts eligible signed self-agent requests, as described below. A missing or expired grant returns generic `403 access_denied` plus `error_uri=<server.enduser.public_url>/agents/<target-agent-id>` so the privileged client can direct the authenticated user to the existing consent-management page. A grant lookup failure returns `500 server_error` without `error_uri`. The routing prefix is never copied to an issued `aud`: `token_claims_expression` controls `aud`, including omission, exactly as normal local issuance. The subject role supports signed (`verification: jwks`) and broker-profile unverified (`verification: none`, ADR 031) JWTs.
+**Description**: Configures RFC 8693 impersonation on `POST /oauth2/token` in `local` mode. Exactly one `audience` of `<impersonation.audience_prefix>/<AgentID UUID or canonical_id>` selects the registered target before the third-party `resource` check. Both forms retain the target UUID as minted `agent_id`. The target supplies local-token CEL `agent.*`; the signed client assertion supplies privileged-client authorization and audit identity.
+
+After rule authorization, a human subject must pass the same consent criteria as browser `/oauth2/authorize`. The extracted subject is the grant principal without normalization. The broker checks an active grant with currently declared permission sets, usable sessions for selected services, and mandatory service sessions and scopes. This applies to signed and unverified humans with no configuration opt-out. Eligible self-agent subjects do not require human consent.
+
+When consent is required, the broker returns terminal `400 invalid_grant` with body `error_uri=<server.enduser.public_url>/agents/<target-agent-id>` and no `WWW-Authenticate` header. Repository errors return `500 server_error` without a recovery URI.
+
+The routing prefix never sets issued `aud`. The normal local `token_claims_expression` controls that claim. The subject role accepts signed (`verification: jwks`) JWTs and explicitly enabled broker-profile unverified (`verification: none`) JWTs.
 
 ##### Subject categories and self-agent issuance
 
@@ -1612,13 +1723,13 @@ Memory storage rejects a late successor after lifecycle revocation, including re
 
 The broker classifies a request as `agent` only after the rule's signed subject credential verifies and its raw string `sub` exactly equals the audience-selected target's canonical UUID. An unsigned (`verification: none`) subject with that exact `sub` is `agent` only when the rule's authorization predicate binds `subject_token.sub`. The broker only checks that the predicate uses that field, so make it limit the agents, for example `subject_token.sub in ['agent-uuid-a', 'agent-uuid-b']`; the predicate is then the only control on which agent a client may represent, because agent issuance skips consent. `subject_token.sub == request.agent_id` does not limit anything: an agent request already requires `sub` to equal the target, which is `request.agent_id`. A `sub` or extracted subject principal that is the canonical UUID of a different registered agent is rejected on every rule as a cross-agent request, without falling back to human delegation. Everything else is `human`. No alias/case/UUID normalization, extracted-principal mapping, or request parameter selects agent issuance. Eligibility is checked separately, before CEL authorization and delegation. Ineligible rules fall through; no matching rule returns generic `403 access_denied` without consent recovery. Signed exact-target equality is rejected on human-only/omitted rules even with active same-text delegation.
 
-| Allowed categories | Human subject | Signed exact-target subject |
+| Allowed categories | Human subject | Exact-target agent subject |
 | --- | --- | --- |
-| Omitted / `[human]` | Active delegation required | Ineligible |
-| `[agent]` | Ineligible | No delegation required |
-| `[human, agent]` / `[agent, human]` | Active delegation required | No delegation required |
+| Omitted / `[human]` | Consent required | Ineligible |
+| `[agent]` | Ineligible | No human consent required |
+| `[human, agent]` / `[agent, human]` | Consent required | No human consent required |
 
-Every principal extraction and the CEL predicate remain mandatory for agents; the minted `sub` and reserved `agent_id` are the target UUID, and `act` retains verified actor attribution. The broker skips agent email extraction, supplies no credential-derived email and creates no grant/session. Custom output claims, including policy-owned email and audience, retain their existing semantics. Human delegation failure is terminal, never agent fallback. Listing `agent` on an unsigned-subject rule is valid at startup but has no effect: `[agent]` cannot match it and `[human, agent]` acts as `[human]`. ADR 031's other controls are unchanged.
+Agents still require principal extraction and CEL authorization. The minted `sub` and reserved `agent_id` are the target UUID, and `act` keeps verified actor attribution. The broker skips agent email extraction, supplies no credential-derived email, and creates no human grant or session. Human consent denial is terminal; it never retries as agent. An unsigned-subject rule can list `agent`. If its predicate binds `subject_token.sub`, an exact-target `sub` is agent-category; a `sub` or extracted principal naming another registered agent is also agent-category but always ineligible. Client assertions and actor tokens still require signatures.
 
 See the complete [agent-subject configuration](../examples/config/impersonation-agent-subject.yaml), [human configuration](../examples/config/impersonation.yaml), and [examples index](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/README.md).
 
@@ -1779,6 +1890,8 @@ target agent. `requested_token_type` is optional. When present, it must be the a
 type. `resource` must be absent. `scope` is optional and uses literal-space-separated values.
 Each non-reserved scope must be in the resolved target `allowed_scopes`. An empty allow list
 permits all non-reserved scopes. `offline` and `offline_access` are reserved and permitted.
+Virtual service scopes are exempt from the allow list and follow the
+[impersonation service-scope rules](reference/token-exchange.md#virtual-service-scopes).
 The response and minted token contain a non-empty granted scope. The target UUID and agent
 always supply `agent_id` and local CEL `agent.*`, regardless of identifier form. Local policy
 controls `aud`.
@@ -1845,7 +1958,7 @@ telemetry:
 | `telemetry.traces.enabled` | bool | `true` (when telemetry.enabled) | `IDENTITY_BROKER_TELEMETRY_TRACES_ENABLED` | Enable trace export. Disabling traces suppresses otelchi HTTP spans and storage child spans. |
 | `telemetry.traces.sampling_rate` | float64 | `1.0` | `IDENTITY_BROKER_TELEMETRY_TRACES_SAMPLING_RATE` | Fractional sampling rate for traces (0.0–1.0). `1.0` = 100% sampled. Uses `ParentBased(TraceIDRatioBased(rate))`. |
 | `telemetry.traces.propagators` | []string | `["ottrace","b3multi","baggage"]` | N/A (config file only) | Propagators to register globally. Supported values: `ottrace` (OpenTracing interop), `b3multi` (Zipkin B3 multiple headers), `b3` (B3 single header), `tracecontext` (W3C), `baggage` (W3C). Propagators are registered unconditionally when telemetry is enabled, even if `traces.enabled` is false. |
-| `telemetry.metrics.enabled` | bool | `true` (when telemetry.enabled) | `IDENTITY_BROKER_TELEMETRY_METRICS_ENABLED` | Enable metrics export. When enabled, process runtime metrics (goroutines, memory, GC) and HTTP request metrics (via otelchi) are exported automatically, along with the session refresh and sweep instruments and the `oauth2_sessions` gauge when `token_refresh.health_metrics.enabled` is true. |
+| `telemetry.metrics.enabled` | bool | `true` (when telemetry.enabled) | `IDENTITY_BROKER_TELEMETRY_METRICS_ENABLED` | Enable metrics export. When enabled, process runtime metrics (goroutines, memory, GC) and HTTP request metrics (via otelchi) are exported automatically, along with the session refresh and sweep instruments and the `oauth2session.sessions` gauge when `token_refresh.health_metrics.enabled` is true. |
 | `telemetry.metrics.export_interval` | duration | `30s` | `IDENTITY_BROKER_TELEMETRY_METRICS_EXPORT_INTERVAL` | How often metrics are pushed to the collector. Must be positive. Example: `30s`, `1m`. |
 | `telemetry.logs.enabled` | bool | `true` (when telemetry.enabled) | `IDENTITY_BROKER_TELEMETRY_LOGS_ENABLED` | Enable OTLP log export via the `slog` bridge. Set to `false` if the collector does not support `opentelemetry.proto.collector.logs.v1.LogsService`. |
 | `telemetry.exporter.protocol` | string | `"grpc"` | `IDENTITY_BROKER_TELEMETRY_EXPORTER_PROTOCOL` | OTLP transport protocol. Accepted values: `grpc`, `http`, `https`. The `https` protocol uses the HTTP OTLP exporter with TLS; bare `host:port` endpoints are auto-prefixed with `https://`. |
@@ -1896,19 +2009,34 @@ ExtProc replaces both `::` and literal dots with underscores for environment loo
 
 ### What is Instrumented
 
-When tracing is enabled, the following operations emit child spans:
+The [telemetry reference](/docs/reference/telemetry) lists each span, metric and attribute
+that the broker and ExtProc emit. It is generated from the source code.
 
-| Span Name | Operation | Key Attributes |
-|---|---|---|
-| HTTP span (per route) | All inbound HTTP requests (via otelchi) | `http.method`, `http.route`, `http.status_code` |
-| `storage.get.agent` | PostgreSQL `AgentRepository.Get` | `db.system=postgresql`, `db.operation=GetAgent` |
-| `storage.list.user_grants_by_principal` | PostgreSQL `UserGrantRepository.ListByPrincipal` | `db.system=postgresql`, `db.operation=ListByPrincipal` |
-| `storage.create.user_grant` | PostgreSQL `UserGrantRepository.Create` (upsert) | `db.system=postgresql`, `db.operation=CreateUserGrant` |
-| `storage.*.tool_approval`, `storage.*.approval_sync` | PostgreSQL tool approval and approval sync repositories | `db.system=postgresql`, `db.operation` |
-| `encryption.encrypt` | AWS KMS envelope encryption | `encryption.key_type=aws_kms` |
-| `encryption.decrypt` | AWS KMS envelope decryption | `encryption.key_type=aws_kms` |
-| `jwks.fetch` | JWKS key set fetch/cache lookup | `error.type` on failure |
-| `oauth2.token_proxy` | Upstream OAuth2 token proxy | `http.request.method=POST`, `http.response.status_code` |
+The spans are in these groups:
+
+| Spans | Operation |
+|---|---|
+| HTTP server span | Each inbound HTTP request, except `/health`. The `otelchi` middleware creates it and names it by method and route pattern. It sets `http.method`, `http.route`, and `http.status_code`. The reference does not list it. |
+| `storage.*` | PostgreSQL repository calls |
+| `encryption.*` | AWS KMS envelope encryption and decryption |
+| `jwks.fetch` | JWKS key set fetch or cache lookup |
+| `oauth2.token_proxy` | Upstream OAuth2 token proxy |
+| `http.request` | Outbound HTTP calls |
+| `tokenexchange.*` | RFC 8693 token exchange and AuthZEN access evaluation in the broker |
+| `approval.*` | Tool approval operations |
+| `oauth2session.*` | Third-party session refresh in the background |
+| `extproc.*` | ExtProc token exchange, OPA evaluation, grant context, and the approval gate |
+
+`http.request` spans have span kind `Client`. A failed call sets the error status and `error.type`:
+
+| `error.type` | Meaning |
+|---|---|
+| `network_error` | No response was received, including a timeout |
+| `400` to `599` | The status code of a 4xx or 5xx response |
+| `_OTHER` | A status code above 599 |
+| `response_read_failed`, `response_close_failed` | The response body failed, including a timeout |
+
+If the caller cancels the request, the status stays unset and `error.type` is not set. A 4xx or 5xx response received before the cancellation stays an error.
 
 `storage.*` spans have span kind `Client`. A failed database call, or a stored value that cannot be decoded, sets the error status and `error.type`, with the value `connection`, `timeout`, or `unknown`.
 
@@ -1920,6 +2048,8 @@ These results are not failures. They leave the status unset and set `storage.out
 | `conflict` | The write conflicts with existing data |
 | `validation` | The repository rejected the input |
 | `canceled` | The caller canceled the operation |
+
+`encryption.*` spans have span kind `Client`. A failed operation sets the error status and `error.type`, with the encryption error kind, such as `kek_unavailable` or `context_mismatch`. If the caller cancels the operation, the status stays unset and `encryption.outcome` is `canceled`.
 
 ### Security notes
 

@@ -32,5 +32,5 @@ func TestAgentExternalIDConstraintMapping(t *testing.T) {
 			})
 		}
 	}
-	assert.Nil(t, mapAgentExternalIDError("CreateAgent", &pgconn.PgError{Code: "23505", ConstraintName: "other"}))
+	assert.NoError(t, mapAgentExternalIDError("CreateAgent", &pgconn.PgError{Code: "23505", ConstraintName: "other"}))
 }

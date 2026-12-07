@@ -11,6 +11,12 @@ Maintain shared instructions in the root or nearest child `AGENTS.md`.
 Keep tool-specific instruction files limited to scope metadata and routes to those owners.
 Read routed files before implementation or review. A route is not a substitute for its instructions.
 
+## Documentation Scope
+
+Use `docs/` only for end-user documentation. Explain what the product does and how to use it.
+Do not add operational procedures, runbooks, or detailed implementation descriptions to `docs/`.
+Do not use existing internal material in `docs/` as a precedent for new content.
+
 ## Docs Index (Retrieval Targets)
 
 Read the source that governs the change. The summaries here do not replace the constitution, accepted ADRs, or API contracts.
@@ -27,6 +33,7 @@ Read the source that governs the change. The summaries here do not replace the c
 
 `coding-standards/LOGGING.md` | Structured logging: plumbing, record shape, levels, principals, permitted data. Read before you add or change a log call.
 `coding-standards/OPENTELEMETRY.md` | Traces and metrics: plumbing, span names and status, attribute keys, instruments, permitted data. Read before you add or change a span or metric.
+`.golangci.yml`, `tools/telemetrylint/` | Lint enforcement of both standards. Each standard's Lint Enforcement section lists which checklist items lint covers. The configuration also enables code-quality linters for production and test code, and `depguard` rules for the import boundaries in `internal/AGENTS.md`.
 
 ### Section-Specific Agent Context
 
@@ -88,6 +95,8 @@ Check that this selection matches the task. Do not infer the feature from the br
 `docs/STORAGE_EXTENSION_GUIDE.md` | Adding new storage entities
 `docs/STORAGE_TROUBLESHOOTING.md` | Storage debugging
 `docs/configuration.md` | Configuration reference
+`docs/reference/telemetry.md` | Generated span, metric and attribute reference (`just telemetry-doc`)
+`docs/reference/telemetry-descriptions.yaml` | Span and attribute descriptions for the telemetry reference
 `docs/deployment/` | Deployment guides (Kubernetes, IRSA)
 `docs/operations/` | Operations runbooks
 `examples/config/` | Example configuration files
@@ -202,11 +211,24 @@ See Principle II in `.specify/memory/constitution.md`.
 | 041 | `adrs/041-oauth2-client-secret-file-overrides.md` | Explicit stored/filesystem credentials and established client identity |
 | 042 | `adrs/042-agent-allowlisted-private-use-redirect-uris.md` | Private-use (custom-scheme) redirect URIs only when the Agent allowlists them; CIMD also needs the document entry |
 | 043 | `adrs/043-inbound-cimd-private-key-jwt.md` | Inbound CIMD client assertion validation, replay protection, and refresh authentication strength |
-| 044 | `adrs/044-service-specific-session-recovery-url.md` | Recoverable session `error_uri` starts resolved service OAuth2 with encoded same-origin `/sessions` return URI |
+| 044 | `adrs/044-service-specific-session-recovery-url.md` | Recoverable session `error_uri` starts resolved service OAuth2 with encoded same-origin `/sessions/<identifier>` return URI under `20261106-141214-service-session-recovery-return` (current canonical ID or UUID) |
 | 044 | `adrs/044-client-registration-independent-of-authentication.md` | Independent static/CIMD registration and token-endpoint method, keyless CIMD public clients, guarded migrations |
 | 045 | `adrs/045-agent-subject-impersonation.md` | Signed self-agent issuance without user delegation; target-derived subject; configurable third-party detection |
 | 046 | `adrs/046-observed-refresh-token-rejection.md` | Observed provider refresh rejection replaces predicted refresh expiry; `requires_reauthentication`; no schema change |
 | 047 | `adrs/047-unique-agent-external-id-reconcile.md` | Unique Agent external IDs, collection PUT reconciliation, safe migration 047, and Admin API 3.0.0 |
+| 048 | `adrs/048-authzen-delegation-pip.md` | AuthZEN delegation PDP sharing exchange resolution; opt-in ExtProc grant-context resolver with bounded permit freshness and identity-safe permit-bound result reuse; `granted_permission_sets` deprecation |
+| 048 | `adrs/048-wildcard-web-redirect-uris.md` | Bounded HTTPS host wildcards for opaque Agent redirect URIs; CIMD callbacks remain exact |
+| 20261125-155107 | `adrs/20261125-155107-compose-local-oauth-issuer.md` | Compose uses a loopback OAuth2 issuer while AuthZEN keeps its container-reachable PDP; partly supersedes `048-authzen-delegation-pip` §1. |
+| 20261125-154231 | `adrs/20261125-154231-service-accounts-stored-jwt.md` | Service accounts on third-party services: stored JWT checked for form only and never verified (not a Principle I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050` |
+| 20261127-130441 | `adrs/20261127-130441-object-labels-annotations.md` | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts; strict `jsontext` decoding, reserved `agenticidentitybroker.dev` prefix, per-resource write semantics, migrations `051` and `052`, no runtime effect; extends `047-unique-agent-external-id-reconcile` |
+| 20261202-083036 | `adrs/20261202-083036-service-put-keeps-stored-client-secret.md` | An eligible stored static confidential service keeps its encrypted client secret on PUT when the credential is absent and the client ID, issuer, and token endpoint stay the same. |
+| 20261204-153127 | `adrs/20261204-153127-agent-label-token-claims.md` | Agent labels in local token-claims CEL only, including impersonation targets; current-request snapshot, unchanged Admin writes/value-free audits; partially supersedes `20261127-130441-object-labels-annotations` |
+| 20261118-125900-domain-events-as-typed-log-records | `adrs/20261118-125900-domain-events-as-typed-log-records.md` | Typed audit records for selected domain events enter the ledger after commit |
+| 20261202-115313 | `adrs/20261202-115313-domain-event-references.md` | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records`. |
+| 20261106-141214 | `adrs/20261106-141214-service-session-recovery-return.md` | Service-page recovery return (`/sessions/<identifier>`); rejected sessions follow ADR 046 (Feature 055) |
+| 20261106-141214 | `adrs/20261106-141214-virtual-service-scopes.md` | Virtual service scopes, shared usability/coverage in `domain/servicescope/` and access-token-only refresh narrowing (Feature 055) |
+| 20261107-143056 | `adrs/20261107-143056-virtual-service-scopes-revision-1.md` | Proxy refresh pre-forward syntax/existence/eligibility checks; dot-segment canonical-ID limitation deferred to #446 |
+| 20261122-103452 | `adrs/20261122-103452-virtual-service-scopes-revision-2.md` | Optional `aib.tokenexchange.resource_metadata_url` challenge field; body-path grant-context denial adds the service-scope `insufficient_scope` challenge; local impersonation applies virtual-scope checks (agent subjects rejected) |
 | 20261116-182420 | `adrs/20261116-182420-living-documentation.md` | Proposed: living documentation checked against acceptance evidence |
 
 ## Domain Glossary
@@ -236,7 +258,25 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Key Set Source** | Origin of one trust anchor's public keys: `remote` (`jwks_uri`, discovery, or ADR 029 reuse), `inline` (`jwks`), or `file` (`jwks_file`). One per trust anchor. Not the JWKS publisher's `KeySource`. |
 | **Local Key Set** | Validated JWK Set from an inline or file Key Set Source: public asymmetric keys only, unique `kid`, at most 1 MiB. Never published. |
 | **Trust Directory** | Directory `security.trust_material_dir`, the only place the broker reads key-set files, opened through `os.Root`. |
+| **Grant Decision** | AuthZEN evaluation outcome: permit with a Grant Context and ≤60 s freshness, consent denial with a grant detail and consent URL, or a request failure that is never a decision. |
+| **Grant Context** | Credential-free projection of an authorized delegation: principal, agent, resource and effective scopes, grant version and expiry, granted permission sets. Unset canonical IDs are omitted. |
+| **ExchangeResultBinding** | Permit principal, agent UUID, sorted, de-duplicated resource scope set and grant update instant that atomically first claimed an exchange-result handle. Exchange response identities must match the permit before claim; mismatch fails closed. Shared results cannot be rebound; new identities may carry identical provider bytes. This guarantees compatible reuse, not provider downscoping or exchange provenance, and is not IETF Token Binding proof of possession (ADR 048 §10). |
+| **PermitResolver** | ExtProc port and permit-cache implementation (`server.PermitResolver`, `grantcontext.PermitResolver`), distinct from the broker's invariant-enforcing `tokenexchange.GrantResolver`. The permit's wire `subject.id` becomes the principal for OPA. Enabled mode checks it against the exchange-response approval identity under ADR 036; it does not replace that identity. |
+| **PDP identifier** | AuthZEN `policy_decision_point`: the end-user public URL without a trailing slash, compared exactly by consumers before sending credentials. |
+| **Object Metadata** | Immutable label and annotation maps on an Agent, Service, Permission Set, or Service Account; Admin API `metadata` writes only. Local token-claims CEL may select Agent labels through `agent.labels` under `20261204-153127-agent-label-token-claims`; other runtime uses remain excluded. Unrelated to CIMD documents, RFC 8414 metadata, and gateway metadata. |
+| **Label** | Identifying key/value in Object Metadata: Kubernetes qualified-name key, empty or 1–63-character value, at most 64; matched literally; `agenticidentitybroker.dev` prefix reserved. |
+| **Annotation** | Non-identifying key/value in Object Metadata: label key rules, UTF-8 value without U+0000, at most 65,536 decoded bytes per object. |
 | **Refresh Rejection** | Observed terminal provider `invalid_grant` for a stored refresh token (`UserSession.RefreshRejectedAt`). The broker never predicts refresh-token expiry. |
+| **Service Account** | Provider-issued machine credential attached to one ThirdpartyOAuth2Service for life, with a Ceiling; ID and Kind fixed, `canonical_id` unique within the service and renamable. Stored encrypted under the service's `service_id` context, never returned; a service holding one cannot be deleted. |
+| **Kind** | How a Service Account obtains tokens; selects the accepted Credential Formats; fixed after creation. First kind: `jwt_bearer`. |
+| **Credential Format** | Shape of a Service Account secret within its Kind; discriminates the encrypted credential document. First format: `signed_jwt`, a JWT signed outside the broker, checked for form only and never verified. |
+| **Ceiling** | Non-empty set of unique scopes bounding what a Service Account may ever obtain; never compared with the stored credential. |
+| **Narrowing** | Whether the broker can ask for less than the Ceiling; derived from Kind and Credential Format, never settable; `none` for `signed_jwt`. |
+| **Credential Summary** | Non-secret recognition data shown instead of a Service Account credential: format, use, unverified `iss`/`sub`/`kid`/`exp`, and a `SHA256:` fingerprint. Display and status only, never authorization. |
+| **Virtual Service Scope** | Broker-only `<public URL>/sessions/<canonical-id-or-UUID>` requesting a usable, grant-covered third-party session; never a provider scope or an implicit permission selection. |
+| **Requested Service Set** | Deduplicated services named by the virtual scopes of an authorization or refresh request, without changing permanent Agent requirements. |
+| **Service-Scope Binding** | Scope-string-to-service-UUID map sealed in the `session_token` continuation; pins service identity through consent re-entry. Never persisted on codes or refresh tokens. |
+| **Session Usability** | Verified effective provider scopes and established client identity with valid or successfully refreshed access: usable, missing, definitively unusable, or transiently unverifiable. Stored refreshability alone is not verification. |
 
 ## Development Workflow
 
@@ -246,19 +286,22 @@ Use `just` as the command runner. Run `just --list` for the full listing.
 |---|---|
 | `just check` | Non-mutating format, vet, and lint checks |
 | `just fmt` | Apply Go formatting changes |
+| `just telemetry-doc` | Regenerate `docs/reference/telemetry.md` from the code |
 | `just build` | Build Go binary → `./bin/agentic-identity-broker` |
 | `just test` | Fast Go/package tests (no E2E or integration suites) |
 | `just verify` | Full gate: static checks, security scans, tests, integration, then E2E |
 | `just build-all` | Backend + frontend build |
 | `just test-e2e` | All backend, ExtProc, and frontend E2E suites |
 | `just test-integration` | Default self-contained integration suites |
-| `just test-integration-infra` | Infra-backed integration suites (Docker/Podman required) |
+| `just test-integration-infra` | Infra-backed integration suites (Docker required) |
 | `just test-integration-all` | Both integration layers |
 | `just cdk-test` | CDK unit tests |
 | `just living-docs` | Check `docs/specification/` pages against the tests bound to their examples |
 | `just render-wireframes <spec.md>` | Render Wireloom wireframes in a spec to SVG (after `just install-tools`) |
 
 After Go, test, or infrastructure changes, run `just check`. Then run the smallest matching test command.
+After a Go change under `internal/` or `cmd/`, run `just telemetry-doc` and commit `docs/reference/telemetry.md` if it changed.
+The page also lists the files that start spans and create metrics, and the doc comments of value constants, so it can change without a telemetry change.
 Do not rely only on editor diagnostics. Before a pull request, run the full gate from `CONTRIBUTING.md`.
 
 ## Code Style
@@ -274,8 +317,9 @@ Use these rules for all monorepo code (Go, TypeScript, CDK):
 - **Explicit SQL columns** — List required result columns in SQL queries, including queries in migrations and tests. Do not use `SELECT *`, `table.*`, or `RETURNING *`. Wildcard projections hide data dependencies and couple readers to schema changes. `COUNT(*)` and `EXISTS (SELECT 1 ...)` are permitted.
 
 - **Structured logging** — Follow `coding-standards/LOGGING.md`. Log principals only as `id.Principal`. Never log credentials.
-- **OpenTelemetry** — Follow `coding-standards/OPENTELEMETRY.md`. Use constant span names. Set principals on spans only through `id.Principal.SpanAttribute`, and add none until #356 provides it. Never put a principal in a metric or a credential in any signal.
+- **OpenTelemetry** — Follow `coding-standards/OPENTELEMETRY.md`. Use constant span names. Set principals on spans only through `id.Principal.SpanAttribute`. Never put a principal in a metric or a credential in any signal.
 - **No test-only production APIs** — Put test helpers in `_test.go` or `tests/`. Assert through production APIs.
+- **Lint suppressions** — Correct a lint finding. If the code cannot avoid it, write `//nolint:<linter> // <reason>` on the same line. Do not add an exclusion to `.golangci.yml` for new code.
 
 ## Database Migrations
 

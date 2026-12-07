@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -614,10 +615,10 @@ func TestNewTokenExchangeServiceForTest(t *testing.T) {
 			)
 
 			if tt.expectError {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Nil(t, service)
 				if tt.errorContains != "" {
-					assert.ErrorContains(t, err, tt.errorContains)
+					require.ErrorContains(t, err, tt.errorContains)
 				}
 			} else {
 				require.NoError(t, err)
@@ -710,7 +711,7 @@ func TestExchange_InvalidRequest(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := service.Exchange(ctx, tt.request)
-			assert.Error(t, err)
+			require.Error(t, err)
 
 			// Check error code
 			if tokenErr, ok := err.(*TokenExchangeError); ok {
@@ -806,7 +807,6 @@ func TestGrantVerification_MissingGrant(t *testing.T) {
 
 	// T063: When grant not found, should return access_denied
 	// This is verified in the Exchange implementation
-	assert.Equal(t, ports.ErrNotFound, ports.ErrNotFound)
 }
 
 // TestGrantVerification_ExpiredGrant tests T065 - access_denied when grant expired
@@ -884,7 +884,7 @@ func TestMockOAuth2SessionService_NewMethods(t *testing.T) {
 
 	t.Run("GetValidAccessToken with default behavior", func(t *testing.T) {
 		session, token, err := mock.GetValidAccessToken(ctx, id.Principal("user@example.com"), testSvcID)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, "mock-access-token", token)
 		assert.NotNil(t, session)
 		assert.Equal(t, id.Principal("user@example.com"), session.Principal)
@@ -903,7 +903,7 @@ func TestMockOAuth2SessionService_NewMethods(t *testing.T) {
 			return customSession, "custom-token", nil
 		}
 		session, token, err := mock.GetValidAccessToken(ctx, id.Principal("user@example.com"), testSvcID)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, "custom-token", token)
 		assert.Equal(t, customSession, session)
 	})
@@ -911,7 +911,7 @@ func TestMockOAuth2SessionService_NewMethods(t *testing.T) {
 	t.Run("GetSessionWithValidToken with default behavior", func(t *testing.T) {
 		mock.GetValidAccessTokenFn = nil // reset
 		session, token, err := mock.GetSessionWithValidToken(ctx, id.Principal("user@example.com"), testSvcID)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, "mock-access-token", token)
 		assert.NotNil(t, session)
 		assert.Equal(t, id.Principal("user@example.com"), session.Principal)
@@ -931,7 +931,7 @@ func TestMockOAuth2SessionService_NewMethods(t *testing.T) {
 			return customSession, "custom-token", nil
 		}
 		session, token, err := mock.GetSessionWithValidToken(ctx, id.Principal("user@example.com"), testSvcID)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, "custom-token", token)
 		assert.Equal(t, customSession, session)
 	})
@@ -986,7 +986,7 @@ func TestResolveEffectiveScopes_ScopeUnion(t *testing.T) {
 	}
 
 	svc := &TokenExchangeService{permissionSetService: psService}
-	scopes, detail, err := svc.resolveEffectiveScopes(context.Background(), grant, agent, svcA)
+	scopes, _, detail, err := svc.GrantResolver().resolveGrantCoverage(context.Background(), grant, agent, svcA)
 	require.NoError(t, err)
 	assert.Equal(t, DetailNone, detail)
 
@@ -1012,7 +1012,7 @@ func TestResolveEffectiveScopes_ScopeLessServiceIsCovered(t *testing.T) {
 	defer psService.Close()
 
 	svc := &TokenExchangeService{permissionSetService: psService}
-	effectiveScopes, detail, err := svc.resolveEffectiveScopes(context.Background(), &storagedomain.UserGrant{
+	effectiveScopes, _, detail, err := svc.GrantResolver().resolveGrantCoverage(context.Background(), &storagedomain.UserGrant{
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{{
 			PermissionSetID:    permissionSetID,
 			IncludedServiceIDs: []id.ServiceID{serviceID},
@@ -1051,7 +1051,7 @@ func TestResolveEffectiveScopes_OmitsScopesOutsideSRCeiling(t *testing.T) {
 	defer psService.Close()
 
 	svc := &TokenExchangeService{permissionSetService: psService}
-	effectiveScopes, detail, err := svc.resolveEffectiveScopes(context.Background(), &storagedomain.UserGrant{
+	effectiveScopes, _, detail, err := svc.GrantResolver().resolveGrantCoverage(context.Background(), &storagedomain.UserGrant{
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{{
 			PermissionSetID:    permissionSetID,
 			IncludedServiceIDs: []id.ServiceID{serviceID},
@@ -1110,7 +1110,7 @@ func TestResolveEffectiveScopes_SRCeiling(t *testing.T) {
 	}
 
 	svc := &TokenExchangeService{permissionSetService: psService}
-	scopes, detail, err := svc.resolveEffectiveScopes(context.Background(), grant, agent, svcA)
+	scopes, _, detail, err := svc.GrantResolver().resolveGrantCoverage(context.Background(), grant, agent, svcA)
 	require.NoError(t, err)
 	assert.Equal(t, DetailNone, detail)
 
@@ -1137,7 +1137,7 @@ func TestResolveEffectiveScopes_RequireAllScopes(t *testing.T) {
 	defer psService.Close()
 
 	svc := &TokenExchangeService{permissionSetService: psService}
-	effectiveScopes, detail, err := svc.resolveEffectiveScopes(context.Background(), &storagedomain.UserGrant{
+	effectiveScopes, _, detail, err := svc.GrantResolver().resolveGrantCoverage(context.Background(), &storagedomain.UserGrant{
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{{
 			PermissionSetID:    psID,
 			IncludedServiceIDs: []id.ServiceID{svcA},
@@ -1198,7 +1198,7 @@ func TestResolveEffectiveScopes_PerServiceInclusion(t *testing.T) {
 	}
 
 	svc := &TokenExchangeService{permissionSetService: psService}
-	scopes, detail, err := svc.resolveEffectiveScopes(context.Background(), grant, agent, svcB)
+	scopes, _, detail, err := svc.GrantResolver().resolveGrantCoverage(context.Background(), grant, agent, svcB)
 	require.NoError(t, err)
 	assert.Equal(t, FailureDetail("grant_service_omitted"), detail)
 
@@ -1257,7 +1257,7 @@ func TestResolveEffectiveScopes_MultiPSCrossScopeCeiling(t *testing.T) {
 	}
 
 	svc := &TokenExchangeService{permissionSetService: psService}
-	scopes, detail, err := svc.resolveEffectiveScopes(context.Background(), grant, agent, svcA)
+	scopes, _, detail, err := svc.GrantResolver().resolveGrantCoverage(context.Background(), grant, agent, svcA)
 	require.NoError(t, err)
 	assert.Equal(t, DetailNone, detail)
 
@@ -1307,7 +1307,7 @@ func TestResolveEffectiveScopes_NonSRServiceExcluded(t *testing.T) {
 	}
 
 	svc := &TokenExchangeService{permissionSetService: psService}
-	scopes, detail, err := svc.resolveEffectiveScopes(context.Background(), grant, agent, svcB)
+	scopes, _, detail, err := svc.GrantResolver().resolveGrantCoverage(context.Background(), grant, agent, svcB)
 	require.NoError(t, err)
 	assert.Equal(t, FailureDetail("grant_service_requirement_excluded"), detail)
 
@@ -1354,7 +1354,7 @@ func TestResolveEffectiveScopes_EmptySRCeiling_UsesPS(t *testing.T) {
 	}
 
 	svc := &TokenExchangeService{permissionSetService: psService}
-	scopes, detail, err := svc.resolveEffectiveScopes(context.Background(), grant, agent, svcA)
+	scopes, _, detail, err := svc.GrantResolver().resolveGrantCoverage(context.Background(), grant, agent, svcA)
 	require.NoError(t, err)
 	assert.Equal(t, DetailNone, detail)
 	assert.Equal(t, []string{"read"}, scopes[svcA],
@@ -1782,11 +1782,12 @@ func TestExchange_UncoveredServiceDeniedBeforeSessionLookup(t *testing.T) {
 		mutate          func(exchangeFixture)
 		wantDetail      FailureDetail
 		wantPSCalls     int
+		wantScope       bool
 	}{
 		{name: "grant excludes requested service", coverage: grantCoversOtherService, wantDetail: "grant_service_omitted", wantPSCalls: 1},
 		{name: "trailing-slash callback base", coverage: grantCoversOtherService, callbackBaseURL: "https://broker.example.com/", wantDetail: "grant_service_omitted", wantPSCalls: 1},
-		{name: "empty grant", coverage: grantEmpty, wantDetail: "grant_empty"},
-		{name: "stale permission set", coverage: grantStalePermissionSet, wantDetail: "grant_permission_set_missing", wantPSCalls: 1},
+		{name: "empty grant", coverage: grantEmpty, wantDetail: "grant_empty", wantPSCalls: 1, wantScope: true},
+		{name: "stale permission set", coverage: grantStalePermissionSet, wantDetail: "grant_permission_set_missing", wantPSCalls: 2},
 		{name: "undeclared permission set", mutate: func(f exchangeFixture) {
 			f.agent.PermissionSets = nil
 		}, wantDetail: "grant_permission_set_undeclared"},
@@ -1799,18 +1800,18 @@ func TestExchange_UncoveredServiceDeniedBeforeSessionLookup(t *testing.T) {
 		{name: "scope ceiling removes union", mutate: func(f exchangeFixture) {
 			f.psRepo.psMap[f.permissionSetID].ServiceScopes[0].Scopes = []string{"read"}
 			f.agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: f.serviceID, RequiredScopes: []string{"write"}}}
-		}, wantDetail: "grant_scope_intersection_empty", wantPSCalls: 1},
+		}, wantDetail: "grant_scope_intersection_empty", wantPSCalls: 1, wantScope: true},
 		{name: "explicit zero scope ceiling removes nonempty union", mutate: func(f exchangeFixture) {
 			f.psRepo.psMap[f.permissionSetID].ServiceScopes[0].Scopes = []string{"read"}
 			f.agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: f.serviceID}}
-		}, wantDetail: "grant_scope_intersection_empty", wantPSCalls: 1},
+		}, wantDetail: "grant_scope_intersection_empty", wantPSCalls: 1, wantScope: true},
 		{name: "empty source set does not bypass ceiling on nonempty union", mutate: func(f exchangeFixture) {
 			otherID := id.NewPermissionSetID()
 			f.psRepo.psMap[otherID] = &storagedomain.PermissionSet{ID: otherID, ServiceScopes: []storagedomain.ServiceScope{{ServiceID: f.serviceID, Scopes: []string{"read"}}}}
 			f.agent.PermissionSets = append(f.agent.PermissionSets, storagedomain.AgentPermissionSetEntry{PermissionSetID: otherID})
 			f.grant.GrantedPermissionSets = append(f.grant.GrantedPermissionSets, storagedomain.GrantedPermissionSetEntry{PermissionSetID: otherID, IncludedServiceIDs: []id.ServiceID{f.serviceID}})
 			f.agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: f.serviceID, RequiredScopes: []string{"write"}}}
-		}, wantDetail: "grant_scope_intersection_empty", wantPSCalls: 1},
+		}, wantDetail: "grant_scope_intersection_empty", wantPSCalls: 1, wantScope: true},
 		{name: "empty grant precedes requirement exclusion", coverage: grantEmpty, mutate: func(f exchangeFixture) {
 			f.agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: id.NewServiceID()}}
 		}, wantDetail: "grant_empty"},
@@ -1826,7 +1827,7 @@ func TestExchange_UncoveredServiceDeniedBeforeSessionLookup(t *testing.T) {
 			missingID := id.NewPermissionSetID()
 			f.agent.PermissionSets = append(f.agent.PermissionSets, storagedomain.AgentPermissionSetEntry{PermissionSetID: missingID})
 			f.grant.GrantedPermissionSets = append(f.grant.GrantedPermissionSets, storagedomain.GrantedPermissionSetEntry{PermissionSetID: missingID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}})
-		}, wantDetail: "grant_permission_set_missing", wantPSCalls: 1},
+		}, wantDetail: "grant_permission_set_missing", wantPSCalls: 2, wantScope: true},
 		{name: "omission precedes absent definition and requirement exclusion", coverage: grantCoversOtherService, mutate: func(f exchangeFixture) {
 			f.agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: id.NewServiceID()}}
 		}, wantDetail: "grant_service_omitted", wantPSCalls: 1},
@@ -1840,10 +1841,10 @@ func TestExchange_UncoveredServiceDeniedBeforeSessionLookup(t *testing.T) {
 			f.psRepo.psMap[otherID] = &storagedomain.PermissionSet{ID: otherID, ServiceScopes: []storagedomain.ServiceScope{{ServiceID: f.serviceID, Scopes: []string{"read"}}}}
 			f.agent.PermissionSets = append(f.agent.PermissionSets, storagedomain.AgentPermissionSetEntry{PermissionSetID: otherID})
 			f.grant.GrantedPermissionSets = append(f.grant.GrantedPermissionSets, storagedomain.GrantedPermissionSetEntry{PermissionSetID: otherID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}})
-		}, wantDetail: "grant_service_definition_missing", wantPSCalls: 1},
+		}, wantDetail: "grant_service_definition_missing", wantPSCalls: 1, wantScope: true},
 		{name: "duplicate persisted entry uses final inclusion", mutate: func(f exchangeFixture) {
 			f.grant.GrantedPermissionSets = append(f.grant.GrantedPermissionSets, storagedomain.GrantedPermissionSetEntry{PermissionSetID: f.permissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}})
-		}, wantDetail: "grant_service_omitted", wantPSCalls: 1},
+		}, wantDetail: "grant_service_omitted", wantPSCalls: 1, wantScope: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1875,8 +1876,14 @@ func TestExchange_UncoveredServiceDeniedBeforeSessionLookup(t *testing.T) {
 			assert.Equal(t, RecoveryReconsent, tokenErr.Diagnostic().RecoveryAction())
 			assert.Equal(t, TargetConsent, tokenErr.Diagnostic().RecoveryTarget())
 			assert.Equal(t, "https://broker.example.com/agents/"+fixture.agentID.String(), tokenErr.ErrorURI())
+			if tt.wantScope {
+				assert.Equal(t, "https://broker.example.com/sessions/"+fixture.serviceID.String(), tokenErr.Scope(), "grant denials name the scope of a service the agent may request")
+			} else {
+				assert.Empty(t, tokenErr.Scope(), "grant denials never name a scope the agent may not request")
+			}
 			assert.Equal(t, ServiceRef{ID: fixture.serviceID}, tokenErr.Service())
 			assert.Equal(t, AuthorizationRef{
+				Principal:          id.Principal("user@example.com"),
 				AgentID:            fixture.agentID,
 				GrantID:            fixture.grant.ID,
 				GrantUpdatedAt:     fixture.grant.UpdatedAt,
@@ -1885,7 +1892,7 @@ func TestExchange_UncoveredServiceDeniedBeforeSessionLookup(t *testing.T) {
 			}, tokenErr.Authorization())
 			assert.Equal(t, 1, fixture.grantRepo.findByPrincipalAndAgentCalls)
 			assert.Zero(t, sessionRepo.findByPrincipalAndServiceCalls, "uncovered service must be rejected before token-vault lookup")
-			assert.Equal(t, tt.wantPSCalls, fixture.psRepo.getByIDsCalls, "permission sets must be resolved at most once")
+			assert.Equal(t, tt.wantPSCalls, fixture.psRepo.getByIDsCalls, "permission sets are fetched once per lookup; cached sets are not fetched again")
 		})
 	}
 }
@@ -1965,7 +1972,7 @@ func TestResolveEffectiveScopes_MissingReferenceAndRepositoryError(t *testing.T)
 			if unavailable {
 				fixture.psRepo.getByIDsErr = cause
 			}
-			scopes, detail, err := fixture.svc.resolveEffectiveScopes(context.Background(), fixture.grant, fixture.agent, fixture.serviceID)
+			scopes, _, detail, err := fixture.svc.GrantResolver().resolveGrantCoverage(context.Background(), fixture.grant, fixture.agent, fixture.serviceID)
 			assert.Nil(t, scopes)
 			assert.Equal(t, DetailNone, detail, "error diagnostics must not compete with the separate coverage detail")
 			var tokenErr *TokenExchangeError
@@ -1973,7 +1980,7 @@ func TestResolveEffectiveScopes_MissingReferenceAndRepositoryError(t *testing.T)
 			if unavailable {
 				assert.Equal(t, "server_error", tokenErr.Code())
 				assert.Equal(t, DetailGrantRepositoryUnavailable, tokenErr.Diagnostic().Detail())
-				assert.ErrorIs(t, err, cause)
+				require.ErrorIs(t, err, cause)
 				assert.Empty(t, tokenErr.ErrorURI())
 			} else {
 				assert.Equal(t, "access_denied", tokenErr.Code())
@@ -2016,7 +2023,7 @@ func TestResolveEffectiveScopes_CoverageDetailPreservesOtherServiceScopes(t *tes
 					{ServiceID: otherServiceID, RequiredScopes: []string{"read"}},
 				}
 			}
-			scopes, detail, err := fixture.svc.resolveEffectiveScopes(context.Background(), fixture.grant, fixture.agent, fixture.serviceID)
+			scopes, _, detail, err := fixture.svc.GrantResolver().resolveGrantCoverage(context.Background(), fixture.grant, fixture.agent, fixture.serviceID)
 			require.NoError(t, err, "coverage gaps must use the separate detail, not the structural error channel")
 			assert.Equal(t, wantDetail, detail)
 			assert.Equal(t, map[id.ServiceID][]string{otherServiceID: {"read"}}, scopes)
@@ -2045,6 +2052,7 @@ func TestExchange_PermissionSetRepositoryFailureBeforeSessionLookup(t *testing.T
 	assert.Equal(t, DetailGrantRepositoryUnavailable, tokenErr.Diagnostic().Detail())
 	assert.Equal(t, ServiceRef{ID: fixture.serviceID}, tokenErr.Service())
 	assert.Equal(t, AuthorizationRef{
+		Principal:          id.Principal("user@example.com"),
 		AgentID:            fixture.agentID,
 		GrantID:            fixture.grant.ID,
 		GrantUpdatedAt:     fixture.grant.UpdatedAt,
@@ -2055,7 +2063,7 @@ func TestExchange_PermissionSetRepositoryFailureBeforeSessionLookup(t *testing.T
 	assert.Equal(t, OutcomeInfrastructureError, tokenErr.Diagnostic().Outcome())
 	assert.Equal(t, RecoveryRetry, tokenErr.Diagnostic().RecoveryAction())
 	assert.Empty(t, tokenErr.ErrorURI())
-	assert.ErrorIs(t, err, cause)
+	require.ErrorIs(t, err, cause)
 	assert.Equal(t, 1, fixture.psRepo.getByIDsCalls)
 	assert.Zero(t, sessionRepo.findByPrincipalAndServiceCalls)
 }
@@ -2136,7 +2144,8 @@ func TestExchange_MapsSessionRetrievalErrors(t *testing.T) {
 			assert.Equal(t, tt.wantCode, tokenErr.Code())
 			if tt.wantReauthURI {
 				assert.Equal(t, 400, tokenErr.HTTPStatus())
-				assert.Equal(t, "https://broker.example.com/api/third-party/"+fixture.serviceID.String()+"/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions", tokenErr.ErrorURI())
+				assert.Equal(t, "https://broker.example.com/api/third-party/"+fixture.serviceID.String()+"/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2F"+fixture.serviceID.String(), tokenErr.ErrorURI())
+				assert.Equal(t, "https://broker.example.com/sessions/"+fixture.serviceID.String(), tokenErr.Scope())
 			} else {
 				assert.Equal(t, 500, tokenErr.HTTPStatus())
 				assert.Empty(t, tokenErr.ErrorURI())
@@ -2145,7 +2154,7 @@ func TestExchange_MapsSessionRetrievalErrors(t *testing.T) {
 			assert.Equal(t, tt.wantRefreshErr, errors.Is(err, oauth2session.ErrRefreshFailed), "refresh failure cause must remain discoverable")
 			if tt.wantRefreshErr && tt.thirdpartyHandler != nil {
 				var retrieveErr *oauth2.RetrieveError
-				assert.ErrorAs(t, err, &retrieveErr)
+				require.ErrorAs(t, err, &retrieveErr)
 			}
 			switch {
 			case tt.wantRefreshMarked:
@@ -2170,6 +2179,8 @@ const (
 	grantEmpty
 	grantStalePermissionSet
 )
+
+const exchangeFixtureCaller = "gateway-client"
 
 type exchangeFixtureConfig struct {
 	coverage        grantCoverage
@@ -2282,10 +2293,13 @@ func newExchangeFixture(t *testing.T, cfg exchangeFixtureConfig) exchangeFixture
 
 	jwtValidator, err := NewJWTValidator(&MockJWKSProvider{keySet: keySet}, "https://auth.example.com", "agentic-identity-broker", 60)
 	require.NoError(t, err)
+	// The caller policy requires the client assertion's own subject, so a subject token passed as the
+	// assertion cannot authorize the exchange.
+	const callerPolicy = `client_assertion.sub == "` + exchangeFixtureCaller + `"`
 	celEvaluator, err := NewCELEvaluator(CELEvaluatorConfig{
 		PrincipalExpression:     "subject_token.sub",
 		AgentIDExpression:       "subject_token.azp",
-		AuthorizationExpression: "true",
+		AuthorizationExpression: callerPolicy,
 		EvaluationTimeout:       100 * time.Millisecond,
 	})
 	require.NoError(t, err)
@@ -2300,7 +2314,7 @@ func newExchangeFixture(t *testing.T, cfg exchangeFixtureConfig) exchangeFixture
 		agentRepository:      agentRepo,
 		config: &ports.TokenExchangeConfig{
 			ClaimExtraction: ports.ClaimExtractionConfig{PrincipalExpression: "subject_token.sub", AgentIDExpression: "subject_token.azp"},
-			Authorization:   ports.AuthorizationConfig{Type: "cel", CEL: ports.CELAuthorizationConfig{Expression: "true"}},
+			Authorization:   ports.AuthorizationConfig{Type: "cel", CEL: ports.CELAuthorizationConfig{Expression: callerPolicy}},
 		},
 	}
 
@@ -2313,11 +2327,13 @@ func newExchangeFixture(t *testing.T, cfg exchangeFixtureConfig) exchangeFixture
 		"exp": now.Add(time.Hour).Unix(),
 		"iat": now.Unix(),
 	}
+	assertionClaims := maps.Clone(claims)
+	assertionClaims["sub"] = exchangeFixtureCaller
 	req := NewTokenExchangeRequest(
 		TokenExchangeGrantType,
 		signServiceTestJWT(t, privateKey, claims),
 		AccessTokenType,
-		signServiceTestJWT(t, privateKey, claims),
+		signServiceTestJWT(t, privateKey, assertionClaims),
 		JWTBearerType,
 		"https://api.example.com/requested",
 		"",
@@ -2553,7 +2569,7 @@ func TestExchange_AuthorizationContext(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(fixture, sessionRepo)
 			}
-			wantAuthorization := AuthorizationRef{AgentID: fixture.agentID}
+			wantAuthorization := AuthorizationRef{Principal: id.Principal("user@example.com"), AgentID: fixture.agentID}
 			if tc.wantGrant {
 				wantAuthorization.GrantID = fixture.grant.ID
 				wantAuthorization.GrantUpdatedAt = fixture.grant.UpdatedAt
@@ -2581,10 +2597,11 @@ func TestExchange_AuthorizationContext(t *testing.T) {
 				assert.Equal(t, tc.wantStatus, tokenErr.HTTPStatus())
 				assert.Equal(t, ServiceRef{ID: fixture.serviceID}, tokenErr.Service())
 				if tc.wantCode == "invalid_grant" {
-					assert.Equal(t, "https://broker.example.com/api/third-party/"+fixture.serviceID.String()+"/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions", tokenErr.ErrorURI())
+					assert.Equal(t, "https://broker.example.com/api/third-party/"+fixture.serviceID.String()+"/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2F"+fixture.serviceID.String(), tokenErr.ErrorURI())
+					assert.Equal(t, "https://broker.example.com/sessions/"+fixture.serviceID.String(), tokenErr.Scope())
 				}
 				if tc.wantCause != nil {
-					assert.ErrorIs(t, err, tc.wantCause)
+					require.ErrorIs(t, err, tc.wantCause)
 				}
 				actual = tokenErr.Authorization()
 			}
@@ -2644,14 +2661,14 @@ func TestExchange_UnresolvedAgentDoesNotExportCandidateIdentity(t *testing.T) {
 			assert.Equal(t, tc.wantDetail, tokenErr.Diagnostic().Detail())
 			assert.Equal(t, "server_error", tokenErr.Code())
 			assert.Equal(t, http.StatusInternalServerError, tokenErr.HTTPStatus())
-			assert.Equal(t, AuthorizationRef{}, tokenErr.Authorization())
+			assert.Equal(t, AuthorizationRef{Principal: id.Principal("user@example.com")}, tokenErr.Authorization())
 			wantService := ServiceRef{}
 			if tc.wantService {
 				wantService.ID = fixture.serviceID
 			}
 			assert.Equal(t, wantService, tokenErr.Service())
 			if tc.repoErr != nil {
-				assert.ErrorIs(t, err, tc.repoErr)
+				require.ErrorIs(t, err, tc.repoErr)
 			}
 			assert.Zero(t, fixture.grantRepo.findByPrincipalAndAgentCalls)
 			assert.Zero(t, sessionRepo.findByPrincipalAndServiceCalls)
@@ -2677,6 +2694,7 @@ func TestExchange_CancellationPreservesOnlyResolvedAuthorizationContext(t *testi
 			fixture := newExchangeFixture(t, exchangeFixtureConfig{sessionRepo: sessionRepo, encryption: &MockEncryption{}})
 			wantService := ServiceRef{ID: fixture.serviceID}
 			wantAuthorization := AuthorizationRef{
+				Principal:          id.Principal("user@example.com"),
 				AgentID:            fixture.agentID,
 				GrantID:            fixture.grant.ID,
 				GrantUpdatedAt:     fixture.grant.UpdatedAt,
@@ -2696,7 +2714,7 @@ func TestExchange_CancellationPreservesOnlyResolvedAuthorizationContext(t *testi
 			assert.Nil(t, response)
 			var tokenErr *TokenExchangeError
 			require.ErrorAs(t, err, &tokenErr)
-			assert.ErrorIs(t, err, context.Canceled)
+			require.ErrorIs(t, err, context.Canceled)
 			assert.Equal(t, DetailCallerCanceled, tokenErr.Diagnostic().Detail())
 			assert.Equal(t, OutcomeCanceled, tokenErr.Diagnostic().Outcome())
 			assert.Equal(t, wantStage, tokenErr.Diagnostic().Stage())

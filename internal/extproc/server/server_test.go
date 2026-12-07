@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -96,6 +95,13 @@ type mockExchanger struct {
 
 func (m *mockExchanger) Exchange(ctx context.Context, subjectToken, resourceURI string) (server.ExchangeResult, error) {
 	return m.exchangeFunc(ctx, subjectToken, resourceURI)
+}
+
+func (m *mockExchanger) ExchangeBound(ctx context.Context, subject, resource string, observed *server.ExchangeResult, _ server.ExchangeResultBinding) (server.ExchangeResult, error) {
+	if observed != nil {
+		return *observed, nil
+	}
+	return m.Exchange(ctx, subject, resource)
 }
 
 func (m *mockExchanger) Shutdown() {
@@ -2315,7 +2321,7 @@ func TestApprovalInvocationIDIsSemantic(t *testing.T) {
 			}
 			cfg := testConfig()
 			cfg.Sessions.Extraction.HTTPHeader = "X-Agent-Session"
-			gate := approval.NewGate(approval.NewCache(time.Minute, time.Minute), broker)
+			gate := approval.NewGate(approval.NewCache(time.Minute, time.Minute, slog.New(slog.DiscardHandler)), broker, slog.New(slog.DiscardHandler))
 			client, cleanup := startTestServerWithAuthorizerConfigAndGate(t, cfg, exchanger, auth, gate)
 			defer cleanup()
 
@@ -2380,7 +2386,7 @@ func TestApprovalInvocationIDIsSemantic(t *testing.T) {
 func TestServer_OPA_ApprovalRequired_UsesBrokerAuthoritativeIdentityForCacheKey(t *testing.T) {
 	permanent := "permanent"
 	approvedAt := time.Now()
-	cache := approval.NewCache(time.Minute, time.Minute)
+	cache := approval.NewCache(time.Minute, time.Minute, slog.New(slog.DiscardHandler))
 	cache.Replace([]approval.Pair{{
 		Identity: approval.Identity{Principal: "verified@example.com", AgentID: "canonical-agent-id"},
 		Approvals: []approval.Record{{
@@ -2421,7 +2427,7 @@ func TestServer_OPA_ApprovalRequired_UsesBrokerAuthoritativeIdentityForCacheKey(
 	exchanger := &mockExchanger{exchangeFunc: func(context.Context, string, string) (server.ExchangeResult, error) {
 		return server.ExchangeResult{Token: "exchanged-token", Principal: "verified@example.com", AgentID: "canonical-agent-id", GrantedPermissionSets: map[string][]string{}}, nil
 	}}
-	client, cleanup := startTestServerWithAuthorizerConfigAndGate(t, testConfig(), exchanger, auth, approval.NewGate(cache, broker))
+	client, cleanup := startTestServerWithAuthorizerConfigAndGate(t, testConfig(), exchanger, auth, approval.NewGate(cache, broker, slog.New(slog.DiscardHandler)))
 	defer cleanup()
 
 	_, bodyResp := sendHeadersThenBody(t, client, map[string]string{
@@ -2442,7 +2448,7 @@ func TestServer_OPA_ApprovalRequired_UsesBrokerAuthoritativeIdentityForCacheKey(
 func TestServer_OPA_AmbiguousArgumentsCannotUseCachedApproval(t *testing.T) {
 	permanent := "permanent"
 	approvedAt := time.Now()
-	cache := approval.NewCache(time.Minute, time.Minute)
+	cache := approval.NewCache(time.Minute, time.Minute, slog.New(slog.DiscardHandler))
 	cache.Replace([]approval.Pair{{
 		Identity: approval.Identity{Principal: "verified@example.com", AgentID: "canonical-agent-id"},
 		Approvals: []approval.Record{{
@@ -2469,7 +2475,7 @@ func TestServer_OPA_AmbiguousArgumentsCannotUseCachedApproval(t *testing.T) {
 			return errors.New("ambiguous request must not consume approval")
 		},
 	}
-	client, cleanup := startTestServerWithAuthorizerConfigAndGate(t, testConfig(), exchanger, auth, approval.NewGate(cache, broker))
+	client, cleanup := startTestServerWithAuthorizerConfigAndGate(t, testConfig(), exchanger, auth, approval.NewGate(cache, broker, slog.New(slog.DiscardHandler)))
 	defer cleanup()
 
 	body := []byte(`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"deploy","arguments":{"env":"dev"},"Arguments":{"env":"prod"}}}`)
@@ -2551,7 +2557,7 @@ func TestServer_OPA_ApprovalGateIsolatedFromNonApprovalActionsAndBatches(t *test
 			exchanger := &mockExchanger{exchangeFunc: func(context.Context, string, string) (server.ExchangeResult, error) {
 				return server.ExchangeResult{Token: "exchanged-token", Principal: "verified@example.com", AgentID: "canonical-agent-id", GrantedPermissionSets: map[string][]string{}}, nil
 			}}
-			client, cleanup := startTestServerWithAuthorizerConfigAndGate(t, testConfig(), exchanger, auth, approval.NewGate(approval.NewCache(time.Minute, time.Minute), broker))
+			client, cleanup := startTestServerWithAuthorizerConfigAndGate(t, testConfig(), exchanger, auth, approval.NewGate(approval.NewCache(time.Minute, time.Minute, slog.New(slog.DiscardHandler)), broker, slog.New(slog.DiscardHandler)))
 			defer cleanup()
 
 			_, bodyResp := sendHeadersThenBody(t, client, map[string]string{
@@ -2608,7 +2614,7 @@ func TestServer_OPA_ApprovalGateOnlyHandlesStandaloneMCPToolCalls(t *testing.T) 
 			exchanger := &mockExchanger{exchangeFunc: func(context.Context, string, string) (server.ExchangeResult, error) {
 				return server.ExchangeResult{Token: "exchanged-token", Principal: "verified@example.com", AgentID: "canonical-agent-id", GrantedPermissionSets: map[string][]string{}}, nil
 			}}
-			client, cleanup := startTestServerWithAuthorizerConfigAndGate(t, testConfig(), exchanger, auth, approval.NewGate(approval.NewCache(time.Minute, time.Minute), broker))
+			client, cleanup := startTestServerWithAuthorizerConfigAndGate(t, testConfig(), exchanger, auth, approval.NewGate(approval.NewCache(time.Minute, time.Minute, slog.New(slog.DiscardHandler)), broker, slog.New(slog.DiscardHandler)))
 			defer cleanup()
 
 			_, bodyResp := sendHeadersThenBodyWithProtocol(t, client, map[string]string{
@@ -2653,7 +2659,7 @@ func TestServer_OPA_ApprovalGateDoesNotHandleHeaderOnlyRequests(t *testing.T) {
 	exchanger := &mockExchanger{exchangeFunc: func(context.Context, string, string) (server.ExchangeResult, error) {
 		return server.ExchangeResult{Token: "exchanged-token"}, nil
 	}}
-	client, cleanup := startTestServerWithAuthorizerConfigAndGate(t, testConfig(), exchanger, auth, approval.NewGate(approval.NewCache(time.Minute, time.Minute), broker))
+	client, cleanup := startTestServerWithAuthorizerConfigAndGate(t, testConfig(), exchanger, auth, approval.NewGate(approval.NewCache(time.Minute, time.Minute, slog.New(slog.DiscardHandler)), broker, slog.New(slog.DiscardHandler)))
 	defer cleanup()
 
 	response, err := sendRequestHeadersWithProtocolEOS(t, client, map[string]string{
@@ -2788,7 +2794,7 @@ func TestServer_ProcessRequestHeaders_CreatesSpanWithAttributes(t *testing.T) {
 	_, err := sendRequestHeaders(t, client, nil)
 	require.NoError(t, err)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "at least one span must be recorded")
 
@@ -2824,7 +2830,7 @@ func TestServer_ProcessRequestHeaders_SpanOutcomeOnSuccess(t *testing.T) {
 	_, err := sendRequestHeaders(t, client, nil)
 	require.NoError(t, err)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 
 	var outcomeAttr string
@@ -2910,7 +2916,7 @@ func TestServer_ProcessRequestHeaders_SpanOutcomeOnFailure(t *testing.T) {
 	_, err := sendRequestHeaders(t, client, nil)
 	require.NoError(t, err)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 
 	var outcomeAttr string
@@ -3083,6 +3089,7 @@ func TestServer_ProcessRequestHeaders_MetricsRecordOutcome(t *testing.T) {
 		for _, m := range sm.Metrics {
 			switch m.Name {
 			case "extproc.token_exchange.requests":
+				assert.Equal(t, "{request}", m.Unit)
 				if sum, ok := m.Data.(metricdata.Sum[int64]); ok {
 					for _, dp := range sum.DataPoints {
 						for _, attr := range dp.Attributes.ToSlice() {
@@ -3220,7 +3227,7 @@ func TestServer_OPA_BodyBearing_EmitsTelemetryAndPropagatesTrace(t *testing.T) {
 	_, isImmediate := bodyResp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	assert.False(t, isImmediate, "allow path should not return ImmediateResponse")
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "OPA exchange path must emit a span")
 	assert.Equal(t, expectedTraceID, seenTraceID, "exchange call should receive trace context extracted from request headers")
@@ -3311,7 +3318,7 @@ func TestServer_OPA_HeadersOnly_EmitsTelemetryAndPropagatesTrace(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "OPA header-only exchange path must emit a span")
 	assert.Equal(t, expectedTraceID, seenTraceID, "header-only exchange should receive trace context extracted from request headers")
@@ -3394,7 +3401,7 @@ func TestServer_OPA_HeadersOnly_Deny_RecordsAuthorizationOutcome(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
-	tp.ForceFlush(context.Background()) //nolint:errcheck
+	tp.ForceFlush(context.Background()) //nolint:errcheck // a failed flush fails the span assertions that follow
 	spans := spanRecorder.Ended()
 	require.NotEmpty(t, spans, "OPA header-only deny path must emit a span")
 
@@ -3565,7 +3572,7 @@ func TestServer_RequestContext_DirectPath_ReusesInboundTraceWhenTracingDisabled(
 	traceID, ok := record["trace_id"].(string)
 	require.True(t, ok)
 	assert.Equal(t, inboundTraceID, traceID)
-	assert.Regexp(t, regexp.MustCompile("^[0-9a-f]{32}$"), traceID)
+	assert.Regexp(t, "^[0-9a-f]{32}$", traceID)
 }
 
 // Spec: FR-014 — OPA body-bearing requests must generate a trace_id when none is supplied.
@@ -3591,10 +3598,10 @@ func TestServer_RequestContext_OPABodyBearingPath_LogsGeneratedTraceIDAndAnonymo
 	require.NotNil(t, headersResp)
 	require.NotNil(t, bodyResp)
 
-	record := requireLogRecord(t, capture, "OPA: token exchanged in headers phase, buffering body for OPA evaluation")
+	record := requireLogRecord(t, capture, "opa: token exchanged in headers phase, buffering body for opa evaluation")
 	traceID, ok := record["trace_id"].(string)
 	require.True(t, ok, "expected trace_id field in log record: %#v", record)
-	assert.Regexp(t, regexp.MustCompile("^[0-9a-f]{32}$"), traceID)
+	assert.Regexp(t, "^[0-9a-f]{32}$", traceID)
 
 	actor, ok := record["actor"].(string)
 	require.True(t, ok, "expected actor field in log record: %#v", record)
@@ -3631,7 +3638,7 @@ func TestServer_RequestContext_OPAHeadersOnlyPath_LogsPropagatedTraceIDAndAnonym
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
-	record := requireLogRecord(t, capture, "OPA allowed header-only request, token exchanged successfully")
+	record := requireLogRecord(t, capture, "opa allowed header-only request, token exchanged successfully")
 	traceID, ok := record["trace_id"].(string)
 	require.True(t, ok, "expected trace_id field in log record: %#v", record)
 	assert.Equal(t, expectedTraceID, traceID)
@@ -3702,7 +3709,7 @@ func TestServer_RequestContext_OPADeny_LogsTraceID(t *testing.T) {
 	}, []byte(`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"list_files"}}`), "mcp")
 	require.NotNil(t, bodyResp)
 
-	record := requireLogRecord(t, capture, "OPA denied request")
+	record := requireLogRecord(t, capture, "opa denied request")
 	assert.Equal(t, expectedTraceID, record["trace_id"], "OPA-deny log must retain the propagated trace_id")
 	assert.Equal(t, "anonymous", record["actor"])
 }
@@ -3736,7 +3743,7 @@ func TestServer_RequestContext_OPAEvaluationError_LogsTraceID(t *testing.T) {
 	}, []byte(`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"list_files"}}`), "mcp")
 	require.NotNil(t, bodyResp)
 
-	record := requireLogRecord(t, capture, "OPA evaluation error — denying")
+	record := requireLogRecord(t, capture, "opa evaluation error — denying")
 	assert.Equal(t, expectedTraceID, record["trace_id"], "OPA-evaluation-error log must retain the propagated trace_id")
 	assert.Equal(t, "anonymous", record["actor"])
 }
@@ -3770,7 +3777,7 @@ func TestServer_RequestContext_OPAInvalidInput_LogsTraceID(t *testing.T) {
 	}, []byte(`this is not valid json-rpc`), "mcp")
 	require.NotNil(t, bodyResp)
 
-	record := requireLogRecord(t, capture, "OPA: failed to parse request body — denying")
+	record := requireLogRecord(t, capture, "opa: failed to parse request body — denying")
 	assert.Equal(t, expectedTraceID, record["trace_id"], "invalid-input deny log must retain the propagated trace_id")
 	assert.Equal(t, "anonymous", record["actor"])
 }
@@ -3939,7 +3946,7 @@ func TestServer_Process_TransportFailuresRetainRequestContext(t *testing.T) {
 			require.Error(t, err)
 
 			record := requireLogRecord(t, capture, tt.message)
-			assert.Regexp(t, regexp.MustCompile("^[0-9a-f]{32}$"), record["trace_id"])
+			assert.Regexp(t, "^[0-9a-f]{32}$", record["trace_id"])
 			assert.Equal(t, "anonymous", record["actor"])
 		})
 	}

@@ -30,7 +30,7 @@ var _ = Describe("ExtProc Re-authentication Challenge", func() {
 
 	AfterEach(func() {
 		if conn != nil {
-			conn.Close() //nolint:errcheck
+			conn.Close() //nolint:errcheck // test cleanup
 		}
 		if env != nil {
 			env.Stop()

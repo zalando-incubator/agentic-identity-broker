@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func TestMemoryAdapter_FullLifecycle(t *testing.T) {
 		},
 	}
 
-	adapter, err := storage.NewAdapter(config)
+	adapter, err := storage.NewAdapter(config, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	require.NotNil(t, adapter)
 
@@ -37,7 +38,7 @@ func TestMemoryAdapter_FullLifecycle(t *testing.T) {
 
 	// Health check after initialization
 	err = adapter.HealthCheck(ctx)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Create users
 	userID1 := id.NewUserID()
@@ -89,7 +90,7 @@ func TestMemoryAdapter_FullLifecycle(t *testing.T) {
 
 	// Verify deletion
 	_, err = users.GetUser(ctx, userID2)
-	assert.Error(t, err)
+	require.Error(t, err)
 
 	// List should have only 1 user
 	remainingUsers, err := users.ListUsers(ctx, nil)
@@ -98,7 +99,7 @@ func TestMemoryAdapter_FullLifecycle(t *testing.T) {
 
 	// Health check before close
 	err = adapter.HealthCheck(ctx)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Close
 	err = adapter.Close(ctx)
@@ -118,7 +119,7 @@ func TestMemoryAdapter_ConcurrentOperations(t *testing.T) {
 		},
 	}
 
-	adapter, err := storage.NewAdapter(config)
+	adapter, err := storage.NewAdapter(config, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 
 	users := adapter.Users()
@@ -157,7 +158,7 @@ func TestMemoryAdapter_ConcurrentOperations(t *testing.T) {
 	// Verify some users were created
 	allUsers, err := users.ListUsers(ctx, nil)
 	require.NoError(t, err)
-	assert.Greater(t, len(allUsers), 0)
+	assert.NotEmpty(t, allUsers)
 
 	// Close
 	err = adapter.Close(ctx)
@@ -178,7 +179,7 @@ func TestMemoryAdapter_TimeoutHandling(t *testing.T) {
 		},
 	}
 
-	adapter, err := storage.NewAdapter(config)
+	adapter, err := storage.NewAdapter(config, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 
 	users := adapter.Users()
@@ -208,7 +209,7 @@ func TestMemoryAdapter_PaginationSupport(t *testing.T) {
 		},
 	}
 
-	adapter, err := storage.NewAdapter(config)
+	adapter, err := storage.NewAdapter(config, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 
 	users := adapter.Users()
@@ -232,19 +233,19 @@ func TestMemoryAdapter_PaginationSupport(t *testing.T) {
 	}
 	page1, err := users.ListUsers(ctx, filter)
 	require.NoError(t, err)
-	assert.Equal(t, 10, len(page1))
+	assert.Len(t, page1, 10)
 
 	// Get second page (limit 10, offset 10)
 	filter.Offset = 10
 	page2, err := users.ListUsers(ctx, filter)
 	require.NoError(t, err)
-	assert.Equal(t, 10, len(page2))
+	assert.Len(t, page2, 10)
 
 	// Get remaining (limit 10, offset 20)
 	filter.Offset = 20
 	page3, err := users.ListUsers(ctx, filter)
 	require.NoError(t, err)
-	assert.Equal(t, 5, len(page3))
+	assert.Len(t, page3, 5)
 
 	// Close
 	err = adapter.Close(ctx)
@@ -264,7 +265,7 @@ func TestMemoryAdapter_ErrorRecovery(t *testing.T) {
 		},
 	}
 
-	adapter, err := storage.NewAdapter(config)
+	adapter, err := storage.NewAdapter(config, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 
 	users := adapter.Users()
@@ -283,7 +284,7 @@ func TestMemoryAdapter_ErrorRecovery(t *testing.T) {
 
 	// Duplicate should fail
 	err = users.CreateUser(ctx, user1)
-	assert.Error(t, err)
+	require.Error(t, err)
 
 	// Try to update non-existent user
 	user2 := &ports.User{
@@ -294,15 +295,15 @@ func TestMemoryAdapter_ErrorRecovery(t *testing.T) {
 	}
 
 	err = users.UpdateUser(ctx, user2)
-	assert.Error(t, err)
+	require.Error(t, err)
 
 	// Try to delete non-existent user (should be idempotent)
 	err = users.DeleteUser(ctx, id.NewUserID())
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Adapter should still be healthy
 	err = adapter.HealthCheck(ctx)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Close
 	err = adapter.Close(ctx)

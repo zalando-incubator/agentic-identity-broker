@@ -261,7 +261,7 @@ var _ = Describe("OAuth2 Authorization Server Metadata Discovery", func() {
 		It("should only list supported response types", func() {
 			responseTypes, ok := metadata["response_types_supported"].([]interface{})
 			Expect(ok).To(BeTrue())
-			Expect(len(responseTypes)).To(BeNumerically(">", 0))
+			Expect(responseTypes).ToNot(BeEmpty())
 
 			// All entries should be strings
 			for _, rt := range responseTypes {
@@ -273,7 +273,7 @@ var _ = Describe("OAuth2 Authorization Server Metadata Discovery", func() {
 		It("should only list supported grant types", func() {
 			grantTypes, ok := metadata["grant_types_supported"].([]interface{})
 			Expect(ok).To(BeTrue())
-			Expect(len(grantTypes)).To(BeNumerically(">", 0))
+			Expect(grantTypes).ToNot(BeEmpty())
 
 			// All entries should be strings
 			for _, gt := range grantTypes {

@@ -42,12 +42,22 @@ type backgroundRefresher struct {
 
 func newBackgroundRefresher(service *OAuth2SessionService, workers int) *backgroundRefresher {
 	meter := otel.Meter("oauth2session")
-	triggered, _ := meter.Int64Counter("proactive_refresh_triggered_total",
+	logger := service.logger
+	triggered, err := meter.Int64Counter("oauth2session.proactive_refresh.triggered",
 		metric.WithDescription("Background session refreshes admitted to the pool"), metric.WithUnit("{refresh}"))
-	dropped, _ := meter.Int64Counter("proactive_refresh_dropped_total",
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "oauth2session.proactive_refresh.triggered", "error", err)
+	}
+	dropped, err := meter.Int64Counter("oauth2session.proactive_refresh.dropped",
 		metric.WithDescription("Background session refreshes dropped because the pool is full"), metric.WithUnit("{refresh}"))
-	failed, _ := meter.Int64Counter("proactive_refresh_failed_total",
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "oauth2session.proactive_refresh.dropped", "error", err)
+	}
+	failed, err := meter.Int64Counter("oauth2session.proactive_refresh.failed",
 		metric.WithDescription("Admitted background session refreshes that failed"), metric.WithUnit("{refresh}"))
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "oauth2session.proactive_refresh.failed", "error", err)
+	}
 	baseCtx, cancel := context.WithCancel(context.Background())
 	return &backgroundRefresher{
 		service: service, slots: make(chan struct{}, workers),
@@ -90,7 +100,7 @@ func (p *backgroundRefresher) submit(ctx context.Context, session *storage.UserS
 
 func (p *backgroundRefresher) refresh(key string, principal id.Principal, serviceID id.ServiceID, sessionID id.SessionID, lookahead time.Duration, origin trace.SpanContext) {
 	defer p.finish(key)
-	options := []trace.SpanStartOption{trace.WithNewRoot()}
+	options := []trace.SpanStartOption{trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindInternal)}
 	if origin.IsValid() {
 		options = append(options, trace.WithLinks(trace.Link{SpanContext: origin}))
 	}
@@ -107,7 +117,7 @@ func (p *backgroundRefresher) refresh(key string, principal id.Principal, servic
 		current, changed, provider, err := p.service.refreshDueSession(refreshCtx, principal, serviceID, func() time.Time { return time.Now().Add(lookahead) }, RefreshTriggerBackground)
 		return refreshFlightResult{session: current, refreshed: changed, trigger: RefreshTriggerBackground, client: clientInfoFromProvider(provider)}, err
 	})
-	flight := value.(refreshFlightResult)
+	flight := value.(refreshFlightResult) //nolint:forcetypeassert // the flight function returns this type
 	if err == nil {
 		flight, err = p.continueSharedRefresh(refreshCtx, principal, serviceID, lookahead, flight)
 	}
@@ -134,6 +144,7 @@ func (p *backgroundRefresher) refresh(key string, principal id.Principal, servic
 		if metadata.Dependency() == DependencyProvider {
 			level = slog.LevelWarn
 		}
+	case KindInternal:
 	}
 	attrs := []slog.Attr{
 		slog.String("event", "session.oauth2.refresh_failed"),
@@ -147,7 +158,7 @@ func (p *backgroundRefresher) refresh(key string, principal id.Principal, servic
 	if flight.client.known {
 		attrs = append(attrs, slog.Bool("public_client", flight.client.public))
 	}
-	p.service.logger.LogAttrs(refreshCtx, level, "oauth2_refresh_failed", attrs...)
+	p.service.logger.LogAttrs(refreshCtx, level, "oauth2 session refresh failed", attrs...)
 }
 
 func (p *backgroundRefresher) continueSharedRefresh(ctx context.Context, principal id.Principal, serviceID id.ServiceID, lookahead time.Duration, flight refreshFlightResult) (refreshFlightResult, error) {

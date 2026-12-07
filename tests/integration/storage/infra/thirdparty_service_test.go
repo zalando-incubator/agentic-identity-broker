@@ -5,9 +5,11 @@ package storage_test
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"log/slog"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -192,7 +194,7 @@ func TestProtectedResourceUpdatePreservesUnchangedCreatedAt(t *testing.T) {
 // newTestEncryption creates a real memory encryption adapter using the deterministic test KEK.
 func newTestEncryption(t *testing.T) ports.EncryptionPort {
 	t.Helper()
-	enc, _, err := awsencryption.NewAWSEncryption(testKEKForIntegration, "", 0)
+	enc, _, err := awsencryption.NewAWSEncryption(testKEKForIntegration, "", 0, slog.New(slog.DiscardHandler))
 	require.NoError(t, err, "failed to create test encryption adapter")
 	return enc
 }
@@ -228,7 +230,7 @@ func setupThirdpartyProviderTestHarnessWithDatabase(
 		},
 	}
 
-	adapter, err := postgres.NewAdapter(config)
+	adapter, err := postgres.NewAdapter(config, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 
 	ctx := context.Background()
@@ -807,6 +809,31 @@ func testDCRPersistenceEntity(name, issuer string, method model.TokenEndpointAut
 	return entity
 }
 
+// RFC 6749 section 2.2 leaves the client identifier size undefined. A stateless
+// DCR server can encode the whole registration in the client ID it issues.
+// Random bytes keep the ID incompressible, so it exceeds the B-tree entry limit
+// unless the unique index stores a fixed-size key.
+func TestDCRLongClientIDPersistsAndStaysUnique(t *testing.T) {
+	ctx, repo, _, cleanup := setupThirdpartyProviderTestHarness(t)
+	defer cleanup()
+
+	randomBytes := make([]byte, 6000)
+	_, _ = rand.NewChaCha8([32]byte{}).Read(randomBytes)
+	clientID := id.ClientID("dcr-" + base64.RawURLEncoding.EncodeToString(randomBytes))
+
+	entity := testDCRPersistenceEntity("dcr-long-client-id", "https://long.example.com", model.TokenEndpointAuthMethodNone, model.NewAbsentSecret())
+	entity.ClientID = clientID
+	require.NoError(t, repo.Create(ctx, entity))
+
+	stored, err := repo.Get(ctx, entity.ID)
+	require.NoError(t, err)
+	assert.Equal(t, clientID, stored.ClientID)
+
+	duplicate := testDCRPersistenceEntity("dcr-long-client-id-duplicate", entity.IssuerURI, model.TokenEndpointAuthMethodNone, model.NewAbsentSecret())
+	duplicate.ClientID = clientID
+	require.ErrorIs(t, repo.Create(ctx, duplicate), storage.ErrDuplicateDCRClientIdentity)
+}
+
 func TestDCRIssuerScopedCredentialsSurviveNewPostgresAdapter(t *testing.T) {
 	ctx, repo, _, sharedPostgres, dbName, cleanup := setupThirdpartyProviderTestHarnessWithDatabase(t)
 	defer cleanup()
@@ -868,7 +895,8 @@ func TestDCRIssuerScopedCredentialsSurviveNewPostgresAdapter(t *testing.T) {
 	adapter, err := postgres.NewAdapter(&ports.StorageConfig{
 		Backend:  "postgres",
 		Postgres: ports.PostgresConfig{ConnectionURL: sharedPostgres.ConnectionString(dbName)},
-	})
+	}, slog.New(slog.DiscardHandler))
+
 	require.NoError(t, err)
 	require.NoError(t, adapter.Initialize(ctx))
 	defer func() { require.NoError(t, adapter.Close(ctx)) }()
@@ -932,7 +960,8 @@ func TestPublicDCRPersistsWithoutCredential(t *testing.T) {
 	adapter, err := postgres.NewAdapter(&ports.StorageConfig{
 		Backend:  "postgres",
 		Postgres: ports.PostgresConfig{ConnectionURL: sharedPostgres.ConnectionString(dbName)},
-	})
+	}, slog.New(slog.DiscardHandler))
+
 	require.NoError(t, err)
 	require.NoError(t, adapter.Initialize(ctx))
 	defer func() { require.NoError(t, adapter.Close(ctx)) }()
@@ -987,7 +1016,8 @@ func TestDiscoveryFailureAndRecoveryPersistAcrossNewPostgresAdapter(t *testing.T
 	adapter, err := postgres.NewAdapter(&ports.StorageConfig{
 		Backend:  "postgres",
 		Postgres: ports.PostgresConfig{ConnectionURL: sharedPostgres.ConnectionString(dbName)},
-	})
+	}, slog.New(slog.DiscardHandler))
+
 	require.NoError(t, err)
 	require.NoError(t, adapter.Initialize(ctx))
 	principal := id.Principal("dcr-status-user@example.test")
@@ -1029,7 +1059,8 @@ func TestDiscoveryFailureAndRecoveryPersistAcrossNewPostgresAdapter(t *testing.T
 	restarted, err := postgres.NewAdapter(&ports.StorageConfig{
 		Backend:  "postgres",
 		Postgres: ports.PostgresConfig{ConnectionURL: sharedPostgres.ConnectionString(dbName)},
-	})
+	}, slog.New(slog.DiscardHandler))
+
 	require.NoError(t, err)
 	require.NoError(t, restarted.Initialize(ctx))
 	defer func() { require.NoError(t, restarted.Close(ctx)) }()
@@ -1200,7 +1231,8 @@ func TestDCRIssuerChangeRejectsStaleAndActiveSessions(t *testing.T) {
 
 	adapter, err := postgres.NewAdapter(&ports.StorageConfig{
 		Backend: "postgres", Postgres: ports.PostgresConfig{ConnectionURL: sharedPostgres.ConnectionString(dbName)},
-	})
+	}, slog.New(slog.DiscardHandler))
+
 	require.NoError(t, err)
 	require.NoError(t, adapter.Initialize(ctx))
 	defer func() { require.NoError(t, adapter.Close(ctx)) }()

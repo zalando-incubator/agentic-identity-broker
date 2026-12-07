@@ -1147,7 +1147,7 @@ func TestService_GrantConsent(t *testing.T) {
 		}
 
 		grant, err := svc.GrantConsent(ctx, req)
-		assert.ErrorIs(t, err, ErrInvalidScopes)
+		require.ErrorIs(t, err, ErrInvalidScopes)
 		assert.Nil(t, grant)
 	})
 
@@ -1170,7 +1170,7 @@ func TestService_GrantConsent(t *testing.T) {
 		}
 
 		grant, err := svc.GrantConsent(ctx, req)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Nil(t, grant)
 		assert.ErrorIs(t, err, ErrAgentNotFound)
 	})
@@ -1450,7 +1450,7 @@ func TestService_RevokeConsentForPrincipal(t *testing.T) {
 		// Different principal has no grant for this agent
 		err := svc.RevokeConsentForPrincipal(ctx, id.Principal("other@example.com"), agentID)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrGrantNotFound)
+		require.ErrorIs(t, err, ErrGrantNotFound)
 
 		// Original grant still exists
 		assert.Len(t, grantRepo.grants, 1)
@@ -2168,7 +2168,7 @@ func TestService_ValidateSubmission(t *testing.T) {
 
 		err := svc.ValidateSubmission(context.Background(), agent, grantedPS, activeSessionServiceIDs)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrUnconnectedServices)
+		require.ErrorIs(t, err, ErrUnconnectedServices)
 		assert.Contains(t, err.Error(), svcID2.String())
 	})
 
@@ -2191,7 +2191,7 @@ func TestService_ValidateSubmission(t *testing.T) {
 
 		err := svc.ValidateSubmission(context.Background(), agent, grantedPS, activeSessionServiceIDs)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrUnconnectedServices)
+		require.ErrorIs(t, err, ErrUnconnectedServices)
 		assert.Contains(t, err.Error(), svcID3.String())
 	})
 }
@@ -2269,7 +2269,7 @@ func TestService_VerifyAgentAccessUnavailableGrantReturnsNil(t *testing.T) {
 			}}
 			grant, err := NewService(nil, nil, repo, nil, nil, nil, nil).VerifyAgentAccess(context.Background(), id.Principal("user@example.com"), id.NewAgentID())
 			assert.Nil(t, grant)
-			assert.ErrorIs(t, err, tc.wantCause)
+			require.ErrorIs(t, err, tc.wantCause)
 			assert.Equal(t, 1, repo.findCalls)
 		})
 	}
@@ -2319,17 +2319,18 @@ func TestService_RevokeConsentUsesDeletedGrantWithoutLookup(t *testing.T) {
 			assert.Equal(t, 2, repo.deleteCalls)
 			assert.NotContains(t, repo.grants, deletedGrantID)
 			assert.Contains(t, repo.grants, unrelatedID)
-			assert.Equal(t, 1, bytes.Count(logs.Bytes(), []byte(`"msg":"grant revoked"`)))
+			assert.Equal(t, 1, bytes.Count(logs.Bytes(), []byte(`"event":"consent.grant.revoked"`)))
 			var record map[string]any
 			decoder := json.NewDecoder(&logs)
 			for decoder.More() {
 				record = nil
 				require.NoError(t, decoder.Decode(&record))
-				if record["action"] == "grant_revoked" {
+				if record["event"] == "consent.grant.revoked" {
 					break
 				}
 			}
-			assert.Equal(t, "grant_revoked", record["action"])
+			assert.Equal(t, "consent.grant.revoked", record["event"])
+			assert.NotContains(t, record, "action")
 			assert.Equal(t, string(principal), record["principal"])
 			assert.Equal(t, agentID.String(), record["agent_id"])
 			assert.Equal(t, deletedGrantID.String(), record["grant_id"])
@@ -2378,7 +2379,7 @@ func TestService_RevokeConsentFailureEmitsNoSuccess(t *testing.T) {
 			}
 			assert.Zero(t, repo.findCalls)
 			assert.Equal(t, 1, repo.deleteCalls)
-			assert.NotContains(t, logs.String(), `"action":"grant_revoked"`)
+			assert.NotContains(t, logs.String(), `"event":"consent.grant.revoked"`)
 		})
 	}
 }
@@ -2398,7 +2399,8 @@ func TestService_RevokeConsentAuditsDeletionWhenRefreshCleanupFails(t *testing.T
 	records := capture.JSONRecords(t)
 	require.Len(t, records, 1)
 	assert.Same(t, ctx, capture.contexts[0])
-	assert.Equal(t, "grant_deleted", records[0]["action"])
+	assert.Equal(t, "consent.grant.revoked", records[0]["event"])
+	assert.NotContains(t, records[0], "action")
 	assert.Equal(t, principal.String(), records[0]["principal"])
 	assert.Equal(t, agentID.String(), records[0]["agent_id"])
 	assert.Equal(t, grantID.String(), records[0]["grant_id"])
@@ -2563,11 +2565,11 @@ func newGrantAuditFixture(t *testing.T, repo ports.UserGrantRepository, logger *
 		},
 	}}}
 	psService := &mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{
-		firstPS: {ID: firstPS, ServiceScopes: []storage.ServiceScope{
+		firstPS: {ID: firstPS, Name: "First set", ServiceScopes: []storage.ServiceScope{
 			{ServiceID: firstService, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
 			{ServiceID: secondService, Scopes: []string{"write"}, RequirementType: storage.RequirementTypeOptional},
 		}},
-		secondPS: {ID: secondPS, ServiceScopes: []storage.ServiceScope{{ServiceID: firstService, RequirementType: storage.RequirementTypeOptional}}},
+		secondPS: {ID: secondPS, Name: "Second set", ServiceScopes: []storage.ServiceScope{{ServiceID: firstService, RequirementType: storage.RequirementTypeOptional}}},
 	}}
 	sessions := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{
 		id.NewSessionID(): {Principal: principal, ServiceID: firstService, EncryptedRefreshToken: []byte("refresh"), EncryptedAccessToken: []byte("PRIVATE_TOKEN_SENTINEL")},
@@ -2580,7 +2582,15 @@ func newGrantAuditFixture(t *testing.T, repo ports.UserGrantRepository, logger *
 			{PermissionSetID: firstPS, IncludedServiceIDs: []id.ServiceID{secondService, firstService}},
 		},
 	}
-	return NewService(agentRepo, nil, repo, sessions, &mockConsentRefreshRepo{}, psService, logger), request
+	providerRepo := &mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{
+		firstService: {ID: firstService, DisplayName: "Calendar"},
+	}}
+	refReader := &mockEventReferenceReader{
+		agents:         agentRepo.agents,
+		permissionSets: psService.permissionSets,
+		services:       providerRepo.services,
+	}
+	return NewService(agentRepo, nil, repo, sessions, &mockConsentRefreshRepo{}, psService, logger).WithEventReferenceReader(refReader), request
 }
 
 func grantAuditEntriesJSON(t *testing.T, entries []storage.GrantedPermissionSetEntry) any {
@@ -2592,9 +2602,9 @@ func grantAuditEntriesJSON(t *testing.T, entries []storage.GrantedPermissionSetE
 	return value
 }
 
-func assertGrantMutationAudit(t *testing.T, record map[string]any, action string, grant *storage.UserGrant) {
+func assertGrantMutationAudit(t *testing.T, record map[string]any, event string, grant *storage.UserGrant) {
 	t.Helper()
-	assert.Equal(t, action, record["action"])
+	assert.Equal(t, event, record["event"])
 	assert.Equal(t, string(grant.Principal), record["principal"])
 	assert.Equal(t, grant.AgentID.String(), record["agent_id"])
 	assert.Equal(t, grant.ID.String(), record["grant_id"])
@@ -2608,7 +2618,7 @@ func assertGrantMutationAudit(t *testing.T, record map[string]any, action string
 	}
 	assert.Equal(t, grantAuditEntriesJSON(t, grant.GrantedPermissionSets), record["granted_permission_sets"])
 	allowed := map[string]bool{
-		"time": true, "level": true, "msg": true, "action": true, "principal": true,
+		"time": true, "level": true, "msg": true, "event": true, "principal": true,
 		"agent_id": true, "grant_id": true, "valid_until": true, "created_at": true,
 		"updated_at": true, "granted_permission_sets": true,
 		"previous_observed_valid_until": true, "previous_observed_updated_at": true,
@@ -2691,11 +2701,11 @@ func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 			}
 			request.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
 			records := capture.JSONRecords(t)
-			assertGrantMutationAudit(t, records[0], "grant_created", creationSnapshot)
+			assertGrantMutationAudit(t, records[0], "consent.grant.created", creationSnapshot)
 			assert.NotContains(t, records[0], "previous_observed_valid_until")
 			assert.NotContains(t, records[0], "previous_observed_updated_at")
 			assert.NotContains(t, records[0], "previous_observed_granted_permission_sets")
-			assertGrantMutationAudit(t, records[1], "grant_updated", updateSnapshot)
+			assertGrantMutationAudit(t, records[1], "consent.grant.updated", updateSnapshot)
 			if before.ValidUntil == nil {
 				assert.Contains(t, records[1], "previous_observed_valid_until")
 				assert.Nil(t, records[1]["previous_observed_valid_until"])
@@ -2732,7 +2742,7 @@ func TestService_GrantConsentFailureEmitsNoLifecycleAudit(t *testing.T) {
 			grant, err := svc.GrantConsent(context.Background(), request)
 			require.Error(t, err)
 			if failure != "validation" {
-				assert.ErrorIs(t, err, cause)
+				require.ErrorIs(t, err, cause)
 			}
 			assert.Nil(t, grant)
 			assert.Empty(t, logs.String())
@@ -2765,7 +2775,7 @@ func TestService_RevokeConsentAuditRetainsOnlyDefensiveOperationalSnapshot(t *te
 	repo.deleted.ValidUntil = ptr.To(time.Now().Add(time.Hour))
 	var record map[string]any
 	for i, candidate := range capture.JSONRecords(t) {
-		if candidate["action"] == "grant_revoked" {
+		if candidate["event"] == "consent.grant.revoked" {
 			require.Nil(t, record, "grant revocation is audited once")
 			assert.Same(t, ctx, capture.contexts[i])
 			record = candidate
@@ -2773,7 +2783,8 @@ func TestService_RevokeConsentAuditRetainsOnlyDefensiveOperationalSnapshot(t *te
 	}
 	require.NotNil(t, record)
 	assert.Equal(t, "grant revoked", record["msg"])
-	assert.Equal(t, "grant_revoked", record["action"])
+	assert.Equal(t, "consent.grant.revoked", record["event"])
+	assert.NotContains(t, record, "action")
 	assert.Equal(t, before.Principal.String(), record["principal"])
 	assert.Equal(t, before.AgentID.String(), record["agent_id"])
 	assert.Equal(t, before.ID.String(), record["grant_id"])
@@ -2786,7 +2797,12 @@ func TestService_RevokeConsentAuditRetainsOnlyDefensiveOperationalSnapshot(t *te
 	require.NoError(t, err)
 	assert.True(t, !revokedAt.Before(revocationStarted) && !revokedAt.After(revocationFinished))
 	assert.Equal(t, revokedAt.UTC().Format(time.RFC3339Nano), record["revoked_at"])
-	assert.Len(t, record, 11, "revocation contains only its allowed operational fields and slog metadata")
+	assert.ElementsMatch(t, []any{
+		map[string]any{"type": "agent", "id": before.AgentID.String(), "display_name": "PRIVATE_PROFILE_SENTINEL"},
+		map[string]any{"type": "permission_set", "id": before.GrantedPermissionSets[0].PermissionSetID.String(), "display_name": "Second set"},
+		map[string]any{"type": "permission_set", "id": before.GrantedPermissionSets[1].PermissionSetID.String(), "display_name": "First set"},
+		map[string]any{"type": "service", "id": before.GrantedPermissionSets[0].IncludedServiceIDs[0].String(), "display_name": "Calendar"},
+	}, record["references"])
 	assert.NotContains(t, record, "actor")
 	assert.NotContains(t, record, "trace_id")
 	assert.Zero(t, repo.findCalls)

@@ -126,6 +126,23 @@ func TestStandaloneExtProcExamplesLoadWithExtProcLoader(t *testing.T) {
 				assert.Equal(t, "deny", cfg.Authorization.DefaultDecision)
 			},
 		},
+		{
+			name:         "extproc-grant-context.yaml",
+			relativePath: "examples/config/extproc-grant-context.yaml",
+			envVars: map[string]string{
+				"EXTPROC_OAUTH2_CLIENT_ID":          "delegation-extproc-client",
+				"EXTPROC_OAUTH2_CLIENT_SECRET":      "delegation-extproc-secret",
+				"EXTPROC_AUTHORIZATION_POLICY_PATH": policyPath,
+			},
+			assertConfig: func(t *testing.T, cfg *config.Config) {
+				t.Helper()
+				assert.True(t, cfg.Authorization.Enabled)
+				assert.True(t, cfg.GrantContext.Enabled)
+				assert.Equal(t, "https://identity-broker.example.com", cfg.GrantContext.PolicyDecisionPoint)
+				assert.Equal(t, 5*time.Second, cfg.GrantContext.RequestTimeout)
+				assert.Equal(t, 60*time.Second, cfg.GrantContext.MaxStaleness)
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -464,7 +481,7 @@ func TestLoadFromViper_Defaults(t *testing.T) {
 	assert.Equal(t, "text", cfg.Log.Format)
 	assert.False(t, cfg.OAuth2.TLS.InsecureSkipVerify)
 	assert.False(t, cfg.OAuth2.TLS.AllowHTTP)
-	assert.Equal(t, "", cfg.OAuth2.TLS.CaBundlePath)
+	assert.Empty(t, cfg.OAuth2.TLS.CaBundlePath)
 	assert.Equal(t, 5, cfg.CircuitBreaker.MaxFailures)
 	assert.Equal(t, 30*time.Second, cfg.CircuitBreaker.ResetTimeout)
 	assert.True(t, cfg.CircuitBreaker.Enabled, "circuit breaker should be enabled by default")
@@ -919,7 +936,7 @@ func TestLoadFromViper_TelemetryDefaults(t *testing.T) {
 	assert.Equal(t, 30*time.Second, cfg.Telemetry.Metrics.ExportInterval)
 	assert.True(t, cfg.Telemetry.Logs.Enabled)
 	assert.Equal(t, "grpc", cfg.Telemetry.Exporter.Protocol)
-	assert.Equal(t, "", cfg.Telemetry.Exporter.Endpoint)
+	assert.Empty(t, cfg.Telemetry.Exporter.Endpoint)
 	assert.Nil(t, cfg.Telemetry.Exporter.Headers)
 	assert.Equal(t, 10*time.Second, cfg.Telemetry.Exporter.Timeout)
 	assert.False(t, cfg.Telemetry.Exporter.Insecure)
@@ -1098,7 +1115,7 @@ func TestValidate_GRPCEndpointRejectsHTTPURL(t *testing.T) {
 		cfg.Telemetry.Exporter.Endpoint = endpoint
 
 		err := config.Validate(cfg)
-		assert.Error(t, err, "gRPC endpoint %q should be rejected", endpoint)
+		require.Error(t, err, "gRPC endpoint %q should be rejected", endpoint)
 		assert.Contains(t, err.Error(), "not an HTTP URL")
 	}
 }
@@ -1120,7 +1137,7 @@ func TestValidate_GRPCEndpointRejectsUnixDoubleSlash(t *testing.T) {
 	cfg.Telemetry.Exporter.Endpoint = "unix:///var/run/otel.sock"
 
 	err := config.Validate(cfg)
-	assert.Error(t, err, "gRPC endpoint unix://path should be rejected")
+	require.Error(t, err, "gRPC endpoint unix://path should be rejected")
 	assert.Contains(t, err.Error(), "unix:path format")
 }
 
@@ -1136,7 +1153,7 @@ func TestValidate_GRPCEndpointRejectsMixedCaseUnix(t *testing.T) {
 		cfg.Telemetry.Exporter.Endpoint = endpoint
 
 		err := config.Validate(cfg)
-		assert.Error(t, err, "gRPC endpoint %q with mixed-case unix: should be rejected", endpoint)
+		require.Error(t, err, "gRPC endpoint %q with mixed-case unix: should be rejected", endpoint)
 		assert.Contains(t, err.Error(), "lowercase")
 	}
 }

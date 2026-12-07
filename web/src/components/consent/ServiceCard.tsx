@@ -16,6 +16,7 @@ import { Badge } from '@design-system/components/primitives/Badge';
 import { Avatar } from '@design-system/components/primitives/Avatar';
 import { StatusIndicator } from '@design-system/components/data-display/StatusIndicator';
 import { Tooltip } from '@design-system/components/overlays/Tooltip';
+import { ServiceIcon } from '@components/services/ServiceIcon';
 
 interface ServiceCardProps {
   service: ThirdpartyService;
@@ -30,6 +31,8 @@ interface ServiceCardProps {
   isFirst?: boolean;
   /** Last row in stack — gets extra bottom padding to fill rounded corner */
   isLast?: boolean;
+  /** Requested by the client; its login lives in the requested-service group header */
+  isRequested?: boolean;
 }
 
 export function ServiceCard({
@@ -42,6 +45,7 @@ export function ServiceCard({
   inStack = false,
   isFirst = false,
   isLast = false,
+  isRequested = false,
 }: ServiceCardProps) {
   const serviceDisplayName =
     service.kind === 'scoped'
@@ -60,7 +64,11 @@ export function ServiceCard({
     service.kind === 'requirement' && service.connectionStatus === 'connected';
 
   // Requirement badge — matches PermissionSetCard style
-  const requirementBadge = service.requirementType ? (
+  const requirementBadge = isRequested ? (
+    <Badge variant="warning" size="sm" shape="rounded">
+      Asked for
+    </Badge>
+  ) : service.requirementType ? (
     <Badge
       variant={service.requirementType === 'mandatory' ? 'primary' : 'neutral'}
       size="sm"
@@ -74,12 +82,16 @@ export function ServiceCard({
     <Stack direction="row" gap="md" align="start">
       {/* Avatar */}
       <div className="flex-shrink-0">
-        <Avatar
-          src={service.logoUrl}
-          alt={`${serviceDisplayName} logo`}
-          initials={serviceDisplayName.charAt(0).toUpperCase()}
-          size="lg"
-          shape="rounded"
+        <ServiceIcon
+          iconSvg={service.kind === 'requirement' ? service.iconSvg : undefined}
+          className="h-12 w-12"
+          fallback={
+            <Avatar
+              initials={serviceDisplayName.charAt(0).toUpperCase()}
+              size="lg"
+              shape="rounded"
+            />
+          }
         />
       </div>
 
@@ -132,7 +144,7 @@ export function ServiceCard({
             onClick={() => onDelegate?.(service.serviceId)}
             disabled={isLoading}
             title="Connect to this service"
-            className="bg-success-primary hover:bg-success-hover text-white"
+            className="bg-success-hover hover:bg-success-dark text-white"
             data-testid="service-login-button"
           >
             Login

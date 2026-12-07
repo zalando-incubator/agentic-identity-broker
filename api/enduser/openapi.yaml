@@ -60,6 +60,18 @@ info:
     - **OAuth2 responses**: Follow RFC 6749 format (no data envelope)
     - **Date/Time format**: ISO 8601 (RFC3339) format, e.g., `2025-12-19T10:30:00Z`
 
+    ## Service Icons
+
+    Existing consent `data.services` entries can include `iconSvg`.
+    Session summaries can include `service_icon_svg`, including inherited detail fields and summary-returning refresh responses.
+    Each field contains the current service's exact accepted SVG source, not a URL or session snapshot.
+    The server omits absent source. Clients accept omission or null and replace stale icon metadata after a fresh response.
+    Existing authentication, ownership, filtering, error envelopes, and JSON cache rules remain unchanged. No shared/public caching is introduced.
+    Unauthenticated requests to these routes return the existing `401` error without SVG bytes. No separate image endpoint exists.
+    Use only URI-encoded source in `<img src="data:image/svg+xml;charset=utf-8,...">` with empty alt text.
+    Accepted source is not safe for inline SVG or active document embedding, including object, embed, or iframe.
+    Visible service names, original fallbacks, and controls remain available if an image is absent or fails.
+
     ## API Guidelines
 
     This API follows the Zalando RESTful API Guidelines with emphasis on:
@@ -89,7 +101,7 @@ info:
     - The header is additive only; no request or response body schema changes are introduced by this feature.
     - Emission is enabled by default and can be disabled only through `request_context.trace.response_enabled`.
 
-  version: 1.2.0
+  version: 2.1.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -117,6 +129,11 @@ tags:
     description: Server metadata discovery endpoint for OIDC compatibility (RFC 8414)
   - name: Third-Party Sessions
     description: OAuth2 session management with third-party services
+  - name: AuthZEN
+    description: |
+      AuthZEN 1.0 Policy Decision Point for delegation (ADR 048). Available whenever token
+      exchange is configured. The path names and snake_case members are defined by the AuthZEN
+      Authorization API 1.0 standard.
 paths:
   /health:
     get:
@@ -335,7 +352,7 @@ paths:
 
         - Service ID (UUID)
         - Service name (e.g., "Google Drive", "GitHub")
-        - Service logo URL
+        - Optional exact SVG source in `ServiceRequirementForUser.iconSvg`, not a logo URL
         - The OAuth2 permissions the agent can receive for the service, with human-readable descriptions. For a `require_all_scopes` requirement, this is the sorted, deduplicated union from this agent's assigned Permission Sets that cover that service.
 
         **Use Cases**:
@@ -344,6 +361,21 @@ paths:
         - Show available services and permissions
         - Help users make informed consent decisions
         - Link to governance and documentation
+
+        **Requested Services**:
+
+        With a valid `session_token`, `requested_service_ids` and
+        `requested_service_coverage` describe the services requested by virtual scopes in the
+        sealed authorization request. Both arrays are always present and are empty without
+        requested services. IDs and scope-to-service bindings are server-derived.
+        Save requires selection, required-scope coverage, usable baseline and usable contributions
+        from every selected covering permission set. Unselected unusable candidates do not block
+        Save. Login or refresh invalidates the snapshot; submission verifies fresh server state.
+
+        Icon source appears only on existing `data.services` entries and follows the same service filtering.
+        Permission-set service rows reuse this metadata. No extra icon catalog or SVG copies on permission-set scope records are added.
+        The server omits absent icons. Clients accept omitted or null values and discard stale source on fresh data.
+        Existing principal authentication applies. An unauthenticated request returns `401` without SVG bytes.
       operationId: getAgentDetail
       tags:
         - Consent
@@ -358,7 +390,8 @@ paths:
             decrypted token (agent_id, principal, original_url). For CIMD agents, also
             includes CIMD metadata (client_id_url, redirect_uri, verified_domain,
             requested_scopes, logo_uri). Present whenever the user arrived via an
-            OAuth2 authorization redirect.
+            OAuth2 authorization redirect. Empty or repeated values return 400 invalid_token;
+            only an absent parameter denotes standalone consent management.
           schema:
             type: string
             minLength: 1
@@ -371,10 +404,34 @@ paths:
               schema:
                 $ref: "#/components/schemas/GetAgentDetailResponse"
               examples:
+                requestedService:
+                  summary: Requested GitHub with complementary candidate coverage and unusable session
+                  value:
+                    data:
+                      agent:
+                        agentId: 550e8400-e29b-41d4-a716-446655440000
+                        displayName: Data Analysis Assistant
+                        description: Analyzes datasets using delegated services
+                      services: []
+                      requested_service_ids: [880e8400-e29b-41d4-a716-446655440010]
+                      requested_service_coverage:
+                        - service_id: 880e8400-e29b-41d4-a716-446655440010
+                          display_name: GitHub Production
+                          required_scopes: [repo, "user:email"]
+                          usability: unusable
+                          covering_permission_sets:
+                            - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
+                              supplied_required_scopes: [repo, "user:email"]
+                              usability: unusable
+                            - permission_set_id: 770e8400-e29b-41d4-a716-446655440003
+                              supplied_required_scopes: [repo]
+                              usability: unusable
                 agentWithServices:
                   summary: Agent with multiple services
                   value:
                     data:
+                      requested_service_ids: []
+                      requested_service_coverage: []
                       agent:
                         agentId: 550e8400-e29b-41d4-a716-446655440000
                         displayName: Data Analysis Assistant
@@ -386,6 +443,7 @@ paths:
                       services:
                         - serviceId: 11111111-1111-1111-1111-111111111111
                           serviceName: Google Drive
+                          iconSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg>'
                           requirementType: mandatory
                           requiredScopes:
                             - name: read:files
@@ -508,9 +566,11 @@ paths:
         - Use `session_token` query parameter to resume an OAuth2 authorization flow after consent
         - Applies to all agent modes: local, proxy, and CIMD
         - Token is a self-contained JWE carrying all authorization session claims (agent_id, principal, original_url, TTL) — no server-side session lookup is performed
-        - Returns HTTP 201 with `redirect_url` field containing the original authorization URL (with original `state`, `redirect_uri`, PKCE, and `client_id` parameters intact)
+        - Returns HTTP 201 with `redirect_url` containing the sealed original authorization URL (original `state`, `redirect_uri`, PKCE, and `client_id` intact) plus the same `session_token` JWE, without renewing its expiry
+        - Authorization re-entry independently verifies the request, principal, agent, expiry and scope-to-service bindings before code issuance or upstream redirect; the continuation token is never forwarded
         - Frontend must navigate to `redirect_url` using `window.location.href` to resume the OAuth2 flow
-        - Returns `400 Bad Request` with error code `session_expired` if the token is invalid or expired
+        - Returns `400 Bad Request` with error code `invalid_token` for empty, repeated or malformed tokens
+        - Returns `400 Bad Request` with error code `session_expired` if the token is expired
         - Returns `400 Bad Request` if the session agent does not match the agent in the URL path
         - Returns `403 Forbidden` if the session principal does not match the authenticated user
 
@@ -525,6 +585,11 @@ paths:
         - All scopes must be valid for the specified services
         - At least one scope required per service
         - Returns `400 Bad Request` with details if validation fails
+        - When sealed requested services exist, each must be selected, cover required scopes and
+          have a usable session for the submitted selection's effective provider scopes. This
+          check runs after existing structural validation and before any persistence. Failure
+          returns `400 requested service not satisfied`, leaves the grant and expiry unchanged,
+          and returns no `redirect_url`.
 
         **Use Cases**:
 
@@ -540,7 +605,7 @@ paths:
         - $ref: "#/components/parameters/AgentIdParam"
         - name: session_token
           in: query
-          description: "JWE authorization session token (FR-029). When present, the grant endpoint decrypts the token to resolve the redirect target. Returns 400 if the token is invalid or expired; 400 if the session agent does not match the requested agent; 403 if the session principal does not match the authenticated caller."
+          description: "JWE authorization session token (FR-029). When present, the grant endpoint decrypts the token to resolve the redirect target. Empty or repeated values return 400 invalid_token; only absence denotes standalone consent management. Returns 400 if the token is invalid or expired; 400 if the session agent does not match the requested agent; 403 if the session principal does not match the authenticated caller."
           required: false
           schema:
             type: string
@@ -615,7 +680,7 @@ paths:
                           - 880e8400-e29b-41d4-a716-446655440010
                       created_at: "2025-12-19T10:00:00Z"
                       updated_at: "2025-12-19T10:00:00Z"
-                    redirect_url: /oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&redirect_uri=https%3A%2F%2Fagent.example.com%2Fcb&response_type=code&state=abc123
+                    redirect_url: /oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&redirect_uri=https%3A%2F%2Fagent.example.com%2Fcb&response_type=code&state=abc123&session_token=SYNTHETIC_JWE
         "204":
           description: Grant revoked successfully (empty granted_permission_sets)
         "400":
@@ -635,6 +700,11 @@ paths:
                   value:
                     error: invalid request
                     message: "grant validation failed: permission set <permission_set_id> is not declared by the agent"
+                requestedServiceNotSatisfied:
+                  summary: Requested service is not covered or usable; no grant is written
+                  value:
+                    error: requested service not satisfied
+                    message: "requested services must be selected, cover required scopes and have a usable session: 880e8400-e29b-41d4-a716-446655440010"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -710,6 +780,10 @@ paths:
         - Reauthentication status and access-token expiry status
         - Number of agents depending on this session, derived only from grants owned by the authenticated session principal
         - Encryption status indicator
+        - Optional `service_icon_svg` with the current service's exact accepted source, not a session snapshot
+
+        Replacement or clearing appears after fresh service data. Absent source is omitted, not retained from an earlier response.
+        Existing principal authentication and ownership apply. An unauthenticated request returns `401` without SVG bytes.
 
       tags:
         - Third-Party Sessions
@@ -740,6 +814,7 @@ paths:
                     - id: 660e8400-e29b-41d4-a716-446655440001
                       service_id: 550e8400-e29b-41d4-a716-446655440000
                       service_display_name: GitHub
+                      service_icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg>'
                       token_type: Bearer
                       scope:
                         - repo
@@ -753,6 +828,95 @@ paths:
                       is_encrypted: true
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/third-party/sessions/{service}:
+    get:
+      summary: Get a service and the authenticated user's session
+      description: |
+        Resolves a current canonical ID or UUID and returns the service even when no session
+        exists (`session: null`). Unknown services return 404. Only dependent agents whose
+        grants belong to the authenticated principal are included. A definitively unusable
+        session has `requires_reauthentication: true`. This read never attempts a provider refresh or changes
+        grants. Refresh and terminate use the existing UUID-based session routes.
+        The legacy `GET /api/third-party/{serviceId}/session` remains UUID-only and returns
+        404 when no session exists.
+      operationId: getServiceSessionDetail
+      tags:
+        - Third-Party Sessions
+      security:
+        - preAuth: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          description: Current canonical ID or UUID of the third-party service.
+          schema:
+            type: string
+            maxLength: 128
+          example: github
+      responses:
+        "200":
+          description: Service detail, with a nullable session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceSessionDetailResponse"
+              examples:
+                noSession:
+                  summary: Known service with no session for the authenticated principal
+                  value:
+                    data:
+                      service:
+                        id: 880e8400-e29b-41d4-a716-446655440010
+                        canonical_id: github
+                        display_name: GitHub Production
+                        description: Repository access for delegated agents
+                        scope_url: https://broker.example.com/sessions/github
+                      session: null
+                      dependent_agents:
+                        - agent_id: 550e8400-e29b-41d4-a716-446655440000
+                          display_name: Data Analysis Assistant
+                activeSession:
+                  summary: Known service with an active session
+                  value:
+                    data:
+                      service:
+                        id: 880e8400-e29b-41d4-a716-446655440010
+                        canonical_id: github
+                        display_name: GitHub Production
+                        scope_url: https://broker.example.com/sessions/github
+                      session:
+                        id: 990e8400-e29b-41d4-a716-446655440001
+                        service_id: 880e8400-e29b-41d4-a716-446655440010
+                        service_display_name: GitHub Production
+                        token_type: Bearer
+                        scope: [repo, "user:email"]
+                        initiated_at: "2026-10-29T10:00:00Z"
+                        requires_reauthentication: false
+                        is_expired: false
+                        access_token_expired: false
+                        has_refresh_token: true
+                        dependent_agent_count: 0
+                        is_encrypted: true
+                        principal: alice@example.com
+                        access_token_expires_at: "2026-10-29T11:00:00Z"
+                        encryption_context:
+                          service_id: 880e8400-e29b-41d4-a716-446655440010
+                        created_at: "2026-10-29T10:00:00Z"
+                        updated_at: "2026-10-29T10:00:00Z"
+                      dependent_agents: []
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Unknown service
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: not_found
+                message: service not found
         "500":
           $ref: "#/components/responses/InternalError"
   /api/third-party/{serviceId}/oauth2/authorize:
@@ -774,8 +938,10 @@ paths:
         `/oauth2/authorize` endpoint. A successful provider callback returns
         to the validated `redirect_uri`. RFC 8693 recoverable session errors
         link to this GET with `redirect_uri` set to the configured public URL's
-        `/sessions` page. For example:
-        `https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions`.
+        `/sessions/<identifier>` service page, where the identifier is the service's
+        current canonical ID or its UUID when absent (20261106-141214-service-session-recovery-return).
+        For example:
+        `https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub`.
 
         The broker seals the principal, PKCE verifier, service ID, and return URI
         in JWE state. The return URI must have the configured public origin.
@@ -1010,6 +1176,8 @@ paths:
       description: |
         Returns detailed information about the user's session with a third-party service, including only agents with grants owned by the authenticated session principal that depend on this session.
         Used to populate the session card and termination warning dialog.
+        Inherited `service_icon_svg` is the current service's exact accepted source, not the source at session creation.
+        The server omits absent source. Existing principal authentication, ownership, and errors remain unchanged, including `401` without SVG bytes.
       tags:
         - Third-Party Sessions
       security:
@@ -1051,6 +1219,7 @@ paths:
                     principal: user@example.com
                     service_id: 550e8400-e29b-41d4-a716-446655440000
                     service_display_name: GitHub
+                    service_icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg>'
                     token_type: Bearer
                     initiated_at: "2025-12-20T10:30:00Z"
                     access_token_expires_at: "2025-12-20T11:30:00Z"
@@ -1156,6 +1325,8 @@ paths:
         grant. Unlike the transparent refresh performed during token exchange, this refreshes
         even when the current access token has not yet expired. Requires a stored refresh
         token that the provider has not rejected.
+        The returned summary uses current service metadata, including optional `service_icon_svg`, not a session snapshot.
+        Clearing the icon omits the property. Existing principal authentication and ownership apply, including `401` without SVG bytes.
       tags:
         - Third-Party Sessions
       security:
@@ -1180,6 +1351,21 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/UserSessionSummary"
+              example:
+                data:
+                  id: 660e8400-e29b-41d4-a716-446655440001
+                  service_id: 550e8400-e29b-41d4-a716-446655440000
+                  service_display_name: GitHub
+                  service_icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle fill="currentColor" cx="12" cy="12" r="8"/></svg>'
+                  token_type: Bearer
+                  scope: [repo, 'user:email']
+                  initiated_at: '2025-12-20T10:30:00Z'
+                  requires_reauthentication: false
+                  is_expired: false
+                  access_token_expired: false
+                  has_refresh_token: true
+                  dependent_agent_count: 3
+                  is_encrypted: true
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1290,21 +1476,59 @@ paths:
         Client ID Metadata Document (CIMD) when CIMD is enabled.
 
         **redirect_uri validation** (all modes):
-        - `redirect_uri` is matched against the agent's `redirect_uris`. For a CIMD `client_id`, it is matched against the fetched document's `redirect_uris`.
+        - For an opaque Agent client, `redirect_uri` is matched against the Agent's `redirect_uris`. A registered HTTPS host pattern may use `*` within subdomain labels; the wildcard never matches a dot, and the public suffix and effective registrable domain remain literal. Scheme, port, path, and query remain exact.
+        - For a CIMD `client_id`, web `redirect_uri` matching remains exact against the fetched document's `redirect_uris`. Private-use callbacks remain exact and must also be listed by the Agent.
         - Loopback `http` URIs match on any port.
-        - A private-use scheme URI such as `github-app://oauth/callback` matches only character for character. For a CIMD client, the agent's `redirect_uris` must also list it.
         - The broker never redirects to an unregistered `redirect_uri`.
 
         **Local/Hybrid Mode**:
-        When the broker acts as its own OAuth2 authorization server:
-        - If user has an active grant, redirects to `redirect_uri` with `code` and `state`
-        - If no active grant exists, redirects to the consent UI for user approval
-        - Supports PKCE (RFC 7636) with `code_challenge` and `code_challenge_method`
+        When the broker acts as its own OAuth2 authorization server, it uses the same
+        consent check as local human-category impersonation:
+        - A ready grant continues to authorization-code issuance.
+        - Missing, expired, or stale grants, unusable sessions for included services,
+          and missing, unusable, or scope-deficient mandatory services redirect the
+          browser to consent with sealed JWE state.
+        - A repository failure returns `server_error`, not a consent redirect.
+        - Supports PKCE (RFC 7636) with `code_challenge` and `code_challenge_method`.
 
         **Proxy Mode**:
         When proxying to an upstream OAuth2 server:
         - Redirects to the upstream authorization endpoint with PKCE parameters
         - Agent ID is embedded in the state token for callback correlation
+
+        **Virtual Service Scopes**:
+        - A virtual scope is `<server.enduser.public_url without trailing slash>/sessions/<identifier>`.
+          Recognition uses an exact, case-sensitive configured prefix, never the request Host.
+          The identifier is a lowercase canonical UUID or a canonical ID matching
+          `^[A-Za-z0-9._-]{1,128}$` that is not UUID-shaped. Empty identifiers, extra slashes,
+          query, fragment, percent-encoding and uppercase UUID forms under that prefix are malformed.
+          External-origin and case-variant lookalikes remain ordinary scopes.
+        - Each virtual scope requires a usable, grant-covered service for this request only,
+          without changing permanent agent requirements or selecting optional permission sets.
+          Virtual scopes are exempt from `allowed_scopes` but not service eligibility checks.
+        - After redirect validation, malformed, unknown or agent-ineligible services redirect
+          with `invalid_scope` and `requested service scope is not permitted`, preserving `state`.
+        - Uncovered services, insufficient required-scope coverage, missing or definitively unusable
+          sessions redirect to `/agents/{agent-id}?session_token=<JWE>`. The JWE seals requested
+          service IDs and scope-to-UUID bindings. Unverifiable transient usability of a selected
+          service instead redirects with `temporarily_unavailable`. Not selected takes precedence:
+          a service the grant does not select redirects to consent even when its usability is
+          unverifiable.
+        - When every requested service is satisfied, local issuance records the exact requested
+          scope forms; proxy authorization removes all virtual scopes upstream and omits an empty
+          scope parameter.
+        - Protected post-Save re-entry validates the same JWE's expiry, principal, agent and
+          original request (excluding only the continuation `session_token`), then re-resolves
+          every binding before issuance or upstream redirect. Identity reassignment returns
+          `302 invalid_scope` with `requested service scope is not permitted`.
+          Empty or repeated session_token values, or forged, malformed, expired or
+          request/principal/agent-mismatched context, return
+          `302 access_denied` with `authorization session is invalid or expired`.
+          Both use only the validated client callback and echo the request's original state;
+          state is omitted if absent. No code, PKCE material or JWE reaches that callback,
+          and no upstream call or fresh unbound resolution occurs on failure.
+          Redirect validation precedes continuation validation; invalid/unregistered callbacks
+          retain direct invalid-redirect handling. Re-entering consent preserves bindings/expiry.
 
         **Error Handling** (RFC 6749 §4.1.2.1):
 
@@ -1346,7 +1570,7 @@ paths:
           in: query
           required: true
           description: >
-            Callback URI to redirect to after authorization. Must be pre-registered: an https URI, a loopback http URI, or an allowlisted native-app private-use scheme URI (see redirect_uri validation).
+            Concrete callback URI to redirect to after authorization. It must match a pre-registered exact URI or valid Agent HTTPS host pattern, a loopback http URI, or an allowlisted native-app private-use scheme URI (see redirect_uri validation).
           schema:
             type: string
             format: uri
@@ -1359,9 +1583,23 @@ paths:
         - name: scope
           in: query
           required: false
-          description: Space-delimited list of requested OAuth2 scopes.
+          description: |
+            Space-delimited OAuth2 scopes, optionally including virtual service scopes.
+            Each named service is required for this request only. Virtual scopes are exempt
+            from the agent's allowed_scopes list and are never forwarded upstream.
           schema:
             type: string
+        - name: session_token
+          in: query
+          required: false
+          description: |
+            Opaque JWE for server-built post-Save continuation. The server independently
+            authenticates expiry, principal, agent, original request and scope-to-service
+            bindings. Empty or repeated values return 302 access_denied after redirect validation.
+            Consumed locally; never forwarded upstream or to the client callback.
+          schema:
+            type: string
+            minLength: 1
         - name: code_challenge
           in: query
           required: false
@@ -1473,6 +1711,47 @@ paths:
         credential headers such as `Authorization`, cookies, or proxy identity headers. The broker
         returns only `Content-Type`, `Cache-Control`, `Pragma`, and `WWW-Authenticate` from upstream
         responses. It never returns upstream cookies or arbitrary response headers.
+        ### Local Virtual Service Scope Issuance and Refresh
+        Local token-response `scope` and access-token JWT `scope` contain the same granted set,
+        including virtual scopes in their exact requested forms. Refresh may request only a
+        subset of the refresh token's scope; omitted scope uses all of it. Narrowing applies to
+        the new access token only: the successor refresh token keeps the original scope
+        (RFC 6749 §6), so a later refresh can request any originally granted scope again.
+        A refresh checks only the virtual scopes its `scope` parameter names, against current
+        service identity, eligibility, grant-derived effective provider scopes and session
+        usability. A refresh that names none performs no service check; token exchange checks
+        the service on every call.
+        Before rotation, widening returns `400 invalid_scope` with
+        `scope <scope> requires interactive authorization`. A definitively unsatisfied named
+        service returns `400 invalid_scope` with
+        `scope <scope> is no longer satisfied; interactive authorization required`. When several
+        virtual scopes are named and the failing one cannot be attributed (an unresolvable scope,
+        an undeclared permission set, or a grant that ended), the description is
+        `requested service scopes are no longer satisfied; interactive authorization required`.
+        Transient unverifiability of a selected service returns `500 server_error`; a named
+        service the grant no longer selects returns the definitive `400 invalid_scope`
+        even when its usability is unverifiable. None of these failures rotates
+        or revokes the refresh token. Existing revoked-grant `invalid_grant` and replay handling
+        retain precedence. A canonical-ID scope names whatever service holds that canonical ID
+        when the refresh names it; only UUID scopes are stable across renames.
+        `client_credentials` with a virtual scope returns `400 invalid_scope` with
+        `service scopes require a user authorization`.
+
+        ### Proxy Refresh
+        Before forwarding a refresh whose scope contains an exact configured
+        `<public-url>/sessions/` prefix, validate broker scope syntax, resolve the agent using
+        existing TokenGrantResolution and check current service existence and agent eligibility.
+        Malformed, unknown or ineligible broker scopes return `400 invalid_scope` with
+        `requested service scope is not permitted`. Agent, service or permission-set lookup
+        failures return `500 server_error`. Both failures make no upstream call and leave the
+        upstream refresh token unconsumed. Ordinary-only/external-lookalike scopes retain the
+        existing zero-added-I/O path. No provider-session usability or grant-coverage check runs.
+        The broker strips virtual scopes from the forwarded `scope` form field and omits
+        the field when empty. The upstream response and refresh rotation are preserved under
+        the existing response-header allowlist. No post-response service-usability veto is
+        applied; successful proxy refresh does not attest to broker-managed service usability.
+        Upstream token claims are never modified.
+
         ### Token Exchange Grant (RFC 8693)
         Exchange a token issued by the Upstream OAuth2 Server for a third-party OAuth2 token
         stored in the token vault.
@@ -1526,7 +1805,8 @@ paths:
           expired session without a stored refresh token, returns 400 `invalid_grant`. Its
           `error_uri` starts authorization for the resolved service at
           `<public URL>/api/third-party/{service-id}/oauth2/authorize` with an encoded
-          `<public URL>/sessions` return URI.
+          `<public URL>/sessions/<identifier>` return URI. The identifier is the resolved
+          service's current canonical ID, or UUID if it has no canonical ID.
         - When the provider rejects the stored refresh token with HTTP 4xx (except 429) and OAuth
           error `invalid_grant`, the broker returns 400 `invalid_grant` with the same
           service-specific `error_uri`. The stored tokens are left unchanged, and the rejection is
@@ -1543,6 +1823,13 @@ paths:
           return 401 `invalid_client`. Neither is a provider-session recovery request.
         - Descriptions are credential-free protocol summaries, not stable diagnostic identifiers.
           Clients use `error` and the optional `error_uri` to choose the recovery flow.
+
+        Recoverable errors after resource resolution also include the resolved service's current
+        virtual `scope`, in canonical form or UUID form without a canonical ID. This includes
+        missing, expired or empty grants, uncovered services, missing/unusable sessions and
+        insufficient stored scopes. Unknown resources, invalid credentials, policy denials and
+        server errors carry neither recovery scope nor action URI. The broker sends no
+        `WWW-Authenticate` header; gateways may copy the scope into their challenge.
 
         ### Token Exchange Grant (RFC 8693) — User Impersonation (local mode only)
         Mints a locally issued access token representing a subject user and attributing the acting
@@ -1574,38 +1861,65 @@ paths:
         resolved target agent's `allowed_scopes`; an empty target allow-list is unrestricted, and
         `offline` and `offline_access` are always permitted refresh-token scopes. An out-of-list
         non-reserved value returns `invalid_scope`. The normal local JWT and response carry non-empty granted scope.
+        Virtual service scopes are exempt from `allowed_scopes` and follow local issuance: after
+        the human consent check below, a human subject's virtual scope must name an existing service
+        eligible for the target and covered by the subject's grant with a usable session. A covered
+        service without a usable session already fails that consent check with `400 invalid_grant`.
+        Malformed, unknown, ineligible or unsatisfied service scopes return `400 invalid_scope`; lookup failure or
+        unverifiable usability returns `500 server_error`. An agent subject with a virtual scope
+        returns `400 invalid_scope` (`service scopes require a user authorization`). Granted
+        virtual scopes appear in their requested form.
         Signed credentials are validated for signature, issuer, audience, expiry, and not-before
         before a CEL authorization predicate decides the request. Bare suffixes and suffixes matching
         neither identifier form return `invalid_request`; a well-formed UUID or canonical-ID suffix
         whose target is unknown returns `invalid_target`.
         No-match precedence is `access_denied` > `invalid_request` > `invalid_client`.
 
-        After a rule authorizes a human-category request, the broker requires an active user
-        delegation for the extracted subject and target agent. A missing or expired delegation returns `403 access_denied`
-        with the existing RFC 6749 `error_uri` response member set to the authenticated user's
-        target-agent consent page. The response intentionally does not distinguish a missing delegation
-        from an expired one. An unverified subject has no exemption; a delegation lookup failure returns
-        `500 server_error` without `error_uri`.
+        After a rule authorizes a human-category request, the broker checks the extracted
+        subject and resolved target agent with the same consent criteria as
+        local `/oauth2/authorize`. Missing, expired, or stale grants require consent.
+        So does a missing or unusable session for an included service, or a missing,
+        unusable, or scope-deficient mandatory service. The denial is terminal
+        `400 invalid_grant` (RFC 6749 §5.2) with body `error_uri` set to
+        `<public URL>/agents/{target-agent-UUID}`. The response has no
+        `WWW-Authenticate` header: the token endpoint is not an RFC 6750 protected
+        resource, so the recovery URI travels only in the body.
+        The body does not disclose which consent condition failed. Repository failures
+        return `500 server_error` without `error_uri`. Unlike the browser flow,
+        impersonation returns no JWE consent redirect.
+
+        End-User API 2.0.0 changes two human impersonation outcomes. A missing or
+        expired delegation, previously `403 access_denied`, now returns this
+        `400 invalid_grant`. Requests that previously minted with an active agent-level
+        grant but incomplete browser consent receive the same denial. Clients must open
+        `error_uri`, complete the user action, and retry. The endpoint and request
+        parameters are unchanged. Other grant types and third-party token-vault exchange
+        retain their existing behavior.
 
         #### Agent subjects
         Each impersonation rule lists accepted `allowed_subject_categories`: `human`, `agent`,
         or both. Omission means `[human]`. No request parameter selects the category. A request
-        is agent-category only when the rule's subject role is signed, its credential verifies,
-        and its raw string `sub` is byte-for-byte equal to the canonical UUID of the target
-        selected by `audience`. Every other request is human-category, including every unsigned
-        (`verification: none`) subject. Aliases, display names, other agents' UUIDs and different
-        UUID spelling do not qualify. All configured principal extractions must still succeed;
-        an eligible agent's represented subject is the target UUID, not necessarily the extracted principal.
+        is agent-category when its raw string `sub` equals the target's canonical UUID
+        byte-for-byte and either its signed subject credential verifies or its unsigned
+        (`verification: none`) subject is covered by a rule predicate binding
+        `subject_token.sub`.
+        Aliases and different UUID spellings do not qualify. A signed subject, or a
+        predicate-bound unsigned subject, whose raw `sub` or extracted principal is
+        another registered agent's canonical UUID is rejected without human consent
+        lookup. All configured principal extractions must still succeed; an eligible
+        agent's represented subject is the target UUID, not necessarily the extracted principal.
 
         A category-ineligible rule falls through. No match returns the existing generic
-        `403 access_denied` (`impersonation not permitted`) without `error_uri`. Signed exact
-        equality on human-only or omitted-category rules is ineligible even with active same-text
-        human delegation. Eligible, CEL-authorized agents need no delegation, never return a
-        consent-required `error_uri`, and create no grant or session. Human delegation denials
+        `403 access_denied` (`impersonation not permitted`) without `error_uri`.
+        Signed exact equality on human-only or omitted-category
+        rules is ineligible even with active same-text human delegation. Eligible,
+        CEL-authorized agents need no human consent, never return a consent-required
+        `error_uri`, and create no grant or session. Human consent denials
         remain terminal and are never retried as agents.
 
-        Agent tokens have reserved `sub` and `agent_id` equal to the target UUID and existing
-        `act` (`iss`: verified actor issuer, `sub`: extracted actor). No category claim is added.
+        Agent tokens have reserved `sub` and `agent_id` equal to the target UUID and
+        existing `act` (`iss`: verified actor issuer, `sub`: extracted actor). No category
+        claim is added.
         `token_claims_expression` cannot override those reserved identities. Subject email
         extraction is not evaluated and no credential-derived email is supplied; output email
         remains policy-owned. Issuer, signing, lifetime, scope and audience policy are unchanged.
@@ -1730,11 +2044,13 @@ paths:
                   client_secret: "secret-xyz"
       responses:
         "200":
-          description: Successful token exchange or authorization code exchange
+          description: Successful token exchange, authorization code exchange, refresh, or client credentials grant
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TokenExchangeResponse"
+                anyOf:
+                  - $ref: "#/components/schemas/TokenExchangeResponse"
+                  - $ref: "#/components/schemas/OAuth2TokenResponse"
               examples:
                 success:
                   summary: Successful Token Exchange Response
@@ -1758,6 +2074,22 @@ paths:
                     token_type: "Bearer"
                     issued_token_type: "urn:ietf:params:oauth:token-type:access_token"
                     expires_in: 3600
+                local_service_scope:
+                  summary: Locally issued scopes match the signed JWT scope claim
+                  value:
+                    access_token: SYNTHETIC_LOCAL_JWT
+                    token_type: Bearer
+                    expires_in: 3600
+                    refresh_token: SYNTHETIC_REFRESH_2
+                    scope: "openid offline_access https://broker.example.com/sessions/github"
+                narrowed_local_refresh:
+                  summary: Narrowed access token; the successor refresh token keeps the original scope
+                  value:
+                    access_token: SYNTHETIC_NARROWED_JWT
+                    token_type: Bearer
+                    expires_in: 3600
+                    refresh_token: SYNTHETIC_REFRESH_3
+                    scope: "openid offline_access"
                 impersonation_success:
                   summary: Successful Impersonation Response
                   value:
@@ -1767,7 +2099,7 @@ paths:
                     expires_in: 3600
                     scope: "read"
         "400":
-          description: Bad Request - Invalid parameters, malformed CIMD assertion parameters, invalid tokens, or no valid session
+          description: Bad Request - Invalid parameters, malformed CIMD assertion parameters, invalid tokens, no valid session, or human impersonation consent not ready
           content:
             application/json:
               schema:
@@ -1793,18 +2125,40 @@ paths:
                   value:
                     error: "invalid_grant"
                     error_description: "User session is unavailable. Please re-authenticate."
-                    error_uri: "https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions"
+                    error_uri: "https://broker.example.com/api/third-party/880e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub"
+                    scope: "https://broker.example.com/sessions/github"
                 refresh_rejected:
                   summary: Provider rejected the stored refresh token
                   value:
                     error: "invalid_grant"
                     error_description: "User session is unavailable. Please re-authenticate."
-                    error_uri: "https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions"
+                    error_uri: "https://broker.example.com/api/third-party/880e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub"
+                    scope: "https://broker.example.com/sessions/github"
+                refresh_scope_widening:
+                  summary: Local refresh cannot add or restore a removed virtual scope; token is not consumed
+                  value:
+                    error: invalid_scope
+                    error_description: "scope https://broker.example.com/sessions/github requires interactive authorization"
+                refresh_service_unsatisfied:
+                  summary: Local refresh recheck failed; token is not consumed
+                  value:
+                    error: invalid_scope
+                    error_description: "scope https://broker.example.com/sessions/github is no longer satisfied; interactive authorization required"
+                userless_service_scope:
+                  summary: Client credentials cannot request service scopes
+                  value:
+                    error: invalid_scope
+                    error_description: service scopes require a user authorization
                 missing_upstream_client_id:
                   summary: Agent has no upstream client_id (proxy mode)
                   value:
                     error: "invalid_client"
                     error_description: "agent has no upstream client_id configured; proxy-mode OAuth2 flows require client_id"
+                proxy_service_scope_rejected:
+                  summary: Proxy refresh rejected before any upstream call
+                  value:
+                    error: invalid_scope
+                    error_description: requested service scope is not permitted
                 impersonation_invalid_scope:
                   summary: Impersonation - requested scope not permitted for target
                   value:
@@ -1815,6 +2169,16 @@ paths:
                   value:
                     error: "invalid_request"
                     error_description: "resource must not be present for impersonation"
+                impersonation_consent_required:
+                  summary: Impersonation - human consent is not ready
+                  description: >-
+                    Terminal denial for a missing, expired, or stale grant, an included
+                    service without a usable session, or a mandatory service without a
+                    usable session or sufficient scopes.
+                  value:
+                    error: "invalid_grant"
+                    error_description: "User authorization is insufficient. Please re-consent."
+                    error_uri: "https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"
         "401":
           description: Unauthorized - Invalid client authentication (client_assertion or client credentials)
           content:
@@ -1855,6 +2219,7 @@ paths:
                     error: "access_denied"
                     error_description: "User authorization is insufficient. Please re-consent."
                     error_uri: "https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"
+                    scope: "https://broker.example.com/sessions/github"
                 impersonation_access_denied:
                   summary: Impersonation - no rule permits the request
                   value:
@@ -1870,14 +2235,8 @@ paths:
                   value:
                     error: "access_denied"
                     error_description: "agent-subject tokens cannot be exchanged for third-party service tokens"
-                impersonation_consent_required:
-                  summary: Impersonation - user delegation required
-                  value:
-                    error: "access_denied"
-                    error_description: "user delegation is required before impersonation"
-                    error_uri: "https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"
         "500":
-          description: Internal Server Error
+          description: Internal Server Error; consent-check repository failures have no recovery URI
           content:
             application/json:
               schema:
@@ -1888,6 +2247,14 @@ paths:
                   value:
                     error: "server_error"
                     error_description: "An unexpected error occurred"
+                proxy_service_scope_lookup_failed:
+                  summary: Proxy refresh service-scope lookup failed before any upstream call
+                  value:
+                    error: server_error
+                service_usability_unverifiable:
+                  summary: Local refresh service usability cannot be verified; token is not consumed
+                  value:
+                    error: server_error
                 cimd_dependency_failure:
                   summary: CIMD metadata or key set unavailable
                   value:
@@ -2657,11 +3024,16 @@ paths:
         **Mode-specific behavior**:
         - `proxy` mode: `issuer` is the broker's own public URL. `jwks_uri` points to the
           broker's `/oauth2/jwks.json` endpoint, which republishes upstream keys.
-        - `local` mode: `issuer` is the broker's own public URL. `jwks_uri` points to the
-          broker's `/oauth2/jwks.json` endpoint, which serves locally-generated signing keys.
-        - `hybrid` mode: `issuer` is the broker's public URL. `jwks_uri` points to the
-          broker's `/oauth2/jwks.json` endpoint (union of local and upstream keys). The
-          metadata reflects the union of capabilities for both proxy and local grant types.
+        - `local` mode: `issuer` uses `oauth2_authorization_server.local.issuer_uri`
+          when configured; otherwise it uses `server.enduser.public_url`. `jwks_uri`
+          points to the issuer's `/oauth2/jwks.json`, which serves locally generated keys.
+        - `hybrid` mode: `issuer` follows the same rule as local mode. `jwks_uri`
+          points to the issuer's `/oauth2/jwks.json` (union of local and upstream keys).
+          Metadata reflects both grant strategies.
+
+        In every mode, the authorization, token, and JWKS endpoint URLs use the issuer
+        as their base. Consent links and AuthZEN metadata use `server.enduser.public_url`
+        independently of `oauth2_authorization_server.local.issuer_uri`.
 
         **Caching**: Responses include `Cache-Control: public, max-age=3600` to allow
         clients to cache metadata for 1 hour.
@@ -2714,6 +3086,282 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OAuth2Error"
+  /.well-known/authzen-configuration:
+    get:
+      summary: AuthZEN Policy Decision Point metadata
+      description: |
+        Returns the AuthZEN 1.0 PDP metadata. `policy_decision_point` is
+        `server.enduser.public_url` without a trailing slash; consumers must compare it exactly
+        with their expected identifier before sending credentials. A distinct
+        `oauth2_authorization_server.local.issuer_uri` does not change this PDP or
+        `access_evaluation_endpoint`. Batch and search endpoints
+        are not supported and are therefore omitted. Available only when token exchange is
+        configured; otherwise this path returns 404. A supplied `X-Request-ID` is echoed on the
+        200 response; the routing 404 does not echo it.
+      operationId: getAuthZENConfiguration
+      tags:
+        - AuthZEN
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/AuthZENRequestIdHeader"
+      responses:
+        "200":
+          description: PDP metadata
+          headers:
+            Cache-Control:
+              description: |
+                `max-age=3600`, or `no-store` when the response carries a request-specific
+                `traceresponse` header.
+              schema:
+                type: string
+                example: "max-age=3600"
+            Vary:
+              description: Always `X-Request-ID`, because the response echoes the supplied request identifier.
+              schema:
+                type: string
+                example: X-Request-ID
+            X-Request-ID:
+              $ref: "#/components/headers/AuthZENRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthZENConfiguration"
+              example:
+                policy_decision_point: https://broker.example.com
+                access_evaluation_endpoint: https://broker.example.com/access/v1/evaluation
+        "404":
+          description: Token exchange is not configured.
+  /access/v1/evaluation:
+    post:
+      summary: AuthZEN Access Evaluation for a user delegation
+      description: |
+        Evaluates whether the verified user's delegation to the agent identified by the subject
+        token covers one protected resource. The evaluation uses the same authoritative resolution
+        as RFC 8693 token exchange (subject and caller validation, the unchanged
+        `token_exchange.authorization.cel.expression` with
+        `request.grant_type = urn:ietf:params:oauth:grant-type:token-exchange` and an empty
+        `request.scope`, resource normalization and grant authorization) but never reads or
+        refreshes a provider session and never returns a credential. The caller-policy result
+        therefore equals that of an exchange without `scope`; a policy that conditions on
+        `request.scope` must treat the empty scope deliberately (ADR 048 §2).
+
+        - A permit returns `decision: true` with a Grant Context and
+          `Cache-Control: private, max-age=<0..60>`, bounded by the grant expiry.
+        - A grant denial returns `decision: false` with the diagnostic code and the consent URL.
+        - Request, authentication, caller-policy and dependency failures return an
+          `ErrorResponse` and never a decision.
+
+        Unknown request members, including AuthZEN `properties` and other `context` members, are
+        ignored as required by the AuthZEN 1.0 HTTPS binding; the supported values below are
+        required exactly. The body is limited to 64 KiB. Every non-permit response from the
+        evaluation handler is `Cache-Control: no-store`, and a supplied `X-Request-ID` is echoed
+        on every handler response. The 404 returned when token exchange is not configured comes
+        from routing and carries neither header.
+      operationId: evaluateAccess
+      tags:
+        - AuthZEN
+      security:
+        - ClientAssertion: []
+      parameters:
+        - $ref: "#/components/parameters/AuthZENRequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccessEvaluationRequest"
+            examples:
+              permitRequest:
+                summary: Evaluate Alice's delegation to the repository API
+                value:
+                  subject:
+                    type: urn:ietf:params:oauth:token-type:jwt
+                    id: eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhbGljZUBleGFtcGxlLmNvbSJ9.c2lnbmF0dXJl
+                  action:
+                    name: urn:ietf:params:oauth:grant-type:token-exchange
+                  resource:
+                    type: protected_resource
+                    id: https://api.example.com/repos
+                  context:
+                    agent: 550e8400-e29b-41d4-a716-446655440000
+      responses:
+        "200":
+          description: A permit or a delegation denial
+          headers:
+            Cache-Control:
+              description: "`private, max-age=<0..60>` for a permit, `no-store` for a denial"
+              schema:
+                type: string
+            X-Request-ID:
+              $ref: "#/components/headers/AuthZENRequestId"
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AccessEvaluationPermit"
+                  - $ref: "#/components/schemas/AccessEvaluationDenial"
+              examples:
+                permit:
+                  summary: Permit with canonical IDs
+                  value:
+                    decision: true
+                    context:
+                      subject:
+                        id: alice@example.com
+                      agent:
+                        id: 550e8400-e29b-41d4-a716-446655440000
+                        canonical_id: data-assistant
+                      resource:
+                        service_id: 880e8400-e29b-41d4-a716-446655440010
+                        canonical_id: repo-api
+                        resource_uri: https://api.example.com/repos
+                        scopes: ["read:repo"]
+                      grant:
+                        id: 990e8400-e29b-41d4-a716-446655440020
+                        updated_at: "2026-10-26T09:59:00Z"
+                        valid_until: "2026-10-26T10:30:00Z"
+                      permission_sets:
+                        - id: 770e8400-e29b-41d4-a716-446655440001
+                          canonical_id: repo-reader
+                          services:
+                            - id: 880e8400-e29b-41d4-a716-446655440010
+                              canonical_id: repo-api
+                              scopes: ["read:repo"]
+                permitWithoutCanonicalIds:
+                  summary: Permit where no canonical IDs are configured (members omitted)
+                  value:
+                    decision: true
+                    context:
+                      subject:
+                        id: alice@example.com
+                      agent:
+                        id: 550e8400-e29b-41d4-a716-446655440000
+                      resource:
+                        service_id: 880e8400-e29b-41d4-a716-446655440010
+                        resource_uri: https://api.example.com/repos
+                        scopes: ["read:repo"]
+                      grant:
+                        id: 990e8400-e29b-41d4-a716-446655440020
+                        updated_at: "2026-10-26T09:59:00Z"
+                      permission_sets:
+                        - id: 770e8400-e29b-41d4-a716-446655440001
+                          services:
+                            - id: 880e8400-e29b-41d4-a716-446655440010
+                              scopes: ["read:repo"]
+                permitExpiringSoon:
+                  summary: >-
+                    Permit whose grant expires in 15 seconds; the response carries
+                    `Cache-Control: private, max-age=15` instead of the 60-second cap
+                  value:
+                    decision: true
+                    context:
+                      subject:
+                        id: alice@example.com
+                      agent:
+                        id: 550e8400-e29b-41d4-a716-446655440000
+                      resource:
+                        service_id: 880e8400-e29b-41d4-a716-446655440010
+                        resource_uri: https://api.example.com/repos
+                        scopes: ["read:repo"]
+                      grant:
+                        id: 990e8400-e29b-41d4-a716-446655440020
+                        updated_at: "2026-10-26T09:59:00Z"
+                        valid_until: "2026-10-26T10:00:15Z"
+                      permission_sets:
+                        - id: 770e8400-e29b-41d4-a716-446655440001
+                          services:
+                            - id: 880e8400-e29b-41d4-a716-446655440010
+                              scopes: ["read:repo"]
+                denyGrantMissing:
+                  summary: No active grant; the user can consent at the URL
+                  value:
+                    decision: false
+                    context:
+                      reason_admin:
+                        code: grant_missing
+                      reason_user:
+                        consent_url: https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000
+        "400":
+          description: |
+            Malformed or oversized body, missing or unsupported member, invalid or expired
+            subject token, an agent-subject token (ADR 045), `context.agent` mismatch, or
+            unregistered resource.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/AuthZENNoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/AuthZENRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                badRequestIdentitySubject:
+                  value:
+                    error: invalid_request
+                    message: invalid access evaluation request
+                badRequestAgentMismatch:
+                  value:
+                    error: invalid_request
+                    message: invalid access evaluation request
+        "401":
+          description: |
+            Missing, invalid or expired client assertion. `WWW-Authenticate: Bearer`, with
+            `error="invalid_token"` for an invalid credential.
+          headers:
+            WWW-Authenticate:
+              schema:
+                type: string
+                example: 'Bearer error="invalid_token"'
+            Cache-Control:
+              $ref: "#/components/headers/AuthZENNoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/AuthZENRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                unauthorizedMissingAssertion:
+                  value:
+                    error: unauthorized
+                    message: client authentication required
+        "403":
+          description: The token-exchange caller policy rejects the gateway or resource.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/AuthZENNoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/AuthZENRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                forbiddenCallerPolicy:
+                  value:
+                    error: forbidden
+                    message: caller is not authorized for access evaluation
+        "404":
+          description: |
+            Token exchange is not configured. Returned by routing, so it carries neither
+            `Cache-Control: no-store` nor the echoed `X-Request-ID`.
+        "500":
+          description: Configuration or dependency failure. Never a decision.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/AuthZENNoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/AuthZENRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                serverError:
+                  value:
+                    error: server_error
+                    message: access evaluation failed
 components:
   securitySchemes:
     SessionAuth:
@@ -2732,7 +3380,9 @@ components:
       type: http
       scheme: bearer
       description: |
-        Gateway client assertion validated via CEL expression for machine-facing approval endpoints.
+        Gateway client assertion validated via CEL expression for machine-facing approval endpoints
+        and for AuthZEN Access Evaluation (the token-exchange client-assertion trust anchor and the
+        unchanged token-exchange caller policy).
     PrincipalHeader:
       type: apiKey
       in: header
@@ -2771,6 +3421,13 @@ components:
         type: string
         format: uuid
       example: 550e8400-e29b-41d4-a716-446655440000
+    AuthZENRequestIdHeader:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: AuthZEN request identifier. Echoed unchanged on every response.
+      schema:
+        type: string
     TraceparentHeader:
       name: traceparent
       in: header
@@ -2778,7 +3435,213 @@ components:
       description: W3C Trace Context propagation header.
       schema:
         type: string
+  headers:
+    AuthZENRequestId:
+      description: The supplied request identifier, echoed. Absent when none was supplied.
+      schema:
+        type: string
+    AuthZENNoStore:
+      description: Every non-permit evaluation response is `no-store`; it is never cached.
+      schema:
+        type: string
+        enum: [no-store]
   schemas:
+    AuthZENConfiguration:
+      type: object
+      required: [policy_decision_point, access_evaluation_endpoint]
+      additionalProperties: false
+      properties:
+        policy_decision_point:
+          type: string
+          format: uri
+          example: https://broker.example.com
+        access_evaluation_endpoint:
+          type: string
+          format: uri
+          example: https://broker.example.com/access/v1/evaluation
+    AccessEvaluationRequest:
+      type: object
+      required: [subject, action, resource]
+      description: Unknown members are ignored (AuthZEN 1.0 HTTPS binding).
+      properties:
+        subject:
+          type: object
+          required: [type, id]
+          properties:
+            type:
+              type: string
+              enum: ["urn:ietf:params:oauth:token-type:jwt"]
+            id:
+              type: string
+              minLength: 1
+              description: Signed subject JWT. Never echoed or logged.
+        action:
+          type: object
+          required: [name]
+          properties:
+            name:
+              type: string
+              enum: ["urn:ietf:params:oauth:grant-type:token-exchange"]
+        resource:
+          type: object
+          required: [type, id]
+          properties:
+            type:
+              type: string
+              enum: [protected_resource]
+            id:
+              type: string
+              format: uri
+              description: Protected-resource URI, normalized as in token exchange.
+        context:
+          type: object
+          properties:
+            agent:
+              type: string
+              format: uuid
+              description: |
+                Optional consistency anchor. Must equal the agent resolved from the verified subject
+                token; a mismatch returns 400 before any grant is read.
+    AccessEvaluationPermit:
+      type: object
+      required: [decision, context]
+      properties:
+        decision:
+          type: boolean
+          enum: [true]
+        context:
+          $ref: "#/components/schemas/GrantContext"
+    AccessEvaluationDenial:
+      type: object
+      required: [decision, context]
+      properties:
+        decision:
+          type: boolean
+          enum: [false]
+        context:
+          type: object
+          required: [reason_admin, reason_user]
+          properties:
+            reason_admin:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  enum:
+                    - grant_missing
+                    - grant_expired
+                    - grant_empty
+                    - grant_permission_set_undeclared
+                    - grant_permission_set_missing
+                    - grant_service_omitted
+                    - grant_service_definition_missing
+                    - grant_service_requirement_excluded
+                    - grant_scope_intersection_empty
+            reason_user:
+              type: object
+              required: [consent_url]
+              properties:
+                consent_url:
+                  type: string
+                  format: uri
+                  example: https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000
+    GrantEntityRef:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        canonical_id:
+          type: string
+          minLength: 1
+          description: Omitted when unset; never null.
+    GrantContext:
+      type: object
+      description: Credential-free grant context. Optional members are omitted when unset, never null.
+      required: [subject, agent, resource, grant, permission_sets]
+      properties:
+        subject:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+              minLength: 1
+              description: Verified principal
+        agent:
+          $ref: "#/components/schemas/GrantEntityRef"
+        resource:
+          type: object
+          required: [service_id, resource_uri, scopes]
+          properties:
+            service_id:
+              type: string
+              format: uuid
+              description: Resolved service UUID
+            canonical_id:
+              type: string
+              minLength: 1
+              description: Omitted when unset
+            resource_uri:
+              type: string
+              format: uri
+              description: Normalized URI
+            scopes:
+              type: array
+              items:
+                type: string
+              description: Effective scopes after the agent's scope ceiling, sorted
+        grant:
+          type: object
+          required: [id, updated_at]
+          properties:
+            id:
+              type: string
+              format: uuid
+            updated_at:
+              type: string
+              format: date-time
+            valid_until:
+              type: string
+              format: date-time
+              description: Omitted when the grant does not expire
+        permission_sets:
+          type: array
+          minItems: 1
+          description: Grant order
+          items:
+            type: object
+            required: [id, services]
+            properties:
+              id:
+                type: string
+                format: uuid
+              canonical_id:
+                type: string
+                minLength: 1
+                description: Omitted when unset
+              services:
+                type: array
+                description: |
+                  Grant-included services, in grant order. Scopes are this permission set's
+                  contributions, not the effective ceiling; `[]` when it defines none.
+                items:
+                  type: object
+                  required: [id, scopes]
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    canonical_id:
+                      type: string
+                      minLength: 1
+                      description: Omitted when unset
+                    scopes:
+                      type: array
+                      items:
+                        type: string
     HealthResponse:
       type: object
       required:
@@ -3019,12 +3882,6 @@ components:
           type: string
           description: Human-readable service name
           example: Google Drive
-        logoUrl:
-          type: string
-          format: uri
-          nullable: true
-          description: Optional URL to service's logo or icon
-          example: https://cdn.example.com/services/google-drive.png
         scopes:
           type: array
           items:
@@ -3047,8 +3904,31 @@ components:
           nullable: true
           description: Human-readable description of scope permissions
           example: Read user profile information
+    ServiceIconSvg:
+      type: string
+      nullable: true
+      minLength: 1
+      description: |
+        Current service's exact accepted SVG source, not a URL, path, or data URI.
+        Non-null source is valid UTF-8 and contains 1–65536 bytes after JSON decoding.
+        The server omits absent source. Clients accept omission or null and replace previous metadata on fresh responses.
+        OpenAPI character-length keywords do not enforce the byte bound or the Admin API's semantic XML validation.
+        Accepted source preserves ordinary visual SVG features and can contain inactive external references.
+        Named upload rejections do not certify complete CSS, reference, animation, or arbitrary document safety.
+
+        Render only as URI-encoded exact source in `<img src="data:image/svg+xml;charset=utf-8,...">` with empty alt text.
+        SVG image mode prevents referenced external loads. The broker never fetches icon references.
+        Never insert the source into the page DOM or use object, embed, iframe, or SVG document delivery.
+        Keep the visible service name, original fallback, and usable controls if the image is absent or fails.
+        A changed source retries the image without a full page reload. Clearing source restores the original fallback.
+        No image endpoint, revision token, new cache lifetime, or public/shared cache is added.
+        Existing authenticated JSON controls receipt of bytes, not reuse by an authorized client who copies them.
+        The byte bound is an input limit, not a browser rendering-resource budget.
+      example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg>'
+
     ServiceRequirementForUser:
       type: object
+      description: Existing consent data.services entry. Optional iconSvg uses current service metadata and the same response filtering.
       required:
         - serviceId
         - serviceName
@@ -3065,6 +3945,11 @@ components:
           type: string
           description: Human-readable service name for display
           example: GitHub
+        iconSvg:
+          allOf:
+            - $ref: "#/components/schemas/ServiceIconSvg"
+          readOnly: true
+          description: Exact current service source, omitted when absent. Permission-set service rows reuse this data.services metadata, not a separate catalog.
         requirementType:
           type: string
           enum:
@@ -3085,7 +3970,10 @@ components:
           enum:
             - connected
             - not_connected
-          description: User's current connection status with this service
+          description: |
+            Connection usability for the saved selection's effective provider scopes, not an
+            unsaved selection or every candidate permission set. Requested-service Save gating
+            separately evaluates the baseline and selected candidate contributions.
     GetAgentDetailResponse:
       type: object
       required:
@@ -3096,6 +3984,8 @@ components:
           required:
             - agent
             - services
+            - requested_service_ids
+            - requested_service_coverage
           properties:
             agent:
               $ref: "#/components/schemas/AgentDetail"
@@ -3140,12 +4030,79 @@ components:
                 Same as services field but with reduced detail.
 
                 "
+            requested_service_ids:
+              type: array
+              items:
+                type: string
+                format: uuid
+              description: Server-derived services named by virtual scopes in the sealed session_token; empty without requested services.
+            requested_service_coverage:
+              type: array
+              items:
+                $ref: "#/components/schemas/RequestedServiceCoverage"
+              description: Baseline and candidate contribution usability from one verified session snapshot; empty without requested services.
             cimd_metadata:
               $ref: "#/components/schemas/CIMDMetadata"
               nullable: true
               description: |
                 CIMD trust metadata present when the authorization request used a URL-format
                 client_id. Null for agents with opaque (UUID) client identifiers.
+    RequestedServiceCoverage:
+      type: object
+      required: [service_id, display_name, required_scopes, usability, covering_permission_sets]
+      properties:
+        service_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+          description: |
+            The service's display name, so consent can name a requested service and offer its
+            login even when the agent lists no requirement for it.
+        icon_svg:
+          type: string
+          description: Optional exact SVG source of the service icon, as in `ServiceRequirementForUser.iconSvg`.
+        required_scopes:
+          type: array
+          items:
+            type: string
+          description: The agent's configured required provider scopes for this service.
+        usability:
+          $ref: "#/components/schemas/RequestedServiceUsability"
+        covering_permission_sets:
+          description: |
+            Declared permission sets that coverage accepts as the only selection for this
+            service. A set whose scopes leave nothing under a fixed requirement, or that names
+            a service the agent's requirements leave out, is not listed.
+          type: array
+          items:
+            type: object
+            required: [permission_set_id, supplied_required_scopes, usability]
+            properties:
+              permission_set_id:
+                type: string
+                format: uuid
+              supplied_required_scopes:
+                type: array
+                items:
+                  type: string
+                description: Subset of required_scopes supplied by this candidate for the service.
+              usability:
+                allOf:
+                  - $ref: "#/components/schemas/RequestedServiceUsability"
+                description: |
+                  Usability for this candidate's effective provider-scope contribution against
+                  the same verified snapshot as the baseline. Only explicit fixed-scope
+                  requirements intersect with the required-scope ceiling; otherwise use the
+                  full contribution. Raw permission-set scopes are not exposed.
+    RequestedServiceUsability:
+      type: string
+      enum: [usable, missing, unusable, unavailable]
+      description: |
+        Baseline usability checks configured required scopes (empty baseline for require_all_scopes
+        or no explicit requirements); selected candidates must independently be usable too.
+        unavailable means verification could not complete now; retry rather than treating it
+        as a definitive login requirement. Submission rechecks fresh state.
     CIMDMetadata:
       type: object
       required:
@@ -3412,8 +4369,12 @@ components:
         redirect_url:
           type: string
           format: uri-reference
-          description: "Optional redirect URL returned when a valid session_token query parameter was present. Contains the original authorization request URL so the frontend can resume the OAuth2 flow via window.location.href (not XHR)."
-          example: /oauth2/authorize?client_id=example&redirect_uri=http://localhost:9002/callback
+          description: |
+            Optional server-built continuation returned with a valid session_token. Contains the
+            sealed original authorization URL plus the same session_token JWE, without renewing
+            its expiry. Follow unchanged via window.location.href (not XHR). The authorization
+            endpoint independently revalidates the protected request and service bindings.
+          example: /oauth2/authorize?client_id=example&redirect_uri=http://localhost:9002/callback&session_token=SYNTHETIC_JWE
 
     # OAuth2 Schemas
     OAuth2ErrorResponse:
@@ -3490,8 +4451,10 @@ components:
         scope:
           type: string
           description: |
-            Granted scopes.
-            Space-separated list of scopes if different from requested.
+            Local issuance returns the exact granted scope set, matching the access-token JWT
+            scope claim and including virtual scopes in their requested forms. Refresh returns
+            the requested subset of the refresh token's scope, or all of it when omitted. The
+            successor refresh token keeps the original scope (RFC 6749 §6).
           example: "openid profile"
 
     OAuth2MetadataResponse:
@@ -3507,8 +4470,11 @@ components:
           type: string
           format: uri
           description: |
-            The issuer identifier (this authorization server).
-            Must be an HTTPS URI with no query or fragment.
+            The issuer identifier of this authorization server. It defaults to
+            `server.enduser.public_url`. In local and hybrid modes,
+            `oauth2_authorization_server.local.issuer_uri` can override it.
+            Production uses HTTPS. HTTP is for local development only.
+            The issuer URI has no query or fragment.
           example: https://broker.example.com
 
         authorization_endpoint:
@@ -3873,6 +4839,8 @@ components:
       description: |
         Flat session summary as returned by the session endpoints. Mirrors the
         storage.UserSessionSummary domain read model.
+        Optional service_icon_svg comes from the current referenced service, not a session snapshot.
+        List, detail, and summary-returning refresh responses use the same projection and omit absent source.
       required:
         - id
         - service_id
@@ -3895,6 +4863,11 @@ components:
           format: uuid
         service_display_name:
           type: string
+        service_icon_svg:
+          allOf:
+            - $ref: "#/components/schemas/ServiceIconSvg"
+          readOnly: true
+          description: Exact current service SVG source, omitted when absent. Replacement or clearing appears in fresh summaries without changing session state.
         token_type:
           type: string
         scope:
@@ -3934,6 +4907,7 @@ components:
         Session details: the UserSessionSummary fields plus ownership and lifecycle
         metadata. Mirrors the storage.UserSessionDetails domain read model. Token
         material and the rejection timestamp are never exposed.
+        Inherits the current service_icon_svg projection, including source replacement and omission after clearing.
       allOf:
         - $ref: "#/components/schemas/UserSessionSummary"
         - type: object
@@ -3966,6 +4940,44 @@ components:
             updated_at:
               type: string
               format: date-time
+    ServiceSessionDetailResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [service, session, dependent_agents]
+          properties:
+            service:
+              type: object
+              required: [id, display_name, scope_url]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                canonical_id:
+                  type: string
+                  nullable: true
+                display_name:
+                  type: string
+                description:
+                  type: string
+                scope_url:
+                  type: string
+                  format: uri
+                  description: Current virtual service scope and service-page URL.
+            session:
+              oneOf:
+                - $ref: "#/components/schemas/SessionStatus"
+                - type: object
+                  nullable: true
+                  enum: [null]
+              description: Null when the known service has no session for this principal.
+            dependent_agents:
+              type: array
+              items:
+                $ref: "#/components/schemas/AffectedAgent"
+              description: Only agents with service-referencing grants owned by this principal.
     AffectedAgent:
       type: object
       required:
@@ -4189,10 +5201,16 @@ components:
             items:
               type: string
               format: uuid
+          deprecated: true
           description: |
             Map of granted permission sets associated with the token exchange.
             Keys are permission set UUIDs, values are arrays of service UUIDs.
             Only present when the token exchange is scoped to specific permission sets.
+
+            Deprecated: superseded by the AuthZEN Grant Context from
+            `POST /access/v1/evaluation`. End-User API 2.0.0 still returns this
+            field. A future, separately approved major version can remove it
+            after the ExtProc grant-context resolver ships.
         principal:
           type: string
           description: Verified subject-token principal; omitted when unresolved.
@@ -4214,9 +5232,10 @@ components:
             - invalid_client
             - invalid_grant
             - invalid_target
+            - invalid_scope
             - access_denied
             - server_error
-          description: RFC 8693 error code.
+          description: OAuth2 token endpoint error code, including RFC 8693 exchange failures.
           example: "access_denied"
         error_description:
           type: string
@@ -4225,8 +5244,19 @@ components:
         error_uri:
           type: string
           format: uri
-          description: URI for broker action. Recoverable third-party sessions link to the resolved service's OAuth2 initiation GET with an encoded same-origin `/sessions` return URI. Grant failures link to the agent's consent page.
-          example: "https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions"
+          description: URI for broker action. Recoverable third-party sessions link to the resolved service's OAuth2 initiation GET with an encoded same-origin `/sessions/<identifier>` return URI (current canonical ID, or UUID when absent). Grant failures link to the agent's consent page. Non-recoverable errors omit this member.
+          example: "https://broker.example.com/api/third-party/880e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub"
+        scope:
+          type: string
+          format: uri
+          description: |
+            Current virtual service scope for a resolved service, canonical or UUID when no
+            canonical ID exists. Present only with error_uri on recoverable grant/session/scope
+            failures after resource resolution, and only when the agent may request the service:
+            it is listed in the agent's service requirements, or, without requirements, covered
+            by one of its declared permission sets. Never present on unresolved or non-recoverable
+            errors. Gateways may use it in an insufficient_scope challenge.
+          example: https://broker.example.com/sessions/github
 
     # ---- Tool Approval Schemas ----
     ApprovalError:

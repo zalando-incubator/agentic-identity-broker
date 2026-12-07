@@ -306,7 +306,7 @@ func TestTokenExchanger_Singleflight_ConcurrentRequests_CallExchangeOnce(t *test
 
 	// All calls must succeed
 	for i, err := range errors {
-		assert.NoError(t, err, "goroutine %d must not error", i)
+		require.NoError(t, err, "goroutine %d must not error", i)
 	}
 
 	// All calls must return the same token
@@ -363,8 +363,9 @@ func TestTokenExchanger_Singleflight_DifferentKeys_ProceedConcurrently(t *testin
 		go func(idx int, resource string) {
 			defer wg.Done()
 			result, err := exchanger.Exchange(context.Background(), "user-token", resource)
-			require.NoError(t, err)
-			results[idx] = result.Token
+			if assert.NoError(t, err) {
+				results[idx] = result.Token
+			}
 		}(i, res)
 	}
 	wg.Wait()
@@ -415,7 +416,7 @@ func TestTokenExchanger_Singleflight_SharedError_OnExchangeFailure(t *testing.T)
 
 	// All goroutines must receive an error
 	for i, err := range errs {
-		assert.Error(t, err, "goroutine %d must receive an error on exchange failure", i)
+		require.Error(t, err, "goroutine %d must receive an error on exchange failure", i)
 	}
 
 	// Exchange must be called at most once despite concurrent requests
@@ -776,7 +777,7 @@ func TestTokenExchanger_CbDisabled_CanceledLeader_FollowerSucceeds(t *testing.T)
 	close(release)
 	wg.Wait()
 
-	assert.ErrorIs(t, leaderErr, context.Canceled,
+	require.ErrorIs(t, leaderErr, context.Canceled,
 		"leader must receive context.Canceled after its context was cancelled")
 	require.NoError(t, followerErr, "follower must not inherit the leader's cancellation")
 	assert.Equal(t, "shared-token", followerTok,

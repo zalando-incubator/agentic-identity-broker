@@ -2,12 +2,15 @@
 package consent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	httpmiddleware "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/middleware"
@@ -76,12 +79,12 @@ func (h *GrantsHandler) GetGrant(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, consent.ErrAgentNotFound) {
 			h.logger.WarnContext(r.Context(), "agent not found", "agent_id", agentID, "principal", principalValue)
-			h.writeError(w, http.StatusNotFound, "not found", "agent not found")
+			h.writeError(r.Context(), w, http.StatusNotFound, "not found", "agent not found")
 			return
 		}
 
 		h.logger.ErrorContext(r.Context(), "failed to get user grants", "agent_id", agentID, "principal", principalValue, "error", err)
-		h.writeError(w, http.StatusInternalServerError, "internal server error", "")
+		h.writeError(r.Context(), w, http.StatusInternalServerError, "internal server error", "")
 		return
 	}
 
@@ -92,7 +95,7 @@ func (h *GrantsHandler) GetGrant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.logger.InfoContext(r.Context(), "user grant retrieved", "agent_id", agentID, "principal", principalValue, "has_grant", response != nil)
-	h.writeJSON(w, http.StatusOK, map[string]*GrantResponse{"data": response})
+	h.writeJSON(r.Context(), w, http.StatusOK, map[string]*GrantResponse{"data": response})
 }
 
 // CreateGrant handles POST /api/consent/agent/:agent-id/grants
@@ -119,42 +122,47 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 			"error", err,
 			"principal", principalValue,
 			"agent_id", agentID)
-		h.writeError(w, http.StatusBadRequest, "invalid request", "request body must be valid JSON")
+		h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request", "request body must be valid JSON")
 		return
 	}
 
 	// FR-029: Validate JWE session_token when present.
-	sessionToken := r.URL.Query().Get("session_token")
+	sessionToken, parameterErr := sessionTokenParameter(r.URL.RawQuery)
 	var sessionRedirectURI string
-	if sessionToken != "" {
-		claims, err := h.sessionTokenValidator.ValidateAuthorizationSessionToken(sessionToken, parsedAgentID, id.Principal(principalValue))
+	var requestedServiceIDs []id.ServiceID
+	var serviceScopeBindings map[string]id.ServiceID
+	if sessionToken != "" || parameterErr != nil {
+		var claims *ports.AuthorizationSession
+		err := ports.ErrSessionInvalidToken
+		if parameterErr == nil {
+			claims, err = h.sessionTokenValidator.ValidateAuthorizationSessionToken(sessionToken, parsedAgentID, id.Principal(principalValue))
+		}
 		if err != nil {
 			switch {
 			case errors.Is(err, ports.ErrSessionExpired):
-				h.logger.WarnContext(r.Context(), "authorization session token expired", "agent_id", agentID, "principal", principalValue)
-				h.writeError(w, http.StatusBadRequest, "session_expired", "authorization session has expired, please restart the authorization flow")
+				logAuthorizationSessionRejected(r.Context(), h.logger, parsedAgentID, principalValue, reasonExpiredAuthorizationSession)
+				h.writeError(r.Context(), w, http.StatusBadRequest, "session_expired", "authorization session has expired, please restart the authorization flow")
 			case errors.Is(err, ports.ErrSessionAgentMismatch):
-				h.logger.WarnContext(r.Context(), "authorization session agent mismatch",
-					"expected_agent", parsedAgentID,
-					"principal", principalValue)
-				h.writeError(w, http.StatusBadRequest, "bad request", "authorization session does not match requested agent")
+				logAuthorizationSessionRejected(r.Context(), h.logger, parsedAgentID, principalValue, reasonAgentMismatch)
+				h.writeError(r.Context(), w, http.StatusBadRequest, "bad request", "authorization session does not match requested agent")
 			case errors.Is(err, ports.ErrSessionPrincipalMismatch):
-				h.logger.WarnContext(r.Context(), "authorization session principal mismatch", "principal", principalValue)
-				h.writeError(w, http.StatusForbidden, "forbidden", "authorization session does not belong to this user")
+				logAuthorizationSessionRejected(r.Context(), h.logger, parsedAgentID, principalValue, reasonPrincipalMismatch)
+				h.writeError(r.Context(), w, http.StatusForbidden, "forbidden", "authorization session does not belong to this user")
 			case errors.Is(err, ports.ErrSessionInvalidToken):
-				h.logger.WarnContext(r.Context(), "authorization session token invalid", "agent_id", agentID, "principal", principalValue)
-				h.writeError(w, http.StatusBadRequest, "invalid_token", "authorization session token is invalid")
+				logAuthorizationSessionRejected(r.Context(), h.logger, parsedAgentID, principalValue, reasonInvalidAuthorizationSession)
+				h.writeError(r.Context(), w, http.StatusBadRequest, "invalid_token", "authorization session token is invalid")
 			default:
 				h.logger.ErrorContext(r.Context(), "unexpected error validating authorization session token", "agent_id", agentID, "principal", principalValue, "error", err)
-				h.writeError(w, http.StatusInternalServerError, "internal server error", "")
+				h.writeError(r.Context(), w, http.StatusInternalServerError, "internal server error", "")
 			}
 			return
 		}
+		requestedServiceIDs, serviceScopeBindings = claims.RequestedServiceIDs, claims.ServiceScopeBindings
 		sessionRedirectURI = claims.OriginalURL
 		if sessionRedirectURI == "" {
 			h.logger.ErrorContext(r.Context(), "authorization session token contains empty original_url",
 				"agent_id", agentID, "principal", principalValue)
-			h.writeError(w, http.StatusInternalServerError, "internal server error", "")
+			h.writeError(r.Context(), w, http.StatusInternalServerError, "internal server error", "")
 			return
 		}
 	}
@@ -165,7 +173,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 			"valid_until", req.ValidUntil,
 			"principal", principalValue,
 			"agent_id", agentID)
-		h.writeError(w, http.StatusBadRequest, "invalid request", "valid_until must be in the future")
+		h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request", "valid_until must be in the future")
 		return
 	}
 
@@ -174,22 +182,22 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 	for psStr, svcStrs := range req.GrantedPermissionSets {
 		psID, err := id.ParsePermissionSetID(psStr)
 		if err != nil {
-			h.logger.WarnContext(r.Context(), "invalid permission set ID format",
+			h.logger.WarnContext(r.Context(), "invalid permission set id format",
 				"permission_set_id", psStr,
 				"principal", principalValue,
 				"agent_id", agentID)
-			h.writeError(w, http.StatusBadRequest, "invalid request", fmt.Sprintf("permission set ID %q must be a valid UUID", psStr))
+			h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request", fmt.Sprintf("permission set ID %q must be a valid UUID", psStr))
 			return
 		}
 		svcIDs := make([]id.ServiceID, len(svcStrs))
 		for i, svcStr := range svcStrs {
 			svcID, err := id.ParseServiceID(svcStr)
 			if err != nil {
-				h.logger.WarnContext(r.Context(), "invalid service ID format",
+				h.logger.WarnContext(r.Context(), "invalid service id format",
 					"service_id", svcStr,
 					"principal", principalValue,
 					"agent_id", agentID)
-				h.writeError(w, http.StatusBadRequest, "invalid request", fmt.Sprintf("service ID %q must be a valid UUID", svcStr))
+				h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request", fmt.Sprintf("service ID %q must be a valid UUID", svcStr))
 				return
 			}
 			svcIDs[i] = svcID
@@ -209,6 +217,8 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 		AgentID:               parsedAgentID,
 		ValidUntil:            req.ValidUntil,
 		GrantedPermissionSets: entries,
+		RequestedServiceIDs:   requestedServiceIDs,
+		ServiceScopeBindings:  serviceScopeBindings,
 	}
 
 	handleGrantError := func(err error) {
@@ -217,7 +227,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 			h.logger.WarnContext(r.Context(), "agent not found",
 				"agent_id", agentID,
 				"principal", principalValue)
-			h.writeError(w, http.StatusNotFound, "agent not found", "")
+			h.writeError(r.Context(), w, http.StatusNotFound, "agent not found", "")
 			return
 		}
 
@@ -226,7 +236,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 				"agent_id", agentID,
 				"principal", principalValue,
 				"error", err)
-			h.writeError(w, http.StatusBadRequest, "invalid scopes", err.Error())
+			h.writeError(r.Context(), w, http.StatusBadRequest, "invalid scopes", err.Error())
 			return
 		}
 
@@ -235,7 +245,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 				"agent_id", agentID,
 				"principal", principalValue,
 				"error", err)
-			h.writeError(w, http.StatusBadRequest, "service not found", err.Error())
+			h.writeError(r.Context(), w, http.StatusBadRequest, "service not found", err.Error())
 			return
 		}
 
@@ -244,7 +254,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 				"agent_id", agentID,
 				"principal", principalValue,
 				"error", err)
-			h.writeError(w, http.StatusBadRequest, "missing mandatory permission set", err.Error())
+			h.writeError(r.Context(), w, http.StatusBadRequest, "missing mandatory permission set", err.Error())
 			return
 		}
 
@@ -253,16 +263,22 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 				"agent_id", agentID,
 				"principal", principalValue,
 				"error", err)
-			h.writeError(w, http.StatusBadRequest, "invalid service inclusion", err.Error())
+			h.writeError(r.Context(), w, http.StatusBadRequest, "invalid service inclusion", err.Error())
 			return
 		}
 
 		if errors.Is(err, consent.ErrUnconnectedServices) {
-			h.logger.WarnContext(r.Context(), "grant submission includes services without active sessions (FR-020)",
+			h.logger.WarnContext(r.Context(), "grant submission includes services without active sessions",
 				"agent_id", agentID,
 				"principal", principalValue,
 				"error", err)
-			h.writeError(w, http.StatusBadRequest, "unconnected services", err.Error())
+			h.writeError(r.Context(), w, http.StatusBadRequest, "unconnected services", err.Error())
+			return
+		}
+
+		if errors.Is(err, consent.ErrRequestedServiceNotSatisfied) {
+			h.writeError(r.Context(), w, http.StatusBadRequest, "requested service not satisfied",
+				strings.TrimPrefix(err.Error(), consent.ErrRequestedServiceNotSatisfied.Error()+": "))
 			return
 		}
 
@@ -271,7 +287,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 				"agent_id", agentID,
 				"principal", principalValue,
 				"error", err)
-			h.writeError(w, http.StatusBadRequest, "invalid request", err.Error())
+			h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request", err.Error())
 			return
 		}
 
@@ -279,7 +295,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 			"agent_id", agentID,
 			"principal", principalValue,
 			"error", err)
-		h.writeError(w, http.StatusInternalServerError, "internal server error", "")
+		h.writeError(r.Context(), w, http.StatusInternalServerError, "internal server error", "")
 	}
 
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
@@ -291,15 +307,20 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 
 	if grant == nil {
 		h.logger.ErrorContext(r.Context(), "grant consent returned nil grant without error", "agent_id", agentID)
-		h.writeError(w, http.StatusInternalServerError, "internal server error", "")
+		h.writeError(r.Context(), w, http.StatusInternalServerError, "internal server error", "")
 		return
 	}
 
 	resp := map[string]interface{}{"data": h.toGrantResponse(grant)}
 	if sessionRedirectURI != "" {
-		resp["redirect_url"] = sessionRedirectURI
+		// The protected continuation carries the same JWE; authorize re-entry revalidates it.
+		separator := "?"
+		if strings.Contains(sessionRedirectURI, "?") {
+			separator = "&"
+		}
+		resp["redirect_url"] = sessionRedirectURI + separator + "session_token=" + url.QueryEscape(sessionToken)
 	}
-	h.writeJSON(w, http.StatusCreated, resp)
+	h.writeJSON(r.Context(), w, http.StatusCreated, resp)
 }
 
 // RevokeGrant handles DELETE /api/consent/agent/{agent-id}/grants.
@@ -312,10 +333,10 @@ func (h *GrantsHandler) RevokeGrant(w http.ResponseWriter, r *http.Request) {
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
 	if err := h.consentService.RevokeConsentForPrincipal(r.Context(), principalValue, agentID); err != nil {
 		if errors.Is(err, consent.ErrGrantNotFound) {
-			h.writeError(w, http.StatusNotFound, "not found", "no active grant exists for this agent")
+			h.writeError(r.Context(), w, http.StatusNotFound, "not found", "no active grant exists for this agent")
 			return
 		}
-		h.writeError(w, http.StatusInternalServerError, "internal server error", "an unexpected error occurred")
+		h.writeError(r.Context(), w, http.StatusInternalServerError, "internal server error", "an unexpected error occurred")
 		return
 	}
 
@@ -326,15 +347,15 @@ func (h *GrantsHandler) extractPrincipalAndAgent(w http.ResponseWriter, r *http.
 	principalValue, ok := principal.FromContext(r.Context())
 	if !ok || principalValue == "" {
 		h.logger.WarnContext(r.Context(), "principal not found in context")
-		h.writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		h.writeError(r.Context(), w, http.StatusUnauthorized, "unauthorized", "authentication required")
 		return "", id.AgentID{}, false
 	}
 
 	rawAgentID := chi.URLParam(r, "agent-id")
 	agentID, err := id.ParseAgentID(rawAgentID)
 	if err != nil {
-		h.logger.WarnContext(r.Context(), "invalid agent ID format", "agent_id", rawAgentID)
-		h.writeError(w, http.StatusBadRequest, "bad request", "agent ID must be a valid UUID")
+		h.logger.WarnContext(r.Context(), "invalid agent id format", "agent_id", rawAgentID)
+		h.writeError(r.Context(), w, http.StatusBadRequest, "bad request", "agent ID must be a valid UUID")
 		return "", id.AgentID{}, false
 	}
 
@@ -364,17 +385,17 @@ func (h *GrantsHandler) toGrantResponse(grant *storage.UserGrant) GrantResponse 
 }
 
 // writeJSON writes a JSON response.
-func (h *GrantsHandler) writeJSON(w http.ResponseWriter, statusCode int, data interface{}) {
+func (h *GrantsHandler) writeJSON(ctx context.Context, w http.ResponseWriter, statusCode int, data interface{}) {
 	if err := writeBufferedJSON(w, statusCode, data); err != nil {
-		h.logger.Error("failed to encode response", "error", err)
+		h.logger.ErrorContext(ctx, "failed to encode response", "error", err)
 	}
 }
 
 // writeError writes an error response.
-func (h *GrantsHandler) writeError(w http.ResponseWriter, statusCode int, error string, message string) {
+func (h *GrantsHandler) writeError(ctx context.Context, w http.ResponseWriter, statusCode int, error string, message string) {
 	resp := ErrorResponse{
 		Error:   error,
 		Message: message,
 	}
-	h.writeJSON(w, statusCode, resp)
+	h.writeJSON(ctx, w, statusCode, resp)
 }

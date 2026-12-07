@@ -47,7 +47,7 @@ import (
 
 func newProxyTokenGrantStrategyForTest(endpoint string, verifier ports.MultiAgentVerifier) *proxyTokenGrantStrategy {
 	transport := NewOAuth2TokenProxy(endpoint, nil)
-	outcomes := oauth2.NewTokenOutcomeService(transport, verifier)
+	outcomes := oauth2.NewTokenOutcomeService(transport, verifier, slog.New(slog.DiscardHandler))
 	return NewProxyTokenGrantStrategy(endpoint, outcomes, nil)
 }
 
@@ -628,7 +628,7 @@ func TestOAuth2TokenHandler_PreFlightErrorsReturnJSON(t *testing.T) {
 
 			var body map[string]string
 			err := json.NewDecoder(w.Body).Decode(&body)
-			assert.NoError(t, err, "response body must be valid JSON")
+			require.NoError(t, err, "response body must be valid JSON")
 			assert.Equal(t, tt.wantError, body["error"])
 			assert.NotEmpty(t, body["error_description"])
 		})
@@ -1179,7 +1179,7 @@ func TestWriteTokenResponse(t *testing.T) {
 		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 
 		var body map[string]interface{}
-		assert.NoError(t, json.NewDecoder(w.Body).Decode(&body))
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
 		assert.Equal(t, "tok123", body["access_token"])
 		assert.Equal(t, "refresh123", body["refresh_token"])
 		assert.Equal(t, "Bearer", body["token_type"])
@@ -1200,7 +1200,7 @@ func TestWriteTokenResponse(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, w.Code)
 		var body map[string]interface{}
-		assert.NoError(t, json.NewDecoder(w.Body).Decode(&body))
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
 		assert.Equal(t, "read write", body["scope"])
 	})
 }
@@ -1588,7 +1588,7 @@ func TestLocalGrantStrategy_MintingFailureLogCarriesRequestContext(t *testing.T)
 		"client_secret": {"secret"},
 	}, nil)
 
-	record, ok := findTokenEndpointLogRecord(*base.records, "TokenRequestFailed")
+	record, ok := findTokenEndpointEventRecord(*base.records, "oauth2_server.token.request_failed")
 	require.True(t, ok)
 	assert.Equal(t, want.TraceID, record.attrs["trace_id"])
 	assert.Equal(t, want.Actor.String(), record.attrs["actor"])
@@ -1682,7 +1682,7 @@ func TestLocalGrantStrategy_RefreshTokenLogsCarryRequestContext(t *testing.T) {
 		{
 			name:     "success",
 			response: &ports.TokenResponse{AccessToken: "access-token", TokenType: "Bearer", ExpiresIn: 3600},
-			message:  "TokenIssued",
+			message:  "token issued",
 		},
 		{
 			name:    "failure",
@@ -2206,6 +2206,20 @@ func findTokenEndpointLogRecord(records []tokenEndpointLogRecord, message string
 	return tokenEndpointLogRecord{}, false
 }
 
+func findTokenEndpointEventRecord(records []tokenEndpointLogRecord, event string) (tokenEndpointLogRecord, bool) {
+	for _, record := range records {
+		if record.attrs["event"] == event {
+			return record, true
+		}
+	}
+	return tokenEndpointLogRecord{}, false
+}
+
+func isTokenExchangeOutcomeRecord(record tokenEndpointLogRecord) bool {
+	event := record.attrs["event"]
+	return event == "token_exchange.token.exchanged" || event == "token_exchange.token.exchange_failed"
+}
+
 type oauth2TokenJWKSProvider struct {
 	keySet jwk.Set
 }
@@ -2434,7 +2448,7 @@ func TestOAuth2TokenHandler_TokenExchangeErrorLogCarriesFinalSecurityContext(t *
 	assert.Equal(t, want.Actor, providerRepo.seenSC.Actor)
 	assert.Equal(t, want.CallingPeer, providerRepo.seenSC.CallingPeer)
 
-	record, ok := findTokenEndpointLogRecord(*logCapture.records, "Token exchange failed")
+	record, ok := findTokenEndpointEventRecord(*logCapture.records, "token_exchange.token.exchange_failed")
 	require.True(t, ok, "token-exchange failures must be logged")
 	assert.Equal(t, want.TraceID, record.attrs["trace_id"], "handler logs must remain bound to the request trace")
 	assert.Equal(t, want.Actor.String(), record.attrs["actor"], "handler logs must include the finalized actor")
@@ -2445,7 +2459,7 @@ func TestOAuth2TokenHandler_TokenExchangeErrorLogCarriesFinalSecurityContext(t *
 // guard for architecture-review Finding 4: on POST /oauth2/token with a non-RFC8693
 // grant, the request SecurityContext MUST be finalized at the handler seam before
 // control reaches the downstream grant handler. That grant handler emits
-// context-aware TokenIssued audit logs (slog InfoContext) that must carry actor and
+// context-aware oauth2_server.token.issued audit logs (slog InfoContext) that must carry actor and
 // trace_id, and the LoggingMiddleware perimeter safety net only finalizes AFTER
 // ServeHTTP returns — too late for in-handler logs. SecurityContextMiddleware defers
 // finalization for every POST /oauth2/token, so the handler must finalize the still-open
@@ -2476,7 +2490,7 @@ func TestOAuth2TokenHandler_FinalizesSecurityContextBeforeGrantHandler(t *testin
 
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 
-	require.True(t, stub.observedOK, "grant handler must observe a finalized SecurityContext — non-exchange grants finalize at the /oauth2/token seam before dispatch so in-handler TokenIssued audit logs carry actor/trace_id")
+	require.True(t, stub.observedOK, "grant handler must observe a finalized SecurityContext — non-exchange grants finalize at the /oauth2/token seam before dispatch so in-handler oauth2_server.token.issued audit logs carry actor/trace_id")
 	assert.Equal(t, id.NewPrincipal("svc-account@example.com"), stub.observedSC.Actor)
 	assert.Equal(t, "0123456789abcdef0123456789abcdef", stub.observedSC.TraceID)
 	assert.Empty(t, stub.observedSC.CallingPeer, "non-delegated grants carry no calling peer")
@@ -2536,7 +2550,7 @@ func TestOAuth2TokenHandler_TokenExchangeResourceOmittedFromLogsAndSpan(t *testi
 	req.Header.Set("Authorization", "HEADER_SECRET_SENTINEL")
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 
-	record, ok := findTokenEndpointLogRecord(*logCapture.records, "Token exchange failed")
+	record, ok := findTokenEndpointEventRecord(*logCapture.records, "token_exchange.token.exchange_failed")
 	require.True(t, ok, "token-exchange failures must be logged")
 	assert.NotContains(t, record.attrs, "resource")
 	assert.NotContains(t, record.attrs, "service_name")
@@ -2613,7 +2627,7 @@ func TestOAuth2TokenHandler_TokenExchangeSpanRecordsDiagnosticAndService(t *test
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, req)
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
-	logRecord, ok := findTokenEndpointLogRecord(*logCapture.records, "Token exchange failed")
+	logRecord, ok := findTokenEndpointEventRecord(*logCapture.records, "token_exchange.token.exchange_failed")
 	require.True(t, ok, "token-exchange failures must be logged")
 	assert.Equal(t, slog.LevelError, logRecord.level)
 	assert.Equal(t, string(tokenexchange.DetailAgentMissing), logRecord.attrs["token_exchange.failure_detail"])
@@ -2900,7 +2914,7 @@ func TestTokenExchangeEarlyAndImpersonationObservationsHaveNoAuthorization(t *te
 			require.Len(t, spans.Ended(), 1)
 			var observed bool
 			for _, record := range *logs.records {
-				if record.message != "Token exchange failed" && record.message != "token_exchange_succeeded" {
+				if !isTokenExchangeOutcomeRecord(record) {
 					continue
 				}
 				observed = true
@@ -2910,4 +2924,25 @@ func TestTokenExchangeEarlyAndImpersonationObservationsHaveNoAuthorization(t *te
 			assertTokenExchangeTelemetryContainsNoSecrets(t, *logs.records, spans.Ended(), "ACCESS_TOKEN_SENTINEL", "DESCRIPTION_SENTINEL")
 		})
 	}
+}
+
+// Exchange error scope member from specs/055-incremental-service-authorization (API-EXCHANGE-CHALLENGE).
+func TestHandleTokenExchangeErrorSerializesServiceScope(t *testing.T) {
+	handler := &OAuth2TokenHandler{}
+	recoverable := tokenexchange.NewInvalidGrantError("User session is unavailable. Please re-authenticate.").
+		WithErrorURI("https://broker.example.com/api/third-party/880e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub").
+		WithScope("https://broker.example.com/sessions/github")
+	writer := httptest.NewRecorder()
+	require.NoError(t, handler.handleTokenExchangeError(writer, recoverable))
+	var body map[string]string
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &body))
+	assert.Equal(t, "https://broker.example.com/sessions/github", body["scope"])
+	assert.Equal(t, recoverable.ErrorURI(), body["error_uri"])
+	assert.Empty(t, writer.Header().Get("WWW-Authenticate"), "the broker never challenges on /oauth2/token")
+
+	writer = httptest.NewRecorder()
+	require.NoError(t, handler.handleTokenExchangeError(writer, tokenexchange.NewServerError("temporarily unavailable")))
+	body = nil
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &body))
+	assert.NotContains(t, body, "scope")
 }

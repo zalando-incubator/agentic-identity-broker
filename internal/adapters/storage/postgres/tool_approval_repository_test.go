@@ -559,6 +559,11 @@ func TestToolApprovalRepository_ActiveQueriesExcludeExpiredAndConsumed(t *testin
 	require.NoError(t, err)
 	assert.Equal(t, 2, count)
 
+	byAgent, err := repo.CountPendingByAgent(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 3, byAgent[agentID], "live, replacement and the other principal's approval")
+	assert.Equal(t, 1, byAgent[otherAgentID])
+
 	for _, approval := range []*storage.ToolApproval{live, replacement} {
 		pending, err := repo.FindPendingByKey(ctx, principal, agentID, approval.ToolName, approval.ArgumentsHash)
 		require.NoError(t, err)

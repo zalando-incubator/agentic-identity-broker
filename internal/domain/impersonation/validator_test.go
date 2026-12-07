@@ -199,7 +199,7 @@ func TestSignedValidator_JWKSFailurePreservesTypedOrigin(t *testing.T) {
 	_, err := validator.verify(context.Background(), "TOKEN_SECRET_SENTINEL")
 	var exchangeErr *tokenexchange.TokenExchangeError
 	require.ErrorAs(t, err, &exchangeErr)
-	assert.ErrorIs(t, err, cause)
+	require.ErrorIs(t, err, cause)
 	assert.Equal(t, tokenexchange.DetailJWKSUnavailable, exchangeErr.Diagnostic().Detail())
 	assert.Equal(t, tokenexchange.OutcomeInfrastructureError, exchangeErr.Diagnostic().Outcome())
 	assert.Equal(t, tokenexchange.ExchangeImpersonation, exchangeErr.Diagnostic().ExchangeKind())

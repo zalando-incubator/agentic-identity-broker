@@ -81,7 +81,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(string(encoded)).NotTo(ContainSubstring("fixture-provider-secret"))
 		Expect(string(encoded)).NotTo(ContainSubstring("fixture-refresh-token"))
-		Expect(len(provider.Calls())).To(Equal(before), "status reads must not contact the provider")
+		Expect(provider.Calls()).To(HaveLen(before), "status reads must not contact the provider")
 		Expect(provider.RegistrationCount()).To(Equal(registrations))
 		return status
 	}
@@ -235,7 +235,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 				Postgres: ports.PostgresConfig{ConnectionURL: postgres.ConnectionURL},
 				Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 10 * time.Second},
 			}
-			store, err = storageadapter.NewAdapter(&config.Storage)
+			store, err = storageadapter.NewAdapter(&config.Storage, slog.New(slog.DiscardHandler))
 		} else {
 			store, err = storageFactory.NewTestStorage()
 		}
@@ -392,7 +392,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 				store = nil
 
 				var err error
-				store, err = storageadapter.NewAdapter(&config.Storage)
+				store, err = storageadapter.NewAdapter(&config.Storage, slog.New(slog.DiscardHandler))
 				Expect(err).NotTo(HaveOccurred())
 				application, err := bootstrap.NewServerFactory(config, logger).BuildAppWithProtectedResource(store, provider.Server, hosts...)
 				Expect(err).NotTo(HaveOccurred())
