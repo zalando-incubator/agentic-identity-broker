@@ -20,7 +20,9 @@ volumes:
 
 services:
   postgres:
-    image: postgres:15-alpine@sha256:09e4f20b14ddb3dfe3a0c825b206032aaf8f28300ba2070c0b60fc1c10c6abc7
+    build:
+      context: build/docker
+      dockerfile: Dockerfile.postgres
     environment:
       POSTGRES_USER: broker
       POSTGRES_PASSWORD: broker

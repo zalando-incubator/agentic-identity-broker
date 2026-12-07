@@ -868,6 +868,10 @@ compose-clean: compose-down-volumes
 # Helm Chart Targets
 # =============================================================================
 
+# Print the PostgreSQL image pinned in build/docker/Dockerfile.postgres
+postgres-image:
+    @sed -n 's/^FROM //p' build/docker/Dockerfile.postgres
+
 # Lint Helm chart for syntax and best practices
 helm-lint:
     @echo "Linting Helm chart..."

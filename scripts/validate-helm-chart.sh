@@ -17,7 +17,8 @@ RELEASE_NAME="${RELEASE_NAME:-broker}"
 CHART_PATH="./charts/agentic-identity-broker"
 NAMESPACE="${NAMESPACE:-default}"
 TIMEOUT="5m"
-POSTGRES_IMAGE="postgres:15-alpine@sha256:09e4f20b14ddb3dfe3a0c825b206032aaf8f28300ba2070c0b60fc1c10c6abc7"
+POSTGRES_IMAGE="$(sed -n 's/^FROM //p' build/docker/Dockerfile.postgres)"
+[ -n "${POSTGRES_IMAGE}" ] || { echo "build/docker/Dockerfile.postgres has no FROM line" >&2; exit 1; }
 
 # Cleanup function
 cleanup() {

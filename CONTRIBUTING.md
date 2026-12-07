@@ -31,7 +31,7 @@ Infrastructure-backed verification also needs Docker, as described in the [stora
    ```bash
    docker run -d --name aib-local-postgres -p 5432:5432 \
      -e POSTGRES_USER=broker -e POSTGRES_PASSWORD=broker -e POSTGRES_DB=broker \
-     postgres:15-alpine@sha256:09e4f20b14ddb3dfe3a0c825b206032aaf8f28300ba2070c0b60fc1c10c6abc7
+     "$(just postgres-image)"
    docker build -f build/docker/Dockerfile.migrate -t aib-migrate:local .
    docker run --rm --network host aib-migrate:local \
      -path /app/migrations -database "postgres://broker:broker@localhost:5432/broker?sslmode=disable" up

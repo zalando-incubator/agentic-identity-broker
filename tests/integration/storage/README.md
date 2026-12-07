@@ -75,7 +75,7 @@ These tests cover current-schema discovery, clone isolation, and historical fixt
 
 ## Container lifecycle
 
-The [shared bootstrap](../bootstrap/postgres.go) starts `postgres:15-alpine` once per test process.
+The [shared bootstrap](../bootstrap/postgres.go) starts the PostgreSQL image pinned in [`build/docker/Dockerfile.postgres`](../../../build/docker/Dockerfile.postgres) once per test process.
 Its template helper creates a database clone and returns a cleanup function.
 The [third-party service harness](infra/thirdparty_service_test.go) uses that helper for isolated databases.
 
@@ -101,7 +101,7 @@ For runtime errors, inspect the Docker runtime with `docker ps` ([runtime helper
 Then rerun the storage command with `-count=1 -tags=integration -v`, as shown in [the infrastructure recipe](../../../justfile).
 
 For image or startup errors, inspect the [container request](../bootstrap/postgres.go).
-It specifies `postgres:15-alpine` and waits for the PostgreSQL readiness log.
+It reads the image from [`build/docker/Dockerfile.postgres`](../../../build/docker/Dockerfile.postgres) and waits for the PostgreSQL readiness log.
 Do not assume that a local skipped test exercised PostgreSQL.
 
 For cleanup errors, inspect stderr for the message from [TestMain](infra/main_test.go).

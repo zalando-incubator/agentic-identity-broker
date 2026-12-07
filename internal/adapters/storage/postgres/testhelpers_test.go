@@ -30,6 +30,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/postgresimage"
 )
 
 var (
@@ -94,8 +95,12 @@ func canAccessContainerRuntime() bool {
 }
 
 func startSharedTestContainer(ctx context.Context) (testcontainers.Container, string, string, error) {
+	image, err := postgresimage.Reference()
+	if err != nil {
+		return nil, "", "", err
+	}
 	req := testcontainers.ContainerRequest{
-		Image:        "postgres:15-alpine@sha256:09e4f20b14ddb3dfe3a0c825b206032aaf8f28300ba2070c0b60fc1c10c6abc7",
+		Image:        image,
 		ExposedPorts: []string{"5432/tcp"},
 		Env: map[string]string{
 			"POSTGRES_USER":     "testuser",

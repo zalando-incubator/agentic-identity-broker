@@ -41,7 +41,7 @@ This guide helps you find and correct common storage-layer problems.
 
 | Cause | Fix |
 |-------|-----|
-| PostgreSQL server not running | `docker run -d -e POSTGRES_PASSWORD=password postgres:15` |
+| PostgreSQL server not running | `docker run -d -e POSTGRES_PASSWORD=password postgres:17-alpine` |
 | Wrong hostname in connection URL | Check DNS resolution: `nslookup db.example.com` |
 | Port unreachable | `telnet localhost 5432` |
 | SSL/TLS misconfiguration | Try `sslmode=disable` temporarily to diagnose |
