@@ -58,7 +58,7 @@ Standardizing on PostgreSQL eliminates this parallel maintenance burden and ensu
 ### 3. Unit Tests (`internal/domain/**`, `internal/adapters/http/**`, `internal/app/**`)
 
 - Domain and HTTP handler unit tests replace `internal/adapters/storage/memory` imports with focused, per-package or per-test port fakes implementing only the repository methods exercised by those tests, without recreating a shadow full-featured in-memory backend.
-- `internal/domain/architecture_test.go` enforces that no domain test imports `internal/adapters/storage/memory`.
+- The `depguard` domain rules in `.golangci.yml` keep domain tests on local port doubles; no domain test exception admits a storage adapter.
 - `app.Builder.WithStorage` accepts a `Storage` interface (implemented by `*storage.Adapter`) so deterministic unit tests in `internal/app/` (including `testing/synctest` tests that cannot perform real network I/O inside a synctest bubble) can wire lightweight port fakes without a database container, while production code, integration tests, and E2E suites continue to pass `*storage.Adapter`.
 - Tests that wire a whole `app.Storage` without PostgreSQL (`internal/app`, `cmd/agentic-identity-broker`, HTTP routing, and E2E bootstrap unit tests) share one fake, `tests/storagefake`. Its default repositories implement only the operations that builder wiring, startup, and background jobs use. Tests replace individual repositories with focused fakes. A new repository on `app.Storage` changes this one fake.
 

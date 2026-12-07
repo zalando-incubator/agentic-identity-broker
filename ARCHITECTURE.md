@@ -435,7 +435,7 @@ After grant deletion commits, consent emits one `consent.grant.revoked` event fr
 **Import Rules**:
 
 - `internal/domain/oauth2server/` may import `internal/ports/` and `internal/domain/` packages.
-- `internal/domain/oauth2server/` must **never** import adapter packages or `internal/app/`.
+- `internal/domain/oauth2server/` production code must **never** import adapter packages, and neither production code nor tests may import `internal/app/` or adapter packages. `depguard` enforces this boundary; [`internal/AGENTS.md`](internal/AGENTS.md#testing-conventions) records the scoped test exceptions of other domain packages.
 - No other package in the codebase may import fosite types directly — all interaction flows through `oauth2server` domain interfaces.
 
 **Public protocol endpoints** (served on the End-User server in all modes):
