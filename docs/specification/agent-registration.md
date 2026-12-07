@@ -363,7 +363,8 @@ definition. A **Label** is a short key and value that identifies a category, suc
 that a definition came from.
 
 A second team keeps its agents in Git. Its GitOps controller reconciles the *Review Bot* under
-the External ID `review-bot` and sends both maps with the first call: `example:agent-registration.metadata.reconcile-label-change`
+the External ID `review-bot` and sends both maps with the first call. The blocks in this section
+show only the members that matter here: `example:agent-registration.metadata.reconcile-label-change`
 
 ```http example="agent-registration.metadata.reconcile-label-change"
 PUT /api/agents?external_id=review-bot HTTP/1.1
@@ -372,13 +373,6 @@ Content-Type: application/json
 
 {
   "display_name": "Review Bot",
-  "description": "Reviews pull requests",
-  "permission_sets": [
-    {
-      "permission_set_id": "770e8400-e29b-41d4-a716-446655440001",
-      "requirement_type": "optional"
-    }
-  ],
   "metadata": {
     "annotations": {
       "gitops.example.com/revision": "4f2c9e1",
@@ -389,7 +383,8 @@ Content-Type: application/json
       "sentinel.example.com/zz-label-7f3a9c": "zz-label-value-7f3a9c",
       "team.example.com/owner": "platform"
     }
-  }
+  },
+  "…": "…"
 }
 
 HTTP/1.1 201 Created
@@ -397,16 +392,7 @@ Location: /api/agents/880e8400-e29b-41d4-a716-446655440003
 
 {
   "id": "880e8400-e29b-41d4-a716-446655440003",
-  "canonical_id": null,
   "external_id": "review-bot",
-  "display_name": "Review Bot",
-  "description": "Reviews pull requests",
-  "permission_sets": [
-    {
-      "permission_set_id": "770e8400-e29b-41d4-a716-446655440001",
-      "requirement_type": "optional"
-    }
-  ],
   "metadata": {
     "labels": {
       "deployment": "local",
@@ -418,8 +404,7 @@ Location: /api/agents/880e8400-e29b-41d4-a716-446655440003
       "sentinel.example.com/zz-annotation-7f3a9c": "zz-annotation-value-7f3a9c 東京"
     }
   },
-  "created_at": "2026-11-27T10:00:00Z",
-  "updated_at": "2026-11-27T10:00:00Z"
+  "…": "…"
 }
 ```
 
@@ -471,18 +456,12 @@ Content-Type: application/json
 
 {
   "display_name": "Review Bot",
-  "description": "Reviews pull requests",
-  "permission_sets": [
-    {
-      "permission_set_id": "770e8400-e29b-41d4-a716-446655440001",
-      "requirement_type": "optional"
-    }
-  ],
   "metadata": {
     "labels": {
       "agenticidentitybroker.dev/tier": "gold"
     }
-  }
+  },
+  "…": "…"
 }
 
 HTTP/1.1 400 Bad Request
@@ -542,8 +521,9 @@ full procedure.
   does not state it.
 - No scenario sends a `metadata` member that is misspelled, repeated, or holds an unknown
   member to a running broker. Only a unit test of the decoder proves that rule.
-- No test on this page's list proves the full grammar of keys and values, such as the length
-  limits of a key prefix and name, or that an annotation value cannot hold a NUL character.
+- The page gives examples of refused keys and values, not the full grammar. Rules such as the
+  length of a key prefix, or that an annotation value cannot hold a NUL character, are not stated
+  here because no scenario on a running broker proves them.
 - How an agent is registered as an OAuth2 client is on
   [Client registration and authentication](client-registration-and-authentication.md).
 

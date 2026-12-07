@@ -80,7 +80,7 @@ var _ = Describe("Incremental Service Authorization Proxy Mode", func() {
 
 	Context("when interactive authorization requires a service", func() {
 		// US3 S2 from specs/055-incremental-service-authorization/spec.md.
-		It("verifies requested services then redirects upstream with only ordinary scopes", func() {
+		It("verifies requested services then redirects upstream with only ordinary scopes", example("consent-and-delegation.one-more-service.upstream-identity-provider"), func() {
 			journey.rejectedGitHub()
 			location, verifier := journey.authorize("openid profile " + journey.githubScope())
 			sessionToken := journey.expectConsentRedirect(location)

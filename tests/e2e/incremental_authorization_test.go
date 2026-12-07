@@ -36,7 +36,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 		})
 
 		// Journey 1 (US1 S4) from specs/055-incremental-service-authorization/spec.md.
-		It("should exchange the newly issued token after challenged-scope authorization, provider login and consent", func() {
+		It("should exchange the newly issued token after challenged-scope authorization, provider login and consent", example("consent-and-delegation.one-more-service.journey"), func() {
 			status, body := journey.exchange(originalToken)
 			Expect(status).To(Equal(http.StatusForbidden))
 			Expect(body["error"]).To(Equal("access_denied"))
@@ -103,7 +103,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 		})
 
 		// FR-011: continuation rejection after provider login and successful Save.
-		It("rejects tampered and repeated session tokens without issuing a code", func() {
+		It("rejects tampered and repeated session tokens without issuing a code", example("consent-and-delegation.one-more-service.altered-return"), func() {
 			location, verifier := journey.authorize(ordinary + " " + journey.githubScope())
 			sessionToken := journey.expectConsentRedirect(location)
 			journey.consentDetail(sessionToken)
@@ -150,7 +150,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 		})
 
 		// US1 S2 from specs/055-incremental-service-authorization/spec.md.
-		It("refuses refresh widening with invalid_scope, keeps the refresh token valid, and sends interactive step-up to consent", func() {
+		It("refuses refresh widening with invalid_scope, keeps the refresh token valid, and sends interactive step-up to consent", example("consent-and-delegation.one-more-service.refresh-cannot-add"), func() {
 			union := ordinary + " " + journey.githubScope()
 			status, body := journey.refresh(refreshToken, union)
 			Expect(status).To(Equal(http.StatusBadRequest))
@@ -177,7 +177,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 		})
 
 		// US1 S3 from specs/055-incremental-service-authorization/spec.md.
-		It("identifies the requested service and every covering set while preserving selections and end date", func() {
+		It("identifies the requested service and every covering set while preserving selections and end date", example("consent-and-delegation.one-more-service.focused-consent"), func() {
 			before := journey.currentGrant()
 			location, _ := journey.authorize(ordinary + " " + journey.githubScope())
 			sessionToken := journey.expectConsentRedirect(location)
@@ -216,7 +216,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 		})
 
 		// US1 S5 from specs/055-incremental-service-authorization/spec.md.
-		It("rejects a grant submission that does not cover the requested service even with a usable session", func() {
+		It("rejects a grant submission that does not cover the requested service even with a usable session", example("consent-and-delegation.one-more-service.uncovered-choice"), func() {
 			before := journey.currentGrant()
 			location, verifier := journey.authorize(ordinary + " " + journey.githubScope())
 			sessionToken := journey.expectConsentRedirect(location)
@@ -261,7 +261,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 		}
 
 		// US1 S8 from specs/055-incremental-service-authorization/spec.md.
-		It("sends an unselected service to focused consent and answers temporarily_unavailable only for a selected one", func() {
+		It("sends an unselected service to focused consent and answers temporarily_unavailable only for a selected one", example("consent-and-delegation.one-more-service.provider-unavailable"), func() {
 			selectGitHub(false)
 			unverifiableGitHub()
 			location, _ := journey.authorize(ordinary + " " + journey.githubScope())
@@ -310,7 +310,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 		})
 
 		// US1 S6 from specs/055-incremental-service-authorization/spec.md.
-		It("requires every requested service and explains each unsatisfied one without changing agent requirements", func() {
+		It("requires every requested service and explains each unsatisfied one without changing agent requirements", example("consent-and-delegation.one-more-service.every-requested-service"), func() {
 			requirements := journey.cast.Agent.ServiceRequirements
 			location, verifier := journey.authorize(ordinary + " " + journey.githubScope() + " " + journey.scopeURL("jira"))
 			sessionToken := journey.expectConsentRedirect(location)
@@ -348,7 +348,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 		})
 
 		// US1 S7 from specs/055-incremental-service-authorization/spec.md.
-		It("uses a successfully refreshed session and continues without login", func() {
+		It("uses a successfully refreshed session and continues without login", example("consent-and-delegation.one-more-service.already-usable"), func() {
 			body := journey.issue(ordinary + " " + journey.githubScope())
 			Expect(scopeSet(body["scope"])).To(ContainElement(journey.githubScope()))
 			Expect(journey.provider.GetTokenRequestsForGrant("refresh_token")).To(HaveLen(1))
@@ -384,7 +384,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 		})
 
 		// US3 S1 from specs/055-incremental-service-authorization/spec.md.
-		It("narrows only the access token on local refresh and returns invalid_scope when a refresh names an unusable service", func() {
+		It("narrows only the access token on local refresh and returns invalid_scope when a refresh names an unusable service", example("consent-and-delegation.one-more-service.refresh-recheck"), func() {
 			granted := []string{"openid", "offline_access", journey.githubScope()}
 			named := ordinary + " " + journey.githubScope()
 			status, body := journey.refresh(tokenResponse["refresh_token"].(string), ordinary)
@@ -484,7 +484,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 		})
 
 		// US4 S2 from specs/055-incremental-service-authorization/spec.md.
-		It("resolves both identifier forms, keeps UUID scopes across rename, and fails old canonical refresh without consuming it", func() {
+		It("resolves both identifier forms, keeps UUID scopes across rename, and fails old canonical refresh without consuming it", example("consent-and-delegation.one-more-service.identifier-forms"), func() {
 			uuidScope := journey.scopeURL(journey.cast.GitHub.ID.String())
 			grant := journey.currentGrant()
 			grant.GrantedPermissionSets = grant.GrantedPermissionSets[:1]
@@ -563,7 +563,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 		})
 
 		// US4 S3 from specs/055-incremental-service-authorization/spec.md.
-		It("rejects unknown, unconfigured, and malformed service scopes and treats external lookalikes as ordinary scopes", func() {
+		It("rejects unknown, unconfigured, and malformed service scopes and treats external lookalikes as ordinary scopes", example("consent-and-delegation.one-more-service.crafted-scopes"), func() {
 			before := journey.currentGrant()
 			for _, crafted := range []string{
 				journey.scopeURL("unknown-service"),
