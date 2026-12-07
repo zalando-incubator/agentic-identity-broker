@@ -8,6 +8,8 @@
 
 **Status**: Draft
 
+**Amended**: 2026-12-07, after PR #615 merged (issue #612), to serve the display names that the ledger now records
+
 **Input**: User description: "for the new domain event ledger capability, we need an activity read path, bundling the requirements from the #525 and #526 issues. keep in narrowly scoped – there are more related feature requirement issues that wait to build on top of this"
 
 Sources: [issue #525 — Activity: Add principal-scoped ledger reads](https://github.com/zalando-incubator/agentic-identity-broker/issues/525)
@@ -35,6 +37,8 @@ In scope:
   behavior (ADR `20261118-125900-domain-events-as-typed-log-records`, Decision 7).
 - The disclosure rule for events and fields (the same ADR, Decision 10), applied to
   `consent.grant.revoked`.
+- The display names of related objects that the ledger records with an event, served as Event
+  References (ADR `20261202-115313-domain-event-references`, Decision 9).
 
 Out of scope, each tracked separately:
 
@@ -42,7 +46,6 @@ Out of scope, each tracked separately:
 |---|---|
 | Activity page, navigation, and any other UI | #527 |
 | Plain-language summaries, details, and links | #528 |
-| Display names of related objects, recorded at event time and then served | #612 |
 | Grouping by day | #529 |
 | Attention state | #537 |
 | Filters by agent, service, grant, time range, or outcome | #538 |
@@ -51,17 +54,21 @@ Out of scope, each tracked separately:
 | Events from ExtProc and agentgateway | #541 |
 | SSF delivery | #542 |
 
-Also out of scope: an operator or Admin API read of the ledger, a read of another user's activity,
+Also out of scope: a lookup of names when activity is read, an operator or Admin API read of the ledger, a read of another user's activity,
 changes to how events are written or retained, and any change to the ledger's stored shape.
 
 ## Clarifications
 
 ### Session 2026-12-02
 
-- Q: Where should the future activity page get the display names of the agent, permission sets, and services that an activity entry refers to? → A: From names captured at event time. That is a follow-up (issue #612, a sub-issue of #188). This feature returns IDs only.
+- Q: Where should the future activity page get the display names of the agent, permission sets, and services that an activity entry refers to? → A: From names captured at event time. That is a follow-up (issue #612, a sub-issue of #188). This feature returns IDs only. (Superseded by the session of 2026-12-07.)
 - Q: How should the future activity page learn whether activity is offered on a deployment, so that it can show or hide the Activity link? → A: The `404` of `GET /api/me/activity` is the only signal. No other operation reports availability.
 - Q: Should an activity entry carry an explicit outcome member in this first API version? → A: No. The meaning of `consent.grant.revoked` comes from its identifier. Issue #538 adds an optional outcome member when events with different outcomes exist.
 - Q: What should the broker do when a request carries a query parameter that this operation does not define? → A: Reject it with `400` and return no event data, so that a filter of a later version is never silently dropped.
+
+### Session 2026-12-07
+
+- Q: Issue #612 is implemented (PR #615, ADR `20261202-115313-domain-event-references`). Should this feature now serve the recorded display names? → A: Yes. `references` becomes an allowed attribute of `consent.grant.revoked`. The feature still does not look up a name when activity is read.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -72,8 +79,8 @@ Each numbered acceptance scenario requires one corresponding E2E scenario under 
 
 Alice revoked an agent's access. Later she asks the broker what happened on her account. The
 broker returns the revocation: when it happened, which agent lost access, and which access was
-removed. The grant itself no longer exists, so the activity entry is the only place where Alice
-can still see it.
+removed, each with the name it had at that time. The grant itself no longer exists, so the
+activity entry is the only place where Alice can still see it.
 
 **Why this priority**: This is the smallest end-to-end slice that proves the ledger is readable by
 its owner. Every later activity feature consumes this response.
@@ -87,18 +94,28 @@ read `GET /api/me/activity` as the same user. The test needs no UI.
    Alice has revoked her grant for an agent, so that the consent API reports no grant for that
    agent, **When** Alice reads her activity, **Then** the response is `200` with exactly one entry.
    The entry has the stored event ID, the event `consent.grant.revoked`, the time of the
-   revocation, the agent ID, the grant ID, and the permission sets with their service IDs that the
-   grant held.
+   revocation, the agent ID, the grant ID, the permission sets with their service IDs that the
+   grant held, and one reference with the recorded display name for the agent, for each
+   permission set, and for each service.
 2. **US1.2 — Only documented fields leave the broker**: **Given** the same entry, whose stored
    occurrence also holds the principal, the actor, the trace ID, the storage time, `valid_until`,
    `updated_at`, and `revoked_at`, **When** Alice reads her activity, **Then** the entry contains
-   only `id`, `event`, `occurred_at`, and `attributes` with `agent_id`, `grant_id`, and
-   `granted_permission_sets`. None of the other stored values appears anywhere in the response.
+   only `id`, `event`, `occurred_at`, and `attributes` with `agent_id`, `grant_id`,
+   `granted_permission_sets`, and `references`. None of the other stored values appears anywhere
+   in the response.
 3. **US1.3 — No activity**: **Given** the ledger is enabled and Alice has no stored events,
    **When** Alice reads her activity, **Then** the response is `200` with an empty list and no
    continuation cursor.
 4. **US1.4 — Not signed in**: **Given** a request without an authenticated user, **When** it reads
    activity, **Then** the response is `401` and contains no event data.
+5. **US1.5 — A recorded name outlives its object**: **Given** Alice has revoked her grant for an
+   agent, and an operator has then renamed the agent and deleted it, **When** Alice reads her
+   activity, **Then** the entry still has the agent's reference with the name from the time of
+   the revocation.
+6. **US1.6 — An entry without recorded names**: **Given** the ledger holds a revocation of Alice
+   that has no references, as every occurrence stored before names were recorded, **When** Alice
+   reads her activity, **Then** the entry is returned with its IDs and without a `references`
+   member.
 
 ---
 
@@ -127,6 +144,11 @@ activity as each user.
 4. **US2.4 — Unsupported events stay hidden**: **Given** the ledger holds an event stored under
    Alice's principal whose identifier is not a supported activity event, **When** Alice reads her
    activity, **Then** that event is not returned.
+5. **US2.5 — Only supported references leave the broker**: **Given** a stored revocation of Alice
+   whose references hold one valid agent entry, one entry of a type that the activity API does
+   not support, and one entry with a member besides `type`, `id`, and `display_name`, **When**
+   Alice reads her activity, **Then** the entry has the valid reference only, and the other two
+   stored references appear nowhere in the response.
 
 ---
 
@@ -199,6 +221,13 @@ again. It still must be defined, because the default deployment reaches it.
 - A cursor refers to an entry that no longer exists: the cursor is a position, not a reference,
   and stays valid.
 - A cursor positioned past the oldest entry: `200` with an empty list and no cursor.
+- A related object was already deleted when the event was recorded: the entry has no reference
+  for that object. Its ID is still in the entry, and a client shows its own fallback.
+- The name read failed when the event was recorded, or the occurrence is older than name
+  recording: the entry has no `references` member. A client cannot tell these cases apart and
+  needs no such distinction.
+- An object was renamed after the event: the entry keeps the recorded name. The broker does not
+  replace it with the current name.
 - A stored attribute does not have the expected form, for example because another build wrote it:
   that attribute is omitted. The entry is still returned.
 - A later build no longer declares an event, or no longer marks it owner-visible: its stored
@@ -255,7 +284,7 @@ The ledger now holds one occurrence for Alice. The read path uses the marked col
 | `actor` | `alice@example.com` | Not used; never returned |
 | `trace_id` | `4bf92f3577b34da6a3ce929d0e0e4736` | Not used; never returned |
 | `recorded_at` | `2026-12-02T10:15:00.125Z` | Not used; never returned |
-| `attributes` | `agent_id`, `grant_id`, `granted_permission_sets`, `valid_until`, `updated_at`, `revoked_at` | First three returned; the others never returned |
+| `attributes` | `agent_id`, `grant_id`, `granted_permission_sets`, `references`, `valid_until`, `updated_at`, `revoked_at` | First four returned; the others never returned |
 
 **Step 3 — 10:16:00: the consent API no longer knows the grant**
 
@@ -294,6 +323,11 @@ Content-Type: application/json
             "permission_set_id": "770e8400-e29b-41d4-a716-446655440001",
             "included_service_ids": ["880e8400-e29b-41d4-a716-446655440002"]
           }
+        ],
+        "references": [
+          {"type": "agent", "id": "550e8400-e29b-41d4-a716-446655440000", "display_name": "Data Analysis Assistant"},
+          {"type": "permission_set", "id": "770e8400-e29b-41d4-a716-446655440001", "display_name": "GitHub Read Access"},
+          {"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "GitHub Production"}
         ]
       }
     }
@@ -301,7 +335,8 @@ Content-Type: application/json
 }
 ```
 
-The response has no `next_cursor` because no older entry exists.
+The response has no `next_cursor` because no older entry exists. A client selects a reference by
+`type` and `id`. The position in the list has no meaning.
 
 **Step 5 — 10:17:00: Bob reads his activity**
 
@@ -335,7 +370,7 @@ The broker takes the user from the authenticated request only. The operation def
 `cursor` and rejects every other query parameter. The message does not repeat the parameter.
 
 **Observable result**: Alice sees her revocation with the agent, the grant, and the access that
-was removed, although the grant is gone. She sees no principal, actor, trace ID, or grant
+was removed, each by ID and by name, although the grant is gone. She sees no principal, actor, trace ID, or grant
 bookkeeping value. Bob sees nothing of Alice's.
 
 ### Journey 2 — Alice pages through three revocations (US3.1, US3.4, US3.6)
@@ -366,13 +401,13 @@ Content-Type: application/json
       "id": "01a23649-4375-7a3b-8e4f-5a6b7c8d9e0f",
       "event": "consent.grant.revoked",
       "occurred_at": "2026-12-02T10:25:00.789Z",
-      "attributes": {"agent_id": "550e8400-e29b-41d4-a716-446655440000", "grant_id": "990e8400-e29b-41d4-a716-446655440022", "granted_permission_sets": [...]}
+      "attributes": {"agent_id": "550e8400-e29b-41d4-a716-446655440000", "grant_id": "990e8400-e29b-41d4-a716-446655440022", "granted_permission_sets": [...], "references": [...]}
     },
     {
       "id": "01a23644-ae48-7b2c-8d3e-4f5a6b7c8d9e",
       "event": "consent.grant.revoked",
       "occurred_at": "2026-12-02T10:20:00.456Z",
-      "attributes": {"agent_id": "660e8400-e29b-41d4-a716-446655440001", "grant_id": "990e8400-e29b-41d4-a716-446655440021", "granted_permission_sets": [...]}
+      "attributes": {"agent_id": "660e8400-e29b-41d4-a716-446655440001", "grant_id": "990e8400-e29b-41d4-a716-446655440021", "granted_permission_sets": [...], "references": [...]}
     }
   ],
   "next_cursor": "djE6c3ludGhldGljLWN1cnNvci1hZnRlci0wMWEyMzY0NA"
@@ -395,7 +430,7 @@ Content-Type: application/json
       "id": "01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f",
       "event": "consent.grant.revoked",
       "occurred_at": "2026-12-02T10:15:00.123456Z",
-      "attributes": {"agent_id": "550e8400-e29b-41d4-a716-446655440000", "grant_id": "990e8400-e29b-41d4-a716-446655440020", "granted_permission_sets": [...]}
+      "attributes": {"agent_id": "550e8400-e29b-41d4-a716-446655440000", "grant_id": "990e8400-e29b-41d4-a716-446655440020", "granted_permission_sets": [...], "references": [...]}
     }
   ]
 }
@@ -482,6 +517,70 @@ Content-Type: application/json
 **Observable result**: Alice gets no event data, although the ledger still holds her revocation
 from Journey 1. A client can tell this response from the empty list of US1.3.
 
+### Journey 5 — The recorded name outlives the agent (US1.5)
+
+**Initial state**: the state after Journey 1, Step 2. Operator Olivia (`olivia@example.com`)
+administers the broker through `https://admin.broker.example.com`.
+
+**Step 1 — 11:00:00: Olivia renames the agent to Research Assistant**
+
+```http
+PUT /api/agents/550e8400-e29b-41d4-a716-446655440000 HTTP/1.1
+Host: admin.broker.example.com
+X-Remote-User: olivia@example.com
+Content-Type: application/json
+
+{"display_name": "Research Assistant", ...}
+
+HTTP/1.1 200 OK
+```
+
+**Step 2 — 11:05:00: Olivia deletes the agent**
+
+```http
+DELETE /api/agents/550e8400-e29b-41d4-a716-446655440000 HTTP/1.1
+Host: admin.broker.example.com
+X-Remote-User: olivia@example.com
+
+HTTP/1.1 204 No Content
+```
+
+The consent API now answers `404` for this agent. No current name exists anywhere in the broker.
+
+**Step 3 — 11:10:00: Alice reads her activity**
+
+```http
+GET /api/me/activity HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "data": [
+    {
+      "id": "01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f",
+      "event": "consent.grant.revoked",
+      "occurred_at": "2026-12-02T10:15:00.123456Z",
+      "attributes": {
+        "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+        "grant_id": "990e8400-e29b-41d4-a716-446655440020",
+        "granted_permission_sets": [...],
+        "references": [
+          {"type": "agent", "id": "550e8400-e29b-41d4-a716-446655440000", "display_name": "Data Analysis Assistant"},
+          {"type": "permission_set", "id": "770e8400-e29b-41d4-a716-446655440001", "display_name": "GitHub Read Access"},
+          {"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "GitHub Production"}
+        ]
+      }
+    }
+  ]
+}
+```
+
+**Observable result**: the entry is the same as in Journey 1, Step 4. Alice reads *Data Analysis
+Assistant*, the name at the time of the revocation, not *Research Assistant* and not a bare ID.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -535,6 +634,8 @@ from Journey 1. A client can tell this response from the empty list of US1.3.
   | `agent_id` | Yes | The agent that lost access |
   | `grant_id` | Yes | Identifies the revoked grant |
   | `granted_permission_sets`: `permission_set_id`, `included_service_ids` | Yes | The access that was removed |
+  | `references`: entries of type `agent`, `permission_set`, or `service`, each with `type`, `id`, `display_name` | Yes | The names at the time of the event (FR-022) |
+  | `references_truncated` | No | A client treats an ID without a reference as unnamed in every case |
   | `valid_until`, `updated_at` | No | Grant bookkeeping; no use without the grant |
   | `revoked_at` | No | `occurred_at` is the event time |
   | `refresh_cleanup` | No | Internal diagnostic |
@@ -543,6 +644,19 @@ from Journey 1. A client can tell this response from the empty list of US1.3.
 - **FR-012**: An allowed attribute MUST be included only when its stored value has the expected
   form. Each ID is a UUID. A value with another form MUST be omitted, and the entry MUST still be
   returned.
+- **FR-022**: An entry MUST return the stored Event References of its occurrence as `references`,
+  under these rules (ADR `20261202-115313-domain-event-references`, Decision 9):
+  - A reference is returned only when its `type` is one that the activity API supports for the
+    event, its `id` is a UUID, its `display_name` is text of at most 255 bytes, and it has no
+    other member. A reference that fails a condition MUST be omitted. The other references and
+    the entry MUST still be returned.
+  - A returned reference has exactly `type`, `id`, and `display_name`.
+  - An entry has at most 64 references. When no reference remains, the entry has no `references`
+    member.
+  - The broker MUST return the recorded name unchanged. It MUST NOT look up, add, or replace a
+    name when activity is read.
+  - A reference names an object. It MUST NOT decide ownership, eligibility, or which entries are
+    returned.
 
 **Paging**
 
@@ -644,6 +758,8 @@ sequenceDiagram
   allowed attributes. It exists only in a response.
 - **Supported Activity Event**: one event identifier together with the attributes that an entry
   can contain for it. It narrows what the event's declaration permits and never widens it.
+- **Event Reference** (existing term): the type, ID, and recorded display name of one related
+  object. An Activity Entry carries the references that FR-022 allows.
 - **Activity Cursor**: an opaque position in a user's history, made from the event time and ID of
   the last entry on a page. It holds no identity and no authorization.
 
@@ -658,14 +774,20 @@ glossary. Update the Domain Event Ledger entry, which states today that the ledg
   not change.
 - **API-002**: `api/enduser/openapi.yaml` MUST define the operation before implementation: the
   `limit` and `cursor` parameters, the entry schema with the per-event attribute schema, the
-  continuation cursor, the `400`, `401`, `404`, and `500` responses, the rejection of undefined
-  query parameters, and examples that agree with the journeys above.
+  reference schema with its closed `type` list, the continuation cursor, the `400`, `401`, `404`,
+  and `500` responses, the rejection of undefined query parameters, and examples that agree with
+  the journeys above.
 - **API-003**: The change is additive. Existing operations and schemas do not change.
 - **API-004**: The contract MUST state how it grows, so that later versions stay compatible:
   - An entry can gain optional members and attributes. A client MUST ignore those it does not
     know.
   - The API can gain event identifiers. A client MUST accept an identifier it does not know, for
     example with a generic entry, and MUST NOT fail.
+  - The `type` list of a reference can gain values. A client MUST ignore a reference whose type
+    it does not know.
+  - A `display_name` is plain text from an operator. A client MUST show it as text, never as
+    markup, and MUST select a reference by `type` and `id`, never by position. An ID can have no
+    reference.
   - The operation can gain query parameters. A version that does not define a parameter rejects it
     (FR-021).
   - The cursor is opaque. A client MUST discard it when it changes any parameter other than
@@ -681,7 +803,7 @@ glossary. Update the Domain Event Ledger entry, which states today that the ledg
   | Issue | Needs from the API | Provided by this version | Added by the issue, additively |
   |---|---|---|---|
   | #527 timeline, states, long histories | A bounded page, a continuation, a stable entry ID, and distinct loading results | `data`, `next_cursor`, `id`; `200` with an empty list, `404` when not offered, `401`, `500`; at most 100 entries | Nothing |
-  | #528 summaries, details, links | An identifier to key the wording, and IDs of related objects for details and links | `event`; `agent_id`, `grant_id`, permission set and service IDs | Display names (#612); allowed attributes of later events |
+  | #528 summaries, details, links | An identifier to key the wording, and IDs of related objects for details and links | `event`; `agent_id`, `grant_id`, permission set and service IDs; `references` with the names at the time of the event | Allowed attributes and reference types of later events |
   | #529 grouping by day | Exact instants, a total order, and entry IDs to merge a day across pages | `occurred_at` as a UTC instant; the order of FR-013; `id` | Nothing; the client sets the day boundary |
   | #537 attention state | Entry and related-object IDs to connect an event with current state | `id` and the allowed attributes | An optional attention member; the session events of #531 and #532 |
   | #538 filters | Filters applied before paging, with ownership and eligibility kept | Eligibility before paging (FR-009, FR-015); undefined parameters rejected (FR-021); opaque cursor | Filter parameters; an optional outcome member; cursors bound to filter values |
@@ -713,6 +835,9 @@ glossary. Update the Domain Event Ledger entry, which states today that the ledg
 - **SR-006**: A test MUST fail when the rendering of principals changes while FR-007 still
   declares activity available.
 - **SR-007**: Error responses MUST NOT reveal whether occurrences exist for any user.
+- **SR-008**: A display name reaches the response only through a reference that passes FR-022.
+  The names are operator-defined labels that the same user can see in the consent API while the
+  object exists. The feature adds no other source of names.
 
 ### Key Entities
 
@@ -721,6 +846,7 @@ glossary. Update the Domain Event Ledger entry, which states today that the ledg
 - **Activity Entry**: what the owner receives for one occurrence.
 - **Supported Activity Event**: the events the activity API serves and the attributes it serves
   for each.
+- **Event Reference**: the recorded name of a related object, as the ledger stores it.
 - **Activity Cursor**: the position from which the next page continues.
 
 ## Success Criteria *(mandatory)*
@@ -739,6 +865,8 @@ glossary. Update the Domain Event Ledger entry, which states today that the ledg
 - **SC-006**: A later feature can serve one more event type by adding one supported activity event
   with its allowed attributes. It needs no change to stored data, ownership, or paging.
 - **SC-007**: The feature ships with no schema migration and no new configuration setting.
+- **SC-008**: For every entry stored with references, a user reads the same names before and
+  after the related objects are renamed or deleted.
 
 ## Assumptions
 
@@ -759,10 +887,14 @@ glossary. Update the Domain Event Ledger entry, which states today that the ledg
   the API contract and are not configurable.
 - IDs of agents, grants, permission sets, and services in an entry are IDs that the same user can
   already see through the consent API.
-- An entry refers to related objects by ID only. This feature neither stores nor looks up a display
-  name. Issue #612 records names when an event happens and then adds them to the allowed
-  attributes, which is an additive change (API-004). Until then a client has no name for an object
-  that is gone.
+- Display names come only from the Event References that the ledger records when an event happens
+  (PR #615). This feature neither stores a name nor looks one up when activity is read.
+- Occurrences stored before PR #615 have no references and are not backfilled. Their entries carry
+  IDs only, and a client shows its own fallback.
+- The activity API supports all three reference types of ADR
+  `20261202-115313-domain-event-references` for `consent.grant.revoked`: `agent`,
+  `permission_set`, and `service`. A type that a later ADR adds is not returned until the
+  activity API supports it.
 - The read returns what is stored. An entry can be missing after a failed ledger write and
   disappears when retention deletes it. Activity is a history, not the source of current state.
 - The rejection of undefined query parameters (FR-021) applies to this operation only. Other
@@ -775,4 +907,6 @@ glossary. Update the Domain Event Ledger entry, which states today that the ledg
 - The domain event ledger of feature `20261118-125900-domain-event-ledger` (PR #467, merged),
   including its principal history order and the owner-visible declaration of
   `consent.grant.revoked`.
+- Event References with display-name snapshots (PR #615, merged; ADR
+  `20261202-115313-domain-event-references`), which `consent.grant.revoked` records.
 - The existing pre-authentication of the end-user API.
