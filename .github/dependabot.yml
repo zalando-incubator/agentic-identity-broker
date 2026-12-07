@@ -12,6 +12,7 @@ updates:
       - "/"
       - "/infra/cdk"
       - "/mocks/*"
+      - "/tools/repolint"
       - "/tools/telemetrylint"
     schedule:
       interval: "monthly"

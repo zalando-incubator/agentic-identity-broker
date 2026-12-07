@@ -93,7 +93,7 @@ func (d *TrustDirectory) fileError(category trustanchor.Category, path string) e
 // the root with an unexported error, so its stable message is matched.
 func classifyOpenError(err error) trustanchor.Category {
 	switch {
-	case strings.Contains(err.Error(), "path escapes from parent"):
+	case strings.Contains(err.Error(), "path escapes from parent"): //nolint:repolint // os.Root exports no error for this case.
 		return trustanchor.CategoryOutsideTrustDirectory
 	case errors.Is(err, fs.ErrNotExist):
 		return trustanchor.CategoryNotFound

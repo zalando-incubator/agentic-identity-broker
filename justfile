@@ -212,7 +212,7 @@ deps:
     @echo "Verifying Go modules..."
     go mod verify
 
-# Run golangci-lint with the telemetrylint plugin, then check that each rule rejects its fixture
+# Run golangci-lint with the module plugins in .custom-gcl.yml, then check that each rule rejects its fixture
 lint:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -227,9 +227,16 @@ lint:
     "$linter" run ./...
     go run ./tools/lintrules -bin "$linter"
 
-# Run the telemetrylint analyzer tests (tools/telemetrylint is a separate Go module)
+# Run the analyzer tests of each module plugin in .custom-gcl.yml (each is a separate Go module)
 lint-plugin-test:
-    cd tools/telemetrylint && go test -race ./...
+    #!/usr/bin/env bash
+    set -euo pipefail
+    plugins="$(bash scripts/lint-plugin-modules.sh)"
+    status=0
+    while IFS= read -r dir; do
+        (cd "$dir" && go test -race ./...) || status=1
+    done <<< "$plugins"
+    exit "$status"
 
 # Format Go code with gofmt
 fmt:
@@ -309,8 +316,14 @@ verify-unit-junit:
     (cd mocks/upstream-oauth2-server && go test -json ./internal/handlers/...) \
         > test-results/mock-oauth2-output.json 2> test-results/mock-oauth2-stderr.log &
     MOCK_OAUTH2_PID=$!
-    (cd tools/telemetrylint && go test -json -race ./...) \
-        > test-results/lint-plugin-output.json 2> test-results/lint-plugin-stderr.log &
+    (
+        plugins="$(bash scripts/lint-plugin-modules.sh)" || exit 1
+        status=0
+        while IFS= read -r dir; do
+            (cd "$dir" && go test -json -race ./...) || status=1
+        done <<< "$plugins"
+        exit "$status"
+    ) > test-results/lint-plugin-output.json 2> test-results/lint-plugin-stderr.log &
     LINT_PLUGIN_PID=$!
     if [ "$WEB_INSTALL_EXIT" -eq 0 ]; then
         (cd web && npm test --silent -- --run --reporter=junit) \

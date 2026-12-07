@@ -86,8 +86,11 @@ workflows and `justfile` aligned with the library version in `go.mod`.
 replacing cached binaries even when they have the correct release version.
 Put the Go tool installation directory (`GOBIN`, or `$(go env GOPATH)/bin` by default) first on `PATH`.
 `just lint` builds `bin/golangci-lint-custom` from `.custom-gcl.yml`, which adds the `telemetrylint`
-plugin (`tools/telemetrylint`). It rebuilds the binary only when the plugin or the Go version changes.
-Plain `golangci-lint run` cannot load `.golangci.yml`, because the configuration enables that plugin.
+plugin (`tools/telemetrylint`) for the coding standards and the `repolint` plugin (`tools/repolint`) for
+other repository rules. It rebuilds the binary only when `.custom-gcl.yml`, a plugin module, or the Go version changes.
+Plain `golangci-lint run` cannot load `.golangci.yml`, because the configuration enables these plugins.
+Each plugin is a separate Go module. `just lint-plugin-test` runs the analyzer tests of each plugin in `.custom-gcl.yml`.
+To add a plugin module, list it in `.custom-gcl.yml`, `.golangci.yml`, and `.github/dependabot.yml`.
 The configuration also enables code-quality linters: `bodyclose`, `errorlint`, `exhaustive`, `forcetypeassert`,
 `nilerr`, and `spancheck` for production code, and `testifylint` and `ginkgolinter` for test code.
 `nolintlint` rejects a `//nolint` directive that does not name its linter or does not give its reason on the same line.

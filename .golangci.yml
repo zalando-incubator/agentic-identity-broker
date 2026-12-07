@@ -6,8 +6,9 @@ version: "2"
 # It then proves that a deliberate violation of each rule fails the lint
 # (tools/lintrules, with the fixtures in tools/lintrules/testdata).
 #
-# It also enables code-quality linters that are not part of a coding standard (issue #653), and
-# enforces the hexagonal import boundaries of internal/AGENTS.md with depguard (issue #654).
+# It also enables code-quality linters that are not part of a coding standard (issue #653),
+# enforces the hexagonal import boundaries of internal/AGENTS.md with depguard (issue #654), and
+# checks repository rules with the repolint module plugin (tools/repolint, issue #652).
 
 linters:
   enable:
@@ -21,6 +22,7 @@ linters:
     - gocritic
     - nilerr
     - nolintlint
+    - repolint
     - sloglint
     - spancheck
     - telemetrylint
@@ -346,6 +348,10 @@ linters:
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.Secret
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.ServiceAccountCredentialInput
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.ContinuationParameter
+      repolint:
+        type: module
+        description: Checks repository rules for architecture and code quality. The analyzer name starts each message.
+        original-url: github.com/agentic-identity-broker/agentic-identity-broker/tools/repolint
   exclusions:
     paths:
       - web/node_modules
@@ -393,6 +399,12 @@ linters:
           - exhaustive
           - forcetypeassert
           - nilerr
+      # errortext checks the production code of the same scope. Other repolint rules can check
+      # test code.
+      - path: ^(tests|mocks)/
+        linters:
+          - repolint
+        text: '^errortext:'
       # The telemetry reference generator stops with a panic when an invariant of go/ast or
       # go/types does not hold. That is the correct result for a build tool.
       - path: ^tools/telemetrydoc/
@@ -408,6 +420,11 @@ linters:
         linters:
           - telemetrylint
         text: 'span-name: span name "(http\.request|oauth2\.token_proxy)"'
+      # AGENTS.md, Code Style: these files decide on the text of an error (issue #656).
+      - path: ^internal/(adapters/(storage/postgres/(adapter|agent_repository|approval_sync_state_repository|thirdparty_provider|tool_approval_repository)|encryption/aws/adapter|jwtauth/jwx_authenticator)|domain/oauth2server/signing_key_service)\.go$
+        linters:
+          - repolint
+        text: '^errortext:'
 
 issues:
   max-issues-per-linter: 0
