@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/configutil"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func validGrantContextConfig(t *testing.T) *config.Config {
@@ -26,6 +27,7 @@ func validGrantContextConfig(t *testing.T) *config.Config {
 }
 
 func TestValidateGrantContext(t *testing.T) {
+	evidence.ForTest(t, "delegation-lookup.rollout.validation")
 	tests := []struct {
 		name     string
 		mutate   func(*config.Config)
@@ -107,6 +109,7 @@ func clearExtProcEnv(t *testing.T) {
 }
 
 func TestLoadFromViper_GrantContextDefaults(t *testing.T) {
+	evidence.ForTest(t, "delegation-lookup.rollout.defaults")
 	clearExtProcEnv(t)
 	v := configutil.NewViper()
 	v.Set(configutil.Key("oauth2", "token_endpoint"), "https://idp.example.com/oauth2/token")

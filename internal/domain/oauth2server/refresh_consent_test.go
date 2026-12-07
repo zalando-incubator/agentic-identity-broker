@@ -87,7 +87,7 @@ func (r refreshRotationHook) MarkUsed(ctx context.Context, signature string) err
 }
 
 func TestProvider_RefreshContinuingConsent(t *testing.T) {
-	evidence.ForTest(t, "token-issuance-and-refresh.consent.unbound-refresh-token")
+	evidence.ForTest(t, "token-issuance-and-refresh.consent.grant-recheck")
 	for _, name := range []string{"active", "missing", "expired", "mismatch", "legacy older", "legacy newer", "legacy equal UTC", "verifier failure", "storage failure", "revocation failure", "grant replaced during rotation"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()

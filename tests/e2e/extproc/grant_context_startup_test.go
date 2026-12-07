@@ -30,7 +30,7 @@ var _ = Describe("ExtProc grant context startup", Label("grant-context-startup")
 	})
 
 	// Scenario US4.1 from specs/054-authzen-delegation-pip/spec.md
-	It("makes no discovery or evaluation requests when disabled by default", func() {
+	It("makes no discovery or evaluation requests when disabled by default", example("delegation-lookup.rollout.off-by-default"), func() {
 		cfg := opaEnabledConfig(policyPath("grant_context_disabled_input.rego"))
 		Expect(cfg.GrantContext.Enabled).To(BeFalse())
 		env := bootstrap.NewTestEnvironment(cfg, opaLogger)
@@ -55,7 +55,7 @@ var _ = Describe("ExtProc grant context startup", Label("grant-context-startup")
 	})
 
 	// Scenario US4.2 from specs/054-authzen-delegation-pip/spec.md
-	It("fails startup when grant context is enabled without authorization", func() {
+	It("fails startup when grant context is enabled without authorization", example("delegation-lookup.rollout.requires-authorization"), func() {
 		cfg := grantContextStartupConfig(broker)
 		cfg.Authorization.Enabled = false
 		env := bootstrap.NewTestEnvironment(cfg, opaLogger)
@@ -70,7 +70,7 @@ var _ = Describe("ExtProc grant context startup", Label("grant-context-startup")
 	})
 
 	// Scenario US4.3 from specs/054-authzen-delegation-pip/spec.md
-	It("retries unavailable or invalid discovery without listening, then serves once discovery succeeds", func() {
+	It("retries unavailable or invalid discovery without listening, then serves once discovery succeeds", example("delegation-lookup.rollout.discovery-retry"), func() {
 		broker.TransientDiscoveryFailures = 3
 		env := bootstrap.NewTestEnvironment(grantContextStartupConfig(broker), opaLogger)
 		DeferCleanup(env.Stop)
@@ -84,7 +84,7 @@ var _ = Describe("ExtProc grant context startup", Label("grant-context-startup")
 	})
 
 	// Scenario US4.4 from specs/054-authzen-delegation-pip/spec.md
-	It("fails startup on a PDP identifier mismatch without sending evaluation credentials", func() {
+	It("fails startup on a PDP identifier mismatch without sending evaluation credentials", example("delegation-lookup.rollout.identifier-mismatch"), func() {
 		broker.AdvertisedPDP = "https://other.example.com"
 		env := bootstrap.NewTestEnvironment(grantContextStartupConfig(broker), opaLogger)
 		DeferCleanup(env.Stop)

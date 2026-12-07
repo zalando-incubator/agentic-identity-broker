@@ -76,6 +76,9 @@ Assistant to the scope `read`. A token request for the scope `admin` is then rej
 `400 Bad Request`. `example:token-issuance-and-refresh.client-credentials.scope-limit` An agent
 without such a list can request any scope, as in the examples that follow.
 
+The same list limits an authorization request. Inside the broker, a scope outside the list is
+the error `invalid_scope`, and the request yields no code. `example:token-issuance-and-refresh.authorization-code.scope-limit`
+
 ## A token on Alice's behalf
 
 When the Research Assistant works for Alice, it uses the authorization-code flow. Alice has
@@ -141,6 +144,11 @@ Two rules at the token endpoint follow from the same reason:
 - A code works once. A second exchange of the same code is rejected with `400 Bad Request`, even
   with the right verifier. `example:token-issuance-and-refresh.authorization-code.code-replay`
 
+Inside the broker, a missing code challenge is the error `invalid_request`. `example:token-issuance-and-refresh.authorization-code.pkce-required-error`
+A wrong verifier and a replayed code are both the error `invalid_grant`. `example:token-issuance-and-refresh.authorization-code.wrong-verifier-error` `example:token-issuance-and-refresh.authorization-code.code-replay-error`
+A code also has an expiry time. After that time the broker refuses the code with `invalid_grant`,
+even with the right verifier. `example:token-issuance-and-refresh.authorization-code.expired-code`
+
 ### An agent without a secret
 
 An agent that cannot keep a secret, such as a desktop application, runs the same flow and leaves
@@ -172,12 +180,75 @@ Because `X-Remote-User` gives the broker only an identifier, `pname` equals her 
 `pemail` is an empty string. A token that the agent later obtains with a
 refresh token carries the same two claims. `example:token-issuance-and-refresh.claims.custom`
 
+The broker compiles the expression before it issues any token, and rejects an expression that is
+not valid CEL. `example:token-issuance-and-refresh.claims.invalid-expression`
+
+### Claims from the agent's labels
+
+The expression can read the labels of the Agent that the token is for, as `agent.labels`. The
+broker adds no label by itself. The operator selects each label in the expression:
+
+```yaml
+token_claims_expression: '{"team": "team" in agent.labels ? agent.labels["team"] : "unassigned"}'
+```
+
+The administrator gives the Research Assistant the label `team` with the value `platform`. The
+next token from the client-credentials grant carries the claim `team` with the value `platform`.
+The administrator changes the label to `research`, and the next token says `research`. The
+administrator removes all labels, and the next token says `unassigned`. The broker reads the
+labels at each token request. The first token does not change: it still says `platform` until it
+expires. `example:token-issuance-and-refresh.claims.agent-labels`
+
+`agent.labels` is always a map of strings. It is empty for an agent without labels. Keys and
+values arrive unchanged, an empty value included. The expression can return the whole map as one
+claim. It cannot see the agent's annotations. `example:token-issuance-and-refresh.claims.label-projection`
+
+An expression that reads a label without the `in` test fails for an agent that has no such label.
+Suppose the expression is `{"team": agent.labels["team"]}` and the Research Assistant has no
+labels. The broker then issues no token: `example:token-issuance-and-refresh.claims.missing-label`
+
+```http example="token-issuance-and-refresh.claims.missing-label"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials
+&client_id=550e8400-e29b-41d4-a716-446655440000
+&client_secret=…
+
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/json
+
+{
+  "error": "server_error",
+  "error_description": "internal server error"
+}
+```
+
+When the broker issues a token through [impersonation](impersonation.md), `agent.labels` holds
+the labels of the target Agent. A `labels` claim in the subject token has no effect: with the
+label `team` set to `platform` on the target and `caller-controlled` in the subject token, the
+issued token says `platform`. `example:token-issuance-and-refresh.claims.target-labels` The same is true when the subject
+is the target Agent itself, `example:token-issuance-and-refresh.claims.target-labels-agent-subject` and when the rule
+accepts an unverified subject. `example:token-issuance-and-refresh.claims.target-labels-unverified`
+
+### Base claims stay as the broker set them
+
+Every access token carries `iss`, `sub`, `iat`, `exp`, `jti`, `scope`, and `agent_id`. The claim
+`agent_id` is the agent's UUID. In a token from the authorization-code flow, `sub` is the user's
+Principal. `example:token-issuance-and-refresh.claims.standard-authorization-code` In a token from the client-credentials
+grant, `sub` is the agent's UUID. An expression cannot replace these claims: with `"sub"` and
+`"agent_id"` in the expression, the token still carries the agent's UUID in both. `example:token-issuance-and-refresh.claims.agent-labels`
+
 ## Staying authorized after the access token expires
 
 An access token lasts an hour. An agent that works longer needs a refresh token, and it has to
 ask for one: the broker returns a refresh token only when the authorization request includes the
 scope `offline_access`. `example:token-issuance-and-refresh.refresh.offline-access` Without that
 scope the token response has no `refresh_token` member. `example:token-issuance-and-refresh.refresh.no-offline-access`
+An agent that identifies itself with a client metadata document must also declare the grant type
+`refresh_token` in that document. Without it, the agent gets no refresh token, even with
+`offline_access`. `example:token-issuance-and-refresh.refresh.grant-type-not-declared` The setting `refresh_token_ttl` has
+a default of 30 days. `example:token-issuance-and-refresh.refresh.default-lifetime`
 
 When the access token is about to expire, the agent trades the refresh token for a new pair.
 Alice is not involved: `example:token-issuance-and-refresh.refresh.rotation`
@@ -274,6 +345,22 @@ through a new authorization-code flow under the new grant. `example:token-issuan
 A revocation that could be undone by granting again would not be a revocation: Alice may have
 granted less the second time.
 
+A grant that expired has the same protection. When Alice renews her expired grant, the broker
+revokes the refresh tokens that the agent holds for her, and writes an audit record with the
+trigger `expired_grant_renewed` and the number of revoked tokens. The tokens of other users stay
+valid. A new consent decision on a grant that is still active revokes nothing. `example:token-issuance-and-refresh.consent.expired-grant-renewal`
+
+### What the broker records
+
+Each refresh that the broker refuses because of the grant writes a log record with the reason:
+`grant_missing`, `grant_expired`, or `grant_mismatch`. The agent still sees only `invalid_grant`.
+A refresh token that was stored without a grant is an exception to the grant check. The broker
+accepts it once if it was issued after Alice's current grant was created, and ties its successor
+to that grant. It refuses such a token if the token is older than the grant. `example:token-issuance-and-refresh.consent.grant-recheck`
+
+The log records for an issued token and for a failed refresh carry the trace ID, the actor, and
+the calling peer of the request. `example:token-issuance-and-refresh.audit.refresh-log-context`
+
 ## Signing keys, as a token verifier sees them
 
 The token verifier reads the broker's public keys from `/oauth2/jwks.json`. It picks the key by
@@ -354,29 +441,27 @@ The only key that exists cannot be deleted either. The answer is also `409 Confl
 
 ## Not yet on this page
 
-- The standard claims of an issued token: `sub` is the agent's UUID for the client-credentials
-  grant and the user's Principal for the authorization-code grant, `agent_id` is the agent's UUID,
-  and custom claims cannot replace base claims. No acceptance scenario decodes these claims.
-- Allowed scopes in the authorization-code flow, and the `invalid_scope` error code. The scenario
-  for the client-credentials grant checks only the status code.
-- The error codes for a missing code challenge, a wrong verifier, and a replayed code. The
-  scenarios check only the status code. The 60-second lifetime of a code is not tested here.
-- Refresh tokens for a client that does not declare the refresh-token grant, the lifetime of a
-  refresh token (`refresh_token_ttl`), and the rule that only the client that received a refresh
-  token can redeem it.
-- Revocation of refresh tokens when a user renews an expired grant, and the one-time allowance for
-  refresh tokens issued before grant binding existed. Storage tests cover these, not acceptance
-  scenarios.
-- A failing or invalid `token_claims_expression`.
+- The error codes in the HTTP answer for a refused scope, a missing code challenge, a wrong
+  verifier, and a replayed code. The scenarios check only the status code; unit tests prove the
+  codes inside the broker. The 60-second lifetime of a code is not tested.
+- The moment at which a refresh token expires (`refresh_token_ttl`), and the rule that only the
+  client that received a refresh token can redeem it.
 - Access tokens that are already issued stay valid until they expire when a grant ends.
-- Audit log entries for token issuance and revocation.
+- The content of the audit record for token issuance, and custom claims from labels in tokens
+  from the authorization-code flow, from a refresh, and in `hybrid` mode. The scenarios for labels
+  use the client-credentials grant and impersonation in `local` mode.
 
 ## Sources
 
 The behavior on this page was decided in `specs/025-oauth2-server/spec.md`,
-`specs/033-offline-access-refresh/spec.md`, `specs/049-fix-refresh-consent/spec.md`, and
-`specs/030-hybrid-oauth-modes/spec.md`, with `adrs/014-oauth2-server-mode.md`. The contracts are
+`specs/033-offline-access-refresh/spec.md`, `specs/049-fix-refresh-consent/spec.md`,
+`specs/030-hybrid-oauth-modes/spec.md`, and
+`specs/20261204-153127-agent-label-token-claims/spec.md`, with `adrs/014-oauth2-server-mode.md`
+and `adrs/20261204-153127-agent-label-token-claims.md`. The contracts are
 `api/enduser/openapi.yaml` and `api/admin/openapi.yaml`. The scenarios are in
 `tests/e2e/oauth2_authorize_e2e_test.go`, `tests/e2e/oauth2_token_e2e_test.go`,
-`tests/e2e/oauth2_server_mode_e2e_test.go`, `tests/e2e/oauth2_signing_keys_e2e_test.go`, and
-`tests/e2e/refresh_consent_e2e_test.go`.
+`tests/e2e/oauth2_server_mode_e2e_test.go`, `tests/e2e/oauth2_signing_keys_e2e_test.go`,
+`tests/e2e/refresh_consent_e2e_test.go`, `tests/e2e/agent_label_claims_test.go`, and
+`tests/e2e/agent_subject_impersonation_test.go`. The unit tests are in
+`internal/domain/oauth2server/`, `internal/domain/consent/service_lifecycle_test.go`,
+`internal/adapters/http/enduser/oauth2_token_test.go`, and `internal/ports/config_test.go`.
