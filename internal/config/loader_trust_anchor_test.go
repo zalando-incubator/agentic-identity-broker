@@ -33,6 +33,7 @@ func writeTrustAnchorConfig(t *testing.T, yaml string) {
 
 func TestTrustAnchorKeySourceEnvironmentVariables(t *testing.T) {
 	t.Run("client-assertion jwks loads multi-line JSON without expansion", func(t *testing.T) {
+		evidence.ForTest(t, "trust-anchors.inline.environment-variable")
 		setMinimalConfigEnv(t)
 		t.Setenv("IDENTITY_BROKER_TOKEN_EXCHANGE_CLIENT_ASSERTION_ISSUER_URI", "https://gateway.example.com")
 		t.Setenv("IDENTITY_BROKER_TOKEN_EXCHANGE_CLIENT_ASSERTION_JWKS", trustAnchorMultilineKeySet)

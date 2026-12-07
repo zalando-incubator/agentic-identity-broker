@@ -270,6 +270,7 @@ func TestTokenExchanger_Exchange_Non200Response_ReturnsError(t *testing.T) {
 
 // Spec: FR-010 — Timeout returns error
 func TestTokenExchanger_Exchange_Timeout_ReturnsError(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.exchange.timeout")
 	// Create a server that blocks longer than the client timeout but still
 	// returns promptly during cleanup so httptest.Server.Close() does not stall.
 	hangServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

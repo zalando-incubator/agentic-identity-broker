@@ -508,6 +508,7 @@ func TestTokenExchanger_Eviction_ValidEntries_NotEvicted(t *testing.T) {
 
 // Spec: FR-006 — Background goroutine refreshes client assertion before expiry
 func TestTokenExchanger_AssertionRefresh_BackgroundRefresh_KeepsAssertionFresh(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.broker-auth.background-renewal")
 	var assertionCallCount int64
 
 	// Custom client credentials server that counts assertion refreshes.
@@ -830,6 +831,7 @@ func TestTokenExchanger_Cache_ExpiredSuccessRevealsSameTokenReAuth(t *testing.T)
 // to prevent tight retry loops from hammering the broker. Within the cooldown window,
 // repeated calls return the cached re-auth error without calling the broker.
 func TestTokenExchanger_ReAuthCooldown_PreventsRepeatedBrokerCalls(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.reauth.cooldown")
 	mocks := newMockServers()
 	defer mocks.Close()
 

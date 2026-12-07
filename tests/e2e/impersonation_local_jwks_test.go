@@ -168,7 +168,7 @@ var _ = Describe("Local key sets for impersonation trusted issuers", Label(trust
 
 	Context("a trusted issuer that permits only ES256", func() {
 		// US4-S3 from specs/052-inline-jwks-trust-anchors/spec.md
-		It("rejects a credential signed with RS256 by a key in its local set", func() {
+		It("rejects a credential signed with RS256 by a key in its local set", example("trust-anchors.impersonation.allowed-algorithms"), func() {
 			rsaKey := helpers.NewLocalRS256Key("agentgateway-rsa")
 			boot(localRule("gateway", `client_assertion.sub == "gateway-prod"`, func(c *ports.TrustedTokenIssuerConfig) {
 				c.JWKS = helpers.PublicKeySet(gateway, rsaKey)

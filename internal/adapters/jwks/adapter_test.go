@@ -763,6 +763,7 @@ func TestHealthState_DegradedBeforeFirstFetch(t *testing.T) {
 }
 
 func TestHealthState_TracksBackgroundRefreshLifecycle(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.remote.refresh-recovers")
 	testKey, err := jwk.Import[jwk.Key]([]byte("secret_key_material_32_bytes_long_"))
 	require.NoError(t, err)
 	require.NoError(t, testKey.Set(jwk.KeyIDKey, "test-kid"))
@@ -811,6 +812,7 @@ func TestHealthState_TracksBackgroundRefreshLifecycle(t *testing.T) {
 }
 
 func TestGetKeySet_ReturnsErrorWhenCachedMaterialExpiresAfterRefreshFailure(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.remote.refresh-expired")
 	testKey, err := jwk.Import[jwk.Key]([]byte("secret_key_material_32_bytes_long_"))
 	require.NoError(t, err)
 	require.NoError(t, testKey.Set(jwk.KeyIDKey, "test-kid"))

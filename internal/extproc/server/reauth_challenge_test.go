@@ -4,9 +4,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func TestInsufficientScopeChallenge(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.reauth.header-safe-attributes")
 	const recoveryURI = "https://broker.example.com/sessions"
 	tests := []struct {
 		name        string

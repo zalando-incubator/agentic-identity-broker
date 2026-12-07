@@ -241,7 +241,7 @@ var _ = Describe("Local Mode Token Exchange Validation", func() {
 	}
 
 	// Scenario US7-S1 from specs/013-token-exchange/spec.md
-	It("should accept a locally-issued subject token with an external client assertion", example("token-exchange.subject.locally-issued"), func() {
+	It("should accept a locally-issued subject token with an external client assertion", example("token-exchange.subject.locally-issued"), example("trust-anchors.remote.discovery"), func() {
 		resp := postTokenExchange(mintLocalSubjectToken(), tokenFixtures.ClientAssertion)
 		defer func() { _ = resp.Body.Close() }()
 

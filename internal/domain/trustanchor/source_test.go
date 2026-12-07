@@ -28,6 +28,7 @@ func requireCategory(t *testing.T, err error, want Category) *Error {
 }
 
 func TestResolveKeySetSourceStructuralRules(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.trust-directory.relative-path")
 	tests := []struct {
 		name    string
 		anchor  AnchorRef
@@ -184,6 +185,7 @@ func TestResolveKeySetSourceKinds(t *testing.T) {
 }
 
 func TestResolveKeySetSourceRefreshBounds(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.file.default-refresh-bounds")
 	tests := []struct {
 		name   string
 		anchor AnchorKind

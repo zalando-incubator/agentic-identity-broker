@@ -171,6 +171,7 @@ func TestValidateJWTKeySourcesOnBothServers(t *testing.T) {
 }
 
 func TestValidateTrustMaterialDir(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.trust-directory.root")
 	for _, dir := range []string{"trust", "/", "/etc/.."} {
 		t.Run(dir, func(t *testing.T) {
 			cfg := validTestConfig()

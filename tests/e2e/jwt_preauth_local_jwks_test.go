@@ -159,7 +159,7 @@ var _ = Describe("Local key sets for JWT pre-authentication", Label(trustAnchorL
 		})
 
 		// US5-S3 from specs/052-inline-jwks-trust-anchors/spec.md
-		It("fails startup when verification jwks has no key source, as it does today", func() {
+		It("fails startup when verification jwks has no key source, as it does today", example("trust-anchors.jwt.no-key-source"), func() {
 			env.expectStartupFailure(signedConfig(func(*ports.JWTConfig) {}),
 				jwtAnchorPath+": failed to create JWT authenticator")
 		})

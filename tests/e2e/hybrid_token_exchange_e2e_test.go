@@ -238,7 +238,7 @@ var _ = Describe("Hybrid Mode Token Exchange Validation", func() {
 	}
 
 	// Scenario 1.5 from specs/032-aggregated-jwks/spec.md
-	It("should accept upstream-issued subject tokens in hybrid mode", func() {
+	It("should accept upstream-issued subject tokens in hybrid mode", example("trust-anchors.remote.upstream-keys"), func() {
 		resp := postTokenExchange(tokenFixtures.SubjectToken, tokenFixtures.ClientAssertion)
 		defer func() { _ = resp.Body.Close() }()
 

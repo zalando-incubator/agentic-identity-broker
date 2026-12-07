@@ -278,7 +278,7 @@ var _ = Describe("JWT Pre-Authentication", func() {
 			})
 
 			// Scenario 2.3 from specs/016-jwt-preauth/spec.md (User Story 2)
-			It("should accept signed JWT without checking signature when verification is none", func() {
+			It("should accept signed JWT without checking signature when verification is none", example("end-user-authentication.jwt.unverified-signed"), func() {
 				claims := helpers.NewJWTClaims().
 					WithSubject(principal).
 					Build()
@@ -299,7 +299,7 @@ var _ = Describe("JWT Pre-Authentication", func() {
 			})
 
 			// Scenario: JWT without exp accepted when verification is none
-			It("should accept JWT without exp claim when verification is none", func() {
+			It("should accept JWT without exp claim when verification is none", example("end-user-authentication.jwt.unverified-no-expiry"), func() {
 				claims := helpers.NewJWTClaims().
 					WithSubject(principal).
 					WithoutExpiry().
@@ -590,7 +590,7 @@ var _ = Describe("JWT Pre-Authentication", func() {
 			})
 
 			// Scenario 3.3 from specs/016-jwt-preauth/spec.md (User Story 3)
-			It("should derive display name from principal when no display name expression configured", func() {
+			It("should derive display name from principal when no display name expression configured", example("end-user-authentication.profile.no-expressions"), func() {
 				claims := helpers.NewJWTClaims().
 					WithSubject(principal).
 					WithName("This Name Should Not Appear").

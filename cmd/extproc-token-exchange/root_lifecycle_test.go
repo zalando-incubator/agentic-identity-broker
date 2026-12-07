@@ -18,6 +18,7 @@ import (
 	"time"
 
 	extprocserver "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/server"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"github.com/stretchr/testify/assert"
@@ -59,6 +60,7 @@ func availableExtProcPort(t *testing.T) int {
 }
 
 func TestRun_InvalidConfigFailsBeforeTokenGrant(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.startup.invalid-configuration")
 	var requests atomic.Int32
 	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
@@ -74,6 +76,7 @@ func TestRun_InvalidConfigFailsBeforeTokenGrant(t *testing.T) {
 }
 
 func TestRun_TokenGrantFailureStopsStartup(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.startup.token-grant-failure")
 	var requests atomic.Int32
 	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)

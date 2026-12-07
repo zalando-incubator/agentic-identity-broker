@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/configutil"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // validConfig returns a minimal valid Config for use in test cases.
@@ -140,6 +141,7 @@ func TestStandaloneExtProcExamplesLoadWithExtProcLoader(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestValidate(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.startup.validation-rules")
 	tests := []struct {
 		name        string
 		mutate      func(*config.Config)
@@ -439,6 +441,7 @@ func TestValidate(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestLoadFromViper_Defaults(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.startup.defaults")
 	v := configutil.NewViper()
 
 	// Set only required fields via Viper directly (simulate env vars)
@@ -699,6 +702,7 @@ func newTestCommand() *cobra.Command {
 }
 
 func TestLoadWithCommand_CLIFlagOverridesEnvVar(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.startup.flag-over-environment")
 	// Set an env var that would normally take effect.
 	t.Setenv("EXTPROC_GRPC_PORT", "9090")
 	t.Setenv("EXTPROC_OAUTH2_TOKEN_ENDPOINT", "https://env.example.com/token")

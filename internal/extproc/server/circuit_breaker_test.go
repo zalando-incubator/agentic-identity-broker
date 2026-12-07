@@ -192,6 +192,7 @@ func TestCircuitBreaker_HalfOpen_SuccessfulProbe_ClosesCircuit(t *testing.T) {
 
 // After reset_timeout, a failed probe re-opens the circuit.
 func TestCircuitBreaker_HalfOpen_FailedProbe_ReopensCircuit(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.circuit-breaker.probe-fails")
 	mocks := newMockServers()
 	defer mocks.Close()
 
@@ -568,6 +569,7 @@ func TestIsServerError(t *testing.T) {
 // When circuit_breaker.enabled is false, exchanges bypass the circuit breaker.
 // Backend failures never trigger ErrCircuitOpen.
 func TestCircuitBreaker_Disabled_NeverTrips(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.circuit-breaker.disabled")
 	mocks := newMockServers()
 	defer mocks.Close()
 

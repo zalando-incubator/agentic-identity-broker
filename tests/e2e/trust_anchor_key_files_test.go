@@ -140,7 +140,7 @@ var _ = Describe("File key sets for the client-assertion trust anchor", Label(tr
 
 	Context("key-set paths outside the trust directory", func() {
 		// US2-S5 from specs/052-inline-jwks-trust-anchors/spec.md
-		It("fails startup without opening a file outside the trust directory", func() {
+		It("fails startup without opening a file outside the trust directory", example("trust-anchors.trust-directory.outside-not-opened"), func() {
 			fifo := env.trust.File("../outside/config.fifo")
 			Expect(syscall.Mkfifo(fifo, 0o600)).To(Succeed())
 			DeferCleanup(func() {

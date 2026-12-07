@@ -107,7 +107,8 @@ server:
 
 The four expressions are **CEL expressions** over the claims of the JWT. The first one yields the
 Principal. The other three are optional and yield the display name, the email address, and the
-picture URL.
+picture URL. The broker compiles each expression before it uses it. An expression that is not
+valid CEL gives an error that names its setting. `example:end-user-authentication.configuration.invalid-expression`
 
 The proxy sends `Authorization: Bearer …` with a JWT that it signed. The JWT has the subject
 `user@example.com`, the name `Jane Doe`, the email `jane@example.com`, and a picture. The broker
@@ -134,6 +135,13 @@ show it.
 
 When the JWT has no name, email, or picture claim, the request still succeeds. The display name
 falls back to the Principal, and the response leaves out `email` and `pictureUrl`. `example:end-user-authentication.profile.missing-claims`
+
+The same happens when the operator configures only the principal expression. The broker then
+ignores a `name` claim in the JWT. `example:end-user-authentication.profile.no-expressions`
+
+An expression must yield text. When the display name or the email expression yields a number or
+a boolean, the broker treats the value as absent. When the principal expression yields a value
+that is not text, the JWT gives no Principal. `example:end-user-authentication.profile.non-text`
 
 The keys can also come from an inline key set or a key-set file instead of a URL. `example:end-user-authentication.jwt.local-key-set`
 The page "Trust anchors" describes the key sources.
@@ -164,6 +172,9 @@ The other checks give these answers:
 | has an `aud` without the expected audience | `401`, `JWT audience mismatch` | `example:end-user-authentication.jwt.wrong-audience` |
 | has an `iss` other than the expected issuer | `401`, `JWT issuer mismatch` | `example:end-user-authentication.jwt.wrong-issuer` |
 | is missing from the request | `401`, `missing or empty principal` | `example:end-user-authentication.jwt.missing` |
+
+A signed JWT must also have an `exp` claim. The broker does not accept a correctly signed JWT
+without one. `example:end-user-authentication.jwt.no-expiry`
 
 A JWT that passes every check authenticates the request as the Principal that the expression
 yields. `example:end-user-authentication.jwt.signed`
@@ -234,6 +245,10 @@ Content-Type: application/json
 
 Expiry still counts. An unsigned JWT with an `exp` in the past is refused with `401` and
 `JWT token expired`. `example:end-user-authentication.jwt.unverified-expired`
+The `exp` claim itself is optional here: a JWT without it is accepted. `example:end-user-authentication.jwt.unverified-no-expiry`
+
+A JWT that carries a signature is accepted too. The broker does not check the signature, so the
+signing key does not matter. `example:end-user-authentication.jwt.unverified-signed`
 
 `verification: none` and a key source contradict each other. The broker does not start when a
 JWT block has both `verification: none` and a `jwks_uri`. `example:end-user-authentication.jwt.verification-none-with-jwks-uri`
@@ -265,12 +280,12 @@ The page "Observability and audit" describes the record.
   email address, and falls back to initials and the Principal. The browser suite has no scenario
   for it.
 - Startup fails when a CEL expression is not valid or when the key-set URL cannot be reached.
-  The acceptance suite does not cover these cases.
-- A JWT without `exp` is refused with `verification: jwks` and accepted with `verification:
-  none`. A signed JWT is accepted unchecked with `verification: none`. The tests cover the
-  accepted cases; this page leaves them out.
-- A profile expression that yields a value that is not text, and the behavior when the key-set
-  URL stops answering while the broker runs.
+  A unit test proves only that the expression does not compile. No test starts a broker with
+  such a configuration.
+- The HTTP answer to a signed JWT without `exp`. Only a unit test of the JWT check proves the
+  refusal.
+- A picture URL expression that yields a value that is not text.
+- The behavior when the key-set URL stops answering while the broker runs.
 
 ## Sources
 
@@ -280,4 +295,6 @@ The behavior on this page was decided in `specs/005-session-management/spec.md` 
 `specs/033-request-security-context/spec.md`. The contract of `GET /api/me` is
 `api/enduser/openapi.yaml`. The scenarios are in `tests/e2e/jwt_preauth_test.go`,
 `tests/e2e/jwt_preauth_local_jwks_test.go`, `tests/e2e/request_security_context_test.go`,
-`tests/integration/principal_middleware_test.go`, and `internal/config/loader_test.go`.
+`tests/integration/principal_middleware_test.go`, `internal/config/loader_test.go`,
+`internal/adapters/jwtauth/jwx_authenticator_test.go`, and
+`internal/domain/jwtauth/cel_evaluator_test.go`.
