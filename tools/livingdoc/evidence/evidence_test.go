@@ -1,6 +1,8 @@
 package evidence
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -70,6 +72,13 @@ func TestForTest_RecordsTheKindOfTestFromItsLocation(t *testing.T) {
 		if got := kindOf(file); got != want {
 			t.Errorf("%s: got %q, want %q", file, got, want)
 		}
+	}
+	tagged := filepath.Join(t.TempDir(), "repository_test.go")
+	if err := os.WriteFile(tagged, []byte("//go:build integration\n\npackage postgres\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := kindOf(tagged); got != KindIntegration {
+		t.Errorf("a file behind the integration build tag: got %q", got)
 	}
 	dir := t.TempDir()
 	t.Setenv(EvidenceDirEnv, dir)

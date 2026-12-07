@@ -23,22 +23,27 @@ function goTestFiles(dir) {
   });
 }
 
-// The kind of test, by location: the acceptance suites live under tests/e2e/,
-// other tests under tests/ are integration tests, and the rest are unit tests.
-// tools/livingdoc/evidence applies the same rule when it records evidence.
-export function testKind(file) {
+// The kind of test: the acceptance suites live under tests/e2e/; other tests
+// under tests/, and tests in a file that builds only with the integration tag,
+// are integration tests; the rest are unit tests. tools/livingdoc/evidence
+// applies the same rule when it records evidence.
+export function testKind(file, source = '') {
   if (file.startsWith('tests/e2e/')) return 'e2e';
   if (file.startsWith('tests/')) return 'integration';
+  const head = source.split('\npackage ')[0];
+  if (/^\/\/go:build.*integration/m.test(head)) return 'integration';
   return 'unit';
 }
 
 export function findBindings(repoRoot, testDirs) {
   const bindings = {};
   for (const file of [testDirs].flat().flatMap((dir) => goTestFiles(path.join(repoRoot, dir)))) {
-    fs.readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
+    const source = fs.readFileSync(file, 'utf8');
+    const relative = path.relative(repoRoot, file).split(path.sep).join('/');
+    const test = testKind(relative, source);
+    source.split('\n').forEach((line, index) => {
       for (const match of line.matchAll(BINDING)) {
-        const relative = path.relative(repoRoot, file).split(path.sep).join('/');
-        bindings[match[1]] ??= {file: relative, line: index + 1, test: testKind(relative)};
+        bindings[match[1]] ??= {file: relative, line: index + 1, test};
       }
     });
   }

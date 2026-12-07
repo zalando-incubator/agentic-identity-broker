@@ -134,11 +134,20 @@ func ForTest(t testing.TB, id string) {
 	})
 }
 
-// kindOf classifies a plain Go test by its location: a test under tests/ is an
-// integration test, any other test is a unit test.
+// kindOf classifies a plain Go test: a test under tests/, or in a file that
+// builds only with the integration tag, is an integration test. Any other
+// test is a unit test.
 func kindOf(file string) string {
 	if strings.Contains(filepath.ToSlash(file), "/tests/") {
 		return KindIntegration
+	}
+	if source, err := os.ReadFile(file); err == nil { // #nosec G304 -- the caller's own test file
+		head, _, _ := strings.Cut(string(source), "\npackage ")
+		for _, line := range strings.Split(head, "\n") {
+			if strings.HasPrefix(line, "//go:build") && strings.Contains(line, "integration") {
+				return KindIntegration
+			}
+		}
 	}
 	return KindUnit
 }

@@ -71,6 +71,7 @@ test('plugin replaces markers and example blocks, and leaves other code alone', 
     test: 'integration',
   });
   assert.equal(testKind('internal/config/loader_test.go'), 'unit');
+  assert.equal(testKind('internal/adapters/storage/postgres/x_test.go', '//go:build integration\n\npackage postgres\n'), 'integration');
   assert.equal(attributes(tree.children[1]).test, 'e2e');
   assert.equal(plain.type, 'inlineCode');
   assert.equal(tree.children[1].name, 'HttpExchange');
