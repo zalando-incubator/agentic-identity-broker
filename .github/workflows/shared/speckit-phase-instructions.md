@@ -47,13 +47,13 @@ Register it in the `## Approval Items` section of `plan.md` as a table row
 `| ID | Type | Decision | Details |`, where Details is the `path:line` of the
 authoritative text. An answer that the clarify phase chooses itself is signed
 off through the clarification comment instead, so it needs no approval item.
-Keep ADR drafts in
-`context.feature`. ADRs are never Proposed: give every ADR draft the status
-`Accepted`. The pull request is the proposal, and merging it accepts the ADR
-under Principle II. Register each ADR draft as an approval item. The maintainer
-approves with a 👍 on the pipeline's approval comment before implementation
-moves the draft into `adrs/`. Never record an approval yourself, and never
-edit an ADR under `adrs/` that exists on the default branch.
+Keep ADR drafts in `context.feature`. Unlike other approval items, ADRs are
+never Proposed: give every ADR draft the status `Accepted`. The pull request
+is the proposal, and merging it accepts the ADR under Principle II. Register
+each ADR draft as an approval item. The maintainer approves with a 👍 on the
+pipeline's approval comment before implementation moves the draft into
+`adrs/`. Never record an approval yourself, and never edit an ADR under
+`adrs/` that exists on the default branch.
 
 Report `blocked` only when no option satisfies both the constitution and the
 maintainer's input, or a technical failure prevents the phase. Then state in
