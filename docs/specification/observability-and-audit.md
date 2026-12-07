@@ -51,6 +51,17 @@ telemetry:
 
 The filter has the same `telemetry` block in its own configuration file.
 
+The broker refuses a telemetry configuration that cannot work: an unknown protocol, a
+`telemetry.traces.sampling_rate` outside 0 to 1, an empty service name, or a timeout of zero. `example:observability-and-audit.telemetry.invalid-configuration`
+A propagator name that the broker does not know gets a warning that names it. `example:observability-and-audit.telemetry.unknown-propagator`
+
+Every signal carries the resource attributes `service.name` and the operator's
+`telemetry.resource_attributes`. The command line of the process is never among them, also when
+the operator asks for it, because arguments can hold credentials. `example:observability-and-audit.telemetry.resource-attributes`
+
+With `telemetry.logs.enabled`, log records also go to the collector over OTLP. A record written
+inside a span arrives with the service name and with the Trace ID and span ID of that span. `example:observability-and-audit.telemetry.log-export`
+
 ### A dead collector does not stop the broker
 
 Telemetry fails open. The broker starts when the collector cannot be reached, and it keeps
@@ -70,7 +81,7 @@ GET /.well-known/oauth-authorization-server     http.status_code=200
 GET /api/agents                                 http.status_code=200  net.host.name=admin
 ```
 
-The health endpoint is not traced.
+The health endpoint is not traced. `example:observability-and-audit.traces.health-not-traced`
 
 Below the request span, the broker creates child spans for the calls that leave the process.
 Their names are constants; values go in attributes. These names are illustrations from the
@@ -80,8 +91,24 @@ OpenTelemetry standard and the configuration reference:
 |---|---|
 | `storage.get.agent`, `storage.create.user_grant`, … | One PostgreSQL repository call each |
 | `encryption.encrypt`, `encryption.decrypt` | Envelope encryption |
+| `jwks.fetch` | One fetch of a trust anchor's key set |
+| `http.request` | One outbound HTTP call, for example to a provider |
 | `oauth2session.background_refresh` | A refresh that outlives the request. It is a new root span linked to the request. |
 | `extproc.token_exchange` | One request in the filter |
+
+Each PostgreSQL repository call ends exactly one span with its constant name. A call that cannot
+reach the database has the status `Error` and `error.type=connection`. `example:observability-and-audit.spans.storage`
+An expected result is not an error: a missing row, a conflict, rejected input, or a call that the
+caller canceled leaves the status unset and sets `storage.outcome`. No span holds the connection
+string. `example:observability-and-audit.spans.storage-result`
+
+A key-set fetch that fails ends `jwks.fetch` with the status `Error` and
+`error.type=jwks_unavailable`, and with no exception event. `example:observability-and-audit.spans.key-fetch`
+An outbound call is a client span below the span that made it, and the receiver gets its
+`traceparent`. The span has two attributes, the method and the response status. The URL, the
+headers, and the bodies are not recorded. `example:observability-and-audit.spans.outbound-http`
+The background refresh has no parent, has another Trace ID than the request, and links to the
+request's span. `example:observability-and-audit.spans.background-refresh`
 
 ### The trace continues through the gateway filter
 
@@ -101,6 +128,10 @@ gateway span                         trace 4bf92f35…0e4736
 
 The broker's own span in this picture is an illustration: the filter scenarios run against a
 stand-in for the broker.
+
+The same holds with a real gateway container between the client and the filter. The client sends
+a `traceparent`, the gateway adds its own span, and both the filter's span and the `traceparent`
+that the broker stand-in receives have the client's Trace ID. `example:observability-and-audit.extproc.gateway-container`
 
 ## The Trace ID
 
@@ -249,12 +280,33 @@ one for each write. A later identical submission changes nothing and writes no r
 A record written inside a request also gets `trace_id` and `actor` from the request security
 context, as described above for the authorization audit record.
 
+Changes by an administrator are recorded the same way. Creating or updating an agent or a
+permission set writes one record: `agent_created`, `agent_updated`, `permission_set_created`, or
+`permission_set_updated`. The record has the ID, the new permission sets and service requirements
+or service scopes, and for an update the values and `updated_at` that the broker saw before. Its
+`actor` is the administrator and its `trace_id` is that of the request. A rejected edit writes no
+record. `example:observability-and-audit.audit.definition-changes`
+
+A deletion writes `grant_revoked`, `agent_deleted`, or `permission_set_deleted` once. A second
+delete of the same thing finds nothing and writes no record. `example:observability-and-audit.audit.deletions`
+
+Each generate, promote, and remove of a CIMD client-authentication key writes a record with only
+`key_id`, `operation`, and `outcome` (`success` or `rejected`). It holds no key material. `example:observability-and-audit.audit.cimd-key-lifecycle`
+
+The `impersonation_decision` audit event is on [Impersonation](impersonation.md). The audit event
+for protected resources is on [Third-party service registration](third-party-service-registration.md).
+
 ## The system in aggregate
 
 Metrics have no user in them. No metric carries a principal, a session ID, or a grant ID.
 
 The session-health gauge `oauth2_sessions` counts stored **UserSession** records. Its only
 attributes are `service_id`, `expiry`, and `refreshable`. `example:observability-and-audit.metrics.session-health-attributes`
+
+The gauge reads PostgreSQL once for each export. When that query fails, the gauge reports no
+points and the broker logs the warning `session health query failed`; the next export has the
+counts again. `example:observability-and-audit.metrics.health-query-failure`
+With `token_refresh.health_metrics.enabled` set to `false`, the broker issues no query at all. `example:observability-and-audit.metrics.health-disabled`
 
 Refresh outcomes are counted per service. A sweep that refreshes one session at GitHub and fails
 on a session of another service adds one to `session_sweep_refreshed_total` for the first and one
@@ -309,14 +361,13 @@ who must act from a system that is broken. The span never carries the requested 
 
 ## Not yet on this page
 
-- Child spans for storage, encryption, key fetches, and provider calls. The table lists their
-  names, but no scenario on this page asserts them: the backend suite uses in-memory storage.
-- HTTP request metrics and Go runtime metrics of the broker. No acceptance scenario reads them.
-- Log export over OTLP, sampling, propagator choice, resource attributes, and exporter headers.
-- The trace through a real gateway container, and the metrics scenarios that need PostgreSQL.
-  Both need Docker.
-- Audit records for agents, services, credentials, keys, and token issuance. Only the grant
-  records are bound here.
+- Child spans for envelope encryption, and the success path of a key-set fetch. The table lists
+  the names, but no test asserts them.
+- HTTP request metrics and Go runtime metrics of the broker. No test reads them.
+- The effect of the sampling rate and of each propagator, and exporter headers on the way to the
+  collector. Tests cover only how these options are loaded and validated.
+- Audit records for services, stored credentials, signing keys, and token issuance other than
+  impersonation.
 - Principals on spans. The standard reserves the rule; the mechanism does not exist yet.
 
 ## Sources
@@ -329,5 +380,7 @@ and `adrs/033-request-security-context-propagation.md`, which still has the stat
 binding standards are `coding-standards/OPENTELEMETRY.md` and `coding-standards/LOGGING.md`. The
 options are in `docs/configuration.md`. The scenarios are in `tests/e2e/telemetry_test.go`,
 `tests/e2e/request_security_context_test.go`, `tests/e2e/session_metrics_test.go`,
-`tests/e2e/extproc/telemetry_test.go`, `tests/e2e/extproc/request_trace_context_test.go`, and
-`tests/integration/grant_lifecycle_audit_test.go`.
+`tests/e2e/extproc/telemetry_test.go`, `tests/e2e/extproc/request_trace_context_test.go`,
+`tests/e2e/extproc/agentgateway_otel_e2e_test.go`, `tests/e2e/grant_diagnostics_test.go`, and
+`tests/integration/grant_lifecycle_audit_test.go`. Unit tests under `internal/` prove the child
+spans, the telemetry configuration, and the key audit records.
