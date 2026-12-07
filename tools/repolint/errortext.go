@@ -7,7 +7,8 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/types/typeutil"
+	"golang.org/x/tools/go/analysis/passes/buildssa"
+	"golang.org/x/tools/go/ssa"
 )
 
 const errorTextSource = "AGENTS.md, Code Style"
@@ -20,158 +21,167 @@ var ErrorText = &analysis.Analyzer{
 errortext reports code that decides on the result of Error() for a value that implements error:
 
   - == and != with the text as an operand
-  - a switch on the text
-  - a function or method of package strings or regexp that returns more than text, such as
-    strings.Contains, strings.HasPrefix, strings.Index, strings.Cut, or Regexp.MatchString,
-    with the text as an argument
+  - a switch whose tag or case expression is the text
+  - a function or method of package strings or regexp that returns a bool, an int, or an []int,
+    such as strings.Contains, strings.HasPrefix, strings.Index, strings.Cut, or
+    Regexp.MatchString, with the text as an argument. Writes to a strings.Builder are not
+    decisions.
 
-The text is the result of Error(), a strings or regexp function that returns only text derived
-from it (strings.ToLower, strings.Split, Regexp.FindString), an index or slice of it, a
-concatenation with it, or a local variable to which only such values are assigned.
+The text is the result of Error(), or a value that is derived from it on each path that reaches
+the decision: a strings or regexp function that returns only strings (strings.ToLower,
+strings.Split, Regexp.FindString), an index or slice of it, a conversion, or a concatenation
+with it. A local variable is followed through its assignments in their order of execution.
+A parameter, and a variable whose address is taken, are not followed.
 
 A wrapped error or a changed message in a dependency makes such a decision wrong without a
 compile error. Decide with errors.Is or errors.As on a sentinel or a typed error instead.
 Test files and generated files are not checked.`,
-	Run: runErrorText,
+	Requires: []*analysis.Analyzer{buildssa.Analyzer},
+	Run:      runErrorText,
 }
 
 var errorInterface = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
 
 type errorTextChecker struct {
-	pass *analysis.Pass
-	text map[*types.Var]bool
+	pass     *analysis.Pass
+	switches map[token.Pos]token.Pos
+	reported map[token.Pos]bool
 }
 
 func runErrorText(pass *analysis.Pass) (any, error) {
+	c := &errorTextChecker{pass: pass, switches: map[token.Pos]token.Pos{}, reported: map[token.Pos]bool{}}
+	skipped := map[string]bool{}
 	for _, file := range pass.Files {
-		if strings.HasSuffix(pass.Fset.File(file.Pos()).Name(), "_test.go") || ast.IsGenerated(file) {
+		name := pass.Fset.File(file.Pos()).Name()
+		if strings.HasSuffix(name, "_test.go") || ast.IsGenerated(file) {
+			skipped[name] = true
 			continue
 		}
-		c := &errorTextChecker{pass: pass, text: map[*types.Var]bool{}}
-		c.collectTextVars(file)
-		ast.Inspect(file, c.check)
+		c.collectSwitchCases(file)
+	}
+	result, ok := pass.ResultOf[buildssa.Analyzer].(*buildssa.SSA)
+	if !ok {
+		return nil, nil
+	}
+	for _, fn := range result.SrcFuncs {
+		if fn.Pos().IsValid() && !skipped[pass.Fset.File(fn.Pos()).Name()] {
+			c.checkFunction(fn)
+		}
 	}
 	return nil, nil
 }
 
-// collectTextVars finds the local variables to which only error text is assigned. A nil value
-// stands for an assignment that is not tracked, which disqualifies the variable.
-func (c *errorTextChecker) collectTextVars(file *ast.File) {
-	values := map[*types.Var][]ast.Expr{}
-	assign := func(lhs []ast.Expr, rhs []ast.Expr, tracked bool) {
-		for i, l := range lhs {
-			v := c.localVar(l)
-			if v == nil {
-				continue
-			}
-			if tracked && len(lhs) == len(rhs) {
-				values[v] = append(values[v], rhs[i])
-			} else {
-				values[v] = append(values[v], nil)
-			}
-		}
-	}
+// collectSwitchCases maps the position of each case expression of a tagged switch to the position
+// of its tag. SSA compares the tag with each case expression at the position of the case
+// expression.
+func (c *errorTextChecker) collectSwitchCases(file *ast.File) {
 	ast.Inspect(file, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.AssignStmt:
-			assign(n.Lhs, n.Rhs, n.Tok == token.ASSIGN || n.Tok == token.DEFINE)
-		case *ast.ValueSpec:
-			names := make([]ast.Expr, len(n.Names))
-			for i, name := range n.Names {
-				names[i] = name
-			}
-			if len(n.Values) > 0 {
-				assign(names, n.Values, true)
-			}
-		case *ast.RangeStmt:
-			assign([]ast.Expr{n.Key, n.Value}, nil, false)
-		case *ast.UnaryExpr:
-			if n.Op == token.AND {
-				assign([]ast.Expr{n.X}, nil, false)
+		sw, ok := n.(*ast.SwitchStmt)
+		if !ok || sw.Tag == nil {
+			return true
+		}
+		for _, stmt := range sw.Body.List {
+			if clause, ok := stmt.(*ast.CaseClause); ok {
+				for _, expr := range clause.List {
+					c.switches[expr.Pos()] = sw.Tag.Pos()
+				}
 			}
 		}
 		return true
 	})
+}
 
-	for changed := true; changed; {
-		changed = false
-		for v, assigned := range values {
-			if c.text[v] {
-				continue
-			}
-			text := true
-			for _, value := range assigned {
-				if value == nil || !c.isText(value) {
-					text = false
-					break
+func (c *errorTextChecker) checkFunction(fn *ssa.Function) {
+	text := textValues(fn)
+	for _, block := range fn.Blocks {
+		for _, instr := range block.Instrs {
+			switch v := instr.(type) {
+			case *ssa.BinOp:
+				if (v.Op == token.EQL || v.Op == token.NEQ) && (text[v.X] || text[v.Y]) {
+					if tag, ok := c.switches[v.Pos()]; ok {
+						c.report(tag, "switch on the text of an error")
+					} else {
+						c.report(v.Pos(), "comparison with the text of an error")
+					}
+				}
+			case *ssa.Call:
+				if fn := textFunc(&v.Call); fn != nil && isDecision(fn) && anyText(text, v.Call.Args) {
+					c.report(v.Pos(), fn.FullName()+" on the text of an error")
 				}
 			}
-			if text {
-				c.text[v], changed = true, true
-			}
 		}
 	}
 }
 
-func (c *errorTextChecker) localVar(expr ast.Expr) *types.Var {
-	ident, ok := expr.(*ast.Ident)
-	if !ok {
-		return nil
+func (c *errorTextChecker) report(pos token.Pos, what string) {
+	if c.reported[pos] {
+		return
 	}
-	v, ok := c.pass.TypesInfo.ObjectOf(ident).(*types.Var)
-	if !ok || v.IsField() || v.Parent() == nil || v.Parent() == c.pass.Pkg.Scope() {
-		return nil
-	}
-	return v
-}
-
-func (c *errorTextChecker) check(n ast.Node) bool {
-	switch n := n.(type) {
-	case *ast.BinaryExpr:
-		if (n.Op == token.EQL || n.Op == token.NEQ) && (c.isText(n.X) || c.isText(n.Y)) {
-			c.report(n, "comparison with the text of an error")
-		}
-	case *ast.SwitchStmt:
-		if n.Tag != nil && c.isText(n.Tag) {
-			c.report(n.Tag, "switch on the text of an error")
-		}
-	case *ast.CallExpr:
-		if fn := c.textFunc(n); fn != nil && !returnsOnlyText(fn) && c.anyText(n.Args) {
-			c.report(n, fn.FullName()+" on the text of an error")
-		}
-	}
-	return true
-}
-
-func (c *errorTextChecker) report(node ast.Node, what string) {
-	c.pass.Reportf(node.Pos(), "errortext: %s; decide with errors.Is or errors.As on a sentinel or a typed error (%s)",
+	c.reported[pos] = true
+	c.pass.Reportf(pos, "errortext: %s; decide with errors.Is or errors.As on a sentinel or a typed error (%s)",
 		what, errorTextSource)
 }
 
-func (c *errorTextChecker) isText(expr ast.Expr) bool {
-	switch e := ast.Unparen(expr).(type) {
-	case *ast.CallExpr:
-		if c.isErrorCall(e) {
+// textValues returns the values of fn that hold error text on each path that reaches them. It
+// starts from all values and removes those whose operands do not hold text until nothing changes,
+// so that a loop that only transforms the text keeps it.
+func textValues(fn *ssa.Function) map[ssa.Value]bool {
+	text := map[ssa.Value]bool{}
+	for _, block := range fn.Blocks {
+		for _, instr := range block.Instrs {
+			if v, ok := instr.(ssa.Value); ok {
+				text[v] = true
+			}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for v, isText := range text {
+			if isText && !derivesText(text, v) {
+				text[v], changed = false, true
+			}
+		}
+	}
+	return text
+}
+
+func derivesText(text map[ssa.Value]bool, v ssa.Value) bool {
+	switch v := v.(type) {
+	case *ssa.Call:
+		if isErrorCall(&v.Call) {
 			return true
 		}
-		fn := c.textFunc(e)
-		return fn != nil && returnsOnlyText(fn) && c.anyText(e.Args)
-	case *ast.Ident:
-		v := c.localVar(e)
-		return v != nil && c.text[v]
-	case *ast.IndexExpr:
-		return c.isText(e.X)
-	case *ast.SliceExpr:
-		return c.isText(e.X)
-	case *ast.BinaryExpr:
-		return e.Op == token.ADD && (c.isText(e.X) || c.isText(e.Y))
+		fn := textFunc(&v.Call)
+		return fn != nil && returnsOnlyText(fn) && anyText(text, v.Call.Args)
+	case *ssa.Phi:
+		for _, edge := range v.Edges {
+			if !text[edge] {
+				return false
+			}
+		}
+		return len(v.Edges) > 0
+	case *ssa.BinOp:
+		return v.Op == token.ADD && (text[v.X] || text[v.Y])
+	case *ssa.UnOp:
+		_, isIndex := v.X.(*ssa.IndexAddr)
+		return v.Op == token.MUL && isIndex && text[v.X]
+	case *ssa.IndexAddr:
+		return text[v.X]
+	case *ssa.Index:
+		return text[v.X]
+	case *ssa.Slice:
+		return text[v.X]
+	case *ssa.ChangeType:
+		return text[v.X]
+	case *ssa.Convert:
+		return text[v.X]
 	}
 	return false
 }
 
-func (c *errorTextChecker) anyText(args []ast.Expr) bool {
+func anyText(text map[ssa.Value]bool, args []ssa.Value) bool {
 	for _, arg := range args {
-		if c.isText(arg) {
+		if text[arg] {
 			return true
 		}
 	}
@@ -179,27 +189,35 @@ func (c *errorTextChecker) anyText(args []ast.Expr) bool {
 }
 
 // isErrorCall reports whether call is x.Error() for an x that implements error.
-func (c *errorTextChecker) isErrorCall(call *ast.CallExpr) bool {
-	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Error" || len(call.Args) != 0 {
+func isErrorCall(call *ssa.CallCommon) bool {
+	if call.IsInvoke() {
+		return call.Method.Name() == "Error" && isErrorSignature(call.Signature()) &&
+			types.Implements(call.Value.Type(), errorInterface)
+	}
+	callee := call.StaticCallee()
+	if callee == nil || callee.Name() != "Error" || !isErrorSignature(callee.Signature) {
 		return false
 	}
-	selection := c.pass.TypesInfo.Selections[sel]
-	if selection == nil || selection.Kind() != types.MethodVal {
+	recv := callee.Signature.Recv()
+	return recv != nil && types.Implements(recv.Type(), errorInterface)
+}
+
+func isErrorSignature(sig *types.Signature) bool {
+	if sig.Params().Len() != 0 || sig.Results().Len() != 1 {
 		return false
 	}
-	recv := selection.Recv()
-	if types.Implements(recv, errorInterface) {
-		return true
-	}
-	_, isPointer := recv.Underlying().(*types.Pointer)
-	return !isPointer && !types.IsInterface(recv) && types.Implements(types.NewPointer(recv), errorInterface)
+	basic, ok := sig.Results().At(0).Type().(*types.Basic)
+	return ok && basic.Kind() == types.String
 }
 
 // textFunc returns the callee of call when it is a function or method of package strings or
 // regexp.
-func (c *errorTextChecker) textFunc(call *ast.CallExpr) *types.Func {
-	fn, ok := typeutil.Callee(c.pass.TypesInfo, call).(*types.Func)
+func textFunc(call *ssa.CallCommon) *types.Func {
+	callee := call.StaticCallee()
+	if callee == nil {
+		return nil
+	}
+	fn, ok := callee.Object().(*types.Func)
 	if !ok || fn.Pkg() == nil {
 		return nil
 	}
@@ -207,6 +225,26 @@ func (c *errorTextChecker) textFunc(call *ast.CallExpr) *types.Func {
 		return nil
 	}
 	return fn
+}
+
+// isDecision reports whether fn answers a question about its text arguments: it returns a bool,
+// an int, or an []int. The methods of strings.Builder return the number of bytes written.
+func isDecision(fn *types.Func) bool {
+	if recv := fn.Signature().Recv(); recv != nil {
+		if named, ok := types.Unalias(derefType(recv.Type())).(*types.Named); ok && named.Obj().Name() == "Builder" {
+			return false
+		}
+	}
+	for v := range fn.Signature().Results().Variables() {
+		t := v.Type()
+		if slice, ok := t.(*types.Slice); ok {
+			t = slice.Elem()
+		}
+		if basic, ok := t.(*types.Basic); ok && (basic.Kind() == types.Bool || basic.Kind() == types.Int) {
+			return true
+		}
+	}
+	return false
 }
 
 // returnsOnlyText reports whether each result of fn is a string or a []string.
@@ -225,4 +263,11 @@ func returnsOnlyText(fn *types.Func) bool {
 		}
 	}
 	return true
+}
+
+func derefType(t types.Type) types.Type {
+	if pointer, ok := t.(*types.Pointer); ok {
+		return pointer.Elem()
+	}
+	return t
 }

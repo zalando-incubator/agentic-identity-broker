@@ -53,6 +53,20 @@ func variables(err error) bool {
 	return strings.Contains(copied, "timeout") // want `errortext: strings\.Contains on the text of an error`
 }
 
+func inPlace(err error) bool {
+	message := err.Error()
+	message = strings.TrimSpace(message)
+	return message == "EOF" // want `errortext: comparison with the text of an error`
+}
+
+func loop(err error, prefixes []string) bool {
+	message := err.Error()
+	for _, prefix := range prefixes {
+		message = strings.TrimPrefix(message, prefix)
+	}
+	return message == "EOF" // want `errortext: comparison with the text of an error`
+}
+
 func cut(err error) string {
 	_, after, found := strings.Cut(err.Error(), ": ") // want `errortext: strings\.Cut on the text of an error`
 	if found {
@@ -73,6 +87,12 @@ func switches(err error) int {
 	switch message := err.Error(); message { // want `errortext: switch on the text of an error`
 	case "EOF":
 		return 2
+	}
+	switch "EOF" { // want `errortext: switch on the text of an error`
+	case "unexpected EOF", err.Error():
+		return 3
+	case err.Error() + ".":
+		return 4
 	}
 	return 0
 }
@@ -105,3 +125,24 @@ func permitted(err error, r report, values []string) (bool, string) {
 }
 
 func setText(*string) {}
+
+func parameter(err error, message string) bool {
+	matched := message == "ready"
+	message = err.Error()
+	_ = message
+	return matched
+}
+
+func onePath(err error, failed bool) bool {
+	message := "default"
+	if failed {
+		message = err.Error()
+	}
+	return message == "default"
+}
+
+func builder(err error) string {
+	var b strings.Builder
+	b.WriteString(err.Error())
+	return b.String()
+}
