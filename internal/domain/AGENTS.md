@@ -59,6 +59,8 @@ For other feature changes, read the relevant specification, plan, and tasks befo
 
 Do not import database clients, HTTP frameworks, AWS SDKs, `internal/adapters/`, or `internal/app/` into domain implementations.
 Use port interfaces for infrastructure dependencies.
+Lint (`depguard`, rule `domain-boundary`) rejects an import of `internal/adapters/`, `internal/app/`, or `internal/testutil/` in domain code and tests.
+`internal/AGENTS.md` (Testing Conventions) lists the permitted exceptions for tests.
 Existing `net/http` use is limited to `internal/domain/oauth2session/`, `internal/domain/storage/`, and `internal/domain/oauth2server/`.
 Read those call sites before changes. They include upstream calls, metadata discovery, and protocol error classification.
 SQL serialization uses `database/sql/driver` in domain values. This does not permit database access.
