@@ -342,7 +342,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			assertDenied(form, false)
 		})
 		// US2.5 from specs/054-agent-subject-impersonation/spec.md
-		It("rejects invalid category values and YAML shapes before accepting traffic", func() {
+		It("rejects invalid category values and YAML shapes before accepting traffic", example("impersonation.config.subject-categories"), func() {
 			for _, categories := range [][]string{{}, {"machine"}, {"Human"}, {"human", "human"}, {"agent", "human", "agent"}} {
 				_, err := bootstrap.NewServerFactory(configFor(categories), bootstrap.TestLogger(slog.LevelInfo)).BuildApp(store)
 				Expect(err).To(HaveOccurred(), "categories=%v", categories)
@@ -405,7 +405,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			Expect(body).NotTo(HaveKey("access_token"))
 		})
 		// US3.3 from specs/054-agent-subject-impersonation/spec.md
-		It("fails closed on runtime authorization errors without consent recovery", func() {
+		It("fails closed on runtime authorization errors without consent recovery", example("impersonation.rules.predicate-error"), func() {
 			cfg := configFor([]string{"agent"})
 			cfg.OAuth2AuthServer.Impersonation.Rules[0].Authorization.CEL.Expression = "subject_token.missing == request.agent_id"
 			boot(cfg, false)
@@ -574,11 +574,11 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			},
 			Entry("default detector rejects", example("impersonation.agent-subject.no-third-party-exchange"), "", rejected, false),
 			Entry("default detector rejects despite same-text human state", "", rejected, true),
-			Entry("compliant replacement rejects", compliantDetector, rejected, false),
+			Entry("compliant replacement rejects", example("impersonation.agent-subject.detector-replacement"), compliantDetector, rejected, false),
 			Entry("compliant replacement rejects despite same-text human state", compliantDetector, rejected, true),
-			Entry("non-matching replacement continues to grant checks", nonMatchingDetector, continued, false),
+			Entry("non-matching replacement continues to grant checks", example("impersonation.agent-subject.detector-non-matching"), nonMatchingDetector, continued, false),
 			Entry("non-matching replacement continues to same-text human state", nonMatchingDetector, continued, true),
-			Entry("detector failure fails closed", failingDetector, failed, false),
+			Entry("detector failure fails closed", example("impersonation.agent-subject.detector-failure"), failingDetector, failed, false),
 			Entry("detector failure fails closed despite same-text human state", failingDetector, failed, true),
 		)
 
@@ -616,7 +616,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			Expect(resp.StatusCode).To(Equal(http.StatusCreated), "a human subject token still creates approvals")
 		})
 
-		It("rejects a replacement detector that does not reference subject_token.sub at startup", func() {
+		It("rejects a replacement detector that does not reference subject_token.sub at startup", example("impersonation.agent-subject.detector-must-bind"), func() {
 			for _, expression := range []string{"false", "true", "subject_token.azp == subject_token.agent_id"} {
 				_, err := bootstrap.NewServerFactory(configure(expression), bootstrap.TestLogger(slog.LevelInfo)).BuildApp(store)
 				Expect(err).To(HaveOccurred(), "expression=%s", expression)

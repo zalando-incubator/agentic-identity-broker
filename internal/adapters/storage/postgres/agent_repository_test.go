@@ -13,6 +13,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -608,6 +609,7 @@ func TestAgentRepository_BasicCRUD(t *testing.T) {
 }
 
 func TestAgentRepository_CIMD(t *testing.T) {
+	evidence.ForTest(t, "client-registration-and-authentication.client-uris.one-agent")
 	adapter, cleanup := setupAgentTestDBWithCIMD(t)
 	defer cleanup()
 

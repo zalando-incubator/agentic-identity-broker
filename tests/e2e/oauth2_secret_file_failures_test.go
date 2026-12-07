@@ -425,14 +425,14 @@ var _ = Describe("OAuth2 mandatory credential file failures", Label("oauth2-secr
 		})
 
 		// US3-S1 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("US3-S1 rejects each nonexistent required file before provider authentication", func() {
+		It("US3-S1 rejects each nonexistent required file before provider authentication", example("broker-credentials-at-third-party-services.files.unusable.missing"), func() {
 			for _, subject := range subjects {
 				exerciseCredentialFileFirstUseFailure(subject, "not_found", removeCredentialFailurePath)
 			}
 		})
 
 		// US3-S3 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("US3-S3 rejects each empty required file without stored or previous-value fallback", func() {
+		It("US3-S3 rejects each empty required file without stored or previous-value fallback", example("broker-credentials-at-third-party-services.files.unusable.empty"), func() {
 			for _, subject := range subjects {
 				exerciseCredentialFileFirstUseFailure(subject, "empty", func(path string) {
 					removeCredentialFailurePath(path)
@@ -442,7 +442,7 @@ var _ = Describe("OAuth2 mandatory credential file failures", Label("oauth2-secr
 		})
 
 		// US3-S4 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("US3-S4 rejects each whitespace-only required file without fallback", func() {
+		It("US3-S4 rejects each whitespace-only required file without fallback", example("broker-credentials-at-third-party-services.files.unusable.empty"), func() {
 			for _, subject := range subjects {
 				exerciseCredentialFileFirstUseFailure(subject, "empty", func(path string) {
 					removeCredentialFailurePath(path)
@@ -475,7 +475,7 @@ var _ = Describe("OAuth2 mandatory credential file failures", Label("oauth2-secr
 		})
 
 		// US3-S8 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("US3-S8 uses restored current values on the next connection and refresh without updating registration", func() {
+		It("US3-S8 uses restored current values on the next connection and refresh without updating registration", example("broker-credentials-at-third-party-services.files.unusable.restored"), func() {
 			for _, subject := range subjects {
 				exerciseCredentialFileFailure(subject, "not_found", removeCredentialFailurePath)
 				restoreCredentialFailurePath(subject)
@@ -495,7 +495,7 @@ var _ = Describe("OAuth2 mandatory credential file failures", Label("oauth2-secr
 		})
 
 		// US3-S10 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("US3-S10 rejects directory targets for either required file before authentication", func() {
+		It("US3-S10 rejects directory targets for either required file before authentication", example("broker-credentials-at-third-party-services.files.unusable.not-regular"), func() {
 			for _, subject := range subjects {
 				exerciseCredentialFileFirstUseFailure(subject, "not_regular", func(path string) {
 					removeCredentialFailurePath(path)
@@ -505,7 +505,7 @@ var _ = Describe("OAuth2 mandatory credential file failures", Label("oauth2-secr
 		})
 
 		// US3-S12 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("US3-S12 rejects either regular file above 65536 bytes before trimming or authentication", func() {
+		It("US3-S12 rejects either regular file above 65536 bytes before trimming or authentication", example("broker-credentials-at-third-party-services.files.unusable.too-large"), func() {
 			for _, subject := range subjects {
 				exerciseCredentialFileFirstUseFailure(subject, "too_large", func(path string) {
 					removeCredentialFailurePath(path)
@@ -518,7 +518,7 @@ var _ = Describe("OAuth2 mandatory credential file failures", Label("oauth2-secr
 
 	Context("when a fresh broker rejects unavailable mandatory files", func() {
 		// US3-S2 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("US3-S2 fails closed on actual permission denial for each file and restores permissions during cleanup", func() {
+		It("US3-S2 fails closed on actual permission denial for each file and restores permissions during cleanup", example("broker-credentials-at-third-party-services.files.unusable.unreadable"), func() {
 			for _, subject := range subjects {
 				startCredentialFailureProcess(subject)
 				exerciseCredentialFileFirstUseFailure(subject, "permission_denied", func(path string) {
@@ -554,7 +554,7 @@ var _ = Describe("OAuth2 mandatory credential file failures", Label("oauth2-secr
 		})
 
 		// US3-S11 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("US3-S11 promptly rejects FIFO, Unix socket, and device targets for each file with bounded process cleanup", func() {
+		It("US3-S11 promptly rejects FIFO, Unix socket, and device targets for each file with bounded process cleanup", example("broker-credentials-at-third-party-services.files.unusable.not-regular"), func() {
 			for _, subject := range subjects {
 				startCredentialFailureProcess(subject)
 				for _, kind := range []string{"fifo", "unix_socket", "device"} {
@@ -600,7 +600,7 @@ var _ = Describe("OAuth2 mandatory credential file failures", Label("oauth2-secr
 		})
 
 		// US3-S9 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("US3-S9 preserves safe generic responses and distinct source/provider events through real RFC8693 automatic refresh", func() {
+		It("US3-S9 preserves safe generic responses and distinct source/provider events through real RFC8693 automatic refresh", example("broker-credentials-at-third-party-services.files.events"), func() {
 			for _, subject := range subjects {
 				exerciseCredentialFileFailure(subject, "not_found", removeCredentialFailurePath)
 				expireCredentialFailureAccessToken(subject)

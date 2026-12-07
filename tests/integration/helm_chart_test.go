@@ -198,6 +198,7 @@ func requireCredentialHelmMounts(t *testing.T, pod credentialHelmPod, credential
 
 // US7-S1 rendering contract; the corresponding E2E journey applies paired configuration over HTTP.
 func TestHelmCredentialFilesDefaultsOmitBinding(t *testing.T) {
+	evidence.ForTest(t, "broker-credentials-at-third-party-services.files.helm")
 	for _, values := range []map[string]any{nil, {"broker": map[string]any{"thirdPartyOauth2": map[string]any{"credentialFiles": map[string]any{}}}}} {
 		var args []string
 		if values != nil {
@@ -215,6 +216,7 @@ func TestHelmCredentialFilesDefaultsOmitBinding(t *testing.T) {
 
 // US7-S1 preserves existing mounts for single and multiple bindings.
 func TestHelmCredentialFilesPairsAndExistingMounts(t *testing.T) {
+	evidence.ForTest(t, "broker-credentials-at-third-party-services.files.helm")
 	bindings := map[string]any{
 		"zalando-platform":    map[string]any{"client_id_file": "/meta/credentials/employee-client-id", "client_secret_file": "/meta/credentials/employee-client-secret"},
 		"GitHub-Prod":         map[string]any{"client_id_file": "/run/secrets/github-id", "client_secret_file": "/run/secrets/github-secret"},

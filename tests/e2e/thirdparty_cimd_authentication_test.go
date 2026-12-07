@@ -463,7 +463,7 @@ var _ = Describe("CIMD third-party client authentication", func() {
 		})
 
 		// US3-S7 from specs/046-cimd-upstream-client/spec.md
-		It("uses its dedicated CIMD identity and keys in proxy mode", Label("cimd-upstream-client"), func() {
+		It("uses its dedicated CIMD identity and keys in proxy mode", Label("cimd-upstream-client"), example("broker-credentials-at-third-party-services.cimd.proxy-mode"), func() {
 			response := completeConnect(enduserServer, principal, service.ID)
 			Expect(response.StatusCode).To(Equal(http.StatusFound))
 			Expect(response.Body.Close()).To(Succeed())

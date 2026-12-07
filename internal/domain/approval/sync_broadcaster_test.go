@@ -3,6 +3,8 @@ package approval
 import (
 	"testing"
 	"time"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func TestApprovalSyncBroadcaster_SubscribeAndBroadcast(t *testing.T) {
@@ -60,6 +62,7 @@ func TestApprovalSyncBroadcaster_SubscribeAndBroadcast(t *testing.T) {
 }
 
 func TestApprovalSyncBroadcaster_Coalesce(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.sync.coalesce")
 	t.Run("coalesces rapid broadcasts within window", func(t *testing.T) {
 		b := NewApprovalSyncBroadcaster(200 * time.Millisecond)
 		ch := b.Subscribe()

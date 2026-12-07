@@ -218,7 +218,7 @@ var _ = Describe("Filesystem OAuth2 credential rotation", Label("oauth2-secret-f
 			})
 
 			// US2-S3 from specs/051-oauth2-secret-file-overrides/spec.md
-			It("US2-S3 follows a complete symlink generation swap and sends only coherent provider credential pairs", func() {
+			It("US2-S3 follows a complete symlink generation swap and sends only coherent provider credential pairs", example("broker-credentials-at-third-party-services.files.rotation.generation-swap"), func() {
 				By("atomically publishing source B through fresh immutable generation targets")
 				Expect(helpers.PublishCredentialPair(binding, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)).To(Succeed())
 				sourceBGeneration, err := os.Readlink(filepath.Join(filepath.Dir(binding["client_id_file"]), "..data"))
@@ -358,7 +358,7 @@ var _ = Describe("Filesystem OAuth2 credential rotation", Label("oauth2-secret-f
 		})
 
 		// US2-S4 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("US2-S4 trims both files' surrounding spaces, tabs and newlines while preserving internal credential characters through connect and refresh", func() {
+		It("US2-S4 trims both files' surrounding spaces, tabs and newlines while preserving internal credential characters through connect and refresh", example("broker-credentials-at-third-party-services.files.trimmed"), func() {
 			By("authorizing and exchanging with the normalized identity and secret")
 			connected := connect(serviceID, clientID, clientSecret)
 			By("preserving the same normalized values in the existing session's refresh authentication")

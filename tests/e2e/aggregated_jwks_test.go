@@ -93,7 +93,7 @@ var _ = Describe("Aggregated JWKS Endpoint", func() {
 		})
 
 		// FR-029 from specs/046-cimd-upstream-client/spec.md
-		It("excludes CIMD client-authentication keys while retaining token-signing keys", func() {
+		It("excludes CIMD client-authentication keys while retaining token-signing keys", example("broker-credentials-at-third-party-services.cimd.key-set-separate"), func() {
 			cimdKID := seedCIMDClientAuthenticationKey(testStorage)
 			tokenSigningKey, err := testStorage.SigningKeys().GetCurrentInDomain(context.Background(), domstorage.KeyDomainTokenSigning)
 			Expect(err).ToNot(HaveOccurred())
@@ -104,7 +104,7 @@ var _ = Describe("Aggregated JWKS Endpoint", func() {
 		})
 
 		// Scenario 1.7 from specs/032-aggregated-jwks/spec.md
-		It("never exposes private key material", func() {
+		It("never exposes private key material", example("authorization-server-modes.jwks.no-private-key-material"), func() {
 			resp, err := helpers.HTTPClient().Get(server.BaseURL() + "/oauth2/jwks.json")
 			Expect(err).ToNot(HaveOccurred())
 			defer func() { _ = resp.Body.Close() }()
@@ -124,7 +124,7 @@ var _ = Describe("Aggregated JWKS Endpoint", func() {
 		})
 
 		// Scenario 1.8 from specs/032-aggregated-jwks/spec.md
-		It("includes Cache-Control: public, max-age=300", func() {
+		It("includes Cache-Control: public, max-age=300", example("authorization-server-modes.jwks.cache-control"), func() {
 			resp, err := helpers.HTTPClient().Get(server.BaseURL() + "/oauth2/jwks.json")
 			Expect(err).ToNot(HaveOccurred())
 			defer func() { _ = resp.Body.Close() }()
@@ -183,7 +183,7 @@ var _ = Describe("Aggregated JWKS Endpoint", func() {
 		})
 
 		// Scenario 1.8 from specs/032-aggregated-jwks/spec.md
-		It("includes Cache-Control: public, max-age=300", func() {
+		It("includes Cache-Control: public, max-age=300", example("authorization-server-modes.jwks.cache-control"), func() {
 			resp, err := helpers.HTTPClient().Get(server.BaseURL() + "/oauth2/jwks.json")
 			Expect(err).ToNot(HaveOccurred())
 			defer func() { _ = resp.Body.Close() }()
@@ -306,7 +306,7 @@ var _ = Describe("Aggregated JWKS Endpoint", func() {
 		})
 
 		// Scenario 1.8 from specs/032-aggregated-jwks/spec.md
-		It("includes Cache-Control: public, max-age=300", func() {
+		It("includes Cache-Control: public, max-age=300", example("authorization-server-modes.jwks.cache-control"), func() {
 			resp, err := helpers.HTTPClient().Get(server.BaseURL() + "/oauth2/jwks.json")
 			Expect(err).ToNot(HaveOccurred())
 			defer func() { _ = resp.Body.Close() }()
@@ -330,7 +330,7 @@ var _ = Describe("Aggregated JWKS Endpoint", func() {
 		})
 
 		// FR-029 from specs/046-cimd-upstream-client/spec.md
-		It("retains token and upstream keys while excluding CIMD client-authentication keys", func() {
+		It("retains token and upstream keys while excluding CIMD client-authentication keys", example("broker-credentials-at-third-party-services.cimd.key-set-separate"), func() {
 			cimdKID := seedCIMDClientAuthenticationKey(testStorage)
 			tokenSigningKey, err := testStorage.SigningKeys().GetCurrentInDomain(context.Background(), domstorage.KeyDomainTokenSigning)
 			Expect(err).ToNot(HaveOccurred())
@@ -608,7 +608,7 @@ var _ = Describe("Aggregated JWKS Endpoint", func() {
 
 	Describe("health endpoint component status", func() {
 		// OB-002 from specs/032-aggregated-jwks/spec.md
-		It("reports upstream_jwks as degraded after hybrid upstream refresh failures", func() {
+		It("reports upstream_jwks as degraded after hybrid upstream refresh failures", example("authorization-server-modes.jwks.health-component"), func() {
 			mockUpstream := helpers.NewMockUpstreamOAuth2Server()
 
 			testStorage, err := storageFactory.NewTestStorage()
@@ -775,7 +775,7 @@ var _ = Describe("Aggregated JWKS Endpoint", func() {
 		})
 
 		// Scenario 4.4 from specs/032-aggregated-jwks/spec.md
-		It("returns 503 when runtime upstream refresh introduces kid conflict", func() {
+		It("returns 503 when runtime upstream refresh introduces kid conflict", example("authorization-server-modes.jwks.kid-conflict-after-startup"), func() {
 			rotatingUpstream := helpers.NewRotatingJWKSUpstream("runtime-upstream-kid")
 			defer rotatingUpstream.Close()
 

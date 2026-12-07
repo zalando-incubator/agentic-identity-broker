@@ -223,3 +223,22 @@ func TestCheck_FormBodyComparesParametersInAnyLayout(t *testing.T) {
 		t.Fatalf("got %q\n%s", got.Verdict, got.Detail)
 	}
 }
+
+func TestCheck_ReportsTheKindsOfTestBehindAClaim(t *testing.T) {
+	claims := []Claim{{Example: "a"}, {Example: "b"}, {Example: "c"}}
+	results := check(claims, []evidence.Record{
+		{Example: "a", State: evidence.StatePassed, Kind: evidence.KindE2E},
+		{Example: "b", State: evidence.StatePassed, Kind: evidence.KindUnit},
+		{Example: "b", Spec: "second", State: evidence.StatePassed, Kind: evidence.KindE2E},
+		{Example: "c", State: evidence.StateSkipped, Kind: evidence.KindIntegration},
+	})
+	want := []string{"e2e", "e2e, unit", "integration"}
+	for i, result := range results {
+		if result.Kind != want[i] {
+			t.Errorf("%s: got %q, want %q", result.Claim.Example, result.Kind, want[i])
+		}
+	}
+	if report := render(results, nil); !strings.Contains(report, "| e2e, unit |") {
+		t.Errorf("the report must show the kind of test:\n%s", report)
+	}
+}

@@ -26,6 +26,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
@@ -87,17 +88,31 @@ func main() {
 func render(results []Result, uncited []string) string {
 	var out strings.Builder
 	counts := map[string]int{}
-	out.WriteString("# Living documentation check\n\n| Page | Line | Example | Shows | Verdict |\n|---|---|---|---|---|\n")
+	out.WriteString("# Living documentation check\n\n| Page | Line | Example | Shows | Test | Verdict |\n|---|---|---|---|---|---|\n")
 	for _, result := range results {
 		counts[result.Verdict]++
 		shows := "claim"
 		if result.Claim.Exchange != nil {
 			shows = fmt.Sprintf("`%s %s` → %d", result.Claim.Exchange.Method, result.Claim.Exchange.Target, result.Claim.Exchange.Status)
 		}
-		fmt.Fprintf(&out, "| %s | %d | `%s` | %s | %s |\n", result.Claim.Page, result.Claim.Line, result.Claim.Example, shows, result.Verdict)
+		fmt.Fprintf(&out, "| %s | %d | `%s` | %s | %s | %s |\n", result.Claim.Page, result.Claim.Line, result.Claim.Example, shows, result.Kind, result.Verdict)
 	}
+	byKind := map[string]int{}
+	for _, result := range results {
+		if result.Kind != "" {
+			byKind[result.Kind]++
+		}
+	}
+	names := make([]string, 0, len(byKind))
+	for name := range byKind {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	fmt.Fprintf(&out, "\n%d passed, %d stale, %d failed, %d unbound, %d not run.\n",
 		counts[verdictPassed], counts[verdictStale], counts[verdictFailed], counts[verdictUnbound], counts[verdictNotRun])
+	for _, name := range names {
+		fmt.Fprintf(&out, "Proven by %s tests: %d citations.\n", name, byKind[name])
+	}
 	for _, result := range results {
 		if result.Verdict == verdictPassed || result.Detail == "" {
 			continue

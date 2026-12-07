@@ -181,7 +181,7 @@ var _ = Describe("CIMD Response Caching", func() {
 	// When a second request arrives within maxTTL,
 	// Then it is served from cache (TTL is clamped to operator maxTTL, not rejected).
 	Describe("when the CIMD document's Cache-Control max-age exceeds operator maxTTL", func() {
-		It("clamps the TTL to operator maxTTL and still serves from cache", func() {
+		It("clamps the TTL to operator maxTTL and still serves from cache", example("client-registration-and-authentication.fetch.cache-lifetime-clamped"), func() {
 			const fakeHost = "cimd-e2e-cache-clamp.test.invalid"
 			var fetchCount int64
 
@@ -249,7 +249,7 @@ var _ = Describe("CIMD Response Caching", func() {
 	// When a new authorization request arrives after TTL expiry,
 	// Then the CIMD server is called again (cache miss after expiry).
 	Describe("when the cached CIMD entry has expired", func() {
-		It("re-fetches the document after TTL expiry", func() {
+		It("re-fetches the document after TTL expiry", example("client-registration-and-authentication.fetch.cache-expiry"), func() {
 			const fakeHost = "cimd-e2e-cache-expiry.test.invalid"
 			var fetchCount int64
 

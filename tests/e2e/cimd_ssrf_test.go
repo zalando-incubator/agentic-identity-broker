@@ -88,7 +88,7 @@ var _ = Describe("CIMD SSRF Protection", func() {
 
 	// Scenario US2.2 from specs/028-cimd-support/spec.md
 	Describe("when client_id resolves to a loopback address", func() {
-		It("rejects the request before establishing any outbound connection", func() {
+		It("rejects the request before establishing any outbound connection", example("client-registration-and-authentication.fetch.loopback-address"), func() {
 			config := fixtures.OAuth2ConfigWithCIMD(mockUpstream.Server.URL)
 			serverFactory = bootstrap.NewServerFactory(config, logger)
 
@@ -126,7 +126,7 @@ var _ = Describe("CIMD SSRF Protection", func() {
 
 	// Scenario US2.3 from specs/028-cimd-support/spec.md
 	Describe("when client_id resolves to a link-local address (cloud metadata endpoint)", func() {
-		It("rejects the request before establishing any outbound connection", func() {
+		It("rejects the request before establishing any outbound connection", example("client-registration-and-authentication.fetch.link-local-address"), func() {
 			config := fixtures.OAuth2ConfigWithCIMD(mockUpstream.Server.URL)
 			serverFactory = bootstrap.NewServerFactory(config, logger)
 
@@ -164,7 +164,7 @@ var _ = Describe("CIMD SSRF Protection", func() {
 
 	// Scenario US2.4 from specs/028-cimd-support/spec.md
 	Describe("when client_id uses an HTTP (non-HTTPS) scheme", func() {
-		It("rejects the request immediately without any outbound connection", func() {
+		It("rejects the request immediately without any outbound connection", example("client-registration-and-authentication.fetch.plain-http"), func() {
 			config := fixtures.OAuth2ConfigWithCIMD(mockUpstream.Server.URL)
 			serverFactory = bootstrap.NewServerFactory(config, logger)
 			appInstance, err := serverFactory.BuildApp(testStorage)
@@ -191,7 +191,7 @@ var _ = Describe("CIMD SSRF Protection", func() {
 
 	// Scenario US2.5 from specs/028-cimd-support/spec.md
 	Describe("when client_id URL contains dot segments", func() {
-		It("rejects the request without any outbound connection", func() {
+		It("rejects the request without any outbound connection", example("client-registration-and-authentication.fetch.dot-segments"), func() {
 			config := fixtures.OAuth2ConfigWithCIMD(mockUpstream.Server.URL)
 			serverFactory = bootstrap.NewServerFactory(config, logger)
 			appInstance, err := serverFactory.BuildApp(testStorage)

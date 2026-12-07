@@ -2,6 +2,7 @@ import React from 'react';
 import clsx from 'clsx';
 import CodeBlock from '@theme/CodeBlock';
 
+import ExampleBadge from './ExampleBadge';
 import styles from './styles.module.css';
 
 function isJson(body) {
@@ -13,10 +14,13 @@ function isJson(body) {
   }
 }
 
-function Message({label, headers, body, children}) {
+function Message({label, headers, body, badge, children}) {
   return (
     <section className={styles.message} aria-label={label}>
-      <div className={styles.startLine}>{children}</div>
+      <div className={styles.startLine}>
+        {children}
+        {badge}
+      </div>
       {headers.length > 0 && (
         <dl className={styles.headers}>
           {headers.map(({name, value}) => (
@@ -41,11 +45,14 @@ function statusTone(status) {
   return styles.passed;
 }
 
-export default function HttpExchange({exchange}) {
+export default function HttpExchange({exchange, example, verdict, href, test}) {
   const {request, response} = JSON.parse(exchange);
+  const badge = example && (
+    <ExampleBadge className={styles.exchangeBadge} example={example} verdict={verdict} href={href} test={test} />
+  );
   return (
     <div className={styles.exchange}>
-      <Message label="Request" headers={request.headers} body={request.body}>
+      <Message label="Request" headers={request.headers} body={request.body} badge={badge}>
         <span className={clsx(styles.pill, styles.method)}>{request.method}</span>
         <code className={styles.target}>{request.target}</code>
       </Message>

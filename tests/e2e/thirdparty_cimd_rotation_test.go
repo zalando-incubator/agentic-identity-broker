@@ -454,7 +454,7 @@ var _ = Describe("CIMD client-authentication key rotation", func() {
 		})
 
 		// US4-S8 from specs/046-cimd-upstream-client/spec.md
-		It("should reject non-ES256 generation without publishing a key", Label("cimd-upstream-client"), func() {
+		It("should reject non-ES256 generation without publishing a key", Label("cimd-upstream-client"), example("broker-credentials-at-third-party-services.cimd.es256-only"), func() {
 			keysBefore := listCIMDKeys(adminServer)
 			response, err := adminServer.AuthenticatedPOST(
 				"/api/cimd-client-keys",

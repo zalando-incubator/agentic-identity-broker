@@ -326,7 +326,7 @@ var _ = Describe("Approval UI", func() {
 
 	// Edge Case from specs/024-approval-api-ui/spec.md
 	// State 8: Not Found
-	It("should show not found error for unknown approval ID", func() {
+	It("should show not found error for unknown approval ID", example("tool-approvals.page.not-found"), func() {
 		fakeID := uuid.New().String()
 		err := approvalPage.NavigateToApproval(ctx, fakeID)
 		Expect(err).NotTo(HaveOccurred())
@@ -369,7 +369,7 @@ var _ = Describe("Approval UI", func() {
 
 	// Edge Case from specs/024-approval-api-ui/spec.md
 	// State 10: Network Error (Already Actioned)
-	It("should show error banner when trying to approve an already-actioned approval", func() {
+	It("should show error banner when trying to approve an already-actioned approval", example("tool-approvals.page.already-resolved"), func() {
 		principal := fixtures.DefaultPrincipal()
 		approval := newPendingApproval(id.Principal(principal.Email), testAgent.ID, "double_approve", time.Now().Add(10*time.Minute))
 		_, err := GetTestStorage().ToolApprovals().Create(ctx, approval)

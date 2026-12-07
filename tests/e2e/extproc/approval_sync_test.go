@@ -151,7 +151,7 @@ var _ = Describe("ExtProc Approval Cache Sync", func() {
 	})
 
 	// US1-S6 and FR-009 from specs/026-extproc-approval-sync/spec.md.
-	It("evicts an idle session approval before another call can reuse it", func() {
+	It("evicts an idle session approval before another call can reuse it", example("tool-approvals.gateway.idle-session"), func() {
 		pair := approvalPair("session")
 		oldSessionID := "old-session"
 		pair.Approvals[0].AgentSessionID = &oldSessionID
@@ -223,7 +223,7 @@ var _ = Describe("ExtProc Approval Cache Sync", func() {
 	})
 
 	// US3-S2 from specs/026-extproc-approval-sync/spec.md.
-	It("starts when bootstrap fails and denies if the later authoritative read also fails", func() {
+	It("starts when bootstrap fails and denies if the later authoritative read also fails", example("tool-approvals.gateway.bootstrap-fails"), func() {
 		broker := bootstrap.NewMockApprovalBroker()
 		broker.SetBootstrapStatus(http.StatusServiceUnavailable)
 		broker.SetTargetedReadStatus(http.StatusServiceUnavailable)
@@ -399,7 +399,7 @@ var _ = Describe("ExtProc Approval Cache Sync", func() {
 	})
 
 	// Edge case from specs/026-extproc-approval-sync/spec.md.
-	It("denies batched approval-required calls and instructs a standalone retry", example("gateway-policy-authorization.batch.approval-required"), func() {
+	It("denies batched approval-required calls and instructs a standalone retry", example("tool-approvals.gateway.batch"), example("gateway-policy-authorization.batch.approval-required"), func() {
 		env, broker, stop := startApprovalEnvironment(nil, time.Minute)
 		defer stop()
 		body := []byte(`[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_issue","arguments":{"repo":"acme/app"}}}]`)

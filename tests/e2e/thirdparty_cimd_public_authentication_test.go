@@ -179,7 +179,7 @@ var _ = Describe("CIMD public third-party authentication", func() {
 		})
 
 		// US8-S2 from specs/046-cimd-upstream-client/spec.md
-		It("should serve metadata but not keys or a public JWKS", Label("cimd-upstream-client", "cimd-public-client"), func() {
+		It("should serve metadata but not keys or a public JWKS", Label("cimd-upstream-client", "cimd-public-client"), example("broker-credentials-at-third-party-services.cimd-public.no-key-set"), func() {
 			listKeys(j)
 			metadata, err := j.enduser.PublicGET("/.well-known/oauth-client/" + j.service.ID.String())
 			Expect(err).NotTo(HaveOccurred())
@@ -220,7 +220,7 @@ var _ = Describe("CIMD public third-party authentication", func() {
 		})
 
 		// US8-S4 from specs/046-cimd-upstream-client/spec.md
-		It("should exchange a code without credentials and store an encrypted session", Label("cimd-upstream-client", "cimd-public-client"), func() {
+		It("should exchange a code without credentials and store an encrypted session", Label("cimd-upstream-client", "cimd-public-client"), example("broker-credentials-at-third-party-services.cimd-public.connect"), func() {
 			response := connect(j)
 			Expect(response.StatusCode).To(Equal(http.StatusFound))
 			location, err := url.Parse(response.Header.Get("Location"))
@@ -241,7 +241,7 @@ var _ = Describe("CIMD public third-party authentication", func() {
 		})
 
 		// US8-S5 from specs/046-cimd-upstream-client/spec.md
-		It("should refresh without credentials and persist encrypted replacement tokens", Label("cimd-upstream-client", "cimd-public-client"), func() {
+		It("should refresh without credentials and persist encrypted replacement tokens", Label("cimd-upstream-client", "cimd-public-client"), example("broker-credentials-at-third-party-services.cimd-public.refresh"), func() {
 			response := connect(j)
 			Expect(response.StatusCode).To(Equal(http.StatusFound))
 			Expect(response.Body.Close()).To(Succeed())
@@ -305,7 +305,7 @@ var _ = Describe("CIMD public third-party authentication", func() {
 	})
 
 	// US8-S7 from specs/046-cimd-upstream-client/spec.md
-	It("should connect and refresh with hosted identity in all server modes", Label("cimd-upstream-client", "cimd-public-client"), func() {
+	It("should connect and refresh with hosted identity in all server modes", Label("cimd-upstream-client", "cimd-public-client"), example("broker-credentials-at-third-party-services.cimd-public.all-modes"), func() {
 		for _, mode := range []string{"proxy", "local", "hybrid"} {
 			j := start(mode, false)
 			response := connect(j)
@@ -335,7 +335,7 @@ var _ = Describe("CIMD public third-party authentication", func() {
 		BeforeEach(func() { j = start("proxy", true) })
 
 		// US8-S8 from specs/046-cimd-upstream-client/spec.md
-		It("should start and complete a keyless connect and refresh", Label("cimd-upstream-client", "cimd-public-client"), func() {
+		It("should start and complete a keyless connect and refresh", Label("cimd-upstream-client", "cimd-public-client"), example("broker-credentials-at-third-party-services.cimd-public.startup"), func() {
 			listKeys(j)
 			response := connect(j)
 			Expect(response.StatusCode).To(Equal(http.StatusFound))

@@ -28,7 +28,12 @@ and maintain the prose. You never decide that an example is correct: only record
   preceding claim is proven by that test. A fenced `http` block with `example="<id>"` in its
   info string shows one request and its response.
 - The documentation site renders a marker as a badge that links to the test, and an example
-  block as a request and response card (`assets/docusaurus/src/remark/living-docs.mjs`). The badge
+  block as a request and response card (`assets/docusaurus/src/remark/living-docs.mjs`). Each
+  badge names the type of test: "e2e test" for a scenario of the suites under `tests/e2e/`,
+  "integration test" for another test under `tests/`, and "unit test" for a test elsewhere. The
+  check report has the same column. Prefer an end-to-end scenario as proof. Cite a unit or
+  integration test only when no scenario proves the claim; the reader then sees that the claim
+  is not proven on a running broker. The badge
   shows the verdict from `test-results/living-docs/status.json` when `just living-docs` ran before
   the site build. Put a marker after the punctuation of the sentence it proves, not in parentheses.
 - `tools/livingdoc` gives each citation a verdict:

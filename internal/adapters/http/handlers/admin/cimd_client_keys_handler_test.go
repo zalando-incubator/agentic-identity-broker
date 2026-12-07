@@ -16,6 +16,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -292,6 +293,7 @@ func TestCIMDClientKeysHandler_Promote(t *testing.T) {
 }
 
 func TestCIMDClientKeysHandler_Remove(t *testing.T) {
+	evidence.ForTest(t, "broker-credentials-at-third-party-services.cimd.key-delete-guards")
 	t.Run("removes a retired CIMD key without disclosing lifecycle credentials", func(t *testing.T) {
 		keys := &MockCIMDClientKeyLifecycle{}
 		kid := id.NewKeyID("retired-cimd-key")

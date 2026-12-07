@@ -319,7 +319,7 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 		})
 
 		// US2-S7 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should prefer confidential registration over advertised public registration", Label("protected-resource-discovery"), func() {
+		It("should prefer confidential registration over advertised public registration", Label("protected-resource-discovery"), example("broker-credentials-at-third-party-services.discovery.confidential-first"), func() {
 			service := dcrPostService(admin, principal, dcrDiscoveryRequest(scenario, "Files MCP", ""))
 			Expect(service).To(HaveKeyWithValue("token_endpoint_auth_method", "client_secret_basic"))
 			Expect(provider.RegistrationCount()).To(Equal(1))
@@ -378,7 +378,7 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 		})
 
 		// US2-S8 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should register a public-only client with mandatory S256 PKCE", Label("protected-resource-discovery"), func() {
+		It("should register a public-only client with mandatory S256 PKCE", Label("protected-resource-discovery"), example("broker-credentials-at-third-party-services.discovery.public-only"), func() {
 			service := dcrPostService(admin, principal, dcrDiscoveryRequest(scenario, "Public MCP", ""))
 			Expect(service).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
 			Expect(service["discovery"]).To(HaveKeyWithValue("client_method", "dcr"))

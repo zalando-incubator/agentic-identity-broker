@@ -77,6 +77,9 @@ An agent never sends its upstream client ID to the broker. The `client_id` of a 
 agent's UUID or, for a `CIMDClient`, the URL of its client metadata document. The broker finds
 the agent first and only then decides, by `ClientType` and mode, what to do with the request.
 
+A `client_id` that is neither a UUID nor a URL is refused with `invalid_client`. `example:authorization-server-modes.client-id.not-uuid-or-url`
+A UUID that no agent holds gets the same error. `example:authorization-server-modes.client-id.unknown-uuid`
+
 ## Proxy mode: the broker forwards to the upstream server
 
 The broker runs in `proxy` mode. The user has already granted the Research Assistant access. The
@@ -139,6 +142,18 @@ Content-Type: application/json
 ```
 
 The access token in this response comes from the upstream server.
+
+Before the broker hands that token to the agent, it reads the claim `x_agent_id` from it. The
+claim must name the agent that sent the token request. When it does, the agent gets the token. `example:authorization-server-modes.proxy.shared-client-claim-verified`
+When the claim names the other agent, the broker answers with the error `server_error` and
+withholds the token. `example:authorization-server-modes.proxy.shared-client-claim-mismatch`
+When the token carries no such claim, the broker withholds it too. `example:authorization-server-modes.proxy.shared-client-claim-absent`
+
+Token exchange uses the same claim in the other direction. A shared client ID does not identify
+one agent, so the operator sets `agent_id_expression` to `subject_token.x_agent_id`. The broker
+then takes the agent's UUID from that claim of the subject token, and the exchange succeeds. `example:authorization-server-modes.token-exchange.agent-from-claim`
+The exchange fails when the subject token has no such claim `example:authorization-server-modes.token-exchange.claim-absent`
+or when the claim names a UUID that no agent holds. `example:authorization-server-modes.token-exchange.claim-unknown-agent`
 
 ### Proxy mode has no place for an agent without an upstream client
 
@@ -307,12 +322,46 @@ returns follows from who can sign a token in that mode:
 - `proxy`: only the upstream server's keys, republished by the broker. `example:authorization-server-modes.jwks.proxy`
 - `hybrid`: both sets in one document. `example:authorization-server-modes.jwks.hybrid`
 
+In `local` mode the broker has one signing key, and the document shows its public half:
+
+```http example="authorization-server-modes.jwks.local"
+GET /oauth2/jwks.json HTTP/1.1
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: public, max-age=300
+
+{
+  "keys": [
+    {
+      "kty": "EC",
+      "crv": "P-256",
+      "alg": "ES256",
+      "use": "sig",
+      "kid": "880e8400-e29b-41d4-a716-446655440003",
+      "x": "…",
+      "y": "…"
+    }
+  ]
+}
+```
+
+A key in this document never carries private members such as `d`. `example:authorization-server-modes.jwks.no-private-key-material`
+In every mode the response allows any cache to keep the document for five minutes
+(`Cache-Control: public, max-age=300`). `example:authorization-server-modes.jwks.cache-control`
+
 A partial key set is worse than none: a verifier would reject valid tokens without knowing why.
 So in `hybrid` mode, when the broker cannot get the upstream keys, the endpoint answers
 `503 Service Unavailable` and does not fall back to the broker's own keys alone. `example:authorization-server-modes.jwks.upstream-unavailable`
 
 A key ID must mean one key. When a key of the broker and a key of the upstream server carry the
 same `kid`, the endpoint also answers `503 Service Unavailable`. `example:authorization-server-modes.jwks.kid-conflict`
+The broker repeats this check each time it reads the upstream keys again. A conflict that
+appears after startup, when the upstream server rotates its keys, has the same result. `example:authorization-server-modes.jwks.kid-conflict-after-startup`
+
+The health endpoint `/health` reports the upstream keys as the component `upstream_jwks`. It is
+`healthy` while the broker can read them, and `degraded` after the upstream server stops
+answering. `example:authorization-server-modes.jwks.health-component`
 
 ## Not yet on this page
 
@@ -320,14 +369,6 @@ same `kid`, the endpoint also answers `503 Service Unavailable`. `example:author
   "Token issuance and refresh".
 - Client credentials, client metadata documents, and redirect URIs belong to the page "Client
   registration and authentication". That includes the successful path of a `CIMDClient`.
-- The broker rejects a `client_id` that is neither a UUID nor a URL, and a UUID that no agent
-  holds. These cases are tested below the acceptance suite and are not shown here.
-- The rest of shared upstream clients: the check of the agent claim in the upstream token, and
-  how token exchange finds the agent from that claim.
-- The JWKS details: the `Cache-Control` header, the absence of private key material, the
-  `upstream_jwks` component of the health endpoint, and a `kid` conflict that appears after
-  startup.
-- The JWKS scenarios use a plain HTTP client, so this page shows no recorded JWKS exchange.
 - No acceptance scenario starts the broker from a configuration file with an invalid mode block.
   The configuration rules on this page are proven by tests of the validation itself.
 
@@ -340,5 +381,5 @@ The behavior on this page was decided in `specs/009-oauth2-auth-server/spec.md`,
 reference is `docs/configuration.md`. The scenarios are in
 `tests/e2e/mode_boundary_e2e_test.go`, `tests/e2e/mode_configuration_e2e_test.go`,
 `tests/e2e/hybrid_oauth_modes_e2e_test.go`, `tests/e2e/multi_agent_client_test.go`,
-`tests/e2e/oauth2_metadata_test.go`, `tests/e2e/aggregated_jwks_test.go`, and
-`internal/ports/config_test.go`.
+`tests/e2e/oauth2_metadata_test.go`, `tests/e2e/aggregated_jwks_test.go`,
+`internal/ports/config_test.go`, and `internal/domain/oauth2/client_resolver_test.go`.

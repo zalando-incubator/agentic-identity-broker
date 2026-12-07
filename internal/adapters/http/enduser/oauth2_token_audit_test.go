@@ -27,6 +27,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 type handlerJWKSProvider struct{ set jwk.Set }
@@ -205,6 +206,7 @@ func TestHandleImpersonation_TargetScopes(t *testing.T) {
 // The impersonation audit event MUST carry only whitelisted, non-secret fields (FR-012, SC-005)
 // and MUST correlate with the request ID set by the audit middleware.
 func TestLogImpersonationDecision_WhitelistAndCorrelation(t *testing.T) {
+	evidence.ForTest(t, "impersonation.audit.request-id")
 	var buf bytes.Buffer
 	handler := &OAuth2TokenHandler{Logger: slog.New(slog.NewJSONHandler(&buf, nil))}
 
@@ -251,6 +253,7 @@ func TestAgentSubjectRejectionDescription(t *testing.T) {
 }
 
 func TestLogImpersonationSubjectCategory(t *testing.T) {
+	evidence.ForTest(t, "impersonation.audit.fields")
 	for _, outcome := range []string{"success", "access_denied", "server_error"} {
 		t.Run(outcome, func(t *testing.T) {
 			var buf bytes.Buffer

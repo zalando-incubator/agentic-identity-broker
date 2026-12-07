@@ -86,6 +86,10 @@ invalid client assertion it also answers `401`. `example:tool-approvals.create.c
 Agents retry. A second request for the same user, agent, tool, and arguments returns the same
 pending ToolApproval, not a second one. `example:tool-approvals.create.idempotent`
 
+The broker limits the new requests for one user and agent in two ways: how many it accepts in
+one minute, and how many can be pending at the same time. Above a limit it creates nothing. A
+retry of a pending request returns that request and does not count. `example:tool-approvals.limits.create`
+
 ### What the agent receives
 
 The tool call does not reach the MCP server. The gateway answers the agent with a JSON-RPC error
@@ -95,6 +99,11 @@ ToolApproval. `example:tool-approvals.gateway.elicitation` The agent shows that 
 The gateway never invents a link. If the broker cannot create the ToolApproval, the gateway
 denies the call with `403`. `example:tool-approvals.gateway.create-fails` A policy answer of
 `ciba_required` is also denied, and no ToolApproval is created. `example:tool-approvals.gateway.ciba-denied`
+When the broker answers `429` because a limit is reached, the gateway denies the call and tells
+the agent to retry shortly. `example:tool-approvals.gateway.rate-limited`
+
+A tool call inside a JSON-RPC batch gets no link either. The gateway denies the batch with `403`,
+asks for a standalone call, and creates no ToolApproval. `example:tool-approvals.gateway.batch`
 
 ## Alice reviews the request
 
@@ -176,6 +185,13 @@ The approval page then shows "Approval Expired" and offers no retry. `example:to
 
 ![Approval page for an expired request](../../tests/e2e/screenshots/approval_expired_error.png)
 
+For a link with an unknown ID, the page shows "Not Found". `example:tool-approvals.page.not-found`
+
+![Approval page for an unknown approval ID](../../tests/e2e/screenshots/approval_not_found_error.png)
+
+If the request was decided elsewhere while the page was open, a click on "Approve" shows
+"Already Resolved". `example:tool-approvals.page.already-resolved`
+
 ## Alice approves
 
 Alice chooses how long her approval lasts. The page calls this "Just this once", "For this
@@ -255,6 +271,20 @@ An argument that the pattern does not name is not constrained. The rules are:
 On the approval page, Alice edits this under "Approval scope". The page shows a preview such as
 `create_pull_request(repo=acme/*,title=Fix bug)` and stores what the preview says. `example:tool-approvals.page.parameter-scope`
 
+### How a pattern is matched
+
+The broker and the gateway match a call against a pattern with the same rules and the same test
+vectors. `example:tool-approvals.match.vectors` `example:tool-approvals.gateway.match-vectors`
+
+- A backslash makes the next character literal: `acme/\*` matches only the text `acme/*`.
+- A call without an argument that the pattern names does not match.
+- An argument value is compared as text. A string is taken as it is, the number `42` is `42`,
+  `true` is `true`, and an object or array is its JSON text with sorted keys. `example:tool-approvals.match.canonical`
+
+When several approvals match one call, the gateway uses the most specific one. An exact tool
+name wins over a tool pattern with `*`. Next, the pattern that constrains more arguments wins,
+and then the pattern with fewer `*`. Between equally specific approvals, the later decision wins. `example:tool-approvals.gateway.precedence`
+
 ## Alice denies
 
 A denial needs no further choice: `example:tool-approvals.deny.once`
@@ -281,6 +311,12 @@ A plain denial answers this one request. If the agent tries the same call again,
 receives a new pending ToolApproval, and Alice is asked again. `example:tool-approvals.deny.new-request`
 Alice can also deny with `"persistence": "permanent"`, and the broker records the denial as
 permanent. `example:tool-approvals.deny.permanent`
+
+At the gateway, a permanent denial blocks the tool for that user and agent: with any arguments,
+in any agent session, and even when an approval also matches. The gateway denies the call and
+creates no ToolApproval. When the denial is gone from the snapshot, a call gets an approval link
+again. `example:tool-approvals.gateway.permanent-denial` The denial does not reach another user,
+another agent, or another tool, and a plain denial blocks nothing. `example:tool-approvals.gateway.denial-scope`
 
 ## A one-time approval is used once
 
@@ -320,6 +356,8 @@ Alice can also deny a pending request directly from this list. `example:tool-app
 
 ![Tool Authorizations page with one permanent approval and its Revoke action](../../tests/e2e/screenshots/tool_authorizations_permanent_list.png)
 
+The pending requests come from `GET /api/approvals/pending`, with the same fields as the detail
+above. A decided request is not in that list. `example:tool-approvals.pending.list`
 The list of permanent approvals comes from `GET /api/approvals/permanent`. `example:tool-approvals.permanent.list`
 Alice revokes one with `POST /api/approvals/…/revoke`. The broker answers `200 OK`, and the
 ToolApproval is now `denied`. `example:tool-approvals.permanent.revoke`
@@ -378,6 +416,8 @@ version 1 and the approval is version 2.
   The broker holds the request. If nothing changes in that time, it answers `304 Not Modified`. `example:tool-approvals.sync.not-modified`
 - If Alice decides while the request waits, the broker answers at once with the new snapshot and
   a new `ETag`. `example:tool-approvals.sync.wake`
+- Changes that follow each other within a short window wake a waiting request once, not once
+  for each change. `example:tool-approvals.sync.coalesce`
 - The gateway starts its first long-poll with the version it received at startup. `example:tool-approvals.gateway.long-poll-etag`
 
 Because every answer is a full snapshot, the gateway replaces its cache with it. An approval that
@@ -387,19 +427,22 @@ there. `example:tool-approvals.gateway.snapshot-replaces`
 The long-poll can be a moment behind. Before the gateway creates a new pending ToolApproval, it
 therefore reads the current approvals of that one user from the broker. `example:tool-approvals.gateway.read-before-create`
 
+The gateway trusts its cache only for a limited time. If no answer from the broker arrived
+within the configured maximum staleness, cached approvals no longer match. `example:tool-approvals.gateway.max-staleness`
+The gateway then reads from the broker, and if that read fails, it denies the call. `example:tool-approvals.gateway.stale-cache`
+The same applies at startup: the gateway starts when its first read fails, and it denies an
+`approval_required` call while the broker stays unreachable. `example:tool-approvals.gateway.bootstrap-fails`
+
+A session approval lives in the cache only while its agent session is active. After the
+configured idle time without a call in that session, the gateway forgets the approval, and the
+next call gets an approval link again. `example:tool-approvals.gateway.idle-session` `example:tool-approvals.gateway.idle-eviction`
+
 ## Not yet on this page
 
-- The limits on how many requests a gateway can create for one user and agent.
-- What a permanent denial does at the gateway, and permanent denials on the "Tool
-  Authorizations" page. The scenarios prove only that the broker records the denial.
-- Which approval wins when several match one call, the escape character in patterns, and how
-  argument values are compared.
-- How the gateway forgets session approvals of an idle agent session, how long it trusts its
-  cache when the broker is unreachable, and batched tool calls.
-- How several broker instances wake each other's waiting requests, and the short delay that
-  groups changes before waiting requests are answered.
-- The pending list `GET /api/approvals/pending`, and the "not found" and "already decided"
-  states of the approval page.
+- The `429` answer of the broker itself when a creation limit is reached. Tests prove the limit
+  inside the broker and the gateway's reaction to a `429`, not the HTTP answer.
+- Permanent denials on the "Tool Authorizations" page.
+- How several broker instances wake each other's waiting requests.
 
 ## Sources
 
@@ -411,3 +454,5 @@ The behavior on this page was decided in `specs/024-approval-api-ui/spec.md` and
 contract is `api/enduser/openapi.yaml`. The scenarios are in `tests/e2e/approval_api_test.go`,
 `tests/e2e/extproc_approval_journey_test.go`, `tests/e2e/extproc/approval_sync_test.go`,
 `tests/e2e/frontend/approval_ui_test.go`, and `tests/e2e/frontend/tool_authorizations_test.go`.
+Unit tests under `internal/domain/approval/` and `internal/extproc/approval/` prove the limits,
+the matching rules, and the cache rules.

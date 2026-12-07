@@ -242,7 +242,7 @@ var _ = Describe("OAuth2 credential-file configuration", Label("oauth2-secret-fi
 		})
 
 		// US6-S2 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("[US6-S2] connects independent case-sensitive dotted pairs from the real environment", func() {
+		It("[US6-S2] connects independent case-sensitive dotted pairs from the real environment", example("broker-credentials-at-third-party-services.files.binding-environment"), func() {
 			process := start(configuration("environment", map[string]map[string]string{
 				"Env.Pair.One": pairA,
 				"env.Pair.One": pairB,
@@ -258,7 +258,7 @@ var _ = Describe("OAuth2 credential-file configuration", Label("oauth2-secret-fi
 		})
 
 		// US6-S3 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("[US6-S3] connects independent dotted pairs from CLI JSON configuration", func() {
+		It("[US6-S3] connects independent dotted pairs from CLI JSON configuration", example("broker-credentials-at-third-party-services.files.binding-cli"), func() {
 			process := start(configuration("CLI", map[string]map[string]string{
 				"CLI.Pair-One": pairA,
 				"CLI_Pair.Two": pairB,
@@ -274,7 +274,7 @@ var _ = Describe("OAuth2 credential-file configuration", Label("oauth2-secret-fi
 		})
 
 		// US6-S4 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("[US6-S4] replaces the whole map in CLI then environment then YAML order and preserves sources under winning empty maps", func() {
+		It("[US6-S4] replaces the whole map in CLI then environment then YAML order and preserves sources under winning empty maps", example("broker-credentials-at-third-party-services.files.binding-precedence"), func() {
 			yamlBindings := map[string]map[string]string{"Shared.Pair": pairA, "YAML.Only": pairA, "Stored.Control": pairB}
 			envBindings := map[string]map[string]string{"Shared.Pair": pairB, "Environment.Only": pairB, "Stored.Control": pairB}
 			cliBindings := map[string]map[string]string{"Shared.Pair": pairC, "CLI.Only": pairC, "Stored.Control": pairC}

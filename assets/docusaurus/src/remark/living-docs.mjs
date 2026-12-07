@@ -23,12 +23,22 @@ function goTestFiles(dir) {
   });
 }
 
+// The kind of test, by location: the acceptance suites live under tests/e2e/,
+// other tests under tests/ are integration tests, and the rest are unit tests.
+// tools/livingdoc/evidence applies the same rule when it records evidence.
+export function testKind(file) {
+  if (file.startsWith('tests/e2e/')) return 'e2e';
+  if (file.startsWith('tests/')) return 'integration';
+  return 'unit';
+}
+
 export function findBindings(repoRoot, testDirs) {
   const bindings = {};
   for (const file of [testDirs].flat().flatMap((dir) => goTestFiles(path.join(repoRoot, dir)))) {
     fs.readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
       for (const match of line.matchAll(BINDING)) {
-        bindings[match[1]] ??= {file: path.relative(repoRoot, file).split(path.sep).join('/'), line: index + 1};
+        const relative = path.relative(repoRoot, file).split(path.sep).join('/');
+        bindings[match[1]] ??= {file: relative, line: index + 1, test: testKind(relative)};
       }
     });
   }
@@ -74,24 +84,36 @@ export default function livingDocs({repoRoot, testDirs = ['tests', 'internal', '
   return (tree) => {
     const bindings = findBindings(repoRoot, testDirs);
     const status = statusFile && fs.existsSync(statusFile) ? JSON.parse(fs.readFileSync(statusFile, 'utf8')) : {};
+    const badgeAttributes = (example) => {
+      const binding = bindings[example];
+      const attributes = [attribute('example', example)];
+      if (status[example]) attributes.push(attribute('verdict', status[example]));
+      if (binding) {
+        attributes.push(attribute('href', sourceUrl(binding.file, binding.line)));
+        attributes.push(attribute('test', binding.test));
+      }
+      return attributes;
+    };
     const walk = (node) => {
       (node.children ?? []).forEach((child, index) => {
         const marker = child.type === 'inlineCode' && MARKER.exec(child.value);
         if (marker) {
-          const binding = bindings[marker[1]];
-          const attributes = [attribute('example', marker[1])];
-          if (status[marker[1]]) attributes.push(attribute('verdict', status[marker[1]]));
-          if (binding) attributes.push(attribute('href', sourceUrl(binding.file, binding.line)));
-          node.children[index] = {type: 'mdxJsxTextElement', name: 'ExampleBadge', attributes, children: []};
+          node.children[index] = {
+            type: 'mdxJsxTextElement',
+            name: 'ExampleBadge',
+            attributes: badgeAttributes(marker[1]),
+            children: [],
+          };
           return;
         }
-        if (child.type === 'code' && child.lang === 'http' && EXAMPLE_ATTR.test(child.meta ?? '')) {
+        const blockExample = child.type === 'code' && child.lang === 'http' && EXAMPLE_ATTR.exec(child.meta ?? '');
+        if (blockExample) {
           const exchange = parseExchange(child.value);
           if (exchange) {
             node.children[index] = {
               type: 'mdxJsxFlowElement',
               name: 'HttpExchange',
-              attributes: [attribute('exchange', JSON.stringify(exchange))],
+              attributes: [attribute('exchange', JSON.stringify(exchange)), ...badgeAttributes(blockExample[1])],
               children: [],
             };
           }

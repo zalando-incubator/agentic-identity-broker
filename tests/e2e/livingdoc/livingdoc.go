@@ -67,7 +67,7 @@ func Record(sources ...ExchangeSource) bool {
 		for _, id := range examples(report) {
 			record := evidence.Record{
 				Example: id, Spec: report.FullText(), Location: location(report),
-				State: state(report), Exchanges: recorded,
+				State: state(report), Kind: evidence.KindE2E, Exchanges: recorded,
 			}
 			if err := evidence.Write(dir, record); err != nil {
 				ginkgo.GinkgoWriter.Printf("living documentation evidence not written: %v\n", err)

@@ -38,8 +38,9 @@ cannot read them as a description of the product.
 - A behavior change that contradicts a page fails `just living-docs` with a diff.
 - Scenarios gain one decorator each. Normal test runs do not record and are unaffected.
 - Examples bound to tests that need Docker, Helm, or a browser report "not run" where those are
-  missing. A claim that only a unit test proves is marked the same way as one that an acceptance
-  scenario proves.
+  missing.
+- A badge and the check report name the type of test behind each claim: end-to-end, integration,
+  or unit. A unit test is accepted as proof and is shown as such.
 - Recorded bodies are stored as sent. Pages and fixtures must keep to synthetic data.
 - Open before acceptance: recorded evidence other than HTTP exchanges (decoded token claims,
   gateway requests, telemetry), and whether feature

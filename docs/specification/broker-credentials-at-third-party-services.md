@@ -237,10 +237,15 @@ Content-Type: application/json
 
 The document has exactly these seven members. `example:broker-credentials-at-third-party-services.cimd.document`
 Its `client_id` equals the URL it was fetched from, which is how the provider knows the document
-belongs to the client. The `jwks_uri` leads to the public halves of the signing keys.
+belongs to the client. The `jwks_uri` leads to the public halves of the signing keys. Each entry
+is an ES256 key on the P-256 curve with a `kid`, marked for signatures, and has no private member. `example:broker-credentials-at-third-party-services.cimd.key-set`
 
 At the token endpoint the broker sends its client ID URL and exactly one signed client assertion
-of the JWT-bearer type, and no secret. `example:broker-credentials-at-third-party-services.cimd.assertion`
+of the JWT-bearer type, and no secret. The assertion is signed with ES256 and names its key. Its
+issuer and its subject are the client ID URL, its only audience is the provider's token endpoint,
+and it has a unique ID and a lifetime of at most five minutes. `example:broker-credentials-at-third-party-services.cimd.assertion`
+The broker does the same in `proxy` mode, and sends nothing to the upstream authorization server
+of that mode. `example:broker-credentials-at-third-party-services.cimd.proxy-mode`
 If the provider rejects the assertion, the connection fails and no session is stored. The broker
 does not try again with another method. `example:broker-credentials-at-third-party-services.cimd.assertion-rejected`
 
@@ -249,6 +254,12 @@ does not try again with another method. `example:broker-credentials-at-third-par
 The keys that sign client assertions are not the keys that sign the broker's own tokens. The
 operator manages them under `/api/cimd-client-keys` in every server mode, and generating,
 promoting, or deleting one of them leaves the token-signing keys untouched. `example:broker-credentials-at-third-party-services.cimd.key-domain`
+The two key sets share no key ID, and the broker's own key set at `/oauth2/jwks.json` never lists
+a key that signs client assertions. `example:broker-credentials-at-third-party-services.cimd.key-set-separate`
+Every key is an ES256 key. A request for another algorithm, such as RS256, receives
+`400 Bad Request` and adds no key. `example:broker-credentials-at-third-party-services.cimd.es256-only`
+The operator cannot delete the key that signs now, or the last key. The broker answers
+`409 Conflict` with the error `current_key` or `last_key`, and the key stays. `example:broker-credentials-at-third-party-services.cimd.key-delete-guards`
 
 Rotation is the operator's decision, and it has two steps so that a provider with a cached key
 set keeps working:
@@ -262,6 +273,8 @@ The `jwks_uri` in the document does not change during a rotation. `example:broke
 
 A confidential CIMD service with no usable key is not a client at all. Its document and its key
 set answer `404 Not Found`, and a refresh fails before any request reaches the provider. `example:broker-credentials-at-third-party-services.cimd.rotation.no-usable-key`
+A broker that starts with such a service and no key generates the first key itself, and that key
+signs at once. If the broker cannot publish a usable key, it does not start. `example:broker-credentials-at-third-party-services.cimd.startup`
 
 ## A keyless CIMD public client
 
@@ -291,6 +304,13 @@ Content-Type: application/json
   "token_endpoint_auth_method": "none"
 }
 ```
+
+The key set URL of such a service answers `404 Not Found`. `example:broker-credentials-at-third-party-services.cimd-public.no-key-set`
+When Alice connects, the token request carries the client ID URL and the PKCE verifier, and no
+assertion and no secret. `example:broker-credentials-at-third-party-services.cimd-public.connect`
+A refresh is equally free of credentials. `example:broker-credentials-at-third-party-services.cimd-public.refresh`
+Both work in `proxy`, `local`, and `hybrid` mode. `example:broker-credentials-at-third-party-services.cimd-public.all-modes`
+A broker whose only CIMD services are public starts without a key and creates none. `example:broker-credentials-at-third-party-services.cimd-public.startup`
 
 Both documents on this page come from one service. An administrator can move a CIMD service
 between `none` and `private_key_jwt`, and its client ID URL stays the same. The move to
@@ -361,6 +381,14 @@ third_party_oauth2:
       client_secret_file: /meta/credentials/client-secret
 ```
 
+The operator can give the same map as JSON in the environment variable
+`IDENTITY_BROKER_THIRD_PARTY_OAUTH2_CREDENTIAL_FILES` `example:broker-credentials-at-third-party-services.files.binding-environment`
+or on the command line. `example:broker-credentials-at-third-party-services.files.binding-cli`
+The sources do not merge. A command-line value replaces the whole map from the environment, and
+that replaces the whole map from the file. `example:broker-credentials-at-third-party-services.files.binding-precedence`
+The Helm chart writes the map from `broker.thirdPartyOauth2.credentialFiles` into the broker
+configuration and keeps the operator's volume mounts. Without a value it writes no binding. `example:broker-credentials-at-third-party-services.files.helm`
+
 The binding alone changes nothing. The administrator selects the source on the service, and sends
 neither a client ID nor a secret: `example:broker-credentials-at-third-party-services.files.create`
 
@@ -392,12 +420,16 @@ Content-Type: application/json
 The representation shows the source and neither credential, not even the client ID. The broker
 reads the files when it needs them. When Alice starts to connect, the client ID in the redirect
 to the provider is the content of the client ID file at that moment. `example:broker-credentials-at-third-party-services.files.create`
+The broker removes spaces, tabs, and line breaks around the content of each file and keeps every
+character inside it. `example:broker-credentials-at-third-party-services.files.trimmed`
 
 ### Rotation without a restart
 
 The code exchange and every refresh read both files again. When the secret manager publishes a
 new secret for the same client ID, the next connection and the next refresh of Alice's existing
 session use it. Nobody restarts the broker or updates the service. `example:broker-credentials-at-third-party-services.files.rotation.secret`
+A Kubernetes projected volume replaces both files at once by moving one symbolic link. The broker
+follows the move: the provider receives the old pair before it and the new pair after it. `example:broker-credentials-at-third-party-services.files.rotation.generation-swap`
 
 A new client ID is a different matter, because Alice's tokens were issued to the old client. Each
 session remembers the client ID it was established with. After the files change to another client
@@ -410,6 +442,21 @@ receives a session under the new client ID. `example:broker-credentials-at-third
 A service that selects `filesystem` and has no binding cannot authenticate. The broker does not
 fall back to anything. Starting a connection and refreshing a session both fail with
 `500 Internal Server Error` and the error `internal_error`, and no request reaches the provider. `example:broker-credentials-at-third-party-services.files.unbound`
+
+A bound file that the broker cannot use stops the operation that needs it in the same way, before
+any request reaches the provider. That is a file that is missing, `example:broker-credentials-at-third-party-services.files.unusable.missing`
+empty or only whitespace, `example:broker-credentials-at-third-party-services.files.unusable.empty`
+unreadable for the broker, `example:broker-credentials-at-third-party-services.files.unusable.unreadable`
+not a regular file, `example:broker-credentials-at-third-party-services.files.unusable.not-regular`
+or larger than 65536 bytes. `example:broker-credentials-at-third-party-services.files.unusable.too-large`
+A code exchange that needs such a file sends Alice back to `/sessions` with the error
+`callback_failed`. When the file is usable again, the next connection and the next refresh use
+its current content. `example:broker-credentials-at-third-party-services.files.unusable.restored`
+
+The log tells the operator which side failed. A file problem writes the event
+`session.oauth2.credential_source_failed` with a reason such as `not_found`. When the provider
+rejects a request, the broker writes `session.oauth2.credential_files_used` and no source
+failure. `example:broker-credentials-at-third-party-services.files.events`
 
 ### What the source excludes
 
@@ -455,18 +502,15 @@ first and dynamic client registration otherwise. A request that tries to set
 hosted document, `static` for a dynamically registered client. A dynamically registered client
 also reports the method that the provider registered, for example `client_secret_basic`. `example:broker-credentials-at-third-party-services.discovery.selection`
 
+A provider can offer dynamic registration for a confidential and for a public client. The broker
+then registers the confidential one. `example:broker-credentials-at-third-party-services.discovery.confidential-first`
+It registers a public client, with the method `none` and PKCE, only when the provider offers
+nothing else. `example:broker-credentials-at-third-party-services.discovery.public-only`
+
 ## Not yet on this page
 
-- The content of the published key set and the claims inside a client assertion.
-- The order between confidential and public dynamic client registration.
-- Keyless CIMD public clients on the wire, and CIMD in `proxy` and `hybrid` mode.
-- Unusable credential files (missing, empty, oversized, not a regular file), whitespace trimming,
-  projected-volume symlink swaps, and the events that separate a file problem from a provider
-  rejection.
-- Configuration of bindings through environment variables and the command line, the Helm chart,
-  and the administration screens.
-- Deleting a key, the rejection of key algorithms other than ES256, and broker startup with CIMD
-  services but no key.
+- A confidential CIMD connection in `hybrid` mode. No scenario covers it.
+- The administration screens for these settings. No scenario covers them.
 
 ## Sources
 

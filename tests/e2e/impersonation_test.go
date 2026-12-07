@@ -372,7 +372,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Scenario US1.2 from specs/037-oauth2-user-impersonation/spec.md
-		It("rejects an unsupported subject_token_type with invalid_request", func() {
+		It("rejects an unsupported subject_token_type with invalid_request", example("impersonation.request.subject-token-type"), func() {
 			req := baseRequest()
 			req.Set("subject_token_type", imperAccessTyp)
 			resp := postImpersonation(req)
@@ -381,7 +381,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Scenario US1.2 from specs/037-oauth2-user-impersonation/spec.md
-		It("rejects an absent actor_token_type with invalid_request", func() {
+		It("rejects an absent actor_token_type with invalid_request", example("impersonation.request.actor-token-type"), func() {
 			req := baseRequest()
 			req.Del("actor_token_type")
 			resp := postImpersonation(req)
@@ -443,7 +443,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Edge case (resource present) from specs/037-oauth2-user-impersonation/spec.md
-		It("rejects a request that also supplies resource with invalid_request", func() {
+		It("rejects a request that also supplies resource with invalid_request", example("impersonation.request.resource"), func() {
 			req := baseRequest()
 			req.Set("resource", "https://api.example.com")
 			resp := postImpersonation(req)
@@ -452,7 +452,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Edge case (requested_token_type mismatch) from specs/037-oauth2-user-impersonation/spec.md
-		It("rejects a requested_token_type that is not the access-token type", func() {
+		It("rejects a requested_token_type that is not the access-token type", example("impersonation.request.requested-token-type"), func() {
 			req := baseRequest()
 			req.Set("requested_token_type", imperJWTType)
 			resp := postImpersonation(req)
@@ -486,7 +486,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Scenario US3.2 from specs/037-oauth2-user-impersonation/spec.md
-		It("rejects an expired actor token", func() {
+		It("rejects an expired actor token", example("impersonation.credential.expired"), func() {
 			req := baseRequest()
 			req.Set("actor_token", signCred("actor-1", "", imperAudience, now.Add(-time.Hour)))
 			resp := postImpersonation(req)
@@ -495,7 +495,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Scenario US3.2 from specs/037-oauth2-user-impersonation/spec.md
-		It("rejects a client assertion with a wrong audience with invalid_client", func() {
+		It("rejects a client assertion with a wrong audience with invalid_client", example("impersonation.credential.wrong-audience"), func() {
 			req := baseRequest()
 			req.Set("client_assertion", signCred("gateway-prod", "", "https://wrong.example.com", now.Add(time.Hour)))
 			resp := postImpersonation(req)
@@ -513,7 +513,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Scenario US3.4 from specs/037-oauth2-user-impersonation/spec.md
-		It("rejects when the subject identity cannot be extracted", func() {
+		It("rejects when the subject identity cannot be extracted", example("impersonation.credential.no-subject-identity"), func() {
 			req := baseRequest()
 			// subject token missing the sub claim → extraction yields empty identity.
 			noSub, err := issuer.SignJWT(map[string]any{
@@ -530,7 +530,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Scenario US4.1 from specs/037-oauth2-user-impersonation/spec.md
-		It("emits a credential-free audit event on success", func() {
+		It("emits a credential-free audit event on success", example("impersonation.audit.success"), func() {
 			req := baseRequest()
 			resp := postImpersonation(req)
 			Expect(resp).To(matchers.HaveStatusCode(http.StatusOK))
@@ -547,7 +547,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Scenario US4.2 from specs/037-oauth2-user-impersonation/spec.md
-		It("emits a credential-free audit event on failure", func() {
+		It("emits a credential-free audit event on failure", example("impersonation.audit.failure"), func() {
 			req := baseRequest()
 			req.Set("client_assertion", signCred("gateway-untrusted", "", imperAudience, now.Add(time.Hour)))
 			resp := postImpersonation(req)
@@ -671,7 +671,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Edge case (JWKS unavailable → fall through) from specs/037-oauth2-user-impersonation/spec.md
-		It("falls through a rule whose issuer JWKS is unavailable to a rule whose issuer is reachable", func() {
+		It("falls through a rule whose issuer JWKS is unavailable to a rule whose issuer is reachable", example("impersonation.rules.key-set-fall-through"), func() {
 			dead := helpers.NewMockJWKSServer()
 			deadJWKSURL := dead.JWKSURL()
 			dead.Close() // this issuer's JWKS can never be fetched
@@ -774,7 +774,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Scenario US5.5 from specs/037-oauth2-user-impersonation/spec.md
-		It("should fail closed when delegation storage cannot be queried", func() {
+		It("should fail closed when delegation storage cannot be queried", example("impersonation.delegation.storage-unavailable"), func() {
 			req := baseRequest()
 			resp := postImpersonation(req)
 			Expect(resp).To(matchers.HaveStatusCode(http.StatusInternalServerError))
@@ -791,7 +791,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 
 	Context("configuration validation at startup", func() {
 		// Scenario US2.4 from specs/037-oauth2-user-impersonation/spec.md
-		It("fails startup when a trusted issuer omits allowed_algorithms", func() {
+		It("fails startup when a trusted issuer omits allowed_algorithms", example("impersonation.config.allowed-algorithms-required"), func() {
 			config := validConfig()
 			config.OAuth2AuthServer.Impersonation.Rules[0].TrustedIssuers[0].AllowedAlgorithms = nil
 			err := boot(config)
@@ -800,7 +800,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Scenario US2.4 from specs/037-oauth2-user-impersonation/spec.md
-		It("fails startup when a rule omits its authorization predicate", func() {
+		It("fails startup when a rule omits its authorization predicate", example("impersonation.config.predicate-required"), func() {
 			config := validConfig()
 			config.OAuth2AuthServer.Impersonation.Rules[0].Authorization.CEL.Expression = ""
 			err := boot(config)
@@ -808,7 +808,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 
 		// Configuration edge (HS256) from specs/037-oauth2-user-impersonation/spec.md
-		It("fails startup when a trusted issuer allows a symmetric algorithm", func() {
+		It("fails startup when a trusted issuer allows a symmetric algorithm", example("impersonation.config.symmetric-algorithm"), func() {
 			config := validConfig()
 			config.OAuth2AuthServer.Impersonation.Rules[0].TrustedIssuers[0].AllowedAlgorithms = []string{"HS256"}
 			err := boot(config)
@@ -835,7 +835,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 
 	Context("issuer signing metadata unavailable", func() {
 		// Edge case (JWKS unavailable → fail closed) from specs/037-oauth2-user-impersonation/spec.md
-		It("fails closed when a trusted issuer's JWKS cannot be fetched", func() {
+		It("fails closed when a trusted issuer's JWKS cannot be fetched", example("impersonation.rules.key-set-unreachable"), func() {
 			config := validConfig() // captures issuer URLs while still valid
 			// Take the issuer's JWKS endpoint offline before startup so the broker can never
 			// fetch its keys; signing still works from the in-memory key.

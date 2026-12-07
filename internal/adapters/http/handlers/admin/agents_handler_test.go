@@ -20,6 +20,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -1043,6 +1044,7 @@ func TestAgentsHandler_ClientIDUniqueness(t *testing.T) {
 
 // T027a: Unit tests for admin handler client_uris validation mapping.
 func TestAgentsHandler_ClientURIsValidation(t *testing.T) {
+	evidence.ForTest(t, "client-registration-and-authentication.client-uris.admin-api-refusal")
 	logger := slog.Default()
 
 	t.Run("Create: malformed client_uri returns 400", func(t *testing.T) {

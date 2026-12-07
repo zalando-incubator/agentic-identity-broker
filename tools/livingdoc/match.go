@@ -25,6 +25,8 @@ type Result struct {
 	Claim   Claim
 	Verdict string
 	Detail  string
+	// Kind names the kinds of test bound to the example, such as "e2e" or "e2e, unit".
+	Kind string
 }
 
 func check(claims []Claim, records []evidence.Record) []Result {
@@ -34,9 +36,24 @@ func check(claims []Claim, records []evidence.Record) []Result {
 	}
 	results := make([]Result, 0, len(claims))
 	for _, claim := range claims {
-		results = append(results, checkClaim(claim, byExample[claim.Example]))
+		result := checkClaim(claim, byExample[claim.Example])
+		result.Kind = kinds(byExample[claim.Example])
+		results = append(results, result)
 	}
 	return results
+}
+
+func kinds(records []evidence.Record) string {
+	seen := map[string]bool{}
+	var names []string
+	for _, record := range records {
+		if record.Kind != "" && !seen[record.Kind] {
+			seen[record.Kind] = true
+			names = append(names, record.Kind)
+		}
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
 }
 
 func checkClaim(claim Claim, records []evidence.Record) Result {

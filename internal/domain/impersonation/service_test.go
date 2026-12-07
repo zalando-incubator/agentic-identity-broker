@@ -15,6 +15,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 type stubJWKSProvider struct{}
@@ -646,6 +647,7 @@ func TestNewService_RejectsInvalidConfigs(t *testing.T) {
 }
 
 func TestNewService_AudienceRequirementAbsent(t *testing.T) {
+	evidence.ForTest(t, "impersonation.audience-absent.accepted")
 	newConfig := func() *ports.ImpersonationConfig {
 		cfg := testImpersonationConfig()
 		clientAssertion := cfg.Rules[0].Roles["client_assertion"]

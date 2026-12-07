@@ -16,6 +16,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 type readCall struct {
@@ -133,6 +135,7 @@ func TestGateServesCachedApprovalWithoutBrokerRoundTrip(t *testing.T) {
 }
 
 func TestGatePermanentDenialBlocksToolUntilRevoked(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.permanent-denial")
 	tests := []struct {
 		name     string
 		cached   bool
@@ -179,6 +182,7 @@ func TestGatePermanentDenialBlocksToolUntilRevoked(t *testing.T) {
 }
 
 func TestGateDenialDoesNotBlockOtherScopes(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.denial-scope")
 	tests := []struct {
 		name        string
 		identity    Identity
@@ -207,6 +211,7 @@ func TestGateDenialDoesNotBlockOtherScopes(t *testing.T) {
 }
 
 func TestGateRefreshesAuthoritativelyWhenCacheIsStale(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.stale-cache")
 	invocation := testInvocation()
 	cache := NewCache(time.Minute, 50*time.Millisecond)
 	cache.Replace([]Pair{{
@@ -288,6 +293,7 @@ func TestGateFailsClosedWhenDependenciesOrRefreshAreUnavailable(t *testing.T) {
 }
 
 func TestGateMapsRateLimitToRetryReason(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.rate-limited")
 	broker := &brokerStub{createErr: &StatusError{Operation: "create", StatusCode: http.StatusTooManyRequests}}
 
 	outcome := NewGate(NewCache(time.Minute, time.Minute), broker).Evaluate(context.Background(), testInvocation())

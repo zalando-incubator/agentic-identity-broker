@@ -58,3 +58,27 @@ func TestWrite_SkippedRecordDoesNotReplaceAnOutcome(t *testing.T) {
 		t.Fatalf("a later outcome must replace an earlier one: %+v", records)
 	}
 }
+
+func TestForTest_RecordsTheKindOfTestFromItsLocation(t *testing.T) {
+	cases := map[string]string{
+		"/repo/tests/integration/config_test.go":          KindIntegration,
+		"/repo/tests/integration/storage/infra/x_test.go": KindIntegration,
+		"/repo/internal/config/loader_test.go":            KindUnit,
+		"/repo/cmd/agentic-identity-broker/root_test.go":  KindUnit,
+	}
+	for file, want := range cases {
+		if got := kindOf(file); got != want {
+			t.Errorf("%s: got %q, want %q", file, got, want)
+		}
+	}
+	dir := t.TempDir()
+	t.Setenv(EvidenceDirEnv, dir)
+	t.Run("bound", func(t *testing.T) { ForTest(t, "x.y.z") })
+	records, err := ReadDir(dir)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records: %v %v", records, err)
+	}
+	if records[0].Kind != KindUnit {
+		t.Errorf("a test outside tests/ is a unit test, got %q", records[0].Kind)
+	}
+}

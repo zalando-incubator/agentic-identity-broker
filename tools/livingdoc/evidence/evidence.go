@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +20,13 @@ const (
 	StatePassed  = "passed"
 	StateFailed  = "failed"
 	StateSkipped = "skipped"
+)
+
+// The kind of test behind a record.
+const (
+	KindE2E         = "e2e"
+	KindIntegration = "integration"
+	KindUnit        = "unit"
 )
 
 // Exchange is one HTTP request and its response as observed by the test client.
@@ -38,6 +46,7 @@ type Record struct {
 	Spec      string     `json:"spec"`
 	Location  string     `json:"location"`
 	State     string     `json:"state"`
+	Kind      string     `json:"kind,omitempty"`
 	Exchanges []Exchange `json:"exchanges,omitempty"`
 }
 
@@ -104,6 +113,7 @@ func ForTest(t testing.TB, id string) {
 		return
 	}
 	_, file, line, _ := runtime.Caller(1)
+	kind := kindOf(file)
 	if cwd, err := os.Getwd(); err == nil {
 		if relative, err := filepath.Rel(cwd, file); err == nil {
 			file = relative
@@ -117,9 +127,18 @@ func ForTest(t testing.TB, id string) {
 		case t.Skipped():
 			state = StateSkipped
 		}
-		record := Record{Example: id, Spec: t.Name(), Location: fmt.Sprintf("%s:%d", filepath.ToSlash(file), line), State: state}
+		record := Record{Example: id, Spec: t.Name(), Location: fmt.Sprintf("%s:%d", filepath.ToSlash(file), line), State: state, Kind: kind}
 		if err := Write(dir, record); err != nil {
 			t.Errorf("living documentation evidence not written: %v", err)
 		}
 	})
+}
+
+// kindOf classifies a plain Go test by its location: a test under tests/ is an
+// integration test, any other test is a unit test.
+func kindOf(file string) string {
+	if strings.Contains(filepath.ToSlash(file), "/tests/") {
+		return KindIntegration
+	}
+	return KindUnit
 }

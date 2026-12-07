@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import livingDocs, {findBindings, parseExchange} from './living-docs.mjs';
+import livingDocs, {findBindings, parseExchange, testKind} from './living-docs.mjs';
 
 test('parseExchange splits request and response and joins wrapped targets', () => {
   const exchange = parseExchange(
@@ -54,7 +54,7 @@ test('plugin replaces markers and example blocks, and leaves other code alone', 
       {type: 'code', lang: 'http', meta: null, value: 'GET /b HTTP/1.1'},
     ],
   };
-  livingDocs({repoRoot, statusFile, sourceUrl: (file, line) => `https://example.test/${file}#L${line}`})(tree);
+  livingDocs({repoRoot, testDirs: 'tests', statusFile, sourceUrl: (file, line) => `https://example.test/${file}#L${line}`})(tree);
 
   const [bound, unbound, plain] = tree.children[0].children;
   const attributes = (node) => Object.fromEntries(node.attributes.map((a) => [a.name, a.value]));
@@ -62,9 +62,16 @@ test('plugin replaces markers and example blocks, and leaves other code alone', 
     example: 'agents.create',
     verdict: 'passed',
     href: 'https://example.test/tests/e2e/agents_test.go#L3',
+    test: 'e2e',
   });
   assert.deepEqual(attributes(unbound), {example: 'agents.unbound'});
-  assert.deepEqual(findBindings(repoRoot, 'tests')['config.precedence'], {file: 'tests/integration/config_test.go', line: 4});
+  assert.deepEqual(findBindings(repoRoot, 'tests')['config.precedence'], {
+    file: 'tests/integration/config_test.go',
+    line: 4,
+    test: 'integration',
+  });
+  assert.equal(testKind('internal/config/loader_test.go'), 'unit');
+  assert.equal(attributes(tree.children[1]).test, 'e2e');
   assert.equal(plain.type, 'inlineCode');
   assert.equal(tree.children[1].name, 'HttpExchange');
   assert.equal(JSON.parse(attributes(tree.children[1]).exchange).response.status, 200);

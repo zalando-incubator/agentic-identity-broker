@@ -555,7 +555,7 @@ var _ = Describe("CIMD Authorization", func() {
 			}
 		})
 
-		It("rejects the authorization request with invalid_client", func() {
+		It("rejects the authorization request with invalid_client", example("client-registration-and-authentication.cimd.empty-redirect-uris"), func() {
 			// FR-004: redirect_uris is required; an empty array is treated the same as omission.
 			resp, err := server.AuthenticatedGET(
 				fmt.Sprintf(
@@ -632,7 +632,7 @@ var _ = Describe("CIMD Authorization", func() {
 			}
 		})
 
-		It("rejects the authorization request with invalid_client", func() {
+		It("rejects the authorization request with invalid_client", example("client-registration-and-authentication.cimd.client-secret-member"), func() {
 			// RFC §4.1: client_secret MUST NOT appear in a CIMD document — presence of this
 			// field is treated as a malformed document regardless of the secret's value.
 			resp, err := server.AuthenticatedGET(
@@ -710,7 +710,7 @@ var _ = Describe("CIMD Authorization", func() {
 			}
 		})
 
-		It("rejects the authorization request with invalid_client", func() {
+		It("rejects the authorization request with invalid_client", example("client-registration-and-authentication.cimd.cross-origin-redirect"), func() {
 			// FR-004a: every redirect_uri in the document must be same-origin with the
 			// client_id URL; cross-origin redirect URIs make the entire document invalid.
 			resp, err := server.AuthenticatedGET(
@@ -954,7 +954,7 @@ var _ = Describe("CIMD Authorization", func() {
 			}
 		})
 
-		It("rejects the authorization request with invalid_client", func() {
+		It("rejects the authorization request with invalid_client", example("client-registration-and-authentication.cimd.blocked-client-name"), func() {
 			// FR-023b/c: "admin" and other reserved terms are in the non-empty default
 			// blocklist and are always enforced regardless of operator configuration.
 			resp, err := server.AuthenticatedGET(

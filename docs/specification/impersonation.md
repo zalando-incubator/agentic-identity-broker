@@ -77,6 +77,22 @@ A rule names the issuers that can sign each credential, says how to read an iden
 credential, and ends with one CEL predicate. The page "Trust anchors" describes where an issuer's
 keys come from.
 
+The broker checks the rules before it accepts traffic. It does not start when a trusted issuer
+has no `allowed_algorithms`, `example:impersonation.config.allowed-algorithms-required` when
+that list has a symmetric algorithm such as `HS256`, `example:impersonation.config.symmetric-algorithm`
+or when a rule has no predicate. `example:impersonation.config.predicate-required` The same
+check refuses the configuration in `proxy` mode, an empty audience prefix, an empty rule list,
+two rules with one name, a missing or unknown role, a role without `principal_expression`, and a
+signed role that no trusted issuer signs. `example:impersonation.config.rule-validation`
+
+Some identity providers sign credentials without an `aud` claim. For such a credential, a signed
+role sets `audience_requirement: absent` in place of `expected_audience`. The broker then accepts
+the credential only when it has no `aud` claim, and the predicate of the rule must reference that
+credential. `example:impersonation.audience-absent.accepted` A credential that has an `aud` claim
+does not pass this check. `example:impersonation.audience-absent.rejects-aud` The broker does
+not start when a role sets both keys, when the value is not `absent`, or when an unsigned
+subject role sets the key. `example:impersonation.audience-absent.config`
+
 ## One request, one broker token
 
 The gateway sends a token exchange request. The `audience` parameter selects impersonation: it is
@@ -121,6 +137,12 @@ credentials. `example:impersonation.issue.claims`
 
 The broker records an `impersonation_decision` audit event for the request. The event contains
 none of the three submitted tokens and not the issued token. `example:impersonation.audit.no-credentials`
+For an issued token, the event names the rule that matched, the gateway, and the Target Agent. `example:impersonation.audit.success`
+For a refused request, it has the OAuth error code, for example `access_denied`. `example:impersonation.audit.failure`
+The event has only these members, apart from the time, level, and message of the log record: `event`, `outcome`,
+`target_agent_id`, `rule`, `issuer_roles`, `privileged_client_identity`, `actor_identity`,
+`subject_identity`, `subject_category`, `oauth_error_code`, and `request_id`. `example:impersonation.audit.fields`
+`request_id` is the ID of the HTTP request. `example:impersonation.audit.request-id`
 
 ### The audience names the agent
 
@@ -187,6 +209,20 @@ HTTP/1.1 200 OK
 The same request with `scope=admin` gets `400 Bad Request` with the error `invalid_scope`, and
 no token. `example:impersonation.scope.outside-allow-list`
 
+### Request problems and their answers
+
+The broker issues no token for a request with one of these problems:
+
+| Request problem | Answer |
+|---|---|
+| `subject_token_type` is not the JWT type that the example shows | `400 Bad Request`, `invalid_request` `example:impersonation.request.subject-token-type` |
+| `actor_token_type` is absent | `400 Bad Request`, `invalid_request` `example:impersonation.request.actor-token-type` |
+| `resource` is also present | `400 Bad Request`, `invalid_request` `example:impersonation.request.resource` |
+| `requested_token_type` is not the access-token type | `400 Bad Request`, `invalid_request` `example:impersonation.request.requested-token-type` |
+| The actor token is expired | `invalid_request` `example:impersonation.credential.expired` |
+| The client assertion has another audience than the rule expects | `401 Unauthorized`, `invalid_client` `example:impersonation.credential.wrong-audience` |
+| The subject token has no `sub` claim, so the rule finds no identity | An error `example:impersonation.credential.no-subject-identity` |
+
 ## Rules decide who can impersonate
 
 The broker walks the rules in the configured order. A rule matches when all three credentials
@@ -201,6 +237,15 @@ answer is `401 Unauthorized` with the error `invalid_client`. `example:impersona
 A valid assertion for another client, `gateway-untrusted`, passes authentication but no predicate
 permits it. The answer is `403 Forbidden` with the error `access_denied` and the description
 `token exchange is not authorized`. `example:impersonation.rules.predicate-denies`
+
+A predicate that cannot be evaluated, for example because it reads a claim that the subject
+token does not have, is not a denial. The answer is `500 Internal Server Error` with the error
+`server_error` and no `error_uri`. `example:impersonation.rules.predicate-error`
+
+The broker cannot validate a credential when it cannot fetch the key set of the issuer. Such a
+rule does not match. If a later rule trusts the same issuer through a key set that the broker
+can fetch, that rule decides the request. `example:impersonation.rules.key-set-fall-through`
+If no rule is left, the broker answers with an error and issues no token. `example:impersonation.rules.key-set-unreachable`
 
 ## The user must have delegated to the agent
 
@@ -236,6 +281,9 @@ Cache-Control: no-store
 `error_uri` is the broker's consent page for the agent. The gateway can show the link to the
 user. A user whose UserGrant has expired gets the identical answer, so the response does not
 reveal that a grant once existed. `example:impersonation.delegation.expired`
+
+When the broker cannot read the stored UserGrants, it does not guess. The answer is
+`500 Internal Server Error` with the error `server_error` and no `error_uri`. `example:impersonation.delegation.storage-unavailable`
 
 ## The bounded unsigned-subject exception
 
@@ -288,6 +336,9 @@ subjects against each kind of rule: `example:impersonation.agent-subject.categor
 A denied request in this table gets `403 Forbidden` with the description
 `impersonation not permitted` and no `error_uri`. Consent cannot repair it.
 
+The list must have one or two entries from `human` and `agent`, each at most once and in lower
+case. With an empty list, another value, or another YAML shape, the broker does not start. `example:impersonation.config.subject-categories`
+
 Two cases close the gaps between the categories:
 
 - On a human-only rule, a signed `sub` equal to the Target Agent's UUID is denied. The broker
@@ -334,17 +385,35 @@ HTTP/1.1 403 Forbidden
 
 The same request with a token that represents a user creates the approval.
 
+### The detector can be replaced
+
+The broker recognizes an Agent-Subject Token with a CEL expression, the detector. By default it
+matches a token whose `sub` equals its `agent_id`. An operator can set another expression in
+`token_exchange.claim_extraction.agent_subject_expression`:
+
+- A replacement that also matches the token gives the same `access_denied` answer. `example:impersonation.agent-subject.detector-replacement`
+- A replacement that does not match the token lets the request go on to the checks for a user.
+  Here the answer is the `access_denied` with the consent link, because no UserGrant exists. `example:impersonation.agent-subject.detector-non-matching`
+- A replacement that does not return a boolean fails closed. The answer is
+  `500 Internal Server Error` with `server_error`, and the broker reads no UserGrant and no
+  UserSession. `example:impersonation.agent-subject.detector-failure`
+- A replacement must reference `subject_token.sub`. Otherwise the broker does not start. `example:impersonation.agent-subject.detector-must-bind`
+
 ## Not yet on this page
 
-The capability includes more than this page shows. The tests cover these parts, but the page
-omits them: the required token types and the other malformed-request answers, expired
-credentials and wrong credential audiences, startup validation of rules and of
-`allowed_subject_categories` values, an unreachable issuer key set, the full content of the audit
-event, a replacement for the detector of Agent-Subject Tokens, and the failure answer when a
-predicate cannot be evaluated. The `server_error` answer when delegation storage is unavailable
-needs Docker. The policy for signed credentials without an `aud` claim, and the rejection of an
-impersonation request by a running broker in `proxy` or `hybrid` mode, have no acceptance
-scenario in the two test files that this page uses.
+These parts of the capability have no test that this page can cite:
+
+- A running broker in `proxy` or `hybrid` mode that receives a request with an impersonation
+  audience. The page shows only that such a broker does not start with an impersonation
+  configuration.
+- An expired client assertion or subject token, and an actor token or subject token with a wrong
+  audience, as complete requests. The acceptance suite sends only an expired actor token and a
+  client assertion with a wrong audience.
+- The status code for an expired actor token, and the status code and error code for a subject
+  token without identity and for an unreachable issuer key set. The scenarios check only that
+  the broker issues no token.
+- A complete request with a credential that has no `aud` claim. The policy for such credentials
+  is proven by unit tests only.
 
 ## Sources
 
@@ -355,4 +424,6 @@ The behavior on this page was decided in `specs/037-oauth2-user-impersonation/sp
 `adrs/034-audience-absent-impersonation-credentials.md`, and
 `adrs/045-agent-subject-impersonation.md`. The contract is `api/enduser/openapi.yaml`. An example
 configuration is `examples/config/impersonation-agent-subject.yaml`. The scenarios are in
-`tests/e2e/impersonation_test.go` and `tests/e2e/agent_subject_impersonation_test.go`.
+`tests/e2e/impersonation_test.go` and `tests/e2e/agent_subject_impersonation_test.go`. Unit tests
+in `internal/config/`, `internal/domain/impersonation/`, and `internal/adapters/http/enduser/`
+prove the remaining configuration and audit claims.

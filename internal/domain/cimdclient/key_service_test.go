@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jwk"
 	"github.com/stretchr/testify/assert"
@@ -312,6 +313,7 @@ func TestKeyService_PromoteKeyActivatesImmediately(t *testing.T) {
 }
 
 func TestKeyService_DeleteKeyPreservesCIMDLifecycleGuards(t *testing.T) {
+	evidence.ForTest(t, "broker-credentials-at-third-party-services.cimd.key-delete-guards")
 	ctx := context.Background()
 
 	t.Run("last active key", func(t *testing.T) {

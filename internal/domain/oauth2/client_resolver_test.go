@@ -14,6 +14,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -302,6 +303,7 @@ func TestAgentClientResolver_Disabled_URLFormat_Rejected(t *testing.T) {
 }
 
 func TestAgentClientResolver_Disabled_NonUUID_Rejected(t *testing.T) {
+	evidence.ForTest(t, "authorization-server-modes.client-id.not-uuid-or-url")
 	repo := NewMockAgentRepository()
 	resolver := NewAgentClientResolver(repo, slog.New(slog.DiscardHandler))
 
@@ -332,6 +334,7 @@ func TestAgentClientResolver_Disabled_OpaqueUUID_Success(t *testing.T) {
 }
 
 func TestAgentClientResolver_Disabled_AgentNotFound(t *testing.T) {
+	evidence.ForTest(t, "authorization-server-modes.client-id.unknown-uuid")
 	repo := NewMockAgentRepository()
 	resolver := NewAgentClientResolver(repo, slog.New(slog.DiscardHandler))
 

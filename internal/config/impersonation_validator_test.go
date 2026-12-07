@@ -10,6 +10,7 @@ import (
 	domconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func validImpersonationConfig() *ports.ImpersonationConfig {
@@ -86,6 +87,7 @@ func TestValidateImpersonationConfig_UnverifiedValid(t *testing.T) {
 }
 
 func TestValidateImpersonationConfig_Rejections(t *testing.T) {
+	evidence.ForTest(t, "impersonation.config.rule-validation")
 	tests := []struct {
 		name      string
 		mode      servermode.Mode
@@ -167,6 +169,7 @@ func TestValidateImpersonationConfig_Rejections(t *testing.T) {
 }
 
 func TestValidateImpersonationConfig_AudienceRequirementAbsent(t *testing.T) {
+	evidence.ForTest(t, "impersonation.audience-absent.config")
 	for _, roleName := range []string{"client_assertion", "actor", "subject"} {
 		t.Run("accepts "+roleName, func(t *testing.T) {
 			cfg := validImpersonationConfig()

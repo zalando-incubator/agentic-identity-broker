@@ -230,7 +230,7 @@ var _ = Describe("Tool Approval API", func() {
 		})
 
 		// Coverage extension: GET /api/approvals/pending returns the same enriched detail DTO shape as GET /api/approvals/{id}.
-		It("lists pending approvals with the enriched detail payload (FR-013)", func() {
+		It("lists pending approvals with the enriched detail payload (FR-013)", example("tool-approvals.pending.list"), func() {
 			pendingResp := createPendingApprovalWithRequest(server, machineAuth, alicePrincipal, helpers.CreateApprovalRequest{
 				Metadata: helpers.CreateApprovalMetadata{
 					MCPSessionID:     "mcp-pending",
