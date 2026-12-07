@@ -50,6 +50,7 @@ The input never contains approval records (FR-034).
 | `model` | string | The model that the response names. Absent if no response arrived. A policy can require one model name. |
 | `answers` | map with the question name as the key | Always present, with one entry for each question of the question set. If no response arrived, each entry has the status `missing`. |
 | `answers.*.status` | `answered`, `refused`, `missing`, `invalid` | Always present in an entry. |
+| `answers.*.type` | `predicate`, `score` | Always present in an entry. The value is the type of the question in the question set, not the type that the response names. |
 | `answers.*.probability` | number from 0 to 1 | Only for an answered `predicate`. |
 | `answers.*.probabilities` | list of numbers | Only for an answered `score`. ExtProc puts each probability at the position of its level `value`. Index 0 is the level with the least risk. |
 | `answers.*.score`, `answers.*.confidence` | number | Only for an answered `score`. Do not use them alone for automatic approval (R-17). |
@@ -64,6 +65,9 @@ Keys for each status (FR-031, FR-033):
 | `timeout`, `unavailable` | absent | each entry `missing` |
 | `incomplete` | present if the response has a valid `model` value | the validated state of each entry |
 | `complete` | present | each entry `answered` |
+
+Each entry has `type` and `status` for each assessment status. An entry that is not `answered`
+has no other key.
 
 `status` is present for each status. A policy must read
 `status` first. In Rego, a comparison with an absent key is undefined, and a comparison with `0`

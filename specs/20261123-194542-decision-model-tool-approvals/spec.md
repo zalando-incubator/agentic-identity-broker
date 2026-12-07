@@ -157,7 +157,7 @@ that the call waits for a person.
 - **The agent sends an argument that the input schema of the tool does not list.** The system sends the arguments as the agent sent them, thus the model gets this argument too. The question `addresses_assessor` applies to its value.
 - **A listing does not contain a description, an input schema, or annotations for a tool.** The feature requires only the tool name. The `tool` section does not contain an absent field, and the system adds no default value.
 - **Two target servers on different routes list a tool with the same name.** Approvals identify a call by the tool name without the target server, as before this feature. The second call can thus get the pending approval of the first call with its description (FR-008, SR-010).
-- **The second policy evaluation has an error or a timeout.** The system uses the first result, and the call waits for a person. A denial that the policy returns stays a denial.
+- **The second policy evaluation has an error or a timeout.** The system uses the first result, and the call waits for a person. A denial that the policy returns stays a denial, and an undefined result denies the call.
 - **The delegation permit expires during the assessment.** This applies only if the grant context of `adrs/048-authzen-delegation-pip.md` is enabled. The system checks the permit deadline immediately before the second policy evaluation and again before it forwards a call that proceeds automatically. If the deadline has passed, the system returns HTTP 503 without the second evaluation, without a pending approval, and without a forward (FR-046). The agent can send the call again.
 - **A tool definition is larger than 16 KiB, or the full context is larger than `max_context_bytes`.** The system sends no model request. The status is `context_too_large`, and the call waits for a person.
 - **The agent sends many calls with different arguments.** Each call is a new assessment. Each call that does not satisfy a rule becomes a pending approval. The existing limits for pending approvals and for the creation rate apply.
@@ -941,7 +941,7 @@ The requirements for the context are:
 
 - **FR-035**: A policy result that keeps the call for human approval MUST be able to contain a description and a risk level that the policy derived from the assessment. The system MUST send these two values to the broker in the existing fields of the approval request.
 - **FR-036**: The description and the risk level MUST come only from the policy result. The system MUST NOT make approver text from an answer, a question, a tool definition, or an argument.
-- **FR-037**: If the second policy evaluation has an error or a timeout, the system MUST use the description and the risk level of the first evaluation. FR-046 applies before this rule.
+- **FR-037**: If the second policy evaluation has an error or a timeout, the system MUST use the description and the risk level of the first evaluation. If the second evaluation returns an undefined result, the system MUST deny the call, as for each undefined result before this feature. FR-046 applies before this rule.
 - **FR-046**: If the grant context of `adrs/048-authzen-delegation-pip.md` is enabled, the system MUST check the permit deadline immediately before the second policy evaluation, as that ADR requires before each policy evaluation with delegation input. The system MUST also check it immediately before it forwards a call that proceeds under FR-041. If the deadline has passed, the system MUST return HTTP 503 without a policy evaluation, a pending approval, or a forward, as that ADR requires. The fallback of FR-037 MUST NOT apply to an expired permit.
 - **FR-038**: The feature MUST NOT add a field to the approval request and MUST NOT change the approval page. The system MUST NOT send an answer, a probability, question text, or tool definition text to the broker.
 - **FR-039**: The published example policy MUST use only constant description texts. The authoring rules MUST tell the policy author not to put an argument value or an answer value into a description (SR-008).
@@ -1002,7 +1002,7 @@ erDiagram
         string questionName
         string status
         float probability
-        list levelProbabilities
+        list probabilities
     }
     QuestionSet ||--|{ AssessmentQuestion : "contains"
     OrganizationContext ||--o{ Assessment : "gives context to"
@@ -1164,4 +1164,4 @@ The keys use the existing configuration loader of the service. Its source order 
 - **The product has no default thresholds and no default policy.** The values in the journeys are examples. The operator selects the thresholds.
 - **Text and structured arguments only.** The system does not interpret image content or file content in arguments. A large value makes the context larger than the size limit, and the call then waits for a person.
 - **Existing approval behavior does not change.** Statuses, persistence scopes, pattern matching, rate limits, endpoint authentication, and the elicitation response stay the same. One refactoring changes broker code without a behavior change: the arguments hash moves to a package that ExtProc can import, and each hash value stays the same ([research.md](research.md), D-07). Specs 020, 024, and 026 put automatic approval out of scope. This spec adds it.
-- **A new ADR is necessary.** The planning phase must add an ADR for four subjects. These are the assessment at ExtProc, the use of tool definitions from servers, the outbound decision request, and the extended policy contract.
+- **A new ADR records the architecture.** `adrs/20261124-212043-decision-model-assessment.md` has the status Accepted and covers four subjects. These are the assessment at ExtProc, the use of tool definitions from servers, the outbound decision request, and the extended policy contract.

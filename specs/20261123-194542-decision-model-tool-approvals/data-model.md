@@ -57,7 +57,7 @@ The source is a `tools/list` result as the client sees it through the gateway (D
 | `target_server_name` | string | From the gateway metadata. Part of the key. |
 | `name` | string | Required. Maximum 255 characters. Part of the key. The name as the client sees it. On a route with two or more MCP targets, the gateway adds the target name as a prefix, for example `drive_drive.share_file` (D-02). |
 | `description` | string | Optional. If the listing has none, the `tool` section of the context has no description. |
-| `input_schema` | JSON object | Optional. The system keeps it as the server listed it and sends it without a selection or a change. |
+| `input_schema` | JSON object | Optional. The system keeps it as the server listed it and sends it without a selection or a change. The context and the listing use the wire name `inputSchema`. |
 | `annotations` | JSON object | Optional. The system keeps the object as the server listed it. It adds no default hint value. |
 
 The store keeps a maximum of 10,000 definitions. One definition has a maximum of 16 KiB of
@@ -91,8 +91,10 @@ Rules:
 | `status` | enumeration | One value of D-04. |
 | `model` | string | The `model` value of the response. Absent in the policy input if no response arrived. |
 | `answers.<name>.status` | enumeration | `answered`, `refused`, `missing`, or `invalid`. Each question of the set has an entry for each assessment status. Without a response, the value is `missing`. |
+| `answers.<name>.type` | `predicate` or `score` | The type of the question in the question set. Each entry has it, for each answer status. |
 | `answers.<name>.probability` | number | Only for an answered `predicate`. |
-| `answers.<name>.probabilities`, `score`, `confidence` | list, number, number | Only for an answered `score`. The list has one value for each level. |
+| `answers.<name>.probabilities` | list of numbers | Only for an answered `score`. The list has one value for each level. |
+| `answers.<name>.score`, `answers.<name>.confidence` | number | Only for an answered `score`. The values of the response, without a change. |
 
 ## Broker types
 

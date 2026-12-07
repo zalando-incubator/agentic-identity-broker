@@ -14,8 +14,8 @@ PostgreSQL instance.
 
 The verification of D-02, D-03, D-07, D-14, and D-15 is complete. The section "Verification record" in
 [research.md](research.md) gives the results. One gate stays before behavior changes: the
-approved contracts. The first implementation task changes the pinned
-agentgateway release to `v1.7.0` and runs the verification cases again.
+approved contracts. The pinned agentgateway release is `v1.7.0` (T005). Phase 1 runs the
+verification cases again.
 
 ## Commands
 
@@ -50,7 +50,7 @@ Each journey uses the values of the journeys in [spec.md](spec.md).
 
 - Map each of the 20 scenario identifiers to one `It`, as the table in [plan.md](plan.md) shows.
 - The signal test is in its own file. It is not an acceptance scenario.
-- Copy the verification record of [research.md](research.md) into the ADR. The cases in `tests/e2e/extproc/assessment_gateway_verification_test.go`, `tests/e2e/extproc/assessment_decision_endpoint_verification_test.go`, and `tests/e2e/approval_api_test.go` stay in the suites.
+- The ADR refers to the verification record of [research.md](research.md) and does not copy it. The cases in `tests/e2e/extproc/assessment_gateway_verification_test.go`, `tests/e2e/extproc/assessment_decision_endpoint_verification_test.go`, and `tests/e2e/approval_api_test.go` stay in the suites.
 - The automated checks prove the behavior of the system around the model. They do not measure a model, a question, or a policy. That measurement is out of scope (D-18). An operator can analyse the decision logs of the policy engine outside the product.
 - The checks do not prove that a tool description from a server is true. This risk stays, and the documentation must state it (SR-010).
 - The checks do not prove that a description agrees with the call. A wrong answer can give a wrong description. The approver must read the technical details (SR-010).

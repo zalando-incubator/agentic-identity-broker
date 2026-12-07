@@ -66,7 +66,7 @@ change.
 **Gate outcome**: The design has no violation of the constitution. The verification of D-02,
 D-03, D-07, D-14, and D-15 is complete, and the contracts agree with the results. One prerequisite stays open
 before implementation starts. It is unfinished work, not an exception: the stakeholder approves
-the contracts of API-006. The ADR is a part of the pull request, and the merge accepts it.
+the contracts of API-006. The ADR is a part of the pull request and has the status Accepted.
 
 ## Project Structure
 
