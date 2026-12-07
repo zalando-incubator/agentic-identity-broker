@@ -334,8 +334,8 @@ func TestAgent_ValidateRedirectURIRegistrationPreservesReason(t *testing.T) {
 
 	err := agent.ValidateForCreate()
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "redirect_uris[0]")
-	assert.ErrorContains(t, err, "wildcard cannot replace a registrable-domain or public-suffix label")
+	require.ErrorContains(t, err, "redirect_uris[0]")
+	require.ErrorContains(t, err, "wildcard cannot replace a registrable-domain or public-suffix label")
 }
 
 func TestAgent_Copy(t *testing.T) {

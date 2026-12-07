@@ -19,7 +19,8 @@ const TestKEKBase64 = "ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA="
 // test immediately if initialization fails.
 //
 // Use this in adapter-layer and integration tests that require real roundtrip encryption.
-// Domain-layer tests should use hand-rolled or testify mocks instead.
+// New domain-layer tests must use local port doubles instead; existing scoped exceptions are
+// listed in internal/AGENTS.md (Testing Conventions) and enforced by depguard.
 func NewTestEncryptionAdapter(t testing.TB) ports.EncryptionPort {
 	t.Helper()
 	adapter, _, err := awsencryption.NewAWSEncryption(TestKEKBase64, "", 0, slog.New(slog.DiscardHandler))
