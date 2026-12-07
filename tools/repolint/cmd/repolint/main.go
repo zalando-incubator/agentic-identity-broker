@@ -4,7 +4,8 @@
 //	go vet -vettool="$PWD/bin/repolint" ./...
 //
 // It applies no .golangci.yml exclusions and no //nolint directives, so it also reports findings
-// that `just lint` excludes or suppresses on purpose. `just lint` is the gate.
+// that `just lint` excludes or suppresses on purpose. `just lint` is the gate. Unlike golangci-lint,
+// it does not print the analyzer name; the source file at the end of each message names the rule.
 //
 // go vet type-checks with the selected toolchain. The standalone form (bin/repolint ./...) loads
 // the dependencies from source and needs the go.mod toolchain first on PATH: an older go binary

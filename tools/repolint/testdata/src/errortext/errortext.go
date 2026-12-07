@@ -1,8 +1,10 @@
 package errortext
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"regexp"
 	"strings"
 )
@@ -10,10 +12,10 @@ import (
 var errSentinel = errors.New("sentinel")
 
 var predicate = func(err error) bool {
-	return err.Error() == "EOF" // want `errortext: comparison with the text of an error`
+	return err.Error() == "EOF" // want `comparison with the text of an error`
 }
 
-var initialized = errSentinel.Error() == "sentinel" // want `errortext: comparison with the text of an error`
+var initialized = errSentinel.Error() == "sentinel" // want `comparison with the text of an error`
 
 type codedError struct{ code int }
 
@@ -28,27 +30,27 @@ type report struct {
 }
 
 func compare(err error) bool {
-	if err.Error() == "context deadline exceeded" { // want `^errortext: comparison with the text of an error; decide with errors\.Is or errors\.As on a sentinel or a typed error \(tools/repolint/errortext\.go\)$`
+	if err.Error() == "context deadline exceeded" { // want `^comparison with the text of an error; decide with errors\.Is or errors\.As on a sentinel or a typed error \(tools/repolint/errortext\.go\)$`
 		return true
 	}
-	return "EOF" != (err.Error()) // want `errortext: comparison with the text of an error`
+	return "EOF" != (err.Error()) // want `comparison with the text of an error`
 }
 
 func concreteTypes(coded codedError, value pointerError) bool {
-	return strings.HasPrefix(coded.Error(), "coded") || // want `errortext: strings\.HasPrefix on the text of an error`
-		value.Error() == "pointer" // want `errortext: comparison with the text of an error`
+	return strings.HasPrefix(coded.Error(), "coded") || // want `strings\.HasPrefix on the text of an error`
+		value.Error() == "pointer" // want `comparison with the text of an error`
 }
 
 func search(err error) (bool, int) {
-	found := strings.Contains(err.Error(), "deadline") // want `errortext: strings\.Contains on the text of an error`
-	return found, strings.Index(err.Error(), ":")      // want `errortext: strings\.Index on the text of an error`
+	found := strings.Contains(err.Error(), "deadline") // want `strings\.Contains on the text of an error`
+	return found, strings.Index(err.Error(), ":")      // want `strings\.Index on the text of an error`
 }
 
 func derived(err error) bool {
-	return strings.EqualFold(strings.TrimSpace(err.Error()), "eof") || // want `errortext: strings\.EqualFold on the text of an error`
-		strings.Split(err.Error(), ":")[0] == "pq" || // want `errortext: comparison with the text of an error`
-		err.Error()[:3] == "sql" || // want `errortext: comparison with the text of an error`
-		"op: "+err.Error() == "op: EOF" // want `errortext: comparison with the text of an error`
+	return strings.EqualFold(strings.TrimSpace(err.Error()), "eof") || // want `strings\.EqualFold on the text of an error`
+		strings.Split(err.Error(), ":")[0] == "pq" || // want `comparison with the text of an error`
+		err.Error()[:3] == "sql" || // want `comparison with the text of an error`
+		"op: "+err.Error() == "op: EOF" // want `comparison with the text of an error`
 }
 
 func variables(err error) bool {
@@ -56,13 +58,13 @@ func variables(err error) bool {
 	var text string = message
 	var copied string
 	copied = text
-	return strings.Contains(copied, "timeout") // want `errortext: strings\.Contains on the text of an error`
+	return strings.Contains(copied, "timeout") // want `strings\.Contains on the text of an error`
 }
 
 func inPlace(err error) bool {
 	message := err.Error()
 	message = strings.TrimSpace(message)
-	return message == "EOF" // want `errortext: comparison with the text of an error`
+	return message == "EOF" // want `comparison with the text of an error`
 }
 
 func loop(err error, prefixes []string) bool {
@@ -70,11 +72,11 @@ func loop(err error, prefixes []string) bool {
 	for _, prefix := range prefixes {
 		message = strings.TrimPrefix(message, prefix)
 	}
-	return message == "EOF" // want `errortext: comparison with the text of an error`
+	return message == "EOF" // want `comparison with the text of an error`
 }
 
 func cut(err error) string {
-	_, after, found := strings.Cut(err.Error(), ": ") // want `errortext: strings\.Cut on the text of an error`
+	_, after, found := strings.Cut(err.Error(), ": ") // want `strings\.Cut on the text of an error`
 	if found {
 		return after
 	}
@@ -82,37 +84,37 @@ func cut(err error) string {
 }
 
 func pattern(err error) bool {
-	return regexp.MustCompile(`deadline`).MatchString(err.Error()) // want `errortext: \(\*regexp\.Regexp\)\.MatchString on the text of an error`
+	return regexp.MustCompile(`deadline`).MatchString(err.Error()) // want `\(\*regexp\.Regexp\)\.MatchString on the text of an error`
 }
 
 func converted(err error) bool {
 	b := []byte(err.Error())
-	return len(b) > 0 && b[0] == 'X' // want `errortext: comparison with the text of an error`
+	return len(b) > 0 && b[0] == 'X' // want `comparison with the text of an error`
 }
 
 func convertedPattern(err error) bool {
-	return regexp.MustCompile(`deadline`).Match([]byte(err.Error())) // want `errortext: \(\*regexp\.Regexp\)\.Match on the text of an error`
+	return regexp.MustCompile(`deadline`).Match([]byte(err.Error())) // want `\(\*regexp\.Regexp\)\.Match on the text of an error`
 }
 
 func roundTrip(err error) bool {
-	return string([]rune(err.Error())) == "EOF" // want `errortext: comparison with the text of an error`
+	return string([]rune(err.Error())) == "EOF" // want `comparison with the text of an error`
 }
 
 func joined(err error) bool {
 	parts := strings.Split(err.Error(), ":")
-	return strings.Join(parts[1:], ":") == "EOF" // want `errortext: comparison with the text of an error`
+	return strings.Join(parts[1:], ":") == "EOF" // want `comparison with the text of an error`
 }
 
 func switches(err error) int {
-	switch err.Error() { // want `errortext: switch on the text of an error`
+	switch err.Error() { // want `switch on the text of an error`
 	case "EOF":
 		return 1
 	}
-	switch message := err.Error(); message { // want `errortext: switch on the text of an error`
+	switch message := err.Error(); message { // want `switch on the text of an error`
 	case "EOF":
 		return 2
 	}
-	switch "EOF" { // want `errortext: switch on the text of an error`
+	switch "EOF" { // want `switch on the text of an error`
 	case "unexpected EOF", err.Error():
 		return 3
 	case err.Error() + ".":
@@ -123,7 +125,7 @@ func switches(err error) int {
 
 func closure(err error) func() bool {
 	return func() bool {
-		return err.Error() == "EOF" // want `errortext: comparison with the text of an error`
+		return err.Error() == "EOF" // want `comparison with the text of an error`
 	}
 }
 
@@ -208,4 +210,110 @@ func writtenSubslice(err error) bool {
 	rest := parts[1:]
 	rest[0] = "pq"
 	return parts[1] == "pq"
+}
+
+var codes = map[string]int{"EOF": 1}
+
+func ordered(err error) bool {
+	return err.Error() < "m" // want `comparison with the text of an error`
+}
+
+func counted(err error) bool {
+	return len(strings.Split(err.Error(), ":")) > 1 // want `comparison with the text of an error`
+}
+
+func submatches(err error) bool {
+	m := regexp.MustCompile(`(x)`).FindStringSubmatch(err.Error())
+	return len(m) == 2 // want `comparison with the text of an error`
+}
+
+func allMatches(err error) bool {
+	return regexp.MustCompile(`x`).FindAllStringIndex(err.Error(), -1) != nil // want `\(\*regexp\.Regexp\)\.FindAllStringIndex on the text of an error`
+}
+
+func allSubmatches(err error) bool {
+	m := regexp.MustCompile(`(x)`).FindAllStringSubmatch(err.Error(), -1)
+	return m[0][1] == "x" // want `comparison with the text of an error`
+}
+
+func byteSearch(err error) bool {
+	return bytes.Contains([]byte(err.Error()), []byte("deadline")) // want `bytes\.Contains on the text of an error`
+}
+
+func methodValue(err error) bool {
+	text := err.Error
+	return text() == "EOF" // want `comparison with the text of an error`
+}
+
+func methodExpression(err error) bool {
+	return error.Error(err) == "EOF" // want `comparison with the text of an error`
+}
+
+func lookup(err error) int {
+	return codes[err.Error()] // want `map lookup with the text of an error`
+}
+
+func lookupFound(err error) bool {
+	_, ok := codes[strings.ToLower(err.Error())] // want `map lookup with the text of an error`
+	return ok
+}
+
+func boxed(err error) bool {
+	return any(err.Error()) == any("EOF") // want `comparison with the text of an error`
+}
+
+func sequence(err error) bool {
+	for part := range strings.SplitSeq(err.Error(), ":") {
+		if part == "EOF" { // want `comparison with the text of an error`
+			return true
+		}
+	}
+	return false
+}
+
+func write(w io.Writer, err error) (int, error) {
+	var b bytes.Buffer
+	if _, werr := b.WriteString(err.Error()); werr != nil {
+		return 0, werr
+	}
+	return strings.NewReplacer("\n", " ").WriteString(w, b.String())
+}
+
+func present(err error) string {
+	if err.Error() != "" {
+		return err.Error()
+	}
+	return "unknown"
+}
+
+func indexed(err error) int {
+	parts := strings.Split(err.Error(), ":")
+	n := 0
+	for i := 0; i < len(parts); i++ {
+		n += len(parts[i])
+	}
+	return n
+}
+
+func lines(err error) int {
+	n := 0
+	for line := range strings.Lines(err.Error()) {
+		n += len(line)
+	}
+	return n
+}
+
+func writtenRows(err error) bool {
+	m := regexp.MustCompile(`(x)`).FindAllStringSubmatch(err.Error(), -1)
+	m[0][1] = "y"
+	return m[0][1] == "y"
+}
+
+func constantSequence(values string) bool {
+	for part := range strings.SplitSeq(values, ",") {
+		if part == "EOF" {
+			return true
+		}
+	}
+	return false
 }

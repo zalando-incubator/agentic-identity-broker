@@ -3,8 +3,8 @@
 // part of a coding standard. tools/telemetrylint checks the logging and OpenTelemetry standards.
 //
 // It is loaded into golangci-lint as a module plugin (.custom-gcl.yml) and enabled as repolint in
-// .golangci.yml. golangci-lint reports each issue under the plugin name. The analyzer name at the
-// start of the message identifies the rule.
+// .golangci.yml. golangci-lint reports each issue under the plugin name and starts its message with
+// the analyzer name, which identifies the rule. The analyzers do not repeat it in the message.
 package repolint
 
 import (

@@ -2,6 +2,7 @@ package repolint
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"strings"
@@ -20,18 +21,26 @@ var ErrorText = &analysis.Analyzer{
 
 errortext reports code that decides on the result of Error() for a value that implements error:
 
-  - == and != with the text as an operand
+  - a comparison (==, !=, <, <=, >, >=) with the text as an operand. A comparison with the
+    empty string only tests that there is a message and is not a decision.
+  - a comparison of the length of a list derived from the text, such as
+    len(strings.Split(text, ":")), with a constant
   - a switch whose tag or case expression is the text
-  - a function or method of package strings or regexp that returns a bool, an int, or an []int,
-    such as strings.Contains, strings.HasPrefix, strings.Index, strings.Cut, or
-    Regexp.MatchString, with the text as an argument. Writes to a strings.Builder are not
-    decisions.
+  - a map lookup with the text as the key
+  - a function or method of package strings, bytes, or regexp that returns a bool, an int, or a
+    slice of int, such as strings.Contains, strings.HasPrefix, strings.Index, strings.Cut,
+    bytes.Contains, or Regexp.MatchString, with the text as an argument. A method whose name
+    starts with Write, such as strings.Builder.WriteString, writes the text and is not a
+    decision.
 
-The text is the result of Error(), or a value that is derived from it on each path that reaches
-the decision: a strings or regexp function that returns only strings (strings.ToLower,
-strings.Split, Regexp.FindString), an index or slice of it, a conversion, or a concatenation
-with it. A local variable is followed through its assignments in their order of execution.
-A parameter, and a variable whose address is taken, are not followed.
+The text is the result of Error(), also called through a method value or a method expression,
+or a value that is derived from it on each path that reaches the decision: a strings, bytes, or
+regexp function that returns only strings, slices of strings, or a sequence of strings
+(strings.ToLower, strings.Split, strings.SplitSeq, Regexp.FindString), an index or slice of it,
+a conversion, an interface that holds it, or a concatenation with it. A local variable is
+followed through its assignments in their order of execution, and a range over a sequence of
+text through its loop variable. Other parameters, and variables whose address is taken, are not
+followed.
 
 A wrapped error or a changed message in a dependency makes such a decision wrong without a
 compile error. Decide with errors.Is or errors.As on a sentinel or a typed error instead.
@@ -47,6 +56,9 @@ type errorTextChecker struct {
 	skipped  map[string]bool
 	switches map[token.Pos]token.Pos
 	reported map[token.Pos]bool
+	// yields holds the loop variable parameters of range-over-func bodies that receive the
+	// elements of a sequence of text.
+	yields map[*ssa.Parameter]bool
 }
 
 func runErrorText(pass *analysis.Pass) (any, error) {
@@ -55,6 +67,7 @@ func runErrorText(pass *analysis.Pass) (any, error) {
 		skipped:  map[string]bool{},
 		switches: map[token.Pos]token.Pos{},
 		reported: map[token.Pos]bool{},
+		yields:   map[*ssa.Parameter]bool{},
 	}
 	for _, file := range pass.Files {
 		name := pass.Fset.File(file.Pos()).Name()
@@ -76,7 +89,8 @@ func runErrorText(pass *analysis.Pass) (any, error) {
 
 // sourceFunctions returns the functions of SrcFuncs and the synthetic package initializer with its
 // function literals, which SrcFuncs omits. The initializer holds the package-level variable
-// initializations.
+// initializations. Each function comes before its function literals, so a range-over-func body is
+// checked after the function that ranges.
 func sourceFunctions(result *buildssa.SSA) []*ssa.Function {
 	funcs := append([]*ssa.Function(nil), result.SrcFuncs...)
 	var addAnons func(*ssa.Function)
@@ -113,41 +127,68 @@ func (c *errorTextChecker) collectSwitchCases(file *ast.File) {
 }
 
 func (c *errorTextChecker) checkFunction(fn *ssa.Function) {
-	text := textValues(fn)
+	text := c.textValues(fn)
 	for _, block := range fn.Blocks {
 		for _, instr := range block.Instrs {
 			switch v := instr.(type) {
 			case *ssa.BinOp:
-				if (v.Op == token.EQL || v.Op == token.NEQ) && (text[v.X] || text[v.Y]) {
+				if textComparison(text, v) {
 					if tag, ok := c.switches[v.Pos()]; ok {
 						c.report(tag, "switch on the text of an error")
 					} else {
 						c.report(v.Pos(), "comparison with the text of an error")
 					}
 				}
+			case *ssa.Lookup:
+				if _, isMap := v.X.Type().Underlying().(*types.Map); isMap && text[v.Index] {
+					c.report(v.Pos(), "map lookup with the text of an error")
+				}
 			case *ssa.Call:
 				if fn := textFunc(&v.Call); fn != nil && isDecision(fn) && anyText(text, v.Call.Args) {
 					c.report(v.Pos(), fn.FullName()+" on the text of an error")
 				}
+				c.followRange(text, v)
 			}
 		}
 	}
 }
 
+// followRange marks the loop variable of a range-over-func body as text when call passes the
+// body to a sequence of text. The body must be a closure that only this call uses, as the
+// compiler creates for a range statement.
+func (c *errorTextChecker) followRange(text map[ssa.Value]bool, call *ssa.Call) {
+	if call.Call.IsInvoke() || !text[call.Call.Value] || len(call.Call.Args) != 1 {
+		return
+	}
+	closure, ok := call.Call.Args[0].(*ssa.MakeClosure)
+	if !ok || len(*closure.Referrers()) != 1 {
+		return
+	}
+	if body, ok := closure.Fn.(*ssa.Function); ok && len(body.Params) == 1 {
+		c.yields[body.Params[0]] = true
+	}
+}
+
+// report reports without the analyzer name, because golangci-lint starts each message with it.
 func (c *errorTextChecker) report(pos token.Pos, what string) {
 	if !pos.IsValid() || c.reported[pos] || c.skipped[c.pass.Fset.File(pos).Name()] {
 		return
 	}
 	c.reported[pos] = true
-	c.pass.Reportf(pos, "errortext: %s; decide with errors.Is or errors.As on a sentinel or a typed error (%s)",
+	c.pass.Reportf(pos, "%s; decide with errors.Is or errors.As on a sentinel or a typed error (%s)",
 		what, errorTextSource)
 }
 
 // textValues returns the values of fn that hold error text on each path that reaches them. It
 // starts from all values and removes those whose operands do not hold text until nothing changes,
 // so that a loop that only transforms the text keeps it.
-func textValues(fn *ssa.Function) map[ssa.Value]bool {
+func (c *errorTextChecker) textValues(fn *ssa.Function) map[ssa.Value]bool {
 	text := map[ssa.Value]bool{}
+	for _, param := range fn.Params {
+		if c.yields[param] {
+			text[param] = true
+		}
+	}
 	for _, block := range fn.Blocks {
 		for _, instr := range block.Instrs {
 			if v, ok := instr.(ssa.Value); ok {
@@ -168,6 +209,9 @@ func textValues(fn *ssa.Function) map[ssa.Value]bool {
 
 func derivesText(text map[ssa.Value]bool, v ssa.Value) bool {
 	switch v := v.(type) {
+	case *ssa.Parameter:
+		// textValues adds only the loop variables of ranges over text.
+		return true
 	case *ssa.Call:
 		if isErrorCall(&v.Call) {
 			return true
@@ -194,19 +238,70 @@ func derivesText(text map[ssa.Value]bool, v ssa.Value) bool {
 		return isString(v.Type()) && text[v.X]
 	case *ssa.Convert:
 		return text[v.X] && (isString(v.Type()) || onlyRead(v))
+	case *ssa.MakeInterface:
+		return isString(v.X.Type()) && text[v.X]
 	}
 	return false
 }
 
+// textComparison reports whether v compares the text, other than with the empty string, or
+// compares the length of a list derived from the text with a constant.
+func textComparison(text map[ssa.Value]bool, v *ssa.BinOp) bool {
+	switch v.Op {
+	case token.EQL, token.NEQ:
+		if isEmptyString(v.X) || isEmptyString(v.Y) {
+			return false
+		}
+	case token.LSS, token.LEQ, token.GTR, token.GEQ:
+	default:
+		return false
+	}
+	if text[v.X] || text[v.Y] {
+		return true
+	}
+	_, constX := v.X.(*ssa.Const)
+	_, constY := v.Y.(*ssa.Const)
+	return (constY && isTextCount(text, v.X)) || (constX && isTextCount(text, v.Y))
+}
+
+// isTextCount reports whether v is the length of a list derived from the text, such as the parts
+// of strings.Split or the submatches of Regexp.FindStringSubmatch.
+func isTextCount(text map[ssa.Value]bool, v ssa.Value) bool {
+	call, ok := v.(*ssa.Call)
+	if !ok || len(call.Call.Args) != 1 {
+		return false
+	}
+	if builtin, ok := call.Call.Value.(*ssa.Builtin); !ok || builtin.Name() != "len" {
+		return false
+	}
+	list := call.Call.Args[0]
+	slice, ok := list.Type().Underlying().(*types.Slice)
+	if !ok || !text[list] {
+		return false
+	}
+	_, nested := slice.Elem().Underlying().(*types.Slice)
+	return nested || isString(slice.Elem())
+}
+
+func isEmptyString(v ssa.Value) bool {
+	c, ok := v.(*ssa.Const)
+	return ok && c.Value != nil && c.Value.Kind() == constant.String && constant.StringVal(c.Value) == ""
+}
+
 // onlyRead reports whether the elements of slice are only read: loaded, converted to a string,
 // re-sliced into a slice that is only read, or passed to len, cap, or a function of package
-// strings or regexp that returns no slice it could have written or that aliases its arguments.
+// strings, bytes, or regexp that returns no slice it could have written or that aliases its
+// arguments. A loaded element that is a slice must itself be only read.
 func onlyRead(slice ssa.Value) bool {
 	for _, ref := range *slice.Referrers() {
 		switch ref := ref.(type) {
 		case *ssa.IndexAddr:
 			for _, use := range *ref.Referrers() {
-				if load, ok := use.(*ssa.UnOp); !ok || load.Op != token.MUL {
+				load, ok := use.(*ssa.UnOp)
+				if !ok || load.Op != token.MUL {
+					return false
+				}
+				if _, isSlice := load.Type().Underlying().(*types.Slice); isSlice && !onlyRead(load) {
 					return false
 				}
 			}
@@ -247,17 +342,22 @@ func anyText(text map[ssa.Value]bool, args []ssa.Value) bool {
 	return false
 }
 
-// isErrorCall reports whether call is x.Error() for an x that implements error.
+// isErrorCall reports whether call is x.Error() for an x that implements error, called directly,
+// through a method value, or through a method expression.
 func isErrorCall(call *ssa.CallCommon) bool {
 	if call.IsInvoke() {
 		return call.Method.Name() == "Error" && isErrorSignature(call.Signature()) &&
 			types.Implements(call.Value.Type(), errorInterface)
 	}
 	callee := call.StaticCallee()
-	if callee == nil || callee.Name() != "Error" || !isErrorSignature(callee.Signature) {
+	if callee == nil {
 		return false
 	}
-	recv := callee.Signature.Recv()
+	method, ok := callee.Object().(*types.Func)
+	if !ok || method.Name() != "Error" || !isErrorSignature(method.Signature()) {
+		return false
+	}
+	recv := method.Signature().Recv()
 	return recv != nil && types.Implements(recv.Type(), errorInterface)
 }
 
@@ -269,8 +369,8 @@ func isErrorSignature(sig *types.Signature) bool {
 	return ok && basic.Kind() == types.String
 }
 
-// textFunc returns the callee of call when it is a function or method of package strings or
-// regexp.
+// textFunc returns the callee of call when it is a function or method of package strings, bytes,
+// or regexp.
 func textFunc(call *ssa.CallCommon) *types.Func {
 	callee := call.StaticCallee()
 	if callee == nil {
@@ -280,72 +380,86 @@ func textFunc(call *ssa.CallCommon) *types.Func {
 	if !ok || fn.Pkg() == nil {
 		return nil
 	}
-	if path := fn.Pkg().Path(); path != "strings" && path != "regexp" {
-		return nil
+	switch fn.Pkg().Path() {
+	case "strings", "bytes", "regexp":
+		return fn
 	}
-	return fn
+	return nil
 }
 
 // isDecision reports whether fn answers a question about its text arguments: it returns a bool,
-// an int, or an []int. The methods of strings.Builder return the number of bytes written.
+// an int, or a slice of int. A method whose name starts with Write returns the number of bytes
+// written.
 func isDecision(fn *types.Func) bool {
-	if recv := fn.Signature().Recv(); recv != nil {
-		if named, ok := types.Unalias(derefType(recv.Type())).(*types.Named); ok && named.Obj().Name() == "Builder" {
-			return false
-		}
+	if fn.Signature().Recv() != nil && strings.HasPrefix(fn.Name(), "Write") {
+		return false
 	}
 	for v := range fn.Signature().Results().Variables() {
-		t := v.Type()
-		if slice, ok := t.(*types.Slice); ok {
-			t = slice.Elem()
-		}
-		if basic, ok := t.(*types.Basic); ok && (basic.Kind() == types.Bool || basic.Kind() == types.Int) {
+		if basic, ok := elementType(v.Type()).(*types.Basic); ok &&
+			(basic.Kind() == types.Bool || basic.Kind() == types.Int) {
 			return true
 		}
 	}
 	return false
 }
 
-// returnsNoAlias reports whether each result of fn is a bool, an int, an []int, or a string,
+// returnsNoAlias reports whether each result of fn is a bool, an int, a slice of int, or a string,
 // so that it neither appends to a slice argument nor returns a sub-slice of one.
 func returnsNoAlias(fn *types.Func) bool {
 	for v := range fn.Signature().Results().Variables() {
-		t := v.Type()
-		if slice, ok := t.(*types.Slice); ok {
-			t = slice.Elem()
-			if basic, ok := t.(*types.Basic); !ok || basic.Kind() != types.Int {
-				return false
-			}
-		}
-		basic, ok := t.(*types.Basic)
-		if !ok || (basic.Kind() != types.Bool && basic.Kind() != types.Int && basic.Kind() != types.String) {
+		_, isSlice := v.Type().(*types.Slice)
+		basic, ok := elementType(v.Type()).(*types.Basic)
+		switch {
+		case !ok:
+			return false
+		case isSlice && basic.Kind() != types.Int:
+			return false
+		case !isSlice && basic.Kind() != types.Bool && basic.Kind() != types.Int && basic.Kind() != types.String:
 			return false
 		}
 	}
 	return true
 }
 
-// returnsOnlyText reports whether each result of fn is a string or a []string.
+// returnsOnlyText reports whether each result of fn is a string, a slice of strings at any depth,
+// or an iter.Seq[string].
 func returnsOnlyText(fn *types.Func) bool {
 	results := fn.Signature().Results()
 	if results.Len() == 0 {
 		return false
 	}
 	for v := range results.Variables() {
-		t := v.Type()
-		if slice, ok := t.(*types.Slice); ok {
-			t = slice.Elem()
+		if isTextSeq(v.Type()) {
+			continue
 		}
-		if basic, ok := t.(*types.Basic); !ok || basic.Kind() != types.String {
+		if basic, ok := elementType(v.Type()).(*types.Basic); !ok || basic.Kind() != types.String {
 			return false
 		}
 	}
 	return true
 }
 
-func derefType(t types.Type) types.Type {
-	if pointer, ok := t.(*types.Pointer); ok {
-		return pointer.Elem()
+// isTextSeq reports whether t is iter.Seq[string].
+func isTextSeq(t types.Type) bool {
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "iter" || named.Obj().Name() != "Seq" {
+		return false
 	}
-	return t
+	args := named.TypeArgs()
+	if args.Len() != 1 {
+		return false
+	}
+	basic, ok := args.At(0).(*types.Basic)
+	return ok && basic.Kind() == types.String
+}
+
+// elementType returns the element type of t after removing each level of slice.
+func elementType(t types.Type) types.Type {
+	for {
+		slice, ok := t.(*types.Slice)
+		if !ok {
+			return t
+		}
+		t = slice.Elem()
+	}
 }
