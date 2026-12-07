@@ -187,7 +187,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 017 | `adrs/017-optional-agent-client-id.md` | Optional/nullable Agent client_id |
 | 018 | `adrs/018-approval-endpoint-auth-boundaries.md` | Endpoint-specific approval authentication boundaries |
 | 027 | `adrs/027-extproc-telemetry-shared-dependency.md` | ExtProc telemetry shared dependency |
-| 028 | `adrs/028-opa-extproc-authorization.md` | OPA authorization in ExtProc via embedded SDK; partial supersession proposed by `20261124-212043-decision-model-assessment` |
+| 028 | `adrs/028-opa-extproc-authorization.md` | OPA authorization in ExtProc via embedded SDK; superseded in part by `20261124-212043-decision-model-assessment` |
 | 029 | `adrs/029-token-exchange-client-assertion-trust-anchor.md` | Proposed: dedicated client-assertion trust anchor |
 | 030 | `adrs/030-normalize-protected-resources.md` | Normalized, globally unique protected-resource child records |
 | 030 | `adrs/030-vendor-neutral-oidc-trust.md` | Vendor-neutral CDK OIDC trust configuration |
@@ -197,7 +197,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 034 | `adrs/034-audience-absent-impersonation-credentials.md` | Explicit absent-audience policy for signed impersonation credentials |
 | 035 | `adrs/035-root-mounted-spa.md` | Root-mounted SPA. `/consent` is not mounted |
 | 035 | `adrs/035-shared-tool-pattern-matching.md` | Approval pattern grammar shared with ExtProc |
-| 036 | `adrs/036-extproc-approval-cache-and-gate.md` | ExtProc approval cache, sync, and request gate; partial supersession proposed by `20261124-212043-decision-model-assessment` |
+| 036 | `adrs/036-extproc-approval-cache-and-gate.md` | ExtProc approval cache, sync, and request gate; superseded in part by `20261124-212043-decision-model-assessment` |
 | 036 | `adrs/036-extproc-metadata-token-exchange-input.md` | Token-exchange input from gateway metadata |
 | 036 | `adrs/036-public-client-token-endpoint-auth.md` | Explicit public-client authentication, extended by CIMD ADR 037 |
 | 037 | `adrs/037-cimd-client-authentication-key-domain.md` | Separate CIMD authentication keys and public JWK sets |
@@ -215,7 +215,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 046 | `adrs/046-observed-refresh-token-rejection.md` | Observed provider refresh rejection replaces predicted refresh expiry; `requires_reauthentication`; no schema change |
 | 047 | `adrs/047-unique-agent-external-id-reconcile.md` | Unique Agent external IDs, collection PUT reconciliation, safe migration 047, and Admin API 3.0.0 |
 | 048 | `adrs/048-authzen-delegation-pip.md` | AuthZEN delegation PDP sharing exchange resolution; opt-in ExtProc grant-context resolver with bounded permit freshness and identity-safe permit-bound result reuse; `granted_permission_sets` deprecation |
-| 20261124-212043 | `adrs/20261124-212043-decision-model-assessment.md` | Proposed: decision model assessment in ExtProc with a second policy evaluation, tool definitions from servers, and system conditions for automatic approval; supersedes in part `028-opa-extproc-authorization` and `036-extproc-approval-cache-and-gate` |
+| 20261124-212043 | `adrs/20261124-212043-decision-model-assessment.md` | Decision model assessment in ExtProc with a second policy evaluation, tool definitions from servers, and system conditions for automatic approval; supersedes in part `028-opa-extproc-authorization` and `036-extproc-approval-cache-and-gate` |
 | 20261125-155107 | `adrs/20261125-155107-compose-local-oauth-issuer.md` | Compose uses a loopback OAuth2 issuer while AuthZEN keeps its container-reachable PDP; partly supersedes `048-authzen-delegation-pip` §1. |
 | 20261125-154231 | `adrs/20261125-154231-service-accounts-stored-jwt.md` | Service accounts on third-party services: stored JWT checked for form only and never verified (not a Principle I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050` |
 | 20261127-130441 | `adrs/20261127-130441-object-labels-annotations.md` | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts; strict `jsontext` decoding, reserved `agenticidentitybroker.dev` prefix, per-resource write semantics, migrations `051` and `052`, no runtime effect; extends `047-unique-agent-external-id-reconcile` |

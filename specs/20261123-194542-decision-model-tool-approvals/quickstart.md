@@ -13,8 +13,8 @@ The feature changes no page and no database schema. Thus, the checks need no bro
 PostgreSQL instance.
 
 The verification of D-02, D-03, D-07, D-14, and D-15 is complete. The section "Verification record" in
-[research.md](research.md) gives the results. Two gates stay before behavior changes: the
-approved contracts and the Accepted ADR. The first implementation task changes the pinned
+[research.md](research.md) gives the results. One gate stays before behavior changes: the
+approved contracts. The first implementation task changes the pinned
 agentgateway release to `v1.7.0` and runs the verification cases again.
 
 ## Commands

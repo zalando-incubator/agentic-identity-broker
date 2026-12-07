@@ -1,6 +1,6 @@
 # Decision Model Assessment in ExtProc
 
-**Status**: Proposed
+**Status**: Accepted
 **Date**: 2026-11-24
 **Feature**: `specs/20261123-194542-decision-model-tool-approvals`
 **Supersedes in part**: `028-opa-extproc-authorization` and `036-extproc-approval-cache-and-gate`, only the decisions that the section "Superseded decisions" names.

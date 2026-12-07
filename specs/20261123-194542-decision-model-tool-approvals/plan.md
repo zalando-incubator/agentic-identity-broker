@@ -64,11 +64,9 @@ change.
 | XV | [contracts/observability.md](contracts/observability.md) defines the one event, the span, the instruments, and the three new attributes of the existing decision record. Add the `assessment` namespace to `coding-standards/OPENTELEMETRY.md`. The feature writes no separate audit record (D-12), thus it needs no change of `coding-standards/LOGGING.md`. The tests that the two standards require come before the telemetry code: the credential in log records and spans, and the attribute set of each instrument. Section 10 of `coding-standards/OPENTELEMETRY.md` also requires a description of the new span and of each new attribute key in `docs/reference/telemetry-descriptions.yaml`, a doc comment on each typed value constant, and the page `docs/reference/telemetry.md` regenerated with `just telemetry-doc`. `TestReferenceIsCurrent` fails without them. |
 
 **Gate outcome**: The design has no violation of the constitution. The verification of D-02,
-D-03, D-07, D-14, and D-15 is complete, and the contracts agree with the results. Two prerequisites stay open
-before implementation starts. These are unfinished work, not exceptions:
-
-1. The stakeholder approves the contracts of API-006.
-2. The ADR has the status Accepted.
+D-03, D-07, D-14, and D-15 is complete, and the contracts agree with the results. One prerequisite stays open
+before implementation starts. It is unfinished work, not an exception: the stakeholder approves
+the contracts of API-006. The ADR is a part of the pull request, and the merge accepts it.
 
 ## Project Structure
 
@@ -144,7 +142,7 @@ Four seams need care:
 |---|---|
 | Phase 0 | Refactoring without a behavior change: divide `Gate.Evaluate` into "find an existing decision" and "create a pending approval". Move the arguments hash to the leaf package `internal/domain/approval/toolpattern`, which ExtProc can import (D-07). |
 | Phase 1 | Setup: read the scoped `AGENTS.md` files and prepare the test doubles. Change the pinned agentgateway release to `v1.7.0` at each pin site of D-14: the Compose image with its index digest, the two test defaults, the image test, and the three CI workflows. Run the existing agentgateway suites in `tests/e2e/` and `tests/e2e/extproc/` and the verification cases. Change the report entries of the verification cases into assertions (see "Verification with agentgateway"). |
-| Phase 2 | Design preconditions: the stakeholder approvals, the Accepted ADR, the glossary, the configuration examples, the review of the default question set, the observability contract, and the 20 acceptance cases. |
+| Phase 2 | Design preconditions: the stakeholder approvals, the ADR, the glossary, the configuration examples, the review of the default question set, the observability contract, and the 20 acceptance cases. |
 | Phase 2.5 | Foundations, each with tests first: configuration keys with the default questions, listing parser and store, context builder, model client, answer validation, decision parser, and the automatic approval conditions of FR-041. |
 | US2 | The model interface in the request path: context, one request, no request for other calls. |
 | US3 | Each failure status, the second identical call, and the system rules for the policy result. |

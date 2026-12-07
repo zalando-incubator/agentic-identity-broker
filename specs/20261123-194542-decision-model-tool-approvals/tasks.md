@@ -2,7 +2,7 @@
 
 **Input**: `specs/20261123-194542-decision-model-tool-approvals/` — `spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/`, and `quickstart.md`. `decision-model-research.md` gives the guidance about decision models.
 
-**Status**: No production code exists. The verification of D-02, D-03, D-07, D-14, and D-15 is complete (`research.md`, "Verification record"). Two gates stay open: the stakeholder approval of the contracts (T020) and the Accepted ADR (T014).
+**Status**: No production code exists. The verification of D-02, D-03, D-07, D-14, and D-15 is complete (`research.md`, "Verification record"). One gate stays open: the stakeholder approval of the contracts (T020). The ADR is a part of the pull request, and the merge accepts it (T014).
 
 **Tests**: The spec and Constitution Principles VIII and XIII require tests. Write each test before its behavior. A test must compile and must fail on a realistic assertion. Do not use pending or skipped cases.
 
@@ -78,7 +78,7 @@ Phase 2e (design system) of the task template has no task, because the feature c
 ### Phase 2a: Domain Model and Glossary (Principles II, V)
 
 - [ ] T013 Add the glossary terms of `spec.md` ("Domain Model") to the glossary in `ARCHITECTURE.md`. Add the invariant of FR-041. Correct the `OPADecision` entry, because this feature changes that type (D-05).
-- [ ] T014 Write `adrs/20261124-212043-decision-model-assessment.md` with the status Proposed. Keep it short: about one page. Record only the four architectural decisions that `spec.md` ("Assumptions") names: the assessment at ExtProc with a second policy evaluation (D-01, D-05), tool definitions from `tools/list` responses of servers (D-02), the outbound decision request (D-03, D-14), and the extended policy contract (D-05). Do not copy the alternatives, the other decisions, or the verification record: refer to `research.md` for them. Record that the structured key `questions` is a YAML value without a CLI flag, as the existing structured keys of ExtProc are (`contracts/assessment-configuration.md` section 1, Principle VII). State that the ADR supersedes in part the request flow and the policy contract of `adrs/028-opa-extproc-authorization.md` and the gate of `adrs/036-extproc-approval-cache-and-gate.md`, and name each superseded decision. Do not change those two files. State that the ADR follows `adrs/048-authzen-delegation-pip.md`, which already supersedes in part the ordering of ADR 028 (§§4–5): with the grant context enabled, ExtProc checks the permit deadline immediately before the second evaluation and before an automatic forward, and returns HTTP 503 after the deadline (§3, FR-046). Set the status to Accepted after T020. Add the ADR to the ADR index in `ARCHITECTURE.md` and in `AGENTS.md`, and show the relation in the index rows of the two older ADRs (Principle II). Record that the leaf package `internal/domain/approval/toolpattern` also owns the arguments hash with its canonical form (T002a, T066), and that the import rule of `adrs/035-shared-tool-pattern-matching.md` stays.
+- [x] T014 Write `adrs/20261124-212043-decision-model-assessment.md` with the status Accepted. The ADR in the pull request is the proposal, and the merge accepts it. Keep it short: about one page. Record only the four architectural decisions that `spec.md` ("Assumptions") names: the assessment at ExtProc with a second policy evaluation (D-01, D-05), tool definitions from `tools/list` responses of servers (D-02), the outbound decision request (D-03, D-14), and the extended policy contract (D-05). Do not copy the alternatives, the other decisions, or the verification record: refer to `research.md` for them. Record that the structured key `questions` is a YAML value without a CLI flag, as the existing structured keys of ExtProc are (`contracts/assessment-configuration.md` section 1, Principle VII). State that the ADR supersedes in part the request flow and the policy contract of `adrs/028-opa-extproc-authorization.md` and the gate of `adrs/036-extproc-approval-cache-and-gate.md`, and name each superseded decision. Do not change those two files. State that the ADR follows `adrs/048-authzen-delegation-pip.md`, which already supersedes in part the ordering of ADR 028 (§§4–5): with the grant context enabled, ExtProc checks the permit deadline immediately before the second evaluation and before an automatic forward, and returns HTTP 503 after the deadline (§3, FR-046). Add the ADR to the ADR index in `ARCHITECTURE.md` and in `AGENTS.md`, and show the relation in the index rows of the two older ADRs (Principle II). Record that the leaf package `internal/domain/approval/toolpattern` also owns the arguments hash with its canonical form (T002a, T066), and that the import rule of `adrs/035-shared-tool-pattern-matching.md` stays.
 - [ ] T015 Add the new trust boundary to `ARCHITECTURE.md` after T013 and T014, because the three tasks change one file: the decision endpoint, and the tool definition as input that the server controls (SR-011, D-02).
 
 ### Phase 2b: Configuration Design (Principle VII)
@@ -111,7 +111,7 @@ Phase 2e (design system) of the task template has no task, because the feature c
 - [ ] T032 [P] Add the namespace `assessment` to the table in section 4.1 of `coding-standards/OPENTELEMETRY.md`, with this feature's `contracts/observability.md` in the reference column. State this change in the description of the pull request (Principle XV).
 - [ ] T033 [P] List the signals that need a safety test in `contracts/observability.md`: the bearer credential of the model request in log records and spans, no tool name and no principal in a signal of the feature, and the attribute set of each instrument (`LOGGING.md` section 9, `OPENTELEMETRY.md` section 7). T056a and T056b write these tests.
 
-**Checkpoint**: The contracts have approval, the ADR is Accepted, and 20 acceptance cases fail on realistic assertions.
+**Checkpoint**: The contracts have approval, the ADR is in the pull request, and 20 acceptance cases fail on realistic assertions.
 
 **Phase 2.7 (entity boilerplate)**: Not applicable. The feature adds no entity, no handler, and no repository (`plan.md`).
 
@@ -286,7 +286,7 @@ flowchart TD
 ```
 
 - **Phase 0 and Phase 1** have no dependency and can run at the same time. T005 comes before T007 and T007a. T002a comes before T066.
-- **Phase 2** blocks all behavior. T020 (approval) comes before the Accepted status of T014. T013, T014, and T015 change `ARCHITECTURE.md` and run one after the other. T025a comes before T025. T025 comes before T026, because they change one file. T029 follows T026. T017 comes before T016 and T038.
+- **Phase 2** blocks all behavior. T013, T014, and T015 change `ARCHITECTURE.md` and run one after the other. T025a comes before T025. T025 comes before T026, because they change one file. T029 follows T026. T017 comes before T016 and T038.
 - **Phase 2.5** follows Phase 2. Each implementation task follows its test task. T037 follows T036 in one file. T038 follows T035, because the two tasks change the same files. T093 and T096 follow T053. In US2, T062 comes before T061, because T061 calls the startup event of T062, and T124 follows T062.
 - **US2 and US3** supply the request path. US2 builds it, and US3 makes it safe for failures.
 - **US1** follows US3. It gives the approver the description and the risk level of the policy. T088, T088b, and T120 do not depend on US2 and US3 and can start after Phase 2.
@@ -318,8 +318,8 @@ One pull request delivers the full feature. Do the phases in this sequence:
 3. Complete US2, then US3, then US1, then US4.
 4. Complete Phase 7, and do the eight journeys of `quickstart.md`.
 
-The pull request does not merge before these gates are complete: the approved contracts (T020)
-and the Accepted ADR (T014).
+The pull request does not merge before the stakeholder approves the contracts (T020). The merge
+accepts the ADR of T014.
 
 Automatic approval is a part of the delivery. It stays disabled by default.
 
