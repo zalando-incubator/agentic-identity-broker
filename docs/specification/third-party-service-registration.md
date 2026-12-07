@@ -352,7 +352,7 @@ The scenario checks exactly this sequence. The result:
   that it hosts, and it registers no other client. `example:third-party-service-registration.discovery.client-selection`
   The page "Broker credentials at a third-party service" describes that choice.
 
-The broker looks for metadata in a fixed order and stops at the first document:
+The broker looks for metadata in a fixed order:
 
 - For the resource: the address in the resource's `WWW-Authenticate` challenge, if there is
   one. `example:third-party-service-registration.discovery.order-challenge` Otherwise the well-known address that includes the
