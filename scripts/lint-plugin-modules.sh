@@ -10,7 +10,8 @@ unset CDPATH
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 config=.custom-gcl.yml
-entry='^[[:space:]]*(-[[:space:]]+)?path:[[:space:]]*(["'\'']?)\./([A-Za-z0-9._/-]+)\2[[:space:]]*(#.*)?$'
+# Each quoting form has its own group: backreferences are not portable POSIX ERE (macOS rejects them).
+entry='^[[:space:]]*(-[[:space:]]+)?path:[[:space:]]*("\./([A-Za-z0-9._/-]+)"|'\''\./([A-Za-z0-9._/-]+)'\''|\./([A-Za-z0-9._/-]+))[[:space:]]*(#.*)?$'
 
 modules="$(grep -cE '^[[:space:]]*(-[[:space:]]+)?module:' "$config" || true)"
 dirs=()
@@ -19,7 +20,8 @@ while IFS= read -r line; do
         echo "$config: unsupported plugin path entry: $line" >&2
         exit 1
     fi
-    dir="${BASH_REMATCH[3]%/}"
+    dir="${BASH_REMATCH[3]}${BASH_REMATCH[4]}${BASH_REMATCH[5]}"
+    dir="${dir%/}"
     if [[ ! -f "$dir/go.mod" ]]; then
         echo "$config: plugin path ./$dir has no go.mod." >&2
         exit 1
