@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -80,6 +81,7 @@ func TestNewAdapter_EmptyConnectionURL(t *testing.T) {
 }
 
 func TestNewAdapter_DefaultTimeouts(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.backend.timeout-defaults")
 	config := &ports.StorageConfig{
 		Backend: "postgres",
 		Postgres: ports.PostgresConfig{

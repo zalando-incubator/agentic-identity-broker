@@ -962,6 +962,7 @@ func (unavailableResourceDiscovery) PostJSON(context.Context, string, []byte) ([
 }
 
 func TestDiscoveryFailureAndRecoveryPersistAcrossNewPostgresAdapter(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.encryption.session-ciphertext-postgres")
 	ctx, repo, providerService, sharedPostgres, dbName, cleanup := setupThirdpartyProviderTestHarnessWithDatabase(t)
 	defer cleanup()
 

@@ -463,6 +463,7 @@ func TestThirdpartyOAuth2ProviderService_Create_GeneratesIDIfEmpty(t *testing.T)
 }
 
 func TestThirdpartyOAuth2ProviderService_Create_WithBranchKeyManager(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.encryption.branch-key-first")
 	mockRepo := new(MockRepository)
 	mockEnc := new(MockEncryption)
 	mockBKM := new(MockBranchKeyManager)

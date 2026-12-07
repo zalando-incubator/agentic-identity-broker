@@ -64,6 +64,14 @@ storage:
 Against a database whose schema is up to date, the PostgreSQL backend initializes without an
 error. `example:storage-and-encryption.backend.postgres`
 
+When the configuration gives no timeouts, the PostgreSQL backend uses 5 seconds for a read and
+10 seconds for a write. `example:storage-and-encryption.backend.timeout-defaults`
+
+The backend keeps part of its connection pool free. At most 20 token refreshes hold a database
+connection at the same time. One more refresh waits without a connection, and it fails when the
+deadline of its caller or the write timeout passes. Five connections stay available for other
+work during that time. `example:storage-and-encryption.backend.connection-reserve`
+
 ### The database must be there at startup
 
 The broker initializes its storage when it starts. When PostgreSQL does not answer at the
@@ -128,6 +136,21 @@ after each step. `example:storage-and-encryption.migrations.external-id-rollback
 The runbook `docs/operations/agent-external-id-uniqueness.md` gives the inventory queries and
 the full procedure.
 
+Other migrations refuse old data in the same way:
+
+- The migration that moves protected resources into their own table stops on a value that is
+  not in normalized form, such as `https://resource.example/path/`. `example:storage-and-encryption.migrations.protected-resource-noncanonical`
+  It also stops when two services claim the same resource. `example:storage-and-encryption.migrations.protected-resource-collision`
+  In both cases the old column is still there and the new table does not exist.
+- The migration that validates the credential source stops on a service whose stored client
+  secret is empty. The schema version is recorded as 41 and dirty, and schema and data are
+  unchanged. After the operator removes that row and resets the version to 40, the migration
+  succeeds. `example:storage-and-encryption.migrations.credential-source-blocked`
+- The migration that classifies client registrations stops on a service that authenticates
+  with `private_key_jwt` but whose client ID is not the client metadata document URL that the
+  broker hosts for it. The schema version is recorded as 45 and dirty, and the row keeps its
+  old classification. `example:storage-and-encryption.migrations.client-registration-blocked`
+
 ## Encryption at rest
 
 ### What is encrypted
@@ -141,6 +164,13 @@ Encryption happens in the broker, not in the database. Both storage backends rec
 only. A token that goes through encryption comes out as different bytes. `example:storage-and-encryption.encryption.ciphertext`
 
 With the matching key and context, decryption returns the original token. `example:storage-and-encryption.encryption.round-trip`
+
+When Alice connects her account, the **UserSession** that the broker stores does not hold the
+tokens that the provider issued. The same holds after a refresh. The broker decrypts the stored
+values to the issued tokens. `example:storage-and-encryption.encryption.session-tokens-stored`
+
+PostgreSQL returns the token ciphertext of a stored session unchanged to a broker that connects
+later, and the ciphertext still decrypts with the context of its service. `example:storage-and-encryption.encryption.session-ciphertext-postgres`
 
 For a service with a client secret, the database column holds ciphertext, and the record that the
 repository returns carries the secret in its encrypted state. `example:storage-and-encryption.encryption.client-secret-stored`
@@ -195,6 +225,16 @@ The broker does not call KMS for every token. Between the KMS key and the data k
 DynamoDB table. The broker caches it for `branch_key_ttl`. The chain is: KMS key, then branch
 key, then data key.
 
+When an administrator registers a service, the broker asks for the branch key of that service
+first. Only then does it encrypt the client secret and store the service. `example:storage-and-encryption.encryption.branch-key-first`
+With AWS KMS, this request creates the branch key in the DynamoDB table, and the broker can then
+encrypt and decrypt for the new service. `example:storage-and-encryption.encryption.kms-branch-key-create`
+A second request for the same service returns the same branch key, and a ciphertext from before
+it still decrypts. `example:storage-and-encryption.encryption.kms-branch-key-idempotent`
+
+A ciphertext that the broker wrote before a rotation of the KMS key still decrypts after the
+rotation. `example:storage-and-encryption.encryption.kms-key-rotation`
+
 The context rule holds with this backend as well. A ciphertext for one service does not decrypt
 with the context of another service. `example:storage-and-encryption.encryption.kms-context`
 
@@ -230,12 +270,14 @@ The broker fails closed in both directions.
 - The startup check for a database without applied migrations has no test, so the page states
   it without a badge. The same holds for the full startup of the broker against an unreachable
   database: the test covers the storage backend, not the process.
-- The session token examples call the encryption adapter directly. No test on this page reads a
-  stored **UserSession** from PostgreSQL and checks that its token columns are ciphertext.
-- AWS KMS behavior beyond the context rule: branch-key creation and rotation, key rotation with
-  older ciphertexts, a KMS outage at startup or at run time, and the IAM setup.
-- Post-quantum algorithms, connection pooling, storage timeouts, and the other migrations that
-  refuse legacy data.
+- The test of the stored session tokens uses the in-memory backend, and the PostgreSQL test
+  stores ciphertext that the test made itself. No test connects an account on a broker with
+  PostgreSQL and then reads the token columns.
+- AWS KMS: rotation of a branch key, decryption by a newly started broker after a rotation of
+  the KMS key (the tested broker still has its branch key in the cache), a KMS outage at startup
+  or at run time, and the IAM setup.
+- Post-quantum algorithms, the size of the connection pool, and a query that runs longer than
+  the read or write timeout.
 - The Helm migration Job and the migration image: see the page "Deployment".
 
 ## Sources
@@ -251,9 +293,10 @@ The behavior on this page was decided in `specs/004-persistence-layer/spec.md`,
 
 The tests are in `tests/e2e/encryption_vault_raw_test.go`,
 `tests/e2e/agent_external_id_upsert_test.go`, `tests/integration/storage/`,
-`tests/integration/migrations/`, `tests/integration/infra/encryption_vault_keyring_test.go`,
+`tests/integration/migrations/`, `tests/integration/infra/`,
 `internal/config/encryption_test.go`, `internal/config/storage_test.go`,
-`internal/adapters/encryption/aws/adapter_test.go`, and
-`internal/domain/thirdparty/service_test.go`. The tests under `tests/integration/storage/infra/`,
+`internal/adapters/encryption/aws/adapter_test.go`,
+`internal/adapters/storage/postgres/`, `internal/domain/oauth2session/service_security_test.go`,
+and `internal/domain/thirdparty/service_test.go`. The tests under `tests/integration/storage/infra/`,
 `tests/integration/migrations/`, and `tests/integration/infra/` are compiled only with the build
 tag `integration`.

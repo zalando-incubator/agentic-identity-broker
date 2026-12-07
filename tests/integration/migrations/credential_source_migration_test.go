@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // Snapshot complete persisted rows, excluding only columns introduced by 040.
@@ -326,6 +328,7 @@ func TestMigration040CredentialSourceGuardedDownPreservesSchemaAndDirtyMetadata(
 }
 
 func TestMigration041CredentialSourceInvalidLegacyRowRollsBackValidation(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.credential-source-blocked")
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	require.NoError(t, f.Up(t, 39))

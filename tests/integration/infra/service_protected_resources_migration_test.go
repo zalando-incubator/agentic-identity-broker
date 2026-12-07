@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/integration/bootstrap"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func TestServiceProtectedResourcesMigrationCleanApply(t *testing.T) {
@@ -42,6 +43,7 @@ func TestServiceProtectedResourcesMigrationCleanApply(t *testing.T) {
 }
 
 func TestServiceProtectedResourcesMigrationRejectsNonCanonicalLegacyValue(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.protected-resource-noncanonical")
 	postgres, dbName, cleanup := setupProtectedResourcesMigrationDatabase(t, "protected_resources_noncanonical")
 	defer cleanup()
 
@@ -60,6 +62,7 @@ func TestServiceProtectedResourcesMigrationRejectsNonCanonicalLegacyValue(t *tes
 }
 
 func TestServiceProtectedResourcesMigrationRejectsLegacyCollisions(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.protected-resource-collision")
 	postgres, dbName, cleanup := setupProtectedResourcesMigrationDatabase(t, "protected_resources_collision")
 	defer cleanup()
 

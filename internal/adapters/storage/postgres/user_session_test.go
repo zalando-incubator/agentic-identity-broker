@@ -25,6 +25,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -393,6 +394,7 @@ func TestUserSessionRefreshLocksAcrossRepositories(t *testing.T) {
 }
 
 func TestUserSessionRefreshReservesConnectionsAcrossRepositories(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.backend.connection-reserve")
 	adapter, cleanup := setupUserSessionTestDB(t)
 	defer cleanup()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

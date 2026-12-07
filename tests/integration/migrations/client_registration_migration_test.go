@@ -12,6 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func seedClientRegistrationLegacyRows(t *testing.T, f *MigrationTestFramework) {
@@ -153,6 +155,7 @@ func TestMigration044RejectsIncompatibleRegistrationRows(t *testing.T) {
 }
 
 func TestMigration045RejectsMalformedLegacyCIMDIdentity(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.client-registration-blocked")
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	require.NoError(t, f.Up(t, 41))

@@ -28,6 +28,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 type capturedTokenExchangeRequest struct {
@@ -274,6 +275,7 @@ func TestHandleCallbackSecurity_PublicClientUsesBodyClientIDWithoutCredentialsAc
 }
 
 func TestHandleCallbackSecurity_CIMDPublicClientExchangesAndRefreshesWithoutAuthentication(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.encryption.session-tokens-stored")
 	const (
 		code         = "cimd-public-code"
 		firstAccess  = "cimd-public-access"
