@@ -88,7 +88,7 @@ var _ = Describe("Agent label token claims", func() {
 			expression = `{"team": "team" in agent.labels ? agent.labels["team"] : "unassigned", "has_annotations": has(agent.annotations), "sub": "cannot-override", "agent_id": "cannot-override"}`
 		})
 		// US1.1 from specs/20261204-153127-agent-label-token-claims/spec.md
-		It("should use updated Admin labels for new tokens and keep old tokens unchanged", func() {
+		It("should use updated Admin labels for new tokens and keep old tokens unchanged", example("token-issuance-and-refresh.claims.agent-labels"), func() {
 			var firstToken string
 			for _, team := range []string{"platform", "research", "unassigned"} {
 				labels := map[string]string{"team": team}
@@ -116,7 +116,7 @@ var _ = Describe("Agent label token claims", func() {
 	Context("when team is required", func() {
 		BeforeEach(func() { expression = `{"team": agent.labels["team"]}` })
 		// US1.2 from specs/20261204-153127-agent-label-token-claims/spec.md
-		It("should fail closed without an access token when the label is absent", func() {
+		It("should fail closed without an access token when the label is absent", example("token-issuance-and-refresh.claims.missing-label"), func() {
 			status, body := requestToken()
 			Expect(status).To(Equal(http.StatusInternalServerError), "%v", body)
 			Expect(body["error"]).To(Equal("server_error"))

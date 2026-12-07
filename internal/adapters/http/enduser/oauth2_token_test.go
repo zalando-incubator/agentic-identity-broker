@@ -41,6 +41,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1668,6 +1669,7 @@ func TestLocalGrantStrategy_RefreshFailureDoesNotLogUserInput(t *testing.T) {
 }
 
 func TestLocalGrantStrategy_RefreshTokenLogsCarryRequestContext(t *testing.T) {
+	evidence.ForTest(t, "token-issuance-and-refresh.audit.refresh-log-context")
 	want := security.SecurityContext{
 		TraceID:     "0123456789abcdef0123456789abcdef",
 		Actor:       "service-account@example.com",

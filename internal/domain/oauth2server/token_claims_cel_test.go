@@ -15,6 +15,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func TestNewTokenClaimsEvaluator(t *testing.T) {
@@ -31,6 +32,7 @@ func TestNewTokenClaimsEvaluator(t *testing.T) {
 	})
 
 	t.Run("invalid expression fails at startup", func(t *testing.T) {
+		evidence.ForTest(t, "token-issuance-and-refresh.claims.invalid-expression")
 		_, err := NewTokenClaimsEvaluator(`invalid syntax !!!`)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "invalid token_claims_expression")
@@ -205,6 +207,7 @@ func TestTokenClaimsEvaluator_Evaluate(t *testing.T) {
 }
 
 func TestTokenClaimsEvaluator_AgentLabels(t *testing.T) {
+	evidence.ForTest(t, "token-issuance-and-refresh.claims.label-projection")
 	for _, public := range []bool{false, true} {
 		t.Run(fmt.Sprintf("public=%t", public), func(t *testing.T) {
 			agent := &storage.Agent{

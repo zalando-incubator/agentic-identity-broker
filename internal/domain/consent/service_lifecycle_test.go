@@ -17,6 +17,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -136,6 +137,7 @@ func TestService_RevocationInvalidatesRefreshSessions(t *testing.T) {
 }
 
 func TestService_ExpiredGrantRenewalInvalidatesRefreshSessions(t *testing.T) {
+	evidence.ForTest(t, "token-issuance-and-refresh.consent.expired-grant-renewal")
 	past := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	future := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {

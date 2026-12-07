@@ -233,18 +233,18 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 		Context("with signed subjects", func() {
 			BeforeEach(func() { boot(labelConfig(false), false) })
 			// US2.1 from specs/20261204-153127-agent-label-token-claims/spec.md
-			It("should use target labels for a delegated signed human subject", func() {
+			It("should use target labels for a delegated signed human subject", example("token-issuance-and-refresh.claims.target-labels"), func() {
 				assertLabelToken("user-1", false)
 			})
 			// US2.3 from specs/20261204-153127-agent-label-token-claims/spec.md
-			It("should use target labels for a signed self-agent subject", func() {
+			It("should use target labels for a signed self-agent subject", example("token-issuance-and-refresh.claims.target-labels-agent-subject"), func() {
 				assertLabelToken(target.ID.String(), false)
 			})
 		})
 		Context("with explicitly unverified subjects", func() {
 			BeforeEach(func() { boot(labelConfig(true), false) })
 			// US2.2 from specs/20261204-153127-agent-label-token-claims/spec.md
-			It("should use target labels for a delegated unverified human subject", func() {
+			It("should use target labels for a delegated unverified human subject", example("token-issuance-and-refresh.claims.target-labels-unverified"), func() {
 				assertLabelToken("user-1", true)
 			})
 			// US2.4 from specs/20261204-153127-agent-label-token-claims/spec.md

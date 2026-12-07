@@ -17,6 +17,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/ory/fosite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -86,6 +87,7 @@ func (r refreshRotationHook) MarkUsed(ctx context.Context, signature string) err
 }
 
 func TestProvider_RefreshContinuingConsent(t *testing.T) {
+	evidence.ForTest(t, "token-issuance-and-refresh.consent.unbound-refresh-token")
 	for _, name := range []string{"active", "missing", "expired", "mismatch", "legacy older", "legacy newer", "legacy equal UTC", "verifier failure", "storage failure", "revocation failure", "grant replaced during rotation"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()

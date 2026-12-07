@@ -547,6 +547,7 @@ func TestOAuth2AuthServerConfig_Resolve(t *testing.T) {
 	})
 
 	t.Run("local mode applies default token TTL and grant types when zero", func(t *testing.T) {
+		evidence.ForTest(t, "token-issuance-and-refresh.refresh.default-lifetime")
 		cfg := OAuth2AuthServerConfig{Mode: "local"}
 		result, err := cfg.Resolve()
 		require.NoError(t, err)
