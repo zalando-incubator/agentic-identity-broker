@@ -199,6 +199,48 @@ Terminate and nothing else: `example:third-party-sessions.page.access-only`
 A session with a refresh token also offers Refresh. Refresh asks the provider for new tokens at
 once, and the page confirms with "Session token refreshed successfully." `example:third-party-sessions.page.refresh`
 
+### The page of one service
+
+Each service also has a page of its own, at `/sessions/` and the canonical ID of the service or
+its UUID. Here GitHub has the display name *GitHub Production* and the canonical ID `github`. The
+API behind the page answers for a known service also when Alice has no session:
+
+```http example="third-party-sessions.service-page.connect"
+GET /api/third-party/sessions/github HTTP/1.1
+X-Remote-User: user@example.com
+
+HTTP/1.1 200 OK
+
+{
+  "data": {
+    "service": {
+      "id": "660e8400-e29b-41d4-a716-446655440010", "canonical_id": "github",
+      "display_name": "GitHub Production", "scope_url": "http://localhost:8000/sessions/github"
+    },
+    "session": null,
+    "dependent_agents": [
+      { "agent_id": "550e8400-e29b-41d4-a716-446655440000", "display_name": "Test Agent Valid" }
+    ]
+  }
+}
+```
+
+`scope_url` is the public address of this page and the **Virtual Service Scope** of the service;
+see the page "Token exchange". `dependent_agents` names the agents that Alice allowed to use the
+service, and no agent of another user. The UUID in place of `github` gets the same answer. Alice
+starts the login with this page as the return address, and the callback sends her back to
+`/sessions/github` with `success=true`. The answer then contains her session, until she
+terminates it. `example:third-party-sessions.service-page.connect`
+A request without a Principal gets `401 Unauthorized`. For a service that does not exist, Alice
+gets `404 Not Found` with the error `not_found`. `example:third-party-sessions.service-page.unknown`
+
+In the browser, the page shows the service name, its own address, the status, the scopes, the
+expiry of the access token, and the agents that use the service. It offers Refresh and Terminate
+as the card does. Without a session it shows "No active session" and offers Login. For a session
+with a Refresh Rejection it shows "Login required" and offers no Refresh. `example:third-party-sessions.service-page.screen`
+
+![Page of the service GitHub Production with an active session](../../tests/e2e/screenshots/service_session_active.png)
+
 ## The broker keeps the tokens fresh
 
 Access tokens expire. Alice does not have to act while the provider still accepts her refresh
@@ -237,8 +279,9 @@ access at GitHub. The broker cannot repair that. It records a **Refresh Rejectio
 session and leaves the stored tokens and the access-token expiry unchanged. The token exchange
 that caused the refresh is answered with `400 invalid_grant` and an `error_uri`. `example:third-party-sessions.rejection.observed`
 
-The `error_uri` is the login address from the start of this page, for this service, with the
-sessions page as the place to return to. A gateway can show this link to the user of the agent.
+The `error_uri` is the login address from the start of this page, for this service. The place to
+return to is the page of that service: `/sessions/` and the canonical ID of the service, or its
+UUID when it has none, as here. A gateway can show this link to the user of the agent.
 
 From then on the session requires reauthentication:
 
@@ -268,6 +311,10 @@ expired yet: `example:third-party-sessions.page.rejected-with-valid-token`
 A completed login clears the Refresh Rejection. The session is usable again, also when the
 provider issues no refresh token this time. Such a session works until its access token expires.
 After that it requires reauthentication, because the broker has nothing to refresh it with. `example:third-party-sessions.connect.reconnect`
+
+A token exchange is refused with the same kind of link when Alice has no session at all. She
+follows the link, logs in at the provider, and lands on the page of the service. The next token
+exchange returns her new token, and her **UserGrant** is unchanged. `example:third-party-sessions.service-page.recovery-link`
 
 ## The operator's session sweep
 
@@ -418,8 +465,10 @@ exchange is answered with `400 invalid_grant`. `example:third-party-sessions.ter
 
 ## Not yet on this page
 
-- The warning dialog that lists the dependent agents before Alice confirms Terminate, and
-  cancelling it. No browser scenario covers the dialog.
+- The text of the warning dialog that lists the dependent agents before Alice confirms Terminate.
+  The browser scenario of the service page confirms and cancels the dialog but does not read it.
+- Login from the page of one service in a browser, and that page for a service that does not
+  exist. The scenarios prove both through the API only.
 - What the browser receives for a callback with an expired `state`. A test proves only that the
   broker refuses the callback.
 - A short provider outage during a refresh. The page "Token exchange" has that example.
@@ -431,12 +480,15 @@ exchange is answered with `400 invalid_grant`. `example:third-party-sessions.ter
 The behavior on this page was decided in `specs/008-thirdparty-oauth2-sessions/spec.md`,
 `specs/029-proactive-token-refresh/spec.md`, `specs/053-session-auto-refresh/spec.md`,
 `specs/023-extproc-mcp-elicitation/spec.md`, `specs/034-provider-auth-params/spec.md`,
-`specs/042-thirdparty-public-pkce/spec.md`, `adrs/038-proactive-token-refresh.md`, and
-`adrs/046-observed-refresh-token-rejection.md`. The contracts are `api/enduser/openapi.yaml` and
+`specs/042-thirdparty-public-pkce/spec.md`, `specs/055-incremental-service-authorization/spec.md`,
+`adrs/038-proactive-token-refresh.md`, `adrs/046-observed-refresh-token-rejection.md`,
+`adrs/20261106-141214-service-session-recovery-return.md`, and
+`adrs/20261106-141214-virtual-service-scopes.md`. The contracts are `api/enduser/openapi.yaml` and
 `api/admin/openapi.yaml`. The scenarios are in `tests/e2e/session_reliability_test.go`,
 `tests/e2e/proactive_token_refresh_test.go`, `tests/e2e/third_party_session_tenant_isolation_test.go`,
 `tests/e2e/session_metrics_test.go`, `tests/e2e/provider_authorization_params_test.go`,
-`tests/e2e/thirdparty_public_client_test.go`, `tests/e2e/frontend/session_refresh_button_test.go`,
+`tests/e2e/thirdparty_public_client_test.go`, `tests/e2e/service_session_page_test.go`,
+`tests/e2e/frontend/session_refresh_button_test.go`, `tests/e2e/frontend/incremental_authorization_test.go`,
 `tests/e2e/frontend/selection_preservation_test.go`, `tests/integration/oauth2_sessions_api_test.go`,
 `tests/integration/user_sessions_test.go`, and `tests/integration/helm_chart_test.go`. Unit tests
 under `internal/domain/oauth2session/` and `internal/adapters/http/` prove the claims with a

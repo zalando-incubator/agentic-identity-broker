@@ -252,18 +252,23 @@ renewed, the body says `client assertion expired`. `example:gateway-token-exchan
 ## When the user must sign in to the provider again
 
 Alice's GitHub session can end: the provider revokes it, or its refresh token stops working. The
-broker then refuses the exchange and adds an `error_uri` to its error. That URL is the recovery
-link: it starts a new sign-in at GitHub for Alice.
+broker then refuses the exchange and adds an `error_uri` and a `scope` to its error. The
+`error_uri` is the recovery link: it starts a new sign-in at GitHub for Alice and returns her to
+the broker's page for that service. The `scope` is the **Virtual Service Scope** of the service,
+which is the address of that page.
 
 The ExtProc service turns this refusal into a challenge that an agent can act on. The response
 is HTTP 403. Its `WWW-Authenticate` header carries `insufficient_scope`, the broker's description,
 and the recovery link. Its body is a JSON-RPC URL-elicitation error with the code `-32042`, the
 same link, a null `id`, and a fresh elicitation ID. No `Authorization` header is set. `example:gateway-token-exchange.reauth.challenge`
 
+After the link, the header carries the broker's `scope`. With a real broker behind the ExtProc
+service, it is the Virtual Service Scope of GitHub, and the description is the broker's text. `example:gateway-token-exchange.reauth.service-scope`
+
 ```text
 HTTP/1.1 403 Forbidden
 content-type: application/json
-www-authenticate: Bearer error="insufficient_scope", error_description="mock exchange error", error_uri="https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions"
+www-authenticate: Bearer error="insufficient_scope", error_description="User session is unavailable. Please re-authenticate.", error_uri="https://broker.example.com/api/third-party/880e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub", scope="https://broker.example.com/sessions/github", resource_metadata="https://agentgateway.example.com/.well-known/oauth-protected-resource/mcp"
 ```
 
 ```json
@@ -272,14 +277,14 @@ www-authenticate: Bearer error="insufficient_scope", error_description="mock exc
   "id": null,
   "error": {
     "code": -32042,
-    "message": "mock exchange error",
+    "message": "User session is unavailable. Please re-authenticate.",
     "data": {
       "elicitations": [
         {
           "mode": "url",
           "elicitationId": "770e8400-e29b-41d4-a716-446655440001",
-          "url": "https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions",
-          "message": "mock exchange error"
+          "url": "https://broker.example.com/api/third-party/880e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub",
+          "message": "User session is unavailable. Please re-authenticate."
         }
       ]
     }
@@ -287,10 +292,19 @@ www-authenticate: Bearer error="insufficient_scope", error_description="mock exc
 }
 ```
 
-The description is the text that the broker sent; the test broker sends `mock exchange error`.
+The last attribute, `resource_metadata`, is optional. The operator can set a third string field,
+`resource_metadata_url`, in the `aib.tokenexchange` metadata of a route, beside `resource_uri`.
+The ExtProc service copies it into the challenge. A route without the field gets the challenge
+without `resource_metadata`. So does a route whose value is not a string, is not an HTTPS URL,
+has user information, a fragment, or a quote, or is longer than 2048 bytes. Such a value changes
+nothing else: the status, the other attributes, and the body stay the same. `example:gateway-token-exchange.reauth.resource-metadata`
 
-The tested request is an A2A call, not an MCP call. The challenge does not depend on the
-protocol of the request.
+The order of the attributes is fixed. The header has a `scope` only when the broker's value is
+exactly one absolute HTTP or HTTPS URL without a quote. Two scopes, a relative path, or a URN
+give the challenge without `scope`. `example:gateway-token-exchange.reauth.challenge-attributes`
+
+The first scenario sends an A2A call and the scenarios with a real broker send an MCP tool call.
+The challenge does not depend on the protocol of the request.
 
 The header carries only text that is safe in a quoted header value. A description that is empty
 or that has a quote, a backslash, a line break, or a non-ASCII character is left out of the
@@ -299,6 +313,9 @@ header. A link with a space or a quote is left out too. The other attribute stay
 The ExtProc service does not repeat a refused exchange at once. For a short time, more requests
 with the same subject token and resource get the same refusal and the same recovery link, and
 the broker is not called. `example:gateway-token-exchange.reauth.cooldown`
+
+Alice follows the link, signs in at GitHub, and lands on `/sessions/github`. When the agent then
+repeats the tool call, the request continues with her new GitHub token. `example:gateway-token-exchange.reauth.service-scope`
 
 A server error is not a reason to send Alice to GitHub. When the broker answers 500, the caller
 gets the ordinary HTTP 500 failure without a challenge, even if the error has an `error_uri`. `example:gateway-token-exchange.reauth.server-error-no-challenge`
@@ -346,18 +363,25 @@ traces, metrics, and logs are described in "Observability and audit".
 - Network errors of the exchange call, and the answer that the caller gets after a timeout or a
   network error.
 - How the broker builds the recovery link. That belongs to "Third-party sessions".
+- The warning that the ExtProc service logs for an invalid `resource_metadata_url`, and the
+  challenge header that a denied delegation gets when the grant-context lookup is enabled.
 
 ## Sources
 
 The behavior on this page was decided in `specs/015-extproc-token-exchange/spec.md` (cache and
 circuit breaker), `specs/043-extproc-metadata-input/spec.md` (input and rejections), and
-`specs/023-extproc-mcp-elicitation/spec.md` (challenge). The decisions are
+`specs/023-extproc-mcp-elicitation/spec.md` and
+`specs/055-incremental-service-authorization/spec.md` (challenge). The decisions are
 `adrs/011-extproc-standalone-binary.md`, `adrs/012-extproc-in-memory-token-cache.md`,
-`adrs/036-extproc-metadata-token-exchange-input.md`, and
-`adrs/044-service-specific-session-recovery-url.md`. The scenarios are in
+`adrs/036-extproc-metadata-token-exchange-input.md`,
+`adrs/044-service-specific-session-recovery-url.md`,
+`adrs/20261106-141214-service-session-recovery-return.md`, and
+`adrs/20261106-141214-virtual-service-scopes.md` with
+`adrs/20261122-103452-virtual-service-scopes-revision-2.md`. The scenarios are in
 `tests/e2e/extproc/token_exchange_test.go`, `tests/e2e/extproc/metadata_input_test.go`,
-`tests/e2e/extproc/reauth_challenge_test.go`, `tests/e2e/extproc/agentgateway_e2e_test.go`, and
-`tests/e2e/extproc/agentgateway_metadata_e2e_test.go`. Cache timing, the circuit breaker, and the
+`tests/e2e/extproc/reauth_challenge_test.go`, `tests/e2e/extproc/agentgateway_e2e_test.go`,
+`tests/e2e/extproc/agentgateway_metadata_e2e_test.go`, and
+`tests/e2e/incremental_authorization_gateway_test.go`. Cache timing, the circuit breaker, and the
 request to the broker are proven by the tests in `internal/extproc/server/`. The start is proven
 by the tests in `internal/extproc/config/loader_test.go`,
 `cmd/extproc-token-exchange/root_lifecycle_test.go`, and `internal/extproc/server/tls_test.go`.
