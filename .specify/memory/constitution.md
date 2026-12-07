@@ -607,8 +607,7 @@ unrelated findings without silently enlarging the feature.
       applicable configuration, HTTP exchanges, Wireloom UI sequences, and visible JWT claims
       (Principle XIV)
 - [ ] **E2E acceptance tests written in `tests/e2e/` for all spec scenarios (Principle XIII)**
-- [ ] **E2E tests written before implementation in red-green cycles, with detailed realistic
-      expectations, not placeholder assertions; red-run evidence is not required (Principle XIII)**
+- [ ] **E2E tests have detailed realistic expectations, not placeholder assertions (Principle XIII)**
 - [ ] **[IF FRONTEND] Playwright E2E tests added/amended in `tests/e2e/frontend/` for all UI changes (Principle XIII)**
 - [ ] **[IF FRONTEND] Screenshots captured to `tests/e2e/screenshots/` for each UI state under test (Principle XIII)**
 
@@ -634,7 +633,6 @@ unrelated findings without silently enlarging the feature.
       present (Principle XV)
 - [ ] No automated standard check is disabled or suppressed. Each deviation is covered by a scoped
       rule or exception in an amendment to the standard, with rationale (Principle XV)
-- [ ] **Unit tests written FIRST in red-green cycles; red-run evidence is not required (Principle VIII)**
 - [ ] **Unit tests drive design: implementation emerges from test requirements (Principle VIII)**
 - [ ] **Unit tests change minimally during implementation (Principle VIII)**
 - [ ] Automated tests included (unit, integration, or both) with meaningful coverage
@@ -837,4 +835,4 @@ Every feature's `tasks.md` file MUST include these mandatory sections from [task
 - Tasks MUST NOT include unrelated remediation or optional improvements; user-approved issue
   links MAY be recorded as future work, not as tasks for the current feature
 
-**Version**: 4.7.0 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-11-16
+**Version**: 4.8.0 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-12-07

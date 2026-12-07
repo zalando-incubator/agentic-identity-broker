@@ -164,6 +164,9 @@ describing cleanup status, but must not suppress a grant-revocation signal merel
 failed. A future SSF consumer must define its own mapping and delivery guarantee (ADR 20261118-125900-domain-events-as-typed-log-records).
 The event includes `valid_until`, `updated_at`, `granted_permission_sets`, and `revoked_at`.
 `occurred_at` is the canonical record time. `revoked_at` does not prove the exact commit time.
+The event records available operator-defined names in `references`. See
+[20261202-115313-domain-event-references](../../adrs/20261202-115313-domain-event-references.md).
+Older rows keep their original attributes.
 
 ### Consumer cursor visibility
 

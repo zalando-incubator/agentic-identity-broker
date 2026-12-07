@@ -1158,10 +1158,16 @@ the largest allowed annotations.
 
 ### What metadata does not do
 
-Labels and annotations are for administrators only. Only the admin API reads or writes them. They
-have no effect on authorization, consent, token exchange, issued tokens, policies, or tool approvals.
-End-user screens and APIs never show them, and the broker does not write them to logs, traces, or
-metrics. Do not put secrets in metadata: every admin API caller can read it.
+Only the admin API writes labels and annotations. Local token-claims
+configuration can explicitly map Agent labels into issued JWT claims using
+`agent.labels`, including in local-mode impersonation. Admin Agent writers
+therefore influence those configured claims. See [Agent labels in local token
+claims](/docs/configuration#agent-labels-in-local-token-claims). Annotations and
+other resources' labels remain outside token claims; metadata does not change
+consent, rule authorization, or tool approvals. End-user resource responses and
+screens do not expose the metadata maps. The broker does not add metadata to
+logs, traces, or metrics. Do not put secrets in metadata: every admin API caller
+can read it, and configured label-derived claims reach token recipients.
 
 ## Issue broker client credentials
 

@@ -110,6 +110,7 @@ spans:
   storage.get_canonical_ids.thirdparty_provider: Retrieves the canonical IDs of the given third-party services. The session health gauge calls it at each metric export after `storage.count_by_expiry.user_session`, in a separate trace.
   storage.get_current.signing_key: Retrieves the key of a domain to sign with. It is the current key once it activates, and the most recently activated key before that.
   storage.get_key_set_version.signing_key: Reads the version of the signing key set, which changes with every committed key change.
+  storage.get_references.domain_event: Reads current operator-defined display names for agents, permission sets, and third-party services in one query for typed audit records. Missing IDs are left out.
   storage.get_version.approval_sync: Retrieves the current approval sync version.
   storage.increment_version.approval_sync: Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent.
   storage.list.agent: Lists all agents with their client URIs.

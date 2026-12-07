@@ -1257,10 +1257,13 @@ Each retention run fixes its cutoff from the clock that assigns `recorded_at`. P
 
 The consent package declares `GrantRevoked` for `consent.grant.revoked`, the first stored event. Consent uses the same event whether refresh cleanup succeeds or fails. The scope is broker-only storage and retention, without a reader API, UI, or SSF delivery.
 
+Consent reads the operator-defined names of the agent, granted permission sets, and included services in one read after grant deletion. It stores the names as Event References in the audit record. Missing objects and failed reads leave no reference. Later renames and deletions do not change stored names.
+
 A process stop between commit and logging can lose the event without a failure metric. A timed-out append has an unknown outcome and can still commit. These are accepted limits, not transactional delivery guarantees.
 
 Non-functional requirements remain in the [success criteria](specs/20261118-125900-domain-event-ledger/spec.md#success-criteria-mandatory), [configuration contract](specs/20261118-125900-domain-event-ledger/contracts/configuration.md), [storage and retention contract](specs/20261118-125900-domain-event-ledger/contracts/ports.md), and [observability contract](specs/20261118-125900-domain-event-ledger/contracts/observability.md).
 [20261118-125900-domain-events-as-typed-log-records](adrs/20261118-125900-domain-events-as-typed-log-records.md) governs principal policy, post-commit persistence, and the accepted loss window.
+[20261202-115313-domain-event-references](adrs/20261202-115313-domain-event-references.md) governs reference shape, limits, and consumer disclosure.
 
 ## 5. External Integrations / APIs
 
@@ -1426,7 +1429,9 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md) | Accepted | Service accounts on third-party services: repository port, stored-JWT posture (not a Constitution I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050`, Admin API `3.1.0` |
 | [20261127-130441-object-labels-annotations.md](adrs/20261127-130441-object-labels-annotations.md) | Accepted | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts: strict decoding, reserved prefix, write semantics, migrations `051` and `052`, and no runtime effect. Extends ADR `047-unique-agent-external-id-reconcile` |
 | [20261202-083036-service-put-keeps-stored-client-secret.md](adrs/20261202-083036-service-put-keeps-stored-client-secret.md) | Accepted | Admin API `3.2.0` keeps an eligible stored client secret on PUT when the client ID, issuer, and resolved token endpoint stay the same. Partly supersedes `036-public-client-token-endpoint-auth` and `041-oauth2-client-secret-file-overrides` |
+| [20261204-153127-agent-label-token-claims.md](adrs/20261204-153127-agent-label-token-claims.md) | Accepted | Agent labels in local token-claims CEL, including impersonation targets; current-request snapshot, unchanged Admin write controls and value-free audits; partially supersedes `20261127-130441-object-labels-annotations` |
 | [20261118-125900-domain-events-as-typed-log-records.md](adrs/20261118-125900-domain-events-as-typed-log-records.md) | Accepted | Typed audit log records; policy-rendered post-commit ledger projection; append and retention only |
+| [20261202-115313-domain-event-references.md](adrs/20261202-115313-domain-event-references.md) | Accepted | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records` |
 
 ## 11. Project Identification
 
@@ -1516,9 +1521,9 @@ The terms that follow describe domain models and their relationships.
 
 **Agent Reconciliation**: Reconcile is the canonical term for applying the desired definition of an Agent selected by its External ID, creating it when absent or updating it while preserving UUID identity. Upsert and create-or-update are aliases for this Agent operation, distinct from UserGrant upsert. The `ReconcileUnchanged` outcome means no-op/replay: the effective definition already matches, so no write or mutation audit occurs and stored timestamps are preserved.
 
-**Object Metadata**: The immutable pair of a label map and an annotation map (`model.ObjectMetadata`) that each Agent, ThirdpartyOAuth2Service, PermissionSet, and Service Account carries. Operators write it only through the Admin API, as the `metadata` member. It is unrelated to the CIMD Client ID Metadata Document, RFC 8414 authorization-server metadata (`Discovery.MetadataURL`), and gateway metadata (`036-extproc-metadata-token-exchange-input`). It has no runtime effect: no authorization, consent, token, CEL, OPA, approval, or Grant Context input reads it, and no End-User response, log, span, or metric carries it (ADR `20261127-130441-object-labels-annotations`).
+**Object Metadata**: The immutable pair of a label map and an annotation map (`model.ObjectMetadata`) that each Agent, ThirdpartyOAuth2Service, PermissionSet, and Service Account carries. Operators write it only through the Admin API, as the `metadata` member. It is unrelated to the CIMD Client ID Metadata Document, RFC 8414 authorization-server metadata (`Discovery.MetadataURL`), and gateway metadata (`036-extproc-metadata-token-exchange-input`). Accepted ADR `20261204-153127-agent-label-token-claims` partially supersedes `20261127-130441-object-labels-annotations`: local token-claims CEL can explicitly select Agent labels through `agent.labels`, including for the resolved target in local-mode impersonation. It uses the current issuance request's loaded Agent snapshot; existing JWTs keep old claims until expiry. Annotations, other entities' labels, authorization/extraction CEL, consent, OPA, approvals and Grant Context remain excluded. End-User resource DTOs and telemetry do not expose metadata maps. Admin Agent writers are trusted to influence configured label-derived claims; mutation audits remain value-free.
 
-**Label**: An identifying, categorizing key/value pair in Object Metadata. The key is `[prefix/]name` in the Kubernetes qualified-name grammar, and the value is empty or a 1–63-character name. At most 64 per object. Keys and values are matched literally, so `Exposure` and `exposure` are distinct. A prefix of `agenticidentitybroker.dev`, or one ending in `.agenticidentitybroker.dev`, is reserved for the broker.
+**Label**: An identifying, categorizing key/value pair in Object Metadata. The key is `[prefix/]name` in the Kubernetes qualified-name grammar, and the value is empty or a 1–63-character name. At most 64 per object. Keys and values are matched literally, so `Exposure` and `exposure` are distinct. A prefix of `agenticidentitybroker.dev`, or one ending in `.agenticidentitybroker.dev`, is reserved for the broker. Agent labels may be explicitly projected into locally minted token claims via `agent.labels`; no claim is automatic (ADR `20261204-153127-agent-label-token-claims`).
 
 **Annotation**: A non-identifying key/value pair in Object Metadata for tools and people. Keys follow the Label key rules. Values are any UTF-8 text without U+0000. All keys and values of one object total at most 65,536 decoded UTF-8 bytes.
 
@@ -1748,6 +1753,8 @@ As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires,
 **Domain Event Definition**: An immutable declaration of an event identifier and its authoritative owner-visibility permission, represented by `domainevent.Definition`. The service logs the definition under `event` to make the record eligible for the ledger. For example, the consent package declares `consent.GrantRevoked` once with identifier `consent.grant.revoked` and explicit owner visibility.
 
 **Domain Event Occurrence**: One recorded instance of a domain event. `model.DomainEvent` is its ledger representation. The handler mints an `id.DomainEventID` (UUIDv7) to identify each occurrence separately from its event type.
+
+**Event Reference**: An entry in the `references` attribute of a typed audit record. It identifies a related object by type and typed ID and records its operator-defined display name. It does not describe relationships between objects or grant access to the record.
 
 **Domain Event Ledger**: The post-commit projection of audit records that carry a typed Domain Event Definition. It adds no event bus, recorder API, or transactional guarantee. The `DomainEventAppender` and `DomainEventRetention` ports expose append and retention deletion, not updates or reads. See the [ledger design](#43-domain-event-ledger) and [20261118-125900-domain-events-as-typed-log-records](adrs/20261118-125900-domain-events-as-typed-log-records.md).
 

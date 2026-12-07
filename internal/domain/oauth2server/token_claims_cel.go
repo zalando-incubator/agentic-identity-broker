@@ -68,6 +68,7 @@ func (e *TokenClaimsEvaluator) Evaluate(_ context.Context, requester fosite.Requ
 		"id":           agentID,
 		"client_id":    "",
 		"display_name": "",
+		"labels":       map[string]string{},
 	}
 	if h, ok := requester.GetClient().(agentHolder); ok {
 		if agent := h.getAgent(); agent != nil {
@@ -78,6 +79,7 @@ func (e *TokenClaimsEvaluator) Evaluate(_ context.Context, requester fosite.Requ
 				agentCtx["client_id"] = agent.ClientID.String()
 			}
 			agentCtx["display_name"] = agent.DisplayName
+			agentCtx["labels"] = agent.ObjectMetadata.Labels()
 		}
 	}
 
