@@ -158,7 +158,7 @@ func TestDiscoveryClient_JSONWireContract(t *testing.T) {
 			assert.Equal(t, http.MethodPost, r.Method)
 			assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 			body, err := io.ReadAll(r.Body)
-			require.NoError(t, err)
+			assert.NoError(t, err)
 			assert.Equal(t, requestBody, body)
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write(responseBody)

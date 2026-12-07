@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/mark3labs/mcp-go/mcp"
-	. "github.com/onsi/gomega" //nolint:staticcheck
+	. "github.com/onsi/gomega" //nolint:staticcheck // the dot import is the Ginkgo and Gomega convention
 )
 
 // ExpectReauthElicitationBody checks the JSON-RPC recovery error independently of field order.

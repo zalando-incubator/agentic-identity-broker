@@ -374,7 +374,7 @@ func (te *TokenExchanger) exchange(ctx context.Context, subjectToken, resourceUR
 	if res.Err != nil {
 		return ExchangeResult{}, res.Err
 	}
-	return res.Val.(ExchangeResult), nil
+	return res.Val.(ExchangeResult), nil //nolint:forcetypeassert // a flight result without an error holds this type
 }
 
 // cachedSuccess marks a flight result read from the cache rather than exchanged.

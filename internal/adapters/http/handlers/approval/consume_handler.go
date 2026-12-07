@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -36,7 +37,7 @@ func (h *ConsumeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.service.ConsumeApproval(r.Context(), approvalID, id.Principal(actingPrincipal))
 	if err != nil {
-		if err == domainapproval.ErrApprovalNotConsumable {
+		if errors.Is(err, domainapproval.ErrApprovalNotConsumable) {
 			writeError(w, http.StatusUnprocessableEntity, "not_consumable", "only once-persistence approved approvals can be consumed")
 			return
 		}

@@ -34,7 +34,7 @@ func (p *oauth2TokenProxy) Exchange(ctx context.Context, encodedForm, contentTyp
 	if client == nil {
 		client = http.DefaultClient
 	}
-	response, err := client.Do(request)
+	response, err := client.Do(request) //nolint:bodyclose // the caller closes the body with TokenProxyResponse.CloseBody
 	if err != nil {
 		return nil, ports.TokenProxyTransportFailed, err
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"errors"
 	"log/slog"
 	"testing"
 	"time"
@@ -104,7 +103,7 @@ func TestProvider_HandleClientCredentials(t *testing.T) {
 
 		assert.NotEmpty(t, resp.AccessToken)
 		assert.Equal(t, "Bearer", resp.TokenType)
-		assert.True(t, resp.ExpiresIn > 0)
+		assert.Positive(t, resp.ExpiresIn)
 		assert.Equal(t, "read write", resp.Scope)
 	})
 
@@ -242,7 +241,7 @@ func TestProvider_ClientAssertionFailurePrecedesGrantAccess(t *testing.T) {
 	code, codeVerifier, redirectURI := createCIMDAuthorizationCode(t, provider, clientID)
 	credentials := ports.ClientCredentials{AssertionType: ClientAssertionTypeJWTBearer, Assertion: "rejected-assertion"}
 	_, err := provider.HandleAuthorizationCodeExchange(context.Background(), clientID, credentials, code, redirectURI, codeVerifier)
-	assert.ErrorIs(t, err, ErrInvalidClient)
+	require.ErrorIs(t, err, ErrInvalidClient)
 	assert.Equal(t, 1, verifier.calls)
 
 	verifier.err = nil
@@ -284,7 +283,7 @@ func TestProvider_HandleAuthorize(t *testing.T) {
 			"S256",
 			id.NewPrincipal("user@example.com"),
 		)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidRedirectURI)
 	})
 
@@ -304,7 +303,7 @@ func TestProvider_HandleAuthorize(t *testing.T) {
 			"S256",
 			id.NewPrincipal("user@example.com"),
 		)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidRedirectURI)
 	})
 
@@ -395,7 +394,7 @@ func TestProvider_HandleAuthorize(t *testing.T) {
 			"S256",
 			id.NewPrincipal("user@example.com"),
 		)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidScope)
 	})
 
@@ -416,7 +415,7 @@ func TestProvider_HandleAuthorize(t *testing.T) {
 			"S256",
 			id.NewPrincipal("user@example.com"),
 		)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidRequest)
 	})
 
@@ -437,7 +436,7 @@ func TestProvider_HandleAuthorize(t *testing.T) {
 			"", // missing method — must not default to plain
 			id.NewPrincipal("user@example.com"),
 		)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidRequest)
 	})
 
@@ -458,7 +457,7 @@ func TestProvider_HandleAuthorize(t *testing.T) {
 			"plain",
 			id.NewPrincipal("user@example.com"),
 		)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidRequest)
 	})
 
@@ -479,11 +478,11 @@ func TestProvider_HandleAuthorize(t *testing.T) {
 			"S256",
 			id.NewPrincipal("user@example.com"),
 		)
-		assert.Error(t, err)
-		assert.ErrorIs(t, err, ErrInvalidRedirectURI)
+		require.Error(t, err)
+		require.ErrorIs(t, err, ErrInvalidRedirectURI)
 
 		var fositeErr *fosite.RFC6749Error
-		assert.False(t, errors.As(err, &fositeErr))
+		assert.NotErrorAs(t, err, &fositeErr)
 	})
 
 	t.Run("unknown agent_id rejected", func(t *testing.T) {
@@ -500,7 +499,7 @@ func TestProvider_HandleAuthorize(t *testing.T) {
 			"S256",
 			id.NewPrincipal("user@example.com"),
 		)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidClient)
 	})
 }
@@ -771,7 +770,7 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 		require.NoError(t, provider.fositeStorage.codeRepo.Create(context.Background(), record))
 
 		response, err := provider.HandleAuthorizationCodeExchange(context.Background(), agent.ID.String(), ports.ClientCredentials{Secret: secret}, code, record.RedirectURI, "verifier")
-		assert.ErrorIs(t, err, ErrInvalidGrant)
+		require.ErrorIs(t, err, ErrInvalidGrant)
 		assert.Nil(t, response)
 		stored, err := provider.fositeStorage.codeRepo.FindByCodeHash(context.Background(), record.CodeHash)
 		require.NoError(t, err)
@@ -820,7 +819,7 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 			"http://localhost:8080/callback",
 			verifier,
 		)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidGrant)
 	})
 
@@ -912,7 +911,7 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 
 		resp, err = provider.HandleAuthorizationCodeExchange(context.Background(), agent.ID.String(),
 			ports.ClientCredentials{Secret: plaintext}, issue(), "github-app://oauth/other", verifier)
-		assert.ErrorIs(t, err, ErrInvalidGrant)
+		require.ErrorIs(t, err, ErrInvalidGrant)
 		assert.Nil(t, resp)
 	})
 
@@ -991,7 +990,7 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 			"https://attacker.example.com/callback",
 			verifier,
 		)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidGrant)
 	})
 
@@ -1026,7 +1025,7 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 			"http://localhost:8080/callback",
 			"wrong-verifier",
 		)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidGrant)
 	})
 }
@@ -1112,7 +1111,7 @@ func TestProvider_HandleAuthorizationCodeExchange_ConcurrentReplay(t *testing.T)
 		"http://localhost:8080/callback",
 		verifier,
 	)
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidGrant)
 }
 
@@ -1350,7 +1349,7 @@ func TestProvider_CEL_AudienceListClaimFailsAuthorizationCodeExchange(t *testing
 		verifier,
 	)
 	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrServerError)
+	require.ErrorIs(t, err, ErrServerError)
 	assert.EqualError(t, err, "server_error: The authorization server encountered an unexpected condition that prevented it from fulfilling the request.")
 }
 

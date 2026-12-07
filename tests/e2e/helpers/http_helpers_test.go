@@ -225,7 +225,7 @@ var _ = Describe("ExtractAllQueryParams", func() {
 	It("should return empty map for nil URL", func() {
 		params := helpers.ExtractAllQueryParams(nil)
 
-		Expect(params).To(HaveLen(0))
+		Expect(params).To(BeEmpty())
 	})
 
 	It("should handle URL with no query parameters", func() {
@@ -233,7 +233,7 @@ var _ = Describe("ExtractAllQueryParams", func() {
 
 		params := helpers.ExtractAllQueryParams(parsedURL)
 
-		Expect(params).To(HaveLen(0))
+		Expect(params).To(BeEmpty())
 	})
 })
 

@@ -24,8 +24,8 @@ func Spans(ctx context.Context, p id.Principal, agentID string) {
 	span.SetStatus(codes.Error, "agent lookup failed")
 	span.RecordError(errors.New("agent lookup failed"))                                                 // want forbidigo `OPENTELEMETRY\.md section 3\.4`
 	otel.Tracer("billing")                                                                              // want telemetrylint `scope: instrumentation scope "billing" is not in the allowlist`
-	otel.Tracer("storage").Start(ctx, "storage.get."+agentID, trace.WithSpanKind(trace.SpanKindClient)) // want telemetrylint `span-name: the span name must be a constant string`
-	otel.Tracer("storage").Start(ctx, "storage.get.agent")                                              // want telemetrylint `span-kind: the span start does not set trace.WithSpanKind`
+	otel.Tracer("storage").Start(ctx, "storage.get."+agentID, trace.WithSpanKind(trace.SpanKindClient)) // want telemetrylint `span-name: the span name must be a constant string` spancheck `span is unassigned`
+	otel.Tracer("storage").Start(ctx, "storage.get.agent")                                              // want telemetrylint `span-kind: the span start does not set trace.WithSpanKind` spancheck `span is unassigned`
 	span.SetAttributes(attribute.String("approval.id", agentID))
 	span.SetAttributes(attribute.String(agentID, "a1"))                   // want telemetrylint `attribute-key: the attribute key must be a constant string`
 	span.SetAttributes(attribute.String("approval.principal", string(p))) // want gocritic `principal rendered as a string attribute` telemetrylint `principal-key: key "approval\.principal" is reserved`

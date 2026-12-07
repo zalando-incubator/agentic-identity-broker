@@ -23,8 +23,8 @@ import (
 	"encoding/json"
 	"fmt"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
-	. "github.com/onsi/ginkgo/v2" //nolint:staticcheck
-	. "github.com/onsi/gomega"    //nolint:staticcheck
+	. "github.com/onsi/ginkgo/v2" //nolint:staticcheck // the dot import is the Ginkgo and Gomega convention
+	. "github.com/onsi/gomega"    //nolint:staticcheck // the dot import is the Ginkgo and Gomega convention
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"log/slog"
@@ -408,12 +408,12 @@ func (m *MockOAuth2Server) handleToken(w http.ResponseWriter, r *http.Request) {
 
 	if statusCode != http.StatusOK {
 		w.WriteHeader(statusCode)
-		fmt.Fprintf(w, `{"error":%q}`, errorCode) //nolint:errcheck
+		fmt.Fprintf(w, `{"error":%q}`, errorCode) //nolint:errcheck // a failed write fails the request of the test
 		return
 	}
 
 	w.WriteHeader(http.StatusOK)
-	fmt.Fprintf(w, `{"access_token":%q,"id_token":%q,"token_type":"Bearer","expires_in":3600}`, //nolint:errcheck
+	fmt.Fprintf(w, `{"access_token":%q,"id_token":%q,"token_type":"Bearer","expires_in":3600}`, //nolint:errcheck // a failed write fails the request of the test
 		accessToken, idToken)
 }
 
@@ -613,9 +613,9 @@ func (m *MockTokenExchangeServer) handleExchange(w http.ResponseWriter, r *http.
 	if statusCode != http.StatusOK {
 		w.WriteHeader(statusCode)
 		if errorURI != "" {
-			fmt.Fprintf(w, `{"error":%q,"error_description":"mock exchange error","error_uri":%q}`, errorCode, errorURI) //nolint:errcheck
+			fmt.Fprintf(w, `{"error":%q,"error_description":"mock exchange error","error_uri":%q}`, errorCode, errorURI) //nolint:errcheck // a failed write fails the request of the test
 		} else {
-			fmt.Fprintf(w, `{"error":%q,"error_description":"mock exchange error"}`, errorCode) //nolint:errcheck
+			fmt.Fprintf(w, `{"error":%q,"error_description":"mock exchange error"}`, errorCode) //nolint:errcheck // a failed write fails the request of the test
 		}
 		return
 	}
@@ -627,9 +627,9 @@ func (m *MockTokenExchangeServer) handleExchange(w http.ResponseWriter, r *http.
 	}
 	w.WriteHeader(http.StatusOK)
 	if expiresIn != nil && *expiresIn > 0 {
-		fmt.Fprintf(w, `{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","expires_in":%d,"granted_permission_sets":%s,"principal":%q,"agent_id":%q}`, exchangedToken, *expiresIn, grantedPermissionSetsJSON, principal, agentID) //nolint:errcheck
+		fmt.Fprintf(w, `{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","expires_in":%d,"granted_permission_sets":%s,"principal":%q,"agent_id":%q}`, exchangedToken, *expiresIn, grantedPermissionSetsJSON, principal, agentID) //nolint:errcheck // a failed write fails the request of the test
 	} else {
-		fmt.Fprintf(w, `{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","granted_permission_sets":%s,"principal":%q,"agent_id":%q}`, exchangedToken, grantedPermissionSetsJSON, principal, agentID) //nolint:errcheck
+		fmt.Fprintf(w, `{"access_token":%q,"issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","granted_permission_sets":%s,"principal":%q,"agent_id":%q}`, exchangedToken, grantedPermissionSetsJSON, principal, agentID) //nolint:errcheck // a failed write fails the request of the test
 	}
 }
 

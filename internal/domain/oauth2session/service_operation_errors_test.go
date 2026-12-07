@@ -213,7 +213,7 @@ func TestGetValidAccessTokenClassifiesEveryFailingDependencyOrigin(t *testing.T)
 			_, _, err := service.GetValidAccessToken(context.Background(), session.Principal, provider.ID)
 			metadata := requireOperationError(t, err, tc.operation, tc.detail)
 			assert.Equal(t, tc.dependency, metadata.Dependency())
-			assert.ErrorIs(t, err, cause)
+			require.ErrorIs(t, err, cause)
 			assert.NotContains(t, err.Error(), cause.Error())
 			assert.NotContains(t, logs.String(), cause.Error())
 		})
@@ -251,12 +251,12 @@ func TestRefreshRejectionMarkerPersistence(t *testing.T) {
 				if commitFails {
 					metadata := requireOperationError(t, err, OperationRefresh, DetailPersistenceFailed)
 					assert.Equal(t, DependencySessionRepository, metadata.Dependency())
-					assert.ErrorIs(t, err, cause)
-					assert.NotErrorIs(t, err, ErrRefreshRejected)
+					require.ErrorIs(t, err, cause)
+					require.NotErrorIs(t, err, ErrRefreshRejected)
 					assert.Nil(t, session.RefreshRejectedAt)
 				} else {
 					requireOperationError(t, err, OperationRefresh, DetailRefreshRejected)
-					assert.ErrorIs(t, err, ErrRefreshRejected)
+					require.ErrorIs(t, err, ErrRefreshRejected)
 					assert.False(t, session.CanRefresh())
 				}
 			})
@@ -277,8 +277,8 @@ func TestGetValidAccessTokenPreservesMissingSessionCause(t *testing.T) {
 			}}
 		}
 		_, _, err := service.GetValidAccessToken(context.Background(), session.Principal, provider.ID)
-		assert.ErrorIs(t, err, ports.ErrNotFound)
-		assert.ErrorIs(t, err, ErrSessionNotFound)
+		require.ErrorIs(t, err, ports.ErrNotFound)
+		require.ErrorIs(t, err, ErrSessionNotFound)
 		requireOperationError(t, err, OperationSessionLookup, DetailSessionMissing)
 	}
 }
@@ -323,7 +323,7 @@ func TestRefreshDeadlineClassificationRequiresCallerEvidence(t *testing.T) {
 		}
 		_, err := service.RefreshAccessToken(ctx, provider, "refresh", nil)
 		cancel()
-		assert.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
 		detail := DetailCallerCanceled
 		if shared {
 			detail = DetailProviderUnavailable
@@ -337,7 +337,7 @@ func TestRefreshDeadlineClassificationRequiresCallerEvidence(t *testing.T) {
 		return nil, req.Context().Err()
 	})
 	_, _, err := service.GetValidAccessToken(context.Background(), session.Principal, provider.ID)
-	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 	metadata := requireOperationError(t, err, OperationRefresh, DetailProviderUnavailable)
 	assert.Equal(t, KindInfrastructure, metadata.Kind())
 }
@@ -348,7 +348,7 @@ func TestSessionRepositoryDeadlineIsNotCallerCancellation(t *testing.T) {
 		return nil, context.DeadlineExceeded
 	}}
 	_, _, err := service.GetValidAccessToken(context.Background(), session.Principal, provider.ID)
-	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 	metadata := requireOperationError(t, err, OperationSessionLookup, DetailRepositoryUnavailable)
 	assert.Equal(t, KindInfrastructure, metadata.Kind())
 }
@@ -384,7 +384,7 @@ func TestExchangeAndRefreshLogsOmitURLAndCredentialMaterial(t *testing.T) {
 				service.config.RetryBaseDelay = time.Nanosecond
 				cfg := &oauth2.Config{ClientID: provider.ClientID.String(), Endpoint: oauth2.Endpoint{TokenURL: endpoint, AuthStyle: oauth2.AuthStyleInParams}}
 				_, err = service.exchangeCodeWithRetry(context.Background(), cfg, provider, nil, "sentinel-code", "sentinel-verifier", nil)
-				assert.ErrorIs(t, err, cause)
+				require.ErrorIs(t, err, cause)
 				assert.NotContains(t, err.Error(), "sentinel-")
 			} else {
 				_, _, err := service.GetValidAccessToken(context.Background(), session.Principal, provider.ID)
@@ -410,8 +410,8 @@ func TestForceRefreshValidAccessWithoutRefreshIsUnavailableNotExpired(t *testing
 	session.EncryptedRefreshToken = nil
 	_, err := service.ForceRefreshSession(context.Background(), session.Principal, provider.ID)
 	requireOperationError(t, err, OperationRefresh, DetailRefreshUnavailable)
-	assert.ErrorIs(t, err, ErrRefreshNotAvailable)
-	assert.NotErrorIs(t, err, ErrRefreshRejected)
+	require.ErrorIs(t, err, ErrRefreshNotAvailable)
+	require.NotErrorIs(t, err, ErrRefreshRejected)
 	assert.NotErrorIs(t, err, ErrReauthenticationRequired)
 }
 
@@ -428,7 +428,7 @@ func TestRefreshRejectionBodyReadPreservesDependencyCause(t *testing.T) {
 	_, err := service.RefreshAccessToken(context.Background(), provider, "refresh", nil)
 	metadata := requireOperationError(t, err, OperationRefresh, DetailProviderUnavailable)
 	assert.Equal(t, http.StatusBadRequest, metadata.StatusCode())
-	assert.ErrorIs(t, err, cause)
+	require.ErrorIs(t, err, cause)
 	var retrieveError *oauth2.RetrieveError
 	require.ErrorAs(t, err, &retrieveError)
 	assert.NotContains(t, err.Error(), cause.Error())

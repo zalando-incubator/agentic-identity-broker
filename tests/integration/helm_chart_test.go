@@ -162,16 +162,16 @@ func requireCredentialHelmMounts(t *testing.T, pod credentialHelmPod, credential
 	require.NotNil(t, pod.SecurityContext.RunAsNonRoot)
 	require.True(t, *pod.SecurityContext.RunAsNonRoot)
 	require.NotNil(t, pod.SecurityContext.RunAsUser)
-	require.Greater(t, *pod.SecurityContext.RunAsUser, int64(0))
+	require.Positive(t, *pod.SecurityContext.RunAsUser)
 	require.NotNil(t, pod.SecurityContext.RunAsGroup)
-	require.Greater(t, *pod.SecurityContext.RunAsGroup, int64(0))
+	require.Positive(t, *pod.SecurityContext.RunAsGroup)
 	require.NotNil(t, pod.SecurityContext.FSGroup)
-	require.Greater(t, *pod.SecurityContext.FSGroup, int64(0))
+	require.Positive(t, *pod.SecurityContext.FSGroup)
 	container := pod.Containers[0]
 	require.NotNil(t, container.SecurityContext.RunAsNonRoot)
 	require.True(t, *container.SecurityContext.RunAsNonRoot)
 	require.NotNil(t, container.SecurityContext.RunAsUser)
-	require.Greater(t, *container.SecurityContext.RunAsUser, int64(0))
+	require.Positive(t, *container.SecurityContext.RunAsUser)
 	mounts := map[string]credentialHelmMount{}
 	for _, mount := range container.VolumeMounts {
 		require.NotContains(t, mounts, mount.Name, "each mount name must be unique")

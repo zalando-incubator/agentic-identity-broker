@@ -19,6 +19,7 @@ func sessionDiagnostic(err error) Diagnostic {
 		stage = StageRefresh
 	case oauth2session.OperationScopeValidation:
 		stage = StageScopeValidation
+	case oauth2session.OperationUnknown, oauth2session.OperationSessionLookup, oauth2session.OperationCodeExchange:
 	}
 	var detail FailureDetail
 	switch metadata.Detail() {

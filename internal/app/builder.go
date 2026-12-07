@@ -751,7 +751,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	}
 	cfg.RefreshStorageTimeout = 2*readTimeout + 2*writeTimeout
 
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // http.DefaultTransport is an *http.Transport, and this program does not replace it
 	transport.MaxIdleConnsPerHost = 100
 	app.upstreamTransport = transport
 	upstreamClient := &http.Client{Transport: transport, Timeout: ov.upstreamTimeout}
@@ -1708,6 +1708,7 @@ func (b *Builder) resolveTrustAnchorSources() (trustAnchorSources, error) {
 			}
 		case trustanchor.SourceFile:
 			sources.usesFile = true
+		case trustanchor.SourceImplicit, trustanchor.SourceRemote:
 		}
 		return resolved, nil
 	}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -1678,7 +1677,7 @@ func TestService_HandleAuthorization_LocalClientInHybridMode(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, decision)
 	assert.Equal(t, "proceed", decision.Action)
-	assert.Equal(t, "", decision.RedirectURL, "local agents must not get an upstream redirect URL")
+	assert.Empty(t, decision.RedirectURL, "local agents must not get an upstream redirect URL")
 	assert.Equal(t, storage.LocalClient, decision.ClientType)
 }
 
@@ -1728,7 +1727,7 @@ func TestService_HandleAuthorization_CIMDClientInHybridMode(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, decision)
 	assert.Equal(t, "proceed", decision.Action)
-	assert.Equal(t, "", decision.RedirectURL, "CIMD agents must not get an upstream redirect URL")
+	assert.Empty(t, decision.RedirectURL, "CIMD agents must not get an upstream redirect URL")
 	assert.Equal(t, storage.CIMDClient, decision.ClientType)
 }
 
@@ -1959,7 +1958,7 @@ func TestService_ResolveForTokenGrant_ModeBoundary(t *testing.T) {
 			if tc.wantErrCode != "" {
 				require.Error(t, err)
 				var clientErr *ports.ClientIDError
-				require.True(t, errors.As(err, &clientErr))
+				require.ErrorAs(t, err, &clientErr)
 				assert.Equal(t, tc.wantErrCode, clientErr.Code)
 				assert.Nil(t, res)
 			} else {

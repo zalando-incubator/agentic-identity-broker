@@ -88,6 +88,10 @@ Put the Go tool installation directory (`GOBIN`, or `$(go env GOPATH)/bin` by de
 `just lint` builds `bin/golangci-lint-custom` from `.custom-gcl.yml`, which adds the `telemetrylint`
 plugin (`tools/telemetrylint`). It rebuilds the binary only when the plugin or the Go version changes.
 Plain `golangci-lint run` cannot load `.golangci.yml`, because the configuration enables that plugin.
+The configuration also enables code-quality linters: `bodyclose`, `errorlint`, `exhaustive`, `forcetypeassert`,
+`nilerr`, and `spancheck` for production code, and `testifylint` and `ginkgolinter` for test code.
+`nolintlint` rejects a `//nolint` directive that does not name its linter or does not give its reason on the same line.
+`tools/lintrules/testdata` has a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
 Security scanner versions are pinned in `scripts/security-scan.sh`.
 
 The frontend and documentation-site manifests use npm overrides for transitive security fixes.

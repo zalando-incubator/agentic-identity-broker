@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,28 +34,28 @@ func TestClientUsesEndpointSpecificCredentialsAndTargetedReadScope(t *testing.T)
 		case "/api/approvals":
 			switch r.Method {
 			case http.MethodGet:
-				require.Equal(t, "Bearer assertion", r.Header.Get("Authorization"))
-				require.Empty(t, r.Header.Get("X-Client-Assertion"))
-				require.Equal(t, "alice", r.URL.Query().Get("principal"))
-				require.Equal(t, []string{"session-a", "session-b"}, r.URL.Query()["agent_session_id"])
-				require.Empty(t, r.Header.Get("If-None-Match"))
-				require.Empty(t, r.Header.Get("X-Long-Poll-Timeout"))
+				assert.Equal(t, "Bearer assertion", r.Header.Get("Authorization"))
+				assert.Empty(t, r.Header.Get("X-Client-Assertion"))
+				assert.Equal(t, "alice", r.URL.Query().Get("principal"))
+				assert.Equal(t, []string{"session-a", "session-b"}, r.URL.Query()["agent_session_id"])
+				assert.Empty(t, r.Header.Get("If-None-Match"))
+				assert.Empty(t, r.Header.Get("X-Long-Poll-Timeout"))
 				w.Header().Set("ETag", `"v4"`)
 				_, _ = w.Write([]byte(`{"data":{"pairs":[{"principal":"alice","agent_id":"agent","approvals":[{"id":"approval","tool_pattern":"create_issue","params_pattern":{},"status":"approved","persistence":"permanent","approved_at":"2026-09-04T10:11:12Z"}]}]}}`))
 			case http.MethodPost:
-				require.Equal(t, "Bearer subject", r.Header.Get("Authorization"))
-				require.Equal(t, "assertion", r.Header.Get("X-Client-Assertion"))
-				require.NoError(t, json.NewDecoder(r.Body).Decode(&createBody))
+				assert.Equal(t, "Bearer subject", r.Header.Get("Authorization"))
+				assert.Equal(t, "assertion", r.Header.Get("X-Client-Assertion"))
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&createBody))
 				w.WriteHeader(http.StatusCreated)
 				_, _ = w.Write([]byte(`{"data":{"approval_url":"https://broker.example/approvals/id"}}`))
 			default:
 				t.Fatalf("unexpected method: %s", r.Method)
 			}
 		case "/api/approvals/id/consume":
-			require.Equal(t, http.MethodPost, r.Method)
-			require.Equal(t, "Bearer subject", r.Header.Get("Authorization"))
-			require.Empty(t, r.Header.Get("X-Client-Assertion"))
-			require.Equal(t, int64(0), r.ContentLength)
+			assert.Equal(t, http.MethodPost, r.Method)
+			assert.Equal(t, "Bearer subject", r.Header.Get("Authorization"))
+			assert.Empty(t, r.Header.Get("X-Client-Assertion"))
+			assert.Equal(t, int64(0), r.ContentLength)
 			w.WriteHeader(http.StatusOK)
 		default:
 			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
@@ -90,12 +89,12 @@ func TestClientPollOutlivesRequestTimeout(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, http.MethodGet, r.Method)
-		require.Equal(t, "Bearer assertion", r.Header.Get("Authorization"))
-		require.Empty(t, r.URL.Query().Get("principal"))
-		require.Equal(t, []string{"session-a"}, r.URL.Query()["agent_session_id"])
-		require.Equal(t, `"v1"`, r.Header.Get("If-None-Match"))
-		require.Equal(t, "30", r.Header.Get("X-Long-Poll-Timeout"))
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "Bearer assertion", r.Header.Get("Authorization"))
+		assert.Empty(t, r.URL.Query().Get("principal"))
+		assert.Equal(t, []string{"session-a"}, r.URL.Query()["agent_session_id"])
+		assert.Equal(t, `"v1"`, r.Header.Get("If-None-Match"))
+		assert.Equal(t, "30", r.Header.Get("X-Long-Poll-Timeout"))
 		close(started)
 		<-release
 		w.WriteHeader(http.StatusNotModified)
@@ -155,8 +154,8 @@ func TestClientStatusHandling(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				require.Equal(t, test.path, r.URL.Path)
-				require.Equal(t, test.method, r.Method)
+				assert.Equal(t, test.path, r.URL.Path)
+				assert.Equal(t, test.method, r.Method)
 				if test.success && test.method == http.MethodGet {
 					w.Header().Set("ETag", `"v1"`)
 				}
@@ -237,7 +236,7 @@ func TestClientRejectsMalformedResponsesAndUnavailableCredentials(t *testing.T) 
 		require.NoError(t, err)
 		_, _, err = client.Read(context.Background(), "alice", nil)
 		require.Error(t, err)
-		assert.True(t, strings.Contains(err.Error(), "client assertion"))
+		assert.Contains(t, err.Error(), "client assertion")
 	})
 }
 

@@ -363,7 +363,7 @@ func (s *Server) Process(stream extprocv3.ExternalProcessor_ProcessServer) error
 
 	for {
 		req, err := stream.Recv()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
@@ -646,7 +646,8 @@ func (s *Server) processRequestBody(ctx context.Context, state *requestState, bo
 			logDiagnostic(ctx, logger, slog.LevelWarn, "opa approval-required action is not an mcp tool call", NewDiagnostic(StageClientAuthorization, DetailPolicyDenied))
 			return accessDeniedResponse([]string{"approval required requests must be standalone MCP tool calls"})
 		}
-		invocation, rawID, invocationErr := approvalInvocation(opaInput["parsed_body"].(map[string]any), state, decision)
+		message, _ := opaInput["parsed_body"].(map[string]any)
+		invocation, rawID, invocationErr := approvalInvocation(message, state, decision)
 		if invocationErr != nil {
 			logDiagnostic(ctx, logger, slog.LevelWarn, "opa approval-required request is not a standalone tool call", NewDiagnostic(StageRequestValidation, DetailRequestMalformed))
 			return accessDeniedResponse([]string{"approval required requests must be standalone MCP tool calls"})
@@ -862,7 +863,7 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 		if err != nil {
 			return nil, err
 		}
-		key := token.(string)
+		key := token.(string) //nolint:forcetypeassert // the decoder is at a member name of an object, and a name is a string
 		if params {
 			switch {
 			case strings.EqualFold(key, "name"):

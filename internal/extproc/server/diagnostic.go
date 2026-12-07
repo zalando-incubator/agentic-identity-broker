@@ -334,6 +334,7 @@ func diagnosticForMetadata(metadata ErrorMetadata, cause error) Diagnostic {
 			}
 			return NewDiagnostic(stage, DetailBrokerUnavailable)
 		}
+	case KindInternal:
 	}
 	return NewDiagnostic(stage, DetailInternalUnclassified)
 }

@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -22,7 +21,7 @@ func requireConfigError(t *testing.T, err error, field, value, expected string) 
 	t.Helper()
 	require.Error(t, err)
 	var configErr *domconfig.ConfigError
-	require.True(t, errors.As(err, &configErr), "expected *ConfigError, got %T: %v", err, err)
+	require.ErrorAs(t, err, &configErr, "expected *ConfigError, got %T: %v", err, err)
 	assert.Equal(t, field, configErr.Field)
 	assert.Equal(t, value, configErr.Value)
 	assert.Equal(t, expected, configErr.Expected)

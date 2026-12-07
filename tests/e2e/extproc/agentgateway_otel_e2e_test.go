@@ -170,7 +170,7 @@ var _ = Describe("Agentgateway Telemetry Integration", Ordered, func() {
 				mockOAuth2.Close()
 			}
 			if mcpHTTPServer != nil {
-				mcpHTTPServer.Close() //nolint:errcheck
+				mcpHTTPServer.Close() //nolint:errcheck // test cleanup
 			}
 			otel.SetTracerProvider(prevTP)
 			otel.SetTextMapPropagator(prevProp)
@@ -245,7 +245,7 @@ var _ = Describe("Agentgateway Telemetry Integration", Ordered, func() {
 			}),
 		)
 		Expect(err).NotTo(HaveOccurred())
-		defer mcpCl.Close() //nolint:errcheck
+		defer mcpCl.Close() //nolint:errcheck // test cleanup
 
 		// Start opens the SSE transport — no token exchange expected here.
 		err = mcpCl.Start(ctx)

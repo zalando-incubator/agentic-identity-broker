@@ -257,7 +257,7 @@ func TestCredentialFilesRuntimeRejectsInvalidConfigurationBeforeListeners(t *tes
 					if connection != nil {
 						require.NoError(t, connection.Close())
 					}
-					assert.Error(t, dialErr, "invalid configuration must not expose either listener")
+					require.Error(t, dialErr, "invalid configuration must not expose either listener")
 				}
 				assert.Zero(t, provider.GetAuthorizationRequestCount())
 				assert.Empty(t, provider.GetTokenRequests())

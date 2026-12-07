@@ -439,7 +439,7 @@ func TestServiceAccountService_CreateFailures(t *testing.T) {
 		h.resetLogs()
 		jwt := h.token(t, "k2", h.now.Add(time.Hour))
 		_, err := h.service.Create(ctx, saOperator, h.serviceID, h.createRequest("platform-triage-bot", jwt))
-		assert.ErrorIs(t, err, ports.ErrServiceAccountCanonicalIDConflict)
+		require.ErrorIs(t, err, ports.ErrServiceAccountCanonicalIDConflict)
 		assert.Empty(t, h.eventRecords(t, "service.service_account."))
 		assert.Len(t, h.repo.accounts, 1)
 		h.assertLogsFreeOf(t, jwt)
@@ -804,13 +804,13 @@ func TestServiceAccountService_UpdateRefusals(t *testing.T) {
 		h.resetLogs()
 
 		_, _, err := h.service.Update(ctx, saOperator, h.serviceID, first.Account.ID, ServiceAccountUpdate{CanonicalID: new("platform-planner-bot"), Scopes: []string{"read"}})
-		assert.ErrorIs(t, err, ports.ErrServiceAccountCanonicalIDConflict)
+		require.ErrorIs(t, err, ports.ErrServiceAccountCanonicalIDConflict)
 
 		_, _, err = h.service.Update(ctx, saOperator, h.serviceID, first.Account.ID, ServiceAccountUpdate{Scopes: []string{"admin"}, ExpectedVersion: new(int64(2))})
-		assert.ErrorIs(t, err, ports.ErrServiceAccountVersionMismatch)
+		require.ErrorIs(t, err, ports.ErrServiceAccountVersionMismatch)
 
 		_, _, err = h.service.Update(ctx, saOperator, h.serviceID, first.Account.ID, ServiceAccountUpdate{Scopes: []string{"read"}, ExpectedVersion: new(int64(2))})
-		assert.ErrorIs(t, err, ports.ErrServiceAccountVersionMismatch, "a stale version is refused even when nothing would change")
+		require.ErrorIs(t, err, ports.ErrServiceAccountVersionMismatch, "a stale version is refused even when nothing would change")
 
 		_, _, err = h.service.Update(ctx, saOperator, h.other, first.Account.ID, ServiceAccountUpdate{Scopes: []string{"admin"}})
 		assert.True(t, ports.IsNotFoundErr(err))
@@ -907,11 +907,11 @@ func TestServiceAccountService_Delete(t *testing.T) {
 
 		assert.True(t, ports.IsNotFoundErr(h.service.Delete(ctx, saOperator, h.serviceID, id.NewServiceAccountID(), nil)))
 		assert.True(t, ports.IsNotFoundErr(h.service.Delete(ctx, saOperator, h.other, created.Account.ID, nil)))
-		assert.ErrorIs(t, h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, new(int64(2))), ports.ErrServiceAccountVersionMismatch)
+		require.ErrorIs(t, h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, new(int64(2))), ports.ErrServiceAccountVersionMismatch)
 
 		h.bindings.bound = true
 		err := h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil)
-		assert.ErrorIs(t, err, ErrServiceAccountBound)
+		require.ErrorIs(t, err, ErrServiceAccountBound)
 		var storageErr *storage.StorageError
 		require.ErrorAs(t, err, &storageErr)
 		assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
@@ -989,7 +989,7 @@ func TestServiceAccountService_ConcurrentWriters(t *testing.T) {
 
 		_, _, err := h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Scopes: []string{"read", "write"}, ExpectedVersion: new(int64(1))})
 
-		assert.ErrorIs(t, err, ports.ErrServiceAccountVersionMismatch)
+		require.ErrorIs(t, err, ports.ErrServiceAccountVersionMismatch)
 		assert.Equal(t, "SHA256:rotated", h.repo.accounts[created.Account.ID].Summary.Fingerprint)
 	})
 

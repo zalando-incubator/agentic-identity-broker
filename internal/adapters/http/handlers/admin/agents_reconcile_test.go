@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -130,7 +130,7 @@ func TestReconcileHandlerLogsValidationFailures(t *testing.T) {
 			require.NoError(t, decoder.Decode(&record), "validation failure must be logged")
 			assert.Equal(t, "WARN", record["level"])
 			assert.NotEmpty(t, record["error"])
-			assert.ErrorIs(t, decoder.Decode(&record), io.EOF, "failure must be logged once")
+			require.ErrorIs(t, decoder.Decode(&record), io.EOF, "failure must be logged once")
 			repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
 			repo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
 			repo.AssertExpectations(t)

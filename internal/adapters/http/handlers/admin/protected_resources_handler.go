@@ -196,6 +196,7 @@ func (h *ProtectedResourcesHandler) storageError(w http.ResponseWriter, err erro
 		case storage.ErrorKindConflict:
 			h.error(w, http.StatusConflict, "conflict", storageErr.Message)
 			return http.StatusConflict
+		case storage.ErrorKindConnection, storage.ErrorKindTimeout, storage.ErrorKindUnknown:
 		}
 	}
 	h.error(w, http.StatusInternalServerError, "internal server error", "")

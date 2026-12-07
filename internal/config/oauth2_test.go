@@ -9,6 +9,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestOAuth2AuthServerConfig_Validate tests OAuth2AuthServerConfig.Validate() method
@@ -197,7 +198,7 @@ func TestOAuth2AuthServerConfig_LocalMode(t *testing.T) {
 			Mode: "local",
 		}
 		err := cfg.Validate()
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, time.Hour, cfg.Local.TokenTTL, "TokenTTL should default to 1 hour")
 	})
 
@@ -207,7 +208,7 @@ func TestOAuth2AuthServerConfig_LocalMode(t *testing.T) {
 			Local: ports.LocalModeConfig{TokenTTL: 30 * time.Minute},
 		}
 		err := cfg.Validate()
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, 30*time.Minute, cfg.Local.TokenTTL, "custom TokenTTL should be preserved")
 	})
 
@@ -224,7 +225,7 @@ func TestOAuth2AuthServerConfig_LocalMode(t *testing.T) {
 			Mode: "local",
 		}
 		err := cfg.Validate()
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Contains(t, cfg.SupportedResponseTypes, "code")
 		assert.Contains(t, cfg.SupportedGrantTypes, "authorization_code")
 		assert.Contains(t, cfg.SupportedGrantTypes, "client_credentials")
@@ -236,7 +237,7 @@ func TestOAuth2AuthServerConfig_LocalMode(t *testing.T) {
 			MultiAgentClient: ports.MultiAgentClientConfig{Enabled: true},
 		}
 		err := cfg.Validate()
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Contains(t, err.Error(), "multi_agent_client is not supported in local mode")
 	})
 
@@ -246,7 +247,7 @@ func TestOAuth2AuthServerConfig_LocalMode(t *testing.T) {
 			// Missing upstream fields
 		}
 		err := cfg.Validate()
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Contains(t, err.Error(), "upstream_issuer_uri")
 	})
 
@@ -261,7 +262,7 @@ func TestOAuth2AuthServerConfig_LocalMode(t *testing.T) {
 			CIMD: ports.CIMDConfig{Enabled: true},
 		}
 		err := cfg.Validate()
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Contains(t, err.Error(), "cimd.enabled requires mode 'local'")
 	})
 
@@ -274,7 +275,7 @@ func TestOAuth2AuthServerConfig_LocalMode(t *testing.T) {
 			},
 		}
 		err := cfg.Validate()
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Contains(t, err.Error(), "mode is required")
 	})
 
@@ -283,7 +284,7 @@ func TestOAuth2AuthServerConfig_LocalMode(t *testing.T) {
 			Mode: "invalid_mode",
 		}
 		err := cfg.Validate()
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Contains(t, err.Error(), "mode")
 	})
 }
@@ -319,7 +320,7 @@ func TestOAuth2AuthServerConfig_HybridMode(t *testing.T) {
 			},
 		}
 		err := cfg.Validate()
-		assert.Error(t, err, "multi_agent_client.enabled=true without required param names must fail")
+		require.Error(t, err, "multi_agent_client.enabled=true without required param names must fail")
 		assert.Contains(t, err.Error(), "agent_id_param_name")
 	})
 
@@ -328,7 +329,7 @@ func TestOAuth2AuthServerConfig_HybridMode(t *testing.T) {
 			Mode: "hybrid",
 		}
 		err := cfg.Validate()
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Contains(t, err.Error(), "upstream_issuer_uri")
 	})
 }
@@ -400,7 +401,7 @@ func TestOAuth2AuthServerConfig_PartialConfigFails(t *testing.T) {
 	t.Run("zero value config fails validation — oauth2_authorization_server is mandatory", func(t *testing.T) {
 		cfg := &ports.OAuth2AuthServerConfig{}
 		err := cfg.Validate()
-		assert.Error(t, err, "zero-value OAuth2AuthServerConfig must fail — mode is required")
+		require.Error(t, err, "zero-value OAuth2AuthServerConfig must fail — mode is required")
 		assert.Contains(t, err.Error(), "mode")
 	})
 }

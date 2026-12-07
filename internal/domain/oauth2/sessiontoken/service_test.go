@@ -241,9 +241,9 @@ func TestRequestedServiceClaimsSurviveSealing(t *testing.T) {
 	assert.WithinDuration(t, claims.ExpiresAt, session.ExpiresAt, time.Second, "the original expiry is exposed, never renewed")
 
 	_, err = svc.ValidateAuthorizationSessionToken(token, id.NewAgentID(), principal)
-	assert.ErrorIs(t, err, ports.ErrSessionAgentMismatch)
+	require.ErrorIs(t, err, ports.ErrSessionAgentMismatch)
 	_, err = svc.ValidateAuthorizationSessionToken(token, agentID, id.NewPrincipal("mallory@example.com"))
-	assert.ErrorIs(t, err, ports.ErrSessionPrincipalMismatch)
+	require.ErrorIs(t, err, ports.ErrSessionPrincipalMismatch)
 	_, err = svc.ValidateAuthorizationSessionToken(token[:len(token)-2]+"xx", agentID, principal)
 	assert.ErrorIs(t, err, ports.ErrSessionInvalidToken)
 }

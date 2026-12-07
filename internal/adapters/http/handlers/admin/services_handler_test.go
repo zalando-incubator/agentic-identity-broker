@@ -2013,7 +2013,7 @@ func TestServicesHandler_ListServices(t *testing.T) {
 		var resp []ServiceResponse
 		err := json.NewDecoder(w.Body).Decode(&resp)
 		require.NoError(t, err)
-		assert.Len(t, resp, 0)
+		assert.Empty(t, resp)
 
 		mockRepo.AssertExpectations(t)
 	})
