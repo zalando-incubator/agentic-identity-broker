@@ -178,9 +178,9 @@ they exercise.
 | **Phase 2** | Design Preconditions | **MANDATORY** | OpenAPI change, glossary and architecture text, configuration descriptions, E2E tests for all 18 scenarios, compiling scaffold |
 | **Phase 2.7** | Entity Boilerplate | Skipped | none |
 | **Phase 2.5** | Foundational Infrastructure | Customizable | Read port in both adapters, storage contract tests, principal policy port and guard, cursor |
-| **Phase 3** | User Story 1 (P1) and User Story 2 (P1) | Customizable | Service, projection, handler, route, wiring |
+| **Phase 3** | User Story 1 (P1) and User Story 2 (P1) | Customizable | Service, projection, handler, route, wiring, principal policy check |
 | **Phase 4** | User Story 3 (P2) | Customizable | Paging through the service and the handler |
-| **Phase 5** | User Story 4 (P3) | Customizable | Unavailable result and the start-time warning |
+| **Phase 5** | User Story 4 (P3) | Customizable | Unavailable result for a disabled ledger |
 | **Phase N** | Constitution Compliance verification | **MANDATORY** | Documents of research R15, `just check`, `just telemetry-doc`, the full gate |
 
 - [x] Phase 0 (refactoring): skip. The feature adds methods and packages. It restructures no existing code. The only touched production logic is one constant and one constructor beside `principalPolicy`.
@@ -246,9 +246,12 @@ panics and never accepts a value that does not re-encode to itself.
 
 ### Phase 3: User Stories 1 and 2 — own events only, documented fields only
 
-Implement `activity.Service` with eligibility at construction, the availability check, the
-ownership rendering, and the projection of `consent.grant.revoked` with its reference rules. Then
-the handler, the route, and the builder wiring.
+Implement `activity.Service` with eligibility at construction, the ownership rendering, and the
+projection of `consent.grant.revoked` with its reference rules. Then the handler, the route, and
+the builder wiring. This phase also holds the availability check for the principal policy (FR-007)
+with its `404` and the start-time warning, because it is an ownership rule. In this phase the
+service returns the newest entries up to the default limit, and the handler rejects every query
+parameter, `limit` and `cursor` included. Phase 4 adds the two parameters.
 
 Service tests use local doubles of the two ports. They cover every row of the projection table,
 each reference rule of FR-022, the not-owner-visible and the not-declared branch of FR-009, and that
@@ -256,7 +259,8 @@ only eligible identifiers and the rendered principal reach the port. Handler tes
 of the status table, the strict query parsing, and the log record of a failed read. A builder test
 covers construction for both storage backends and the failure when the accessor is nil.
 
-**Exit**: US1.1 to US1.6 and US2.1 to US2.5 pass. The two stories ship together: no commit serves
+**Exit**: US1.1 to US1.6 and US2.1 to US2.5 pass. A service test covers the policy case, which no
+E2E scenario can reach with the production policy. The two stories ship together: no commit serves
 entries without the ownership and eligibility rules.
 
 ### Phase 4: User Story 3 — paging
@@ -269,12 +273,11 @@ record exists, and a cursor from stored values.
 
 ### Phase 5: User Story 4 — unavailable
 
-Return `ErrUnavailable` when the ledger is disabled or the policy is not owner-matchable, before
-any read. Log `activity is unavailable` one time at start for the policy case. The route stays
-registered in both cases, behind the principal middleware, so `401` precedes `404`.
+Return `ErrUnavailable` when the ledger is disabled, before any read (FR-019). The policy case is
+in Phase 3. The route stays registered in both cases, behind the principal middleware, so `401`
+precedes `404`.
 
-**Exit**: US4.1 passes. A service test covers the policy case, which no E2E scenario can reach
-with the production policy.
+**Exit**: US4.1 passes.
 
 ### Phase N: compliance
 
