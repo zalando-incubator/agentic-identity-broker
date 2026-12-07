@@ -118,8 +118,8 @@ document to learn the client's name and redirect URIs. The operator turns this o
 `oauth2_authorization_server.cimd.enabled: true`.
 
 A URL alone does not make a client welcome. The administrator must first add the URL to the
-`client_uris` of an agent. The agent then stands for that client: grants and tokens refer to the
-agent's UUID.
+`client_uris` of an agent. The agent then stands for that client: a grant refers to the agent's
+UUID.
 
 A client URI is an `https` URL with a path, or a pattern as described below. The admin API
 answers `400` with `validation failed` to an agent whose `client_uris` has another kind of entry,
@@ -336,11 +336,11 @@ POST /oauth2/token HTTP/1.1
 Content-Type: application/x-www-form-urlencoded
 
 grant_type=authorization_code
-&client_id=https://private-key-jwt-e2e.test.invalid/client
+&client_id=https%3A%2F%2Fprivate-key-jwt-e2e.test.invalid%2Fclient
 &code=…
-&redirect_uri=https://private-key-jwt-e2e.test.invalid/callback
+&redirect_uri=https%3A%2F%2Fprivate-key-jwt-e2e.test.invalid%2Fcallback
 &code_verifier=…
-&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
 &client_assertion=…
 
 HTTP/1.1 200 OK
@@ -379,9 +379,9 @@ POST /oauth2/token HTTP/1.1
 Content-Type: application/x-www-form-urlencoded
 
 grant_type=authorization_code
-&client_id=https://private-key-jwt-shared.test.invalid/client
+&client_id=https%3A%2F%2Fprivate-key-jwt-shared.test.invalid%2Fclient
 &code=…
-&redirect_uri=https://private-key-jwt-shared.test.invalid/callback
+&redirect_uri=https%3A%2F%2Fprivate-key-jwt-shared.test.invalid%2Fcallback
 &code_verifier=…
 
 HTTP/1.1 401 Unauthorized
