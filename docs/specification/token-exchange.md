@@ -109,7 +109,7 @@ HTTP/1.1 400 Bad Request
 ```
 
 One exchange returns one token. A request that names two different resources gets the same
-`invalid_target` answer, even when one of them is registered. `example:token-exchange.resource.distinct`
+[`invalid_target`](assert:token-exchange.resource.distinct "response.body.error") answer, even when one of them is registered. `example:token-exchange.resource.distinct`
 
 ## The gateway and the subject token must both be valid
 
@@ -195,7 +195,7 @@ A broker can issue the agent's tokens itself instead of relying on an upstream a
 server. A token that the broker issued to the Research Assistant for Alice is then a valid subject
 token. `example:token-exchange.subject.locally-issued` The gateway still has to prove its own
 identity with a ClientAssertion from an external issuer. A token that the broker issued is not
-accepted as a ClientAssertion, and the answer is `401` with `invalid_client`. `example:token-exchange.gateway.local-assertion-rejected`
+accepted as a ClientAssertion, and the answer is [`401`](assert:token-exchange.gateway.local-assertion-rejected "response.status") with [`invalid_client`](assert:token-exchange.gateway.local-assertion-rejected "response.status == 401 ? response.body.error : ''"). `example:token-exchange.gateway.local-assertion-rejected`
 
 In hybrid mode the broker issues tokens and also accepts the tokens of an upstream authorization
 server. It then accepts both as subject tokens: a token from the upstream `example:token-exchange.subject.hybrid-upstream`
@@ -266,7 +266,7 @@ Alice's UserSession must hold every scope that the exchange needs. When it does 
 
 A grant says what the agent may do. A UserSession holds the tokens. Suppose a user has a grant
 that covers GitHub but never connected a GitHub account. The broker cannot return a token, and the
-error is not `access_denied`, because nothing is forbidden: `example:token-exchange.session.missing`
+error is [not `access_denied`](assert:token-exchange.session.missing "response.body.error != 'access_denied'"), because nothing is forbidden: `example:token-exchange.session.missing`
 
 ```http example="token-exchange.session.missing"
 POST /oauth2/token HTTP/1.1
@@ -410,13 +410,13 @@ For a failed exchange they also name the reason. When the grant does not include
 
 | Answer | Meaning | Who acts |
 |---|---|---|
-| `200` | Token returned | The gateway forwards the call with the token |
-| `400 invalid_target` | No service registered the resource | An administrator |
-| `401 invalid_client` | The gateway did not prove its identity | The gateway operator |
-| `400 invalid_grant` without `error_uri` | The subject token is not acceptable | The agent gets a new token |
-| `403 access_denied` with `error_uri` | The grant is missing, expired, or does not cover the service | The user opens the link and consents |
-| `400 invalid_grant` with `error_uri` | The session is missing or cannot be refreshed | The user opens the link and signs in at the provider |
-| `500 server_error` | The broker or its registration at the provider is at fault | An administrator |
+| [`200`](assert:token-exchange.exchange.success "response.status") | Token returned | The gateway forwards the call with the token |
+| [`400`](assert:token-exchange.resource.unknown "response.status") [`invalid_target`](assert:token-exchange.resource.unknown "response.body.error") | No service registered the resource | An administrator |
+| [`401`](assert:token-exchange.gateway.invalid-assertion "response.status") [`invalid_client`](assert:token-exchange.gateway.invalid-assertion "response.body.error") | The gateway did not prove its identity | The gateway operator |
+| [`400`](assert:token-exchange.subject.invalid "response.status") [`invalid_grant`](assert:token-exchange.subject.invalid "response.body.error") [without `error_uri`](assert:token-exchange.subject.invalid "!('error_uri' in response.body)") | The subject token is not acceptable | The agent gets a new token |
+| [`403`](assert:token-exchange.grant.missing "response.status") [`access_denied`](assert:token-exchange.grant.missing "response.body.error") [with `error_uri`](assert:token-exchange.grant.missing "'error_uri' in response.body") | The grant is missing, expired, or does not cover the service | The user opens the link and consents |
+| [`400`](assert:token-exchange.session.missing "response.status") [`invalid_grant`](assert:token-exchange.session.missing "response.body.error") [with `error_uri`](assert:token-exchange.session.missing "'error_uri' in response.body") | The session is missing or cannot be refreshed | The user opens the link and signs in at the provider |
+| [`500`](assert:token-exchange.refresh.provider-client-rejected "response.status") [`server_error`](assert:token-exchange.refresh.provider-client-rejected "response.body.error") | The broker or its registration at the provider is at fault | An administrator |
 
 An answer with `error_uri` can also have `scope`, the Virtual Service Scope of the service that
 the exchange needs. The other answers never have it.

@@ -139,7 +139,7 @@ credentials. `example:impersonation.issue.claims`
 The broker records an `impersonation.decision.recorded` audit event for the request. The event contains
 none of the three submitted tokens and not the issued token. `example:impersonation.audit.no-credentials`
 For an issued token, the event names the rule that matched, the gateway, and the Target Agent. `example:impersonation.audit.success`
-For a refused request, it has the OAuth error code, for example `access_denied`. `example:impersonation.audit.failure`
+For a refused request, it has the OAuth error code, for example [`access_denied`](assert:impersonation.audit.failure "response.body.error"). `example:impersonation.audit.failure`
 The event has only these members, apart from the time, level, and message of the log record: `event`, `outcome`,
 `target_agent_id`, `rule`, `issuer_roles`, `privileged_client_identity`, `actor_identity`,
 `subject_identity`, `subject_category`, `oauth_error_code`, and `request_id`. `example:impersonation.audit.fields`
@@ -207,7 +207,7 @@ HTTP/1.1 200 OK
 }
 ```
 
-The same request with `scope=admin` gets `400 Bad Request` with the error `invalid_scope`, and
+The same request with `scope=admin` gets [`400`](assert:impersonation.scope.outside-allow-list "response.status") Bad Request with the error [`invalid_scope`](assert:impersonation.scope.outside-allow-list "response.body.error"), and
 no token. `example:impersonation.scope.outside-allow-list`
 
 ### Request problems and their answers
@@ -216,12 +216,12 @@ The broker issues no token for a request with one of these problems:
 
 | Request problem | Answer |
 |---|---|
-| `subject_token_type` is not the JWT type that the example shows | `400 Bad Request`, `invalid_request` `example:impersonation.request.subject-token-type` |
-| `actor_token_type` is absent | `400 Bad Request`, `invalid_request` `example:impersonation.request.actor-token-type` |
-| `resource` is also present | `400 Bad Request`, `invalid_request` `example:impersonation.request.resource` |
-| `requested_token_type` is not the access-token type | `400 Bad Request`, `invalid_request` `example:impersonation.request.requested-token-type` |
-| The actor token is expired | `invalid_request` `example:impersonation.credential.expired` |
-| The client assertion has another audience than the rule expects | `401 Unauthorized`, `invalid_client` `example:impersonation.credential.wrong-audience` |
+| `subject_token_type` is not the JWT type that the example shows | [`400`](assert:impersonation.request.subject-token-type "response.status") Bad Request, [`invalid_request`](assert:impersonation.request.subject-token-type "response.body.error") `example:impersonation.request.subject-token-type` |
+| `actor_token_type` is absent | [`400`](assert:impersonation.request.actor-token-type "response.status") Bad Request, [`invalid_request`](assert:impersonation.request.actor-token-type "response.body.error") `example:impersonation.request.actor-token-type` |
+| `resource` is also present | [`400`](assert:impersonation.request.resource "response.status") Bad Request, [`invalid_request`](assert:impersonation.request.resource "response.body.error") `example:impersonation.request.resource` |
+| `requested_token_type` is not the access-token type | [`400`](assert:impersonation.request.requested-token-type "response.status") Bad Request, [`invalid_request`](assert:impersonation.request.requested-token-type "response.body.error") `example:impersonation.request.requested-token-type` |
+| The actor token is expired | [`invalid_request`](assert:impersonation.credential.expired "response.body.error") `example:impersonation.credential.expired` |
+| The client assertion has another audience than the rule expects | [`401`](assert:impersonation.credential.wrong-audience "response.status") Unauthorized, [`invalid_client`](assert:impersonation.credential.wrong-audience "response.body.error") `example:impersonation.credential.wrong-audience` |
 | The subject token has no `sub` claim, so the rule finds no identity | An error `example:impersonation.credential.no-subject-identity` |
 
 ## Rules decide who can impersonate
@@ -306,7 +306,7 @@ verified. The broker issues a token with the asserted `sub`, the email, and the 
 The exception has firm bounds:
 
 - It exists only where a rule declares it. A rule with a signed subject role rejects an unsigned
-  subject token with `invalid_request`. `example:impersonation.unsigned-subject.signed-rule-rejects`
+  subject token with [`invalid_request`](assert:impersonation.unsigned-subject.signed-rule-rejects "response.body.error"). `example:impersonation.unsigned-subject.signed-rule-rejects`
 - The predicate of such a rule must reference `subject_token`. Otherwise the broker does not
   start. `example:impersonation.unsigned-subject.predicate-must-bind` The predicate is the only
   control over which subjects the gateway can assert, so it cannot be left open.
@@ -365,8 +365,8 @@ accepts `agent`, and its predicate binds `subject_token.sub`. `example:impersona
 
 An Agent-Subject Token represents no user, so it must not reach anything that belongs to a
 user. The broker refuses to exchange it for a third-party service token. The answer is
-`403 Forbidden` with `access_denied` and the description
-`agent-subject tokens cannot be exchanged for third-party service tokens`. `example:impersonation.agent-subject.no-third-party-exchange`
+[`403`](assert:impersonation.agent-subject.no-third-party-exchange "response.body.error_description.startsWith('agent-subject') ? response.status : 0") Forbidden with `access_denied` and the description
+[`agent-subject tokens cannot be exchanged for third-party service tokens`](assert:impersonation.agent-subject.no-third-party-exchange "response.body.error_description.startsWith('agent-subject') ? response.body.error_description : ''"). `example:impersonation.agent-subject.no-third-party-exchange`
 
 It also cannot ask a user for a tool approval. The gateway sends the Agent-Subject Token as the
 bearer token in `Authorization`, and the broker creates no **ToolApproval**: `example:impersonation.agent-subject.no-approvals`
