@@ -2990,7 +2990,11 @@ paths:
         **Selection**: A session is a candidate when its access token has a recorded expiry at or
         before `now + lookahead_duration`. Sessions with no access-token expiry are never
         candidates. Healthy sessions outside the window are not evaluated and do not appear in any
-        count.
+        count. A session whose access token lived shorter than `lookahead_duration`, from its last
+        refresh to its expiry, is a candidate only when that refresh is older than its keep-alive
+        interval: between half and the full `token_refresh.sweep.keep_alive_interval` (default 24
+        hours), fixed by the session ID. Refreshing it on every sweep would not keep it valid
+        until the next one.
 
         **Processing**: Candidates are read in pages of `page_size` and refreshed one at a time
         using each session's stored refresh token. Newly issued tokens are encrypted before they
@@ -5295,8 +5299,10 @@ components:
           format: duration
           description: |
             ISO 8601 duration. Sessions whose access token expires within this duration from the
-            start of the sweep are refreshed. Only day, hour, minute, and second components are
-            accepted (`P[nD][T[nH][nM][n[.f]S]]`); year, month, and week components are rejected.
+            start of the sweep are refreshed, except sessions whose access token lived shorter than
+            this duration and were refreshed within their keep-alive interval. Only day, hour,
+            minute, and second components are accepted (`P[nD][T[nH][nM][n[.f]S]]`); year, month,
+            and week components are rejected.
             Must be greater than zero. Defaults to the server-configured
             `token_refresh.lookahead_duration` (default 5 minutes).
           pattern: '^P(?!$)(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+(?:\.\d+)?S)?)?$'

@@ -16,6 +16,41 @@ type SessionExpiryCursor struct {
 	ID                   id.SessionID
 }
 
+// SessionSweepSelection fixes which sessions one admin sweep evaluates.
+//
+// A session is selected when its access token expires at or before Threshold. A session whose
+// stored access token lived shorter than Lookahead (from UpdatedAt, the time of its last token
+// write, to its expiry) expires inside every run's window, so refreshing it on every run does
+// not keep it valid. Such a session is selected only when its last token write is at least its
+// keep-alive interval before Now. That interval lies between half of KeepAlive and KeepAlive,
+// fixed by the last byte of the session ID, so sessions refreshed in the same run come due in
+// different runs.
+type SessionSweepSelection struct {
+	Now       time.Time
+	Threshold time.Time
+	Lookahead time.Duration
+	KeepAlive time.Duration
+}
+
+// Includes reports whether the sweep evaluates session.
+func (s SessionSweepSelection) Includes(session *UserSession) bool {
+	if !session.AccessTokenExpiresBy(s.Threshold) {
+		return false
+	}
+	if session.AccessTokenExpiresAt.Sub(session.UpdatedAt) >= s.Lookahead {
+		return true
+	}
+	return !session.UpdatedAt.After(s.Now.Add(-s.KeepAliveFor(session.ID)))
+}
+
+// KeepAliveFor returns the keep-alive interval of one session: KeepAlive less KeepAlive*b/512,
+// where b is the last byte of the session ID, in whole microseconds. The PostgreSQL adapter
+// computes the same value.
+func (s SessionSweepSelection) KeepAliveFor(sessionID id.SessionID) time.Duration {
+	keepAlive := s.KeepAlive.Microseconds()
+	return time.Duration(keepAlive-keepAlive*int64(sessionID[15])/512) * time.Microsecond
+}
+
 // AccessExpiryClass places a session's access-token expiry relative to a threshold.
 type AccessExpiryClass string
 

@@ -17,7 +17,7 @@ The time of each session's last token write is already stored. `user_sessions.up
 - The sweep fixes one `SessionSweepSelection` at its start. It holds `Now`, `Threshold` (`Now` plus the lookahead), the request's lookahead, and `token_refresh.sweep.keep_alive_interval` (default `24h`).
 - A due session whose current access token lived shorter than the lookahead (`access_token_expires_at - updated_at < lookahead`) is selected only when `updated_at <= Now - keepAlive(session)`. Every other due session is selected as before.
 - `keepAlive(session)` is `K - K * b / 512` in whole microseconds, where `K` is the configured interval and `b` is the last byte of the session UUID. Each session's interval lies between half and the full interval. Sessions refreshed in one run therefore come due in different runs, and no session waits longer than the configured interval.
-- The PostgreSQL query applies the rule. `SessionSweepSelection.Includes` states the same rule for the in-memory adapter, the dry run, and the locked re-check. A session that another refresh renewed after it was listed is counted as skipped.
+- The PostgreSQL query applies the rule. `SessionSweepSelection.Includes` states the same rule for the dry run and the locked re-check. A session that another refresh renewed after it was listed is counted as skipped.
 - `UserSessionExpiryRepository.ListExpiringSessions` takes the selection instead of a bare threshold. There is no migration and no Admin API change.
 
 ## Consequences

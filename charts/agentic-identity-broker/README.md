@@ -276,6 +276,7 @@ The bootstrap's `plugins.aib_bearer_token_file.path` then names `/var/run/secret
 | `broker.tokenRefresh.lookaheadDuration` | String (Go duration): refresh before expiry; set below each provider access-token lifetime. | `"5m"` |
 | `broker.tokenRefresh.backgroundWorkers` | Integer (1–20): concurrent refreshes per replica. The 20-worker cap reserves 5 of 25 pooled database connections. | `10` |
 | `broker.tokenRefresh.sweep.defaultPageSize` | Integer (1–1000): default sessions per page for the externally triggered admin sweep. | `100` |
+| `broker.tokenRefresh.sweep.keepAliveInterval` | String (Go duration): longest time the admin sweep leaves a session unrefreshed whose access token lived shorter than the sweep lookahead. Each such session comes due after half to the full interval, fixed by its ID. | `"24h"` |
 | `broker.tokenRefresh.healthMetrics.enabled` | Boolean: publish the `oauth2session.sessions{service_id,expiry,refreshable}` gauge when telemetry metrics are enabled. Each replica runs one grouped count query per metric export cycle. | `true` |
 | `broker.tokenRefresh.healthMetrics.queryTimeout` | String (Go duration): timeout of the per-export health count query; a slower query reports no data for that cycle. | `"5s"` |
 | `broker.telemetry.serviceName` | Service name reported in every telemetry signal | `agentic-identity-broker` |
@@ -578,7 +579,7 @@ The chart only sends the request. It has no identity model of its own: you suppl
 | `sessionSweep.activeDeadlineSeconds` | Hard cap on one Job; must exceed `timeoutSeconds` | `2100` |
 | `sessionSweep.backoffLimit` | Retries of a failed Job; `activeDeadlineSeconds` covers all attempts | `0` |
 | `sessionSweep.timeoutSeconds` | Request timeout | `1800` |
-| `sessionSweep.lookaheadDuration` | ISO 8601 lookahead (days, hours, minutes, seconds). Cover one interval plus a missed run; stay shorter than the shortest provider access-token lifetime | `PT2H` |
+| `sessionSweep.lookaheadDuration` | ISO 8601 lookahead (days, hours, minutes, seconds). Cover one interval plus a missed run. Sessions whose access tokens live shorter than it are refreshed once per `broker.tokenRefresh.sweep.keepAliveInterval` | `PT2H` |
 | `sessionSweep.dryRun` | Classify candidates without refreshing | `false` |
 | `sessionSweep.pageSize` | Optional `page_size` (1–1000); `null` uses `broker.tokenRefresh.sweep.defaultPageSize` | `null` |
 | `sessionSweep.url` | Target URL; empty targets this release's admin Service, `http://<fullname>.<namespace>.svc:<service.ports.admin>` | `""` |

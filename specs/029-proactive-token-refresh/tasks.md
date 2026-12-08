@@ -176,12 +176,12 @@ description: "Task list for proactive token refresh"
 ### Tests for the amendment
 
 - [X] T071 [US3] Add US3-S6 and US3-S7 to `tests/e2e/proactive_token_refresh_test.go`. Confirm both fail semantically on the counts before T074. Add `DueGitHubSessionForPrincipal` to `tests/e2e/fixtures/sessions.go` and make `ExpiredGitHubSessionForPrincipal` a one-hour token, so earlier sweep fixtures keep modelling tokens that lived longer than their lookahead.
-- [X] T072 [P] [US3] Add `SessionSweepSelection` cases to `internal/domain/storage/user_session_test.go`, E9 to `internal/adapters/storage/postgres/user_session_test.go`, and a keep-alive case to `internal/adapters/storage/memory/user_session_test.go`. Wrap older threshold-only calls in `expiryOnly`.
+- [X] T072 [P] [US3] Add `SessionSweepSelection` cases to `internal/domain/storage/user_session_test.go`, and E9 to `internal/adapters/storage/postgres/user_session_test.go`. Wrap older threshold-only calls in `expiryOnly`.
 - [X] T073 [P] [US3] In `internal/domain/oauth2session/sweep_test.go`, assert the selection the sweep passes and add a locked re-check case for a short-lived session renewed after listing. Replay the moved row in `TestSessionSweepEvaluatesMovedSessionOnce`, because a row renewed by the sweep can no longer re-enter it.
 
 ### Implementation for the amendment
 
-- [X] T074 [US3] Add `SessionSweepSelection` to `internal/domain/storage/user_session.go`, pass it through `UserSessionExpiryRepository.ListExpiringSessions`, and apply it in both adapters, the dry run, and the locked re-check (`refreshDue` in `internal/domain/oauth2session/service.go`).
+- [X] T074 [US3] Add `SessionSweepSelection` to `internal/domain/storage/user_session.go`, pass it through `UserSessionExpiryRepository.ListExpiringSessions`, and apply it in the PostgreSQL adapter, the test fakes, the dry run, and the locked re-check (`refreshDue` in `internal/domain/oauth2session/service.go`).
 - [X] T075 [US3] Add `token_refresh.sweep.keep_alive_interval` (default `24h`, `> 0`) to `internal/ports/config.go`, `internal/config/loader.go`, `internal/config/validator.go`, `cmd/agentic-identity-broker/root.go`, `oauth2session.Config`, the chart (`broker.tokenRefresh.sweep.keepAliveInterval`), and their tests.
 - [X] T076 [P] [US3] Update `docs/configuration.md`, `docs/operations/session-sweep.md`, `ARCHITECTURE.md`, the sweep descriptions in `api/admin/openapi.yaml`, `examples/config/third-party-oauth2.yaml`, the chart README, and spec 053.
 

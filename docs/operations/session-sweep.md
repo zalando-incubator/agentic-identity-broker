@@ -6,7 +6,9 @@ If the access token is still valid, the broker returns it without waiting for a 
 
 If the access token has expired, the exchange waits for an on-demand refresh before responding. If the refresh succeeds, the broker updates the existing session and returns the new token. An absent refresh token, or one the provider has already rejected, requires the user to reconnect. A provider response with 4xx `invalid_grant` (other than `429`) also requires reconnection, and the broker records it as a rejection. Other provider errors, including `429` and `5xx`, return `server_error` without requiring user reconnection. The broker does not return the expired access token as a fallback.
 
-A sweep selects all sessions due within the lookahead window, including sessions with active exchanges. It also reaches inactive sessions that do not trigger background refresh. Sessions without a recorded access-token expiry are not included. The broker itself does not schedule sweeps. Run them on demand, enable the [chart-managed schedule](#use-the-chart-managed-schedule), or schedule them with another external job.
+A sweep selects all sessions due within the lookahead window, including sessions with active exchanges. It also reaches inactive sessions that do not trigger background refresh. Sessions without a recorded access-token expiry are not included.
+
+A session whose access token lived shorter than the lookahead, from its last refresh to its expiry, would be due again on every run, and a refresh would not keep it valid until the next one. The sweep refreshes such a session only when its last refresh is older than its share of `token_refresh.sweep.keep_alive_interval` (default `24h`). Each session's share lies between half and the full interval and is fixed by its ID, so sessions refreshed in one run come due in different runs. This keeps the refresh token in use; exchanges refresh the access token when they need it. The broker itself does not schedule sweeps. Run them on demand, enable the [chart-managed schedule](#use-the-chart-managed-schedule), or schedule them with another external job.
 
 ## Before you run a sweep
 
@@ -65,9 +67,9 @@ If you get `403`, check the proxy URL, Host header, and browser origin. If you g
 Choose the schedule and lookahead together:
 
 - The lookahead must cover the schedule interval plus a margin for one missed or late run. Otherwise, inactive sessions can expire between runs and wait for an on-demand refresh.
-- The lookahead should be shorter than the shortest access-token lifetime that your providers issue. A token refreshed by one run expires within the next run's window when the lookahead is longer, so every run refreshes every session of that provider. This adds provider calls and locked-session load but does not break sessions.
+- Access tokens that live shorter than the lookahead are refreshed once per keep-alive interval instead of on every run. Set `token_refresh.sweep.keep_alive_interval` below the shortest time after which your providers expire an unused refresh token.
 
-For example, an hourly schedule with a two-hour lookahead (`PT2H`) suits providers that issue access tokens valid for more than two hours. Allow for provider latency and the number of sessions due when you set timeouts, and keep the Job deadline above the request timeout.
+For example, an hourly schedule with a two-hour lookahead (`PT2H`) keeps access tokens valid for more than two hours fresh between runs. Sessions with one-hour or shorter tokens are refreshed about once a day and by the exchanges that use them. Allow for provider latency and the number of sessions due when you set timeouts, and keep the Job deadline above the request timeout.
 
 ### Use the chart-managed schedule
 

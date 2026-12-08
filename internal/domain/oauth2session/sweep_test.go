@@ -33,6 +33,7 @@ import (
 
 type sweepListCall struct {
 	threshold time.Time
+	selection storage.SessionSweepSelection
 	cursor    storage.SessionExpiryCursor
 	limit     int
 }
@@ -41,15 +42,15 @@ type observedSweepExpiry struct {
 	base      ports.UserSessionExpiryRepository
 	calls     []sweepListCall
 	afterList func(int, []*storage.UserSession)
-	list      func(context.Context, time.Time, storage.SessionExpiryCursor, int) ([]*storage.UserSession, error)
+	list      func(context.Context, storage.SessionSweepSelection, storage.SessionExpiryCursor, int) ([]*storage.UserSession, error)
 }
 
-func (r *observedSweepExpiry) ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error) {
-	r.calls = append(r.calls, sweepListCall{threshold, cursor, limit})
+func (r *observedSweepExpiry) ListExpiringSessions(ctx context.Context, selection storage.SessionSweepSelection, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error) {
+	r.calls = append(r.calls, sweepListCall{selection.Threshold, selection, cursor, limit})
 	if r.list != nil {
-		return r.list(ctx, threshold, cursor, limit)
+		return r.list(ctx, selection, cursor, limit)
 	}
-	rows, err := r.base.ListExpiringSessions(ctx, threshold, cursor, limit)
+	rows, err := r.base.ListExpiringSessions(ctx, selection, cursor, limit)
 	if err == nil && r.afterList != nil {
 		r.afterList(len(r.calls), rows)
 	}
@@ -201,9 +202,10 @@ func TestSessionSweepRequestBoundsAndConfiguredDefaults(t *testing.T) {
 		config    oauth2session.Config
 		lookahead time.Duration
 		pageSize  int
+		keepAlive time.Duration
 	}{
-		{"built-in defaults", oauth2session.DefaultConfig(), 5 * time.Minute, 100},
-		{"configured defaults", oauth2session.Config{RefreshLookahead: 17 * time.Minute, SweepDefaultPageSize: 7}, 17 * time.Minute, 7},
+		{"built-in defaults", oauth2session.DefaultConfig(), 5 * time.Minute, 100, 24 * time.Hour},
+		{"configured defaults", oauth2session.Config{RefreshLookahead: 17 * time.Minute, SweepDefaultPageSize: 7, SweepKeepAliveInterval: 6 * time.Hour}, 17 * time.Minute, 7, 6 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSweepFixture(t)
@@ -219,6 +221,9 @@ func TestSessionSweepRequestBoundsAndConfiguredDefaults(t *testing.T) {
 			assert.Equal(t, storage.SessionExpiryCursor{}, call.cursor)
 			assert.False(t, call.threshold.Before(before.Add(tc.lookahead)))
 			assert.False(t, call.threshold.After(after.Add(tc.lookahead)))
+			assert.Equal(t, call.selection.Now.Add(tc.lookahead), call.selection.Threshold)
+			assert.Equal(t, tc.lookahead, call.selection.Lookahead)
+			assert.Equal(t, tc.keepAlive, call.selection.KeepAlive)
 		})
 	}
 }
@@ -362,6 +367,48 @@ func TestSessionSweepLockedRefreshUsesOriginalCutoff(t *testing.T) {
 	})
 }
 
+func TestSessionSweepLockedRecheckSkipsRenewedShortLivedSession(t *testing.T) {
+	f := newSweepFixture(t)
+	var upstreamCalls atomic.Int32
+	f.provider(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamCalls.Add(1)
+		sweepSuccess(w)
+	})
+	// A 15-minute token last written two days ago is due for its keep-alive refresh.
+	written := time.Now().Add(-48 * time.Hour)
+	stale := written.Add(15 * time.Minute)
+	original := f.seed(1, &stale, nil, true)
+	_, err := f.repo.WithLockedSession(context.Background(), original.Principal, original.ServiceID, func(_ context.Context, current *storage.UserSession) (bool, error) {
+		current.UpdatedAt = written
+		return true, nil
+	})
+	require.NoError(t, err)
+	var renewedExpiry time.Time
+	f.expiry.afterList = func(call int, rows []*storage.UserSession) {
+		if call != 1 {
+			return
+		}
+		require.Len(t, rows, 1)
+		// An exchange refreshes it after the page was read: a new 15-minute token, still inside the window.
+		_, err := f.repo.WithLockedSession(context.Background(), original.Principal, original.ServiceID, func(_ context.Context, current *storage.UserSession) (bool, error) {
+			current.UpdatedAt = time.Now()
+			renewedExpiry = current.UpdatedAt.Add(15 * time.Minute)
+			current.AccessTokenExpiresAt = &renewedExpiry
+			return true, nil
+		})
+		require.NoError(t, err)
+	}
+
+	result, err := f.sweeper().Sweep(context.Background(), oauth2session.SweepRequest{Lookahead: 2 * time.Hour})
+	require.NoError(t, err)
+	assertSweepCounts(t, result, 0, 1, 0, false)
+	assert.Zero(t, upstreamCalls.Load(), "the locked re-check applies the keep-alive interval to the renewed row")
+	persisted, err := f.repo.Get(context.Background(), original.ID)
+	require.NoError(t, err)
+	assert.Equal(t, original.EncryptedAccessToken, persisted.EncryptedAccessToken)
+	assert.Equal(t, renewedExpiry, *persisted.AccessTokenExpiresAt)
+}
+
 func TestSessionSweepContinuesAfterZeroExpiryCandidate(t *testing.T) {
 	for _, dryRun := range []bool{true, false} {
 		t.Run(fmt.Sprintf("dry_run=%t", dryRun), func(t *testing.T) {
@@ -406,8 +453,24 @@ func TestSessionSweepEvaluatesMovedSessionOnce(t *testing.T) {
 		}
 	})
 	firstExpiry, secondExpiry := time.Now().Add(-time.Minute), time.Now().Add(time.Minute)
-	f.seed(1, &firstExpiry, nil, true)
-	f.seed(2, &secondExpiry, nil, true)
+	original := f.seed(1, &firstExpiry, nil, true)
+	second := f.seed(2, &secondExpiry, nil, true)
+	// The refreshed first row now expires inside the window, but its 1h token is shorter than the
+	// lookahead and was just written, so the keep-alive rule leaves it out. Replay it as a
+	// repository that still returned it would, to exercise the visited set.
+	f.expiry.list = func(ctx context.Context, _ storage.SessionSweepSelection, _ storage.SessionExpiryCursor, _ int) ([]*storage.UserSession, error) {
+		switch len(f.expiry.calls) {
+		case 1:
+			return []*storage.UserSession{original}, nil
+		case 2:
+			return []*storage.UserSession{second}, nil
+		case 3:
+			moved, err := f.repo.Get(ctx, sweepSessionID(1))
+			return []*storage.UserSession{moved}, err
+		default:
+			return nil, nil
+		}
+	}
 	result, err := f.sweeper().Sweep(context.Background(), oauth2session.SweepRequest{Lookahead: 90 * time.Minute, PageSize: 1})
 	require.NoError(t, err)
 	assertSweepCounts(t, result, 2, 0, 0, false)
@@ -433,7 +496,7 @@ func TestSessionSweepDryRunSkipsMovedCandidateID(t *testing.T) {
 	second := f.seed(2, &secondExpiry, nil, true)
 	moved := *first
 	moved.AccessTokenExpiresAt = &movedExpiry
-	f.expiry.list = func(_ context.Context, _ time.Time, _ storage.SessionExpiryCursor, _ int) ([]*storage.UserSession, error) {
+	f.expiry.list = func(_ context.Context, _ storage.SessionSweepSelection, _ storage.SessionExpiryCursor, _ int) ([]*storage.UserSession, error) {
 		switch len(f.expiry.calls) {
 		case 1:
 			return []*storage.UserSession{first}, nil
@@ -459,7 +522,7 @@ func TestSessionSweepDryRunSkippedCandidateIsNotCounted(t *testing.T) {
 	f := newSweepFixture(t)
 	later := time.Now().Add(time.Hour)
 	notDue := f.seed(1, &later, nil, true)
-	f.expiry.list = func(_ context.Context, _ time.Time, _ storage.SessionExpiryCursor, _ int) ([]*storage.UserSession, error) {
+	f.expiry.list = func(_ context.Context, _ storage.SessionSweepSelection, _ storage.SessionExpiryCursor, _ int) ([]*storage.UserSession, error) {
 		if len(f.expiry.calls) == 1 {
 			return []*storage.UserSession{notDue}, nil
 		}
@@ -478,7 +541,7 @@ func TestSessionSweepRejectsInvalidExpiryPages(t *testing.T) {
 			firstExpiry, secondExpiry := time.Now().Add(time.Minute), time.Now().Add(2*time.Minute)
 			first := f.seed(1, &firstExpiry, nil, true)
 			second := f.seed(2, &secondExpiry, nil, true)
-			f.expiry.list = func(_ context.Context, _ time.Time, _ storage.SessionExpiryCursor, _ int) ([]*storage.UserSession, error) {
+			f.expiry.list = func(_ context.Context, _ storage.SessionSweepSelection, _ storage.SessionExpiryCursor, _ int) ([]*storage.UserSession, error) {
 				switch name {
 				case "nil expiry":
 					invalid := *first
@@ -785,7 +848,7 @@ func TestSessionSweepRepositoryFailuresAbortInsteadOfMiscounting(t *testing.T) {
 			f.seed(2, &soon, nil, true)
 			failure := errors.New("session repository disconnected")
 			if tc.listFails {
-				f.expiry.list = func(context.Context, time.Time, storage.SessionExpiryCursor, int) ([]*storage.UserSession, error) {
+				f.expiry.list = func(context.Context, storage.SessionSweepSelection, storage.SessionExpiryCursor, int) ([]*storage.UserSession, error) {
 					return nil, storage.NewStorageError("ListExpiringSessions", storage.ErrorKindConnection, failure, "session repository unavailable")
 				}
 			} else if tc.providerRepo {

@@ -338,10 +338,7 @@ var _ = Describe("Session Metrics", func() {
 				now := time.Now()
 				principals := []string{fixtures.DefaultPrincipal().String(), fixtures.AnotherPrincipal().String(), fixtures.AdminPrincipal().String()}
 				for i, principal := range principals {
-					session := fixtures.GitHubSessionForPrincipal(principal)
-					expiry := now.Add(time.Duration(i+1) * time.Minute)
-					session.AccessTokenExpiresAt = &expiry
-					seed(session)
+					seed(fixtures.DueGitHubSessionForPrincipal(principal, now.Add(time.Duration(i+1)*time.Minute)))
 				}
 				release = upstream.WithTokenResponseGate()
 				boot()
@@ -388,9 +385,7 @@ var _ = Describe("Session Metrics", func() {
 			// US4-S1 from specs/053-session-auto-refresh/spec.md
 			It("counts sweep refreshes and failures under their service and failure detail", func() {
 				now := time.Now()
-				due := fixtures.GitHubSessionForPrincipal(fixtures.DefaultPrincipal().String())
-				soon := now.Add(2 * time.Minute)
-				due.AccessTokenExpiresAt = &soon
+				due := fixtures.DueGitHubSessionForPrincipal(fixtures.DefaultPrincipal().String(), now.Add(2*time.Minute))
 				seed(due, fixtures.ExpiredWithoutRefreshSession("norefresh@example.com", tickets, now))
 				boot()
 				Expect(sweepStatus(admin, fixtures.AdminPrincipal().String(), `{"lookahead_duration":"PT10M"}`)).To(Equal(http.StatusOK))
@@ -406,9 +401,7 @@ var _ = Describe("Session Metrics", func() {
 				service.CanonicalID = &canonicalID
 				Expect(store.Services().Update(ctx, service, nil)).To(Succeed())
 				now := time.Now()
-				due := fixtures.GitHubSessionForPrincipal(fixtures.DefaultPrincipal().String())
-				soon := now.Add(2 * time.Minute)
-				due.AccessTokenExpiresAt = &soon
+				due := fixtures.DueGitHubSessionForPrincipal(fixtures.DefaultPrincipal().String(), now.Add(2*time.Minute))
 				seed(due, fixtures.ExpiredWithoutRefreshSession("norefresh@example.com", tickets, now))
 				boot()
 				Expect(sweepStatus(admin, fixtures.AdminPrincipal().String(), `{"lookahead_duration":"PT10M"}`)).To(Equal(http.StatusOK))

@@ -362,14 +362,15 @@ type UserSessionRefreshRepository interface {
 // UserSessionExpiryRepository lists sessions due for a bounded admin sweep.
 // Sessions without a recorded access-token expiry are never returned.
 type UserSessionExpiryRepository interface {
-	// ListExpiringSessions returns at most limit ciphertext-only sessions with
-	// access_token_expires_at <= threshold, ordered by (expiry, ID).
+	// ListExpiringSessions returns at most limit ciphertext-only sessions that
+	// selection includes (storage.SessionSweepSelection.Includes) and whose refresh
+	// token the provider has not rejected, ordered by (expiry, ID).
 	// A cursor with a zero ID starts at the first row and must have a zero expiry.
 	// A cursor with an ID continues strictly after its (expiry, ID) tuple,
 	// including a zero expiry. limit must be in [1, 1000].
 	// No matches return an empty slice and no error. Failures return domain
 	// storage.StorageError values.
-	ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error)
+	ListExpiringSessions(ctx context.Context, selection storage.SessionSweepSelection, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error)
 }
 
 // UserSessionHealthRepository counts stored sessions for session-health metrics.

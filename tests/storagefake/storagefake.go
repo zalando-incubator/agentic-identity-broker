@@ -667,6 +667,6 @@ func (r *sessionRepository) WithLockedSession(ctx context.Context, principal id.
 }
 
 // ListExpiringSessions reports no sessions: proactive refresh has nothing to do in wiring tests.
-func (*sessionRepository) ListExpiringSessions(context.Context, time.Time, domstorage.SessionExpiryCursor, int) ([]*domstorage.UserSession, error) {
+func (*sessionRepository) ListExpiringSessions(context.Context, domstorage.SessionSweepSelection, domstorage.SessionExpiryCursor, int) ([]*domstorage.UserSession, error) {
 	return nil, nil
 }
