@@ -233,15 +233,17 @@ When the predicate of the first rule does not permit the gateway, the broker goe
 second rule. Two rules can trust the same issuer. `example:impersonation.rules.fall-through`
 
 A client assertion from an issuer that no rule trusts is a failed client authentication. The
-answer is `401 Unauthorized` with the error `invalid_client`. `example:impersonation.rules.untrusted-issuer`
+answer is [`401`](assert:impersonation.rules.untrusted-issuer "response.status") Unauthorized with the error
+[`invalid_client`](assert:impersonation.rules.untrusted-issuer "response.body.error"). `example:impersonation.rules.untrusted-issuer`
 
 A valid assertion for another client, `gateway-untrusted`, passes authentication but no predicate
-permits it. The answer is `403 Forbidden` with the error `access_denied` and the description
-`token exchange is not authorized`. `example:impersonation.rules.predicate-denies`
+permits it. The answer is [`403`](assert:impersonation.rules.predicate-denies "response.status") Forbidden with the error
+[`access_denied`](assert:impersonation.rules.predicate-denies "response.body.error") and the description
+[`token exchange is not authorized`](assert:impersonation.rules.predicate-denies "response.body.error_description"). `example:impersonation.rules.predicate-denies`
 
 A predicate that cannot be evaluated, for example because it reads a claim that the subject
-token does not have, is not a denial. The answer is `500 Internal Server Error` with the error
-`server_error` and no `error_uri`. `example:impersonation.rules.predicate-error`
+token does not have, is not a denial. The answer is [`500`](assert:impersonation.rules.predicate-error "response.status") Internal Server Error with the error
+[`server_error`](assert:impersonation.rules.predicate-error "response.body.error") and [no `error_uri`](assert:impersonation.rules.predicate-error "!('error_uri' in response.body)"). `example:impersonation.rules.predicate-error`
 
 The broker cannot validate a credential when it cannot fetch the key set of the issuer. Such a
 rule does not match. If a later rule trusts the same issuer through a key set that the broker
@@ -279,10 +281,11 @@ Cache-Control: no-store
 }
 ```
 
-The error is `invalid_grant` with status `400`, not `access_denied`. Nothing is forbidden for the
+The error is [`invalid_grant`](assert:impersonation.delegation.missing "response.body.error") with status
+[`400`](assert:impersonation.delegation.missing "response.status"), not `access_denied`. Nothing is forbidden for the
 gateway: the user's grant to the agent is missing, and the user can repair that. This is how the
 token endpoint reports an unusable grant under RFC 6749, and a gateway recognizes the case by
-`error_uri`. The answer has no `WWW-Authenticate` header. `error_uri` is the broker's consent page
+`error_uri`. The answer has [no `WWW-Authenticate` header](assert:impersonation.delegation.missing "!('www-authenticate' in response.headers)"). `error_uri` is the broker's consent page
 for the agent. The gateway can show the link to the user and repeat the request after the user
 consented. A user whose UserGrant has expired gets the identical answer, so the response does not
 reveal that a grant once existed. `example:impersonation.delegation.expired`

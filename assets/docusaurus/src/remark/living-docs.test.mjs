@@ -78,3 +78,40 @@ test('plugin replaces markers and example blocks, and leaves other code alone', 
   assert.equal(JSON.parse(attributes(tree.children[1]).exchange).response.status, 200);
   assert.equal(tree.children[2].type, 'code');
 });
+
+test('plugin turns assert links into checked values', () => {
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'living-docs-'));
+  fs.mkdirSync(path.join(repoRoot, 'tests/e2e'), {recursive: true});
+  fs.writeFileSync(path.join(repoRoot, 'tests/e2e/agents_test.go'), 'package e2e_test\n\nIt("creates", example("agents.create"), func() {})\n');
+  const statusFile = path.join(repoRoot, 'status.json');
+  fs.writeFileSync(statusFile, JSON.stringify({'agents.create': 'stale', 'agents.create#response.status': 'passed'}));
+  const link = (url, title) => ({type: 'link', url, title, children: [{type: 'text', value: '201'}]});
+  const tree = {
+    type: 'root',
+    children: [
+      {
+        type: 'paragraph',
+        children: [
+          link('assert:agents.create', 'response.status'),
+          link('assert:agents.create', 'response.body.id'),
+          link('https://example.test', 'response.status'),
+        ],
+      },
+    ],
+  };
+  livingDocs({repoRoot, testDirs: 'tests', statusFile, sourceUrl: (file, line) => `https://example.test/${file}#L${line}`})(tree);
+
+  const [checked, stale, plain] = tree.children[0].children;
+  const attributes = (node) => Object.fromEntries(node.attributes.map((a) => [a.name, a.value]));
+  assert.equal(checked.name, 'CheckedValue');
+  assert.deepEqual(checked.children, [{type: 'text', value: '201'}]);
+  assert.deepEqual(attributes(checked), {
+    example: 'agents.create',
+    verdict: 'passed',
+    href: 'https://example.test/tests/e2e/agents_test.go#L3',
+    test: 'e2e',
+    expression: 'response.status',
+  });
+  assert.equal(attributes(stale).verdict, 'stale');
+  assert.equal(plain.type, 'link');
+});

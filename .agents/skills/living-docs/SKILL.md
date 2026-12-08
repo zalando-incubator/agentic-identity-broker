@@ -78,6 +78,36 @@ HTTP/1.1 200 OK
 }
 ```
 
+### Values in prose (pilot)
+
+A sentence can state one value and have it checked. Write the value as a link:
+
+```markdown
+The answer is [`403`](assert:impersonation.rules.predicate-denies "response.status") with the error
+[`access_denied`](assert:impersonation.rules.predicate-denies "response.body.error") and
+[no `error_uri`](assert:impersonation.rules.predicate-denies "!('error_uri' in response.body)").
+```
+
+The link target is `assert:` and the example ID. The link title is a CEL expression. Use single
+quotes for strings in the expression, or write the title in single quotes.
+
+- The check passes when the expression yields the link text. Backticks in the text do not count.
+- An expression that yields `true` passes with any text except `false`. Use this for a sentence
+  such as "has no `error_uri`".
+- The expression reads one recorded exchange: `request.method`, `request.path`, `request.query`,
+  `request.headers`, `request.body`, `response.status`, `response.headers`, `response.body`.
+  Header names are lower case. A JSON or form body is an object; any other body is a string.
+- `jwt(token)` returns the claims of a compact JWT, for example
+  `jwt(response.body.access_token).sub`.
+- When the page has an exchange block for the same example, the expression reads the exchange
+  that the closest block matches. Without a block, the check passes when any exchange of the
+  example yields the value.
+- The example needs recorded exchanges, so today the test must be a backend scenario in
+  `tests/e2e/`.
+
+Keep the example marker in the sentence. Use a value link for a value that a reader acts on:
+a status, an error code, a claim, a header. Do not link every word.
+
 ### Screens
 
 A page can show a screen with a maintained screenshot from `tests/e2e/screenshots/`. The browser

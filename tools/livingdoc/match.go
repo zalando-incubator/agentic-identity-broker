@@ -75,6 +75,9 @@ func checkClaim(claim Claim, records []evidence.Record) Result {
 	if !passed {
 		return Result{Claim: claim, Verdict: verdictNotRun, Detail: fmt.Sprintf("%s (%s)", records[0].Spec, records[0].Location)}
 	}
+	if claim.Assert != nil {
+		return checkAssert(claim, exchanges)
+	}
 	if claim.Exchange == nil {
 		return Result{Claim: claim, Verdict: verdictPassed}
 	}
@@ -95,6 +98,11 @@ func checkClaim(claim Claim, records []evidence.Record) Result {
 			Detail: fmt.Sprintf("no recorded exchange for %s %s", claim.Exchange.Method, claim.Exchange.Target)}
 	}
 	return Result{Claim: claim, Verdict: verdictStale, Detail: closest}
+}
+
+func matches(doc *DocExchange, recorded evidence.Exchange) bool {
+	want, got := align(canonicalDoc(doc), canonicalRecorded(recorded, doc))
+	return want == got
 }
 
 func undocumented(claims []Claim, records []evidence.Record) []string {
@@ -131,13 +139,20 @@ func failing(results []Result, strict bool) bool {
 
 var severity = map[string]int{verdictPassed: 0, verdictNotRun: 1, verdictUnbound: 2, verdictStale: 3, verdictFailed: 4}
 
-// status returns the worst verdict among the citations of each example.
+// status returns the worst verdict among the citations of each example, and
+// under "<example>#<expression>" the worst verdict of each value assertion.
 func status(results []Result) map[string]string {
 	worst := map[string]string{}
+	record := func(key, verdict string) {
+		current, seen := worst[key]
+		if !seen || severity[verdict] > severity[current] {
+			worst[key] = verdict
+		}
+	}
 	for _, result := range results {
-		current, seen := worst[result.Claim.Example]
-		if !seen || severity[result.Verdict] > severity[current] {
-			worst[result.Claim.Example] = result.Verdict
+		record(result.Claim.Example, result.Verdict)
+		if result.Claim.Assert != nil {
+			record(result.Claim.Example+"#"+result.Claim.Assert.Expr, result.Verdict)
 		}
 	}
 	return worst

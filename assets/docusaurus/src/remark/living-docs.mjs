@@ -2,7 +2,8 @@
 //
 // It turns `example:<id>` inline markers into badges that link to the bound
 // acceptance scenario, and fenced http blocks with example="<id>" into
-// HttpExchange components. The checker in tools/livingdoc reads the same
+// HttpExchange components, and `[value](assert:<id> "<expression>")` links into
+// CheckedValue components. The checker in tools/livingdoc reads the same
 // Markdown; this plugin only changes how the site presents it.
 
 import fs from 'node:fs';
@@ -10,6 +11,7 @@ import path from 'node:path';
 
 const MARKER = /^example:([A-Za-z0-9._-]+)$/;
 const BINDING = /(?:\bexample\(|livingdoc\.Example\(|evidence\.ForTest\(\s*\w+\s*,\s*)"([^"]+)"\)/g;
+const ASSERT_LINK = /^assert:([A-Za-z0-9._-]+)$/;
 const EXAMPLE_ATTR = /\bexample="([^"]+)"/;
 const STATUS_LINE = /^HTTP\/\d(?:\.\d)? (\d{3})\s*(.*)$/;
 const REQUEST_LINE = /^([A-Z]+) (\S+)(?: HTTP\/\d(?:\.\d)?)?$/;
@@ -89,10 +91,11 @@ export default function livingDocs({repoRoot, testDirs = ['tests', 'internal', '
   return (tree) => {
     const bindings = findBindings(repoRoot, testDirs);
     const status = statusFile && fs.existsSync(statusFile) ? JSON.parse(fs.readFileSync(statusFile, 'utf8')) : {};
-    const badgeAttributes = (example) => {
+    const badgeAttributes = (example, expression) => {
       const binding = bindings[example];
       const attributes = [attribute('example', example)];
-      if (status[example]) attributes.push(attribute('verdict', status[example]));
+      const verdict = expression === undefined ? status[example] : status[`${example}#${expression}`] ?? status[example];
+      if (verdict) attributes.push(attribute('verdict', verdict));
       if (binding) {
         attributes.push(attribute('href', sourceUrl(binding.file, binding.line)));
         attributes.push(attribute('test', binding.test));
@@ -108,6 +111,17 @@ export default function livingDocs({repoRoot, testDirs = ['tests', 'internal', '
             name: 'ExampleBadge',
             attributes: badgeAttributes(marker[1]),
             children: [],
+          };
+          return;
+        }
+        const assertion = child.type === 'link' && ASSERT_LINK.exec(child.url ?? '');
+        if (assertion) {
+          const expression = child.title ?? '';
+          node.children[index] = {
+            type: 'mdxJsxTextElement',
+            name: 'CheckedValue',
+            attributes: [...badgeAttributes(assertion[1], expression), attribute('expression', expression)],
+            children: child.children,
           };
           return;
         }

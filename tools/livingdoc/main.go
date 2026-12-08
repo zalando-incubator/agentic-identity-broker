@@ -92,7 +92,9 @@ func render(results []Result, uncited []string) string {
 	for _, result := range results {
 		counts[result.Verdict]++
 		shows := "claim"
-		if result.Claim.Exchange != nil {
+		if result.Claim.Assert != nil {
+			shows = fmt.Sprintf("%s = `%s`", result.Claim.Assert.Text, strings.ReplaceAll(result.Claim.Assert.Expr, "|", "\\|"))
+		} else if result.Claim.Exchange != nil {
 			shows = fmt.Sprintf("`%s %s` → %d", result.Claim.Exchange.Method, result.Claim.Exchange.Target, result.Claim.Exchange.Status)
 		}
 		fmt.Fprintf(&out, "| %s | %d | `%s` | %s | %s | %s |\n", result.Claim.Page, result.Claim.Line, result.Claim.Example, shows, result.Kind, result.Verdict)

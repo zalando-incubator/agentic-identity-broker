@@ -29,6 +29,35 @@ a.badge:hover {
   filter: brightness(0.85);
 }
 
+.value {
+  border-bottom: 2px solid currentColor;
+  border-radius: 2px;
+  color: inherit;
+  padding: 0 0.15em;
+}
+
+a.value:hover {
+  color: inherit;
+  filter: brightness(0.92);
+  text-decoration: none;
+}
+
+.valuePassed {
+  background: var(--ifm-color-success-contrast-background);
+  border-bottom-color: var(--ifm-color-success);
+}
+
+.valueFailed {
+  background: var(--ifm-color-danger-contrast-background);
+  border-bottom-color: var(--ifm-color-danger);
+  text-decoration: line-through;
+}
+
+.valueNeutral {
+  border-bottom-color: var(--ifm-color-emphasis-400);
+  border-bottom-style: dashed;
+}
+
 .passed {
   background: var(--ifm-color-success-contrast-background);
   color: var(--ifm-color-success-contrast-foreground);
