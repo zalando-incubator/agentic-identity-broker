@@ -4,6 +4,14 @@ The end-user API serves OAuth2 authorization, token, and metadata requests. The 
 
 When token exchange is configured, it also serves the AuthZEN delegation PDP. See [AuthZEN Delegation Evaluation](authzen-evaluation.md).
 
+## Authorization Redirect URIs
+
+For an opaque Agent, an HTTPS callback registration may use `*` within one or more subdomain labels. A wildcard matches characters in one label only; it does not match a dot. Keep the public suffix and effective registrable domain literal. The scheme, port, path, and query must match the registration.
+
+For example, an Agent may register `https://preview*.app-*.example.com/api/oidc/callback`. The request may use the concrete URI `https://preview-pr-123.app-test.example.com/api/oidc/callback`. The broker redirects only to that concrete request URI and preserves its `state`.
+
+This wildcard rule applies only to opaque Agent callbacks. CIMD document web callbacks remain exact-match-only. Private-use callbacks remain byte-for-byte exact and retain their Agent allowlist requirements. Loopback HTTP port matching is unchanged.
+
 ## CIMD Client Authentication
 
 In local or hybrid mode with CIMD enabled, a pre-registered CIMD client can authenticate at the token endpoint with `private_key_jwt`. The client signs a short-lived assertion with a key from its metadata document. The broker requires a fresh assertion for each authorization-code exchange and refresh request.
@@ -157,6 +165,17 @@ Content-Type: application/json
 A detection failure returns `503 service_unavailable`. `GET /api/approvals` authenticates only the client assertion and is unaffected.
 
 The [configuration reference](../configuration.md#subject-categories-and-self-agent-issuance), [concepts](../concepts/token-exchange.md#agent-subject-boundary), [field reference](../reference/token-exchange.md#agent-subject-boundary) and [example configurations](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/README.md#impersonation-agent-subjectyaml--signed-self-agent-issuance) describe the same contract.
+## Incremental Service Authorization
+
+API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical-id-or-UUID>`. The [incremental authorization guide](../guides/incremental-authorization.md) describes the flows, and [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.
+
+- `GET /oauth2/authorize` accepts virtual scopes. They are exempt from the agent's `allowed_scopes` and make each named service required for that request. Malformed, unknown or ineligible service scopes redirect with `invalid_scope`. An unsatisfied service redirects to consent; unverifiable usability of a selected service redirects with `temporarily_unavailable`. A service the grant does not select redirects to consent even when its usability is unverifiable. After Save, the server-built continuation carries the same `session_token`, which the endpoint revalidates before issuing a code or redirecting upstream. Empty or repeated `session_token` values, or forged, malformed, expired or request/principal/agent-mismatched context, return `302 access_denied` with `authorization session is invalid or expired`; a valid JWE with reassigned binding returns `302 invalid_scope` with `requested service scope is not permitted`. Redirect validation runs first; errors use only the registered callback and request state (omitted if absent), never forwarding JWE or PKCE material.
+- Consent agent-detail (`GET /api/consent/agents/{agent-id}`) and grant submission (`POST /api/consent/agents/{agent-id}/grants`) reject empty or repeated `session_token` query values with `400 invalid_token`, before grant mutation. Only an absent parameter denotes standalone consent management; malformed, expired and mismatched tokens retain their existing errors.
+- `GET /api/consent/agents/{agent-id}` always returns `requested_service_ids` and `requested_service_coverage`. Coverage lists the service's display name and optional icon, its required scopes, baseline usability and every covering permission set with its supplied required scopes and usability (`usable`, `missing`, `unusable` or `unavailable`). A covering permission set is one the service's coverage accepts as the only selection; a set whose scopes leave nothing under the agent's requirement is not listed.
+- `POST /api/consent/agents/{agent-id}/grants` returns `400 requested service not satisfied` without writing the grant when a requested service is not selected, lacks required-scope coverage or has no usable session.
+- `POST /oauth2/token`: recoverable token-exchange errors include `scope` when the agent may request the service. Local responses and JWT `scope` claims include granted virtual scopes. Refresh never widens: adding a scope returns `invalid_scope`. Narrowing applies to the access token only; the refresh token keeps its original scope. A virtual scope the refresh names is checked again: one that is no longer satisfied returns `invalid_scope`, and unverifiable usability of a selected service returns `server_error`. A named service the grant no longer selects returns `invalid_scope` even when its usability is unverifiable. None of these rotate the refresh token. Proxy refresh validates broker-prefixed syntax, current service existence and agent eligibility before forwarding: `400 invalid_scope` (`requested service scope is not permitted`) or lookup-failure `500 server_error` makes no upstream call. Valid virtual scopes are removed; ordinary-only requests add no lookup, and upstream response/rotation remain unchanged. No session-usability or grant-coverage check runs.
+- `POST /oauth2/token` impersonation (local mode): virtual scopes are exempt from the target's `allowed_scopes`. After the human consent check, a human subject's virtual scope must name an existing, eligible service covered by the subject's grant; otherwise `400 invalid_scope`, or `500 server_error` when lookup or usability cannot be verified. A covered service without a usable session fails the consent check first, with `400 invalid_grant` and the consent `error_uri`. An agent subject with a virtual scope returns `400 invalid_scope` (`service scopes require a user authorization`).
+- `GET /api/third-party/sessions/{service}` returns the service, the caller's session (or `null`) and the caller's dependent agents for a canonical ID or UUID, and `404` for an unknown service.
 
 ## Service Icons
 

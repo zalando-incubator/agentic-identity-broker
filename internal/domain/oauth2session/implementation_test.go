@@ -204,7 +204,7 @@ func TestImplementation_StateTokenValidation_ServiceIDMismatch(t *testing.T) {
 
 	// Try to validate with service2 (wrong service)
 	_, err = service.ValidateStateToken(t.Context(), result.StateToken, principal, serviceID2)
-	assert.Error(t, err, "should return error on service ID mismatch")
+	require.Error(t, err, "should return error on service ID mismatch")
 	assert.Contains(t, err.Error(), "service_id mismatch", "error should indicate service ID mismatch")
 }
 
@@ -216,7 +216,7 @@ func TestImplementation_StateTokenValidation_InvalidToken(t *testing.T) {
 
 	// Try to validate invalid token
 	_, err := service.ValidateStateToken(t.Context(), "invalid-token-xyz", principal, serviceID)
-	assert.Error(t, err, "should return error for invalid token")
+	require.Error(t, err, "should return error for invalid token")
 	assert.ErrorIs(t, err, oauth2session.ErrInvalidStateToken, "should return ErrInvalidStateToken")
 }
 
@@ -230,7 +230,7 @@ func TestImplementation_InitiateOAuth2Flow_ServiceNotFound(t *testing.T) {
 
 	result, err := service.InitiateOAuth2Flow(ctx, principal, serviceID, redirectURI)
 
-	assert.Error(t, err, "should return error for non-existent service")
+	require.Error(t, err, "should return error for non-existent service")
 	assert.Nil(t, result, "result should be nil on error")
 	assert.ErrorIs(t, err, oauth2session.ErrServiceNotFound)
 }

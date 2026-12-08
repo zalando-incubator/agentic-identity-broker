@@ -191,7 +191,7 @@ func (a *OPAAuthorizer) evaluateQuery(ctx, evalCtx context.Context, input OPAInp
 		traceDecision(ctx, input, "deny", "error", durationMS)
 		a.logAudit(ctx, "deny", nil, durationMS, input, "error")
 		a.logger.ErrorContext(ctx, "opa evaluation error — denying", "error_kind", "evaluation_failed", "duration_ms", durationMS)
-		return &OPADecision{Action: "deny", Reasons: []string{"policy evaluation error"}}, nil
+		return &OPADecision{Action: "deny", Reasons: []string{"policy evaluation error"}}, nil //nolint:nilerr // an evaluation failure is a deny decision (fail closed)
 	}
 
 	// Empty ResultSet means the rule is undefined — deny unconditionally to fail closed.

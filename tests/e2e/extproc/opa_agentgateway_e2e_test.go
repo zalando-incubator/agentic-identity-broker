@@ -146,10 +146,10 @@ var _ = Describe("OPA Authorization via Agentgateway", Ordered, func() {
 		ctx, cancel = context.WithCancel(context.Background())
 		DeferCleanup(func() {
 			if mcpClient != nil {
-				mcpClient.Close() //nolint:errcheck
+				mcpClient.Close() //nolint:errcheck // test cleanup
 			}
 			if mcpHTTPServer != nil {
-				mcpHTTPServer.Close() //nolint:errcheck
+				mcpHTTPServer.Close() //nolint:errcheck // test cleanup
 			}
 			if extprocGRPC != nil {
 				extprocGRPC.GracefulStop()
@@ -257,14 +257,14 @@ var _ = Describe("OPA Authorization via Agentgateway", Ordered, func() {
 
 		resp := opaAgentgwPostMCP(ctx, agentgatewayPort, mcpJWT,
 			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_repository","arguments":{"repo":"acme/app"}}}`)
-		defer resp.Body.Close() //nolint:errcheck
+		defer resp.Body.Close() //nolint:errcheck // test cleanup
 		Expect(resp.StatusCode).To(Equal(http.StatusForbidden), "destructive tool must be denied by OPA")
 
 		Expect(toolCalls.snapshot("delete_repository").calls).To(BeZero(),
 			"denied tool must not reach the MCP handler")
 
 		directClient, conn := helpers.ConnectToExtProc(extprocAddr)
-		defer conn.Close() //nolint:errcheck
+		defer conn.Close() //nolint:errcheck // test cleanup
 
 		headersReq := helpers.NewRequestHeaders().
 			WithPath("/mcp").
@@ -297,7 +297,7 @@ var _ = Describe("OPA Authorization via Agentgateway", Ordered, func() {
 		// "unknown_tool" is not in allow or deny sets — default deny applies
 		resp := opaAgentgwPostMCP(ctx, agentgatewayPort, mcpJWT,
 			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"unknown_tool_xyz","arguments":{}}}`)
-		defer resp.Body.Close() //nolint:errcheck
+		defer resp.Body.Close() //nolint:errcheck // test cleanup
 		Expect(resp.StatusCode).To(Equal(http.StatusForbidden), "unmatched tool must be denied by default")
 		Expect(toolCalls.snapshot("unknown_tool_xyz").calls).To(BeZero(),
 			"default-denied tool must not reach the MCP handler")
@@ -331,7 +331,7 @@ var _ = Describe("OPA Authorization via Agentgateway", Ordered, func() {
 		initErr := newClient.Start(ctx)
 		Expect(initErr).NotTo(HaveOccurred(),
 			"MCP client Start (initialize) should succeed — allow_readonly allows mcp_method")
-		newClient.Close() //nolint:errcheck
+		newClient.Close() //nolint:errcheck // test cleanup
 	})
 
 	// FR-024 from specs/020-extproc-opa-authorization/spec.md
@@ -352,7 +352,7 @@ var _ = Describe("OPA Authorization via Agentgateway", Ordered, func() {
 			}),
 		)
 		Expect(err).NotTo(HaveOccurred())
-		defer newClient.Close() //nolint:errcheck
+		defer newClient.Close() //nolint:errcheck // test cleanup
 
 		Expect(newClient.Start(ctx)).To(Succeed(),
 			"initialize transport should succeed so the permission-scoped token exchange snapshot is cached")
@@ -396,7 +396,7 @@ var _ = Describe("OPA Authorization via Agentgateway", Ordered, func() {
 			}),
 		)
 		Expect(err).NotTo(HaveOccurred())
-		defer newClient.Close() //nolint:errcheck
+		defer newClient.Close() //nolint:errcheck // test cleanup
 
 		Expect(newClient.Start(ctx)).To(Succeed(),
 			"initialize transport should still succeed because allow_readonly explicitly allows mcp_headers_only")
@@ -410,7 +410,7 @@ var _ = Describe("OPA Authorization via Agentgateway", Ordered, func() {
 
 		resp := opaAgentgwPostMCP(ctx, agentgatewayPort, permissionUnavailableJWT,
 			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"permissioned_read","arguments":{}}}`)
-		defer resp.Body.Close() //nolint:errcheck
+		defer resp.Body.Close() //nolint:errcheck // test cleanup
 		Expect(resp.StatusCode).To(Equal(http.StatusForbidden), "missing permission context must deny the tool")
 
 		Expect(toolCalls.snapshot("permissioned_read").calls).To(BeZero(),
@@ -419,7 +419,7 @@ var _ = Describe("OPA Authorization via Agentgateway", Ordered, func() {
 			"the broker must be reached so unavailable permission-set context is cached with the exchanged token")
 
 		directClient, conn := helpers.ConnectToExtProc(extprocAddr)
-		defer conn.Close() //nolint:errcheck
+		defer conn.Close() //nolint:errcheck // test cleanup
 
 		headersReq := helpers.NewRequestHeaders().
 			WithPath("/mcp").
@@ -455,7 +455,7 @@ var _ = Describe("OPA Authorization via Agentgateway", Ordered, func() {
 			requestID,
 		)
 		resp := opaAgentgwPostMCP(ctx, agentgatewayPort, reAuthJWT, reqBody)
-		defer resp.Body.Close() //nolint:errcheck
+		defer resp.Body.Close() //nolint:errcheck // test cleanup
 
 		Expect(resp.StatusCode).To(Equal(http.StatusForbidden))
 		Expect(resp.Header.Get("WWW-Authenticate")).To(Equal(
@@ -489,7 +489,7 @@ var _ = Describe("OPA Authorization via Agentgateway", Ordered, func() {
 
 		// Connect directly to the ExtProc gRPC server (bypasses agentgateway session management).
 		directClient, conn := helpers.ConnectToExtProc(extprocAddr)
-		defer conn.Close() //nolint:errcheck
+		defer conn.Close() //nolint:errcheck // test cleanup
 
 		// Build a headers-only GET request with agentgateway protocol metadata.
 		// EndOfStream=true signals to ExtProc that no body phase follows, triggering the
@@ -524,7 +524,7 @@ var _ = Describe("OPA Authorization via Agentgateway", Ordered, func() {
 
 		// Connect directly to the ExtProc gRPC server (bypass agentgateway).
 		directClient, conn := helpers.ConnectToExtProc(extprocAddr)
-		defer conn.Close() //nolint:errcheck
+		defer conn.Close() //nolint:errcheck // test cleanup
 
 		// Send a request with token-exchange metadata but a non-JSON-RPC body so that
 		// auto-detection returns type="unknown" and the allow_readonly policy denies it.
@@ -559,7 +559,7 @@ func opaAgentgwNewMockOAuth2Srv() *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/oauth/token", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, //nolint:errcheck
+		fmt.Fprintf(w, //nolint:errcheck // a failed write fails the request of the test
 			`{"access_token":%q,"id_token":"mock-id-token","token_type":"Bearer","expires_in":3600}`,
 			opaAgentgwMockAccessToken,
 		)
@@ -598,7 +598,7 @@ func opaAgentgwNewMockTokenExchangeSrv() *opaAgentgwMockTokenExchangeSrv {
 		w.Header().Set("Content-Type", "application/json")
 		if errURI != "" {
 			w.WriteHeader(http.StatusUnauthorized)
-			fmt.Fprintf(w, //nolint:errcheck
+			fmt.Fprintf(w, //nolint:errcheck // a failed write fails the request of the test
 				`{"error":"invalid_grant","error_description":"Session expired, please re-authenticate","error_uri":%q}`,
 				errURI,
 			)
@@ -854,7 +854,10 @@ func opaAgentgwStartContainer(ctx context.Context, extprocPort, mcpPort int, jwt
 				FileMode:          0644,
 			},
 		},
-		WaitingFor: wait.ForListeningPort("4000/tcp").WithStartupTimeout(30 * time.Second),
+		WaitingFor: wait.ForHTTP("/").
+			WithPort("4000/tcp").
+			WithStatusCodeMatcher(func(status int) bool { return status > 0 }).
+			WithStartupTimeout(30 * time.Second),
 	}
 
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{

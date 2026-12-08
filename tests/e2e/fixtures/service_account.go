@@ -22,9 +22,9 @@ import (
 // with a P-256 key generated per call.
 const (
 	CompanyPlatformCanonicalID  = "company-platform"
-	ServiceAccountTokenIssuer   = "https://idp.example.com"
+	ServiceAccountTokenIssuer   = "https://idp.example.com" // #nosec G101 -- synthetic JWT issuer URL, not a credential.
 	ServiceAccountTokenSubject  = "triage-bot"
-	ServiceAccountTokenAudience = "https://platform.example.com"
+	ServiceAccountTokenAudience = "https://platform.example.com" // #nosec G101 -- synthetic JWT audience URL, not a credential.
 	ServiceAccountT1KeyID       = "2026-11"
 	ServiceAccountT2KeyID       = "2026-12"
 	ServiceAccountJWTMaxBytes   = 16384

@@ -57,7 +57,7 @@ func TestUserGrantRepositorySnapshotDeleteFailureResults(t *testing.T) {
 			require.ErrorAs(t, err, &storageErr)
 			assert.Equal(t, tc.kind, storageErr.Kind)
 			if tc.kind == storage.ErrorKindNotFound {
-				assert.ErrorIs(t, err, ports.ErrNotFound)
+				require.ErrorIs(t, err, ports.ErrNotFound)
 			}
 			assert.Empty(t, execs)
 			require.Len(t, queries, tc.wantQueries)

@@ -1,5 +1,7 @@
 # Feature Specification: Broker OAuth2 Server Mode
 
+> Issue #606 amendment: Accepted ADR `20261204-153127-agent-label-token-claims` adds `agent.labels` to local token-claims CEL, including the resolved target in local-mode impersonation. Authorization/extraction contexts are unchanged. See the [scope, trust/freshness rules, guarded CEL example, HTTP/JWT journeys and acceptance scenarios](../20261204-153127-agent-label-token-claims/spec.md).
+
 **Feature Branch**: `025-oauth2-server`
 **Created**: 2026-03-28
 **Status**: Draft
@@ -20,7 +22,7 @@
 - Q: What is the JWKS endpoint path? → A: `/oauth2/jwks.json` on the end-user server, consistent with existing `/oauth2/` routing.
 - Q: When are `redirect_uris` enforced on agents? → A: At authorization request time only — agents may be created/updated with an empty `redirect_uris` list; the authorization endpoint rejects the request if no redirect URIs are registered for the agent.
 - Q: Where should the CEL token-claims expression be configured? → A: Global config under `oauth2_authorization_server.token_claims_expression` — a single CEL expression in the `issue_token` mode config block, applied to all locally-issued tokens.
-- Q: What variables should the CEL token-claims expression have access to? → A: Agent entity (`agent.id`, `agent.client_id`, `agent.display_name`), principal as an object (`principal.id` always present, `principal.email` and `principal.display_name` optional), and request context (`request.grant_type`, `request.scopes`).
+- Q: What variables should the CEL token-claims expression have access to? → A: Agent entity (`agent.id`, `agent.client_id`, `agent.display_name`, `agent.labels`), principal as an object (`principal.id` always present, `principal.email` and `principal.display_name` optional), and request context (`request.grant_type`, `request.scopes`).
 - Q: Should CEL expression runtime failure block token issuance or fall back to base claims? → A: Fail closed — token issuance is rejected with an error; no token is returned. Consistent with Security-First constitution principle.
 
 ### Session 2026-10-22
@@ -301,8 +303,8 @@ Decoded synthetic access token:
 - **FR-004**: Admin API MUST expose an endpoint to retrieve broker-issued credential metadata (client ID, creation time, rotation time) for a given agent, without ever returning the plaintext secret
 - **FR-005**: System MUST store broker-issued client secrets in hashed form; plaintext secret MUST only be returned once at generation time
 - **FR-006**: System MUST bind each broker-issued client ID uniquely to exactly one agent; a single agent has at most one active credential set at a time
-- **FR-006b**: The Admin API for agent create/update MUST accept an optional `redirect_uris` field. Each entry MUST be an absolute `https` URI, an `http` URI whose host is `localhost`, `127.0.0.1`, or `::1`, or a valid private-use scheme redirect URI (FR-006e); no entry may contain a fragment. Any other entry MUST be rejected with `400` `validation failed` naming its index. Accepted entries MUST be stored and returned unchanged and in order. Agents may be created or updated with an empty list regardless of the broker's operating mode.
-- **FR-006c**: The authorization endpoint MUST reject any `redirect_uri` that does not match one of the agent's registered redirect URIs, or any request for an agent with no registered redirect URIs; no redirect is performed on rejection. Matching is exact, except that the port of a loopback `http` redirect URI is ignored (028b FR-007). A private-use scheme redirect URI matches only byte for byte: no case folding, prefix, scheme-only, host-only, or wildcard match. For a CIMD client, 028 FR-004, FR-004a, and FR-004b govern instead.
+- **FR-006b**: The Admin API for Agent create/update MUST accept an optional `redirect_uris` field. Each entry MUST be an absolute HTTPS URI, a loopback HTTP URI, a private-use URI (FR-006e), or a bounded HTTPS host pattern (ADR 048). A loopback HTTP URI MUST use `localhost`, `127.0.0.1`, or `::1`. No entry may contain a fragment. The API MUST reject other entries with `400` `validation failed` and name the entry index. It MUST store and return accepted entries unchanged and in order. Agents can have an empty list in every broker mode.
+- **FR-006c**: The authorization endpoint MUST reject a request if its `redirect_uri` does not match an Agent registration or the Agent has no registered URIs. It MUST NOT redirect after rejection. Matching MUST be exact, except that the port of a loopback HTTP URI is ignored (028b FR-007). A valid bounded HTTPS host pattern can match only for opaque Agent clients under ADR 048. The scheme, port, path, query, registrable domain, and public suffix remain literal. A private-use URI MUST match byte for byte, without case folding, prefix matching, or wildcard matching. CIMD clients follow 028 FR-004, FR-004a, and FR-004b. CIMD web callbacks remain exact.
 - **FR-006d**: The Admin API for agent create/update MUST accept an optional `allowed_scopes` field (list of strings); when non-empty, it defines the maximum set of scopes the agent may request in token or authorization requests; when empty, the agent may request any scope; the token endpoint MUST return `invalid_scope` if requested scopes are not a subset of the agent's `allowed_scopes`
 - **FR-006e**: A private-use scheme redirect URI (RFC 8252 §7.1) is valid only if all of the following hold: (1) it contains only ASCII letters, digits, and `- . _ ~ : / ? @ ! $ & ' ( ) + , ; =` — no whitespace, control or non-ASCII characters, `#`, `%`, `*`, `\`, `[` or `]`; (2) its scheme has at least two characters, is lowercase, and is not `http`, `https`, `about`, `blob`, `data`, `file`, `filesystem`, `ftp`, `javascript`, `vbscript`, `view-source`, `ws`, or `wss`; (3) it has the form `scheme:/path` (RFC 8252 §7.1) or `scheme://host[:port][/path]` (as in GitHub Copilot Desktop's `github-app://oauth/callback`); (4) a host is lowercase and non-empty, with no userinfo and no empty, zero, or out-of-range port; (5) no path segment is `.` or `..`; (6) it has no empty query delimiter; (7) it is already in the canonical form the broker emits when it appends response parameters. ADR 042 records this decision.
 - **FR-006f**: After a private-use scheme `redirect_uri` passes FR-006c, the broker MUST deliver the authorization response (`code`, `state`) and every error that RFC 6749 §4.1.2.1 allows to be redirected by appending query parameters to that URI, keeping its scheme, authority, path, and query parameters. The token request MUST present the identical `redirect_uri` (RFC 6749 §4.1.3), and S256 PKCE stays mandatory (FR-007e).
@@ -324,7 +326,7 @@ Decoded synthetic access token:
 - **FR-013**: In `issue_token` mode, the broker MUST support an optional `token_claims_expression` (CEL expression) that is evaluated at token issuance time to produce additional custom claims merged into locally-issued access tokens; the expression is configured globally under `oauth2_authorization_server` and applies to all agents
 - **FR-013b**: The `token_claims_expression` MUST be compiled and validated at startup; if the expression is syntactically invalid or type-incorrect, the broker MUST fail to start with a clear error message
 - **FR-013c**: The CEL expression MUST return a `map<string, dyn>`; claims returned by the expression are merged into the token payload alongside the base claims (`iss`, `sub`, `iat`, `exp`, `jti`, `kid`); expression-returned claims MUST NOT override base claims
-- **FR-013d**: The CEL expression evaluation context MUST provide the following variables: `agent` (object: `id`, `client_id`, `display_name`), `principal` (object: `id` always present, `email` and `display_name` optional/may be empty), and `request` (object: `grant_type`, `scopes`)
+- **FR-013d**: The CEL expression evaluation context MUST provide the following variables: `agent` (object: `id`, `client_id`, `display_name`, `labels` (string map)), `principal` (object: `id` always present, `email` and `display_name` optional/may be empty), and `request` (object: `grant_type`, `scopes`)
 - **FR-013e**: If the `token_claims_expression` fails at runtime (evaluation error, unexpected return type, timeout), token issuance MUST be rejected — no token is returned; the broker MUST log the error with full context (agent ID, principal, expression error details)
 
 ### Domain Model
@@ -413,7 +415,7 @@ sequenceDiagram
 - **`oauth2_authorization_server.mode`**: String, operating mode: `proxy`, `local`, or `hybrid`. Local token minting uses `mode: local`; combined proxy + local issuance uses `mode: hybrid`.
 - **`oauth2_authorization_server.local.issuer_uri`**: String, the broker's own issuer URI used in locally-minted tokens and the discovery document (optional; defaults to the configured end-user public URL in local/hybrid mode)
 - **`oauth2_authorization_server.local.token_ttl`**: Duration, lifetime of locally-issued access tokens. Default: 1 hour
-- **`oauth2_authorization_server.local.token_claims_expression`**: String, a CEL expression evaluated at token issuance time to produce custom claims for locally-issued access tokens. The expression receives `agent` (object: `id`, `client_id`, `display_name`), `principal` (object: `id` always present, `email` and `display_name` optional), and `request` (object: `grant_type`, `scopes`). MUST return a `map<string, dyn>` of additional claims to merge into the token. Default: `{}` (no additional claims). Only applicable in local/hybrid mode. Compiled and validated at startup.
+- **`oauth2_authorization_server.local.token_claims_expression`**: String, a CEL expression evaluated at token issuance time to produce custom claims for locally-issued access tokens. The expression receives `agent` (object: `id`, `client_id`, `display_name`, `labels` (string map)), `principal` (object: `id` always present, `email` and `display_name` optional), and `request` (object: `grant_type`, `scopes`). MUST return a `map<string, dyn>` of additional claims to merge into the token. Default: `{}` (no additional claims). Only applicable in local/hybrid mode. Compiled and validated at startup.
 - **`oauth2_authorization_server.local.signing_keys.bootstrap_timeout`**: Duration, startup budget for initial signing-key bootstrap coordination in local/hybrid mode. Default: 90 seconds
 - **`oauth2_authorization_server.local.client_secret_hashing.max_concurrent`**: Integer, number of client secret hashes that may run at once in local/hybrid mode (see SR-008). Default: 2
 
@@ -427,7 +429,7 @@ oauth2_authorization_server:
     issuer_uri: https://broker.example.com
     token_ttl: 1h
     token_claims_expression: |
-      {"team": agent.display_name, "environment": "production"}
+      {"team": "team" in agent.labels ? agent.labels["team"] : "unassigned", "environment": "production"}
     signing_keys:
       bootstrap_timeout: 90s
 ```

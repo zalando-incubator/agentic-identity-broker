@@ -171,7 +171,7 @@ var _ = Describe("Third-Party Session Reliability", func() {
 		Expect(resp).To(matchers.HaveStatusCode(http.StatusBadRequest))
 		Expect(body["error"]).To(Equal("invalid_grant"))
 		recoveryURI := config.Server.EndUser.PublicURL + "/api/third-party/" + githubID.String() + "/oauth2/authorize?redirect_uri=" +
-			url.QueryEscape(config.Server.EndUser.PublicURL+"/sessions")
+			url.QueryEscape(config.Server.EndUser.PublicURL+"/sessions/"+githubID.String())
 		Expect(body["error_uri"]).To(Equal(recoveryURI))
 
 		mockUpstream.WithRefreshToken("account-b-refresh")
@@ -187,7 +187,7 @@ var _ = Describe("Third-Party Session Reliability", func() {
 		Expect(ok && refreshedToken == "account-b-refreshed").To(BeTrue())
 		form, err := url.ParseQuery(mockUpstream.GetLastBody())
 		Expect(err).NotTo(HaveOccurred())
-		Expect(form.Get("refresh_token") == "account-b-refresh").To(BeTrue())
+		Expect(form.Get("refresh_token")).To(Equal("account-b-refresh"))
 	})
 
 	// US2-S11 from specs/008-thirdparty-oauth2-sessions/spec.md

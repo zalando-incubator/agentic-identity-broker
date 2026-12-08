@@ -2,6 +2,8 @@ package oauth2server
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
 )
@@ -17,7 +20,7 @@ import (
 func TestNewTokenClaimsEvaluator(t *testing.T) {
 	t.Run("empty expression returns nil evaluator", func(t *testing.T) {
 		eval, err := NewTokenClaimsEvaluator("")
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Nil(t, eval)
 	})
 
@@ -29,7 +32,7 @@ func TestNewTokenClaimsEvaluator(t *testing.T) {
 
 	t.Run("invalid expression fails at startup", func(t *testing.T) {
 		_, err := NewTokenClaimsEvaluator(`invalid syntax !!!`)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Contains(t, err.Error(), "invalid token_claims_expression")
 	})
 
@@ -58,7 +61,7 @@ func TestTokenClaimsEvaluator_Evaluate(t *testing.T) {
 		var eval *TokenClaimsEvaluator
 		req := buildTestRequest("test-client", "user@example.com", []string{"read"})
 		claims, err := eval.Evaluate(context.Background(), req)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Nil(t, claims)
 	})
 
@@ -197,8 +200,66 @@ func TestTokenClaimsEvaluator_Evaluate(t *testing.T) {
 
 		claims, err := eval.Evaluate(context.Background(), buildTestRequest("c", "u@example.com", []string{"read"}))
 		require.NoError(t, err)
-		assert.Equal(t, "", claims["email"])
+		assert.Equal(t, "", claims["email"]) //nolint:testifylint // the claim is present, and its value is the empty string
 	})
+}
+
+func TestTokenClaimsEvaluator_AgentLabels(t *testing.T) {
+	for _, public := range []bool{false, true} {
+		t.Run(fmt.Sprintf("public=%t", public), func(t *testing.T) {
+			agent := &storage.Agent{
+				ID: id.NewAgentID(),
+				ObjectMetadata: model.RestoreObjectMetadata(
+					map[string]string{"team": "platform", "example.com/empty": "", "agenticidentitybroker.dev/test": "stored"},
+					map[string]string{"private-note": "not-for-tokens"},
+				),
+			}
+			req := buildTestRequest("client", "user", nil).(*fosite.Request)
+			if public {
+				req.Client = &publicClient{clientID: "client", agent: agent}
+			} else {
+				req.Client = &confidentialClient{clientID: "client", agent: agent}
+			}
+			eval, err := NewTokenClaimsEvaluator(`{"team": agent.labels["team"], "empty": agent.labels["example.com/empty"], "reserved": agent.labels["agenticidentitybroker.dev/test"], "annotations": has(agent.annotations), "metadata": has(agent.metadata)}`)
+			require.NoError(t, err)
+			claims, err := eval.Evaluate(context.Background(), req)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]interface{}{"team": "platform", "empty": "", "reserved": "stored", "annotations": false, "metadata": false}, claims)
+			assert.Equal(t, "platform", agent.ObjectMetadata.Labels()["team"])
+
+			eval, err = NewTokenClaimsEvaluator(`{"labels": agent.labels}`)
+			require.NoError(t, err)
+			claims, err = eval.Evaluate(context.Background(), req)
+			require.NoError(t, err)
+			encoded, err := json.Marshal(claims)
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"labels":{"team":"platform","example.com/empty":"","agenticidentitybroker.dev/test":"stored"}}`, string(encoded))
+		})
+	}
+
+	for _, client := range []fosite.Client{
+		&fosite.DefaultClient{ID: "external"},
+		&confidentialClient{clientID: "no-agent"},
+		&publicClient{clientID: "no-agent"},
+		&confidentialClient{clientID: "empty", agent: &storage.Agent{}},
+	} {
+		t.Run(client.GetID(), func(t *testing.T) {
+			req := buildTestRequest("client", "user", nil).(*fosite.Request)
+			req.Client = client
+			eval, err := NewTokenClaimsEvaluator(`{"team": "team" in agent.labels ? agent.labels["team"] : "unassigned", "count": size(agent.labels)}`)
+			require.NoError(t, err)
+			claims, err := eval.Evaluate(context.Background(), req)
+			require.NoError(t, err)
+			assert.Equal(t, "unassigned", claims["team"])
+			assert.EqualValues(t, 0, claims["count"])
+
+			eval, err = NewTokenClaimsEvaluator(`{"team": agent.labels["team"]}`)
+			require.NoError(t, err)
+			claims, err = eval.Evaluate(context.Background(), req)
+			require.Error(t, err)
+			assert.Nil(t, claims)
+		})
+	}
 }
 
 // buildTestRequest creates a fosite.Requester for testing CEL evaluation.

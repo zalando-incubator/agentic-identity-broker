@@ -34,7 +34,7 @@ func New(cfg *extprocconfig.Config, timeout time.Duration) (*http.Client, error)
 		tlsCfg.RootCAs = pool
 	}
 
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // http.DefaultTransport is an *http.Transport, and this program does not replace it
 	transport.TLSClientConfig = tlsCfg
 	transport.MaxIdleConnsPerHost = 100
 	transport.MaxConnsPerHost = 100

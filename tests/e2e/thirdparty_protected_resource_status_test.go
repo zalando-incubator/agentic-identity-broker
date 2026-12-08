@@ -81,7 +81,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(string(encoded)).NotTo(ContainSubstring("fixture-provider-secret"))
 		Expect(string(encoded)).NotTo(ContainSubstring("fixture-refresh-token"))
-		Expect(len(provider.Calls())).To(Equal(before), "status reads must not contact the provider")
+		Expect(provider.Calls()).To(HaveLen(before), "status reads must not contact the provider")
 		Expect(provider.RegistrationCount()).To(Equal(registrations))
 		return status
 	}

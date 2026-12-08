@@ -131,7 +131,7 @@ var _ = Describe("US2: Hybrid Mode Agent Coexistence", func() {
 		Expect(json.NewDecoder(resp.Body).Decode(&jwks)).ToNot(HaveOccurred())
 		keys, ok := jwks["keys"].([]interface{})
 		Expect(ok).To(BeTrue())
-		Expect(len(keys)).To(BeNumerically(">=", 1))
+		Expect(keys).ToNot(BeEmpty())
 	})
 
 	// Scenario US2.11 from specs/030-hybrid-oauth-modes/spec.md

@@ -333,7 +333,7 @@ func TestBuilderAdminJWTAuthentication(t *testing.T) {
 		require.NotNil(t, enduser)
 		assert.Equal(t, id.Principal("user@example.com"), enduser.Principal)
 		_, err = app.EnduserJWTAuthenticator.Authenticate(context.Background(), adminToken)
-		assert.Error(t, err, "end-user authenticator must not trust the admin issuer")
+		require.Error(t, err, "end-user authenticator must not trust the admin issuer")
 		_, err = app.AdminJWTAuthenticator.Authenticate(context.Background(), enduserToken)
 		assert.Error(t, err, "admin authenticator must not trust the end-user issuer")
 	})
@@ -969,7 +969,7 @@ func TestNewTokenExchangeAgentIDResolver(t *testing.T) {
 		resolve := newTokenExchangeAgentIDResolver(newService(repo), time.Second)
 		_, err := resolve(rawIdentifier)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, agentsservice.ErrAmbiguousClientID)
+		require.ErrorIs(t, err, agentsservice.ErrAmbiguousClientID)
 		var tokenErr *tokenexchange.TokenExchangeError
 		require.ErrorAs(t, err, &tokenErr)
 		assert.Equal(t, tokenexchange.OutcomeConfigurationError, tokenErr.Diagnostic().Outcome())
@@ -1011,7 +1011,7 @@ func TestTokenExchangeAgentIDResolverFailureDiagnostics(t *testing.T) {
 				assert.Equal(t, tc.outcome, tokenErr.Diagnostic().Outcome())
 				assert.Equal(t, tokenexchange.StageIdentityResolution, tokenErr.Diagnostic().Stage())
 				assert.Equal(t, tc.detail, tokenErr.Diagnostic().Detail())
-				assert.ErrorIs(t, err, tc.cause)
+				require.ErrorIs(t, err, tc.cause)
 				if storageCause, ok := tc.cause.(*domstorage.StorageError); ok {
 					var preserved *domstorage.StorageError
 					require.ErrorAs(t, err, &preserved)
@@ -1597,7 +1597,7 @@ func TestBuilder_LocalModeSigningKeyReadiness(t *testing.T) {
 
 		_, err := NewBuilder().WithConfig(newConfig(jweKey)).WithStorage(adapter).WithLogger(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))).Build()
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "failed to ensure initial signing key")
+		require.ErrorContains(t, err, "failed to ensure initial signing key")
 		assert.ErrorIs(t, err, context.Canceled)
 	})
 
@@ -2110,7 +2110,7 @@ func TestBuilder_CIMDKeyStartupReadiness(t *testing.T) {
 			require.NotNil(t, app)
 			assert.Zero(t, countCIMDKeys(t, adapter))
 			require.NotNil(t, app.CIMDKeyReadiness)
-			assert.ErrorIs(t, app.CIMDKeyReadiness.RequireUsablePublishedKey(context.Background()), ports.ErrCIMDPublicKeyUnavailable)
+			require.ErrorIs(t, app.CIMDKeyReadiness.RequireUsablePublishedKey(context.Background()), ports.ErrCIMDPublicKeyUnavailable)
 			require.NotNil(t, app.CIMDMetadataProvider)
 			metadata, err := app.CIMDMetadataProvider.Metadata(context.Background(), serviceID)
 			require.NoError(t, err)

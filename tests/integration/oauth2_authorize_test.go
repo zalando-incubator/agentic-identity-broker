@@ -208,7 +208,7 @@ func TestOAuth2AuthorizeEndpoint_MissingParameterError(t *testing.T) {
 
 			assert.Equal(t, http.StatusBadRequest, w.Code)
 			body, _ := io.ReadAll(w.Body)
-			assert.True(t, len(body) > 0, "error message should be present")
+			assert.NotEmpty(t, body, "error message should be present")
 		})
 	}
 }

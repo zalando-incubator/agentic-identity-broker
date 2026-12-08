@@ -108,7 +108,7 @@ Service with and without metadata, then read both back.
 2. **US3.2 — Permission Set PUT without metadata clears it**: **Given** a Permission Set with metadata, **When** the caller replaces it with a `PUT` that omits `metadata`, **Then** the stored labels and annotations are empty, the response omits `metadata`, and `updated_at` advances.
 3. **US3.3 — Service update preserves omitted metadata**: **Given** a Service with labels and annotations, **When** the caller updates the Service without a `metadata` field, **Then** the stored metadata is unchanged.
 4. **US3.4 — Service update replaces whole metadata**: **Given** the same Service, **When** the caller updates it with `metadata: {"labels": {"tier": "gold"}}`, **Then** the stored labels are exactly `{"tier": "gold"}`, the stored annotations are empty, and no previously stored key survives. `metadata: {}` clears both maps, and `metadata: null` returns `400 validation failed` without changing the Service.
-5. **US3.5 — Metadata has no runtime effect**: **Given** Agents, Services, and Permission Sets with labels and annotations, **When** a user consents, an agent exchanges a token, and a tool call needs approval, **Then** the consent decisions, issued token claims, and approval matching are identical to those for the same resources without metadata, and no end-user response, including the delegation overview and agent detail, carries `metadata`.
+5. **US3.5 — Unselected metadata has no runtime effect**: **Given** Agents, Services, and Permission Sets with labels and annotations and a local claims policy that does not select Agent labels, **When** a user consents, an agent exchanges a token, and a tool call needs approval, **Then** the consent decisions, issued token claims, and approval matching are identical to those for the same resources without metadata, and no end-user response, including the delegation overview and agent detail, carries `metadata`.
 
 ### User Story 4 - Categorize Service Accounts (Priority: P2)
 
@@ -605,12 +605,12 @@ contains `staging`, `platform`, or `SEC-1042`.
 
 **Admin-only exposure**
 
-- **FR-019**: Labels and annotations of Agents, Services, Permission Sets, and Service Accounts MUST NOT appear in any End-User API response, including `AgentDelegation` and `AgentDetail`.
+- **FR-019**: Object Metadata maps MUST NOT appear in End-User resource responses, including `AgentDelegation` and `AgentDetail`. Exception under Accepted ADR `20261204-153127-agent-label-token-claims`: explicitly configured local JWT claims may contain Agent label values, including in impersonation.
 - **FR-020**: The End-User API contract and the SPA MUST remain unchanged by this feature.
 
 **Isolation from runtime behavior and telemetry**
 
-- **FR-021**: Labels and annotations MUST NOT influence authorization, consent, token issuance or claims, CEL evaluation, ExtProc or OPA input, approval matching, or AuthZEN Grant Context.
+- **FR-021**: Except for Agent labels explicitly selected by local token-claims CEL under Accepted ADR `20261204-153127-agent-label-token-claims`, labels and annotations MUST NOT influence authorization, consent, token issuance or claims, CEL evaluation, ExtProc or OPA input, approval matching, or AuthZEN Grant Context. Impersonation authorization and credential extraction remain outside that exception.
 - **FR-022**: Label and annotation keys and values MUST NOT appear in any log record, audit record, span attribute, span event, or metric attribute.
 
 ### Domain Model
@@ -667,7 +667,7 @@ flowchart TD
   of FR-010 and FR-011 before the value exists. Equality is map equality, independent of order.
   Agent, ThirdpartyOAuth2Service, PermissionSet, and ServiceAccount each embed exactly one.
 - **Label**: an identifying, categorizing key/value pair under FR-005 and FR-006. Designed as
-  future policy input; until an accepted ADR says otherwise it has no runtime effect.
+  local token-claims input only under Accepted ADR `20261204-153127-agent-label-token-claims`; other runtime uses remain excluded.
 - **Annotation**: a non-identifying key/value pair for tools and people under FR-005 and FR-008.
   Never policy input.
 

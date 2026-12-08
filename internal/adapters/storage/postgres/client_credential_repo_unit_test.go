@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,7 +17,7 @@ func TestClientCredentialRepo_GetByAgentID_NilDB(t *testing.T) {
 	require.Error(t, err)
 
 	var se *storage.StorageError
-	require.True(t, errors.As(err, &se))
+	require.ErrorAs(t, err, &se)
 	assert.Equal(t, storage.ErrorKindConnection, se.Kind)
 }
 
@@ -28,6 +27,6 @@ func TestClientCredentialRepo_GetByClientID_NilDB(t *testing.T) {
 	require.Error(t, err)
 
 	var se *storage.StorageError
-	require.True(t, errors.As(err, &se))
+	require.ErrorAs(t, err, &se)
 	assert.Equal(t, storage.ErrorKindConnection, se.Kind)
 }

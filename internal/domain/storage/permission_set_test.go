@@ -78,8 +78,8 @@ func TestPermissionSetObjectMetadata(t *testing.T) {
 	t.Run("validation applies the re-check", func(t *testing.T) {
 		invalid := ps.Copy()
 		invalid.ObjectMetadata = model.RestoreObjectMetadata(nil, map[string]string{"k": "\x00"})
-		assert.ErrorIs(t, invalid.Validate(), model.ErrMetadataAnnotationsInvalidValue)
-		assert.ErrorIs(t, invalid.ValidateForCreate(), model.ErrMetadataAnnotationsInvalidValue)
+		require.ErrorIs(t, invalid.Validate(), model.ErrMetadataAnnotationsInvalidValue)
+		require.ErrorIs(t, invalid.ValidateForCreate(), model.ErrMetadataAnnotationsInvalidValue)
 		require.NoError(t, ps.Validate())
 	})
 }

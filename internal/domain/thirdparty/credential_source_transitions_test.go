@@ -47,12 +47,12 @@ func TestCredentialSourceTransitionsCommitCredentialsHistoryAndResourcesTogether
 			require.NoError(t, err)
 			assert.Equal(t, entity.ID, owner.ID)
 			_, err = fixture.repo.FindByProtectedResource(ctx, "https://api.example/original")
-			assert.Error(t, err, "successful versioned replacement releases the old resource index")
+			require.Error(t, err, "successful versioned replacement releases the old resource index")
 			if nextSource == model.CredentialSourceFilesystem {
 				assert.True(t, after.ClientID.IsZero())
 				assert.True(t, after.Secret.IsAbsent())
 				_, err := after.Secret.GetCiphertext()
-				assert.Error(t, err, "old ciphertext must be removed, not retained behind filesystem selection")
+				require.Error(t, err, "old ciphertext must be removed, not retained behind filesystem selection")
 				assert.Equal(t, encryptCalls, fixture.crypto.encryptCalls)
 			} else {
 				assert.Equal(t, id.ClientID("explicit-reverse-client"), after.ClientID)
@@ -121,7 +121,7 @@ func TestCredentialSourceTransitionCASConflictRetainsOldCredentialsHistoryAndInd
 			assertCredentialSourceConflict(t, err)
 			assertCredentialSourceUnchanged(t, fixture, before)
 			_, err = fixture.repo.GetByCanonicalID(ctx, newCanonicalID)
-			assert.Error(t, err)
+			require.Error(t, err)
 			_, err = fixture.repo.FindByProtectedResource(ctx, "https://api.example/rejected")
 			assert.Error(t, err)
 		})
@@ -205,33 +205,44 @@ func stringResourceCase(resources []string) string {
 	return "supplied"
 }
 
-func TestCredentialSourceOmittedUnversionedUpdateCannotOverwriteConcurrentTransition(t *testing.T) {
-	ctx := context.Background()
-	fixture := newCredentialSourceFixture(t)
-	entity := credentialSourceEntity(id.NewServiceID(), model.CredentialSourceStored)
-	require.NoError(t, fixture.service.Create(ctx, entity))
-	before := persistedCredentialSource(t, fixture, entity.ID)
-	staleMetadata := credentialSourceEntity(entity.ID, model.CredentialSourceStored)
-	staleMetadata.CredentialSource = ""
-	staleMetadata.CredentialSourceProvided = false
-	staleMetadata.DisplayName = "Stale metadata"
-	staleMetadata.ProtectedResources = nil
-	var winner *model.ThirdpartyOAuth2ProviderEntity
-	fixture.repo.afterGet = func() {
-		transition := credentialSourceEntity(entity.ID, model.CredentialSourceFilesystem)
-		transition.ProtectedResources = []string{"https://api.example/winner"}
-		require.NoError(t, fixture.service.Update(ctx, transition, &before.Version))
-		winner = persistedCredentialSource(t, fixture, entity.ID)
+func TestUnversionedCredentialUpdateCannotOverwriteConcurrentWrite(t *testing.T) {
+	for _, source := range []model.CredentialSource{model.CredentialSourceFilesystem, model.CredentialSourceStored} {
+		t.Run(string(source), func(t *testing.T) {
+			ctx := context.Background()
+			fixture := newCredentialSourceFixture(t)
+			entity := credentialSourceEntity(id.NewServiceID(), model.CredentialSourceStored)
+			require.NoError(t, fixture.service.Create(ctx, entity))
+			before := persistedCredentialSource(t, fixture, entity.ID)
+			stale := credentialSourceEntity(entity.ID, "")
+			stale.DisplayName = "Stale metadata"
+			stale.ProtectedResources = nil
+			if source == model.CredentialSourceStored {
+				stale.Secret = model.NewAbsentSecret()
+				stale.ClientSecretProvided = false
+			}
+			var winner *model.ThirdpartyOAuth2ProviderEntity
+			fixture.repo.afterGet = func() {
+				update := credentialSourceEntity(entity.ID, source)
+				update.ProtectedResources = []string{"https://api.example/winner"}
+				if source == model.CredentialSourceStored {
+					update.Secret = model.NewPlaintextSecret("rotated-credential")
+				}
+				require.NoError(t, fixture.service.Update(ctx, update, &before.Version))
+				winner = persistedCredentialSource(t, fixture, entity.ID)
+			}
+			err := fixture.service.Update(ctx, stale, nil)
+			require.NotNil(t, winner)
+			assertCredentialSourceConflict(t, err)
+			assertCredentialSourceUnchanged(t, fixture, winner)
+			assert.Equal(t, source, winner.CredentialSource)
+			if source == model.CredentialSourceFilesystem {
+				assert.True(t, winner.Secret.IsAbsent())
+				assert.True(t, winner.CredentialSourceTransitioned)
+			} else {
+				assert.NotEqual(t, before.Secret, winner.Secret)
+			}
+		})
 	}
-
-	err := fixture.service.Update(ctx, staleMetadata, nil)
-
-	require.NotNil(t, winner, "source preservation must use the persisted source, not the request's zero value")
-	assertCredentialSourceConflict(t, err)
-	assertCredentialSourceUnchanged(t, fixture, winner)
-	assert.Equal(t, model.CredentialSourceFilesystem, winner.CredentialSource)
-	assert.True(t, winner.Secret.IsAbsent())
-	assert.True(t, winner.CredentialSourceTransitioned)
 }
 
 func TestCredentialSourceReverseTransitionRequiresExplicitNonemptyCredentials(t *testing.T) {

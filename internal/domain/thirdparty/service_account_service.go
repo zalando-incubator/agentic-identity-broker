@@ -436,6 +436,7 @@ func (s *ServiceAccountService) logWriteFailure(ctx context.Context, operator id
 	switch kind {
 	case storage.ErrorKindNotFound, storage.ErrorKindConflict, storage.ErrorKindValidation:
 		return
+	case storage.ErrorKindConnection, storage.ErrorKindTimeout, storage.ErrorKindUnknown:
 	}
 	s.logFailure(ctx, operator, serviceID, accountID, operation, string(kind))
 }

@@ -228,9 +228,11 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 					assert.Equal(t, http.StatusInternalServerError, tokenErr.HTTPStatus())
 					assert.Equal(t, "failed to get valid access token", tokenErr.Description())
 					assert.Empty(t, tokenErr.ErrorURI())
+					assert.Empty(t, tokenErr.Scope(), "non-recoverable errors never carry a scope")
 				} else {
 					assert.Equal(t, http.StatusBadRequest, tokenErr.HTTPStatus())
-					assert.Equal(t, "https://broker.example.com/api/third-party/"+svcID.String()+"/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions", tokenErr.ErrorURI())
+					assert.Equal(t, "https://broker.example.com/api/third-party/"+svcID.String()+"/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Ffilesystem-provider", tokenErr.ErrorURI())
+					assert.Equal(t, "https://broker.example.com/sessions/filesystem-provider", tokenErr.Scope(), "the current canonical form is emitted")
 				}
 				wantDetail := tc.detail
 				if tc.sourceReason != "" && tc.detail == "" {
@@ -242,7 +244,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 					wantOutcome, wantAction, wantTarget = OutcomeConfigurationError, RecoveryFixConfiguration, TargetBrokerConfiguration
 				case DetailRefreshRejected:
 					wantOutcome, wantAction, wantTarget = OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession
-					assert.ErrorIs(t, err, oauth2session.ErrRefreshRejected)
+					require.ErrorIs(t, err, oauth2session.ErrRefreshRejected)
 				case DetailCredentialIdentityChanged:
 					wantOutcome, wantAction, wantTarget = OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession
 				}
@@ -254,9 +256,9 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 				assert.Equal(t, wantTarget, diagnostic.RecoveryTarget())
 				assert.Equal(t, ExchangeThirdParty, diagnostic.ExchangeKind())
 				if tc.sourceReason != "" {
-					assert.ErrorIs(t, err, model.ErrCredentialSourceUnavailable)
-					assert.NotErrorIs(t, err, oauth2session.ErrRefreshFailed)
-					assert.NotErrorIs(t, err, oauth2session.ErrRefreshRejected)
+					require.ErrorIs(t, err, model.ErrCredentialSourceUnavailable)
+					require.NotErrorIs(t, err, oauth2session.ErrRefreshFailed)
+					require.NotErrorIs(t, err, oauth2session.ErrRefreshRejected)
 					var sourceErr *model.CredentialSourceError
 					if assert.ErrorAs(t, err, &sourceErr) {
 						assert.Equal(t, tc.sourceReason, sourceErr.Reason)
@@ -268,9 +270,9 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 					assert.Equal(t, oauth2session.KindInfrastructure, operationErr.Metadata().Kind())
 					assert.Equal(t, oauth2session.DependencyCredentialSource, operationErr.Metadata().Dependency())
 					var rejected *oauth2session.RefreshRejectedError
-					assert.False(t, errors.As(err, &rejected), "source failures must not become provider rejection")
+					assert.NotErrorAs(t, err, &rejected, "source failures must not become provider rejection")
 				} else {
-					assert.NotErrorIs(t, err, model.ErrCredentialSourceUnavailable)
+					require.NotErrorIs(t, err, model.ErrCredentialSourceUnavailable)
 				}
 				for cause := err; cause != nil; cause = errors.Unwrap(cause) {
 					_, _ = fmt.Fprintln(&printableErrors, cause)

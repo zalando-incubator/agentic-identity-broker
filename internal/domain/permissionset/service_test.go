@@ -286,7 +286,7 @@ func TestDeleteWithAgentReferenceReturnsConflict(t *testing.T) {
 	require.Error(t, err)
 	// The StorageError with KindConflict - check it's a StorageError with conflict kind
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr), "expected StorageError")
+	require.ErrorAs(t, err, &storageErr, "expected StorageError")
 	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 	assert.Contains(t, err.Error(), "2")
 }
@@ -309,7 +309,7 @@ func TestDeleteWithGrantReferenceReturnsConflict(t *testing.T) {
 
 	require.Error(t, err)
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr), "expected StorageError")
+	require.ErrorAs(t, err, &storageErr, "expected StorageError")
 	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 	assert.Contains(t, err.Error(), "1")
 }
@@ -487,9 +487,9 @@ func TestDeleteLogsOnlyActualDeletionAndInvalidatesCache(t *testing.T) {
 			if tc.wantCache {
 				require.Error(t, err)
 				if tc.deleteErr != nil {
-					assert.ErrorIs(t, err, tc.deleteErr)
+					require.ErrorIs(t, err, tc.deleteErr)
 				} else if tc.agentErr != nil || tc.grantErr != nil {
-					assert.ErrorIs(t, err, referenceCause)
+					require.ErrorIs(t, err, referenceCause)
 				} else {
 					var storageErr *storage.StorageError
 					require.ErrorAs(t, err, &storageErr)

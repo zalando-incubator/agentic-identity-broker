@@ -266,6 +266,6 @@ func TestDependencyDeadlineClassificationSurvivesLaterCallerCancellation(t *test
 	assert.Equal(t, OutcomeInfrastructureError, diagnostic.Outcome())
 	assert.Equal(t, StageRefresh, diagnostic.Stage())
 	assert.Equal(t, DetailProviderUnavailable, diagnostic.Detail())
-	assert.ErrorIs(t, dependency, context.DeadlineExceeded)
+	require.ErrorIs(t, dependency, context.DeadlineExceeded)
 	assert.NotErrorIs(t, dependency, context.Canceled)
 }

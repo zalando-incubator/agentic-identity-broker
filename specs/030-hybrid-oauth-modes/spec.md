@@ -1,5 +1,7 @@
 # Feature Specification: Hybrid OAuth Server Modes
 
+> Issue #606 amendment: Accepted ADR `20261204-153127-agent-label-token-claims` adds `agent.labels` to local token-claims CEL, including the resolved target in local-mode impersonation. Authorization/extraction contexts are unchanged. See the [scope, trust/freshness rules, guarded CEL example, HTTP/JWT journeys and acceptance scenarios](../20261204-153127-agent-label-token-claims/spec.md).
+
 **Feature Branch**: `030-hybrid-oauth-modes`  
 **Created**: 2026-05-11  
 **Status**: Draft  

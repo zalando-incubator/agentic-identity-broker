@@ -18,6 +18,11 @@ Factories and helpers within one adapter subsystem already import their implemen
 HTTP routing also imports app handler structs, HTTP middleware, and read-only configuration.
 These composition paths do not permit dependencies between unrelated adapters.
 
+Lint enforces these boundaries for production code. The `adapters-<name>` `depguard` rules in `.golangci.yml` reject an import of a different adapter subsystem.
+The `adapters-app` rule rejects an import of `internal/app/` outside `internal/adapters/http/routing/`.
+When you add a subsystem under `internal/adapters/`, add its `adapters-<name>` rule and its negation in `adapters-unlisted`.
+Read `internal/AGENTS.md` for the full list of import boundaries.
+
 ## Encryption
 
 | Path | Purpose |
@@ -121,11 +126,11 @@ Implement the same required contracts in both storage backends.
 Put schema changes in `migrations/` with go-migrate names.
 Use `docs/STORAGE_TROUBLESHOOTING.md` for operational faults.
 
-Domain-event append and retention live in `internal/adapters/storage/memory/domain_event.go`
-and `internal/adapters/storage/postgres/domain_event.go`. Read
-`specs/20261118-125900-domain-event-ledger/contracts/ports.md` before changes. Both PostgreSQL methods use
-the connection pool, not a transaction from context. Keep these ports write-only. Memory tests
-inspect the private occurrence slice; PostgreSQL tests use explicit-column SQL. Store rendered
+Domain-event append, retention, and reference reads live in `internal/adapters/storage/memory/domain_event.go`,
+`internal/adapters/storage/memory/domain_event_references.go`, and `internal/adapters/storage/postgres/domain_event.go`.
+Read `specs/20261118-125900-domain-event-ledger/contracts/ports.md` and `adrs/20261202-115313-domain-event-references.md` before changes.
+All PostgreSQL methods use the connection pool, not a transaction from context. Keep ledger ports (`DomainEventAppender`, `DomainEventRetention`) write-only; `DomainEventReferenceReader` is read-only over catalog tables.
+Memory tests inspect the private occurrence slice; PostgreSQL tests use explicit-column SQL. Store rendered
 principal values unchanged, and add no principal attributes to storage spans.
 
 ## Tests

@@ -43,7 +43,6 @@ var (
 	databaseSeq   atomic.Uint64
 )
 
-// init disables Ryuk for Podman compatibility.
 func init() {
 	if os.Getenv("TESTCONTAINERS_RYUK_DISABLED") == "" {
 		os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true")
@@ -90,14 +89,8 @@ func TestShortModeBypassesContainerStartup(t *testing.T) {
 	require.NoError(t, sharedTestErr)
 }
 
-// canAccessContainerRuntime checks if Docker or Podman is available.
 func canAccessContainerRuntime() bool {
-	cmd := exec.Command("docker", "ps")
-	if err := cmd.Run(); err == nil {
-		return true
-	}
-	cmd = exec.Command("podman", "ps")
-	return cmd.Run() == nil
+	return exec.Command("docker", "ps").Run() == nil
 }
 
 func startSharedTestContainer(ctx context.Context) (testcontainers.Container, string, string, error) {
@@ -117,9 +110,6 @@ func startSharedTestContainer(ctx context.Context) (testcontainers.Container, st
 	genericReq := testcontainers.GenericContainerRequest{
 		ContainerRequest: req,
 		Started:          true,
-	}
-	if os.Getenv("DOCKER_HOST") != "" {
-		genericReq.ProviderType = testcontainers.ProviderPodman
 	}
 
 	container, err := testcontainers.GenericContainer(ctx, genericReq)

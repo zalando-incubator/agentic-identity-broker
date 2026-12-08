@@ -66,7 +66,7 @@ func TestTokenExchanger_TLS_ExchangeTimeout_SetOnHTTPClient(t *testing.T) {
 	_, err = exchanger2.Exchange(context.Background(), "token", "http://resource.example.com/api")
 	elapsed := time.Since(start)
 
-	assert.Error(t, err, "timeout must produce an error")
+	require.Error(t, err, "timeout must produce an error")
 	assert.Less(t, elapsed, 2*time.Second,
 		"exchange must abort within timeout, not wait for full server delay")
 }

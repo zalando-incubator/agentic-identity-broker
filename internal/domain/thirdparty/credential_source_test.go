@@ -159,7 +159,7 @@ func TestCredentialSourceCreateFilesystemStoresAbsentCredentials(t *testing.T) {
 			assert.True(t, stored.ClientID.IsZero(), "filesystem registration must not synthesize a client ID")
 			assert.True(t, stored.Secret.IsAbsent(), "filesystem registration must not encrypt a placeholder")
 			_, err := stored.Secret.GetCiphertext()
-			assert.Error(t, err)
+			require.Error(t, err)
 			assert.False(t, stored.CredentialSourceTransitioned)
 			assert.Zero(t, fixture.crypto.encryptCalls)
 
@@ -205,7 +205,8 @@ func TestCredentialSourceStoredRequiresInlineCredentialsBeforeMutation(t *testin
 		invalidate func(*model.ThirdpartyOAuth2ProviderEntity)
 	}{
 		{"missing client ID", func(e *model.ThirdpartyOAuth2ProviderEntity) { e.ClientID = ""; e.ClientIDProvided = false }},
-		{"absent secret", func(e *model.ThirdpartyOAuth2ProviderEntity) {
+		{"absent secret for a different client", func(e *model.ThirdpartyOAuth2ProviderEntity) {
+			e.ClientID = "replacement-client"
 			e.Secret = model.NewAbsentSecret()
 			e.ClientSecretProvided = false
 		}},

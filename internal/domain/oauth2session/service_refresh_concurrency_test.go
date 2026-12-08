@@ -545,8 +545,8 @@ func TestRefreshFailureEvent_ClassifiesOnDemandAttemptsWithoutChangingCiphertext
 				_, _, err = fixture.service.GetValidAccessToken(ctx, fixture.principal, fixture.serviceID)
 			}
 			metadata := assertOperationMetadata(t, err, oauth2session.OperationRefresh, tc.detail)
-			assert.EqualValues(t, tc.providerCalls, calls.Load())
-			assert.ErrorIs(t, err, oauth2session.ErrRefreshRejected)
+			assert.Equal(t, tc.providerCalls, calls.Load())
+			require.ErrorIs(t, err, oauth2session.ErrRefreshRejected)
 			switch {
 			case tc.providerCalls > 0:
 				assert.Equal(t, http.StatusBadRequest, metadata.StatusCode())
@@ -554,11 +554,11 @@ func TestRefreshFailureEvent_ClassifiesOnDemandAttemptsWithoutChangingCiphertext
 				assert.True(t, assertRefreshEvent(t, fixture, "session.oauth2.refresh_failed", "ERROR", oauth2session.RefreshTriggerOnDemand), "a provider rejection commits before it is reported")
 				assertRefreshFailureMetadata(t, fixture, tc.detail, oauth2session.KindProvider, oauth2session.DependencyProvider)
 			case tc.force:
-				assert.ErrorIs(t, err, oauth2session.ErrReauthenticationRequired)
+				require.ErrorIs(t, err, oauth2session.ErrReauthenticationRequired)
 				assert.False(t, assertRefreshEvent(t, fixture, "session.oauth2.refresh_failed", "ERROR", oauth2session.RefreshTriggerOnDemand), "a recorded rejection commits nothing")
 				assert.Zero(t, metadata.StatusCode())
 			default:
-				assert.ErrorIs(t, err, oauth2session.ErrReauthenticationRequired)
+				require.ErrorIs(t, err, oauth2session.ErrReauthenticationRequired)
 				assert.Zero(t, fixture.logs.eventCount("session.oauth2.refresh_failed"), "a recorded rejection refuses issuance without a refresh attempt")
 			}
 			persisted, findErr := fixture.sessions.FindByPrincipalAndService(ctx, fixture.principal, fixture.serviceID)
@@ -691,7 +691,7 @@ func TestSweepRefreshFailureEvent_ClassifiesEachFailedCandidate(t *testing.T) {
 			result, err := sweeper.Sweep(context.Background(), oauth2session.SweepRequest{Lookahead: 5 * time.Minute, PageSize: 2})
 			require.NoError(t, err)
 			assertSweepCounts(t, result, 0, 0, 1, false)
-			assert.EqualValues(t, tc.calls, calls.Load())
+			assert.Equal(t, tc.calls, calls.Load())
 			assert.True(t, assertRefreshEvent(t, fixture, "session.oauth2.refresh_failed", "WARN", oauth2session.RefreshTriggerSweep), "a provider rejection commits before it is reported")
 			assertRefreshFailureMetadata(t, fixture, tc.detail, tc.kind, tc.dependency)
 			persisted, err := fixture.sessions.FindByPrincipalAndService(context.Background(), fixture.principal, fixture.serviceID)
