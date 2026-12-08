@@ -321,3 +321,138 @@ func constantSequence(values string) bool {
 func scalar(err error) bool {
 	return int(err.Error()[0]) == 69 // want `comparison with the text of an error`
 }
+
+type messageText string
+
+type initialByte byte
+
+type errorText = string
+
+type aliasError struct{}
+
+func (aliasError) Error() errorText { return "alias" }
+
+func regexpMatchBytes(err error) (bool, error) {
+	return regexp.Match("deadline", []byte(err.Error())) // want `regexp\.Match on the text of an error`
+}
+
+func bytesCut(err error) []byte {
+	_, after, found := bytes.Cut([]byte(err.Error()), []byte(": ")) // want `bytes\.Cut on the text of an error`
+	if found {
+		return after
+	}
+	return nil
+}
+
+func bytesCutPrefix(err error) bool {
+	after, found := bytes.CutPrefix([]byte(err.Error()), []byte("op: ")) // want `bytes\.CutPrefix on the text of an error`
+	return found && len(after) > 0
+}
+
+func bytesCutSuffix(err error) bool {
+	before, found := bytes.CutSuffix([]byte(err.Error()), []byte("!")) // want `bytes\.CutSuffix on the text of an error`
+	return found && len(before) > 0
+}
+
+func bytesCutWritten(err error) bool {
+	b := []byte(err.Error())
+	before, _, _ := bytes.Cut(b, []byte(":"))
+	before[0] = 'X'
+	return b[0] == 'X'
+}
+
+func bytesReaderRead(err error) bool {
+	b := []byte(err.Error())
+	_, _ = bytes.NewReader([]byte("X")).Read(b)
+	return b[0] == 'X'
+}
+
+func writtenBaseSlice(err error) bool {
+	parts := strings.Split(err.Error(), ":")
+	rest := parts[1:]
+	parts[1] = "fixed"
+	return rest[0] == "fixed"
+}
+
+func unboxed(err error) bool {
+	var boxed any = err.Error()
+	return boxed.(string) == "EOF" // want `comparison with the text of an error`
+}
+
+func unboxedCommaOk(err error) bool {
+	var boxed any = err.Error()
+	s, ok := boxed.(string)
+	return ok && s == "EOF" // want `comparison with the text of an error`
+}
+
+func unboxedOkOnly(err error) bool {
+	var boxed any = err.Error()
+	_, ok := boxed.(string)
+	return ok == true
+}
+
+func mergedBytes(left, right error, pickRight bool) bool {
+	var b []byte
+	if pickRight {
+		b = []byte(right.Error())
+	} else {
+		b = []byte(left.Error())
+	}
+	return bytes.Contains(b, []byte("EOF")) // want `bytes\.Contains on the text of an error`
+}
+
+func mergedBytesLoop(err error) bool {
+	b := []byte(err.Error())
+	for len(b) > 1 {
+		b = b[1:]
+	}
+	return b[0] == 'X' // want `comparison with the text of an error`
+}
+
+func writtenJoined(err error) bool {
+	parts := strings.SplitN(err.Error(), ":", 1)
+	parts[0] = "fixed"
+	return strings.Join(parts, ":") == "fixed"
+}
+
+func definedString(err error) bool {
+	return messageText(err.Error()) == "EOF" // want `comparison with the text of an error`
+}
+
+func namedScalar(err error) bool {
+	return initialByte(err.Error()[0]) == 'E' // want `comparison with the text of an error`
+}
+
+func boxedScalar(err error) bool {
+	return any(int(err.Error()[0])) == any(69) // want `comparison with the text of an error`
+}
+
+func mergedMethodValue(left, right error, pickRight bool) bool {
+	f := left.Error
+	if pickRight {
+		f = right.Error
+	}
+	return f() == "EOF" // want `comparison with the text of an error`
+}
+
+func aliasReturn(err aliasError) bool {
+	return err.Error() == "alias" // want `comparison with the text of an error`
+}
+
+func correlatedConcat(err error, cond bool) bool {
+	a, b := "p", "s"
+	if cond {
+		a = err.Error()
+	} else {
+		b = err.Error()
+	}
+	return a+b == "EOF" // want `comparison with the text of an error`
+}
+
+func uncorrelatedConcat(err error, cond bool) bool {
+	a, b := "p", "s"
+	if cond {
+		a = err.Error()
+	}
+	return a+b == "ps"
+}

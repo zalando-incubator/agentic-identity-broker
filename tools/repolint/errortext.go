@@ -49,7 +49,10 @@ Test files and generated files are not checked.`,
 	Run:      runErrorText,
 }
 
-var errorInterface = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+var (
+	errorType      = types.Universe.Lookup("error").Type()
+	errorInterface = errorType.Underlying().(*types.Interface)
+)
 
 type errorTextChecker struct {
 	pass     *analysis.Pass
@@ -217,32 +220,51 @@ func derivesText(text map[ssa.Value]bool, v ssa.Value) bool {
 			return true
 		}
 		fn := textFunc(&v.Call)
-		return fn != nil && returnsOnlyText(fn) && anyText(text, v.Call.Args)
+		return fn != nil && returnsOnlyText(fn) && anyReadableText(text, v.Call.Args)
 	case *ssa.Phi:
+		slice := isSliceType(v.Type())
 		for _, edge := range v.Edges {
-			if !text[edge] {
+			if !text[edge] || (slice && !onlyRead(edge, nil)) {
 				return false
 			}
 		}
 		return len(v.Edges) > 0
 	case *ssa.BinOp:
-		return v.Op == token.ADD && (text[v.X] || text[v.Y])
+		return v.Op == token.ADD && (text[v.X] || text[v.Y] || phiAddDerivesText(text, v.X, v.Y))
 	case *ssa.UnOp:
 		element, isIndex := v.X.(*ssa.IndexAddr)
-		return v.Op == token.MUL && isIndex && text[element.X] && onlyRead(element.X)
+		return v.Op == token.MUL && isIndex && text[element.X] && onlyRead(element.X, nil)
 	case *ssa.Index:
 		return text[v.X]
 	case *ssa.Slice:
-		return text[v.X] && (isString(v.Type()) || onlyRead(v))
+		return text[v.X] && (isString(v.Type()) || onlyRead(v.X, nil))
 	case *ssa.ChangeType:
-		return isString(v.Type()) && text[v.X]
+		return text[v.X] && (!isSliceType(v.Type()) || onlyRead(v.X, nil))
 	case *ssa.Convert:
-		_, isSlice := v.Type().Underlying().(*types.Slice)
-		return text[v.X] && (!isSlice || onlyRead(v))
+		return text[v.X] && (!isSliceType(v.Type()) || onlyRead(v, nil))
 	case *ssa.MakeInterface:
-		return isString(v.X.Type()) && text[v.X]
+		return !isSliceType(v.X.Type()) && !isTextSeq(v.X.Type()) && text[v.X]
+	case *ssa.TypeAssert:
+		return !isSliceType(v.AssertedType) && text[v.X]
+	case *ssa.Extract:
+		ta, ok := v.Tuple.(*ssa.TypeAssert)
+		return ok && v.Index == 0 && text[ta]
 	}
 	return false
+}
+
+func phiAddDerivesText(text map[ssa.Value]bool, x, y ssa.Value) bool {
+	px, okX := x.(*ssa.Phi)
+	py, okY := y.(*ssa.Phi)
+	if !okX || !okY || px.Block() != py.Block() || len(px.Edges) == 0 || len(px.Edges) != len(py.Edges) {
+		return false
+	}
+	for i := range px.Edges {
+		if !text[px.Edges[i]] && !text[py.Edges[i]] {
+			return false
+		}
+	}
+	return true
 }
 
 // textComparison reports whether v compares the text, other than with the empty string, or
@@ -290,10 +312,18 @@ func isEmptyString(v ssa.Value) bool {
 }
 
 // onlyRead reports whether the elements of slice are only read: loaded, converted to a string,
-// re-sliced into a slice that is only read, or passed to len, cap, or a function of package
-// strings, bytes, or regexp that returns no slice it could have written or that aliases its
-// arguments. A loaded element that is a slice must itself be only read.
-func onlyRead(slice ssa.Value) bool {
+// re-sliced, type-changed, merged, returned, or passed to len, cap, a bytes.Cut* function whose
+// extracted slice results are only read, or a function of package strings, bytes, or regexp that
+// returns no slice it could have written or that aliases its arguments. A loaded element that is
+// a slice must itself be only read.
+func onlyRead(slice ssa.Value, seen map[ssa.Value]bool) bool {
+	if seen[slice] {
+		return true
+	}
+	if seen == nil {
+		seen = map[ssa.Value]bool{}
+	}
+	seen[slice] = true
 	for _, ref := range *slice.Referrers() {
 		switch ref := ref.(type) {
 		case *ssa.IndexAddr:
@@ -302,21 +332,36 @@ func onlyRead(slice ssa.Value) bool {
 				if !ok || load.Op != token.MUL {
 					return false
 				}
-				if _, isSlice := load.Type().Underlying().(*types.Slice); isSlice && !onlyRead(load) {
+				if isSliceType(load.Type()) && !onlyRead(load, seen) {
 					return false
 				}
 			}
 		case *ssa.Slice:
-			if !onlyRead(ref) {
+			if !onlyRead(ref, seen) {
+				return false
+			}
+		case *ssa.ChangeType:
+			if !onlyRead(ref, seen) {
+				return false
+			}
+		case *ssa.Phi:
+			if !onlyRead(ref, seen) {
 				return false
 			}
 		case *ssa.Convert:
 			if !isString(ref.Type()) {
 				return false
 			}
+		case *ssa.Return:
+			continue
 		case *ssa.Call:
-			if fn := textFunc(&ref.Call); fn != nil && returnsNoAlias(fn) {
-				continue
+			if fn := textFunc(&ref.Call); fn != nil {
+				if returnsNoAlias(fn) {
+					continue
+				}
+				if isBytesCut(fn) && extractedSlicesOnlyRead(ref, seen) {
+					continue
+				}
 			}
 			builtin, ok := ref.Call.Value.(*ssa.Builtin)
 			if !ok || (builtin.Name() != "len" && builtin.Name() != "cap") {
@@ -327,6 +372,11 @@ func onlyRead(slice ssa.Value) bool {
 		}
 	}
 	return true
+}
+
+func isSliceType(t types.Type) bool {
+	_, ok := t.Underlying().(*types.Slice)
+	return ok
 }
 
 func isString(t types.Type) bool {
@@ -343,6 +393,15 @@ func anyText(text map[ssa.Value]bool, args []ssa.Value) bool {
 	return false
 }
 
+func anyReadableText(text map[ssa.Value]bool, args []ssa.Value) bool {
+	for _, arg := range args {
+		if text[arg] && (!isSliceType(arg.Type()) || onlyRead(arg, nil)) {
+			return true
+		}
+	}
+	return false
+}
+
 // isErrorCall reports whether call is x.Error() for an x that implements error, called directly,
 // through a method value, or through a method expression.
 func isErrorCall(call *ssa.CallCommon) bool {
@@ -350,10 +409,38 @@ func isErrorCall(call *ssa.CallCommon) bool {
 		return call.Method.Name() == "Error" && isErrorSignature(call.Signature()) &&
 			types.Implements(call.Value.Type(), errorInterface)
 	}
-	callee := call.StaticCallee()
-	if callee == nil {
-		return false
+	return isErrorCallee(call.Value, nil)
+}
+
+func isErrorCallee(v ssa.Value, seen map[ssa.Value]bool) bool {
+	switch v := v.(type) {
+	case *ssa.Function:
+		return isErrorMethod(v)
+	case *ssa.MakeClosure:
+		fn, ok := v.Fn.(*ssa.Function)
+		return ok && isErrorMethod(fn)
+	case *ssa.Phi:
+		if len(v.Edges) == 0 {
+			return false
+		}
+		if seen[v] {
+			return true
+		}
+		if seen == nil {
+			seen = map[ssa.Value]bool{}
+		}
+		seen[v] = true
+		for _, edge := range v.Edges {
+			if !isErrorCallee(edge, seen) {
+				return false
+			}
+		}
+		return true
 	}
+	return false
+}
+
+func isErrorMethod(callee *ssa.Function) bool {
 	method, ok := callee.Object().(*types.Func)
 	if !ok || method.Name() != "Error" || !isErrorSignature(method.Signature()) {
 		return false
@@ -366,7 +453,7 @@ func isErrorSignature(sig *types.Signature) bool {
 	if sig.Params().Len() != 0 || sig.Results().Len() != 1 {
 		return false
 	}
-	basic, ok := sig.Results().At(0).Type().(*types.Basic)
+	basic, ok := types.Unalias(sig.Results().At(0).Type()).(*types.Basic)
 	return ok && basic.Kind() == types.String
 }
 
@@ -404,10 +491,14 @@ func isDecision(fn *types.Func) bool {
 	return false
 }
 
-// returnsNoAlias reports whether each result of fn is a bool, an int, a slice of int, or a string,
-// so that it neither appends to a slice argument nor returns a sub-slice of one.
+// returnsNoAlias reports whether each result of fn is a bool, an int, a slice of int, a string, or
+// (for a package-level function) an error, so that it neither appends to nor writes a slice
+// argument and returns no sub-slice of one.
 func returnsNoAlias(fn *types.Func) bool {
 	for v := range fn.Signature().Results().Variables() {
+		if fn.Signature().Recv() == nil && types.Identical(v.Type(), errorType) {
+			continue
+		}
 		_, isSlice := v.Type().(*types.Slice)
 		basic, ok := elementType(v.Type()).(*types.Basic)
 		switch {
@@ -416,6 +507,30 @@ func returnsNoAlias(fn *types.Func) bool {
 		case isSlice && basic.Kind() != types.Int:
 			return false
 		case !isSlice && basic.Kind() != types.Bool && basic.Kind() != types.Int && basic.Kind() != types.String:
+			return false
+		}
+	}
+	return true
+}
+
+func isBytesCut(fn *types.Func) bool {
+	if fn.Pkg() == nil || fn.Pkg().Path() != "bytes" || fn.Signature().Recv() != nil {
+		return false
+	}
+	switch fn.Name() {
+	case "Cut", "CutLast", "CutPrefix", "CutSuffix":
+		return true
+	}
+	return false
+}
+
+func extractedSlicesOnlyRead(call *ssa.Call, seen map[ssa.Value]bool) bool {
+	for _, ref := range *call.Referrers() {
+		extract, ok := ref.(*ssa.Extract)
+		if !ok {
+			return false
+		}
+		if isSliceType(extract.Type()) && !onlyRead(extract, seen) {
 			return false
 		}
 	}
