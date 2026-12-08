@@ -68,7 +68,7 @@ func TestBuildPolicyInput(t *testing.T) {
 	assert.Equal(t, false, context["subject_unverified"])
 	assert.Equal(t, "human", context["subject_category"])
 	assert.Equal(t, map[string]any{"resource": "", "grant_type": GrantType, "scope": "read", "agent_id": "550e8400-e29b-41d4-a716-446655440000"}, context["request"])
-	assert.Equal(t, map[string]any{"id": "550e8400-e29b-41d4-a716-446655440000", "canonical_id": "inventory-assistant", "external_id": "inventory-agent"}, context["agent"])
+	assert.Equal(t, map[string]any{"id": "550e8400-e29b-41d4-a716-446655440000", "canonical_id": "inventory-assistant", "external_id": "inventory-agent", "labels": map[string]any{}}, context["agent"])
 	for _, reserved := range []string{"principal", "resource", "grant", "permission_sets", "granted_permission_sets", "granted_permission_sets_available", "agent_session_id"} {
 		assert.NotContains(t, context, reserved)
 	}

@@ -23,15 +23,16 @@ var excludedFormParameters = []string{
 }
 
 // AgentContext is the broker-resolved target Agent in ExtProc's Grant Context agent shape plus
-// the literal External ID. Unset optional identifiers are omitted.
+// the literal External ID and labels. Unset optional identifiers are omitted.
 type AgentContext struct {
 	ID          string
 	CanonicalID string
 	ExternalID  string
+	Labels      map[string]string
 }
 
 func agentContext(agent *storage.Agent) *AgentContext {
-	ctx := &AgentContext{ID: agent.ID.String()}
+	ctx := &AgentContext{ID: agent.ID.String(), Labels: agent.ObjectMetadata.Labels()}
 	if agent.CanonicalID != nil {
 		ctx.CanonicalID = *agent.CanonicalID
 	}
@@ -42,7 +43,11 @@ func agentContext(agent *storage.Agent) *AgentContext {
 }
 
 func (a *AgentContext) toMap() map[string]any {
-	agent := map[string]any{"id": a.ID}
+	labels := make(map[string]any, len(a.Labels))
+	for key, value := range a.Labels {
+		labels[key] = value
+	}
+	agent := map[string]any{"id": a.ID, "labels": labels}
 	if a.CanonicalID != "" {
 		agent["canonical_id"] = a.CanonicalID
 	}

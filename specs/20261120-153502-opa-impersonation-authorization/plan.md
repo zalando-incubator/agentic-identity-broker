@@ -76,6 +76,12 @@ rule names only its decision (`package`, `decision`, `evaluation_timeout`).
   (enforcement mechanism and superseding ADR). Both are recorded under the spec's Clarifications
   as a planning session entry.
 
+## Extension #685 — Target Agent labels
+
+Implement FR-006/SR-003 and Scenario 2.6 under ADR `20261208-173703-agent-label-opa-impersonation`. Extend the existing domain `AgentContext` with labels copied through `ObjectMetadata.Labels()` from the already-resolved target. Each OPA input gets its own map so one evaluator cannot mutate the snapshot used by a later rule. Always project an object, including `{}` for no labels. No annotation projection, CEL change, additional repository access, cache, migration, configuration, OpenAPI shape, dependency, or builder change. Preserve all existing credential, category, delegation, scope, revision, and fail-closed rules.
+
+Write unit tests for literal/empty/reserved keys, defensive-copy isolation across rules, all human/agent and signed/unverified variants, and excluded annotations. Add Scenario 2.6 through production bootstrap and Admin metadata writes, with a default-deny Rego fixture and label-free logs/spans assertions. Run focused race tests, build, `just check`, `just telemetry-doc`, and `just verify`; container-backed acceptance runs in CI when Docker is unavailable.
+
 ## Technical Context
 
 **Language/Version**: Go (version in `go.mod`)

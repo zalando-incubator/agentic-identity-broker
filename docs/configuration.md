@@ -1908,6 +1908,8 @@ the reason classes `unreadable`, `invalid_document`, `unsupported_key`, `no_bund
 `escaping_link`, `file_too_large`, `local_file_unsupported`, `too_many_files`,
 `unsupported_file`, and `token_invalid`.
 
+OPA impersonation policies can read the audience-resolved target Agent's Admin-managed labels at `input.context.agent.labels`, always an object (`{}` when unlabelled). For example, a default-deny policy can require `input.context.agent.labels.application == "inventory-api"`. Each request uses its loaded target snapshot; Admin writes affect requests whose lookup follows the write, without a bundle update or restart. Treat Admin Agent writers as authorization-policy authority when using labels this way. Annotations, impersonation authorization/extraction CEL, AuthZEN and ExtProc remain unchanged. Labels are not automatically minted, logged or exported in decision logs, and changes do not revoke issued tokens.
+
 See the [OPA policy reference](reference/token-exchange.md#opa-impersonation-policies) for the
 input, decision, built-ins, update behavior, and operational guidance, and
 `examples/config/impersonation-opa.yaml` for a complete example.

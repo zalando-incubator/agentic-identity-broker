@@ -51,7 +51,7 @@ context_parity if {
 		"scope": "read",
 		"agent_id": data.expected.agent_id,
 	}
-	c.agent == {"id": data.expected.agent_id, "canonical_id": "inventory-assistant", "external_id": "inventory-agent"}
+	c.agent == {"id": data.expected.agent_id, "canonical_id": "inventory-assistant", "external_id": "inventory-agent", "labels": {}}
 	not c.principal
 	not c.grant
 }

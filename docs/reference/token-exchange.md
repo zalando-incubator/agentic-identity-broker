@@ -625,13 +625,17 @@ and `scheme` from `server.enduser.public_url`), `version`, `parsed_path`, `parse
 | `subject_unverified` | `true` only for `verification: none` |
 | `subject_category` | `"human"` or `"agent"`: `"agent"` for a subject equal to the target Agent, otherwise `"human"`. Rule eligibility (`allowed_subject_categories`) is enforced before evaluation. CEL has no such variable |
 | `request` | `resource` (always `""`), `grant_type`, `scope`, `agent_id`, as the CEL `request` |
-| `agent` | The resolved target Agent: `id`, and `canonical_id` and `external_id` when set (omitted otherwise) |
+| `agent` | The resolved target Agent: `id`, `canonical_id` and `external_id` when set (omitted otherwise), and `labels` (always an object, `{}` when unlabelled) |
 
 `parsed_body` is the parsed form without `client_assertion`, `actor_token`, `subject_token`,
 `client_secret`, `refresh_token`, `code`, and `code_verifier`, and `null` for any other
 content type. A query string that does not parse returns `400 invalid_request` when an OPA rule
 is reached, and later rules do not run. The `authorization`, `proxy-authorization`, and
 `cookie` headers are removed.
+
+**Target labels.** Policies may check `input.context.agent.labels.application == "inventory-api"` instead of maintaining a separate External ID-to-application map. Missing keys make that condition undefined; keep an explicit default-deny decision. Labels preserve literal keys and string values, including empty values. They come only from the audience-resolved target snapshot loaded for this request, not caller claims, headers, forms or bundles. Each rule sees the same snapshot. Admin writes completed before that lookup are visible; a write racing after it may affect only later requests. No separate label cache is used, and a label change does not revoke issued tokens.
+
+Annotations, other entities' labels, and impersonation authorization/extraction CEL remain excluded. No label becomes a token claim automatically. Admin Agent writers are trusted to influence configured label-based authorization, so protect those writes as policy authority. Label keys and values stay out of logs, traces, metrics, errors and decision logs; value-free mutation audits do not reconstruct old label decisions. Never store secrets in labels. Policies comparing the entire Agent object must account for the additive `labels` member.
 
 **Differences from the ExtProc input.** The broker builds this envelope itself; it is not the
 Envoy plugin's request mapping. A policy written for ExtProc may need changes:
@@ -660,7 +664,7 @@ members (`principal`, `resource`, `grant`, `permission_sets`, `granted_permissio
 `io.jwt.encode_sign_raw`, `json.verify_schema`, and `json.match_schema`. `time.now_ns` and
 `io.jwt.decode_verify` remain available. A call anywhere in a bundle, even in a rule no
 decision reaches, rejects the revision before it activates, so the call never runs. `print` is
-disabled. Governance data reaches the policy only through bundles.
+disabled. External governance data reaches the policy only through bundles; target labels come from the broker's loaded Agent snapshot.
 
 **Exceptional credential modes.** On an OPA rule the broker does not check which token maps the
 policy reads. The operator's policy is the only control on:

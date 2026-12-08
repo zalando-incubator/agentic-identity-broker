@@ -146,6 +146,58 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			j.expectToken(status, body, opaHuman)
 		})
 
+		// Scenario 2.6 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 2)
+		It("should authorize using current Admin-managed target labels without exporting them", func() {
+			tp, recorder := bootstrap.NewInMemoryTracerProvider()
+			DeferCleanup(func() { _ = tp.Shutdown(context.Background()) })
+			j.publish(opaBundleName, "r1", map[string]any{}, "agent_labels.rego")
+			rule := j.rule("labelled", "human", "agent")
+			unsigned := j.rule("labelled-unsigned", "human", "agent")
+			unsigned.UnverifiedSubject = true
+			cfg := j.managed(j.config(rule.OPA(opaPackage, "result", 0), unsigned.OPA(opaPackage, "result", 0)), 10*time.Second)
+			fixtures.EnableTelemetryTracing(cfg)
+			Expect(j.buildWith(cfg, tp)).To(Succeed())
+
+			for _, application := range []string{"", "wrong-app", "inventory-api", ""} {
+				labels := map[string]string{}
+				if application != "" {
+					labels["application"] = application
+				}
+				setClaimAgentMetadata(j.admin, j.agent.ID.String(), labels)
+				for _, sub := range []string{opaHuman, j.agent.ID.String()} {
+					for _, unverified := range []bool{false, true} {
+						form := j.request(j.agent)
+						spoof := map[string]any{"agent": map[string]any{"labels": map[string]string{"application": "inventory-api"}}}
+						form.Set("client_assertion", j.signed(opaClient, spoof))
+						form.Set("actor_token", j.signed(opaActor, spoof))
+						spoof["sub"] = sub
+						form.Set("subject_token", j.signed(sub, spoof))
+						if unverified {
+							form.Set("subject_token", unsignedJWT(spoof))
+						}
+						form.Set("agent.labels.application", "inventory-api")
+						status, body := j.exchangeWithHeaders(form, http.Header{"X-Agent-Labels": {`{"application":"inventory-api"}`}}, "")
+						if application == "inventory-api" {
+							claims := j.expectToken(status, body, sub)
+							Expect(claims).NotTo(HaveKey("application"))
+						} else {
+							expectOAuthError(status, body, http.StatusForbidden, "access_denied", opaDeniedDescription)
+						}
+					}
+				}
+			}
+			Expect(j.logs.Raw()).NotTo(ContainSubstring("inventory-api"))
+			Expect(j.logs.Raw()).NotTo(ContainSubstring(`"application"`))
+			Expect(j.logs.Raw()).NotTo(ContainSubstring("not-for-tokens"))
+			Expect(recorder.Ended()).NotTo(BeEmpty())
+			for _, span := range recorder.Ended() {
+				for _, attr := range span.Attributes() {
+					Expect(string(attr.Key)).NotTo(ContainSubstring("application"))
+					Expect(attr.Value.String()).NotTo(ContainSubstring("inventory-api"))
+				}
+			}
+		})
+
 		// Scenario 2.2 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 2)
 		It("ignores identity-looking headers when the policy requires another client", func() {
 			j.publish(opaBundleName, "r1", map[string]any{"required_client": "gateway-2"}, "header_spoof.rego")
