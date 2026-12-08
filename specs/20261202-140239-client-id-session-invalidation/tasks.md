@@ -1,0 +1,431 @@
+---
+
+description: "Task list for Invalidate Sessions After a Service Client-ID Change"
+---
+
+# Tasks: Invalidate Sessions After a Service Client-ID Change
+
+**Input**: Design documents from `specs/20261202-140239-client-id-session-invalidation/`
+
+**Prerequisites**: [plan.md](plan.md), [spec.md](spec.md), [research.md](research.md),
+[data-model.md](data-model.md), [contracts/](contracts/), [quickstart.md](quickstart.md)
+
+**Tests**: Per Constitution Principle VIII, automated tests are mandatory. In each phase, the test
+tasks come before the implementation tasks that make them pass.
+
+**Organization**: Tasks are grouped by user story. US1 and US2 are both P1. US3 (P2) depends on the
+invalidation that US1 or US2 produces.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependency on an incomplete task)
+- **[Story]**: User story of the task (US1, US2, US3)
+- Field citations such as `data-model.md` `UserSession.ClientIDInvalidatedAt` point to the canonical
+  definition. Tasks do not repeat those constraints.
+
+## 🔒 Feature Scope [MANDATORY]
+
+- Every task cites an approved requirement (FR, API, DB, SR), an acceptance scenario (USx.y), or a
+  binding constraint (constitution principle, accepted ADR, coding standard).
+- If a finding blocks safe or compliant delivery, include only the minimum necessary correction. For
+  unrelated findings, ask the user before filing an issue. Record only user-approved issue URLs in a
+  non-checkbox `Future Work` note, never as feature tasks.
+- Expanding feature scope requires explicit user approval and updates to `spec.md` and `tasks.md`
+  before implementation.
+
+---
+
+## Phase 0: Pre-implementation Refactoring
+
+**Purpose**: Let the new provider method share the existing update transaction (plan, Phase 0;
+`contracts/ports.md` §1). No behavior change.
+
+**📝 REVIEW DISCIPLINE**: Commit this phase separately, ahead of the feature commits.
+
+- [ ] T001 [P] Extract the body of `PostgresThirdpartyOAuth2ProviderRepository.Update` into one private implementation that `Update` calls, with no behavior change, in `internal/adapters/storage/postgres/thirdparty_provider.go` (Principle IX; `contracts/ports.md` §1)
+- [ ] T002 [P] Extract the body of the memory provider repository `Update` into one private implementation that `Update` calls, with no behavior change, in `internal/adapters/storage/memory/thirdparty_provider.go` (Principle IX; `contracts/ports.md` §1)
+- [ ] T003 Run `just check` and `go test -count=1 ./internal/adapters/storage/...`; run `go test -tags=integration -count=1 ./tests/integration/storage/...` where a container runtime is available. All existing tests pass unchanged. Commit as a refactoring commit.
+
+**Checkpoint**: Refactoring committed, existing tests green, no behavior change
+
+---
+
+## Phase 1: Setup
+
+**Purpose**: Load the binding context and confirm the identifiers the design depends on
+
+- [ ] T004 Read `internal/AGENTS.md`, `internal/domain/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md`, `tests/e2e/AGENTS.md`, `tests/e2e/frontend/AGENTS.md`, `tests/integration/AGENTS.md`, `coding-standards/LOGGING.md`, `coding-standards/OPENTELEMETRY.md`, and accepted ADRs `041-oauth2-client-secret-file-overrides`, `044-service-specific-session-recovery-url`, `046-observed-refresh-token-rejection`, and `038-proactive-token-refresh` (plan, Phase 1; Principles II, XV)
+- [ ] T005 Confirm that migration number `054` is still unused in `migrations/` (`053_create_domain_events` was the latest on 2026-12-08). If it is taken, update the number in `data-model.md` §5, `plan.md`, and `quickstart.md` before T017 (DB-001)
+- [ ] T006 Correct the version targets in `specs/20261202-140239-client-id-session-invalidation/contracts/openapi-descriptions.md` and the `plan.md` Constitution Check row IV, X to the current documents: End-User `2.1.0` → `2.1.1` and Admin `3.2.0` → `3.2.1` (the draft still names 2.0.0 and 3.1.0) (API-001, API-002; Principle IV)
+
+---
+
+## 🔒 Phase 2: Design Preconditions (Blocking Prerequisites) [MANDATORY]
+
+**Purpose**: Complete domain, configuration, API, database, spec-journey, E2E, and observability
+design before implementation
+
+**⚠️ CRITICAL**: No production code change (Phase 2.5 onward) starts until this phase is complete.
+T013 (API confirmation) is the one open blocking item.
+
+### Phase 2a: Domain Model & Glossary [MANDATORY]
+
+**Constitution Reference**: Principles II, V
+
+- [ ] T007 Write `adrs/<UTC creation stamp>-client-id-session-invalidation.md` with status Accepted (same-PR acceptance, Principle II). Cover the content listed in `research.md` §11: client-ID recording for every kind, the Client Identity Epoch, the change history, rules (a)–(c) of `data-model.md` §3, the check before release, the persisted invalidation at use, the `client_id_invalidated` detail, the deployment consequence and DOWN fold-in (`research.md` §6), and the rejected bulk-update design (`research.md` §13). State that it amends `041-oauth2-client-secret-file-overrides` and extends `046-observed-refresh-token-rejection` with a second reauthentication cause (FR-001–FR-010; spec Assumptions, ADR dependency)
+- [ ] T008 [P] Add inline `> **Amended by <new ADR stem>:**` blockquotes to the "Three operation boundaries and established identity" and legacy-identity paragraphs of `adrs/041-oauth2-client-secret-file-overrides.md`, following `adrs/012-encryption-layer-separation.md` (`research.md` §11; Principle II)
+- [ ] T009 [P] Add the new ADR, by full file stem, to the ADR table in `ARCHITECTURE.md` §10 and to the ADR Decision Index in the root `AGENTS.md` (Principle II; AGENTS.md ADR naming rule)
+- [ ] T010 [P] Add **Established Client ID**, **Client Identity Epoch**, and **Client-ID Invalidation** from `data-model.md` §4 to `ARCHITECTURE.md` §12 and to the root `AGENTS.md` Domain Glossary. Add Client-ID Invalidation as a cause in the existing **Session Usability** entry where that entry lists unusable states (Principle V)
+- [ ] T011 [P] Update `ARCHITECTURE.md` §4 Data Stores for `thirdparty_oauth2_services.client_identity_epoch`, the append-only `service_client_identity_changes` table, and the two new `user_sessions` columns, with the rule that session reads derive the invalidation and no Admin write touches session rows (`data-model.md` §5; Principle II)
+
+**Checkpoint**: ADR accepted in the branch, ADR 041 amended, glossary and architecture updated
+
+### Phase 2b: Configuration Design [MANDATORY]
+
+**Constitution Reference**: Principle VII
+
+- [ ] T012 Confirm that the feature adds no configuration parameter: `internal/ports/config.go`, `examples/config/`, `examples/config/README.md`, `charts/agentic-identity-broker/`, and ExtProc configuration stay unchanged, and `third_party_oauth2.credential_files` keeps its schema. Record the confirmation in the PR description (spec, Configuration Requirements; SR-001)
+
+**Checkpoint**: No configuration change; the `docs/configuration.md` statement is T083
+
+### Phase 2c: API Design [MANDATORY]
+
+**Constitution Reference**: Principles IV, X
+
+- [ ] T013 Get maintainer confirmation of the corrected draft in `contracts/openapi-descriptions.md` (wording and patch versions from T006). Record who confirmed and where in the `plan.md` Precondition status table. **Blocking for T014, T015, and Phase 2.5** (API-001, API-002; Principle X)
+- [ ] T014 [P] Replace the `components.schemas.UserSessionSummary.properties.requires_reauthentication.description` text and raise `info.version` to `2.1.1` in `api/enduser/openapi.yaml`, exactly as confirmed in T013 (API-001)
+- [ ] T015 [P] Append the "Effect on user sessions" paragraph to the `PUT /api/services/{service-id}` description and raise `info.version` to `3.2.1` in `api/admin/openapi.yaml`, exactly as confirmed in T013 (API-002)
+
+**Checkpoint**: API descriptions confirmed and published; no shape, status, or error code change (API-003)
+
+### Phase 2d: Database Design [MANDATORY]
+
+**Constitution Reference**: Principle IX
+
+- [ ] T016 Write `tests/integration/migrations/client_identity_epoch_migration_test.go` with the `integration` build tag, using the production migration chain in `tests/integration/migrations/framework.go`. Cover UP, DOWN, UP. Assert the column and table definitions of `data-model.md` `ThirdpartyOAuth2ProviderEntity.ClientIdentityEpoch`, `ClientIdentityChange.Epoch`, `ClientIdentityChange.ClientID`, `ClientIdentityChange.ChangedAt`, `UserSession.ClientIdentityEpoch`, and `UserSession.ClientIDInvalidatedAt`, including the history primary key and `ON DELETE CASCADE`. Assert that UP infers no client ID for existing sessions (DB-002), that DOWN copies a persisted invalidation and a derived (superseded) invalidation into `refresh_token_expires_at`, and that DOWN keeps an existing refresh rejection unchanged (DB-001, FR-010; `research.md` §6)
+- [ ] T017 Create `migrations/054_client_identity_epoch.up.sql` and `migrations/054_client_identity_epoch.down.sql` from `data-model.md` §5, for the fields listed in T016. The DOWN statement uses the superseded expression from `data-model.md` §3 with explicit columns only. Each direction is atomic (no `-- migrate:no-transaction`) (DB-001, DB-002; Principle IX; AGENTS.md Explicit SQL columns)
+
+**Checkpoint**: Migration and its test exist; the test passes where PostgreSQL runs
+
+### Phase 2e: Frontend/Design System Review [MANDATORY IF FRONTEND]
+
+**Constitution Reference**: Principle XI
+
+- [ ] T018 Confirm that `web/` needs no change: the existing "Login required" badge, "Log in to reconnect" hint, Login, and Terminate actions in `web/src/components/sessions/SessionCard.tsx` render from `requires_reauthentication`. Confirm that `tests/e2e/pages/sessions_page.go` exposes the badge and the Login action for T030, and note any missing locator for T030 to add in the page object (spec, Frontend/Design System Requirements; FR-011; US3.3)
+
+**Checkpoint**: No UI change; page-object needs known
+
+### Phase 2f: E2E Acceptance Test Design [MANDATORY]
+
+**Constitution Reference**: Principles XIII, XIV
+
+- [ ] T019 Review Journey 1 and Journey 2 in `spec.md` against `contracts/session-invalidation.md` §1–§4: the Admin `PUT`, the `400 invalid_grant` body and `error_uri`, the session-list fields, the authorize redirect, the credential-file configuration excerpt, and the links to US1.1, US2.1, US2.2, US3.1, and US3.3. Confirm that both Wireloom sources have rendered SVGs in `wireframes/` (`just render-wireframes specs/20261202-140239-client-id-session-invalidation/spec.md`). No JWT claims apply. Fix any mismatch in `spec.md` (Principle XIV)
+- [ ] T020 Add E2E helpers in `tests/e2e/client_id_session_invalidation_helpers_test.go` that seed, through the production repositories of the bootstrapped server, (1) a session with no Established Client ID on a stored or filesystem service (US1.4, US2.5) and (2) a session established with client ID B before an A→B change (US1.7). Reuse the credential-file helpers of `tests/e2e/oauth2_secret_file_rotation_test.go`, the CIMD fixtures of the `cimd_*` suites, the mock OAuth2 provider request counter, the buffered JSON logger, the span recorder, and the metric reader. No test-only production API (AGENTS.md Code Style; plan, Test data)
+- [ ] T021 Write the US1 `It()` blocks US1.1–US1.8 in `tests/e2e/client_id_session_invalidation_test.go` with label `client-id-session-invalidation`, the canonical `It()` names from the `plan.md` E2E table, and a `// Scenario USx.y from specs/20261202-140239-client-id-session-invalidation/spec.md` comment on each. Assert the status, `error`, `error_uri`, and diagnostic values of `contracts/session-invalidation.md` §3; the absence of the stored access token; zero provider refresh requests (US1.2); every row of contract §1 that a scenario names (US1.3, US1.5, US1.6); and `requires_reauthentication: true` after the revert (US1.8). US1.1 also asserts that no access token, refresh token, client secret, or Established Client ID appears in logs, span attributes, or metric attributes (SR-003; `contracts/observability.md` §4)
+- [ ] T022 Write the US2 `It()` blocks US2.1–US2.5 in `tests/e2e/client_id_session_invalidation_test.go` under the same rules as T021. US2.1 and US2.3 assert the `session.oauth2.credential_source_failed` record with `operation=token_release` and its `reason`, and the absence of tokens, secrets, file paths, and file contents in every signal. US2.3 asserts `500 server_error` without `error_uri` and an unchanged session. US2.4 asserts token release, then a refresh that uses the new secret (FR-005–FR-007; `contracts/observability.md` §2, §4)
+- [ ] T023 Write the US3 `It()` blocks US3.1, US3.2, US3.4, and US3.5 in `tests/e2e/client_id_session_invalidation_test.go` under the same rules as T021. US3.1 follows the recovery `error_uri`, completes the mock-provider authorization with client ID B, and asserts a successful next exchange. US3.2 asserts the second service's exchange and an unchanged grant. US3.4 asserts the `consent_included_session_unusable` or `consent_mandatory_session_unusable` denial with the agent consent URL and the consent listing that shows the service as not connected. US3.5 asserts deletion (FR-012–FR-014)
+- [ ] T024 [P] Write the US3.3 Playwright test `should show Login required for an invalidated session and start provider authorization on Login` in `tests/e2e/frontend/client_id_invalidation_test.go`, using `tests/e2e/pages/sessions_page.go` (adding any locator noted in T018). Capture `tests/e2e/screenshots/sessions_client_id_invalidated_login_required.png` (US3.3; FR-011; Principle XIII)
+- [ ] T025 Run `ginkgo -v --label-filter="client-id-session-invalidation && !docker" ./tests/e2e/` and the US3.3 frontend spec. Confirm that every `It()` compiles and fails on a concrete expectation, with no `XIt`, `PIt`, `Skip()`, placeholder assertion, or red-phase comment. Container-backed runs that cannot run locally first run in CI (Principle XIII)
+
+**Checkpoint**: Journeys reviewed; 17 backend and 1 browser scenario written and failing semantically
+
+### Phase 2g: Observability Design [MANDATORY IF TELEMETRY]
+
+**Constitution Reference**: Principle XV
+
+- [ ] T026 Check `contracts/observability.md` against `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`: no new event, span, metric instrument, attribute key, or attribute namespace (so `OPENTELEMETRY.md` §4.1 does not change); two new values of existing closed sets (`failure_detail=client_id_invalidated`, `operation=token_release`). Confirm that the credential-handling paths needing absence assertions are the ones in T021 and T022 (FR-015, SR-003; `LOGGING.md` §9, `OPENTELEMETRY.md` §7)
+
+**Checkpoint**: Observability design checked; no new instrument, so no new contract entry
+
+---
+
+## Phase 2.7: Entity Boilerplate
+
+Skipped: the feature adds no aggregate, typed ID, repository, or handler (plan, Phase 2.7). The
+history table is written by the provider repository and read by session queries.
+
+---
+
+## Phase 2.5: Foundational Infrastructure
+
+**Purpose**: The service epoch and history, the session fields, the derived rule, its SQL
+projection, the new error detail, and the release check before decryption. US1 and US2 both depend
+on them.
+
+**⚠️ CRITICAL**: No user-story work starts until this phase is complete.
+
+### Tests for the foundation (write first) ⚠️
+
+- [ ] T027 [P] Add the `EffectiveClientIDChange` table test for every row of `data-model.md` §1 and `contracts/session-invalidation.md` §1 (stored A→B, repeated A, `static`↔`cimd` with derived CIMD client IDs, filesystem→stored, stored→filesystem, filesystem→filesystem, and secret, icon, scope, metadata, protected-resource, and discovery-status changes) in `internal/domain/model/thirdparty_oauth2_provider_test.go` (FR-002–FR-004)
+- [ ] T028 [P] Add the `ClientIdentitySuperseded` table test for rules (a)–(c) and worked cases S1–S5 of `data-model.md` §3, including a stored-to-filesystem service with a legacy session (rule (b) excludes it), in a new `internal/domain/storage/client_identity_test.go` (FR-002, FR-003, FR-010; US1.4, US1.7, US1.8)
+- [ ] T029 [P] Extend `internal/domain/storage/user_session_usability_test.go` with `ClientIDInvalidated()`, `RequiresReauthentication()`, `CanRefresh()`, the package `storage.RequiresReauthentication` with its new `clientIDInvalidated` parameter, and `NewUserSessionSummary` (`requires_reauthentication: true`, `is_expired: true`, unchanged `access_token_expired`) for superseded, persisted-invalidated, and combined states (FR-008, FR-011)
+- [ ] T030 [P] Add tests that `oauth2session.DetailClientIDInvalidated` has kind `session` and that `ErrClientIDInvalidated` is joined with `ErrReauthenticationRequired` in `internal/domain/oauth2session/errors_test.go` (FR-009; `contracts/ports.md` §4)
+- [ ] T031 [P] Add tests that `client_id_invalidated` maps to `credential_identity_changed`, outcome `reauth_required`, recovery `reauthenticate` targeting `provider_session`, with the ADR 044 `error_uri`, in `internal/domain/tokenexchange/service_diagnostic_test.go` (FR-009; `contracts/session-invalidation.md` §3)
+- [ ] T032 [P] Add memory adapter tests in `internal/adapters/storage/memory/user_session_test.go`: every read fills `ClientIdentitySuperseded` and `ServiceClientIdentityEpoch`; usability filters exclude superseded and persisted-invalidated sessions; the `WithLockedSession` merge keeps a stored `ClientIDInvalidatedAt` and epoch when the callback generation does not change (invariant 2); a missing provider link fails every read closed. Run under `-race` (Principle IX; `contracts/ports.md` §2, §7; SR-002)
+- [ ] T033 [P] Add the parity test in a new `tests/integration/storage/infra/client_identity_parity_test.go`: one case table (rules (a)–(c), worked cases S1–S5, legacy sessions, filesystem services) runs through `storage.ClientIdentitySuperseded` and through the PostgreSQL superseded expression, and both match the expected value (plan, Security Design "Go rule and SQL projection diverge"; FR-002, FR-010)
+- [ ] T034 [P] Add PostgreSQL projection and lock tests in a new `tests/integration/storage/infra/client_identity_session_test.go`: `FindByPrincipalAndService`, `ListSummariesByPrincipal`, `ListActiveServiceIDsByPrincipal`, `ListActiveByPrincipal`, `ListExpiringSessions`, and `CountSessionsByExpiry` (`refresh_usable=false`) with superseded and persisted-invalidated rows; a locked session read (`WithLockedSession`) does not lock the service row; insert, upsert, and `CreateIfAbsent` store the epoch and a `NULL` invalidation; the locked write follows invariant 2. Seed history rows with plain SQL in the test (FR-008, FR-011, FR-012; `data-model.md` §3 invariants 2, 4, 5)
+- [ ] T035 [P] Add release-check tests in `internal/domain/oauth2session/service_usability_test.go`: `GetValidAccessTokenForService` returns `client_id_invalidated` for a superseded or persisted-invalidated session without calling `DecryptAccessToken` and without a provider request; `GetValidAccessToken(ctx, principal, serviceID)` loads the entity through `providerService.GetForTokenAcquisition` and delegates (FR-008, FR-009, SR-004; `contracts/session-invalidation.md` §2 steps 1–2)
+- [ ] T036 [P] Add a test that `tokenexchange.Service.Exchange` calls `GetValidAccessTokenForService` with the entity that grant resolution resolved and reads no second service entity, in `internal/domain/tokenexchange/service_test.go` (`contracts/ports.md` §6; plan, Performance Goals)
+
+### Implementation for the foundation
+
+- [ ] T037 Add `ClientIdentityEpoch` (`data-model.md` `ThirdpartyOAuth2ProviderEntity.ClientIdentityEpoch`), the `ClientIdentityChange` value object (`data-model.md` `ClientIdentityChange.Epoch`, `ClientIdentityChange.ClientID`, `ClientIdentityChange.ChangedAt`), and `EffectiveClientIDChange` to `internal/domain/model/thirdparty_oauth2_provider.go`. Make the Admin response mapping and request decoding ignore the epoch (FR-002–FR-004; API-002)
+- [ ] T038 Add `ClientIdentityEpoch` (`data-model.md` `UserSession.ClientIdentityEpoch`), `ClientIDInvalidatedAt` (`data-model.md` `UserSession.ClientIDInvalidatedAt`), the read-only `ClientIdentitySuperseded` (`data-model.md` `UserSession.ClientIdentitySuperseded`) and `ServiceClientIdentityEpoch` (`data-model.md` `UserSession.ServiceClientIdentityEpoch`), `ServiceClientIdentity`, `ClientIdentitySuperseded(...)`, `ClientIDInvalidated()`, and the extended `RequiresReauthentication()`, `CanRefresh()`, package `RequiresReauthentication`, and `NewUserSessionSummary` to `internal/domain/storage/user_session.go`. Depends on T037 (FR-008, FR-010, FR-011)
+- [ ] T039 Update every caller of the package function `storage.RequiresReauthentication` for the new parameter (find them with `grep -rn "storage.RequiresReauthentication(" internal/`) (FR-011)
+- [ ] T040 [P] Add `ErrClientIDInvalidated` and `DetailClientIDInvalidated` with the doc comments of `contracts/ports.md` §4 to `internal/domain/oauth2session/errors.go` (FR-009; `contracts/observability.md` §1)
+- [ ] T041 Map `oauth2session.DetailClientIDInvalidated` to `DetailCredentialIdentityChanged` in `internal/domain/tokenexchange/session_diagnostic.go`, and add the client-ID invalidation as a cause in the `credential_identity_changed` doc comment in `internal/domain/tokenexchange/diagnostic.go`. Depends on T040 (FR-009; API-003)
+- [ ] T042 [P] Read `client_identity_epoch` into `ThirdpartyOAuth2ProviderEntity.ClientIdentityEpoch` in `providerColumns`, the provider record, and the scan in `internal/adapters/storage/postgres/thirdparty_provider.go` and `internal/adapters/storage/postgres/thirdparty_provider_record.go`. `Update` never writes it (`data-model.md` `ThirdpartyOAuth2ProviderEntity.ClientIdentityEpoch`; §5 Adapter changes)
+- [ ] T043 [P] Add the epoch field, a per-service history slice of `ClientIdentityChange`, and a read-only snapshot method that returns `ServiceClientIdentity` and the changes after a given epoch, under the repository lock, in `internal/adapters/storage/memory/thirdparty_provider.go` and `internal/adapters/storage/memory/thirdparty_provider_record.go` (`data-model.md` `ThirdpartyOAuth2ProviderEntity.ClientIdentityEpoch`, `ClientIdentityChange.Epoch`; §5 Adapter changes)
+- [ ] T044 Add `client_identity_epoch`, `client_id_invalidated_at`, and the two computed values (superseded expression of `data-model.md` §3 and the service epoch) to `userSessionColumns`, the session record, and `recordToSession`. Add `client_id_invalidated_at IS NULL AND NOT (<superseded expression>)` to `usableSessionPredicate`, both `listExpiringSessions*Query` queries, the `refresh_usable` expression of `countSessionsByExpiryQuery`, and the summary projection. In `internal/adapters/storage/postgres/user_session.go` (`data-model.md` `UserSession.ClientIdentitySuperseded`, `UserSession.ServiceClientIdentityEpoch`; FR-008, FR-011; invariant 4)
+- [ ] T045 Write `client_identity_epoch` and `client_id_invalidated_at` in insert, upsert, and `CreateIfAbsent`; change the locked read to `FOR UPDATE OF user_sessions`; persist both columns in `WithLockedSession` under invariant 2 of `data-model.md` §3. In `internal/adapters/storage/postgres/user_session.go`. Depends on T044 (`data-model.md` `UserSession.ClientIdentityEpoch`, `UserSession.ClientIDInvalidatedAt`; FR-010; invariant 5)
+- [ ] T046 Fill `ClientIdentitySuperseded` and `ServiceClientIdentityEpoch` on every read from the bound provider snapshot (read under the provider lock, as the issuer guard does), fail closed when the provider link is missing, apply the usability predicates, and apply the invariant 2 merge rule for the persisted fields, in `internal/adapters/storage/memory/user_session.go`. Depends on T043 (`data-model.md` `UserSession.ClientIdentitySuperseded`, `UserSession.ServiceClientIdentityEpoch`, `UserSession.ClientIDInvalidatedAt`, `UserSession.ClientIdentityEpoch`; SR-002; Principle IX)
+- [ ] T047 [P] Add the session-read, `WithLockedSession`, `Create`, and `CreateIfAbsent` contract text of `contracts/ports.md` §2 to `ports.UserSessionRepository`, `ports.UserSessionRefreshRepository`, `ports.UserSessionExpiryRepository`, and `ports.UserSessionHealthRepository` in `internal/ports/storage.go` (Principle IX)
+- [ ] T048 Add `GetValidAccessTokenForService(ctx, principal, service)` with steps 1–2 of `contracts/session-invalidation.md` §2 before any decryption, and make `GetValidAccessToken(ctx, principal, serviceID)` load the entity through `providerService.GetForTokenAcquisition` and delegate, in `internal/domain/oauth2session/service.go`. Depends on T038, T040 (FR-008, FR-009, SR-004; invariant 6)
+- [ ] T049 Make `Service.Exchange` call `GetValidAccessTokenForService` with its resolved entity in `internal/domain/tokenexchange/service.go`, and update the session-provider interface and test doubles that it uses. Depends on T048 (`contracts/ports.md` §6)
+- [ ] T050 Run `go test -count=1 -race ./internal/domain/... ./internal/adapters/storage/...` and, where PostgreSQL runs, `go test -tags=integration -count=1 ./tests/integration/storage/... ./tests/integration/migrations/...`. T027–T036 pass. Fix existing tests that seed a session whose `upstream_client_id` differs from the stored client ID: they now see an unusable session (plan, Existing tests to re-check)
+
+**Checkpoint**: Superseded and persisted invalidations block release in both adapters; user stories can start
+
+---
+
+## Phase 3: User Story 1 — Operator Changes a Service's Client ID Through the Admin API (Priority: P1) 🎯 MVP
+
+**Goal**: From the commit of an Admin update that changes the effective client ID, no session
+established with another client ID releases or refreshes a token, for every service kind.
+
+**Independent Test**: Establish two sessions on one service and one on an unrelated service, change
+the first service's client ID through the Admin API, and run token exchanges for all three
+(US1.1–US1.8 in `tests/e2e/client_id_session_invalidation_test.go`).
+
+### Tests for User Story 1 ⚠️
+
+- [ ] T051 [P] [US1] Add tests in `internal/domain/thirdparty/service_test.go`: `Update` calls `UpdateWithClientIdentityChange` with the new stored client ID exactly for the changing rows of `contracts/session-invalidation.md` §1 and `Update` otherwise; a discovered update uses `persistedDiscovery` as the basis; `expectedVersion != basis.Version` returns the existing storage Conflict before any repository call; a validation failure calls neither method (FR-002–FR-004; US1.5, US1.6; `contracts/ports.md` §3)
+- [ ] T052 [P] [US1] Add a test that `ServiceAccountService` never calls `UpdateWithClientIdentityChange` in `internal/domain/thirdparty/service_account_service_test.go` (FR-004; `contracts/ports.md` §3)
+- [ ] T053 [P] [US1] Add `UpdateWithClientIdentityChange` tests to `tests/integration/storage/infra/thirdparty_service_test.go`: one epoch increment and one history row on success; nothing on version conflict, issuer-guard conflict, or validation failure; `Update` never changes the epoch; the update commits while another transaction holds a session row `FOR UPDATE`; a session read after the commit reports the superseded session as unusable (FR-002, FR-004; US1.6; `research.md` §13)
+- [ ] T054 [P] [US1] Add `UpdateWithClientIdentityChange` tests to `internal/adapters/storage/memory/thirdparty_provider_test.go` with the same cases as T053, under `-race` (Principle IX)
+- [ ] T055 [P] [US1] Add tests that `initiateOAuth2Flow` seals `UpstreamClientID` for shared-secret, static public, CIMD, and Google-flavor services in both credential sources, and that `selectCredentials` compares the established identity for every kind at code exchange and refresh while keeping the ADR 041 legacy rule, in `internal/domain/oauth2session/credential_identity_test.go` (FR-001; US1.3)
+- [ ] T056 [P] [US1] Add tests that a new session records `UpstreamClientID` and the `ClientIdentityEpoch` of the entity used for the code exchange, and that refresh changes neither, in `internal/domain/oauth2session/service_test.go` (FR-001; invariant 1)
+- [ ] T057 [P] [US1] Add refresh tests in `internal/domain/oauth2session/service_refresh_classification_test.go`: `refreshLockedSession` sends no provider request for an invalidated session and returns `nil` for background and sweep triggers and `client_id_invalidated` otherwise; `ForceRefreshSession` returns `client_id_invalidated`; in `internal/domain/oauth2session/sweep_test.go`, `checkUnrefreshableSweepCandidate` skips an invalidated session and counts no failure (FR-008; US1.2; SC-005)
+- [ ] T058 [P] [US1] Add the stale-flight test in `internal/domain/oauth2session/service_refresh_concurrency_test.go`: a request whose entity epoch is greater than the flight read's `ServiceClientIdentityEpoch` re-reads the session and returns `client_id_invalidated` without decrypting the flight's token (FR-002; spec Edge Case "Refresh in flight"; `research.md` §8)
+
+### Implementation for User Story 1
+
+- [ ] T059 [US1] Add `UpdateWithClientIdentityChange` with the doc comment of `contracts/ports.md` §1 to `ports.ThirdpartyOAuth2ProviderRepository` in `internal/ports/thirdparty_provider.go` (FR-002; Principle IX)
+- [ ] T060 [P] [US1] Implement `UpdateWithClientIdentityChange` on the shared private update from T001, adding `client_identity_epoch = client_identity_epoch + 1` to the same `UPDATE`, one history `INSERT` with the returned epoch before commit, and setting `entity.ClientIdentityEpoch`, in `internal/adapters/storage/postgres/thirdparty_provider.go`. Depends on T059 (`data-model.md` `ThirdpartyOAuth2ProviderEntity.ClientIdentityEpoch`, `ClientIdentityChange.Epoch`, `ClientIdentityChange.ClientID`, `ClientIdentityChange.ChangedAt`; FR-002)
+- [ ] T061 [P] [US1] Implement `UpdateWithClientIdentityChange` on the shared private update from T002 under the repository lock in `internal/adapters/storage/memory/thirdparty_provider.go`. Depends on T059 (same fields as T060; Principle IX)
+- [ ] T062 [US1] Add the method to every test double of the port: `internal/domain/tokenexchange/service_test.go`, `internal/domain/thirdparty/credential_source_test.go`, `internal/domain/thirdparty/service_test.go`, `internal/domain/consent/service_test.go`, `internal/adapters/http/enduser/oauth2_token_test.go`, and `internal/adapters/http/handlers/admin/services_handler_test.go`. Forward it in the observing repository in `tests/e2e/bootstrap/test_server.go`. Depends on T059 (`contracts/ports.md` §1)
+- [ ] T063 [US1] Implement steps 1–5 of `contracts/ports.md` §3 in `ThirdpartyOAuth2ProviderService.Update` in `internal/domain/thirdparty/service.go`, after every existing validation, CIMD derivation, key-readiness check, and secret encryption. Keep error handling and audit records unchanged. Depends on T037, T059 (FR-002–FR-004, FR-015; Principle VI)
+- [ ] T064 [US1] Seal `UpstreamClientID` for every service kind in `initiateOAuth2Flow` and compare it for every kind in `selectCredentials`, keeping the ADR 041 legacy rule, in `internal/domain/oauth2session/credentials.go` (`data-model.md` `UserSession.UpstreamClientID`; FR-001)
+- [ ] T065 [US1] Record `ClientIdentityEpoch` from the entity used for the code exchange in `HandleCallback` / `createSession` in `internal/domain/oauth2session/service.go`. Depends on T038 (`data-model.md` `UserSession.ClientIdentityEpoch`, `UserSession.UpstreamClientID`; FR-001; invariant 1)
+- [ ] T066 [US1] Return early for an invalidated session in `refreshLockedSession` and `ForceRefreshSession` in `internal/domain/oauth2session/service.go`, in the background refresh in `internal/domain/oauth2session/background_refresh.go`, and in `checkUnrefreshableSweepCandidate` in `internal/domain/oauth2session/sweep.go`, with the results of T057 (FR-008; SC-005)
+- [ ] T067 [US1] Add the stale-flight epoch comparison and re-read to `GetValidAccessTokenForService` in `internal/domain/oauth2session/service.go`. Depends on T048 (FR-002; `contracts/session-invalidation.md` §2 last paragraph)
+- [ ] T068 [US1] Update existing state-token and callback tests for public, CIMD, and Google-flavor services to expect the sealed `upstream_client_id` (`internal/domain/oauth2session/state_token_test.go`, `internal/adapters/storage/postgres/user_session_callback_test.go`, `internal/adapters/storage/memory/user_session_callback_test.go`, and any E2E callback assertion that fails for this reason). Change only the expectation that FR-001 changes (FR-001; Principle VIII)
+- [ ] T069 [US1] Run `go test -count=1 -race ./internal/...` and `ginkgo -v --label-filter="client-id-session-invalidation && !docker" ./tests/e2e/`. US1.1–US1.8 pass
+
+**Checkpoint**: An Admin client-ID change invalidates exactly the superseded sessions for every service kind; MVP complete
+
+---
+
+## Phase 4: User Story 2 — Client ID Changes in a Mounted Credential File (Priority: P1)
+
+**Goal**: The first use of a filesystem-service session after a client-ID file change invalidates
+the session instead of releasing or refreshing its token.
+
+**Independent Test**: Establish a session on a filesystem-sourced service, publish a new client-ID
+and secret pair, and run a token exchange while the stored access token is valid (US2.1–US2.5).
+
+### Tests for User Story 2 ⚠️
+
+- [ ] T070 [P] [US2] Add release tests for a filesystem service in `internal/domain/oauth2session/credential_rotation_test.go`: a `ReadClientID` failure for each reason of `contracts/session-invalidation.md` §2 step 3 returns `credential_source_unavailable` with no write and no token; a different file value, or no Established Client ID, persists `ClientIDInvalidatedAt` and returns `client_id_invalidated`; a matching value releases the token; the secret file is not read at release; a reconnect between the read and the write leaves the new session unchanged (FR-005–FR-007, SR-002; US2.1, US2.3–US2.5)
+- [ ] T071 [P] [US2] Add refresh tests in `internal/domain/oauth2session/credential_source_errors_test.go`: an `identity_mismatch` or `identity_missing` result persists `ClientIDInvalidatedAt` in the same locked callback; a background refresh counts `failure_detail="client_id_invalidated"`; the `session.oauth2.credential_source_failed` record carries `operation=token_release` at release and `refresh` at refresh, and no path, file content, secret, or token (FR-005, FR-015, SR-003; `contracts/observability.md` §1, §2)
+
+### Implementation for User Story 2
+
+- [ ] T072 [US2] Add `credentialOperationTokenRelease = "token_release"` with a doc comment for the telemetry reference in `internal/domain/oauth2session/credentials.go` (FR-015; `contracts/observability.md` §1)
+- [ ] T073 [US2] Add steps 3 and 4 of `contracts/session-invalidation.md` §2 to `GetValidAccessTokenForService` in `internal/domain/oauth2session/service.go`: one `ReadClientID` call for a filesystem service; on a difference or a missing Established Client ID, persist `ClientIDInvalidatedAt` through `WithLockedSession` only when the callback generation is unchanged. Depends on T048, T072 (`data-model.md` `UserSession.ClientIDInvalidatedAt`, `UserSession.UpstreamClientID`; FR-005–FR-007, SR-004)
+- [ ] T074 [US2] Persist `ClientIDInvalidatedAt` on `identity_mismatch` or `identity_missing` in `refreshLockedSession` in `internal/domain/oauth2session/service.go`, and record `failure_detail="client_id_invalidated"` in `internal/domain/oauth2session/background_refresh.go` (`data-model.md` `UserSession.ClientIDInvalidatedAt`; FR-005, FR-010)
+- [ ] T075 [US2] Re-run `tests/e2e/oauth2_secret_file_rotation_test.go` (US2-S5 of `specs/051-oauth2-secret-file-overrides/spec.md` now ends with a persisted invalidation) and the other `oauth2_secret_file_*_test.go` suites. Change an expectation only where FR-005 changes the observable result (Principle XIII)
+- [ ] T076 [US2] Run `go test -count=1 -race ./internal/domain/oauth2session/... ./internal/domain/tokenexchange/...` and `ginkgo -v --label-filter="client-id-session-invalidation && !docker" ./tests/e2e/`. US2.1–US2.5 pass
+
+**Checkpoint**: File rotations are detected at use, fail closed when unreadable, and persist the invalidation
+
+---
+
+## Phase 5: User Story 3 — User Reconnects in One Step (Priority: P2)
+
+**Goal**: An invalidated session shows as needing login, is denied in consent and impersonation, and
+returns to use after one reconnection.
+
+**Independent Test**: Invalidate a session through either path, follow the `error_uri`, complete the
+provider login, and repeat the agent's request (US3.1–US3.5).
+
+### Tests for User Story 3 ⚠️
+
+- [ ] T077 [P] [US3] Add reconnect tests in `internal/domain/oauth2session/service_reconnect_regression_test.go`: a new callback generation writes the new `UpstreamClientID`, the current epoch, `ClientIDInvalidatedAt = nil`, and `RefreshRejectedAt = nil` together, and the next release succeeds (FR-013; invariant 3)
+- [ ] T078 [P] [US3] Add invariant 3 cases to `internal/adapters/storage/postgres/user_session_callback_test.go` and `internal/adapters/storage/memory/user_session_callback_test.go` (FR-013; Principle IX)
+- [ ] T079 [P] [US3] Add tests that a superseded or persisted-invalidated session is unusable for the consent check and the consent listing in `internal/domain/consent/check_test.go` (FR-012; US3.4)
+
+### Implementation for User Story 3
+
+- [ ] T080 [US3] Clear `ClientIDInvalidatedAt` and write the current epoch with each new callback generation in `HandleCallback` / `createSession` in `internal/domain/oauth2session/service.go`, and make the upsert paths in `internal/adapters/storage/postgres/user_session.go` and `internal/adapters/storage/memory/user_session.go` write both with the new generation (`data-model.md` `UserSession.ClientIDInvalidatedAt`, `UserSession.ClientIdentityEpoch`; FR-013; invariant 3)
+- [ ] T081 [US3] Trace the consent check, consent listing, consent submission, impersonation, and AuthZEN session-usability paths in `internal/domain/consent/` and `internal/domain/impersonation/` and confirm that each reads usability from a repository-computed session or the usability predicates. Correct only a path that bypasses them (FR-012; US3.4)
+- [ ] T082 [US3] Run `go test -count=1 -race ./internal/domain/... ./internal/adapters/storage/...`, `ginkgo -v --label-filter="client-id-session-invalidation && !docker" ./tests/e2e/`, and `just test-e2e-frontend`. US3.1–US3.5 pass, and the US3.3 screenshot exists
+
+**Checkpoint**: All user stories work and are testable independently
+
+---
+
+## 🔒 Phase N: Constitution Compliance Verification [MANDATORY]
+
+**Purpose**: User documentation, generated references, the full gate, and constitution checks
+
+### Documentation and generated references
+
+- [ ] T083 [P] State in `docs/configuration.md`, at `third_party_oauth2.credential_files`, that the broker reads the client-ID file before each token release from a filesystem-sourced service and treats a different or missing established client ID as a reason to reconnect (FR-005; Principle VII)
+- [ ] T084 [P] Describe which service updates require users to reconnect, that a revert does not restore sessions, and how users reconnect, in `docs/guides/manage-agents-and-services.md` (FR-002–FR-004, FR-010, FR-013; API-002)
+- [ ] T085 [P] Add client-ID invalidation as a cause of `credential_identity_changed` with `invalid_grant` and the recovery `error_uri` in `docs/reference/token-exchange.md` (FR-009)
+- [ ] T086 [P] Add the paragraph of `research.md` §10 to `docs/reference/extproc-token-cache.md`: after a service client-ID change, a cached provider token stays in use until its fresh-cache expiry, at most `cache.max_ttl` (FR-016)
+- [ ] T087 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` if it changed. Confirm that it lists `client_id_invalidated` and `token_release` (Principle XV; AGENTS.md Development Workflow)
+
+#### Design Phase Verification [MANDATORY]
+
+- [ ] T088 Verify that every task traces to an approved requirement, acceptance scenario, or applicable binding constraint (Feature Scope)
+- [ ] T089 Verify the three glossary terms in `ARCHITECTURE.md` §12 and the root `AGENTS.md` (Principle V)
+- [ ] T090 Verify that no configuration parameter, example, or Helm value changed, as recorded in T012 (Principle VII)
+- [ ] T091 Verify that `api/enduser/openapi.yaml` and `api/admin/openapi.yaml` match the confirmed descriptions and versions, and that the PR description references the T013 confirmation (Principles IV, X)
+- [ ] T092 Verify that migration `054` and its test match `data-model.md` §5 (Principle IX)
+- [ ] T093 Verify the design-system review of T018 and that no `web/` file changed (Principle XI)
+- [ ] T094 Verify that Journeys 1 and 2 in `spec.md` link their scenarios and match the contracts, and that both rendered SVGs exist (Principle XIV)
+- [ ] T095 Verify the 17 backend and 1 browser E2E scenarios: one `It()` per scenario, spec comments, `Describe` → `Context` → `It`, realistic expectations, no `XIt`, `PIt`, `Skip()`, placeholders, or red-phase comments (Principle XIII)
+- [ ] T096 Verify that `contracts/observability.md` lists every new value and that no new instrument exists (Principle XV)
+
+#### Implementation Phase Verification [MANDATORY]
+
+**Feature Scope**:
+- [ ] T097 Verify that unrelated remediation is excluded and that user-approved issue URLs appear only under a non-checkbox Future Work note
+
+**API & Documentation** (Principles IV, X):
+- [ ] T098 Verify that responses are unchanged in shape, status, and error code for token exchange, impersonation, session list and detail, consent, and Admin service updates (API-001–API-003)
+
+**Architecture & Documentation** (Principle II):
+- [ ] T099 Verify that the new ADR is Accepted and agrees with the final code, that ADR 041 carries the amendment notes, and that `ARCHITECTURE.md` §4, §10, and §12 and the root `AGENTS.md` are current
+- [ ] T100 Write the deployment consequence (`research.md` §6: sessions whose Established Client ID already differs from the stored client ID stop releasing tokens at deployment; DOWN is a bulk write for a maintenance window) into the PR description
+
+**Configuration** (Principle VII):
+- [ ] T101 Verify that the feature reads credential files only through the existing `third_party_oauth2.credential_files` binding and adds no ExtProc or Helm change (FR-016)
+
+**Database & Persistence** (Principle IX):
+- [ ] T102 [P] Verify that migration `054` is the next sequential number and atomic in both directions
+- [ ] T103 [P] Run `go test -tags=integration -count=1 ./tests/integration/migrations/... ./tests/integration/storage/...` where PostgreSQL runs; otherwise confirm the CI run. Migration, parity, projection, recording, and lock tests pass
+- [ ] T104 Verify that both adapters implement the same fields, rule, predicates, and merge rule
+
+**Security** (Principles I, III):
+- [ ] T105 Verify that invalidation has no switch (SR-001), every uncertain state releases no token (SR-002), the check precedes decryption (SR-004), and no cryptography changed
+- [ ] T106 [P] Verify the absence assertions of T021, T022, and T071 for tokens, secrets, file paths, file contents, and Established Client IDs in responses, logs, spans, and metrics (SR-003)
+
+**Coding Standards** (Principle XV):
+- [ ] T107 Verify every changed log call and span against the `LOGGING.md` and `OPENTELEMETRY.md` review checklists, and that no lint check is disabled or suppressed without a same-line `//nolint:<linter> // <reason>` that the code cannot avoid
+
+**Architecture Patterns** (Principles VI, XII):
+- [ ] T108 Verify that the change decision lives in `internal/domain/thirdparty` and `internal/domain/model`, the derived rule in `internal/domain/storage`, the use checks in `internal/domain/oauth2session`, that no handler and no builder changed, and that adapters only record and project
+
+**Testing** (Principle VIII):
+- [ ] T109 Verify that tests drove the implementation, changed minimally during implementation, and that no Bash script checks correctness
+- [ ] T110 Run `just check` and `just test`
+
+**E2E Acceptance Testing** (Principle XIII):
+- [ ] T111 Run `ginkgo -v --label-filter="!docker" ./tests/e2e/` and `just test-e2e-frontend`; all suites pass, and the US3.3 screenshot exists under `tests/e2e/screenshots/`
+- [ ] T112 Run the full gate in `CONTRIBUTING.md` (`just verify`) and record the result, including any stage the environment cannot run
+
+**Frontend** (Principle XI):
+- [ ] T113 Verify that the reused "Login required" state needs no new component, token, or CSS, and that the screenshot shows the badge and Login action
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Phase 0**: Starts immediately. Must be committed, with all existing tests green, before Phase 2.5.
+- **Phase 1**: Starts immediately. T006 precedes T013.
+- **Phase 2**: Depends on Phase 1. Sub-phases 2a–2g can run in parallel. **T013 blocks T014, T015, and
+  every production code change.** T016 precedes T017. T020 precedes T021–T023.
+- **Phase 2.5**: Depends on all of Phase 2 and on Phase 0. Blocks every user story.
+- **US1 (Phase 3)** and **US2 (Phase 4)**: Depend on Phase 2.5. They can run in parallel: US1 changes
+  the Admin path, sealing, and refresh skips; US2 changes the filesystem release and refresh paths.
+  Both edit `internal/domain/oauth2session/service.go`, so serialize T065–T067 with T073–T074.
+- **US3 (Phase 5)**: Depends on Phase 2.5. Its E2E scenarios invalidate a session through US1 or US2,
+  so they pass after either story.
+- **Phase N**: Depends on all stories.
+
+### Within Each Story
+
+- Tests first, then the port, then adapters, then the domain service, then the run task.
+- T059 precedes T060–T063. T048 precedes T067 and T073. T072 precedes T073.
+
+### Parallel Opportunities
+
+- Phase 0: T001 ∥ T002.
+- Phase 2: T008 ∥ T009 ∥ T010 ∥ T011; T014 ∥ T015; T024 alongside T021–T023.
+- Phase 2.5 tests: T027–T036 all in parallel. Implementation: T040 ∥ T042 ∥ T043 ∥ T047.
+- US1 tests: T051–T058 in parallel. Implementation: T060 ∥ T061.
+- US2 tests: T070 ∥ T071.
+- US3 tests: T077 ∥ T078 ∥ T079.
+- Phase N documentation: T083–T086 in parallel.
+
+---
+
+## Parallel Example: User Story 1
+
+```bash
+# Tests for User Story 1, together:
+Task: "T051 Update method choice and version check tests in internal/domain/thirdparty/service_test.go"
+Task: "T053 UpdateWithClientIdentityChange PostgreSQL tests in tests/integration/storage/infra/thirdparty_service_test.go"
+Task: "T054 UpdateWithClientIdentityChange memory tests in internal/adapters/storage/memory/thirdparty_provider_test.go"
+Task: "T055 Identity sealing tests in internal/domain/oauth2session/credential_identity_test.go"
+Task: "T057 Refresh skip tests in internal/domain/oauth2session/service_refresh_classification_test.go"
+
+# After T059 adds the port method, both adapters together:
+Task: "T060 PostgreSQL UpdateWithClientIdentityChange in internal/adapters/storage/postgres/thirdparty_provider.go"
+Task: "T061 Memory UpdateWithClientIdentityChange in internal/adapters/storage/memory/thirdparty_provider.go"
+```
+
+## Parallel Example: Foundation
+
+```bash
+Task: "T027 EffectiveClientIDChange table in internal/domain/model/thirdparty_oauth2_provider_test.go"
+Task: "T028 ClientIdentitySuperseded table in internal/domain/storage/client_identity_test.go"
+Task: "T033 Go–SQL parity test in tests/integration/storage/infra/client_identity_parity_test.go"
+Task: "T034 PostgreSQL projection and lock tests in tests/integration/storage/infra/client_identity_session_test.go"
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (User Story 1)
+
+1. Phase 0: refactoring commit.
+2. Phase 1: setup, including the corrected API versions.
+3. Phase 2: ADR, glossary, API confirmation (blocking), migration, all 18 E2E scenarios red.
+4. Phase 2.5: foundation.
+5. Phase 3: US1. **Stop and validate** US1.1–US1.8. This closes the Admin path of issue #388.
+
+### Incremental Delivery
+
+1. Foundation → US1 (Admin path, every service kind) → validate.
+2. US2 (credential-file path) → validate US2.1–US2.5.
+3. US3 (reconnect, consent, sessions page) → validate US3.1–US3.5 and the Playwright scenario.
+4. Phase N: documentation, telemetry reference, full gate.
+
+The feature ships in one PR. Do not merge with US2 missing: the issue names the credential file as a
+change path.
+
+---
+
+## Notes
+
+- [P] tasks touch different files and have no dependency on an incomplete task.
+- Commit after each task or logical group. Keep Phase 0 in its own commit.
+- `just telemetry-doc` runs after the Go changes (T087).
+- Do not change `web/`, ExtProc, configuration, or Helm.
