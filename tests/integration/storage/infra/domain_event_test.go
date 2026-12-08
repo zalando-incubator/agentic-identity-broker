@@ -457,7 +457,10 @@ func TestDomainEventPostgresGetReferences(t *testing.T) {
 		agent.DisplayName = "Flight Assistant"
 		require.NoError(t, store.Agents().Update(ctx, agent))
 		ps.Name = "Calendar full"
-		require.NoError(t, store.PermissionSets().Update(ctx, ps))
+		declaring, err := store.Agents().Get(ctx, agentID)
+		require.NoError(t, err)
+		references := []storage.AgentReference{{AgentID: agentID, UpdatedAt: declaring.UpdatedAt}}
+		require.NoError(t, store.PermissionSets().Update(ctx, ps, references))
 		service.DisplayName = "Corporate Calendar"
 		require.NoError(t, store.Services().Update(ctx, service, nil))
 

@@ -125,6 +125,27 @@ func (e *capabilityEnv) groups() []fixtures.CapabilityGroupResponseBody {
 	}](resp).Items
 }
 
+func (e *capabilityEnv) createSet(body fixtures.PermissionSetBody) fixtures.PermissionSetResponseBody {
+	resp := e.adminRequest(http.MethodPost, "/api/permission-sets", body)
+	Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+	return capabilityDecode[fixtures.PermissionSetResponseBody](resp)
+}
+
+func (e *capabilityEnv) set(reference string) fixtures.PermissionSetResponseBody {
+	resp := e.adminRequest(http.MethodGet, "/api/permission-sets/"+reference, nil)
+	Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+	return capabilityDecode[fixtures.PermissionSetResponseBody](resp)
+}
+
+// createAgent creates the agent and returns its UUID.
+func (e *capabilityEnv) createAgent(body fixtures.AgentBody) id.AgentID {
+	resp := e.adminRequest(http.MethodPost, "/api/agents", body)
+	Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+	return id.MustParseAgentID(capabilityDecode[struct {
+		ID string `json:"id"`
+	}](resp).ID)
+}
+
 // tasksGroup returns a valid single-capability group that a validation case then breaks.
 func tasksGroup(serviceID string, mutate func(*fixtures.CapabilityBody)) fixtures.CapabilityGroupBody {
 	capability := fixtures.NewCapabilityBody("google-tasks-view", "View tasks", "See your task lists", true,
@@ -240,6 +261,42 @@ var _ = Describe("Capability Groups", func() {
 
 			By("listing groups: nothing was stored or changed")
 			Expect(env.groups()).To(Equal(before))
+		})
+	})
+
+	Context("when a permission set references a capability", func() {
+		var calendar, drive fixtures.CapabilityGroupResponseBody
+
+		BeforeEach(func() {
+			googleID := env.google.ID.String()
+			calendar = env.createGroup(fixtures.CalendarGroupBody(googleID))
+			drive = env.createGroup(fixtures.DriveGroupBody(googleID))
+			env.createSet(fixtures.CalendarSetBody())
+		})
+
+		// Spec: US1.5 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.5)
+		It("refuses with 409 to delete a capability or group that a set references", func() {
+			omit := func(group fixtures.CapabilityGroupResponseBody, canonicalID string) fixtures.CapabilityGroupBody {
+				body := group.AsRequest()
+				kept := body.Capabilities[:0]
+				for _, capability := range body.Capabilities {
+					if capability.CanonicalID != canonicalID {
+						kept = append(kept, capability)
+					}
+				}
+				body.Capabilities = kept
+				return body
+			}
+
+			By("a permission set includes the Calendar capabilities")
+			Expect(env.adminRequest(http.MethodDelete, "/api/capability-groups/"+calendar.ID, nil).Status).To(Equal(http.StatusConflict))
+			Expect(env.adminRequest(http.MethodPut, "/api/capability-groups/"+calendar.ID,
+				omit(calendar, fixtures.CapabilityGoogleCalendarView)).Status).To(Equal(http.StatusConflict))
+			Expect(env.group(calendar.ID)).To(Equal(calendar))
+
+			By("no permission set includes the Drive capabilities")
+			Expect(env.adminRequest(http.MethodDelete, "/api/capability-groups/"+drive.ID, nil).Status).To(Equal(http.StatusNoContent))
+			Expect(env.adminRequest(http.MethodGet, "/api/capability-groups/"+drive.ID, nil).Status).To(Equal(http.StatusNotFound))
 		})
 	})
 })

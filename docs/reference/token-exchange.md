@@ -335,7 +335,7 @@ Grant coverage denials use the first applicable detail below. Scope unions, agen
 | `grant_permission_set_undeclared` | A referenced permission set is no longer declared by the agent. |
 | `grant_permission_set_missing` | A referenced permission-set definition is missing, including unrelated stale references. |
 | `grant_service_omitted` | The grant's effective inclusion entries omit the requested service. |
-| `grant_service_definition_missing` | The included service is absent from applicable granted definitions. |
+| `grant_service_definition_missing` | No capability of the granting permission sets needs the included service. |
 | `grant_service_requirement_excluded` | Nonempty agent service requirements exclude the included, defined service. |
 | `grant_scope_intersection_empty` | The explicit agent ceiling removes every scope from a nonempty permission-set union. |
 
@@ -422,8 +422,10 @@ The domain mutation service emits one operational audit record after a committed
 | `consent.grant.revoked` | Deleted grant's owner, IDs, validity, update time, and granted entries. Includes `revoked_at` and available related names in `references`. Failed refresh cleanup adds `refresh_cleanup=failed`. |
 | `agents.agent.created`, `agents.agent.updated` | Registered `agent_id`, typed `permission_sets`, and `service_requirements` with service ID, requirement type, required scopes and all-scopes flag. |
 | `agents.agent.deleted` | The primary agent ID actually deleted; no inferred grant cascade count or per-grant revocation claim. |
-| `permissionset.permission_set.created`, `permissionset.permission_set.updated` | `permission_set_id` and typed `service_scopes`. |
+| `permissionset.permission_set.created`, `permissionset.permission_set.updated` | `permission_set_id` and typed `capabilities` entries `{capability_id, requirement_type}`. |
 | `permissionset.permission_set.deleted` | The permission-set ID actually deleted. |
+| `capability.capability_group.created`, `capability.capability_group.updated` | `capability_group_id`, the group `canonical_id` when set, and `capabilities` with each capability's `id`, `canonical_id`, `read_only` and service scopes. |
+| `capability.capability_group.deleted` | The capability-group ID actually deleted and its `canonical_id` when set. |
 
 Audit timestamps use UTC RFC3339Nano. Indefinite grant validity is JSON `null`. Stored definition scopes are authorization metadata, not issued-token scope values. Grant revocation records include available operator-defined display names in `references`. Audit records exclude end-user profile data, credentials, token/JWT material, arbitrary errors, and sensitive URIs. None of these identity or snapshot fields are metric labels.
 
@@ -779,19 +781,34 @@ curl -X POST http://localhost:14000/api/services \
   }'
 # → {"id": "aa0e8400-e29b-41d4-a716-446655440000", ...}
 
-# 2. Admin creates a permission set bundling the GitHub scopes (admin API, :14000)
+# 2. Admin defines a capability for the GitHub scopes and a permission set that
+#    includes it (admin API, :14000)
+curl -X POST http://localhost:14000/api/capability-groups \
+  -H "X-Remote-User: admin@example.com" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "GitHub repositories",
+    "description": "Repository access on GitHub",
+    "capabilities": [
+      {
+        "canonical_id": "github-repo-read",
+        "name": "Read repositories",
+        "description": "Read repository contents",
+        "read_only": true,
+        "service_scopes": [
+          { "service_id": "aa0e8400-e29b-41d4-a716-446655440000", "scopes": ["repo"] }
+        ]
+      }
+    ]
+  }'
 curl -X POST http://localhost:14000/api/permission-sets \
   -H "X-Remote-User: admin@example.com" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Read repositories",
     "description": "Read access to GitHub repositories",
-    "service_scopes": [
-      {
-        "service_id": "aa0e8400-e29b-41d4-a716-446655440000",
-        "scopes": ["repo"],
-        "requirement_type": "mandatory"
-      }
+    "capabilities": [
+      { "capability_id": "github-repo-read", "requirement_type": "mandatory" }
     ]
   }'
 # → {"id": "770e8400-e29b-41d4-a716-446655440001", ...}

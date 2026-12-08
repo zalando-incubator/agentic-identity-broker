@@ -342,7 +342,7 @@ func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, grants
 	_, err := psService.Get(ctx, ps.ID)
 	require.NoError(t, err)
 	ps.Name = "Calendar read"
-	require.NoError(t, psRepo.Update(ctx, ps))
+	require.NoError(t, psRepo.Update(ctx, ps, nil))
 
 	providers := newInMemoryProviderRepo()
 	provider := fixtures.ServiceWithID(entry.IncludedServiceIDs[0].String())
@@ -390,7 +390,7 @@ func (r *auditMutablePermissionSetRepo) GetByIDs(_ context.Context, ids []id.Per
 	return out, nil
 }
 
-func (r *auditMutablePermissionSetRepo) Update(_ context.Context, ps *storage.PermissionSet) error {
+func (r *auditMutablePermissionSetRepo) Update(_ context.Context, ps *storage.PermissionSet, _ []storage.AgentReference) error {
 	if _, ok := r.sets[ps.ID]; !ok {
 		return ports.ErrNotFound
 	}

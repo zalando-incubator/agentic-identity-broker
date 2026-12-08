@@ -15,7 +15,8 @@ flowchart TB
     Principal([Principal<br/>the user]) -- creates --> Grant
     Agent([Agent<br/>the AI agent]) -- named by --> Grant
     Grant[Grant] -- references --> PermSet[Permission sets]
-    PermSet -- bundle scopes on --> Service[Third-party services]
+    PermSet -- include --> Capability[Capabilities]
+    Capability -- need scopes on --> Service[Third-party services]
     Principal -- authorizes --> Session[User session<br/>encrypted tokens]
     Session -- one per --> Service
 ```
@@ -49,8 +50,9 @@ services through the [admin API](/docs/guides/manage-agents-and-services).
 
 ### Permission set
 
-A permission set is an administrator-defined, human-readable group of scopes. It can span
-one or more services. For example, **Read repositories** can map to GitHub scopes. Users
+A permission set is an administrator-defined, human-readable bundle of capabilities. A
+capability names one thing an agent may do, such as *read repositories*, through the scopes it
+needs on one or more services. Administrators keep capabilities in capability groups. Users
 consent to permission sets in business terms, not raw provider scopes. An agent marks each
 referenced permission set as mandatory or optional.
 

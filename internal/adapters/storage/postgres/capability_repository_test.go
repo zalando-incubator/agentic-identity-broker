@@ -53,6 +53,7 @@ func TestCapabilityRepository(t *testing.T) {
 
 	ctx := context.Background()
 	repo := NewCapabilityRepository(adapter)
+	permissionSets := NewPermissionSetRepository(adapter)
 	serviceA, serviceB, serviceC := id.NewServiceID(), id.NewServiceID(), id.NewServiceID()
 	for _, serviceID := range []id.ServiceID{serviceA, serviceB, serviceC} {
 		insertTestService(t, adapter, serviceID)
@@ -215,14 +216,53 @@ func TestCapabilityRepository(t *testing.T) {
 		requireStorageKind(t, storage.ErrorKindValidation, repo.Create(ctx, group))
 	})
 
-	t.Run("deleting a group", func(t *testing.T) {
+	t.Run("references to a removed capability", func(t *testing.T) {
 		setup := func(t *testing.T, label string) *storage.CapabilityGroup {
 			t.Helper()
 			group := testCapabilityGroup("references-"+label, nil, testCapability(label+"-kept", serviceA), testCapability(label+"-removed", serviceB))
 			require.NoError(t, repo.Create(ctx, group))
 			return group
 		}
-		t.Run("concurrent deletes commit once", func(t *testing.T) {
+		dropRemoved := func(group *storage.CapabilityGroup) *storage.CapabilityGroup {
+			update := group.Copy()
+			update.Capabilities = update.Capabilities[:1]
+			return update
+		}
+		requireUnchanged := func(t *testing.T, group *storage.CapabilityGroup) {
+			t.Helper()
+			stored, err := repo.Get(ctx, group.ID)
+			require.NoError(t, err)
+			require.Equal(t, groupCapabilityIDs(group), groupCapabilityIDs(stored))
+		}
+		t.Run("a permission set including it is a conflict", func(t *testing.T) {
+			group := setup(t, "set-reference")
+			removedID := group.Capabilities[1].ID
+			now := time.Now().UTC()
+			ps := &storage.PermissionSet{
+				ID: id.NewPermissionSetID(), Name: "set-reference", Description: "Includes the capability",
+				Capabilities: []storage.CapabilityEntry{{CapabilityID: removedID, RequirementType: storage.RequirementTypeOptional}},
+				CreatedAt:    now, UpdatedAt: now,
+			}
+			require.NoError(t, permissionSets.Create(ctx, ps))
+			count, err := repo.CountPermissionSetsReferencingCapability(ctx, removedID)
+			require.NoError(t, err)
+			assert.Equal(t, 1, count)
+
+			requireStorageKind(t, storage.ErrorKindConflict, repo.Update(ctx, dropRemoved(group)))
+			deleted, err := repo.Delete(ctx, group.ID)
+			requireStorageKind(t, storage.ErrorKindConflict, err)
+			assert.False(t, deleted)
+			requireUnchanged(t, group)
+
+			_, err = adapter.db.ExecContext(ctx, `DELETE FROM capabilities WHERE id = $1`, removedID)
+			require.Error(t, err, "the database RESTRICT also protects a set-referenced capability")
+
+			_, err = permissionSets.Delete(ctx, ps.ID)
+			require.NoError(t, err)
+			require.NoError(t, repo.Update(ctx, dropRemoved(group)))
+		})
+
+		t.Run("concurrent deletes of an unreferenced group commit once", func(t *testing.T) {
 			group := setup(t, "concurrent")
 			type outcome struct {
 				deleted bool

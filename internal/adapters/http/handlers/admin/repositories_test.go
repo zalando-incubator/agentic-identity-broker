@@ -115,6 +115,16 @@ func (r *metadataAgentRepository) List(context.Context) ([]*storage.Agent, error
 	return agents, nil
 }
 
+func (r *metadataAgentRepository) ListByPermissionSet(_ context.Context, setID id.PermissionSetID) ([]*storage.Agent, error) {
+	var agents []*storage.Agent
+	for _, agent := range r.agents {
+		if slices.ContainsFunc(agent.PermissionSets, func(entry storage.AgentPermissionSetEntry) bool { return entry.PermissionSetID == setID }) {
+			agents = append(agents, agent.Copy())
+		}
+	}
+	return agents, nil
+}
+
 func (r *metadataAgentRepository) Update(_ context.Context, agent *storage.Agent) error {
 	for i, existing := range r.agents {
 		if existing.ID == agent.ID {
@@ -127,7 +137,8 @@ func (r *metadataAgentRepository) Update(_ context.Context, agent *storage.Agent
 
 type metadataPermissionSetRepository struct {
 	ports.PermissionSetRepository
-	sets []*storage.PermissionSet
+	sets         []*storage.PermissionSet
+	capabilities *adminCapabilityRepository
 }
 
 func (r *metadataPermissionSetRepository) Create(_ context.Context, set *storage.PermissionSet) error {
@@ -154,7 +165,7 @@ func (r *metadataPermissionSetRepository) GetByIDs(ctx context.Context, setIDs [
 	return sets, nil
 }
 
-func (r *metadataPermissionSetRepository) Update(_ context.Context, set *storage.PermissionSet) error {
+func (r *metadataPermissionSetRepository) Update(_ context.Context, set *storage.PermissionSet, _ []storage.AgentReference) error {
 	for i, existing := range r.sets {
 		if existing.ID == set.ID {
 			r.sets[i] = set.Copy()
@@ -167,7 +178,7 @@ func (r *metadataPermissionSetRepository) Update(_ context.Context, set *storage
 func (r *metadataPermissionSetRepository) List(_ context.Context, serviceID id.ServiceID) ([]*storage.PermissionSet, error) {
 	var sets []*storage.PermissionSet
 	for _, set := range r.sets {
-		if serviceID.IsZero() || slices.ContainsFunc(set.ServiceScopes, func(scope storage.ServiceScope) bool { return scope.ServiceID == serviceID }) {
+		if serviceID.IsZero() || r.needsService(set, serviceID) {
 			sets = append(sets, set.Copy())
 		}
 	}
@@ -257,6 +268,8 @@ func (r *adminServiceAccountRepository) checkCanonicalID(ctx context.Context, ac
 // enforce, because the handler maps their errors.
 type adminCapabilityRepository struct {
 	groups []*storage.CapabilityGroup
+	// sets, when set, makes Update and Delete refuse to remove a capability that a set includes.
+	sets *metadataPermissionSetRepository
 }
 
 func (r *adminCapabilityRepository) Create(_ context.Context, group *storage.CapabilityGroup) error {
@@ -292,6 +305,9 @@ func (r *adminCapabilityRepository) Update(_ context.Context, group *storage.Cap
 			return storage.NewStorageError("UpdateCapabilityGroup", storage.ErrorKindValidation, nil, "capability belongs to another capability group")
 		}
 	}
+	if err := r.checkRemovable(r.groups[index], group, "UpdateCapabilityGroup"); err != nil {
+		return err
+	}
 	assignAdminCapabilityIDs(group)
 	if err := r.checkUnique(group, "UpdateCapabilityGroup"); err != nil {
 		return err
@@ -305,6 +321,9 @@ func (r *adminCapabilityRepository) Delete(_ context.Context, groupID id.Capabil
 	index := r.indexOf(groupID)
 	if index < 0 {
 		return false, nil
+	}
+	if err := r.checkRemovable(r.groups[index], &storage.CapabilityGroup{}, "DeleteCapabilityGroup"); err != nil {
+		return false, err
 	}
 	r.groups = slices.Delete(r.groups, index, index+1)
 	return true, nil
@@ -352,6 +371,38 @@ func (r *adminCapabilityRepository) ResolveCapabilityCanonicalID(_ context.Conte
 	return id.CapabilityID{}, storage.NewStorageError("ResolveCapabilityCanonicalID", storage.ErrorKindNotFound, ports.ErrNotFound, "capability not found")
 }
 
+func (r *adminCapabilityRepository) CountPermissionSetsReferencingCapability(_ context.Context, capabilityID id.CapabilityID) (int, error) {
+	if r.sets == nil {
+		return 0, nil
+	}
+	return r.sets.includes(capabilityID), nil
+}
+
+// checkRemovable mirrors the RESTRICT foreign key from permission-set entries to capabilities.
+func (r *adminCapabilityRepository) checkRemovable(existing, replacement *storage.CapabilityGroup, operation string) error {
+	if r.sets == nil {
+		return nil
+	}
+	for _, capability := range existing.Capabilities {
+		kept := slices.ContainsFunc(replacement.Capabilities, func(c storage.Capability) bool { return c.ID == capability.ID })
+		if !kept && r.sets.includes(capability.ID) > 0 {
+			return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, "a permission set includes a capability of this capability group")
+		}
+	}
+	return nil
+}
+
+func (r *adminCapabilityRepository) capability(capabilityID id.CapabilityID) (storage.Capability, bool) {
+	for _, group := range r.groups {
+		for _, capability := range group.Capabilities {
+			if capability.ID == capabilityID {
+				return capability, true
+			}
+		}
+	}
+	return storage.Capability{}, false
+}
+
 func (r *adminCapabilityRepository) indexOf(groupID id.CapabilityGroupID) int {
 	return slices.IndexFunc(r.groups, func(group *storage.CapabilityGroup) bool { return group.ID == groupID })
 }
@@ -393,4 +444,23 @@ func assignAdminCapabilityIDs(group *storage.CapabilityGroup) {
 		}
 		group.Capabilities[i].GroupID = group.ID
 	}
+}
+
+func (r *metadataPermissionSetRepository) needsService(set *storage.PermissionSet, serviceID id.ServiceID) bool {
+	for _, entry := range set.Capabilities {
+		if owner, found := r.capabilities.capability(entry.CapabilityID); found && slices.Contains(owner.ServiceIDs(), serviceID) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *metadataPermissionSetRepository) includes(capabilityID id.CapabilityID) int {
+	count := 0
+	for _, set := range r.sets {
+		if slices.ContainsFunc(set.Capabilities, func(entry storage.CapabilityEntry) bool { return entry.CapabilityID == capabilityID }) {
+			count++
+		}
+	}
+	return count
 }

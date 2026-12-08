@@ -49,6 +49,7 @@ type Adapter struct {
 	permissionSets         ports.PermissionSetRepository
 	capabilityGroups       ports.CapabilityGroupRepository
 	capabilities           ports.CapabilityRepository
+	agentReferences        ports.AgentPermissionSetReferenceRepository
 	brokerCredentials      ports.ClientCredentialRepository
 	signingKeys            signingKeyAdapter
 	refreshTokenSessions   ports.RefreshTokenSessionRepository
@@ -104,11 +105,12 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 	sessions := postgres.NewUserSessionRepository(pgAdapter)
 	providerRepo := postgres.NewPostgresThirdpartyOAuth2ProviderRepository(pgAdapter)
 	capabilities := postgres.NewCapabilityRepository(pgAdapter)
+	agents := postgres.NewAgentRepository(pgAdapter)
 
 	return &Adapter{
 		lifecycle:              pgAdapter,
 		users:                  pgAdapter,
-		agents:                 postgres.NewAgentRepository(pgAdapter),
+		agents:                 agents,
 		providers:              providerRepo,
 		discoveryStatusWriter:  providerRepo,
 		userGrants:             postgres.NewUserGrantRepository(pgAdapter),
@@ -123,6 +125,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		permissionSets:         postgres.NewPermissionSetRepository(pgAdapter),
 		capabilityGroups:       capabilities,
 		capabilities:           capabilities,
+		agentReferences:        agents,
 		brokerCredentials:      postgres.NewClientCredentialRepo(pgAdapter),
 		signingKeys:            signingKeys,
 		authorizationCodes:     postgres.NewAuthorizationCodeRepo(pgAdapter),
@@ -266,6 +269,11 @@ func (a *Adapter) CapabilityGroups() ports.CapabilityGroupRepository {
 // Capabilities returns the capability definition repository.
 func (a *Adapter) Capabilities() ports.CapabilityRepository {
 	return a.capabilities
+}
+
+// AgentPermissionSetReferences returns the repository that lists agents declaring a set.
+func (a *Adapter) AgentPermissionSetReferences() ports.AgentPermissionSetReferenceRepository {
+	return a.agentReferences
 }
 
 // BrokerCredentials returns the ClientCredentialRepository interface implementation.

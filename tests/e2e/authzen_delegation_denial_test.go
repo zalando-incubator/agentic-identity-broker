@@ -94,12 +94,11 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 
 	// Scenario US2.8 from specs/054-authzen-delegation-pip/spec.md
 	It("denies with grant_service_definition_missing", func() {
-		f.Grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{
-			{PermissionSetID: f.Writer.ID, IncludedServiceIDs: []id.ServiceID{f.Wiki.ID, f.Repo.ID}}}
+		f.Grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{fixtures.GrantEntry(f.Writer.ID, f.Wiki.ID, f.Repo.ID)}
 		f.SaveGrant()
-		f.Writer.ServiceScopes = []storagedomain.ServiceScope{
-			{ServiceID: f.Wiki.ID, Scopes: []string{"read:wiki"}, RequirementType: storagedomain.RequirementTypeOptional}}
-		Expect(f.Storage.PermissionSets().Update(context.Background(), f.Writer)).To(Succeed())
+		f.Writer.Capabilities = []storagedomain.CapabilityEntry{
+			{CapabilityID: fixtures.CapabilityIDFor(f.Writer.ID, f.Wiki.ID), RequirementType: storagedomain.RequirementTypeOptional}}
+		Expect(fixtures.UpdatePermissionSet(context.Background(), f.Storage, f.Writer)).To(Succeed())
 		f.Boot(nil)
 		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_service_definition_missing")
 	})

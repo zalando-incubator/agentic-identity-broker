@@ -94,6 +94,19 @@ func TestCapabilityGroup_CopyIsDeep(t *testing.T) {
 	assert.Nil(t, (*CapabilityGroup)(nil).Copy())
 }
 
+// A scope-less service's empty scope list stays empty, as PostgreSQL returns it, so audit
+// records render it as [] rather than null.
+func TestCapability_CopyKeepsEmptyScopes(t *testing.T) {
+	capability := Capability{ServiceScopes: []CapabilityServiceScope{
+		{ServiceID: id.NewServiceID(), Scopes: []string{}},
+		{ServiceID: id.NewServiceID()},
+	}}
+	copied := capability.Copy()
+	assert.NotNil(t, copied.ServiceScopes[0].Scopes)
+	assert.Empty(t, copied.ServiceScopes[0].Scopes)
+	assert.Nil(t, copied.ServiceScopes[1].Scopes)
+}
+
 func TestCapability_ScopesFor(t *testing.T) {
 	serviceID := id.NewServiceID()
 	capability := Capability{ServiceScopes: []CapabilityServiceScope{{ServiceID: serviceID, Scopes: []string{"read"}}}}

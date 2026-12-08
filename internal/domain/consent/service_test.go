@@ -312,7 +312,7 @@ func (m *mockPermissionSetService) GetByIDs(ctx context.Context, ids []id.Permis
 	return result, nil
 }
 
-func (m *mockPermissionSetService) Update(ctx context.Context, ps *storage.PermissionSet) error {
+func (m *mockPermissionSetService) Update(ctx context.Context, ps *storage.PermissionSet, _ []storage.AgentReference) error {
 	if m.err != nil {
 		return m.err
 	}

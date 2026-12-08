@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 3.3.0
+  version: 4.0.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -33,16 +33,33 @@ info:
     Other requests keep their existing validation.
     `"REDACTED"` is a literal non-empty credential on POST and PUT. Remove `client_secret` from a GET-derived body to request retention.
 
-    ### Capability Groups (Admin API 3.3.0)
+    ### Capability Groups and Capability-Based Permission Sets (Admin API 4.0.0)
 
-    Admin API 3.3.0 adds capability groups. The change is additive: no existing operation
-    changes. `/api/capability-groups` and `/api/capability-groups/{capability-group-id}` list,
-    create, read, fully replace and delete capability groups. A group owns capabilities. Each
-    capability has a required, globally unique `canonical_id`, a name, a description, a
-    `read_only` flag and one or more `service_scopes`. The canonical ID and the services of an
-    existing capability cannot change; a group `PUT` that renames a capability or adds or removes
-    one of its services returns `400`. `Prefer: reference-id=canonical` renders nested service
-    references by canonical ID. Migration `055` creates the capability tables.
+    Admin API 4.0.0 is a breaking change on the permission-set and agent resources. There is no
+    versioned route, compatibility field or alias.
+
+    - **New resources**: `/api/capability-groups` and `/api/capability-groups/{capability-group-id}`
+      list, create, read, fully replace and delete capability groups. A group owns capabilities.
+      Each capability has a required, globally unique `canonical_id`, a name, a description, a
+      `read_only` flag and one or more `service_scopes`.
+    - **Permission sets**: `service_scopes` is removed from requests and responses. A permission
+      set now lists one or more `capabilities` entries `{capability_id, requirement_type}`.
+      A request that still sends `service_scopes` returns `400`. `metadata` is unchanged.
+    - **Fixed identity and services**: The canonical ID and the services of an existing
+      capability cannot change. A group `PUT` that renames a capability or adds or removes one of
+      its services returns `400`; its scopes may change.
+    - **Referential protection**: Removing a capability, or deleting its group, returns `409`
+      while a permission set includes it. A permission-set
+      update returns `409` when it would invalidate an agent entry or leave an agent's service
+      requirement without a covering capability.
+    - **References**: `capability_id` accepts a UUID or a capability canonical ID on writes.
+      `Prefer: reference-id=canonical` renders nested capability and service references by
+      canonical ID.
+    - **Unchanged**: Error envelopes, authentication, other resources and session sweep.
+
+    Upgrading the broker runs migrations `055` and `056`, which convert each permission set into a
+    capability group with one capability per former service scope. User grants keep their
+    included services, which now grant the capabilities that need them, so no grant gains access.
 
     ### Service Accounts (Admin API 3.1.0)
 
@@ -261,7 +278,7 @@ tags:
   - name: Service Accounts
     description: Machine credentials attached to a third-party service, bounded by a scope ceiling
   - name: CapabilityGroups
-    description: Operator catalogue of capabilities
+    description: Operator catalogue of capabilities that permission sets include
   - name: PermissionSets
     description: CRUD operations for permission set management
   - name: Client Credentials
@@ -2376,7 +2393,8 @@ paths:
       description: |
         Creates a capability group with its capabilities. A capability names one thing an agent may
         do, such as viewing calendar events, through the scopes it needs on one or more services.
-        The group is the operator's catalogue unit and has no runtime meaning.
+        Permission sets include capabilities; the group is the operator's catalogue unit and has
+        no runtime meaning.
 
         **Validation rules** (`400`, nothing is stored):
         - `capabilities` must contain at least one entry, and a capability must not carry an `id`.
@@ -2499,10 +2517,12 @@ paths:
         - A capability with an `id` of this group is updated. Its name, description, `read_only`
           and scopes may change, but its canonical ID and its set of services may not (`400`).
         - A capability without an `id` is created.
-        - A stored capability that the request omits is deleted.
+        - A stored capability that the request omits is deleted. This returns `409` while a
+          permission set includes it.
 
         The validation rules of `POST` apply. An `id` that does not belong to this group is `400`.
-        Nothing changes on `400` or `409`.
+        Nothing changes on `400` or `409`. Changed scopes take effect for token exchange within
+        the 60-second capability cache lifetime.
       parameters:
         - $ref: '#/components/parameters/CapabilityGroupId'
       requestBody:
@@ -2531,7 +2551,9 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          description: A concurrent change interfered
+          description: |
+            An omitted capability is included by a permission set, or a concurrent change
+            interfered
           content:
             application/json:
               schema:
@@ -2545,7 +2567,8 @@ paths:
       tags:
         - CapabilityGroups
       description: |
-        Deletes a capability group with its capabilities.
+        Deletes a capability group with its capabilities. Rejected with `409` while a permission
+        set includes any of its capabilities; nothing changes then.
       parameters:
         - $ref: '#/components/parameters/CapabilityGroupId'
       responses:
@@ -2554,7 +2577,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          description: A concurrent change interfered
+          description: A capability of the group is included by a permission set
           content:
             application/json:
               schema:
@@ -2569,15 +2592,15 @@ paths:
       tags:
         - PermissionSets
       description: |
-        Creates a new named permission set grouping OAuth2 scopes across one or more
-        third-party services.
+        Creates a new named permission set composed of capability entries. The set's scopes
+        on each service are the union of its capabilities' scopes.
 
         **Validation rules**:
         - `name` must be unique (409 Conflict if duplicate)
-        - `service_scopes` must contain at least one entry (400)
-        - Each `service_id` in `service_scopes` must reference an existing service (400)
-        - Each `scopes` list may be empty for a scope-less service; supplied values
-          must be non-empty (400)
+        - `capabilities` must contain at least one entry, with no upper bound (400)
+        - Each `capability_id` must reference an existing capability, by UUID or capability
+          canonical ID, and appear at most once (400)
+        - `service_scopes` is not accepted since Admin API 4.0.0 (400)
       requestBody:
         required: true
         content:
@@ -2588,13 +2611,14 @@ paths:
               with_metadata:
                 summary: Permission set with labels
                 value:
-                  name: GitHub Read Access
-                  description: Read repository contents and user profile from GitHub
-                  service_scopes:
-                    - service_id: 550e8400-e29b-41d4-a716-446655440000
-                      scopes:
-                        - repo:read
+                  name: Google Calendar
+                  description: View and manage calendar events
+                  canonical_id: google-calendar
+                  capabilities:
+                    - capability_id: google-calendar-view
                       requirement_type: mandatory
+                    - capability_id: google-calendar-edit
+                      requirement_type: optional
                   metadata:
                     labels:
                       exposure: internal
@@ -2612,8 +2636,8 @@ paths:
                 $ref: '#/components/schemas/PermissionSetResponse'
         '400':
           description: |
-            Invalid request format, missing service_scopes, blank supplied scopes, or
-            referenced service_id does not exist
+            Invalid request format, missing or empty `capabilities`, a duplicate entry, an unknown
+            `capability_id`, an invalid `requirement_type`, or a `service_scopes` member
           content:
             application/json:
               schema:
@@ -2634,7 +2658,7 @@ paths:
         - PermissionSets
       description: |
         Returns all permission sets. Optionally filter by service ID to find all
-        permission sets that include scopes for a specific third-party service.
+        permission sets that include a capability that needs a specific third-party service.
       parameters:
         - name: service_id
           in: query
@@ -2707,12 +2731,22 @@ paths:
       tags:
         - PermissionSets
       description: |
-        Fully replaces a permission set's name, description, service_scopes, and metadata.
-        All fields except `metadata` are required (PUT semantics — full replacement).
+        Fully replaces a permission set's name, description, capabilities, and metadata.
+        All fields except `canonical_id` and `metadata` are required (PUT semantics — full
+        replacement). An omitted `canonical_id` keeps the stored value, and `null` clears it.
         An omitted `metadata` clears the stored labels and annotations, and `null` returns `400`.
 
-        **Note**: Changing `service_scopes` takes effect immediately; the next token exchange
-        for any grant referencing this set will use the updated scopes (cache TTL ≤ 60s delay).
+        **Rejected with 409 Conflict** when the update would invalidate an agent that declares
+        the set: it drops a capability that an agent entry lists, makes mandatory a capability
+        that an agent entry marks optional, or leaves an agent's service requirement without a
+        covering capability. It also returns `409` when the agents that declare the set change
+        while the update runs.
+
+        Dropping a capability that only user grants hold is allowed. Token exchange and access
+        evaluation for those grants then fail closed and send the user to the consent page.
+
+        **Note**: Changing `capabilities` takes effect immediately; the next token exchange
+        for any grant referencing this set will use the updated entries (cache TTL ≤ 60s delay).
       parameters:
         - $ref: '#/components/parameters/PermissionSetId'
       requestBody:
@@ -2730,8 +2764,8 @@ paths:
                 $ref: '#/components/schemas/PermissionSetResponse'
         '400':
           description: |
-            Invalid request format or ID, missing service_scopes, blank supplied scopes, or
-            referenced service_id does not exist
+            Invalid request format or ID, missing or empty `capabilities`, a duplicate entry, an
+            unknown `capability_id`, an invalid `requirement_type`, or a `service_scopes` member
           content:
             application/json:
               schema:
@@ -2739,7 +2773,9 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          description: Name conflict with another permission set
+          description: |
+            Name conflict with another permission set, an agent that declares the set would become
+            invalid, or the agents that declare the set changed during the update
           content:
             application/json:
               schema:
@@ -3416,8 +3452,9 @@ components:
       in: header
       required: false
       description: |
-        Request canonical rendering of nested service and permission-set references. The default
-        representation uses UUIDs. May be combined with other Prefer preferences (e.g.
+        Request canonical rendering of nested service, permission-set and capability references.
+        The default representation uses UUIDs. Permission-set responses always carry each
+        capability's `canonical_id` as well. May be combined with other Prefer preferences (e.g.
         `return=minimal, reference-id=canonical`); unrecognized preferences are ignored.
       schema:
         type: string
@@ -5749,35 +5786,6 @@ components:
             format: uri
           description: Validated issuers from matching protected-resource metadata; present only when `message` is `issuer_selection_required`.
 
-    ServiceScope:
-      type: object
-      required:
-        - service_id
-      properties:
-        service_id:
-          type: string
-          description: UUID on responses; UUID or canonical service identifier on writes
-          examples:
-            uuid: { value: 550e8400-e29b-41d4-a716-446655440001 }
-            canonical: { value: github-prod }
-        scopes:
-          type: array
-          items:
-            type: string
-          description: |
-            Optional OAuth2 scope strings for this service. Omit or provide an empty
-            array for a scope-less service; supplied values must be non-empty.
-          example:
-            - repo:read
-            - user:email
-        requirement_type:
-          type: string
-          enum:
-            - mandatory
-            - optional
-          default: optional
-          description: Whether this service is mandatory or optional within the permission set
-
     AgentPermissionSetEntry:
       type: object
       required:
@@ -5798,6 +5806,48 @@ components:
           description: |
             Whether this permission set is mandatory (always granted, non-negotiable) or
             optional (user-togglable in the consent UI).
+          example: mandatory
+
+    CapabilityEntry:
+      type: object
+      required:
+        - capability_id
+        - requirement_type
+      properties:
+        capability_id:
+          type: string
+          description: UUID or capability canonical identifier on writes
+          examples:
+            uuid: { value: 9a7e0000-0000-4000-8000-000000000001 }
+            canonical: { value: google-calendar-view }
+        requirement_type:
+          type: string
+          enum:
+            - mandatory
+            - optional
+          description: Whether the capability is mandatory or optional
+          example: mandatory
+
+    PermissionSetCapabilityEntry:
+      type: object
+      required:
+        - capability_id
+        - canonical_id
+        - requirement_type
+      properties:
+        capability_id:
+          type: string
+          description: 'UUID, or the capability canonical ID with `Prefer: reference-id=canonical`'
+          example: 9a7e0000-0000-4000-8000-000000000001
+        canonical_id:
+          type: string
+          description: The capability's canonical ID, always present because it is the policy key
+          example: google-calendar-view
+        requirement_type:
+          type: string
+          enum:
+            - mandatory
+            - optional
           example: mandatory
 
     CapabilityGroupRequest:
@@ -5853,8 +5903,8 @@ components:
           maxLength: 128
           pattern: '^[A-Za-z0-9._-]+$'
           description: |
-            Required, globally unique across capabilities, and not UUID-shaped. A taken value is
-            `400`.
+            Required, globally unique across capabilities, and not UUID-shaped. Policies match
+            granted capabilities by this value. A taken value is `400`.
           example: google-calendar-view
         name:
           type: string
@@ -5869,7 +5919,7 @@ components:
           type: boolean
           description: |
             The operator's classification. Stored and returned, never verified against the scopes,
-            and without runtime effect.
+            and without runtime effect in Admin API 4.0.0.
         service_scopes:
           type: array
           minItems: 1
@@ -5972,7 +6022,12 @@ components:
       required:
         - name
         - description
-        - service_scopes
+        - capabilities
+      not:
+        required:
+          - service_scopes
+      description: |
+        `service_scopes` was removed in Admin API 4.0.0. A request that sends it returns `400`.
       properties:
         canonical_id:
           type: string
@@ -5990,12 +6045,14 @@ components:
           type: string
           description: Human-readable explanation of what capabilities this set grants
           example: Read repository contents and user profile from GitHub
-        service_scopes:
+        capabilities:
           type: array
           items:
-            $ref: '#/components/schemas/ServiceScope'
+            $ref: '#/components/schemas/CapabilityEntry'
           minItems: 1
-          description: One or more service/scope entries covered by this permission set
+          description: |
+            One or more capability entries, each capability at most once, with no upper bound.
+            The set's scopes on each service are the union of its capabilities' scopes.
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
 
@@ -6005,7 +6062,7 @@ components:
         - id
         - name
         - description
-        - service_scopes
+        - capabilities
         - created_at
         - updated_at
       properties:
@@ -6029,11 +6086,11 @@ components:
           type: string
           description: Human-readable explanation of capabilities
           example: Read repository contents and user profile from GitHub
-        service_scopes:
+        capabilities:
           type: array
           items:
-            $ref: '#/components/schemas/ServiceScope'
-          description: Scopes across one or more third-party services
+            $ref: '#/components/schemas/PermissionSetCapabilityEntry'
+          description: The set's capability entries in stored order
         created_at:
           type: string
           format: date-time
