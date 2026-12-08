@@ -85,6 +85,8 @@ Category-ineligible rules fall through. A human consent failure is terminal, wit
 
 ### Policy decisions
 
+API version 2.2.0 documents policy decisions on `POST /oauth2/token`; requests and responses are unchanged.
+
 Each impersonation rule selects a CEL predicate or an operator-managed Open Policy Agent (OPA) policy (`authorization.type`). Selecting OPA never replaces credential validation, subject-category eligibility, cross-agent rejection, human consent, scope checks, or local minting. A rule's policy either allows the request or explicitly denies it. An explicit denial makes the rule not match, and later rules are evaluated in order; if none matches and this denial is the selected failure, the response is `403 access_denied` (`token exchange is not authorized`) without `error_uri`. An earlier rule's subject-category rejection has the same precedence and is selected instead (`impersonation not permitted`). A policy that cannot produce a valid allow or deny decision, an evaluation error, or a timeout stops rule evaluation; later rules are not tried and no token is issued:
 
 ```http

@@ -70,7 +70,7 @@ T015 adds only compile-enabling declarations and the fixture migration that keep
 
 **Constitution Reference**: Principles IV (API Documentation & OpenAPI Transparency), X (API-First Development).
 
-- [X] T012 Verify the recorded API sign-off and publish the approved `POST /oauth2/token` description delta, including the Agent subjects paragraph (CEL rules need the `sub` binding; on OPA rules an unsigned exact-target subject is agent category and the policy must constrain `sub`; cross-agent rejection), the 500 example, and version `2.1.0` (from `2.0.0`) in `api/enduser/openapi.yaml` before endpoint implementation; correct the existing `impersonation_consent_required` example's `error_description` to the endpoint's returned `User authorization is insufficient. Please re-consent.`, because the OPA delegation journey (Scenario 1.3) documents that response; confirm no Admin API, request/response envelope, or token-claim change (`contracts/openapi-token-opa.yaml`, FR-007–FR-009, Principles IV, X).
+- [X] T012 Verify the recorded API sign-off and publish the approved `POST /oauth2/token` description delta, including the Agent subjects paragraph (CEL rules need the `sub` binding; on OPA rules an unsigned exact-target subject is agent category and the policy must constrain `sub`; cross-agent rejection), the 500 example, and version `2.2.0` (from `2.1.0`) in `api/enduser/openapi.yaml` before endpoint implementation; correct the existing `impersonation_consent_required` example's `error_description` to the endpoint's returned `User authorization is insufficient. Please re-consent.`, because the OPA delegation journey (Scenario 1.3) documents that response; confirm no Admin API, request/response envelope, or token-claim change (`contracts/openapi-token-opa.yaml`, FR-007–FR-009, Principles IV, X).
 
 **Checkpoint**: APIs designed and confirmed by user/stakeholder
 
@@ -244,7 +244,7 @@ Skipped: no new entity, handler, or repository (`plan.md` § Implementation Phas
 - [X] T068 Verify unrelated remediation is absent from the implementation diff and user-approved issue URLs, if any, are Future Work notes, not tasks, in `specs/20261120-153502-opa-impersonation-authorization/tasks.md` (Feature Scope & Deferred Findings).
 
 **API & Documentation** (Principles IV, X):
-- [X] T069 Verify `api/enduser/openapi.yaml` (version `2.1.0`), `docs/api/enduser-api.md`, `docs/reference/token-exchange.md`, and the HTTP implementation match the confirmed decision and error contract exactly, with unchanged request parameters, reserved claims, Admin API, and recovery behavior (Principles IV, X; FR-007–FR-009).
+- [X] T069 Verify `api/enduser/openapi.yaml` (version `2.2.0`), `docs/api/enduser-api.md`, `docs/reference/token-exchange.md`, and the HTTP implementation match the confirmed decision and error contract exactly, with unchanged request parameters, reserved claims, Admin API, and recovery behavior (Principles IV, X; FR-007–FR-009).
 
 **Architecture & Documentation** (Principle II):
 - [X] T070 Verify `ARCHITECTURE.md` § 3.1.y and § 10 and the root `AGENTS.md` ADR index reference `adrs/20261121-061324-opa-impersonation-authorization.md` by full file stem, that the ADR cites the recorded approval and its final supersession scope, that the root `AGENTS.md` Security-First summary matches constitution v5.2.0, and that default-branch ADRs are untouched (Principle II).
