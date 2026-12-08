@@ -70,8 +70,8 @@ func newOPAImpersonation() *opaImpersonation {
 	j.bundles = helpers.NewOPABundleServer()
 	DeferCleanup(j.bundles.Close)
 
-	j.agent = j.registerAgent("inventory-assistant", ptrExternalID("inventory-agent"))
 	Expect(fixtures.SeedPlaceholderGrantData(context.Background(), j.storage)).To(Succeed())
+	j.agent = j.registerAgent("inventory-assistant", ptrExternalID("inventory-agent"))
 	j.seedDelegation(opaHuman)
 	return j
 }
