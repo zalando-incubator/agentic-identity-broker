@@ -2,6 +2,7 @@ package jwe
 
 import (
 	"crypto/rand"
+	"strings"
 	"testing"
 
 	"github.com/lestrrat-go/jwx/v4/jwk"
@@ -49,7 +50,7 @@ func TestTokenService_TamperedToken(t *testing.T) {
 	token, err := svc.Encrypt(testClaims{Subject: "user@example.com"})
 	require.NoError(t, err)
 
-	tampered := token[:len(token)-4] + "XXXX"
+	tampered := tamperCiphertext(t, token)
 	var decoded testClaims
 	err = svc.Decrypt(tampered, &decoded)
 	require.Error(t, err)
@@ -86,9 +87,28 @@ func TestTokenService_DecryptAndValidate(t *testing.T) {
 	t.Run("tampered token returns error", func(t *testing.T) {
 		token, err := svc.Encrypt(expirableClaims{Subject: "user@example.com"})
 		require.NoError(t, err)
-		tampered := token[:len(token)-4] + "XXXX"
+		tampered := tamperCiphertext(t, token)
 		var decoded expirableClaims
 		err = svc.DecryptAndValidate(tampered, &decoded)
 		require.Error(t, err)
 	})
+}
+
+// tamperCiphertext changes one character in the middle of a compact JWE's ciphertext segment.
+// Every bit of a middle base64url character is significant, so decryption must fail. Replacing
+// the last characters is not enough: they can already match, and the final character carries
+// unused bits.
+func tamperCiphertext(t *testing.T, token string) string {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	require.Len(t, parts, 5, "compact JWE")
+	ciphertext := []byte(parts[3])
+	middle := len(ciphertext) / 2
+	if ciphertext[middle] == 'A' {
+		ciphertext[middle] = 'B'
+	} else {
+		ciphertext[middle] = 'A'
+	}
+	parts[3] = string(ciphertext)
+	return strings.Join(parts, ".")
 }

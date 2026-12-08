@@ -2,6 +2,7 @@ package sessiontoken
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -244,6 +245,25 @@ func TestRequestedServiceClaimsSurviveSealing(t *testing.T) {
 	require.ErrorIs(t, err, ports.ErrSessionAgentMismatch)
 	_, err = svc.ValidateAuthorizationSessionToken(token, agentID, id.NewPrincipal("mallory@example.com"))
 	require.ErrorIs(t, err, ports.ErrSessionPrincipalMismatch)
-	_, err = svc.ValidateAuthorizationSessionToken(token[:len(token)-2]+"xx", agentID, principal)
+	_, err = svc.ValidateAuthorizationSessionToken(tamperCiphertext(t, token), agentID, principal)
 	assert.ErrorIs(t, err, ports.ErrSessionInvalidToken)
+}
+
+// tamperCiphertext changes one character in the middle of a compact JWE's ciphertext segment.
+// Every bit of a middle base64url character is significant, so decryption must fail. Replacing
+// the last characters is not enough: they can already match, and the final character carries
+// unused bits.
+func tamperCiphertext(t *testing.T, token string) string {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	require.Len(t, parts, 5, "compact JWE")
+	ciphertext := []byte(parts[3])
+	middle := len(ciphertext) / 2
+	if ciphertext[middle] == 'A' {
+		ciphertext[middle] = 'B'
+	} else {
+		ciphertext[middle] = 'A'
+	}
+	parts[3] = string(ciphertext)
+	return strings.Join(parts, ".")
 }
