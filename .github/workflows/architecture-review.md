@@ -593,7 +593,9 @@ section 10. Do not use `rg`; use `git grep` or `grep`.
 - New ADRs (added by this pull request under `adrs/` or drafted inside the
   Spec Kit feature directory) → proposals, review them critically. A
   pre-existing ADR that this pull request modifies is a 🔴 finding unless the
-  modification is a superseding ADR accepted under Principle II.
+  modification is a superseding ADR accepted under Principle II. ADRs are never
+  Proposed: the pull request is the proposal, and its merge accepts the ADR. A
+  new ADR whose status is not `Accepted` is a 🔴 finding.
 
 For pre-existing ADRs, check:
 - Does this pull request introduce a **second mechanism** for a problem

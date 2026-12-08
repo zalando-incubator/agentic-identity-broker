@@ -47,10 +47,12 @@ Register it in the `## Approval Items` section of `plan.md` as a table row
 `| ID | Type | Decision | Details |`, where Details is the `path:line` of the
 authoritative text. An answer that the clarify phase chooses itself is signed
 off through the clarification comment instead, so it needs no approval item.
-Keep ADR drafts in
-`context.feature` with status Proposed. Never mark an ADR Accepted or record an
-approval yourself. The maintainer approves with a 👍 on the pipeline's approval
-comment, and implementation records that approval. Never edit an ADR under
+Keep ADR drafts in `context.feature`. Unlike other approval items, ADRs are
+never Proposed: give every ADR draft the status `Accepted`. The pull request
+is the proposal, and merging it accepts the ADR under Principle II. Register
+each ADR draft as an approval item. The maintainer approves with a 👍 on the
+pipeline's approval comment before implementation moves the draft into
+`adrs/`. Never record an approval yourself, and never edit an ADR under
 `adrs/` that exists on the default branch.
 
 Report `blocked` only when no option satisfies both the constitution and the
@@ -114,8 +116,7 @@ answers, and change one only when `context.command` directs it.
 
 Run `/speckit-tasks` to completion. Cover every buildable requirement and its
 acceptance tests, design work, TDD sequence, and compliance gates. Include a
-first task that records the maintainer's approval in each approved ADR and moves
-the ADR drafts into `adrs/`. Fix inconsistencies that you find in other feature
+first task that moves the approved ADR drafts into `adrs/`. Fix inconsistencies that you find in other feature
 artifacts. Do not analyze or implement in this session.
 
 ## analyze and reanalyze
@@ -136,8 +137,8 @@ repository root and inside `context.feature`, `adrs/`, or `api/`. Check every
 line range with `grep -n` or `sed -n`. A title states the decision as the
 artifacts record it. Never put open work or finding IDs in a title; report a
 gap as a finding. A consequential change missing from `## Approval Items` is a
-MEDIUM finding. An ADR draft marked Accepted without a cited maintainer approval
-is a HIGH finding. The need for sign-off is not a finding by itself.
+MEDIUM finding. An ADR draft with a status other than `Accepted`, or one missing
+from `## Approval Items`, is a HIGH finding. The need for sign-off is not a finding by itself.
 
 ## remediate
 
@@ -164,8 +165,8 @@ in your report, with what you changed or why you left it.
 
 `context.approval` is the maintainer's sign-off: the approval comment URL, the
 approving maintainers, and the time of each approval. It covers exactly the
-items in that comment. Record it in each approved ADR's Status line as
-`Accepted (approved by <login> on <date>: <url>)`. Implement only the API
+items in that comment. Keep each approved ADR's Status line as `Accepted`;
+merging the pull request accepts it. Implement only the API
 changes, ADRs, and decisions that it covers. Keep `spec.md` and `plan.md`
 unchanged so that a later run can resume under the same approval.
 

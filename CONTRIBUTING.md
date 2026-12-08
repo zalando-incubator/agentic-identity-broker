@@ -62,7 +62,7 @@ All contributions must comply with our specification-driven development approach
 
 Read the current [constitution](.specify/memory/constitution.md) for binding rules and its version history.
 The [ADR index](ARCHITECTURE.md#10-architecture-decision-records-adrs) identifies decisions by full filename, status, and partial supersession.
-Proposed ADRs do not become accepted because their implementation exists.
+ADRs are never "Proposed": give a new ADR the status "Accepted". The pull request that adds it is the proposal, and merging it accepts the ADR.
 
 ## Before Committing
 
