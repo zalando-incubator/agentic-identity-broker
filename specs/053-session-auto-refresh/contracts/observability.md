@@ -65,9 +65,10 @@ Backends that translate OTLP names (for example to Prometheus naming) change the
 # Sessions per service, expiry class, and refreshability
 max by (service_id, expiry, refreshable) (oauth2session_sessions)
 
-# Expired sessions the sweep could refresh but has not. Alert when this stays above
-# zero for longer than two schedule periods: the sweep is not running or not keeping up.
-max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"}) > 0
+# Expired sessions that a refresh could renew. Inactive sessions with access tokens
+# shorter than the sweep lookahead stay here between keep-alive refreshes, so chart
+# this series and alert on completed sweeps instead.
+max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"})
 
 # Users who must reconnect, rising over a day
 max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"})

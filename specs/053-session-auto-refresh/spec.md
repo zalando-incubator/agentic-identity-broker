@@ -286,7 +286,7 @@ token_refresh:
 | `u-7f3a` | `svc-tickets` | 2026-10-16T20:00:00Z | usable | `valid` | `true` |
 | `u-4a60` | `svc-tickets` | 2026-10-16T12:00:00Z | none | `expired` | `false` |
 
-`u-3c21` is an inactive user whose token expired two hours ago; the next sweep run renews it. If that series stays above zero across runs, no sweep is reaching these sessions.
+`u-3c21` is an inactive user whose token expired two hours ago. If the token lived at least as long as the sweep lookahead, the next sweep run renews it. If it lived shorter, the sweep renews it once its keep-alive interval has passed, so the series can stay above zero across runs. The operator charts it and alerts on completed sweeps.
 
 **Step 3 — the gauge is exported, zero-filled per service**
 
@@ -321,9 +321,10 @@ The query fails within `query_timeout`. That cycle exports no `oauth2session.ses
 # Sessions per service, expiry class, and refreshability
 max by (service_id, expiry, refreshable) (oauth2session_sessions)
 
-# Expired sessions the sweep could refresh but has not. Alert when this stays above
-# zero for longer than two schedule periods: the sweep is not running or not keeping up.
-max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"}) > 0
+# Expired sessions that a refresh could renew. Inactive sessions with access tokens
+# shorter than the sweep lookahead stay here between keep-alive refreshes, so chart
+# this series and alert on completed sweeps instead.
+max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"})
 
 # Users who must reconnect, rising over a day
 max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"})

@@ -172,7 +172,7 @@ Earlier releases export these instruments under Prometheus-style names: `oauth2_
 
 `service_id` is the service's canonical ID when one is set, otherwise its UUID. Canonical IDs are unique and never look like UUIDs, so each value names one service. Earlier releases reported the UUID for every service. Setting or changing a canonical ID starts new series for that service, so a query whose window spans the change sees both values. The counters look the canonical ID up when they record, and the gauge once per export; both use the UUID if that read fails. Logs keep the UUID in `service_id`.
 
-`expiry` is `valid` when the access token expires after now plus `token_refresh.lookahead_duration`, `expiring` when it expires within that window, `expired` when it has already expired, and `unknown` when no expiry is recorded. `refreshable` is `true` when a refresh token is present and not expired. The series to watch is `expiry="expired",refreshable="true"`: these sessions the sweep could renew but has not, and inactive users accumulate there when no sweep runs. `expiry="expired",refreshable="false"` counts users who must reconnect. The sweep never reaches `unknown` sessions.
+`expiry` is `valid` when the access token expires after now plus `token_refresh.lookahead_duration`, `expiring` when it expires within that window, `expired` when it has already expired, and `unknown` when no expiry is recorded. `refreshable` is `true` when a refresh token is present and not expired. `expiry="expired",refreshable="true"` counts sessions that a refresh could renew. It includes inactive sessions whose access tokens live shorter than the sweep lookahead: the sweep refreshes these once per keep-alive interval, so they spend most of it in this class, and the series does not drop to zero after a run. Chart it, and alert on completed sweeps to find a sweep that does not run. `expiry="expired",refreshable="false"` counts users who must reconnect. The sweep never reaches `unknown` sessions.
 
 Each replica runs one grouped count query for the gauge per metric export cycle, bounded by `token_refresh.health_metrics.query_timeout` alone; `storage.timeouts.read` does not apply to it. If the query fails or times out, that cycle exports no `oauth2session.sessions` points and the broker logs `session health query failed` at WARN with `error_kind`. Set `token_refresh.health_metrics.enabled: false` to stop the query.
 
@@ -186,9 +186,10 @@ Example queries, in PromQL. They use the names that the Prometheus OTLP receiver
 # Sessions per service, expiry class, and refreshability
 max by (service_id, expiry, refreshable) (oauth2session_sessions)
 
-# Expired sessions the sweep could refresh but has not. Alert when this stays above
-# zero for longer than two schedule periods: the sweep is not running or not keeping up.
-max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"}) > 0
+# Expired sessions that a refresh could renew. Inactive sessions with access tokens
+# shorter than the sweep lookahead stay here between keep-alive refreshes, so chart
+# this series and alert on completed sweeps instead.
+max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"})
 
 # Users who must reconnect, rising over a day
 max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"})
