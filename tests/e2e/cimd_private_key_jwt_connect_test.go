@@ -53,6 +53,7 @@ var _ = Describe("CIMD private_key_jwt client authentication", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).To(Succeed())
+		Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 
 		clientURL = "https://" + fakeHost + "/client"
 		redirectURI = "https://" + fakeHost + "/callback"
@@ -105,7 +106,6 @@ var _ = Describe("CIMD private_key_jwt client authentication", func() {
 			PermissionSets: fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
-		Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 
 		config := fixtures.OAuth2ConfigWithCIMD("")
 		serverFactory := bootstrap.NewServerFactory(config, logger)

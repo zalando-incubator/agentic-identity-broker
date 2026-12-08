@@ -35,6 +35,7 @@ func TestRunAdminJWTPreauthCreatesCIMDKey(t *testing.T) {
 			name = "admin unsigned JWT and end-user signed JWT"
 		}
 		t.Run(name, func(t *testing.T) {
+			useFakeCLIStorage(t)
 			enduserPort := freeBrokerPort(t)
 			adminPort := freeBrokerPort(t)
 			for adminPort == enduserPort {
@@ -251,7 +252,9 @@ func writeBrokerConfig(t *testing.T, enduserPort, adminPort int) string {
   shutdown:
     timeout: 2s
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: postgresql://user:pass@localhost:5432/testdb
 third_party_oauth2:
   jwe_signing_key: %q
 encryption:
@@ -360,14 +363,13 @@ func waitForBrokerHealth(t *testing.T, done <-chan struct{}, runErr *error, clie
 func TestRunServesBothPortsAndShutsDownOnSIGTERM(t *testing.T) {
 	evidence.ForTest(t, "deployment.servers.two-ports")
 	evidence.ForTest(t, "deployment.shutdown.sigterm")
+	useFakeCLIStorage(t)
 	enduserPort := freeBrokerPort(t)
 	adminPort := freeBrokerPort(t)
 	for adminPort == enduserPort {
 		adminPort = freeBrokerPort(t)
 	}
 	setBrokerConfigPath(t, writeBrokerConfig(t, enduserPort, adminPort))
-
-	// Keep SIGTERM handled even if run exits unexpectedly before we send the signal.
 	guard := make(chan os.Signal, 1)
 	signal.Notify(guard, syscall.SIGTERM)
 	done := make(chan struct{})
@@ -454,6 +456,7 @@ func TestRunAtomicBindFailure(t *testing.T) {
 	evidence.ForTest(t, "deployment.startup.all-or-nothing")
 	for _, occupiedServer := range []string{"enduser", "admin"} {
 		t.Run(occupiedServer, func(t *testing.T) {
+			useFakeCLIStorage(t)
 			occupied, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
@@ -508,6 +511,7 @@ func TestBrokerClientNameFlagOverridesEnvironment(t *testing.T) {
 }
 
 func TestRunWithWhitespaceOnlyDCRClientNameReachesServerBind(t *testing.T) {
+	useFakeCLIStorage(t)
 	occupied, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -526,4 +530,18 @@ func TestRunWithWhitespaceOnlyDCRClientNameReachesServerBind(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "admin server bind failed") {
 		t.Fatalf("whitespace-only DCR name should not prevent startup before port binding, got %v", err)
 	}
+}
+
+func TestRunRejectsMemoryStorageBackend(t *testing.T) {
+	path := writeBrokerConfig(t, freeBrokerPort(t), freeBrokerPort(t))
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	updated := strings.Replace(string(raw), "  backend: postgres", "  backend: memory", 1)
+	require.NoError(t, os.WriteFile(path, []byte(updated), 0o600))
+	setBrokerConfigPath(t, path)
+
+	err = run(rootCmd, nil)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "storage.backend")
+	require.Contains(t, err.Error(), "in-memory storage backend has been removed")
 }

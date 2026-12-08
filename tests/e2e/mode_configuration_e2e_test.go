@@ -53,6 +53,7 @@ var _ = Describe("Mode Configuration: Proxy vs Local vs Local+CIMD", func() {
 			var err error
 			testStorage, err = storageFactory.NewTestStorage()
 			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 			serverFactory := bootstrap.NewServerFactory(config, logger)
 			app, err := serverFactory.BuildApp(testStorage)
@@ -150,6 +151,7 @@ var _ = Describe("Mode Configuration: Proxy vs Local vs Local+CIMD", func() {
 			var err error
 			testStorage, err = storageFactory.NewTestStorage()
 			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 			serverFactory := bootstrap.NewServerFactory(config, logger)
 			app, err := serverFactory.BuildApp(testStorage)
@@ -265,6 +267,7 @@ var _ = Describe("Mode Configuration: Proxy vs Local vs Local+CIMD", func() {
 			var err error
 			testStorage, err = storageFactory.NewTestStorage()
 			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 			config := fixtures.OAuth2ConfigWithCIMD("http://unused-upstream.invalid")
 			serverFactory := bootstrap.NewServerFactory(config, logger)

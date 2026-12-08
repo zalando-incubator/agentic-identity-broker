@@ -57,8 +57,8 @@ The deployment must restrict administrative access and prevent clients from forg
 Sources: [004-dual-server-isolation.md](adrs/004-dual-server-isolation.md), [end-user routing](internal/adapters/http/routing/enduser.go), [admin routing](internal/adapters/http/routing/admin.go), and [security assurance case](docs/resources/assurance-case.md).
 
 The [builder](internal/app/builder.go) connects broker domain services to their ports and adapters.
-Production persistence uses the [PostgreSQL adapter](internal/adapters/storage/postgres/).
-The [memory adapter](internal/adapters/storage/memory/) provides process-local development and test storage.
+The [PostgreSQL adapter](internal/adapters/storage/postgres/) is the broker's only storage adapter in all environments.
+See [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md).
 ExtProc has its own process and configuration under accepted [011-extproc-standalone-binary.md](adrs/011-extproc-standalone-binary.md).
 Its metadata trust boundary is defined by accepted [036-extproc-metadata-token-exchange-input.md](adrs/036-extproc-metadata-token-exchange-input.md).
 
@@ -140,8 +140,8 @@ Browser acceptance tests already exist in the [frontend suite](tests/e2e/fronten
 The [E2E guide](tests/e2e/README.md) distinguishes built-bundle tests from development-server tests.
 The [frontend suite instructions](tests/e2e/frontend/AGENTS.md#running-frontend-e2e-tests) document the development-worker and proxy-identity constraints.
 
-Consent selections across OAuth redirects have implementation and specification evidence, but their ADR remains proposed.
-Sources: [AgentGrantDetailPage.tsx](web/src/pages/AgentGrantDetailPage.tsx), [Feature 008](specs/008-thirdparty-oauth2-sessions/spec.md), and proposed [037-consent-selection-oauth-redirect-state.md](adrs/037-consent-selection-oauth-redirect-state.md).
+Consent selections across OAuth redirects follow [037-consent-selection-oauth-redirect-state.md](adrs/037-consent-selection-oauth-redirect-state.md).
+Sources: [AgentGrantDetailPage.tsx](web/src/pages/AgentGrantDetailPage.tsx) and [Feature 008](specs/008-thirdparty-oauth2-sessions/spec.md).
 
 #### 3.1.3. Builder Pattern and Dependency Injection
 
@@ -189,10 +189,13 @@ Domain errors expose immutable, typed, credential-free diagnostics. Telemetry ex
 #### 3.1.4. End-to-End Testing Architecture
 
 The E2E suites exercise backend HTTP contracts, ExtProc processing, and browser journeys.
-Accepted [007-e2e-testing-with-ginkgo.md](adrs/007-e2e-testing-with-ginkgo.md) defines the Ginkgo acceptance-test pattern.
+Accepted [007-e2e-testing-with-ginkgo](adrs/007-e2e-testing-with-ginkgo.md) defines the Ginkgo acceptance-test pattern.
+[20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md) replaces its database setup.
 The [constitution, Principle XIII](.specify/memory/constitution.md#xiii-end-to-end-acceptance-testing--spec-traceability) requires traceability from acceptance scenarios to complete journeys.
 
 The [bootstrap](tests/e2e/bootstrap/) wraps production construction and server routing.
+The backend HTTP and browser suites each share one PostgreSQL container across Ginkgo workers.
+The storage factory clones an isolated database per test from the migrated template and drops the clone during cleanup.
 Each [test server](tests/e2e/bootstrap/test_server.go) exposes one base URL and serves either end-user or admin routes.
 Tests that need both route types require separate end-user and admin `TestServer` instances.
 The [frontend suite](tests/e2e/frontend/frontend_suite_test.go) adds Playwright browser setup.
@@ -203,10 +206,10 @@ The [justfile](justfile) defines the maintained commands:
 | Command | Scope |
 |---|---|
 | `just test` | Fast Go/package tests, excluding E2E and integration suites |
-| `just test-e2e-backend` | Backend functional E2E, after a frontend build |
+| `just test-e2e-backend` | Backend functional E2E, after a frontend build. Requires Docker for PostgreSQL |
 | `just test-e2e-docker` | Docker-tagged backend E2E; requires Docker |
 | `just test-e2e-extproc` | ExtProc E2E |
-| `just test-e2e-frontend` | Browser E2E against the built frontend |
+| `just test-e2e-frontend` | Browser E2E against the built frontend. Requires Docker for PostgreSQL |
 | `just test-e2e` | Backend, Docker-tagged backend, ExtProc, and browser E2E; requires Docker |
 | `just test-e2e-performance` | Separate performance-labelled measurement |
 | `just test-integration` | Default self-contained integration suites |
@@ -223,7 +226,7 @@ The [E2E guide](tests/e2e/README.md) and [storage integration guide](tests/integ
 **Domain Model**:
 - **ToolApproval**: Aggregate root representing an approval record with lifecycle status (pending → approved/denied), persistence scope (once/session/permanent), consumption tracking, and an exact server-derived tool matcher with editable parameter constraints.
 - **ApprovalService**: Core business logic (`internal/domain/approval/service.go`) — create, get, approve, deny, consume, list permanent, revoke, sync state. Enforces principal-matching, expiry checks, rate limiting, idempotency, and server-owned exact tool coverage.
-- **Permanent denial**: Blocks the exact tool for one principal-agent pair until revocation, independent of arguments and session. Both storage adapters clear parameter constraints. ExtProc enforces existing denials with constrained parameters as tool-wide blocks, ahead of approved records.
+- **Permanent denial**: Blocks the exact tool for one principal-agent pair until revocation, independent of arguments and session. PostgreSQL clears parameter constraints. ExtProc enforces existing denials with constrained parameters as tool-wide blocks, ahead of approved records.
 
 **API Endpoints** (8 routes on end-user server):
 ```
@@ -237,7 +240,7 @@ POST   /api/approvals/{id}/consume # Consume once-use approval
 POST   /api/approvals/{id}/revoke  # Revoke permanent approval
 ```
 
-**Storage**: Migrations 008 (tool_approvals table) and 009 (approval_sync_state table). PostgreSQL adapter with JSONB for arguments column. In-memory adapter for testing.
+**Storage**: PostgreSQL stores tool approvals and sync state in tables from migrations `008` and `009`. The arguments column uses `JSONB`.
 
 **Rate Limiting**: Per (principal, agent) pair using `golang.org/x/time/rate` token bucket. Configured via `approvals.rate_limit.max_pending_per_pair` and `approvals.rate_limit.max_requests_per_minute`.
 
@@ -351,9 +354,8 @@ a real update preserves CreatedAt and assigns current UTC time to UpdatedAt, as 
 do. Two changes within one second may display the same updated_at; it is not an ETag or a
 concurrent revision guarantee. No-op preserves exact stored times without a write.
 
-Both adapters enforce external-ID uniqueness atomically; memory maintains a locked lookup index
-and PostgreSQL uses a partial unique index. Reconcile adds one indexed read to a normal write and
-no-op performs only reads. `GetByExternalID` returns one Agent or not-found; any create conflict
+PostgreSQL enforces external-ID uniqueness with a partial unique index. Reconcile adds one indexed read to a normal write.
+A no-op only reads. `GetByExternalID` returns one Agent or not-found. Any create conflict
 triggers one reread for a lost create race, and an agent deleted before its update is created once;
 different concurrent definitions remain last-writer-wins with coherent, atomic writes. Invalid selectors fail
 closed. The new route inherits the existing admin proxy, Host, cross-origin and JSON boundaries.
@@ -410,7 +412,7 @@ that names none performs no service check, because token exchange checks the ser
 
 **Client secret hashing**: Each confidential client authentication and credential generation runs one Argon2id hash, which allocates 64 MiB. The builder creates one `Argon2Hasher` for the token endpoint and the credential service, so they share one limit of `local.client_secret_hashing.max_concurrent` hashes (default 2). Further requests wait for a free slot and stop waiting when the request ends. This bounds peak memory. Throughput depends on CPU, not on this limit.
 
-**Authorization code expiry**: Locally issued codes expire after 60 seconds. Repository lookups exclude expired records in PostgreSQL and memory storage. `FositeStorage` checks the stored expiry before replay handling and hydrates the caller's session for `RandomCodeStrategy` to check again. Expired codes return `invalid_grant` without replay revocation. Unexpired, previously used codes retain replay protection.
+**Authorization code expiry**: Locally issued codes expire after 60 seconds. PostgreSQL repository lookups exclude expired records. `FositeStorage` checks the stored expiry before replay handling and hydrates the caller's session for `RandomCodeStrategy` to check again. Expired codes return `invalid_grant` without replay revocation. Unexpired, previously used codes retain replay protection.
 
 **Authorization-code exchange reads**: The provider authenticates the client once and passes it through the request context to fosite's storage handler. Each code-session hydration still reads the code and checks its original client ID and agent ID; invalidation retains its atomic single-use update. No authorization-code record is cached across validation steps, so replay and expiry checks observe current state.
 
@@ -422,7 +424,7 @@ that names none performs no service check, because token exchange checks the ser
 
 If targeted revocation wins after the consent lookup, the provider returns canonical `invalid_grant` after Fosite rolls back rotation. A rollback error remains `server_error`.
 
-Successor persistence uses `RefreshTokenSessionRepository.CreateSuccessor`. Memory revocation marks consumed ancestors as revoked without changing their consumption timestamps. Successor creation checks the predecessor and stores the replacement under the same mutex. A missing, revoked, or unrelated predecessor cannot create a successor. Expiry cleanup removes the predecessor and its revocation state together. PostgreSQL requires the existing rotation transaction and retains its agent lock through successor insertion.
+Successor persistence uses `RefreshTokenSessionRepository.CreateSuccessor`. PostgreSQL requires the existing rotation transaction and retains its agent lock through successor insertion.
 
 PostgreSQL rotation locks the agent `FOR KEY SHARE` before refresh rows. Targeted revocation locks the agent `FOR UPDATE` before one update of unused rows. Grant deletion, expired renewal, and credential deletion invoke targeted revocation. Grant and credential repositories do not join this transaction, so a revocation error cannot undo deletion. Old binaries retain their consent-check and lock-order deployment limits. Existing access tokens remain valid until `token_ttl` expires.
 
@@ -433,7 +435,7 @@ After grant deletion commits, consent emits one `consent.grant.revoked` event fr
 **Import Rules**:
 
 - `internal/domain/oauth2server/` may import `internal/ports/` and `internal/domain/` packages.
-- `internal/domain/oauth2server/` production code must **never** import adapter packages, and neither production code nor tests may import `internal/app/`. Scoped test exceptions for `internal/adapters/storage/memory` are recorded in [`internal/AGENTS.md`](internal/AGENTS.md#testing-conventions) and enforced by `depguard`.
+- `internal/domain/oauth2server/` production code must **never** import adapter packages, and neither production code nor tests may import `internal/app/` or adapter packages. `depguard` enforces this boundary; [`internal/AGENTS.md`](internal/AGENTS.md#testing-conventions) records the scoped test exceptions of other domain packages.
 - No other package in the codebase may import fosite types directly — all interaction flows through `oauth2server` domain interfaces.
 
 **Public protocol endpoints** (served on the End-User server in all modes):
@@ -608,12 +610,12 @@ Exactly one backend must be configured: `encryption.aws_kms` or `encryption.memo
 - **OAuth2SessionService**: Transparently encrypts tokens on CreateSession, decrypts on retrieval
 - **UserSessionRepository**: Stores EncryptedAccessToken and EncryptedRefreshToken as BYTEA columns
 - **Listing reads**: Consent delegations and session/consent requirements batch-load existing agents and providers by ID; missing records are omitted. Batch provider reads decrypt static confidential secrets and leave public and CIMD confidential providers unchanged. Consent connection status uses a narrow active-service-ID query instead of loading encrypted tokens per requirement. User-visible session summaries include expired sessions and derive refresh-token presence in PostgreSQL without selecting token ciphertext. PostgreSQL session repository reads and writes use configured read/write timeouts; refresh's row-lock transaction retains separate bounded acquisition and query phases.
-- **Refresh concurrency**: Automatic refresh coalesces calls per `(principal, service_id)` with in-process `singleflight`. The session service loads provider metadata before `UserSessionRefreshRepository.WithLockedSession`. Under that operation, background, on-demand, and sweep refreshes re-read the current session and check whether it is still due. On-demand and background refreshes read the clock for that check after acquiring the lock; the sweep keeps its fixed start threshold. PostgreSQL holds a row lock through the provider exchange and commits encrypted, rotated tokens before releasing it. The operation updates an existing row only, so deletion cannot recreate a session. Across replicas, a second refresh waits for the lock and skips its provider call when the first already renewed the token. Database acquisition, reads, and writes have separate configured timeouts. The in-memory adapter serializes refresh, upsert, and deletion per session.
+- **Refresh concurrency**: Automatic refresh coalesces calls per `(principal, service_id)` with in-process `singleflight`. The session service loads provider metadata before `UserSessionRefreshRepository.WithLockedSession`. Under that operation, background, on-demand, and sweep refreshes re-read the current session and check whether it is still due. On-demand and background refreshes read the clock after they get the lock. The sweep keeps its fixed start threshold. PostgreSQL holds a row lock through the provider exchange and commits encrypted, rotated tokens before it releases the lock. The operation updates an existing row only, so deletion cannot recreate a session. Across replicas, a second refresh waits for the lock and skips its provider call if the first refresh renewed the token. Database acquisition, reads, and writes have separate configured timeouts.
 - **Proactive refresh**: If token exchange serves a valid access token within `token_refresh.lookahead_duration`, it submits refresh work without waiting. A token with no expiry is never due. Each replica deduplicates in-flight submissions before acquiring a nonblocking pool slot. A full pool drops new work while the exchange still returns the valid token. Expired tokens retain the synchronous on-demand path.
 - **Refresh-token retention and rotation**: For a successful `grant_type=refresh_token` response, the broker follows [RFC 6749 §6](https://www.rfc-editor.org/rfc/rfc6749#section-6). If `refresh_token` is absent, it stores the new access token and retains the existing refresh token. If a new refresh token is present, it replaces the stored token and clears any recorded rejection. Omission does not imply revocation or extend the refresh token's lifetime.
 - **Authorization-code reconnects**: This broker policy applies only to a new `grant_type=authorization_code` exchange, not a refresh-token grant. Reconnects replace both credentials under the refresh lock. If the response omits `refresh_token`, the broker accepts the new access token and clears the stored refresh token and any recorded rejection. This prevents combining credentials from different upstream accounts. The connection requires login again after the new access token expires. A subsequent reconnect with a new refresh token restores automatic refresh.
 - **Callback precedence**: Authorize seals the observed session ID and private callback generation into JWE state. Initial callbacks use `CreateIfAbsent`, not the general-purpose upsert. Reconnects compare the sealed baseline under the refresh lock and advance `callback_id` only when replacing credentials. The first committed callback from a shared baseline wins; a later deliberate reconnect can replace it. Refresh preserves this generation, and a reconnect cannot recreate a deleted session. Migration `038` adds `callback_id` with an empty default for existing sessions. Session IDs and initiation timestamps retain their existing meaning.
-- **Refresh rejection and reauthentication**: The broker never predicts a refresh token's lifetime. `UserSession.RefreshRejectedAt` records an observed HTTP 4xx `invalid_grant` (except 429) from the provider; it lives in the legacy `refresh_token_expires_at` column and is never exposed as an expiry ([ADR 046](adrs/046-observed-refresh-token-rejection.md)). `CanRefresh` is a stored refresh token without a recorded rejection. The domain owns `RequiresReauthentication`: a recorded rejection, or an expired access token without a stored refresh token. A recorded rejection refuses token issuance even while the stored access token is valid, and excludes the session from background and sweep refresh. Both storage adapters use this rule for consent connection status and active-session queries. The session API exposes it as `requires_reauthentication`, with `is_expired` as a deprecated alias. A successful reconnect or a rotated refresh token clears the rejection.
+- **Refresh rejection and reauthentication**: The broker never predicts a refresh token's lifetime. `UserSession.RefreshRejectedAt` records an observed HTTP 4xx `invalid_grant` (except 429) from the provider. It uses the legacy `refresh_token_expires_at` column, but the broker does not expose it as an expiry ([046-observed-refresh-token-rejection](adrs/046-observed-refresh-token-rejection.md)). `CanRefresh` is a stored refresh token without a recorded rejection. The domain owns `RequiresReauthentication`: a recorded rejection, or an expired access token without a stored refresh token. A recorded rejection blocks token issuance even if the stored access token is valid. It excludes the session from background and sweep refresh. PostgreSQL uses this rule for consent connection status and active-session queries. The session API exposes the result as `requires_reauthentication`, with `is_expired` as a deprecated alias. A successful reconnect or a rotated refresh token clears the rejection.
 - **Refresh retries and metadata**: Refresh retries complete HTTP 5xx and 429 error responses and pre-send dial failures, with at most three attempts. Backoff delays are 1s and 2s; `Retry-After` values above 10 seconds, including numeric overflow, stop retries. Dial retries require no sent request headers, including across redirects. Incomplete response bodies, timeouts, and ambiguous post-send failures are not retried. A lost response can lose a provider rotation; stored credentials remain unchanged, and a later provider rejection can require login. Retry waits retain the row lock and database connection within the bounded refresh context. Refresh accepts numeric or numeric-string `expires_in` and commits explicit token type and scope with the credentials. Omitted scope retains the stored scope; explicit empty scope clears it. Scope parsing uses the provider flavor's separator.
 - **Refresh cancellation and audit**: Automatic refresh uses a bounded operation context that covers the upstream HTTP timeout and storage work. Caller cancellation stops that caller's wait without aborting a shared refresh that may already have rotated the provider token. Success audit events follow committed session persistence.
 - **Session sweep**: `SessionSweepService` reads due sessions in bounded keyset pages through `UserSessionExpiryRepository`. It fixes one threshold at sweep start and orders rows by access-token expiry, then UUID. A `SessionExpiryCursor` stores the last raw row's pair. A per-invocation ID set prevents a row whose expiry moves forward from receiving a second outcome. This set uses O(unique candidates) memory; the page buffer remains bounded by `page_size`. A real sweep re-checks the current session under `WithLockedSession`. For a listed row with no usable refresh token, a read-only locked recheck skips deleted or already-renewed rows. It reports a still-unrefreshable row as failed without fetching provider credentials. If the user reauthorized after listing, the sweep releases the read-only lock and follows the normal locked refresh path. A terminal row can fail on every invocation until the user reauthorizes or ends the session. Normal refreshes commit encrypted new tokens or report per-session failures. A repository failure aborts the sweep. A dry run classifies listed snapshots without a row lock, provider call, or write.
@@ -625,7 +627,7 @@ Exactly one backend must be configured: `encryption.aws_kms` or `encryption.memo
 - **Upstream provider HTTP**: The builder shares one transport cloned from Go's defaults across session refresh, authorization-code exchange, proxied token grants, and JWKS fetches. It allows 100 idle connections per host. The configured upstream timeout and optional OTel transport apply to these calls. After background workers stop, app shutdown closes the shared transport's idle connections.
 - **Upstream response limits and retries**: The OAuth2 library already limits code-exchange responses to 1 MiB. The broker also rejects JWKS, refresh, and buffered proxy responses over 1 MiB. Unverified proxied responses stream unchanged. Authorization-code exchange and refresh retry transient failures, but not permanent OAuth errors.
 - **ThirdpartyOAuth2ProviderService** (`internal/domain/thirdparty/`): Exclusively owns encryption and decryption of stored confidential provider `client_secret` values via the `Secret` value object. Filesystem, public, and CIMD services use an absent secret. No other layer touches `EncryptionPort` for provider secrets.
-- **ServiceAccountService** (`internal/domain/thirdparty/service_account_service.go`): Owns the Service Account workflow of a third-party service ([20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md)). It checks a `signed_jwt` credential for form only with `jwx` (no verification), encrypts the format-discriminated credential document under the owning service's `service_id` context, derives status on read from the stated expiry, detects no-op updates, enforces the optional version precondition and the binding check on delete, and writes one `service.service_account.*` audit record per committed write. It never decrypts in this release. `admin.ServiceAccountsHandler` parses input and maps results; `ports.ServiceAccountRepository` has memory and PostgreSQL adapters. `ThirdpartyOAuth2ProviderService.Delete` refuses a service that holds service accounts.
+- **ServiceAccountService** (`internal/domain/thirdparty/service_account_service.go`): Owns the Service Account workflow of a third-party service ([20261125-154231-service-accounts-stored-jwt](adrs/20261125-154231-service-accounts-stored-jwt.md)). It checks a `signed_jwt` credential for form only with `jwx` (no verification), encrypts the format-discriminated credential document under the owning service's `service_id` context, derives status on read from the stated expiry, detects no-op updates, enforces the optional version precondition and the binding check on delete, and writes one `service.service_account.*` audit record per committed write. It never decrypts in this release. `admin.ServiceAccountsHandler` parses input and maps results. The PostgreSQL adapter implements `ports.ServiceAccountRepository`. `ThirdpartyOAuth2ProviderService.Delete` refuses a service that holds service accounts.
 - Protected-resource resolution leaves stored confidential secrets encrypted and filesystem/public/CIMD secrets absent. Token exchange uses only the provider ID and display name. Refresh retrieves the service through `ThirdpartyOAuth2ProviderService.Get()` and selects operation credentials in the session domain. Successful stored-secret decryption is logged at Info with structured fields.
 - No manual encryption steps required in calling code - encryption is transparent
 
@@ -891,7 +893,7 @@ Manual and direct-metadata services keep their existing validation, client authe
 7. DCR sends the broker's actual callback and deployment-wide `third_party_oauth2.client_name` without an initial access token. This name identifies the broker or platform, never the service `display_name`. An absent or blank name stops DCR before registration, but startup, manual services, and hosted CIMD remain available. An empty client ID, incompatible callback or method, missing confidential secret, or non-zero `client_secret_expires_at` fails registration. The broker discards registration-management credentials. A public DCR client stores no secret.
 8. The broker persists the source, selected issuer and endpoints, one client identity, and successful status together. An unchanged issuer and method retain the client identity on update. Every discovery-backed update retains `discovery.client_method` and the exact `token_endpoint_auth_method`. An issuer change requires explicit selection and zero user sessions. A change to the effective audience also requires zero user sessions, including expired sessions. If the new issuer cannot support the saved method, the update fails without downgrade or static fallback.
 
-PostgreSQL locks the service row for final issuer and effective-audience changes and for session insertion. Memory uses a shared gate. Both adapters count sessions before either change commits, including expired sessions. A session insert or upsert checks the issuer and effective audience from its original flow under the same lock or gate. OAuth2 callback state seals both values. If the current service differs, the callback fails before token exchange. A change after exchange cannot store the stale session.
+PostgreSQL locks the service row for final issuer and effective-audience changes and for session insertion. It counts all sessions, including expired sessions, before either service change commits. A session insert or upsert checks the issuer and effective audience from its original flow under the same lock. OAuth2 callback state seals both values. If the current service differs, the callback fails before token exchange. A change after exchange cannot store the stale session.
 
 **Effective resource**: Discovery establishes the resource's identity and source URL, not token-exchange ownership. `authorization_params.resource` is the one effective RFC 8707 token audience. It defaults to the verified discovery URL. An administrator can supply a different absolute URI without a fragment. The broker records whether the audience is derived or pinned, even when explicit and discovered URLs have the same value. The response-only `discovery.authorization_param_resource_strategy` reports `derived`, `pinned`, or `null` outside resource discovery. A changed discovery URL changes a derived audience but preserves a pinned audience. An explicit replacement of `authorization_params` without `resource` restores the verified URL. Omission of the map preserves the existing source. If the effective audience changes while any user session exists, the update returns `409` with `resource_change_requires_no_sessions`. A discovery-backed rejection writes only failure status. A discovery-to-manual rejection makes no status write. An issuer change retains its existing conflict precedence.
 
@@ -901,7 +903,7 @@ Every discovery-backed authorization, code-exchange, and refresh request sends e
 
 **Client identity**: A DCR client is unique by `(issuer_uri, client_id)`, so separate issuers can issue the same ID. Manual client-ID uniqueness rules stay unchanged. The service encrypts a confidential DCR secret with the service-scoped encryption port and one `service_id` context subject. Successful discovery and its active configuration commit together. A failed create leaves no usable local service or credential.
 
-**Failed-refresh isolation**: A failed discovery refresh writes only a safe failure code and completion time to a separate logical status resource stored on the service row. The write requires the same service version and a completion time strictly later than the last attempt and last success at stored microsecond precision. A successful completion must also be strictly later than the latest committed attempt at that precision. If two completions share a stored microsecond, the first committed outcome wins. The active issuer, endpoints, credential, audience, user sessions, last success, and ETag remain unchanged after failure. This status-only write has no ETag and does not increment the service version. A focused storage port provides it in memory and PostgreSQL.
+**Failed-refresh isolation**: A failed discovery refresh writes only a safe failure code and completion time to a separate logical status resource stored on the service row. The write requires the same service version and a completion time strictly later than the last attempt and last success at stored microsecond precision. A successful completion must also be strictly later than the latest committed attempt at that precision. If two completions share a stored microsecond, the first committed outcome wins. The active issuer, endpoints, credential, audience, user sessions, last success, and ETag remain unchanged after failure. This status-only write has no ETag and does not increment the service version. A focused storage port exposes this write.
 
 The authenticated Admin `GET /api/services/{service-id}/discovery-status` reads persisted state without decryption or provider traffic. It reports `ready` after a successful latest attempt and `failed` after a failed latest attempt. Manual services return `not_applicable` with null discovery fields. An unknown or deleted service returns `404`; a missing authenticated principal returns `401`. Connection and token-renewal errors do not change discovery status.
 
@@ -1186,7 +1188,7 @@ Reported performance requires measurement under the relevant workload.
 
 **Testing**: github.com/onsi/ginkgo/v2, github.com/onsi/gomega, httptest (standard library)
 
-**Storage**: In-memory only (no database required)
+**Caches**: ExtProc keeps its caches in process. It does not connect to PostgreSQL.
 
 #### 3.2.10. Directory Structure
 
@@ -1234,7 +1236,7 @@ ExtProc leverages the broker's shared OpenTelemetry infrastructure (ADR 011, ADR
 
 ## 4. Data Stores
 
-Production state is in PostgreSQL. The development and test storage adapter keeps the same entities in memory without persistence (ADR 004). AWS KMS holds the root encryption key, not application records.
+PostgreSQL stores broker application state in all environments. AWS KMS holds the root encryption key, not application records.
 
 ### 4.1. PostgreSQL application store
 
@@ -1258,7 +1260,7 @@ Purpose: Stores branch-key records for the KMS hierarchical keyring. The broker 
 
 ### 4.3. Domain event ledger
 
-The builder installs a ledger handler after the context and principal policy handlers when `domain_events.enabled` is true. It stores typed domain-event audit records after the mutation commits, outside the mutation transaction. Both PostgreSQL and memory adapters support append and retention deletion. The builder runs retention in each enabled broker replica. The ledger is disabled by default.
+The builder installs a ledger handler after the context and principal policy handlers when `domain_events.enabled` is true. It stores typed domain-event audit records after the mutation commits, outside the mutation transaction. The PostgreSQL adapter appends records and deletes them after the retention period. The builder runs retention in each enabled broker replica. The ledger is disabled by default.
 Each retention run fixes its cutoff from the clock that assigns `recorded_at`. PostgreSQL retention uses the database clock.
 
 The consent package declares `GrantRevoked` for `consent.grant.revoked`, the first stored event. Consent uses the same event whether refresh cleanup succeeds or fails. The scope is broker-only storage and retention, without a reader API, UI, or SSF delivery.
@@ -1360,7 +1362,6 @@ These items require review or evidence, not approval by documentation cleanup:
 - **JWT pre-authentication policy:** The [unsigned-subject exception](adrs/031-unverified-subject-unsigned-jwt.md) does not authorize unsigned end-user pre-authentication. [Constitution I](.specify/memory/constitution.md#i-security-first-development) governs signature verification.
 - **Workload identity:** Deployment evidence must prove the [CDK-to-pod identity contract](docs/deployment/kubernetes-irsa.md), not only infrastructure configuration.
 - **Frontend verification:** The [frontend suite instructions](tests/e2e/frontend/AGENTS.md) document development-test constraints. [Constitution XI](.specify/memory/constitution.md#xi-design-system-compliance--consistency) requires accessibility checks in the single light theme.
-- **Pending decisions:** The proposed ADRs in the index remain proposals, even where implementation exists. Maintainers must resolve their status through review under [Constitution II](.specify/memory/constitution.md#ii-architecture-documentation--decision-records).
 
 ## 10. Architecture Decision Records (ADRs)
 
@@ -1368,7 +1369,7 @@ Full filenames identify decisions because ADR numbers are not unique.
 New ADRs use a `YYYYMMDD-HHMMSS-<slug>.md` file name; existing `NNN-<slug>.md` ADRs keep their names.
 New or changed references use the full file stem, prefix and slug together.
 The status column reflects each linked file's decision status, not its implementation progress.
-Only accepted decisions are binding under [Constitution II](.specify/memory/constitution.md#ii-architecture-documentation--decision-records).
+ADRs are never proposed: the pull request that adds an ADR is its proposal, and merging it accepts the ADR under [Constitution II](.specify/memory/constitution.md#ii-architecture-documentation--decision-records).
 Partial supersessions and amendments apply only to the subjects named in those decisions.
 
 | Decision file | Status | Scope or later decision |
@@ -1376,10 +1377,10 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [002-configuration-libraries.md](adrs/002-configuration-libraries.md) | Accepted | Viper, Cobra, and godotenv |
 | [003-chi-framework.md](adrs/003-chi-framework.md) | Accepted | HTTP routing |
 | [004-dual-server-isolation.md](adrs/004-dual-server-isolation.md) | Accepted | Separate end-user and admin listeners |
-| [004-storage-layer-architecture.md](adrs/004-storage-layer-architecture.md) | Accepted | Segregated storage ports and sqlx adapters |
+| [004-storage-layer-architecture](adrs/004-storage-layer-architecture.md) | Accepted, partly superseded | Segregated storage ports and `sqlx`. Backend selection superseded by [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md) |
 | [005-spa-serving-pattern.md](adrs/005-spa-serving-pattern.md) | Accepted, partly superseded | Mount, build paths, and SPA configuration replaced by [035-root-mounted-spa.md](adrs/035-root-mounted-spa.md) |
 | [006-frontend-stack.md](adrs/006-frontend-stack.md) | Accepted | Frontend stack decision. Current versions are in [web/package.json](web/package.json) |
-| [007-e2e-testing-with-ginkgo.md](adrs/007-e2e-testing-with-ginkgo.md) | Accepted | Ginkgo acceptance tests |
+| [007-e2e-testing-with-ginkgo](adrs/007-e2e-testing-with-ginkgo.md) | Accepted, partly superseded | Ginkgo acceptance tests. Database setup superseded by [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md) |
 | [008-encryption-context-optimization.md](adrs/008-encryption-context-optimization.md) | Accepted, amended | Single-subject context. Amendment adds `kid` for non-session assets |
 | [008-token-exchange-jwks-adapter-pattern.md](adrs/008-token-exchange-jwks-adapter-pattern.md) | Accepted | JWKS retrieval and caching |
 | [009-cel-for-authorization-policies.md](adrs/009-cel-for-authorization-policies.md) | Accepted | CEL authorization and claim extraction |
@@ -1399,12 +1400,12 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [018-approval-endpoint-auth-boundaries.md](adrs/018-approval-endpoint-auth-boundaries.md) | Accepted | Browser and machine approval authentication |
 | [027-extproc-telemetry-shared-dependency.md](adrs/027-extproc-telemetry-shared-dependency.md) | Accepted | ExtProc telemetry dependencies |
 | [028-opa-extproc-authorization.md](adrs/028-opa-extproc-authorization.md) | Accepted, amended; partially superseded by ADR 048 | Amendment requires MCP `target_server_name`; ADR 048 §§4–5 supersedes ordering and input schema only with grant context enabled |
-| [029-token-exchange-client-assertion-trust-anchor.md](adrs/029-token-exchange-client-assertion-trust-anchor.md) | Proposed | Dedicated client-assertion trust anchor |
+| [029-token-exchange-client-assertion-trust-anchor.md](adrs/029-token-exchange-client-assertion-trust-anchor.md) | Accepted | Dedicated client-assertion trust anchor |
 | [030-normalize-protected-resources.md](adrs/030-normalize-protected-resources.md) | Accepted | Normalized protected-resource children |
 | [030-vendor-neutral-oidc-trust.md](adrs/030-vendor-neutral-oidc-trust.md) | Accepted | Parameterized OIDC trust |
 | [031-unverified-subject-unsigned-jwt.md](adrs/031-unverified-subject-unsigned-jwt.md) | Accepted | Bounded local-impersonation subject exception under Constitution I |
 | [032-impersonation-requires-user-delegation.md](adrs/032-impersonation-requires-user-delegation.md) | Accepted, partly superseded | Human delegation required. Decisions 1–2 partly superseded by [045-agent-subject-impersonation.md](adrs/045-agent-subject-impersonation.md) for agent-category requests |
-| [033-request-security-context-propagation.md](adrs/033-request-security-context-propagation.md) | Proposed | Request security context and audit identity |
+| [033-request-security-context-propagation.md](adrs/033-request-security-context-propagation.md) | Accepted | Request security context and audit identity |
 | [034-audience-absent-impersonation-credentials.md](adrs/034-audience-absent-impersonation-credentials.md) | Accepted | Explicit absent-audience policy |
 | [035-root-mounted-spa.md](adrs/035-root-mounted-spa.md) | Accepted | Partly supersedes [005-spa-serving-pattern.md](adrs/005-spa-serving-pattern.md) |
 | [035-shared-tool-pattern-matching.md](adrs/035-shared-tool-pattern-matching.md) | Accepted | Shared matcher in [internal/domain/approval/toolpattern/](internal/domain/approval/toolpattern/) |
@@ -1412,7 +1413,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [036-extproc-metadata-token-exchange-input.md](adrs/036-extproc-metadata-token-exchange-input.md) | Accepted | Supersedes Feature 015 raw-input descriptions, not its standalone or cache decisions |
 | [036-public-client-token-endpoint-auth.md](adrs/036-public-client-token-endpoint-auth.md) | Accepted, partly superseded | Explicit public clients and absent secrets. CIMD key domain extended by [037-cimd-client-authentication-key-domain.md](adrs/037-cimd-client-authentication-key-domain.md). Stored secret omission on PUT follows [20261202-083036-service-put-keeps-stored-client-secret](adrs/20261202-083036-service-put-keeps-stored-client-secret.md) |
 | [037-cimd-client-authentication-key-domain.md](adrs/037-cimd-client-authentication-key-domain.md) | Accepted | Separate CIMD authentication keys |
-| [037-consent-selection-oauth-redirect-state.md](adrs/037-consent-selection-oauth-redirect-state.md) | Proposed | Claims a replacement for Feature 008 selection transport. Acceptance remains unresolved |
+| [037-consent-selection-oauth-redirect-state.md](adrs/037-consent-selection-oauth-redirect-state.md) | Accepted | Replaces the Feature 008 consent-selection transport |
 | [038-proactive-token-refresh.md](adrs/038-proactive-token-refresh.md) | Accepted, partly superseded | Background refresh and synchronous session sweep. Terminal rejection consequence superseded by [046-observed-refresh-token-rejection.md](adrs/046-observed-refresh-token-rejection.md) |
 | [039-concurrent-session-expiry-index.md](adrs/039-concurrent-session-expiry-index.md) | Accepted | Migration `037` non-atomic exception and recovery |
 | [040-trust-anchor-local-key-sets.md](adrs/040-trust-anchor-local-key-sets.md) | Accepted | Inline and file key sources, trust directory, and health |
@@ -1439,7 +1440,8 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261204-153127-agent-label-token-claims.md](adrs/20261204-153127-agent-label-token-claims.md) | Accepted | Agent labels in local token-claims CEL, including impersonation targets; current-request snapshot, unchanged Admin write controls and value-free audits; partially supersedes `20261127-130441-object-labels-annotations` |
 | [20261118-125900-domain-events-as-typed-log-records.md](adrs/20261118-125900-domain-events-as-typed-log-records.md) | Accepted | Typed audit log records; policy-rendered post-commit ledger projection; append and retention only |
 | [20261202-115313-domain-event-references.md](adrs/20261202-115313-domain-event-references.md) | Accepted | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records` |
-| [20261116-182420-living-documentation.md](adrs/20261116-182420-living-documentation.md) | Proposed | Living documentation pages checked against recorded acceptance evidence |
+| [20261116-182420-living-documentation.md](adrs/20261116-182420-living-documentation.md) | Accepted | Living documentation pages checked against recorded acceptance evidence |
+| [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md) | Accepted | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. |
 
 ## 11. Project Identification
 
@@ -1848,13 +1850,13 @@ As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires,
 
 **CredentialService**: Domain service in `internal/domain/oauth2server/credential_service.go` that owns broker credential creation, rotation, and revocation. It checks agent existence and selects creation or replacement through repository ports. The builder injects it into the admin handler through `ClientCredentialManager`. The handler retains HTTP response formatting and existing success logs.
 
-**StorageTransactionManager**: Shared context-based transaction contract in `internal/ports/storage.go`. Participating PostgreSQL repositories select the ambient transaction through `storageExecutor`. The in-memory factory currently returns a no-op transaction manager. The shared name does not imply memory rollback or nested transaction ownership.
+**StorageTransactionManager**: Shared context-based transaction contract in `internal/ports/storage.go`. Participating PostgreSQL repositories select the ambient transaction through `storageExecutor`.
 
 **RefreshTokenSession**: An existing stored local refresh token, identified by its signature and Fosite request chain. Its nullable `grant_id` binds refresh authority to one user grant. Null legacy rows require an active grant created no later than the refresh row.
 
 **SigningKey**: An asymmetric key pair scoped to a `key_domain`. `token_signing` keys support ES256 or RS256 and sign locally-issued JWT access tokens; `cimd_client_authentication` keys support ES256 only and sign outbound client assertions. Each domain has separate current-key and activation-grace state, while `kid` remains globally unique. Private material is PEM-encoded and encrypted via `EncryptionPort`; the corresponding public JWK is stored alongside it for publication without decryption. Migration 033 leaves existing public JWKs nullable; the first JWKS rebuild for an older token-signing key derives and backfills its public JWK once. Newly added current keys may wait behind an `activates_at` grace period so JWKS caches can learn them before they begin signing; if local or hybrid mode starts with no active token-signing key, `Builder` calls `SigningKeyService.EnsureInitialKey` to auto-generate one immediately. Keys remain in their public key set until explicitly soft-deleted via `removed_at`. Located in `internal/domain/storage/signing_key.go`.
 
-**SigningKeySetVersion**: Database-backed, monotonically increasing revision of signing-key rows. Migration 033 updates it in the same transaction as each PostgreSQL key mutation; the memory adapter tracks it under the store lock. Every broker JWKS request and broker-local token validation reads the revision before using the 45-second in-process JWKS cache and rechecks after a rebuild. A failed revision read fails closed. A validation or direct JWKS request started after a key removal commits therefore rejects or omits that key on every replica under a healthy shared database; a JWKS error never serves a stale set. Requests already in flight are not covered. HTTP `max-age=300` only bounds compliant consumers of successful JWKS responses; independent verifier caches and intermediaries have no broker-enforced revocation deadline. New current keys start their 600-second activation grace immediately before persistence, leaving 270 seconds beyond one 300-second cache lifetime and a 30-second rebuild under healthy-service conditions.
+**SigningKeySetVersion**: Database-backed, monotonically increasing revision of signing-key rows. Migration `033` updates it in the same transaction as each key mutation. Every broker JWKS request and broker-local token validation reads the revision before using the 45-second in-process JWKS cache and rechecks after a rebuild. A failed revision read fails closed. With a healthy shared database, a request that starts after the key removal commits rejects or omits that key on every replica. A JWKS error never serves a stale set. Requests already in flight are not covered. HTTP `max-age=300` only bounds compliant consumers of successful JWKS responses. Independent verifier caches and intermediaries have no broker-enforced revocation deadline. New current keys start their 600-second activation grace immediately before persistence. This leaves 270 seconds beyond one 300-second cache lifetime and a 30-second rebuild under healthy-service conditions.
 
 The outbound CIMD public JWK cache uses the same revision and 45-second lifetime. It stays separate from the broker token-signing JWK cache. It does not cache decrypted CIMD private keys.
 
@@ -1866,7 +1868,7 @@ The conditional legacy public-JWK backfill reports whether this call wrote the t
 
 **Token signing cache**: `SigningKeyService` caches the current signer's parsed private JWK, identified by `kid` and its published public key, for up to 45 seconds per process; a deadline timer clears idle entries. Repeated local-token issuance reuses it without decrypting or parsing the PEM again; simultaneous misses, including failed decryptions, share one in-flight load with a 30-second deadline, and each request can cancel its wait independently. Keys without persisted public material are never cached because their JWKS availability still depends on decrypting the private key on each request. Successful key generation, promotion, and deletion invalidate the local cache; loads still in progress when invalidation occurs are discarded and reselect the current key. Every mint still reads `GetCurrent` from the repository before using cached material, so a different replica's promotion or deletion changes key selection immediately rather than allowing an old signer to issue tokens against a newer JWKS. Failed lookups or decryptions do not fall back to cached material.
 
-**SigningKeyBootstrapCoordinator**: Port in `internal/ports/oauth2server.go` that serializes `EnsureInitialKey` across broker replicas sharing a backend. Memory uses an in-process lock; PostgreSQL uses an advisory transaction lock. Callers must perform all bootstrap work with the callback context supplied by the coordinator.
+**SigningKeyBootstrapCoordinator**: Port in `internal/ports/oauth2server.go` that serializes `EnsureInitialKey` across broker replicas that share a database. PostgreSQL uses an advisory transaction lock. Callers must do all bootstrap work with the callback context from the coordinator.
 
 **AuthorizationCode**: Ephemeral, single-use code issued by the authorization endpoint and exchanged for an access token. Stored as SHA-256 hash. Expires after 60 seconds. Invalidated atomically on first use via `UPDATE ... SET used_at WHERE used_at IS NULL`. PKCE (S256) always required. Located in `internal/domain/storage/authorization_code.go`.
 
@@ -1882,7 +1884,7 @@ The conditional legacy public-JWK backfill reports whether this call wrote the t
 
 **TokenClaimsExpression**: CEL expression evaluated at token issuance time to produce custom JWT claims. Has access to `agent`, `principal`, and `request` variables. Return type must be `map[string]dyn`. Base claim keys (iss, sub, iat, exp, jti, kid, agent_id, scope) are silently stripped from the result to prevent override. Compiled at startup — invalid expressions cause startup failure (fail-closed). Located in `internal/domain/oauth2server/token_claims_cel.go`.
 
-**Domain Model Invariants**: (1) One credential per agent — enforced by UNIQUE constraint on `client_credentials.client_id`. (2) At most one `is_current` signing key among active keys in each `key_domain` — enforced in layers: domain-service preflight, atomic adapter checks in memory/PostgreSQL delete and promotion paths, and PostgreSQL partial unique index `idx_signing_keys_single_current_active_per_domain` from migration 034. (3) Authorization codes are single-use with 60-second TTL — enforced by atomic `MarkUsed` (UPDATE WHERE used_at IS NULL) and expiry check before token exchange.
+**Domain Model Invariants**: (1) A unique constraint on `client_credentials.client_id` enforces one credential per agent. (2) Each `key_domain` has at most one active signing key with `is_current` set. The domain service checks this before the write. PostgreSQL checks this in atomic delete and promotion operations and with the partial unique index `idx_signing_keys_single_current_active_per_domain` from migration `034`. (3) Authorization codes expire after 60 seconds and permit one use. An atomic `MarkUsed` (`UPDATE` with `WHERE used_at IS NULL`) and an expiry check enforce these limits before token exchange.
 
 **ModeStrategy**: Domain interface that determines whether a classified agent is permitted in the active OAuth server mode. Single method: `AcceptsClientType(ClientType) bool`. Three implementations wired by the builder at startup: `proxyModeStrategy` (accepts ProxyClient only), `localModeStrategy` (accepts CIMDClient and LocalClient), `hybridModeStrategy` (accepts all client types). Strategy is injected once at startup — no runtime mode checks in handlers. Located in `internal/domain/oauth2/mode_strategy.go`.
 

@@ -1,6 +1,6 @@
 # ADR 20261116-182420: Living Documentation Checked Against Acceptance Evidence
 
-**Status**: Proposed
+**Status**: Accepted
 **Date**: 2026-11-16
 
 ## Context

@@ -43,6 +43,7 @@ var _ = Describe("US4: Authorization Code Flow with PKCE (local mode)", func() {
 		// Create a third-party service (required for grant delegation)
 		githubService := fixtures.GitHubService()
 		Expect(testStorage.Services().Create(ctx, githubService)).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, githubService.ID)).To(Succeed())
 
 		// Create agent with redirect_uris
 		agent = fixtures.LocalAgent()
@@ -488,6 +489,7 @@ var _ = Describe("US4b: Authorization Code Flow — LocalClient as public client
 
 		githubService := fixtures.GitHubService()
 		Expect(testStorage.Services().Create(ctx, githubService)).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, githubService.ID)).To(Succeed())
 
 		// LocalAgent with no credentials registered — public client.
 		agent = fixtures.LocalAgent()
@@ -618,6 +620,7 @@ var _ = Describe("OAuth2 Token Claims (principal profile)", func() {
 		ctx := context.Background()
 		githubService := fixtures.GitHubService()
 		Expect(testStorage.Services().Create(ctx, githubService)).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, githubService.ID)).To(Succeed())
 		agent = fixtures.LocalAgent()
 		agent.RedirectURIs = []string{"http://localhost:9999/callback"}
 		Expect(testStorage.Agents().Create(ctx, agent)).ToNot(HaveOccurred())

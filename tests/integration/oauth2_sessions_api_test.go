@@ -1,4 +1,4 @@
-package integration_test
+package integration
 
 import (
 	"context"
@@ -21,7 +21,6 @@ import (
 	encryptionnoop "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/middleware"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/oauth2_sessions"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -34,9 +33,9 @@ import (
 
 func TestListSessions_Success(t *testing.T) {
 	// Setup
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 	ctx := context.Background()
 
 	principal := "user@example.com"
@@ -122,9 +121,9 @@ func TestListSessions_Success(t *testing.T) {
 
 func TestListSessions_MissingPrincipal(t *testing.T) {
 	// Setup
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	grantRepo := memory.NewUserGrantRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
+	sessionRepo := newInMemorySessionRepo()
+	grantRepo := newInMemoryGrantRepo()
+	serviceRepo := newInMemoryProviderRepo()
 
 	service := createOAuth2SessionService(
 		t,
@@ -155,9 +154,9 @@ func TestListSessions_MissingPrincipal(t *testing.T) {
 
 func TestListSessions_EmptySessions(t *testing.T) {
 	// Setup
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	grantRepo := memory.NewUserGrantRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
+	sessionRepo := newInMemorySessionRepo()
+	grantRepo := newInMemoryGrantRepo()
+	serviceRepo := newInMemoryProviderRepo()
 
 	service := createOAuth2SessionService(
 		t,
@@ -199,9 +198,9 @@ func TestListSessions_EmptySessions(t *testing.T) {
 func TestAuthorizeEndpoint_Success(t *testing.T) {
 	// Setup
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	// Create third-party service
 	serviceUUID := id.NewServiceID()
@@ -287,9 +286,9 @@ func TestAuthorizeEndpoint_Success(t *testing.T) {
 }
 
 func TestAuthorizeEndpoint_MissingPrincipal(t *testing.T) {
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	service := createOAuth2SessionService(
 		t,
@@ -323,9 +322,9 @@ func TestAuthorizeEndpoint_MissingPrincipal(t *testing.T) {
 }
 
 func TestAuthorizeEndpoint_ServiceNotFound(t *testing.T) {
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 	jweKey := createTestJWEKey(t)
 
 	config := oauth2session.DefaultConfig()
@@ -365,9 +364,9 @@ func TestAuthorizeEndpoint_ServiceNotFound(t *testing.T) {
 
 func TestAuthorizeEndpoint_InvalidRedirectURI(t *testing.T) {
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	// Create service
 	serviceUUID := id.NewServiceID()
@@ -448,9 +447,9 @@ func TestAuthorizeEndpoint_InvalidRedirectURI(t *testing.T) {
 func TestAuthorizeEndpoint_VerifyAuthorizationURL(t *testing.T) {
 	evidence.ForTest(t, "third-party-sessions.connect.authorization-request")
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	// Create service
 	serviceUUID := id.NewServiceID()
@@ -547,9 +546,9 @@ func TestAuthorizeEndpoint_PKCEPresent(t *testing.T) {
 
 func TestCallbackEndpoint_Success(t *testing.T) {
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	// Create service
 	serviceUUID := id.NewServiceID()
@@ -615,9 +614,9 @@ func TestCallbackEndpoint_Success(t *testing.T) {
 }
 
 func TestCallbackEndpoint_MissingPrincipal(t *testing.T) {
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
@@ -650,9 +649,9 @@ func TestCallbackEndpoint_MissingPrincipal(t *testing.T) {
 
 func TestCallbackEndpoint_InvalidStateToken(t *testing.T) {
 	evidence.ForTest(t, "third-party-sessions.connect.invalid-state")
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 	jweKey := createTestJWEKey(t)
 
 	service := createOAuth2SessionService(t,
@@ -719,9 +718,9 @@ func TestCallbackEndpoint_OAuth2Error(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sessionRepo := memory.NewInMemoryUserSessionRepository()
-			serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-			grantRepo := memory.NewUserGrantRepository()
+			sessionRepo := newInMemorySessionRepo()
+			serviceRepo := newInMemoryProviderRepo()
+			grantRepo := newInMemoryGrantRepo()
 			jweKey := createTestJWEKey(t)
 
 			service := createOAuth2SessionService(t,
@@ -772,9 +771,9 @@ func TestCallbackEndpoint_OAuth2Error(t *testing.T) {
 }
 
 func TestCallbackEndpoint_MissingCode(t *testing.T) {
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 	jweKey := createTestJWEKey(t)
 
 	service := createOAuth2SessionService(t,
@@ -808,9 +807,9 @@ func TestCallbackEndpoint_MissingCode(t *testing.T) {
 }
 
 func TestCallbackEndpoint_MissingState(t *testing.T) {
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
@@ -869,9 +868,9 @@ func TestCallbackEndpoint_TokenExchangeWithMockThirdParty(t *testing.T) {
 
 func TestDeleteSession_SuccessfullyTerminatesSessionWithStatusOK(t *testing.T) {
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	// Create service
 	serviceUUID := id.NewServiceID()
@@ -939,9 +938,9 @@ func TestDeleteSession_SuccessfullyTerminatesSessionWithStatusOK(t *testing.T) {
 }
 
 func TestDeleteSession_ReturnsNotFoundWhenSessionDoesntExist(t *testing.T) {
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 	jweKey := createTestJWEKey(t)
 
 	service := createOAuth2SessionService(t,
@@ -973,9 +972,9 @@ func TestDeleteSession_ReturnsNotFoundWhenSessionDoesntExist(t *testing.T) {
 }
 
 func TestDeleteSession_ReturnsUnauthorizedWhenXRemoteUserMissing(t *testing.T) {
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
@@ -1006,9 +1005,9 @@ func TestDeleteSession_ReturnsUnauthorizedWhenXRemoteUserMissing(t *testing.T) {
 
 func TestDeleteSession_ReturnsForbiddenWhenPrincipalDoesntMatch(t *testing.T) {
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	// Create service
 	serviceUUID := id.NewServiceID()
@@ -1078,9 +1077,9 @@ func TestDeleteSession_ReturnsForbiddenWhenPrincipalDoesntMatch(t *testing.T) {
 
 func TestDeleteSession_VerifiesSessionDeletedFromDatabase(t *testing.T) {
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	// Create service
 	serviceUUID := id.NewServiceID()
@@ -1147,9 +1146,9 @@ func TestDeleteSession_VerifiesSessionDeletedFromDatabase(t *testing.T) {
 
 func TestDeleteSession_VerifiesTokensDeleted(t *testing.T) {
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 
 	// Create service
 	serviceUUID := id.NewServiceID()
@@ -1218,9 +1217,9 @@ func TestDeleteSession_VerifiesTokensDeleted(t *testing.T) {
 func TestRefreshSession_ReturnsRefreshedSummary(t *testing.T) {
 	evidence.ForTest(t, "third-party-sessions.refresh.manual")
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 	principal := "user@example.com"
 	serviceUUID := id.NewServiceID()
 
@@ -1297,9 +1296,9 @@ func TestRefreshSession_ReturnsRefreshedSummary(t *testing.T) {
 }
 
 func TestRefreshSession_ReturnsNotFoundWhenSessionDoesntExist(t *testing.T) {
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 	service := createOAuth2SessionService(t,
 		serviceRepo,
 		sessionRepo,
@@ -1325,9 +1324,9 @@ func TestRefreshSession_ReturnsNotFoundWhenSessionDoesntExist(t *testing.T) {
 func TestRefreshSession_ReturnsConflictWhenRefreshTokenUnavailable(t *testing.T) {
 	evidence.ForTest(t, "third-party-sessions.refresh.manual-unavailable")
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 	principal := "user@example.com"
 	serviceUUID := id.NewServiceID()
 	expiry := time.Now().Add(time.Hour)
@@ -1369,9 +1368,9 @@ func TestRefreshSession_ReturnsConflictWhenRefreshTokenUnavailable(t *testing.T)
 func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testing.T) {
 	evidence.ForTest(t, "third-party-sessions.rejection.api-state")
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 	principal := "user@example.com"
 	serviceUUID := id.NewServiceID()
 	require.NoError(t, serviceRepo.Create(ctx, &model.ThirdpartyOAuth2ProviderEntity{
@@ -1451,9 +1450,9 @@ func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testi
 
 func TestRefreshSession_ReturnsNotFoundForCrossPrincipalRequest(t *testing.T) {
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 	serviceUUID := id.NewServiceID()
 
 	session := &storage.UserSession{
@@ -1491,9 +1490,9 @@ func TestRefreshSession_ReturnsNotFoundForCrossPrincipalRequest(t *testing.T) {
 
 func TestRefreshSession_ReturnsBadGatewayWhenProviderRefreshFails(t *testing.T) {
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	grantRepo := memory.NewUserGrantRepository()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
 	principal := "user@example.com"
 	serviceUUID := id.NewServiceID()
 
@@ -1657,12 +1656,12 @@ func setupTestRouter(handler *oauth2_sessions.Handler) *chi.Mux {
 
 func newSessionTestRouter(t *testing.T) (*chi.Mux, ports.UserSessionRepository) {
 	t.Helper()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
+	sessionRepo := newInMemorySessionRepo()
 	service := createOAuth2SessionService(
 		t,
-		memory.NewInMemoryThirdpartyOAuth2ProviderRepository(),
+		newInMemoryProviderRepo(),
 		sessionRepo,
-		memory.NewUserGrantRepository(),
+		newInMemoryGrantRepo(),
 		nil,
 		nil,
 		oauth2session.DefaultConfig(),
@@ -1681,9 +1680,9 @@ type sessionDetailIsolationFixture struct {
 func newSessionDetailIsolationFixture(t *testing.T) sessionDetailIsolationFixture {
 	t.Helper()
 	ctx := context.Background()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	grantRepo := memory.NewUserGrantRepository()
-	agentRepo := memory.NewAgentRepository()
+	sessionRepo := newInMemorySessionRepo()
+	grantRepo := newInMemoryGrantRepo()
+	agentRepo := newInMemoryAgentRepo()
 	serviceID := id.NewServiceID()
 	principalA := id.Principal("principal-a@example.com")
 	principalB := id.Principal("principal-b@example.com")
@@ -1724,7 +1723,7 @@ func newSessionDetailIsolationFixture(t *testing.T) sessionDetailIsolationFixtur
 	}
 	service := createOAuth2SessionServiceWithAgentRepository(
 		t,
-		memory.NewInMemoryThirdpartyOAuth2ProviderRepository(),
+		newInMemoryProviderRepo(),
 		sessionRepo,
 		grantRepo,
 		agentRepo,
@@ -1807,7 +1806,7 @@ func createOAuth2SessionService(
 	config oauth2session.Config,
 ) *oauth2session.OAuth2SessionService {
 	t.Helper()
-	agentRepo := memory.NewAgentRepository()
+	agentRepo := newInMemoryAgentRepo()
 	return createOAuth2SessionServiceWithAgentRepository(t, serviceRepo, sessionRepo, grantRepo, agentRepo, encryption, jweKey, config)
 }
 

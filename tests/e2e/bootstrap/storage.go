@@ -3,105 +3,135 @@ package bootstrap
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
+	"sync"
+	"time"
 
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-// StorageFactory creates fresh test storage instances for E2E tests.
-// This factory uses PRODUCTION storage.Adapter with PRODUCTION memory backend.
-//
-// Key design:
-// - Each call to NewTestStorage() creates a FRESH storage instance
-// - This ensures complete test isolation
-// - Uses PRODUCTION memory storage from internal/adapters/storage/memory
-// - All data is ephemeral (lost when storage is garbage collected)
-//
-// Architecture:
-// - THIN WRAPPER around production storage.NewAdapter()
-// - NO test-specific storage logic
-// - NO mock repositories
-// - Identical to production memory storage setup
+type clonedDBEntry struct {
+	dbName  string
+	connURL string
+}
+
+var (
+	clonedDBMu sync.Mutex
+	clonedDBs  = make(map[*storageadapter.Adapter]clonedDBEntry)
+)
+
+// StorageFactory creates isolated PostgreSQL-backed storage instances for E2E tests.
+// Each call to NewTestStorage clones a fresh database from the suite's migrated template
+// database and wires the production storage.Adapter against PostgreSQL.
 type StorageFactory struct {
 	logger *slog.Logger
 }
 
 // NewStorageFactory creates a new StorageFactory.
-//
-// Parameters:
-//   - logger: Structured logger for storage diagnostics
-//
-// Returns: Factory ready to create test storage instances
-//
-// Postconditions:
-//   - Factory is ready to call NewTestStorage() multiple times
 func NewStorageFactory(logger *slog.Logger) *StorageFactory {
 	return &StorageFactory{
 		logger: logger,
 	}
 }
 
-// NewTestStorage creates a fresh in-memory storage adapter for a single test.
-// This method wraps production storageadapter.NewAdapter() configured for memory backend.
-//
-// Returns:
-//   - *storageadapter.Adapter: Fresh in-memory storage (all repositories initialized)
-//   - error: If storage initialization fails
-//
-// Behavior:
-// - Each call creates a FRESH storage instance (test isolation)
-// - Storage is initialized and ready for use immediately
-// - All data is ephemeral (not persisted)
-// - Thread-safe due to sync.RWMutex in memory adapters
-//
-// Storage includes (via production adapters):
-// - Users repository (ports.UserRepository)
-// - Agents repository (ports.AgentRepository)
-// - Services repository (ports.ThirdpartyOAuth2ServiceRepository)
-// - User grants repository (ports.UserGrantRepository)
-// - User sessions repository (ports.UserSessionRepository)
-//
-// Example usage in tests:
-//
-//	storage, err := storageFactory.NewTestStorage()
-//	require.NoError(t, err)
-//	defer storage.Close(context.Background())
-//	// storage is ready to pass to app.Builder
+// NewTestStorage creates a fresh PostgreSQL storage adapter backed by an isolated cloned
+// database for a single test.
 func (f *StorageFactory) NewTestStorage() (*storageadapter.Adapter, error) {
-	// Configuration for in-memory backend
-	// This matches production memory storage setup exactly
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	dbName, connURL, err := cloneMigratedDatabase(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to clone test database: %w", err)
+	}
+
 	config := &ports.StorageConfig{
-		Backend: "memory",
+		Backend: "postgres",
+		Postgres: ports.PostgresConfig{
+			ConnectionURL: connURL,
+		},
 		Timeouts: ports.StorageTimeouts{
-			// These timeouts are not used for in-memory storage
-			// but required by the config schema
-			Read:  0, // N/A for memory
-			Write: 0, // N/A for memory
+			Read:  5 * time.Second,
+			Write: 10 * time.Second,
 		},
 	}
 
-	// Use production storage factory
-	// This creates fresh memory adapters for all repositories
-	adapter, err := storageadapter.NewAdapter(config, slog.New(slog.DiscardHandler))
+	logger := f.logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	adapter, err := storageadapter.NewAdapter(config, logger)
 	if err != nil {
+		_ = dropClonedDatabase(ctx, dbName)
 		return nil, fmt.Errorf("failed to create test storage: %w", err)
 	}
+
+	clonedDBMu.Lock()
+	clonedDBs[adapter] = clonedDBEntry{dbName: dbName, connURL: connURL}
+	clonedDBMu.Unlock()
 
 	return adapter, nil
 }
 
+// ConnectionURLForStorage returns the PostgreSQL connection URL for an adapter created by
+// NewTestStorage, or an empty string if the adapter was not registered by StorageFactory.
+func ConnectionURLForStorage(storage *storageadapter.Adapter) string {
+	clonedDBMu.Lock()
+	defer clonedDBMu.Unlock()
+	return clonedDBs[storage].connURL
+}
+
+// ExecSQL executes a SQL statement directly against an adapter's cloned PostgreSQL database.
+// Intended only for test setup that intentionally bypasses domain validation or referential guards.
+func ExecSQL(ctx context.Context, storage *storageadapter.Adapter, query string, args ...any) error {
+	connURL := ConnectionURLForStorage(storage)
+	if connURL == "" {
+		return fmt.Errorf("no PostgreSQL connection URL registered for storage adapter")
+	}
+	db, err := sql.Open("pgx", connURL)
+	if err != nil {
+		return fmt.Errorf("open test database: %w", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	if _, err := db.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("exec SQL: %w", err)
+	}
+	return nil
+}
+
+// SetGrantValidUntil updates valid_until directly in PostgreSQL so E2E tests can seed
+// expired or backdated grants while bypassing domain creation validation.
+func SetGrantValidUntil(ctx context.Context, storage *storageadapter.Adapter, grantID id.GrantID, validUntil time.Time) error {
+	connURL := ConnectionURLForStorage(storage)
+	if connURL == "" {
+		return fmt.Errorf("no PostgreSQL connection URL registered for storage adapter")
+	}
+	db, err := sql.Open("pgx", connURL)
+	if err != nil {
+		return fmt.Errorf("open test database: %w", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	result, err := db.ExecContext(ctx, "UPDATE user_grants SET valid_until = $1 WHERE id = $2", validUntil.UTC(), grantID.String())
+	if err != nil {
+		return fmt.Errorf("update user_grants.valid_until: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check updated user_grants rows: %w", err)
+	}
+	if rows != 1 {
+		return fmt.Errorf("expected 1 updated grant row for %s, got %d", grantID, rows)
+	}
+	return nil
+}
+
 // HealthCheck verifies storage is operational.
-// This is useful for test setup verification.
-//
-// Parameters:
-//   - storage: Storage adapter to check
-//
-// Returns: error if storage is not healthy
-//
-// In-memory storage is always healthy, but this provides consistency
-// with production code where storage health checks matter.
 func (f *StorageFactory) HealthCheck(storage *storageadapter.Adapter) error {
 	if storage == nil {
 		return fmt.Errorf("storage is nil")
@@ -115,24 +145,32 @@ func (f *StorageFactory) HealthCheck(storage *storageadapter.Adapter) error {
 	return nil
 }
 
-// CloseStorage gracefully closes a storage adapter.
-// This is called in test cleanup (defer).
-//
-// Parameters:
-//   - storage: Storage adapter to close
-//
-// Returns: error if close fails
-//
-// Safe to call multiple times (in-memory is idempotent).
+// CloseStorage gracefully closes a storage adapter and drops its cloned test database.
 func (f *StorageFactory) CloseStorage(storage *storageadapter.Adapter) error {
 	if storage == nil {
-		return nil // Idempotent
+		return nil
 	}
 
-	ctx := context.Background()
-	if err := storage.Close(ctx); err != nil {
-		return fmt.Errorf("failed to close storage: %w", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	closeErr := storage.Close(ctx)
+
+	clonedDBMu.Lock()
+	entry, ok := clonedDBs[storage]
+	delete(clonedDBs, storage)
+	clonedDBMu.Unlock()
+
+	var dropErr error
+	if ok && entry.dbName != "" {
+		dropErr = dropClonedDatabase(ctx, entry.dbName)
 	}
 
+	if closeErr != nil {
+		return fmt.Errorf("failed to close storage: %w", closeErr)
+	}
+	if dropErr != nil {
+		return fmt.Errorf("failed to drop cloned test database %s: %w", entry.dbName, dropErr)
+	}
 	return nil
 }

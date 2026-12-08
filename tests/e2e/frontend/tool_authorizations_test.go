@@ -56,11 +56,11 @@ var _ = Describe("Tool Authorizations Page", func() {
 	BeforeEach(func() {
 		ctx = context.Background()
 
+		Expect(fixtures.SeedPlaceholderGrantData(ctx, GetTestStorage())).To(Succeed())
 		// Create a test agent
 		testAgent = fixtures.ValidAgent()
 		err := GetTestStorage().Agents().Create(ctx, testAgent)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test agent")
-
 		// Initialize page object
 		authzPage = pages.NewToolAuthorizationsPage(GetTestPage(), GetFrontendURL())
 	})

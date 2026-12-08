@@ -50,10 +50,6 @@ var _ = Describe("Local Mode Token Exchange Validation", func() {
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
 
-		agent = fixtures.LocalAgent()
-		agent.RedirectURIs = []string{localAgentRedirectURI}
-		Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
-
 		ctx := context.Background()
 
 		githubService := fixtures.GitHubService()
@@ -62,6 +58,10 @@ var _ = Describe("Local Mode Token Exchange Validation", func() {
 		Expect(testStorage.Services().Create(ctx, githubService)).To(Succeed())
 		githubServiceID = githubService.ID.String()
 		Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, githubService.ID)).To(Succeed())
+
+		agent = fixtures.LocalAgent()
+		agent.RedirectURIs = []string{localAgentRedirectURI}
+		Expect(testStorage.Agents().Create(ctx, agent)).To(Succeed())
 
 		grant := fixtures.ActiveGrant(principal, agent.ID.String(), githubService.ID.String(), []string{"repo", "user"})
 		Expect(testStorage.UserGrants().Create(ctx, grant)).To(Succeed())

@@ -11,6 +11,7 @@ Read these sources before you change E2E tests:
 | `.specify/memory/constitution.md` — Principle XIII | Acceptance coverage, isolation, semantic assertions |
 | `ARCHITECTURE.md` — End-to-End Testing Architecture | Stable HTTP scenarios and production bootstrap |
 | `adrs/007-e2e-testing-with-ginkgo.md` | Accepted E2E architecture |
+| `adrs/20261204-150000-postgres-only-storage.md` | Shared PostgreSQL container and isolated database clones for backend and browser tests |
 | `tests/e2e/README.md` | Structure, commands, positive examples, and anti-patterns |
 | `tests/e2e/fixtures/README.md` | Fixture rules and categories |
 | `api/enduser/openapi.yaml`, `api/admin/openapi.yaml` | HTTP operation contracts |
@@ -27,7 +28,7 @@ Read the governing feature's `spec.md`, `plan.md`, and `tasks.md` under `specs/`
 3. Use concrete assertions against HTTP responses, rendered UI, or other observable production behavior.
 4. Use production constructors and DI through the suite bootstrap. Do not duplicate application wiring in scenarios.
 5. Keep setup in `BeforeEach` and cleanup in `AfterEach`. Use `Context` for variants with shared setup.
-6. Create fresh mutable fixtures, storage, and servers for each test.
+6. Create fresh mutable fixtures, a database clone, and servers for each broker test.
 7. Close response bodies after each request.
 8. Use reusable factories from `tests/e2e/fixtures/` instead of repeated hardcoded test data.
 9. Declare shared scenario variables at `Describe` or `Context` scope. Initialize them in `BeforeEach`.
@@ -47,7 +48,8 @@ tests/e2e/
   bootstrap/                      Volatile production-bootstrap wrappers
     test_server.go                TestServer wrapper — AuthenticatedGET/POST, PublicGET
     server_factory.go             Builds production app.App via DI
-    storage.go                    In-memory storage initialization
+    storage.go                    Clones migrated databases and opens production storage adapters
+    postgres_suite.go             Shared PostgreSQL container and worker connection setup
     logger.go, telemetry.go       Quiet logging and telemetry helpers for parallel runs
     cimd.go                       CIMD-specific bootstrap helpers
     exchange_observer.go          Optional observer for TestServer client exchanges
@@ -78,6 +80,10 @@ tests/e2e/
 
 **Broker HTTP suite**: Assert HTTP contracts through `bootstrap.TestServer`, not routing or DI internals.
 On broker wiring changes, update the thin wrappers in `tests/e2e/bootstrap/`.
+The backend and browser suites each start one PostgreSQL container in `SynchronizedBeforeSuite`.
+The first worker applies all migrations to a template database and shares connection data with the other workers.
+Use `StorageFactory.NewTestStorage` to clone that template for each test. Close the server before `StorageFactory.CloseStorage` drops the clone.
+`SynchronizedAfterSuite` terminates the PostgreSQL container after all workers finish.
 
 **ExtProc suite**: Reuse `tests/e2e/extproc/` bootstrap, fixtures, and helpers.
 Read `internal/extproc/AGENTS.md` for standalone architecture and contracts.
@@ -190,7 +196,8 @@ Use `just test-e2e-docker` for the backend agentgateway `oauthTokenExchange` pol
 The policy scenario uses a real agentgateway container and the production broker.
 The ledger scenarios use PostgreSQL and production bootstrap from `tests/e2e/domain_event_ledger_test.go`.
 They cover US1.1–US1.5 and US2.1 from `specs/20261118-125900-domain-event-ledger/spec.md`.
-These scenarios require Docker. `AGENTGATEWAY_IMAGE` overrides the pinned agentgateway image.
+The backend and browser suites require Docker, even without Docker-tagged scenarios.
+`AGENTGATEWAY_IMAGE` overrides the pinned agentgateway image.
 Default backend recipes exclude Docker-tagged scenarios.
 
 Backend functional recipes build the frontend first. Before a direct Ginkgo run that needs frontend assets, run `just web-build`.

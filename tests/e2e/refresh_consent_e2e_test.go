@@ -115,9 +115,10 @@ var _ = Describe("Continuing consent for local refresh", func() {
 				secret, token, baseline = "", "", nil
 				logger := bootstrap.TestLogger(slog.LevelInfo)
 				var err error
-				store, err = bootstrap.NewStorageFactory(logger).NewTestStorage()
+				storageFactory := bootstrap.NewStorageFactory(logger)
+				store, err = storageFactory.NewTestStorage()
 				Expect(err).NotTo(HaveOccurred())
-				DeferCleanup(func() { Expect(store.Close(context.Background())).To(Succeed()) })
+				DeferCleanup(func() { Expect(storageFactory.CloseStorage(store)).To(Succeed()) })
 				ctx := context.Background()
 				Expect(fixtures.SeedPlaceholderGrantData(ctx, store)).To(Succeed())
 				agent = fixtures.LocalAgent()
@@ -172,7 +173,7 @@ var _ = Describe("Continuing consent for local refresh", func() {
 
 				// S3 from specs/049-fix-refresh-consent/spec.md.
 				It("rejects refresh after grant expiration", example("token-issuance-and-refresh.consent.grant-expired"), func() {
-					past := time.Now().Add(-time.Hour)
+					past := time.Now().UTC().Add(-time.Hour)
 					grant.ValidUntil = &past
 					Expect(store.UserGrants().Update(context.Background(), grant)).To(Succeed())
 					expectDenied()

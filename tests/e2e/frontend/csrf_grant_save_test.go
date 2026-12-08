@@ -108,6 +108,7 @@ var _ = Describe("Consent Grant Save Flow", func() {
 				ServiceID:            serviceID,
 				EncryptedAccessToken: []byte("opaque-test-token"),
 				TokenType:            "Bearer",
+				Scope:                []string{},
 				EncryptionContext:    storage.EncryptionContext{ServiceID: serviceID},
 			})
 			Expect(err).NotTo(HaveOccurred(), "Failed to create test session")

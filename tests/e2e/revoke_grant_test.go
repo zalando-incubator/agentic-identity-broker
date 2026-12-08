@@ -69,8 +69,15 @@ var _ = Describe("Revoke Agent Grant", func() {
 
 		principal = fixtures.DefaultPrincipal().String()
 
-		// Create two agents: one with an active grant, one without
 		ctx := context.Background()
+		// Create a GitHub service fixture for the grant
+		service := fixtures.GitHubService()
+		err = testStorage.Services().Create(ctx, service)
+		Expect(err).ToNot(HaveOccurred(), "Failed to create test service")
+		err = fixtures.SeedPlaceholderGrantData(ctx, testStorage, service.ID)
+		Expect(err).ToNot(HaveOccurred(), "Failed to seed permission set coverage")
+
+		// Create two agents: one with an active grant, one without
 		agent = fixtures.ValidAgent()
 		anotherAgent = fixtures.AnotherAgent()
 
@@ -79,13 +86,6 @@ var _ = Describe("Revoke Agent Grant", func() {
 
 		err = testStorage.Agents().Create(ctx, anotherAgent)
 		Expect(err).ToNot(HaveOccurred(), "Failed to create another test agent")
-
-		// Create a GitHub service fixture for the grant
-		service := fixtures.GitHubService()
-		err = testStorage.Services().Create(ctx, service)
-		Expect(err).ToNot(HaveOccurred(), "Failed to create test service")
-		err = fixtures.SeedPlaceholderGrantData(ctx, testStorage, service.ID)
-		Expect(err).ToNot(HaveOccurred(), "Failed to seed permission set coverage")
 
 		// Create an active grant for (principal, agent) — the grant to be revoked
 		grant := fixtures.ActiveGrant(principal, agent.ID.String(), service.ID.String(), []string{"repo", "user"})

@@ -50,9 +50,9 @@ var _ = Describe("CIMD Consent UI", func() {
 			UpdatedAt:      now,
 			PermissionSets: fixtures.DefaultPermissionSets(),
 		}
+		Expect(fixtures.SeedDefaultConsentData(ctx, GetTestStorage(), id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 		err := GetTestStorage().Agents().Create(ctx, cimdAgent)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create CIMD test agent")
-		Expect(fixtures.SeedDefaultConsentData(ctx, GetTestStorage(), id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 
 		sessionToken = newCIMDSessionToken(
 			cimdAgent.ID,

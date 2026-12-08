@@ -25,7 +25,7 @@ import (
 )
 
 var _ = Describe("CIMD private_key_jwt assertion replay protection", func() {
-	Context("with in-memory storage", func() {
+	Context("with a single broker", func() {
 		var fixture *cimdPrivateKeyJWTFixture
 
 		BeforeEach(func() {

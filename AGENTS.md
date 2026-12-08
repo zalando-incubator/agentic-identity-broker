@@ -114,8 +114,8 @@ Check that this selection matches the task. Do not infer the feature from the br
 Treat `.specify/memory/constitution.md` as **BINDING**. Apply these principles:
 
 1. **Security-First** — Fail closed. Do not bypass security controls. Only accepted ADR 031 permits unsigned subjects, with its full controls. This exception applies only to explicit unverified-subject rules in local-mode impersonation. Client assertions, actor tokens, and signed subjects still require signature verification.
-2. **Accepted ADRs are Binding** — Only ADRs with status "Accepted" are binding. Use `ARCHITECTURE.md` as the source of truth. Follow Principle II
-   for same-PR ADR acceptance and revisions. A merged Accepted ADR requires an Accepted
+2. **Merged ADRs are Binding** — ADRs are never "Proposed". The PR that adds an ADR is its proposal, and merging it accepts the ADR.
+   Write every new ADR with status "Accepted". Use `ARCHITECTURE.md` as the source of truth. A merged ADR requires a
    superseding ADR for deviations.
 3. **Library-First Security** — Do not use custom crypto. Use Go `crypto/*`, `golang.org/x/crypto`, or AWS Encryption SDK.
 4. **OpenAPI Transparency** — Define APIs in `api/{enduser,admin}/openapi.yaml` before implementation.
@@ -127,7 +127,7 @@ Treat `.specify/memory/constitution.md` as **BINDING**. Apply these principles:
    - **Domain packaging**: Make each new `domain/X/` a genuinely independent bounded context.
 7. **Configuration-Driven** — Use `internal/ports/config.go` for broker configuration. ExtProc has its own schema under accepted ADR 011. Update configuration documentation and examples with each parameter change. Update Helm values and templates only for workloads that the chart deploys.
 8. **TDD** — Use red-green-refactor. Write tests first. Make each test fail before implementation. Red-run evidence is not required.
-9. **Persistence Consistency** — Define ISP repos in `internal/ports/storage.go`. Use sqlx for PostgreSQL. Provide both in-memory and postgres adapters.
+9. **Persistence Consistency** — Define focused repository interfaces in `internal/ports/storage.go`. Implement them in the PostgreSQL adapter with `sqlx`. Test persistence against PostgreSQL with production migrations.
 10. **API-First** — Design APIs before implementation. Get stakeholder agreement before changes.
 11. **Design System Compliance** — Use shared semantic tokens and WCAG 2.1 AA in the single light theme; a dark theme is not required. Keep brand assets in the repository. Read the current visual direction in `web/src/design-system/docs/DESIGN_PRINCIPLES.md`. A change to that direction requires an ADR.
 12. **DI via Builder** — Put broker dependency wiring in `internal/app/builder.go`. Do not instantiate services in routing.
@@ -152,14 +152,16 @@ Read `internal/adapters/AGENTS.md` for existing factory and shared-helper compos
 
 ## ADR Decision Index
 
-Read relevant ADRs before implementation. Only accepted decisions are binding.
-Check each file's status and superseding decisions. A proposal does not become binding because its code exists.
+Read relevant ADRs before implementation. Every ADR on `main` is accepted and binding, except where a later ADR supersedes or deprecates it.
+Check each file's superseding decisions.
 Name new ADRs `YYYYMMDD-HHMMSS-<slug>.md` (UTC creation time). Existing `NNN-<slug>.md` ADRs keep their names.
 In new or changed text, refer to an ADR by its full file stem: prefix and slug, never the prefix or number alone. ADR numbers are not unique.
-You can mark an ADR introduced on this branch as Accepted in the same PR.
-Before the branch merges into `main`, you can revise that ADR in the same PR, even after acceptance.
+ADRs are never "Proposed". Do not write a Proposed, Draft, or Pending status, and do not wait for a separate approval to mark an ADR Accepted.
+Give a new ADR the status "Accepted" when you create it. The PR that introduces it is the proposal, and the merge into `main` accepts it.
+If the PR closes without a merge, the ADR is rejected.
+Before the branch merges into `main`, you can revise that ADR in the same PR.
 The final ADR and code MUST agree before merge.
-After that merge, a change or deviation requires a new Accepted superseding ADR.
+After that merge, a change or deviation requires a new superseding ADR.
 See Principle II in `.specify/memory/constitution.md`.
 
 | ADR | File | Decision |
@@ -167,10 +169,10 @@ See Principle II in `.specify/memory/constitution.md`.
 | 002 | `adrs/002-configuration-libraries.md` | Viper + Cobra + godotenv config |
 | 003 | `adrs/003-chi-framework.md` | chi v5 HTTP router |
 | 004 | `adrs/004-dual-server-isolation.md` | errgroup dual-server :8000/:14000 |
-| 004 | `adrs/004-storage-layer-architecture.md` | Hexagonal storage, ISP repos, sqlx |
+| 004 | `adrs/004-storage-layer-architecture.md` | Hexagonal storage, segregated repository ports, and `sqlx`. `20261204-150000-postgres-only-storage` supersedes backend selection. |
 | 005 | `adrs/005-spa-serving-pattern.md` | SPA serving, with mount and build paths superseded by ADR 035 |
 | 006 | `adrs/006-frontend-stack.md` | React + Vite + Tailwind + Vitest |
-| 007 | `adrs/007-e2e-testing-with-ginkgo.md` | Ginkgo v2 BDD E2E tests |
+| 007 | `adrs/007-e2e-testing-with-ginkgo.md` | Ginkgo v2 E2E tests. `20261204-150000-postgres-only-storage` supersedes the database setup. |
 | 008 | `adrs/008-encryption-context-optimization.md` | Single-subject context: `service_id` or `kid`, as defined by its amendment |
 | 008 | `adrs/008-token-exchange-jwks-adapter-pattern.md` | JWKS adapter with jwx jwk.Cache |
 | 009 | `adrs/009-cel-for-authorization-policies.md` | cel-go for authorization + JWT claims |
@@ -190,12 +192,12 @@ See Principle II in `.specify/memory/constitution.md`.
 | 018 | `adrs/018-approval-endpoint-auth-boundaries.md` | Endpoint-specific approval authentication boundaries |
 | 027 | `adrs/027-extproc-telemetry-shared-dependency.md` | ExtProc telemetry shared dependency |
 | 028 | `adrs/028-opa-extproc-authorization.md` | OPA authorization in ExtProc via embedded SDK |
-| 029 | `adrs/029-token-exchange-client-assertion-trust-anchor.md` | Proposed: dedicated client-assertion trust anchor |
+| 029 | `adrs/029-token-exchange-client-assertion-trust-anchor.md` | Dedicated client-assertion trust anchor |
 | 030 | `adrs/030-normalize-protected-resources.md` | Normalized, globally unique protected-resource child records |
 | 030 | `adrs/030-vendor-neutral-oidc-trust.md` | Vendor-neutral CDK OIDC trust configuration |
 | 031 | `adrs/031-unverified-subject-unsigned-jwt.md` | Bounded unsigned-subject exception for local impersonation |
 | 032 | `adrs/032-impersonation-requires-user-delegation.md` | User delegation required for OAuth2 impersonation |
-| 033 | `adrs/033-request-security-context-propagation.md` | Proposed: request security context and audit identity |
+| 033 | `adrs/033-request-security-context-propagation.md` | Request security context and audit identity |
 | 034 | `adrs/034-audience-absent-impersonation-credentials.md` | Explicit absent-audience policy for signed impersonation credentials |
 | 035 | `adrs/035-root-mounted-spa.md` | Root-mounted SPA. `/consent` is not mounted |
 | 035 | `adrs/035-shared-tool-pattern-matching.md` | Approval pattern grammar shared with ExtProc |
@@ -203,7 +205,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 036 | `adrs/036-extproc-metadata-token-exchange-input.md` | Token-exchange input from gateway metadata |
 | 036 | `adrs/036-public-client-token-endpoint-auth.md` | Explicit public-client authentication, extended by CIMD ADR 037 |
 | 037 | `adrs/037-cimd-client-authentication-key-domain.md` | Separate CIMD authentication keys and public JWK sets |
-| 037 | `adrs/037-consent-selection-oauth-redirect-state.md` | Proposed: consent selection across OAuth redirects |
+| 037 | `adrs/037-consent-selection-oauth-redirect-state.md` | Consent selection across OAuth redirects |
 | 038 | `adrs/038-proactive-token-refresh.md` | Background token refresh and operator-driven synchronous session sweep |
 | 039 | `adrs/039-concurrent-session-expiry-index.md` | Named non-atomic migration `037` exception with direct CLI and manual recovery |
 | 040 | `adrs/040-trust-anchor-local-key-sets.md` | Inline and file-based key sets for trust anchors (trust directory, re-read, health) |
@@ -229,7 +231,8 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261106-141214 | `adrs/20261106-141214-virtual-service-scopes.md` | Virtual service scopes, shared usability/coverage in `domain/servicescope/` and access-token-only refresh narrowing (Feature 055) |
 | 20261107-143056 | `adrs/20261107-143056-virtual-service-scopes-revision-1.md` | Proxy refresh pre-forward syntax/existence/eligibility checks; dot-segment canonical-ID limitation deferred to #446 |
 | 20261122-103452 | `adrs/20261122-103452-virtual-service-scopes-revision-2.md` | Optional `aib.tokenexchange.resource_metadata_url` challenge field; body-path grant-context denial adds the service-scope `insufficient_scope` challenge; local impersonation applies virtual-scope checks (agent subjects rejected) |
-| 20261116-182420 | `adrs/20261116-182420-living-documentation.md` | Proposed: living documentation checked against acceptance evidence |
+| 20261116-182420 | `adrs/20261116-182420-living-documentation.md` | Living documentation checked against acceptance evidence |
+| 20261204-150000 | `adrs/20261204-150000-postgres-only-storage.md` | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. |
 
 ## Domain Glossary
 
@@ -334,4 +337,4 @@ Read `tests/integration/AGENTS.md` for migration tests.
 
 Read `go.mod` and each module's manifest for exact versions.
 The stack uses chi v5, sqlx, pgx v5, Ginkgo/Gomega, Viper/Cobra, CVA, OpenTelemetry (`otelhttp`, `otelslog`), and Envoy ExtProc.
-PostgreSQL is the production store. In-memory storage is for development and tests.
+PostgreSQL is the only broker storage backend.

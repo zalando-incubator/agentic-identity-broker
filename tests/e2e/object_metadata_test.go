@@ -85,7 +85,7 @@ func newMetadataBroker(store *storageadapter.Adapter) *metadataBroker {
 	}
 }
 
-func newMemoryMetadataBroker() *metadataBroker {
+func newClonedMetadataBroker() *metadataBroker {
 	factory := bootstrap.NewStorageFactory(bootstrap.TestLogger(slog.LevelWarn))
 	store, err := factory.NewTestStorage()
 	Expect(err).NotTo(HaveOccurred())
@@ -261,9 +261,9 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 		})
 	})
 
-	Context("with in-memory storage", func() {
+	Context("with PostgreSQL storage", func() {
 		BeforeEach(func() {
-			broker = newMemoryMetadataBroker()
+			broker = newClonedMetadataBroker()
 		})
 
 		Context("when an operator manages Agent metadata", func() {
@@ -618,8 +618,8 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 		var annotated *metadataBroker
 
 		BeforeEach(func() {
-			broker = newMemoryMetadataBroker()
-			annotated = newMemoryMetadataBroker()
+			broker = newClonedMetadataBroker()
+			annotated = newClonedMetadataBroker()
 			annotated.annotate()
 		})
 

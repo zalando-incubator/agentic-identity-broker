@@ -341,6 +341,7 @@ var _ = Describe("CIMD third-party client authentication", func() {
 				adminServer, err = bootstrap.NewAdminTestServer(enduserServer.App(), logger)
 				Expect(err).NotTo(HaveOccurred())
 
+				Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 				agent := fixtures.LocalAgent()
 				Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 				localAgentID = agent.ID

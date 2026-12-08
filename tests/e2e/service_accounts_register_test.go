@@ -142,24 +142,22 @@ var _ = Describe("Service accounts", func() {
 		Context("when a service already holds the canonical_id", func() {
 			// Scenario 5 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 1)
 			It("should refuse a taken canonical_id on the same service and accept it on another", Label("docker"), example("service-accounts.register.name-taken"), func() {
-				for _, backend := range serviceAccountBackends {
-					withServiceAccountBackend(backend, func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
-						seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
-						other := seedServiceAccountService(st, "other-platform")
-						existing := createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
-						token := fixtures.ServiceAccountTokenT2()
+				withServiceAccountBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
+					seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
+					other := seedServiceAccountService(st, "other-platform")
+					existing := createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
+					token := fixtures.ServiceAccountTokenT2()
 
-						conflict := serviceAccountCall(s, http.MethodPost, helpers.ServiceAccountsPath(fixtures.CompanyPlatformCanonicalID), "", fixtures.ServiceAccountCreateBody("platform-triage-bot", []string{"write"}, token))
-						Expect(conflict.StatusCode).To(Equal(http.StatusConflict))
-						Expect(conflict.Error()).To(Equal(helpers.ServiceAccountError{Error: "conflict", Message: "service account canonical_id already exists on this service"}))
-						Expect(listServiceAccounts(s, fixtures.CompanyPlatformCanonicalID)).To(Equal([]helpers.ServiceAccount{existing}))
+					conflict := serviceAccountCall(s, http.MethodPost, helpers.ServiceAccountsPath(fixtures.CompanyPlatformCanonicalID), "", fixtures.ServiceAccountCreateBody("platform-triage-bot", []string{"write"}, token))
+					Expect(conflict.StatusCode).To(Equal(http.StatusConflict))
+					Expect(conflict.Error()).To(Equal(helpers.ServiceAccountError{Error: "conflict", Message: "service account canonical_id already exists on this service"}))
+					Expect(listServiceAccounts(s, fixtures.CompanyPlatformCanonicalID)).To(Equal([]helpers.ServiceAccount{existing}))
 
-						accepted := serviceAccountCall(s, http.MethodPost, helpers.ServiceAccountsPath(other.ID.String()), "", fixtures.ServiceAccountCreateBody("platform-triage-bot", []string{"write"}, token))
-						Expect(accepted.StatusCode).To(Equal(http.StatusCreated), string(accepted.Body))
-						Expect(listServiceAccounts(s, "other-platform")).To(HaveLen(1))
-						expectNoJWTMaterial(token, conflict, accepted)
-					})
-				}
+					accepted := serviceAccountCall(s, http.MethodPost, helpers.ServiceAccountsPath(other.ID.String()), "", fixtures.ServiceAccountCreateBody("platform-triage-bot", []string{"write"}, token))
+					Expect(accepted.StatusCode).To(Equal(http.StatusCreated), string(accepted.Body))
+					Expect(listServiceAccounts(s, "other-platform")).To(HaveLen(1))
+					expectNoJWTMaterial(token, conflict, accepted)
+				})
 			})
 		})
 

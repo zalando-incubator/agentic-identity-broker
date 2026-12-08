@@ -231,8 +231,6 @@ The same step has more forms:
 A second service, *Google*, owns `https://shared.example.test/resource`. GitHub cannot claim the
 same address. The request is refused with `409 Conflict`, and neither set
 changes. `example:third-party-service-registration.protected-resources.owned-elsewhere`
-When two services claim the same new address at the same moment, exactly one of them
-succeeds. `example:third-party-service-registration.protected-resources.concurrent-claim`
 
 Each add, removal, and rename writes an audit event, also when the broker refuses the request.
 The event holds the normalized URI, or `null` when the submitted value is not a valid URI. It
@@ -526,6 +524,8 @@ work. `example:third-party-service-registration.icons.broken-image`
 
 ## Not yet on this page
 
+- Two services that claim the same new protected resource at the same moment: exactly one must
+  succeed. No test proves it.
 - How the broker proves its identity to the provider: stored secret, public client, hosted client
   document, dynamic registration, and mounted files. See "Broker credentials at a third-party
   service".

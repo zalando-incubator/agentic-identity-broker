@@ -11,6 +11,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
 )
 
@@ -114,16 +115,14 @@ var _ = Describe("AuthZEN delegation evaluation", Label("authzen-delegation"), f
 
 		// Scenario US1.6 from specs/054-authzen-delegation-pip/spec.md
 		It("bounds max-age by grant expiry and denies with grant_expired at expiry", example("delegation-lookup.permit.freshness"), func() {
-			validUntil := time.Now().Add(15 * time.Second).Truncate(time.Second)
+			validUntil := time.Now().UTC().Add(15 * time.Second).Truncate(time.Second)
 			f.Grant.ValidUntil = &validUntil
 			f.SaveGrant()
 			resp := f.Evaluate(authzenRepoResource, nil)
 			Expect(maxAgeOf(resp)).To(BeNumerically("<=", 15))
 			Expect(permitContext(resp)["grant"]).To(HaveKeyWithValue("valid_until", validUntil.UTC().Format(time.RFC3339)))
 
-			expired := time.Now().Add(-time.Second)
-			f.Grant.ValidUntil = &expired
-			Expect(f.Storage.UserGrants().Create(context.Background(), f.Grant)).To(Succeed())
+			Expect(bootstrap.SetGrantValidUntil(context.Background(), f.Storage, f.Grant.ID, time.Now().UTC().Add(-time.Second))).To(Succeed())
 			f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_expired")
 		})
 

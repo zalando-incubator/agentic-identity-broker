@@ -233,7 +233,7 @@ var _ = Describe("Session Metrics", func() {
 		}
 	})
 
-	Context("with in-memory storage", func() {
+	Context("with PostgreSQL storage", func() {
 		BeforeEach(func() {
 			var err error
 			store, err = storeFactory.NewTestStorage()

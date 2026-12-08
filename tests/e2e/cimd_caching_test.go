@@ -36,6 +36,7 @@ var _ = Describe("CIMD Response Caching", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 	})
 
 	AfterEach(func() {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,9 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
@@ -29,7 +30,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
-// Only the read barrier is artificial; both writes run the production atomic upsert.
+// Force both consent requests to observe absence before the repository upsert.
 type absentGrantLookupBarrier struct {
 	ports.UserGrantRepository
 	arrived    chan struct{}
@@ -81,10 +82,9 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			logger, logs := bootstrap.NewBufferedJSONLogger(slog.LevelInfo)
-			agents := memory.NewAgentRepository()
-			permissionSets := memory.NewPermissionSetRepository()
-			sessions := memory.NewInMemoryUserSessionRepository()
-			grants := memory.NewUserGrantRepository()
+			agents := newInMemoryAgentRepo()
+			sessions := newInMemorySessionRepo()
+			grants := newInMemoryGrantRepo()
 			barrier := &absentGrantLookupBarrier{
 				UserGrantRepository: grants,
 				arrived:             make(chan struct{}, 2),
@@ -96,14 +96,14 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				ID: agentID, DisplayName: "PRIVATE_AGENT_PROFILE_SENTINEL", Description: "PRIVATE_AGENT_PROFILE_SENTINEL",
 				PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeMandatory}},
 			}))
-			require.NoError(t, permissionSets.Create(ctx, &storage.PermissionSet{
+			permissionSets := auditPermissionSetRepo{ps: &storage.PermissionSet{
 				ID: psID, Name: "race permission set", Description: "PRIVATE_PS_DESCRIPTION_SENTINEL",
 				ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}},
-			}))
+			}}
 			require.NoError(t, sessions.Create(ctx, fixtures.SessionForServiceWithScopes(principal.String(), serviceID.String(), []string{"read"})))
 			psService := permissionset.NewPermissionSetService(permissionSets, grants, logger)
 			t.Cleanup(psService.Close)
-			svc := consent.NewService(agents, nil, barrier, sessions, memory.NewRefreshTokenSessionStore(), psService, logger)
+			svc := consent.NewService(agents, nil, barrier, sessions, nil, psService, logger)
 			type mutationResult struct {
 				grant *storage.UserGrant
 				err   error
@@ -140,7 +140,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 					require.NotNil(t, result.grant)
 					committed = append(committed, result.grant)
 				case <-ctx.Done():
-					t.Fatal("production atomic grant writes did not complete")
+					t.Fatal("both grant writes must complete")
 				}
 			}
 			assert.Equal(t, committed[0].ID, committed[1].ID)
@@ -213,18 +213,30 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 	}
 }
 
+type auditPermissionSetRepo struct {
+	ports.PermissionSetRepository
+	ps *storage.PermissionSet
+}
+
+func (r auditPermissionSetRepo) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+	if slices.Contains(ids, r.ps.ID) {
+		return []*storage.PermissionSet{r.ps}, nil
+	}
+	return nil, nil
+}
+
 type grantAuditEventAppender func(context.Context, *model.DomainEvent) error
 
 func (f grantAuditEventAppender) Append(ctx context.Context, event *model.DomainEvent) error {
 	return f(ctx, event)
 }
 
-type grantAuditFailingRefreshRepo struct {
+type grantAuditRefreshRepo struct {
 	ports.RefreshTokenSessionRepository
 	err error
 }
 
-func (r grantAuditFailingRefreshRepo) RevokeByPrincipalAndAgent(context.Context, id.Principal, id.AgentID) (int, error) {
+func (r grantAuditRefreshRepo) RevokeByPrincipalAndAgent(context.Context, id.Principal, id.AgentID) (int, error) {
 	return 0, r.err
 }
 
@@ -239,7 +251,7 @@ func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			grants := memory.NewUserGrantRepository()
+			grants := newInMemoryGrantRepo()
 			validUntil := time.Now().Add(time.Hour).UTC()
 			grant := &storage.UserGrant{
 				ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
@@ -249,10 +261,7 @@ func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
 				}},
 			}
 			require.NoError(t, grants.Create(ctx, grant))
-			var refreshRepo ports.RefreshTokenSessionRepository = memory.NewRefreshTokenSessionStore()
-			if tc.cleanupErr != nil {
-				refreshRepo = grantAuditFailingRefreshRepo{refreshRepo, tc.cleanupErr}
-			}
+			refreshRepo := grantAuditRefreshRepo{err: tc.cleanupErr}
 			var events []*model.DomainEvent
 			appender := grantAuditEventAppender(func(ctx context.Context, event *model.DomainEvent) error {
 				_, err := grants.FindByPrincipalAndAgent(ctx, grant.Principal, grant.AgentID)
@@ -316,13 +325,13 @@ func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, grants
 	entry := grant.GrantedPermissionSets[0]
 	ungranted := fixtures.ServiceWithID(id.NewServiceID().String())
 	ungranted.ProtectedResources = nil
-	agents := memory.NewAgentRepository()
+	agents := newInMemoryAgentRepo()
 	operatorAgent := &storage.Agent{
 		ID: grant.AgentID, DisplayName: "Travel Assistant", Description: "Internal Agent description",
 		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: entry.PermissionSetID, RequirementType: storage.RequirementTypeMandatory}},
 	}
 	require.NoError(t, agents.Create(ctx, operatorAgent))
-	psRepo := memory.NewPermissionSetRepository()
+	psRepo := newAuditMutablePermissionSetRepo()
 	ps := &storage.PermissionSet{
 		ID: entry.PermissionSetID, Name: "Old name", Description: "Internal permission-set description",
 		ServiceScopes: []storage.ServiceScope{
@@ -338,7 +347,7 @@ func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, grants
 	ps.Name = "Calendar read"
 	require.NoError(t, psRepo.Update(ctx, ps))
 
-	providers := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
+	providers := newInMemoryProviderRepo()
 	provider := fixtures.ServiceWithID(entry.IncludedServiceIDs[0].String())
 	require.NoError(t, providers.Create(ctx, provider))
 	require.NoError(t, providers.Create(ctx, ungranted))
@@ -348,6 +357,84 @@ func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, grants
 		map[string]any{"type": "permission_set", "id": ps.ID.String(), "display_name": "Calendar read"},
 		map[string]any{"type": "service", "id": provider.ID.String(), "display_name": provider.DisplayName},
 	}
-	refReader := memory.NewDomainEventReferenceReader(agents, psRepo, providers)
+	refReader := auditReferenceReader{agents: agents, permissionSets: psRepo, providers: providers}
 	return consent.NewService(agents, providerService, grants, nil, refresh, psService, logger).WithEventReferenceReader(refReader), want
+}
+
+type auditMutablePermissionSetRepo struct {
+	ports.PermissionSetRepository
+	sets map[id.PermissionSetID]*storage.PermissionSet
+}
+
+func newAuditMutablePermissionSetRepo() *auditMutablePermissionSetRepo {
+	return &auditMutablePermissionSetRepo{sets: make(map[id.PermissionSetID]*storage.PermissionSet)}
+}
+
+func (r *auditMutablePermissionSetRepo) Create(_ context.Context, ps *storage.PermissionSet) error {
+	r.sets[ps.ID] = ps.Copy()
+	return nil
+}
+
+func (r *auditMutablePermissionSetRepo) Get(_ context.Context, psID id.PermissionSetID) (*storage.PermissionSet, error) {
+	ps, ok := r.sets[psID]
+	if !ok {
+		return nil, ports.ErrNotFound
+	}
+	return ps.Copy(), nil
+}
+
+func (r *auditMutablePermissionSetRepo) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+	out := make([]*storage.PermissionSet, 0, len(ids))
+	for _, psID := range ids {
+		if ps, ok := r.sets[psID]; ok {
+			out = append(out, ps.Copy())
+		}
+	}
+	return out, nil
+}
+
+func (r *auditMutablePermissionSetRepo) Update(_ context.Context, ps *storage.PermissionSet) error {
+	if _, ok := r.sets[ps.ID]; !ok {
+		return ports.ErrNotFound
+	}
+	r.sets[ps.ID] = ps.Copy()
+	return nil
+}
+
+type auditReferenceReader struct {
+	agents         ports.AgentRepository
+	permissionSets ports.PermissionSetRepository
+	providers      ports.ThirdpartyOAuth2ProviderRepository
+}
+
+func (r auditReferenceReader) GetReferences(ctx context.Context, lookup ports.DomainEventReferenceLookup) ([]domainevent.Reference, error) {
+	refs := make([]domainevent.Reference, 0, len(lookup.AgentIDs)+len(lookup.PermissionSetIDs)+len(lookup.ServiceIDs))
+	if len(lookup.AgentIDs) > 0 && r.agents != nil {
+		agents, err := r.agents.GetByIDs(ctx, lookup.AgentIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, agent := range agents {
+			refs = append(refs, domainevent.AgentReference(agent.ID, agent.DisplayName))
+		}
+	}
+	if len(lookup.PermissionSetIDs) > 0 && r.permissionSets != nil {
+		sets, err := r.permissionSets.GetByIDs(ctx, lookup.PermissionSetIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, ps := range sets {
+			refs = append(refs, domainevent.PermissionSetReference(ps.ID, ps.Name))
+		}
+	}
+	if len(lookup.ServiceIDs) > 0 && r.providers != nil {
+		providers, err := r.providers.GetByIDs(ctx, lookup.ServiceIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, provider := range providers {
+			refs = append(refs, domainevent.ServiceReference(provider.ID, provider.DisplayName))
+		}
+	}
+	return refs, nil
 }

@@ -271,7 +271,7 @@ jobs:
           release_version="${TAG#v}"
           sed -i -E "s/^version:.*/version: ${release_version}/" charts/agentic-identity-broker/Chart.yaml
           sed -i -E "s/^appVersion:.*/appVersion: \"${release_version}\"/" charts/agentic-identity-broker/Chart.yaml
-          helm lint charts/agentic-identity-broker
+          helm lint charts/agentic-identity-broker --set postgresql.external.enabled=true
           helm package charts/agentic-identity-broker --destination dist
           helm push "dist/agentic-identity-broker-${release_version}.tgz" "oci://ghcr.io/${OWNER}"
 

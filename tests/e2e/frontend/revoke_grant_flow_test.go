@@ -54,6 +54,7 @@ var _ = Describe("Revoke Grant Flow", func() {
 		err := GetTestStorage().Services().Create(ctx, service)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test service")
 
+		Expect(fixtures.SeedPlaceholderGrantData(ctx, GetTestStorage(), id.MustParseServiceID("550e8400-e29b-41d4-a716-446655440000"))).To(Succeed())
 		// Step 2: Create a test agent with a mandatory service requirement
 		agent := fixtures.ValidAgent()
 		testAgentID = agent.ID.String()

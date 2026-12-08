@@ -17,7 +17,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -93,7 +92,7 @@ func (r *countingSweepProviderRepository) Get(ctx context.Context, serviceID id.
 
 type sweepFixture struct {
 	t              *testing.T
-	repo           *memory.InMemoryUserSessionRepository
+	repo           *testSessionRepository
 	expiry         *observedSweepExpiry
 	refresh        *observedSweepRefresh
 	providers      *thirdparty.ThirdpartyOAuth2ProviderService
@@ -106,7 +105,7 @@ type sweepFixture struct {
 func newSweepFixture(t *testing.T) *sweepFixture {
 	t.Helper()
 	_, _, _, _, _, providers := setupServiceWithConfig(t, nil)
-	repo := memory.NewInMemoryUserSessionRepository()
+	repo := &testSessionRepository{}
 	f := &sweepFixture{
 		t: t, repo: repo, providers: providers, serviceID: id.NewServiceID(),
 		seedEncryption: newTestEncryption(t), logs: &strings.Builder{},
@@ -672,7 +671,7 @@ func TestSessionSweepReportsUnrefreshableSessionOnEveryInvocationWithoutProvider
 	t.Cleanup(func() { otel.SetMeterProvider(previous); _ = meterProvider.Shutdown(context.Background()) })
 	f := newSweepFixture(t)
 	providerRepo := &countingSweepProviderRepository{
-		ThirdpartyOAuth2ProviderRepository: memory.NewInMemoryThirdpartyOAuth2ProviderRepository(),
+		ThirdpartyOAuth2ProviderRepository: &testProviderRepository{},
 		gets:                               make(map[id.ServiceID]int),
 	}
 	f.providers = thirdparty.NewThirdpartyOAuth2ProviderService(providerRepo, f.seedEncryption, newNoopBranchKeyManager(), nil, false, slog.Default())
@@ -793,7 +792,7 @@ func TestSessionSweepRepositoryFailuresAbortInsteadOfMiscounting(t *testing.T) {
 				}
 			} else if tc.providerRepo {
 				f.providers = thirdparty.NewThirdpartyOAuth2ProviderService(
-					unavailableSweepProviderRepository{memory.NewInMemoryThirdpartyOAuth2ProviderRepository(), failure},
+					unavailableSweepProviderRepository{cause: failure},
 					f.seedEncryption, newNoopBranchKeyManager(), nil, false, slog.Default(),
 				)
 				f.resetService(oauth2session.DefaultConfig(), f.seedEncryption)

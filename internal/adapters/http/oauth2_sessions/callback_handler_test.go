@@ -12,13 +12,11 @@ import (
 	"testing"
 	"time"
 
-	encryptionnoop "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/middleware"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
@@ -27,6 +25,27 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type callbackSessionRepository struct {
+	ports.UserSessionRepository
+	ports.UserSessionRefreshRepository
+	session *storage.UserSession
+}
+
+func (r *callbackSessionRepository) FindByPrincipalAndService(_ context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error) {
+	if r.session != nil && r.session.Principal == principal && r.session.ServiceID == serviceID {
+		return r.session, nil
+	}
+	return nil, nil
+}
+
+func (r *callbackSessionRepository) CreateIfAbsent(ctx context.Context, session *storage.UserSession) (*storage.UserSession, error) {
+	if current, _ := r.FindByPrincipalAndService(ctx, session.Principal, session.ServiceID); current != nil {
+		return current, nil
+	}
+	r.session = session
+	return session, nil
+}
 
 func TestHandleCallback_RejectsStateFromOtherPrincipalOrService(t *testing.T) {
 	evidence.ForTest(t, "third-party-sessions.connect.state-other-user")
@@ -37,13 +56,9 @@ func TestHandleCallback_RejectsStateFromOtherPrincipalOrService(t *testing.T) {
 
 	logger := slog.New(slog.DiscardHandler)
 	encryption := testutil.NewTestEncryptionAdapter(t)
-	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(
-		memory.NewInMemoryThirdpartyOAuth2ProviderRepository(), encryption,
-		&encryptionnoop.BranchKeyManager{}, nil, false, logger,
-	)
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
+	sessionRepo := &callbackSessionRepository{}
 	service := oauth2session.NewOAuth2SessionService(
-		providerService, sessionRepo, sessionRepo, memory.NewUserGrantRepository(), memory.NewAgentRepository(),
+		nil, sessionRepo, sessionRepo, nil, nil,
 		encryption, &http.Client{}, domjwe.New(key), oauth2session.DefaultConfig(), logger,
 	)
 	handler := NewHandler(service, slog.Default())
@@ -101,13 +116,9 @@ func TestHandleCallback_ProviderErrorsRequireValidStateAndNeverReflectRemoteText
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	encryption := testutil.NewTestEncryptionAdapter(t)
-	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(
-		memory.NewInMemoryThirdpartyOAuth2ProviderRepository(), encryption,
-		&encryptionnoop.BranchKeyManager{}, nil, false, logger,
-	)
-	sessions := memory.NewInMemoryUserSessionRepository()
+	sessions := &callbackSessionRepository{}
 	service := oauth2session.NewOAuth2SessionService(
-		providerService, sessions, sessions, memory.NewUserGrantRepository(), memory.NewAgentRepository(),
+		nil, sessions, sessions, nil, nil,
 		encryption, &http.Client{}, domjwe.New(key), oauth2session.DefaultConfig(), logger,
 	)
 	handler := NewHandler(service, slog.Default())

@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 )
 
 // Each denial row changes one condition of the known valid delegation before the broker
@@ -37,9 +38,7 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 
 	// Scenario US2.3 from specs/054-authzen-delegation-pip/spec.md
 	It("denies with grant_expired for an expired grant", func() {
-		expired := time.Now().Add(-time.Minute)
-		f.Grant.ValidUntil = &expired
-		Expect(f.Storage.UserGrants().Create(context.Background(), f.Grant)).To(Succeed())
+		Expect(bootstrap.SetGrantValidUntil(context.Background(), f.Storage, f.Grant.ID, time.Now().UTC().Add(-time.Minute))).To(Succeed())
 		f.Boot(nil)
 		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_expired")
 	})
@@ -63,12 +62,24 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 	// Scenario US2.6 from specs/054-authzen-delegation-pip/spec.md
 	It("denies with grant_permission_set_missing", func() {
 		missing := id.NewPermissionSetID()
+		missingPS := &storagedomain.PermissionSet{
+			ID:          missing,
+			Name:        "Transient Permission Set",
+			Description: "Deleted out of band to test missing permission set denial",
+			ServiceScopes: []storagedomain.ServiceScope{{
+				ServiceID:       f.Repo.ID,
+				Scopes:          []string{"read:repo"},
+				RequirementType: storagedomain.RequirementTypeOptional,
+			}},
+		}
+		Expect(f.Storage.PermissionSets().Create(context.Background(), missingPS)).To(Succeed())
 		f.Agent.PermissionSets = append(f.Agent.PermissionSets, storagedomain.AgentPermissionSetEntry{
 			PermissionSetID: missing, RequirementType: storagedomain.RequirementTypeOptional})
 		f.SaveAgent()
 		f.Grant.GrantedPermissionSets = append(f.Grant.GrantedPermissionSets, storagedomain.GrantedPermissionSetEntry{
 			PermissionSetID: missing, IncludedServiceIDs: []id.ServiceID{f.Repo.ID}})
 		f.SaveGrant()
+		Expect(bootstrap.ExecSQL(context.Background(), f.Storage, "DELETE FROM permission_sets WHERE id = $1", missing.String())).To(Succeed())
 		f.Boot(nil)
 		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_permission_set_missing")
 	})

@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	dstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -21,26 +20,22 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
-// newTestProvider creates a Provider with in-memory storage and test encryption
-// for unit testing purposes.
-func newTestProvider(t *testing.T, loggers ...*slog.Logger) (*Provider, *memory.AgentRepository, *SigningKeyService) {
+// newTestProvider creates a Provider with storage fakes and test encryption.
+func newTestProvider(t *testing.T, loggers ...*slog.Logger) (*Provider, *testAgentRepo, *SigningKeyService) {
 	t.Helper()
-	codeRepo := memory.NewAuthorizationCodeStore()
-	credRepo := memory.NewClientCredentialStore()
-	agentRepo := memory.NewAgentRepository()
-	signingKeyRepo := memory.NewSigningKeyStore()
-	enc := &testEncryptor{}
+	codeRepo := &testCodeRepo{}
+	credRepo := &testCredentialRepo{}
+	agentRepo := &testAgentRepo{}
+	signingKeySvc, _ := newStrategyTestSigningKeyService()
 	logger := testSlogger()
 	if len(loggers) > 0 {
 		logger = loggers[0]
 	}
 
-	signingKeySvc := NewSigningKeyService(signingKeyRepo, signingKeyRepo, enc, newNoopBranchKeyManager(), logger)
-
 	provider, err := NewProvider(
 		codeRepo,
-		memory.NewRefreshTokenSessionStore(),
-		memory.NewPKCESessionStore(),
+		&testRefreshRepo{},
+		&testPKCERepo{},
 		credRepo,
 		&testClientResolver{agentRepo: agentRepo},
 		NewArgon2Hasher(1),
@@ -640,11 +635,10 @@ func TestProvider_RefreshTokens(t *testing.T) {
 
 	t.Run("cimd client without refresh_token grant gets no refresh token", func(t *testing.T) {
 		evidence.ForTest(t, "token-issuance-and-refresh.refresh.grant-type-not-declared")
-		codeRepo := memory.NewAuthorizationCodeStore()
-		refreshRepo := memory.NewRefreshTokenSessionStore()
-		credRepo := memory.NewClientCredentialStore()
-		signingKeyRepo := memory.NewSigningKeyStore()
-		enc := &testEncryptor{}
+		codeRepo := &testCodeRepo{}
+		refreshRepo := &testRefreshRepo{}
+		credRepo := &testCredentialRepo{}
+		signingKeySvc, _ := newStrategyTestSigningKeyService()
 		logger := testSlogger()
 		agent := &dstorage.Agent{
 			ID:             id.NewAgentID(),
@@ -664,11 +658,10 @@ func TestProvider_RefreshTokens(t *testing.T) {
 			}, nil
 		}}
 
-		signingKeySvc := NewSigningKeyService(signingKeyRepo, signingKeyRepo, enc, newNoopBranchKeyManager(), logger)
 		provider, err := NewProvider(
 			codeRepo,
 			refreshRepo,
-			memory.NewPKCESessionStore(),
+			&testPKCERepo{},
 			credRepo,
 			resolver,
 			NewArgon2Hasher(1),
@@ -969,11 +962,10 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 				},
 			}, nil
 		}}
-		signingKeyRepo := memory.NewSigningKeyStore()
+		signingKeySvc, _ := newStrategyTestSigningKeyService()
 		logger := testSlogger()
-		signingKeySvc := NewSigningKeyService(signingKeyRepo, signingKeyRepo, &testEncryptor{}, newNoopBranchKeyManager(), logger)
-		provider, err := NewProvider(memory.NewAuthorizationCodeStore(), memory.NewRefreshTokenSessionStore(),
-			memory.NewPKCESessionStore(), memory.NewClientCredentialStore(), resolver, NewArgon2Hasher(1), signingKeySvc,
+		provider, err := NewProvider(&testCodeRepo{}, &testRefreshRepo{},
+			&testPKCERepo{}, &testCredentialRepo{}, resolver, NewArgon2Hasher(1), signingKeySvc,
 			"https://broker.example.com", time.Hour, time.Hour, "", nil, nil, logger)
 		require.NoError(t, err)
 		_, err = signingKeySvc.generateAndStore(ctx, "ES256", true, time.Now())
@@ -1272,17 +1264,13 @@ func TestProvider_AccessToken_ClaimsAndSignature(t *testing.T) {
 // TestProvider_CEL_RequestGrantType verifies that request.grant_type is correctly
 // populated for both client_credentials and authorization_code flows end-to-end.
 func TestProvider_CEL_RequestGrantType(t *testing.T) {
-	newProviderWithCEL := func(t *testing.T, expr string) (*Provider, *memory.AgentRepository) {
+	newProviderWithCEL := func(t *testing.T, expr string) (*Provider, *testAgentRepo) {
 		t.Helper()
-		codeRepo := memory.NewAuthorizationCodeStore()
-		credRepo := memory.NewClientCredentialStore()
-		agentRepo := memory.NewAgentRepository()
-		signingKeyRepo := memory.NewSigningKeyStore()
-		enc := &testEncryptor{}
-		logger := testSlogger()
-
-		svc := NewSigningKeyService(signingKeyRepo, signingKeyRepo, enc, newNoopBranchKeyManager(), logger)
-		p, err := NewProvider(codeRepo, memory.NewRefreshTokenSessionStore(), memory.NewPKCESessionStore(), credRepo, &testClientResolver{agentRepo: agentRepo}, NewArgon2Hasher(1), svc, "https://broker.example.com", time.Hour, time.Hour, expr, newTestGrantVerifier(agentRepo), nil, logger)
+		codeRepo := &testCodeRepo{}
+		credRepo := &testCredentialRepo{}
+		agentRepo := &testAgentRepo{}
+		svc, _ := newStrategyTestSigningKeyService()
+		p, err := NewProvider(codeRepo, &testRefreshRepo{}, &testPKCERepo{}, credRepo, &testClientResolver{agentRepo: agentRepo}, NewArgon2Hasher(1), svc, "https://broker.example.com", time.Hour, time.Hour, expr, newTestGrantVerifier(agentRepo), nil, testSlogger())
 		require.NoError(t, err)
 
 		_, err = svc.generateAndStore(context.Background(), "ES256", true, time.Now())
@@ -1336,17 +1324,13 @@ func TestProvider_CEL_RequestGrantType(t *testing.T) {
 }
 
 func TestProvider_CEL_AudienceListClaimFailsAuthorizationCodeExchange(t *testing.T) {
-	providerWithCEL := func(t *testing.T, expr string) (*Provider, *memory.AgentRepository) {
+	providerWithCEL := func(t *testing.T, expr string) (*Provider, *testAgentRepo) {
 		t.Helper()
-		codeRepo := memory.NewAuthorizationCodeStore()
-		credRepo := memory.NewClientCredentialStore()
-		agentRepo := memory.NewAgentRepository()
-		signingKeyRepo := memory.NewSigningKeyStore()
-		enc := &testEncryptor{}
-		logger := testSlogger()
-
-		svc := NewSigningKeyService(signingKeyRepo, signingKeyRepo, enc, newNoopBranchKeyManager(), logger)
-		p, err := NewProvider(codeRepo, memory.NewRefreshTokenSessionStore(), memory.NewPKCESessionStore(), credRepo, &testClientResolver{agentRepo: agentRepo}, NewArgon2Hasher(1), svc, "https://broker.example.com", time.Hour, time.Hour, expr, newTestGrantVerifier(agentRepo), nil, logger)
+		codeRepo := &testCodeRepo{}
+		credRepo := &testCredentialRepo{}
+		agentRepo := &testAgentRepo{}
+		svc, _ := newStrategyTestSigningKeyService()
+		p, err := NewProvider(codeRepo, &testRefreshRepo{}, &testPKCERepo{}, credRepo, &testClientResolver{agentRepo: agentRepo}, NewArgon2Hasher(1), svc, "https://broker.example.com", time.Hour, time.Hour, expr, newTestGrantVerifier(agentRepo), nil, testSlogger())
 		require.NoError(t, err)
 
 		_, err = svc.generateAndStore(context.Background(), "ES256", true, time.Now())

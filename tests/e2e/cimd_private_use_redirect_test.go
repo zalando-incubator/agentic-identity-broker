@@ -49,6 +49,7 @@ var _ = Describe("CIMD Private-Use Redirect URIs", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 		documentRedirectURIs = []string{fixtures.GitHubAppCallback, "http://127.0.0.1/", "http://127.0.0.1/callback"}
 		agentRedirectURIs = []string{fixtures.GitHubAppCallback}
 		fetches.Store(0)

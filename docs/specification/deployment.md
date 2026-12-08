@@ -171,10 +171,10 @@ ingress:
 
 ### Storage choice
 
-`storage.type` selects the storage. The default `memory` keeps everything in the pod and needs
-no database; it is for evaluation. `postgres` uses PostgreSQL, either an existing instance
+The broker stores its data in PostgreSQL. `storage.type` has one supported value, `postgres`.
+The database is either an existing instance
 (`postgresql.external`) or one that the Zalando PostgreSQL Operator creates
-(`postgresql.operator`). The page "Storage and encryption at rest" describes the backends and
+(`postgresql.operator`). The page "Storage and encryption at rest" describes the backend and
 the encryption keys.
 
 ### The migration Job

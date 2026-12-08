@@ -67,11 +67,11 @@ var _ = Describe("Approval UI", func() {
 	BeforeEach(func() {
 		ctx = context.Background()
 
+		Expect(fixtures.SeedPlaceholderGrantData(ctx, GetTestStorage())).To(Succeed())
 		// Create a test agent - approval UI shows agent display name
 		testAgent = fixtures.ValidAgent()
 		err := GetTestStorage().Agents().Create(ctx, testAgent)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test agent")
-
 		// Initialize page object
 		approvalPage = pages.NewApprovalPage(GetTestPage(), GetFrontendURL())
 	})

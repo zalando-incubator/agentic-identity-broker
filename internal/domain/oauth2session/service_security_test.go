@@ -22,7 +22,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -285,7 +284,7 @@ func TestHandleCallbackSecurity_CIMDPublicClientExchangesAndRefreshesWithoutAuth
 	)
 	ctx := context.Background()
 	var logs strings.Builder
-	sessions := memory.NewInMemoryUserSessionRepository()
+	sessions := &testSessionRepository{}
 	service, providerService := newSecurityTestOAuth2SessionServiceWithSessions(t, slog.New(slog.NewJSONHandler(&logs, nil)), 2, sessions)
 	signer := &cimdAssertionSignerSpy{}
 	service = service.WithCIMDAssertionSigner(signer)
@@ -397,7 +396,7 @@ func TestHandleCallbackSecurity_CIMDPublicClientInvalidClientDoesNotRetryOrFallb
 	for _, rejectedGrant := range []string{"authorization_code", "refresh_token"} {
 		t.Run(rejectedGrant, func(t *testing.T) {
 			ctx := context.Background()
-			sessions := memory.NewInMemoryUserSessionRepository()
+			sessions := &testSessionRepository{}
 			service, providerService := newSecurityTestOAuth2SessionServiceWithSessions(t, slog.New(slog.DiscardHandler), 3, sessions)
 			signer := &cimdAssertionSignerSpy{}
 			service = service.WithCIMDAssertionSigner(signer)
@@ -1134,7 +1133,7 @@ func TestRefreshLogsCarryOperationContext(t *testing.T) {
 
 func TestGetValidAccessTokenRefreshLogsCarryOperationContext(t *testing.T) {
 	recorder := contextRecordingHandler{mu: &sync.Mutex{}, messages: map[string]any{}}
-	sessions := memory.NewInMemoryUserSessionRepository()
+	sessions := &testSessionRepository{}
 	service, providerService := newSecurityTestOAuth2SessionServiceWithSessions(t, slog.New(recorder), 1, sessions)
 	principal := id.Principal("user@example.com")
 	serviceID := id.NewServiceID()
@@ -1286,14 +1285,14 @@ func newSecurityTestOAuth2SessionService(
 	maxRetries int,
 ) (*oauth2session.OAuth2SessionService, *thirdparty.ThirdpartyOAuth2ProviderService) {
 	t.Helper()
-	return newSecurityTestOAuth2SessionServiceWithSessions(t, logger, maxRetries, memory.NewInMemoryUserSessionRepository())
+	return newSecurityTestOAuth2SessionServiceWithSessions(t, logger, maxRetries, &testSessionRepository{})
 }
 
 func newSecurityTestOAuth2SessionServiceWithSessions(
 	t *testing.T,
 	logger *slog.Logger,
 	maxRetries int,
-	sessionRepo *memory.InMemoryUserSessionRepository,
+	sessionRepo *testSessionRepository,
 ) (*oauth2session.OAuth2SessionService, *thirdparty.ThirdpartyOAuth2ProviderService) {
 	t.Helper()
 
@@ -1304,7 +1303,7 @@ func newSecurityTestOAuth2SessionServiceWithSessions(
 
 	encryption := newTestEncryption(t)
 	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(
-		memory.NewInMemoryThirdpartyOAuth2ProviderRepository(),
+		&testProviderRepository{},
 		encryption,
 		newNoopBranchKeyManager(),
 		nil,
@@ -1321,8 +1320,8 @@ func newSecurityTestOAuth2SessionServiceWithSessions(
 		providerService,
 		sessionRepo,
 		sessionRepo,
-		memory.NewUserGrantRepository(),
-		memory.NewAgentRepository(),
+		&testGrantRepository{},
+		&testAgentRepository{},
 		encryption,
 		&http.Client{},
 		domjwe.New(key),
@@ -1504,15 +1503,15 @@ func TestRefreshAccessTokenSecurity_DiscoveredUnsafeEndpointRejectedBeforeReques
 	assert.Zero(t, calls.Load(), "unsafe discovery endpoints must never reach the token client")
 }
 
-func newDiscoveredSecurityTestService(t *testing.T, logger *slog.Logger, client *http.Client) (*oauth2session.OAuth2SessionService, *memory.InMemoryThirdpartyOAuth2ProviderRepository, *memory.InMemoryUserSessionRepository) {
+func newDiscoveredSecurityTestService(t *testing.T, logger *slog.Logger, client *http.Client) (*oauth2session.OAuth2SessionService, *testProviderRepository, *testSessionRepository) {
 	t.Helper()
 	key, err := jwk.Import[jwk.Key]([]byte("test-secret-key-must-be-32-bytes"))
 	require.NoError(t, err)
 	require.NoError(t, key.Set(jwk.KeyIDKey, "test-key"))
 	require.NoError(t, key.Set(jwk.AlgorithmKey, "A256GCM"))
 
-	sessions := memory.NewInMemoryUserSessionRepository()
-	providers := memory.NewInMemoryThirdpartyOAuth2ProviderRepository().WithUserSessionRepository(sessions)
+	providers := &testProviderRepository{}
+	sessions := &testSessionRepository{providers: providers}
 	encryption := newTestEncryption(t)
 	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(providers, encryption, newNoopBranchKeyManager(), nil, false, logger)
 	config := oauth2session.DefaultConfig()
@@ -1520,13 +1519,13 @@ func newDiscoveredSecurityTestService(t *testing.T, logger *slog.Logger, client 
 	config.MaxRetries = 2
 	config.RetryBaseDelay = time.Millisecond
 	service := oauth2session.NewOAuth2SessionService(
-		providerService, sessions, sessions, memory.NewUserGrantRepository(), memory.NewAgentRepository(),
+		providerService, sessions, sessions, &testGrantRepository{}, &testAgentRepository{},
 		encryption, rejectingTokenHTTPClient(), domjwe.New(key), config, logger,
 	).WithDiscoveryTokenHTTPClient(client)
 	return service, providers, sessions
 }
 
-func storeSecurityDiscoveryProvider(t *testing.T, repo *memory.InMemoryThirdpartyOAuth2ProviderRepository, serviceID id.ServiceID, method, endpoint string) {
+func storeSecurityDiscoveryProvider(t *testing.T, repo *testProviderRepository, serviceID id.ServiceID, method, endpoint string) {
 	t.Helper()
 	const resource = "https://mcp.example.test/mcp"
 	if method == "cimd" {

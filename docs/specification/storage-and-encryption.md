@@ -36,21 +36,12 @@ Alice (`alice@example.com`) has connected her account at the provider *GitHub*. 
 **ThirdpartyOAuth2Service** with a client secret. The administrator `admin@example.com` manages
 agents such as the *Research Assistant* through the admin API.
 
-## Two storage backends
+## The storage backend
 
-`storage.backend` selects exactly one backend.
+PostgreSQL is the only storage backend. `storage.backend` has one valid value, `postgres`, which
+is also the default. Any other value is a configuration error. `example:storage-and-encryption.backend.unknown`
 
-| Backend | Use | Data after a restart |
-|---|---|---|
-| `memory` (default) | Development and tests | Lost |
-| `postgres` | Production, and any deployment with more than one replica | Kept |
-
-The in-memory backend needs no setup. It is healthy as soon as it exists, and it creates, reads,
-lists, updates, and deletes records until it is closed. `example:storage-and-encryption.backend.memory`
-
-A value other than `memory` or `postgres` is a configuration error. `example:storage-and-encryption.backend.unknown`
-
-The PostgreSQL backend needs a connection URL (illustration):
+The backend needs a connection URL (illustration):
 
 ```yaml
 storage:
@@ -77,9 +68,6 @@ work during that time. `example:storage-and-encryption.backend.connection-reserv
 
 The broker initializes its storage when it starts. When PostgreSQL does not answer at the
 configured address, initialization returns an error and the backend is not usable. `example:storage-and-encryption.startup.database-unreachable`
-
-The broker does not fall back to the in-memory backend. A fallback would look healthy and lose
-every session at the next restart.
 
 The backend also looks for the table that records applied migrations. When that table is
 missing, initialization stops with a message that tells the operator to run the migrations. No
@@ -271,8 +259,7 @@ The broker fails closed in both directions.
 - The startup check for a database without applied migrations has no test, so the page states
   it without a badge. The same holds for the full startup of the broker against an unreachable
   database: the test covers the storage backend, not the process.
-- The test of the stored session tokens uses the in-memory backend, and the PostgreSQL test
-  stores ciphertext that the test made itself. No test connects an account on a broker with
+- The PostgreSQL test of the stored session tokens stores ciphertext that the test made itself. No test connects an account on a broker with
   PostgreSQL and then reads the token columns.
 - AWS KMS: rotation of a branch key, decryption by a newly started broker after a rotation of
   the KMS key (the tested broker still has its branch key in the cache), a KMS outage at startup
@@ -285,7 +272,7 @@ The broker fails closed in both directions.
 
 The behavior on this page was decided in `specs/004-persistence-layer/spec.md`,
 `specs/012-aws-encryption-vault/spec.md`, and User Story 3 of
-`specs/055-agent-external-id-upsert/spec.md`, and in `adrs/004-storage-layer-architecture.md`,
+`specs/055-agent-external-id-upsert/spec.md`, and in `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`,
 `adrs/008-encryption-context-optimization.md`, `adrs/009-envelope-encryption-design.md`,
 `adrs/009-separate-migration-docker-image.md`, `adrs/012-encryption-layer-separation.md`,
 `adrs/039-concurrent-session-expiry-index.md`, and

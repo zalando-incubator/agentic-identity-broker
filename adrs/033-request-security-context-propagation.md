@@ -1,6 +1,6 @@
 # ADR 033: Request Security Context Propagation
 
-**Status**: Proposed
+**Status**: Accepted
 **Date**: 2026-07-03
 **Feature**: 033-request-security-context
 

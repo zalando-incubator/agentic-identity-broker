@@ -69,6 +69,7 @@ var _ = Describe("OAuth2 Security and Validation", func() {
 		Expect(err).ToNot(HaveOccurred())
 
 		ctx = context.Background()
+		Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage)).To(Succeed())
 
 		// Register a shared test agent so all token endpoint tests can look it up
 		// by UUID when the broker resolves client_id → upstream client_id.

@@ -87,7 +87,9 @@ func TestConfigurationPrecedence(t *testing.T) {
 			name: "defaults only",
 			yamlContent: fmt.Sprintf(`
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: postgresql://broker:broker@localhost:5432/broker?sslmode=disable
   timeouts:
     read: 5s
     write: 10s
@@ -116,7 +118,9 @@ server:
   shutdown:
     timeout: 30s
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: postgresql://broker:broker@localhost:5432/broker?sslmode=disable
   timeouts:
     read: 5s
     write: 10s
@@ -145,7 +149,9 @@ server:
   shutdown:
     timeout: 30s
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: postgresql://broker:broker@localhost:5432/broker?sslmode=disable
   timeouts:
     read: 5s
     write: 10s
@@ -178,7 +184,9 @@ server:
   shutdown:
     timeout: 30s
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: postgresql://broker:broker@localhost:5432/broker?sslmode=disable
   timeouts:
     read: 5s
     write: 10s
@@ -524,9 +532,9 @@ func TestConfigurationParsesProxyUpstreamTimeoutFromYAML(t *testing.T) {
 	t.Setenv("IDENTITY_BROKER_CONFIG_PATH", configPath)
 	t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", testJWESigningKey)
 	t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", testEncryptionKey)
+	t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://broker:broker@localhost:5432/broker?sslmode=disable")
 	t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 	t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
-
 	loader := config.NewLoader()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

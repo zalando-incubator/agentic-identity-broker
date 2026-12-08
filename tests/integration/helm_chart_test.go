@@ -16,7 +16,26 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
+const helmTestPostgresURL = "postgres://broker:broker@db.example.com:5432/broker"
+
+// runHelmTemplate supplies a PostgreSQL URL through broker.extraEnv unless the arguments select
+// a storage source themselves.
 func runHelmTemplate(t *testing.T, extraArgs ...string) (string, error) {
+	t.Helper()
+	for _, arg := range extraArgs {
+		if strings.HasPrefix(arg, "postgresql.external.enabled=") ||
+			strings.HasPrefix(arg, "postgresql.operator.enabled=") ||
+			strings.HasPrefix(arg, "broker.extraEnv") {
+			return runHelmTemplateWithoutStorage(t, extraArgs...)
+		}
+	}
+	return runHelmTemplateWithoutStorage(t, append([]string{
+		"--set", "broker.extraEnv[0].name=IDENTITY_BROKER_STORAGE_POSTGRES_URL",
+		"--set", "broker.extraEnv[0].value=" + helmTestPostgresURL,
+	}, extraArgs...)...)
+}
+
+func runHelmTemplateWithoutStorage(t *testing.T, extraArgs ...string) (string, error) {
 	t.Helper()
 	helm, err := exec.LookPath("helm")
 	if err != nil {
@@ -241,7 +260,6 @@ func TestHelmCredentialFilesTargetDeployment(t *testing.T) {
 	evidence.ForTest(t, "deployment.chart.workload")
 	configuration, pod, secrets := credentialHelmConfiguration(t, renderHelmTemplate(t,
 		"-f", "../e2e/fixtures/oauth2-secret-file-values.yaml",
-		"--set", "storage.type=memory",
 		"--set", "migration.enabled=false",
 		"--set-string", "broker.thirdPartyOauth2.jweSigningKeyBase64="+testJWESigningKey,
 		"--set-string", "broker.encryption.memory.rawKey="+testEncryptionKey,
@@ -276,6 +294,7 @@ func TestHelmCredentialFilesTargetDeployment(t *testing.T) {
 	require.Equal(t, map[string]string{
 		"IDENTITY_BROKER_JWE_SIGNING_KEY":           testJWESigningKey,
 		"IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY": testEncryptionKey,
+		"IDENTITY_BROKER_STORAGE_POSTGRES_URL":      helmTestPostgresURL,
 	}, environment)
 }
 
@@ -678,4 +697,154 @@ func TestHelmDomainEventsRevokeRuntimeUpdate(t *testing.T) {
 	require.GreaterOrEqual(t, grant, 0)
 	revoke := strings.Index(grants, "REVOKE UPDATE ON TABLE public.domain_events FROM %I', :'broker_user'")
 	require.Greater(t, revoke, grant, "revoke ledger UPDATE after the runtime role receives table grants")
+}
+
+func TestHelmStorageRejectsMemoryType(t *testing.T) {
+	output, err := runHelmTemplate(t, "--set", "storage.type=memory")
+	require.Error(t, err, "Helm chart schema must reject storage.type=memory")
+	require.Contains(t, output, "/storage/type")
+}
+
+func TestHelmStorageRejectsConflictingPostgresModes(t *testing.T) {
+	output, err := runHelmTemplate(t,
+		"--set", "postgresql.external.enabled=true",
+		"--set", "postgresql.operator.enabled=true",
+		"--set", "postgresql.operator.teamId=test-team",
+	)
+	require.Error(t, err, "Helm chart must reject enabling both external and operator PostgreSQL")
+	require.Contains(t, output, "postgresql")
+}
+
+func TestHelmStorageRequiresPostgresSource(t *testing.T) {
+	output, err := runHelmTemplateWithoutStorage(t)
+	require.Error(t, err, "Helm chart must reject a release without a PostgreSQL connection")
+	require.Contains(t, output, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+	require.Contains(t, output, "postgresql.external.enabled")
+
+	output, err = runHelmTemplateWithoutStorage(t, "--set", "broker.extraEnv[0].name=UNRELATED", "--set", "broker.extraEnv[0].value=x")
+	require.Error(t, err, "an unrelated extraEnv entry is not a PostgreSQL connection")
+	require.Contains(t, output, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+}
+
+func TestHelmStorageAcceptsExtraEnvSecretURL(t *testing.T) {
+	_, pod, _ := credentialHelmConfiguration(t, renderHelmTemplate(t,
+		"--set", "broker.extraEnv[0].name=IDENTITY_BROKER_STORAGE_POSTGRES_URL",
+		"--set", "broker.extraEnv[0].valueFrom.secretKeyRef.name=broker-db-url",
+		"--set", "broker.extraEnv[0].valueFrom.secretKeyRef.key=url",
+	))
+	var found bool
+	for _, container := range pod.Containers {
+		for _, env := range container.Env {
+			if env.Name == "IDENTITY_BROKER_STORAGE_POSTGRES_URL" {
+				found = true
+				require.NotNil(t, env.ValueFrom)
+				require.NotNil(t, env.ValueFrom.SecretKeyRef)
+				require.Equal(t, "broker-db-url", env.ValueFrom.SecretKeyRef.Name)
+			}
+		}
+	}
+	require.True(t, found, "the broker container must receive the extraEnv PostgreSQL URL")
+}
+
+func TestHelmStorageDefaultsToPostgres(t *testing.T) {
+	configuration, _, _ := credentialHelmConfiguration(t, renderHelmTemplate(t))
+	storageCfg, ok := configuration["storage"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "postgres", storageCfg["backend"])
+}
+
+func TestHelmStoragePostgresModesRenderExpectedResources(t *testing.T) {
+	parseKinds := func(t *testing.T, output string) map[string]credentialHelmObject {
+		t.Helper()
+		objects := map[string]credentialHelmObject{}
+		decoder := yaml.NewDecoder(strings.NewReader(output))
+		for {
+			var obj credentialHelmObject
+			err := decoder.Decode(&obj)
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			require.NoError(t, err)
+			if obj.Kind != "" {
+				objects[obj.Kind+"/"+obj.Metadata.Name] = obj
+			}
+		}
+		return objects
+	}
+
+	hasEnv := func(pod credentialHelmPod, name string) (bool, string) {
+		for _, container := range pod.Containers {
+			for _, env := range container.Env {
+				if env.Name == name {
+					if env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil {
+						return true, env.ValueFrom.SecretKeyRef.Name
+					}
+					return true, env.Value
+				}
+			}
+		}
+		return false, ""
+	}
+
+	t.Run("extraEnv URL omits chart postgres secrets and migration job", func(t *testing.T) {
+		output := renderHelmTemplate(t)
+		_, pod, _ := credentialHelmConfiguration(t, output)
+		objects := parseKinds(t, output)
+
+		hasURL, urlVal := hasEnv(pod, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+		require.True(t, hasURL)
+		require.Equal(t, helmTestPostgresURL, urlVal, "only the extraEnv URL reaches the broker")
+		hasUser, _ := hasEnv(pod, "DB_USERNAME")
+		require.False(t, hasUser, "extraEnv mode must not inject DB_USERNAME")
+		require.NotContains(t, objects, "Job/broker-agentic-identity-broker-migrate")
+		require.NotContains(t, objects, "ServiceAccount/broker-agentic-identity-broker-migrate")
+		for key := range objects {
+			require.False(t, strings.HasPrefix(key, "postgresql/"), "extraEnv mode must not render postgresql CR: %s", key)
+		}
+	})
+
+	t.Run("external postgres renders broker secret refs and migration job", func(t *testing.T) {
+		output := renderHelmTemplate(t,
+			"--set", "postgresql.external.enabled=true",
+			"--set", "postgresql.external.host=db.internal",
+			"--set", "postgresql.external.database=broker",
+			"--set", "postgresql.external.brokerSecretName=ext-broker-creds",
+			"--set", "postgresql.external.migrationSecretName=ext-migrate-creds",
+		)
+		_, pod, _ := credentialHelmConfiguration(t, output)
+		objects := parseKinds(t, output)
+
+		hasURL, urlVal := hasEnv(pod, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+		require.True(t, hasURL)
+		require.Contains(t, urlVal, "db.internal")
+		hasUser, userSecret := hasEnv(pod, "DB_USERNAME")
+		require.True(t, hasUser)
+		require.Equal(t, "ext-broker-creds", userSecret)
+		hasPass, passSecret := hasEnv(pod, "DB_PASSWORD")
+		require.True(t, hasPass)
+		require.Equal(t, "ext-broker-creds", passSecret)
+		require.Contains(t, objects, "Job/broker-agentic-identity-broker-migrate")
+		require.Contains(t, objects, "ServiceAccount/broker-agentic-identity-broker-migrate")
+		for key := range objects {
+			require.False(t, strings.HasPrefix(key, "postgresql/"), "external mode must not render postgresql CR: %s", key)
+		}
+	})
+
+	t.Run("operator postgres renders postgresql CR, secret refs, and migration job", func(t *testing.T) {
+		output := renderHelmTemplate(t,
+			"--set", "postgresql.operator.enabled=true",
+			"--set", "postgresql.operator.teamId=identity",
+		)
+		_, pod, _ := credentialHelmConfiguration(t, output)
+		objects := parseKinds(t, output)
+
+		hasURL, _ := hasEnv(pod, "IDENTITY_BROKER_STORAGE_POSTGRES_URL")
+		require.True(t, hasURL)
+		hasUser, userSecret := hasEnv(pod, "DB_USERNAME")
+		require.True(t, hasUser)
+		require.Contains(t, userSecret, "identity-broker-agentic-identity-broker")
+		require.Contains(t, objects, "Job/broker-agentic-identity-broker-migrate")
+		require.Contains(t, objects, "ServiceAccount/broker-agentic-identity-broker-migrate")
+		require.Contains(t, objects, "postgresql/identity-broker-agentic-identity-broker")
+	})
 }
