@@ -1,4 +1,4 @@
-package integration_test
+package integration
 
 import (
 	"context"
@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	awsencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/aws"
-	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -35,20 +34,33 @@ func (failingEncryption) Decrypt(context.Context, []byte, map[string]string) ([]
 	return nil, errors.New("encryption unavailable")
 }
 
-func serviceAccountEncryptionStore(t *testing.T) (*storageadapter.Adapter, id.ServiceID, id.ServiceID) {
-	t.Helper()
-	st, err := storageadapter.NewAdapter(&ports.StorageConfig{Backend: "memory"}, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close(context.Background()) })
-	ids := []id.ServiceID{id.NewServiceID(), id.NewServiceID()}
-	for _, serviceID := range ids {
-		require.NoError(t, st.Services().Create(context.Background(), &model.ThirdpartyOAuth2ProviderEntity{
-			ID: serviceID, DisplayName: "Service " + serviceID.String(), ClientID: id.ClientID("client-" + serviceID.String()),
-			Secret: model.NewEncryptedSecret([]byte("opaque")), IssuerURI: "https://idp.example.test",
-			Endpoints: model.OAuth2Endpoints{TokenEndpoint: "https://idp.example.test/token", AuthorizeEndpoint: "https://idp.example.test/authorize"},
-		}))
+type serviceAccountEncryptionRepo struct {
+	ports.ServiceAccountRepository
+	account *model.ServiceAccount
+}
+
+func (r *serviceAccountEncryptionRepo) Create(_ context.Context, account *model.ServiceAccount) error {
+	account.Version = 1
+	saved := *account
+	r.account = &saved
+	return nil
+}
+
+func (r *serviceAccountEncryptionRepo) Get(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+	if r.account == nil || r.account.ServiceID != serviceID || r.account.ID != accountID {
+		return nil, ports.ErrNotFound
 	}
-	return st, ids[0], ids[1]
+	return r.account, nil
+}
+
+func serviceAccountEncryptionProviders(t *testing.T) (*inMemoryProviderRepo, id.ServiceID, id.ServiceID) {
+	t.Helper()
+	providers := newInMemoryProviderRepo()
+	owner, other := id.NewServiceID(), id.NewServiceID()
+	for _, serviceID := range []id.ServiceID{owner, other} {
+		require.NoError(t, providers.Create(t.Context(), &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID}))
+	}
+	return providers, owner, other
 }
 
 func signedServiceAccountJWT(t *testing.T) string {
@@ -72,14 +84,15 @@ func TestServiceAccountCredentialIsBoundToItsService(t *testing.T) {
 	ctx := context.Background()
 	encryption, _, err := awsencryption.NewAWSEncryption("ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA=", "", 0, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
-	st, owner, other := serviceAccountEncryptionStore(t)
-	service := thirdparty.NewServiceAccountService(st.ServiceAccounts(), encryption, st.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, slog.New(slog.DiscardHandler))
+	providers, owner, other := serviceAccountEncryptionProviders(t)
+	accounts := &serviceAccountEncryptionRepo{}
+	service := thirdparty.NewServiceAccountService(accounts, encryption, providers, thirdparty.NoServiceAccountBindings{}, time.Now, slog.New(slog.DiscardHandler))
 	jwt := signedServiceAccountJWT(t)
 
 	view, err := service.Create(ctx, "ops-admin@example.com", owner, createRequest(jwt))
 	require.NoError(t, err)
 
-	stored, err := st.ServiceAccounts().Get(ctx, owner, view.Account.ID)
+	stored, err := accounts.Get(ctx, owner, view.Account.ID)
 	require.NoError(t, err)
 	ciphertext, err := stored.Credential.GetCiphertext()
 	require.NoError(t, err)
@@ -96,13 +109,12 @@ func TestServiceAccountCredentialIsBoundToItsService(t *testing.T) {
 // SR-002: without encryption nothing is stored; there is no plaintext fallback.
 func TestServiceAccountCreateWithFailingEncryptionStoresNothing(t *testing.T) {
 	ctx := context.Background()
-	st, owner, _ := serviceAccountEncryptionStore(t)
-	service := thirdparty.NewServiceAccountService(st.ServiceAccounts(), failingEncryption{}, st.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, slog.New(slog.DiscardHandler))
+	providers, owner, _ := serviceAccountEncryptionProviders(t)
+	accounts := &serviceAccountEncryptionRepo{}
+	service := thirdparty.NewServiceAccountService(accounts, failingEncryption{}, providers, thirdparty.NoServiceAccountBindings{}, time.Now, slog.New(slog.DiscardHandler))
 
 	_, err := service.Create(ctx, "ops-admin@example.com", owner, createRequest(signedServiceAccountJWT(t)))
 
 	require.Error(t, err)
-	count, err := st.ServiceAccounts().CountByService(ctx, owner)
-	require.NoError(t, err)
-	assert.Zero(t, count)
+	assert.Nil(t, accounts.account)
 }

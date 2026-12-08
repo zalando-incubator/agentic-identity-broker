@@ -29,6 +29,7 @@ var _ = Describe("Portless Redirect URI — Opaque Agent", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 		// SC-006: opaque (UUID) agent — no ClientURIs, no ClientID, explicit :3000 in redirect_uris.
 		agent = fixtures.LocalAgent()

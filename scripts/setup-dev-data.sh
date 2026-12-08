@@ -43,26 +43,42 @@ lookup_id_by_field() {
 	local endpoint="$1"
 	local field="$2"
 	local value="$3"
-	local response
-	response=$(curl -s "${ADMIN_API}/${endpoint}")
+	local response found
+	response=$(curl -s -f "${ADMIN_API}/${endpoint}") || {
+		echo -e "${RED}✗ Failed to fetch ${ADMIN_API}/${endpoint}${NC}" >&2
+		return 1
+	}
 	if command -v jq >/dev/null 2>&1; then
-		echo "$response" | jq -r --arg v "$value" '.items[] | select(.'"$field"' == $v) | .id' 2>/dev/null | head -1
+		found=$(printf '%s' "$response" | jq -r --arg f "$field" --arg v "$value" '(if type == "array" then . else (.items // []) end)[] | select(.[$f] == $v) | .id' | head -1)
 	else
 		# Fallback: requires python3 (host environments)
-		echo "$response" | python3 -c "
+		found=$(printf '%s' "$response" | python3 -c '
 import sys, json
-try:
-    data = json.load(sys.stdin)
-    for item in data.get('items', []):
-        if item.get('$field') == '$value':
-            print(item['id'])
-            sys.exit(0)
-except Exception:
-    pass
+field, value = sys.argv[1], sys.argv[2]
+data = json.load(sys.stdin)
+items = data if isinstance(data, list) else data.get("items", [])
+for item in items:
+    if isinstance(item, dict) and item.get(field) == value:
+        print(item["id"])
+        sys.exit(0)
 sys.exit(1)
-" 2>/dev/null
+' "$field" "$value" || true)
 	fi
+	if [ -z "$found" ] || [ "$found" = "null" ]; then
+		echo -e "${RED}✗ Could not resolve existing ${endpoint} record with ${field}=${value}${NC}" >&2
+		return 1
+	fi
+	printf '%s\n' "$found"
 }
+
+# Compose keeps PostgreSQL data across restarts, so the broker wrapper re-runs this
+# script against an already seeded database. Seed records have no reconcile key
+# (agents may lack client_id, display names are not unique), so seed only once.
+# Run `just compose-clean` to drop the database and seed again.
+if lookup_id_by_field "services" "client_id" "weather-api-client" >/dev/null 2>&1; then
+	echo -e "${YELLOW}✓ Development data already present; skipping seed${NC}"
+	exit 0
+fi
 
 # ==========================================
 # Step 1: Register Mock OAuth2 Service

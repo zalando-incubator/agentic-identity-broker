@@ -47,6 +47,7 @@ var _ = Describe("OAuth2 Token Endpoint E2E (User Story 2)", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).NotTo(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 		// Register a test agent in storage so the token handler can resolve
 		// the broker-internal agent UUID to the upstream client_id.

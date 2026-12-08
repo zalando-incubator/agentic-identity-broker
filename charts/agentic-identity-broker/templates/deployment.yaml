@@ -82,7 +82,7 @@ spec:
               name: {{ include "agentic-identity-broker.fullname" . }}-encryption
               key: memory-raw-key
         {{- end }}
-        {{- if eq .Values.storage.type "postgres" }}
+        {{- if or .Values.postgresql.external.enabled .Values.postgresql.operator.enabled }}
         # PostgreSQL storage configuration
         - name: IDENTITY_BROKER_STORAGE_BACKEND
           value: "postgres"

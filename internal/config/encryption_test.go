@@ -601,7 +601,10 @@ func createValidServerConfig() ports.ServerConfig {
 // Helper function to create valid StorageConfig
 func createValidStorageConfig() ports.StorageConfig {
 	return ports.StorageConfig{
-		Backend: "memory",
+		Backend: "postgres",
+		Postgres: ports.PostgresConfig{
+			ConnectionURL: "postgresql://user:pass@localhost:5432/testdb",
+		},
 		Timeouts: ports.StorageTimeouts{
 			Read:  5 * time.Duration(1e9),
 			Write: 10 * time.Duration(1e9),

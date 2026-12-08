@@ -52,7 +52,10 @@ func validTestConfig() *ports.Config {
 			},
 		},
 		Storage: ports.StorageConfig{
-			Backend: "memory",
+			Backend: "postgres",
+			Postgres: ports.PostgresConfig{
+				ConnectionURL: "postgresql://user:pass@localhost:5432/testdb",
+			},
 			Timeouts: ports.StorageTimeouts{
 				Read:  5 * time.Second,
 				Write: 10 * time.Second,

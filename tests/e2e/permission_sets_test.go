@@ -1493,6 +1493,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(psResp.StatusCode).To(Equal(http.StatusCreated))
 			regressionPSID := parsePS(psResp)["id"].(string)
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 			// Seed an SR-only agent directly into storage — no PermissionSets declared.
 			// The admin API enforces FR-019 (all SR services must be covered by a declared PS),
@@ -1513,7 +1514,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			// Seed grant directly into storage: PS entries cover only github.
 			// Bypassing the consent API avoids any dependency on validateGrantStructureWithResolved
 			// so this test remains focused purely on the token-exchange agentUsesPS guard.
-			now := time.Now()
+			now := time.Now().UTC()
 			validUntil := now.Add(1 * time.Hour)
 			srOnlyGrant := &domainstorage.UserGrant{
 				ID:         id.NewGrantID(),

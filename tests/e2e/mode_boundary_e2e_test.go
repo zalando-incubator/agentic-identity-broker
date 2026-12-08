@@ -57,6 +57,7 @@ var _ = Describe("SR-002: Mode Boundary Enforcement", func() {
 			var err error
 			testStorage, err = storageFactory.NewTestStorage()
 			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 			config := fixtures.OAuth2ConfigWithUpstream(mockUpstream.Server.URL)
 			serverFactory := bootstrap.NewServerFactory(config, logger)
@@ -148,6 +149,7 @@ var _ = Describe("SR-002: Mode Boundary Enforcement", func() {
 			var err error
 			testStorage, err = storageFactory.NewTestStorage()
 			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 			config := fixtures.LocalConfig()
 			serverFactory := bootstrap.NewServerFactory(config, logger)
@@ -248,6 +250,7 @@ var _ = Describe("FR-005: CIMD Agent UUID Rejection", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 		now := time.Now()
 		cimdAgent = &storage.Agent{

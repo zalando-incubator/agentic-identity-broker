@@ -151,6 +151,7 @@ var _ = Describe("Tool Approval API", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 		// Seed an agent for testing
 		agentID = id.NewAgentID()

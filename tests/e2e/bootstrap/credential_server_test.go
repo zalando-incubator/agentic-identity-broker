@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/storagefake"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,6 +21,7 @@ func TestCredentialServerKeepsPortsReservedUntilClose(t *testing.T) {
 		Principal: fixtures.DefaultPrincipal().String(),
 	})
 	require.NoError(t, err)
+	server.storage = storagefake.New()
 	t.Cleanup(server.Close)
 
 	addresses := make([]string, 0, 2)

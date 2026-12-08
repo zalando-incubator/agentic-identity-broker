@@ -61,8 +61,8 @@ var _ = Describe("CIMD Full Browser Authorization Flow", func() {
 			UpdatedAt:      now,
 			PermissionSets: fixtures.DefaultPermissionSets(),
 		}
-		Expect(GetTestStorage().Agents().Create(ctx, cimdAgent)).To(Succeed())
 		Expect(fixtures.SeedDefaultConsentData(ctx, GetTestStorage(), id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
+		Expect(GetTestStorage().Agents().Create(ctx, cimdAgent)).To(Succeed())
 
 		// 4. Build a CIMD-enabled app server with URL alignment so the OAuth2 service's
 		// consent redirect URL matches the actual httptest server port.
@@ -198,8 +198,8 @@ var _ = Describe("CIMD Loopback Warning Browser Flow", func() {
 			UpdatedAt:      now,
 			PermissionSets: fixtures.DefaultPermissionSets(),
 		}
-		Expect(GetTestStorage().Agents().Create(ctx, cimdAgent)).To(Succeed())
 		Expect(fixtures.SeedDefaultConsentData(ctx, GetTestStorage(), id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
+		Expect(GetTestStorage().Agents().Create(ctx, cimdAgent)).To(Succeed())
 
 		config := fixtures.OAuth2ConfigWithCIMD(GetMockUpstream().Server.URL)
 		sf := bootstrap.NewServerFactory(config, GetLogger())

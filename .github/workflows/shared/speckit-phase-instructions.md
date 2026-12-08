@@ -204,9 +204,9 @@ guidance. It cannot remove or skip tasks, change scope, or reduce validation.
 The workflow runs `just install-tools` before this session, including browsers
 and their system dependencies. Run it again only when the feature changes tool
 versions. The sandbox has no root access, so a missing system dependency is a
-blocker to report, not something to work around. Run `just check`, the
-smallest matching `just` test suites, and the feature's complete E2E
-acceptance journeys. When the feature requires the full verification gate,
+blocker to report, not something to work around. Run `just check` and the
+smallest matching container-free `just` test suites. When the feature
+requires the full verification gate,
 run every recipe of `just verify` that needs no container. In place of
 `just security`, run `bash "$SECURITY_SCAN_SCRIPT" .` from the repository
 root: the workflow prepared the default branch's scan with prebuilt scanners
@@ -216,7 +216,8 @@ When tasks call for follow-up issues, follow the follow-up issue rules
 below and reference each issue in the tasks it covers.
 
 The sandbox has no Docker, by design. Do not run or try to enable
-container-backed suites, such as `just test-integration-infra` and
+container-backed suites, such as `just test-integration-infra`,
+`just test-e2e-backend`, `just test-e2e-frontend`, and
 `just test-e2e-docker`, and never report their absence as a blocker. The
 container tests run them on the pushed commit after a completed phase, and a
 failure starts a repair run with their reports. Write container-backed tests
