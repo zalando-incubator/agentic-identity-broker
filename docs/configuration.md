@@ -1875,7 +1875,9 @@ plugins, `persist: true`, `file://` resources, service `tls`, `client_tls`,
 `client_assertion_path`, signing keys, `web_identity_credentials`, `profile_credentials`,
 `sso_credentials`). The cloud credential forms that read no file (`environment_credentials`,
 `metadata_credentials`, `assume_role_credentials`, `gcp_metadata`, `azure_managed_identity`)
-are accepted. An ExtProc bootstrap works only if it uses this subset; copy only `services`,
+are accepted. `metadata_credentials`, including inside a nested `aws_signing`, is rejected when
+both `AWS_CONTAINER_CREDENTIALS_FULL_URI` and `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` are set,
+because OPA would then read the container authorization token from that file. An ExtProc bootstrap works only if it uses this subset; copy only `services`,
 `bundles`, `keys`, and `labels`.
 
 The `aib_bearer_token_file` credential plugin reads the bundle token from its file before every
