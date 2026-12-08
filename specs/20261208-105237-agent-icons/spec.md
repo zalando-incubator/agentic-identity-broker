@@ -12,6 +12,15 @@
 >
 > Operators must be able to set an optional svg document for each agent through the Admin API. The UI must show the icon beside the agent name instead of the default initial placeholder. If no icon is set or the image cannot load, the UI must show the existing fallback.
 
+## Clarifications
+
+### Session 2026-12-08
+
+- Q: When an existing Agent definition omits the icon, should ID-addressed updates and External-ID reconciliation preserve or clear the stored artwork? → A: (Proposed) Preserve the stored icon in both operations; omission on creation creates no icon, explicit null removes it, and an otherwise unchanged reconciliation remains a no-op, including on replay.
+  - Rationale: Aligns with existing service-icon semantics in `20261119-211813-service-icons-image-mode`, avoids accidental artwork loss from older writers, and gives both Agent update paths one consistent policy. FR-003, Scenario 1.6, and Journey 1 now define omission and replay behavior; no unrelated Agent field policy changes.
+  - Alternative: Clear the stored icon on omission in both operations, treating it like most optional Agent full-definition fields; older writers would remove configured artwork.
+  - Alternative: Preserve on ID-addressed updates but clear on reconciliation, allowing reconciliation to own the full artwork state at the cost of different omission rules between write paths.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Give an agent a recognizable icon (Priority: P1)
@@ -29,6 +38,7 @@ An operator assigns SVG artwork to an Agent through the Admin API. People review
 3. **Given** a tool approval for an Agent with an icon, **When** its authorized reviewer opens the approval detail, **Then** the requesting Agent's icon appears beside its name and the approval's status, arguments, and decision controls are unchanged. *(Scenario 1.3)*
 4. **Given** two Agents with different icons, **When** an operator replaces only the first Agent's icon and users load fresh data, **Then** the first shows the replacement throughout the in-scope identity blocks and the second retains its own icon. *(Scenario 1.4)*
 5. **Given** an Agent identified by External ID, **When** an operator reconciles its definition with an explicit icon and then replays that same definition, **Then** the Agent keeps its UUID and icon, and the replay preserves the existing reconciliation no-op behavior. *(Scenario 1.5)*
+6. **Given** an Agent with a configured icon, **When** an operator submits an otherwise identical definition omitting the icon through an ID-addressed update and then through External-ID reconciliation and its replay, **Then** every response and subsequent read retains the exact icon, and both reconciliation calls perform no write or mutation audit and preserve stored timestamps; fresh user-facing data still shows the same artwork. *(Scenario 1.6)*
 
 ---
 
@@ -42,7 +52,7 @@ Users can still identify and manage an Agent when it has no icon, when the opera
 
 **Acceptance Scenarios**:
 
-1. **Given** an Agent created without an icon or an existing Agent never assigned one, **When** a user opens an in-scope identity block, **Then** it shows its existing initial fallback and name. *(Scenario 2.1)*
+1. **Given** an Agent created without an icon through Admin creation or the creation branch of External-ID reconciliation (with the icon omitted or explicitly null), or an existing Agent never assigned one, **When** a user opens an in-scope identity block, **Then** it shows its existing initial fallback and name. *(Scenario 2.1)*
 2. **Given** an Agent with a configured icon, **When** its image load fails, **Then** the identity block shows its existing fallback rather than a broken-image indicator, and the user can continue the page's normal actions. *(Scenario 2.2)*
 3. **Given** an Agent whose icon previously failed to load, **When** an operator replaces it with a working icon and the user loads fresh data, **Then** the new artwork is displayed; the earlier image error does not permanently suppress it. *(Scenario 2.3)*
 4. **Given** an Agent with a configured icon, **When** an operator explicitly removes it and the user loads fresh data, **Then** all in-scope identity blocks return to their existing fallback without stale artwork. *(Scenario 2.4)*
@@ -73,7 +83,7 @@ Operators receive clear refusals for invalid artwork, and users can view accepte
 - Existing Agent names, including their current fallback rules, remain authoritative. Icons are decorative and never the only identification.
 - Existing data caches may retain an earlier image until refreshed; this feature does not introduce live push or change cache lifetimes.
 - Existing optional logo URL fields are not an alternative way to write the new SVG document. Their precedence is stated under Assumptions.
-- Omission on an update or reconciliation is the unresolved question in FR-003; explicit replacement and removal do not depend on its answer.
+- Omitting the icon preserves stored artwork on ID-addressed updates and existing-Agent reconciliation; omission or null on creation leaves the icon absent. An otherwise identical reconciliation with an omitted icon, including its replay, is a no-op. Explicit null removes artwork; replaying that removal with no other effective change is also a reconciliation no-op.
 
 ## Concrete Example Journeys *(mandatory)*
 
@@ -81,7 +91,7 @@ All values are synthetic. **Mira** operates the Admin API behind its existing ad
 
 The HTTP examples retain the existing Agent routes and required definition fields. `icon_svg` is a **proposed additive contract**, not an already-supported Agent field or an approved API decision. Planning must document and obtain approval for the final Admin and end-user contracts before implementation. JSON examples below are complete minimal representations for this example Agent; they do not prescribe how end-user projections are named. This feature adds no deployment configuration and does not issue tokens.
 
-### Journey 1 — Mira sets artwork and Alice recognizes the Agent (User Story 1, Scenarios 1.1–1.5)
+### Journey 1 — Mira sets artwork and Alice recognizes the Agent (User Story 1, Scenarios 1.1–1.6)
 
 **Step 1 — Before customization:** Alice opens `/delegations` and sees the existing initial beside Research Assistant.
 
@@ -180,7 +190,64 @@ window "Tool approval - configured icon":
 
 **Step 6 — Mira replaces the square with a circle:** She repeats Step 2 with `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>`. After fresh data, the same Agent shows the circle on all three surfaces. A separate Agent, Data Analyst, retains its own icon.
 
-**Observable result**: Mira manages one Agent's artwork through its definition, and Alice recognizes that Agent across delegation and approval views. The icon neither changes Agent identity nor grants permissions.
+**Step 7 — Mira's older writer omits the icon (Scenario 1.6):** With the circle stored, Mira sends the otherwise identical definition without `icon_svg`:
+
+```http
+PUT /api/agents/550e8400-e29b-41d4-a716-446655440000 HTTP/1.1
+Host: admin.broker.example.com
+Content-Type: application/json
+
+{
+  "display_name": "Research Assistant",
+  "description": "Helps with academic research",
+  "permission_sets": []
+}
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "display_name": "Research Assistant",
+  "description": "Helps with academic research",
+  "permission_sets": [],
+  "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+  "created_at": "2026-12-01T10:00:00Z",
+  "updated_at": "2026-12-08T11:05:00Z"
+}
+```
+
+The ID-addressed update retains its existing timestamp behavior; this feature adds no no-op guarantee to that operation. In a separate reconciliation variant, start with the same circle and timestamps, but with External ID `registry:research-assistant` already set on this Agent. Mira submits the same omitted-icon definition:
+
+```http
+PUT /api/agents?external_id=registry%3Aresearch-assistant HTTP/1.1
+Host: admin.broker.example.com
+Content-Type: application/json
+
+{
+  "display_name": "Research Assistant",
+  "description": "Helps with academic research",
+  "permission_sets": []
+}
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "external_id": "registry:research-assistant",
+  "display_name": "Research Assistant",
+  "description": "Helps with academic research",
+  "permission_sets": [],
+  "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+  "created_at": "2026-12-01T10:00:00Z",
+  "updated_at": "2026-12-08T11:05:00Z"
+}
+```
+
+Mira replays this reconciliation without an intervening change and receives the same representation and timestamps. Both reconciliation calls are no-ops with no write or mutation audit. Alice reloads all three identity surfaces and still sees the circle. If reconciliation instead creates a previously absent Agent, omission creates no icon (Scenario 2.1).
+
+**Observable result**: Mira manages one Agent's artwork through its definition, and Alice recognizes that Agent across delegation and approval views. Older writers do not erase artwork by omitting the member. The icon neither changes Agent identity nor grants permissions.
 
 ### Journey 2 — Artwork fails, is replaced, and is removed (User Story 2, Scenarios 2.1–2.4)
 
@@ -280,7 +347,7 @@ The fixed error wording is illustrative pending API design. The submitted URL is
 
 - **FR-001**: Operators MUST be able to supply one optional SVG document for each Agent through the existing Admin create, ID-addressed update, and External-ID reconciliation operations. A document belongs only to its Agent; no shared asset catalogue is introduced.
 - **FR-002**: Operators MUST be able to replace a configured icon and explicitly remove it. Creation without an icon MUST continue to succeed. Removing an icon MUST NOT remove the Agent or alter its permissions, grants, or approvals.
-- **FR-003**: [NEEDS CLARIFICATION: When the icon member is omitted on an existing-Agent ID-addressed PUT or External-ID reconciliation, should the stored icon be preserved (as with service icons), cleared (as with most Agent optional fields), or follow different policies for the two operations?] The answer MUST define both operations and their replay behavior before planning finalizes the contract.
+- **FR-003**: Omitting the icon member on an existing-Agent ID-addressed PUT or External-ID reconciliation MUST preserve the stored icon exactly. Omission or explicit null on creation, including reconciliation's creation branch, MUST create no icon. An otherwise identical reconciliation with an omitted member MUST be a no-op, including replay: no write or mutation audit, with stored timestamps preserved. Replaying explicit removal with no other effective change MUST likewise be a reconciliation no-op. ID-addressed updates retain their existing timestamp and mutation behavior. This additive icon policy MUST NOT change any other field's omission rules.
 - **FR-004**: Accepted icon source MUST persist with the Agent and be returned unchanged on Admin create, update, reconcile, detail, and list representations. An absent icon MUST be omitted from response representations. Explicit null MUST mean removal on writes; clients MUST tolerate absent or null source on reads.
 - **FR-005**: The UI MUST display successfully loaded configured artwork beside the Agent name instead of the existing initial placeholder in the delegation overview card, Agent grant/consent detail identity header, and requesting-Agent identity block on tool-approval detail. This feature MUST NOT add icons beside every textual Agent reference where no identity placeholder exists today.
 - **FR-006**: Each in-scope identity block MUST retain its existing fallback when no icon is set or its image fails to load. Agent names and page actions MUST remain available regardless of image success. A changed source MUST get a new opportunity to load after a previous failure.
@@ -361,4 +428,4 @@ erDiagram
 - No new deployment settings, feature flag, cache lifetime, image hosting service, or client-side artwork editor is needed.
 - Artwork is not a verification badge or proof of Agent authenticity. Existing trusted names, identity resolution, delegation checks, and approval security remain authoritative.
 - Binding references are `047-unique-agent-external-id-reconcile`, `20261127-130441-object-labels-annotations` (icons are not labels/annotations), and `20261119-211813-service-icons-image-mode` (existing artwork boundary). This specification grants no API or architecture approval.
-- The omitted-member update policy in FR-003 is intentionally unresolved for the separate clarification phase. All explicit set, replace, remove, display, and fallback examples are independent of that choice.
+- The omitted-member policy in FR-003 follows the proposed clarification above: preserve on both existing-Agent write paths, and no icon on either creation path. It requires the maintainer's acceptance of that clarification; this document does not record an approval.
