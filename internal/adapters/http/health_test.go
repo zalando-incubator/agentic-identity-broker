@@ -87,7 +87,7 @@ func TestServerServe_HealthRouteRemainsReachableWithRootSPA(t *testing.T) {
 
 	url := "http://" + listener.Addr().String() + "/health"
 	require.Eventually(t, func() bool {
-		response, err := http.Get(url)
+		response, err := getWithoutKeepAlive(url)
 		if err != nil {
 			return false
 		}
@@ -154,7 +154,7 @@ func TestServerServe_ReadyRouteRemainsReachableWithRootSPA(t *testing.T) {
 
 	url := "http://" + listener.Addr().String() + "/ready"
 	require.Eventually(t, func() bool {
-		response, err := http.Get(url)
+		response, err := getWithoutKeepAlive(url)
 		if err != nil {
 			return false
 		}
@@ -175,18 +175,25 @@ func TestServerServe_NoReadyRouteWithoutAReadinessGate(t *testing.T) {
 
 	base := "http://" + listener.Addr().String()
 	require.Eventually(t, func() bool {
-		response, err := http.Get(base + "/health")
+		response, err := getWithoutKeepAlive(base + "/health")
 		if err != nil {
 			return false
 		}
 		_ = response.Body.Close()
 		return response.StatusCode == http.StatusOK
 	}, time.Second, 10*time.Millisecond)
-	response, err := http.Get(base + "/ready")
+	response, err := getWithoutKeepAlive(base + "/ready")
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())
 	require.Equal(t, http.StatusNotFound, response.StatusCode)
 
 	require.NoError(t, server.Shutdown(context.Background(), time.Second))
 	require.NoError(t, <-serveErr)
+}
+
+// getWithoutKeepAlive leaves no idle or unused connection behind: http.Server.Shutdown waits up to
+// five seconds for a connection that has not sent a request, which outlasts these tests' deadline.
+func getWithoutKeepAlive(url string) (*http.Response, error) {
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	return client.Get(url)
 }
