@@ -48,6 +48,7 @@ var _ = Describe("US2: Hybrid Mode Agent Coexistence", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 		config := fixtures.HybridConfig(mockUpstream.Server.URL)
 		serverFactory := bootstrap.NewServerFactory(config, logger)
@@ -185,6 +186,7 @@ var _ = Describe("US2+US3: Hybrid Mode with CIMD", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 		config := fixtures.HybridConfigWithCIMD(mockUpstream.Server.URL)
 		serverFactory := bootstrap.NewServerFactory(config, logger)
@@ -390,11 +392,11 @@ var _ = Describe("US2: Hybrid Mode — Local Agent Full Authorization Code Journ
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 
 		agent = fixtures.LocalAgent()
 		agent.RedirectURIs = []string{localAgentRedirectURI}
 		Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
-		Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 
 		config := fixtures.HybridConfig(mockUpstream.Server.URL)
 		serverFactory := bootstrap.NewServerFactory(config, logger)
@@ -598,6 +600,7 @@ var _ = Describe("US2: Hybrid Mode — Proxy Agent Full Authorization Code Journ
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 
 		now := time.Now()
 		proxyAgent = &storage.Agent{
@@ -611,7 +614,6 @@ var _ = Describe("US2: Hybrid Mode — Proxy Agent Full Authorization Code Journ
 			PermissionSets: fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(context.Background(), proxyAgent)).To(Succeed())
-		Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 
 		config := fixtures.HybridConfig(mockUpstream.Server.URL)
 		serverFactory := bootstrap.NewServerFactory(config, logger)

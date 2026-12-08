@@ -20,7 +20,9 @@ server:
       preauth:
         principal_header_name: X-Remote-User
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: "postgresql://broker:broker@localhost:5432/broker?sslmode=disable"
 encryption:
   memory:
     raw_key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

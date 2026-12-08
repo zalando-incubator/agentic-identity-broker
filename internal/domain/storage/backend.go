@@ -8,13 +8,7 @@ package storage
 type StorageBackend string
 
 const (
-	// BackendMemory: In-memory storage using Go maps
-	// Use case: Development, testing, zero-configuration
-	// Characteristics: Instant initialization, no persistence, thread-safe with sync.RWMutex
-	BackendMemory StorageBackend = "memory"
-
 	// BackendPostgres: PostgreSQL database
-	// Use case: Production workloads
 	// Characteristics: Durable, connection pooling, schema versioning, TLS support
 	BackendPostgres StorageBackend = "postgres"
 )

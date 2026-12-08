@@ -1,3 +1,5 @@
+//go:build integration
+
 package storage
 
 import (
@@ -5,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -101,11 +102,5 @@ func runRefreshTokenSessionConsentContract(t *testing.T, newRepository func(*tes
 		got, err = repo.FindBySignature(ctx, session.Signature)
 		require.NoError(t, err)
 		assert.Nil(t, got.GrantID)
-	})
-}
-
-func TestRefreshTokenSessionStoreConsent(t *testing.T) {
-	runRefreshTokenSessionConsentContract(t, func(t *testing.T) (ports.RefreshTokenSessionRepository, id.AgentID, id.AgentID) {
-		return memory.NewRefreshTokenSessionStore(), id.NewAgentID(), id.NewAgentID()
 	})
 }

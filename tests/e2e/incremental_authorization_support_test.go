@@ -80,9 +80,10 @@ func newIncrementalJourney(mode string, configure func(*incrementalJourney)) *in
 	}
 
 	var err error
-	journey.store, err = bootstrap.NewStorageFactory(logger).NewTestStorage()
+	storageFactory := bootstrap.NewStorageFactory(logger)
+	journey.store, err = storageFactory.NewTestStorage()
 	Expect(err).NotTo(HaveOccurred())
-	DeferCleanup(func() { Expect(journey.store.Close(context.Background())).To(Succeed()) })
+	DeferCleanup(func() { Expect(storageFactory.CloseStorage(journey.store)).To(Succeed()) })
 	ctx := context.Background()
 	journey.cast, err = fixtures.SeedIncrementalCast(ctx, journey.store, journey.principal, journey.provider.URL())
 	Expect(err).NotTo(HaveOccurred())

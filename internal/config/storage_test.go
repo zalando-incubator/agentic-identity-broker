@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestStorageConfigValidation_Memory(t *testing.T) {
+func TestStorageConfigValidation_MemoryRejected(t *testing.T) {
 	config := &ports.StorageConfig{
 		Backend: "memory",
 		Timeouts: ports.StorageTimeouts{
@@ -20,7 +20,11 @@ func TestStorageConfigValidation_Memory(t *testing.T) {
 	}
 
 	err := validateStorageConfig(config)
-	assert.NoError(t, err)
+	require.Error(t, err)
+	var configErr *domconfig.ConfigError
+	require.ErrorAs(t, err, &configErr)
+	assert.Equal(t, "storage.backend", configErr.Field)
+	assert.Contains(t, err.Error(), "in-memory storage backend has been removed")
 }
 
 func TestStorageConfigValidation_Postgres(t *testing.T) {
@@ -54,7 +58,10 @@ func TestStorageConfigValidation_InvalidBackend(t *testing.T) {
 
 func TestStorageConfigValidation_InvalidReadTimeout(t *testing.T) {
 	config := &ports.StorageConfig{
-		Backend: "memory",
+		Backend: "postgres",
+		Postgres: ports.PostgresConfig{
+			ConnectionURL: "postgresql://user:pass@localhost:5432/testdb",
+		},
 		Timeouts: ports.StorageTimeouts{
 			Read:  0, // Invalid: zero duration
 			Write: 10 * time.Second,
@@ -67,7 +74,10 @@ func TestStorageConfigValidation_InvalidReadTimeout(t *testing.T) {
 
 func TestStorageConfigValidation_InvalidWriteTimeout(t *testing.T) {
 	config := &ports.StorageConfig{
-		Backend: "memory",
+		Backend: "postgres",
+		Postgres: ports.PostgresConfig{
+			ConnectionURL: "postgresql://user:pass@localhost:5432/testdb",
+		},
 		Timeouts: ports.StorageTimeouts{
 			Read:  5 * time.Second,
 			Write: 0, // Invalid: zero duration

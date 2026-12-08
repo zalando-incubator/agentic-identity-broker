@@ -45,9 +45,9 @@ just test-e2e
 just test-e2e-coverage
 ```
 
+Backend functional and browser E2E recipes require Docker for the shared PostgreSQL container even when the `docker` label is excluded.
 Backend functional recipes exclude the `performance` and `docker` labels and build frontend assets first.
-The Docker-tagged backend recipe starts Agentgateway for the policy scenario and PostgreSQL for the ledger scenarios.
-The ledger scenarios require Docker. See [the E2E test instructions](AGENTS.md#running-e2e-tests).
+The Docker-tagged backend recipe also starts Agentgateway for the policy scenario and runs the ledger scenarios. See [the E2E test instructions](AGENTS.md#running-e2e-tests).
 `AGENTGATEWAY_IMAGE` overrides its pinned image.
 The backend coverage recipe writes `coverage/e2e-backend.html`. It does not open a browser.
 The [recipes](../../justfile) define both behaviors.
@@ -74,7 +74,7 @@ Use these source locations instead of copied helper signatures:
 
 | Layer | Source and purpose |
 |---|---|
-| Suite lifecycle | [e2e_suite_test.go](e2e_suite_test.go): shared upstream setup and shutdown |
+| Suite lifecycle | [e2e_suite_test.go](e2e_suite_test.go): shared PostgreSQL container and upstream setup/shutdown |
 | Application bootstrap | [server_factory.go](bootstrap/server_factory.go): production application builder |
 | HTTP servers | [test_server.go](bootstrap/test_server.go): end-user and admin servers, requests, and URL-aware builder |
 | Storage | [storage.go](bootstrap/storage.go): storage factory and lifecycle |

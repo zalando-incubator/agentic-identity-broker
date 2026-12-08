@@ -122,8 +122,7 @@ adapters/
   jwtauth/         JWT authenticator
   policy/opa/      Shared impersonation OPA engine and broker-admitted policy revisions
   storage/
-    factory.go     Backend selection from configuration
-    memory/        In-memory storage
+    factory.go     PostgreSQL storage adapter factory
     postgres/      PostgreSQL storage with sqlx and pgx v5
   telemetry/       OpenTelemetry provider and slog handlers (context, principal policy, fan-out)
 
@@ -182,13 +181,11 @@ Read `coding-standards/OPENTELEMETRY.md` before you add or change a span or metr
 
   | Domain package | Tests may import |
   |---|---|
-  | `consent/` | `adapters/storage/memory` |
-  | `oauth2server/` | `adapters/storage/memory`, except in `strategies_test.go` |
-  | `oauth2session/` | `adapters/storage/memory`, `adapters/credentialfile`, `testutil` |
-  | `thirdparty/` | `adapters/storage/memory`, `testutil` |
+  | `oauth2session/` | `adapters/credentialfile`, `testutil` |
+  | `thirdparty/` | `testutil` |
   | `tokenexchange/` | `adapters/credentialfile` |
 
-  These tests use the in-memory repositories as stateful stores, the credential-file reader for its read failures, and `testutil.NewTestEncryptionAdapter` for real AES-256-GCM encryption roundtrips.
+  These tests use the credential-file reader for its read failures and `testutil.NewTestEncryptionAdapter` for real AES-256-GCM encryption roundtrips.
   A local double would copy that behavior. Do not add another exception.
   When you replace an exception with local port doubles, remove it from this table and from the `domain-tests-<package>` rule in `.golangci.yml`.
 - Put `_test.go` files beside the package. Use the existing package convention.

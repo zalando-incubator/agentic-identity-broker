@@ -78,16 +78,16 @@ func newTrustAnchorEnv() *trustAnchorEnv {
 	Expect(err).ToNot(HaveOccurred())
 
 	ctx := context.Background()
-	e.agent = fixtures.LocalAgent()
-	e.agent.RedirectURIs = []string{localAgentCallback}
-	Expect(e.storage.Agents().Create(ctx, e.agent)).To(Succeed())
-
 	github := fixtures.GitHubService()
 	github.Endpoints.TokenEndpoint = e.upstream.URL() + "/oauth/token"
 	github.Endpoints.AuthorizeEndpoint = e.upstream.URL() + "/oauth/authorize"
 	Expect(e.storage.Services().Create(ctx, github)).To(Succeed())
 	e.githubServiceID = github.ID.String()
 	Expect(fixtures.SeedPlaceholderGrantData(ctx, e.storage, github.ID)).To(Succeed())
+	e.agent = fixtures.LocalAgent()
+	e.agent.RedirectURIs = []string{localAgentCallback}
+	Expect(e.storage.Agents().Create(ctx, e.agent)).To(Succeed())
+
 	grant := fixtures.ActiveGrant(e.principal, e.agent.ID.String(), github.ID.String(), []string{"repo", "user"})
 	Expect(e.storage.UserGrants().Create(ctx, grant)).To(Succeed())
 	Expect(e.storage.UserSessions().Create(ctx, fixtures.GitHubSessionForPrincipal(e.principal))).To(Succeed())
@@ -95,6 +95,9 @@ func newTrustAnchorEnv() *trustAnchorEnv {
 }
 
 func (e *trustAnchorEnv) close() {
+	if e == nil {
+		return
+	}
 	for _, server := range []*bootstrap.TestServer{e.adminServer, e.enduserServer} {
 		if server != nil {
 			server.CloseListener()

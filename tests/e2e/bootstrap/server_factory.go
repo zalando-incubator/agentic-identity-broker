@@ -68,7 +68,7 @@ func NewServerFactory(config *ports.Config, logger *slog.Logger) *ServerFactory 
 // This method wraps production app.Builder following builder pattern exactly.
 //
 // Parameters:
-//   - storage: Storage adapter (PRODUCTION memory or postgres adapter)
+//   - storage: Storage adapter implementing app.Storage
 //
 // Returns:
 //   - *app.App: Fully-wired application with all services initialized
@@ -88,10 +88,31 @@ func NewServerFactory(config *ports.Config, logger *slog.Logger) *ServerFactory 
 //	app, err := factory.BuildApp(storage)
 //	require.NoError(t, err)
 //	// app is ready to pass to TestServer
-func (f *ServerFactory) BuildApp(storage interface{}) (*app.App, error) {
-	// Validate inputs
+func (f *ServerFactory) resolvedConfig(storage app.Storage) *ports.Config {
+	cfg := *f.config
+	if adapter, ok := storage.(*storageadapter.Adapter); ok {
+		if connURL := ConnectionURLForStorage(adapter); connURL != "" {
+			cfg.Storage.Backend = "postgres"
+			cfg.Storage.Postgres.ConnectionURL = connURL
+		}
+	}
+	return &cfg
+}
+
+func asAppStorage(storage interface{}) (app.Storage, error) {
 	if storage == nil {
 		return nil, fmt.Errorf("storage adapter is required")
+	}
+	if s, ok := storage.(app.Storage); ok {
+		return s, nil
+	}
+	return nil, fmt.Errorf("storage must implement app.Storage")
+}
+
+func (f *ServerFactory) BuildApp(storage interface{}) (*app.App, error) {
+	appStorage, err := asAppStorage(storage)
+	if err != nil {
+		return nil, err
 	}
 
 	if f.config == nil {
@@ -105,16 +126,10 @@ func (f *ServerFactory) BuildApp(storage interface{}) (*app.App, error) {
 	// Create production app.Builder (no custom DI)
 	builder := app.NewBuilder()
 
-	// Storage must be *storageadapter.Adapter from production
-	storageAdapter, ok := storage.(*storageadapter.Adapter)
-	if !ok {
-		return nil, fmt.Errorf("storage must be *storageadapter.Adapter")
-	}
-
 	// Configure with production pattern (using builder methods)
 	builder.
-		WithConfig(f.config).
-		WithStorage(storageAdapter).
+		WithConfig(f.resolvedConfig(appStorage)).
+		WithStorage(appStorage).
 		WithLogger(f.logger).
 		WithStaticWebResourcesPath(webDistPath())
 
@@ -126,8 +141,9 @@ func (f *ServerFactory) BuildApp(storage interface{}) (*app.App, error) {
 // The TracerProvider is registered as the global OTel provider and used to
 // capture spans emitted during tests.
 func (f *ServerFactory) BuildAppWithTracerProvider(storage interface{}, tp *sdktrace.TracerProvider) (*app.App, error) {
-	if storage == nil {
-		return nil, fmt.Errorf("storage adapter is required")
+	appStorage, err := asAppStorage(storage)
+	if err != nil {
+		return nil, err
 	}
 	if f.config == nil {
 		return nil, fmt.Errorf("factory config is required")
@@ -136,14 +152,9 @@ func (f *ServerFactory) BuildAppWithTracerProvider(storage interface{}, tp *sdkt
 		return nil, fmt.Errorf("factory logger is required")
 	}
 
-	storageAdapter, ok := storage.(*storageadapter.Adapter)
-	if !ok {
-		return nil, fmt.Errorf("storage must be *storageadapter.Adapter")
-	}
-
 	return app.NewBuilder().
-		WithConfig(f.config).
-		WithStorage(storageAdapter).
+		WithConfig(f.resolvedConfig(appStorage)).
+		WithStorage(appStorage).
 		WithLogger(f.logger).
 		WithStaticWebResourcesPath(webDistPath()).
 		WithTracerProvider(tp).
@@ -159,8 +170,9 @@ func (f *ServerFactory) BuildAppWithCIMDFetcher(storage interface{}, cimdFetcher
 
 // BuildAppWithCIMDFetchers creates an application with separately injected CIMD document and key-set fetchers.
 func (f *ServerFactory) BuildAppWithCIMDFetchers(storage interface{}, documentFetcher, keySetFetcher ports.CIMDFetcher) (*app.App, error) {
-	if storage == nil {
-		return nil, fmt.Errorf("storage adapter is required")
+	appStorage, err := asAppStorage(storage)
+	if err != nil {
+		return nil, err
 	}
 	if f.config == nil {
 		return nil, fmt.Errorf("factory config is required")
@@ -169,14 +181,9 @@ func (f *ServerFactory) BuildAppWithCIMDFetchers(storage interface{}, documentFe
 		return nil, fmt.Errorf("factory logger is required")
 	}
 
-	storageAdapter, ok := storage.(*storageadapter.Adapter)
-	if !ok {
-		return nil, fmt.Errorf("storage must be *storageadapter.Adapter")
-	}
-
 	return app.NewBuilder().
-		WithConfig(f.config).
-		WithStorage(storageAdapter).
+		WithConfig(f.resolvedConfig(appStorage)).
+		WithStorage(appStorage).
 		WithLogger(f.logger).
 		WithStaticWebResourcesPath(webDistPath()).
 		WithCIMDFetcher(documentFetcher).

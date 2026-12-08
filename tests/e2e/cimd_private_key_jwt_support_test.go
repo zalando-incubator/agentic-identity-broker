@@ -140,11 +140,11 @@ func newCIMDPrivateKeyJWTFixtureWithKeySetSettings(useProduction bool, minRefetc
 		UpdatedAt:      now,
 		PermissionSets: fixtures.DefaultPermissionSets(),
 	}
-	if err := fixture.storage.Agents().Create(context.Background(), fixture.agent); err != nil {
-		return nil, fmt.Errorf("create CIMD test agent: %w", err)
-	}
 	if err := fixtures.SeedDefaultConsentData(context.Background(), fixture.storage, id.Principal(fixtures.DefaultPrincipal().String())); err != nil {
 		return nil, fmt.Errorf("seed consent data: %w", err)
+	}
+	if err := fixture.storage.Agents().Create(context.Background(), fixture.agent); err != nil {
+		return nil, fmt.Errorf("create CIMD test agent: %w", err)
 	}
 
 	config := fixtures.OAuth2ConfigWithCIMD("")

@@ -30,6 +30,18 @@ func newTestService(t *testing.T) *TokenService {
 	return New(key)
 }
 
+// tamperTag flips a full-data base64url character in the GCM tag (not the final
+// character, whose low 4 bits are ignored by non-strict base64url decoding).
+func tamperTag(token string) string {
+	tampered := []byte(token)
+	if tampered[len(tampered)-2] == 'A' {
+		tampered[len(tampered)-2] = 'B'
+	} else {
+		tampered[len(tampered)-2] = 'A'
+	}
+	return string(tampered)
+}
+
 func TestTokenService_RoundTrip(t *testing.T) {
 	svc := newTestService(t)
 	original := testClaims{Subject: "user@example.com", Value: 42}
@@ -49,7 +61,7 @@ func TestTokenService_TamperedToken(t *testing.T) {
 	token, err := svc.Encrypt(testClaims{Subject: "user@example.com"})
 	require.NoError(t, err)
 
-	tampered := token[:len(token)-4] + "XXXX"
+	tampered := tamperTag(token)
 	var decoded testClaims
 	err = svc.Decrypt(tampered, &decoded)
 	require.Error(t, err)
@@ -86,7 +98,7 @@ func TestTokenService_DecryptAndValidate(t *testing.T) {
 	t.Run("tampered token returns error", func(t *testing.T) {
 		token, err := svc.Encrypt(expirableClaims{Subject: "user@example.com"})
 		require.NoError(t, err)
-		tampered := token[:len(token)-4] + "XXXX"
+		tampered := tamperTag(token)
 		var decoded expirableClaims
 		err = svc.DecryptAndValidate(tampered, &decoded)
 		require.Error(t, err)

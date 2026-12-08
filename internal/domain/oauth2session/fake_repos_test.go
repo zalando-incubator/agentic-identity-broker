@@ -1,0 +1,231 @@
+package oauth2session_test
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"sync"
+	"sync/atomic"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+)
+
+// Embedded ports leave unrelated methods unavailable in these fixtures.
+type testProviderRepository struct {
+	ports.ThirdpartyOAuth2ProviderRepository
+	ports.ThirdpartyOAuth2ProviderCanonicalIDRepository
+	mu        sync.RWMutex
+	providers map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
+}
+
+func (r *testProviderRepository) Create(_ context.Context, provider *model.ThirdpartyOAuth2ProviderEntity) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.providers[provider.ID] != nil {
+		return storage.NewStorageError("Create", storage.ErrorKindConflict, nil, "provider already exists")
+	}
+	if err := provider.ValidateStoredClientAuthentication(); err != nil {
+		return err
+	}
+	if r.providers == nil {
+		r.providers = make(map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity)
+	}
+	provider.Version = 1
+	if provider.CredentialSource == "" {
+		provider.CredentialSource = model.CredentialSourceStored
+	}
+	r.providers[provider.ID] = storedTestProvider(provider)
+	return nil
+}
+
+func (r *testProviderRepository) Get(_ context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if provider := r.providers[serviceID]; provider != nil {
+		return provider.Copy(), nil
+	}
+	return nil, storage.NewStorageError("Get", storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
+}
+
+func (r *testProviderRepository) GetByIDs(_ context.Context, ids []id.ServiceID) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	seen := make(map[id.ServiceID]bool, len(ids))
+	var providers []*model.ThirdpartyOAuth2ProviderEntity
+	for _, serviceID := range ids {
+		if provider := r.providers[serviceID]; provider != nil && !seen[serviceID] {
+			providers = append(providers, provider.Copy())
+			seen[serviceID] = true
+		}
+	}
+	return providers, nil
+}
+
+func (r *testProviderRepository) GetByCanonicalID(_ context.Context, canonicalID string) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, provider := range r.providers {
+		if provider != nil && provider.CanonicalID != nil && *provider.CanonicalID == canonicalID {
+			return provider.Copy(), nil
+		}
+	}
+	return nil, storage.NewStorageError("GetByCanonicalID", storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
+}
+
+func (r *testProviderRepository) GetCanonicalIDs(_ context.Context, ids []id.ServiceID) (map[id.ServiceID]string, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	canonicalIDs := make(map[id.ServiceID]string)
+	for _, serviceID := range ids {
+		if provider := r.providers[serviceID]; provider != nil && provider.CanonicalID != nil {
+			canonicalIDs[serviceID] = *provider.CanonicalID
+		}
+	}
+	return canonicalIDs, nil
+}
+
+func (r *testProviderRepository) Update(_ context.Context, provider *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current := r.providers[provider.ID]
+	if current == nil {
+		return storage.NewStorageError("Update", storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
+	}
+	if expectedVersion != nil && current.Version != *expectedVersion {
+		return storage.NewStorageError("Update", storage.ErrorKindConflict, nil, "provider version does not match")
+	}
+	if err := provider.ValidateStoredClientAuthentication(); err != nil {
+		return err
+	}
+	if provider.CredentialSource == "" {
+		provider.CredentialSource = current.CredentialSource
+	}
+	if provider.AuthorizationParams == nil {
+		provider.AuthorizationParams = maps.Clone(current.AuthorizationParams)
+	}
+	provider.CredentialSourceTransitioned = current.CredentialSourceTransitioned || provider.CredentialSource != current.CredentialSource
+	provider.CreatedAt = current.CreatedAt
+	provider.Version = current.Version + 1
+	r.providers[provider.ID] = storedTestProvider(provider)
+	return nil
+}
+
+func storedTestProvider(provider *model.ThirdpartyOAuth2ProviderEntity) *model.ThirdpartyOAuth2ProviderEntity {
+	stored := provider.Copy()
+	stored.ClientRegistrationProvided = false
+	stored.CredentialSourceProvided = false
+	stored.ClientIDProvided = false
+	stored.ClientSecretProvided = false
+	stored.ClientSecretRetained = false
+	stored.IconSVGProvided = false
+	return stored
+}
+
+type testAgentRepository struct {
+	ports.AgentRepository
+	agents map[id.AgentID]*storage.Agent
+}
+
+func (r *testAgentRepository) Create(_ context.Context, agent *storage.Agent) error {
+	if r.agents == nil {
+		r.agents = make(map[id.AgentID]*storage.Agent)
+	}
+	r.agents[agent.ID] = agent.Copy()
+	return nil
+}
+
+func (r *testAgentRepository) Get(_ context.Context, agentID id.AgentID) (*storage.Agent, error) {
+	if agent := r.agents[agentID]; agent != nil {
+		return agent.Copy(), nil
+	}
+	return nil, ports.ErrNotFound
+}
+
+type testGrantRepository struct {
+	ports.UserGrantRepository
+	grants map[id.Principal]map[id.AgentID]*storage.UserGrant
+}
+
+func (r *testGrantRepository) Create(_ context.Context, grant *storage.UserGrant) error {
+	if r.grants == nil {
+		r.grants = make(map[id.Principal]map[id.AgentID]*storage.UserGrant)
+	}
+	if r.grants[grant.Principal] == nil {
+		r.grants[grant.Principal] = make(map[id.AgentID]*storage.UserGrant)
+	}
+	if grant.ID.IsZero() {
+		grant.ID = id.NewGrantID()
+	}
+	r.grants[grant.Principal][grant.AgentID] = grant.Copy()
+	return nil
+}
+
+func (r *testGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
+	agents, err := r.ListByPrincipalAndServiceID(ctx, principal, serviceID)
+	return len(agents), err
+}
+
+func (r *testGrantRepository) ListByPrincipalAndServiceID(_ context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
+	var agents []id.AgentID
+	for agentID, grant := range r.grants[principal] {
+		for _, set := range grant.GrantedPermissionSets {
+			if slices.Contains(set.IncludedServiceIDs, serviceID) {
+				agents = append(agents, agentID)
+				break
+			}
+		}
+	}
+	return agents, nil
+}
+
+// The assertion test generates one real key and uses it to sign and verify requests.
+type testSigningKeyRepository struct {
+	ports.SigningKeyRepository
+	bootstrap sync.Mutex
+	key       atomic.Pointer[storage.SigningKey]
+}
+
+func (r *testSigningKeyRepository) WithBootstrapLock(ctx context.Context, execute func(context.Context) error) error {
+	r.bootstrap.Lock()
+	defer r.bootstrap.Unlock()
+	return execute(ctx)
+}
+
+func (r *testSigningKeyRepository) CreateAndSetCurrent(_ context.Context, key *storage.SigningKey) error {
+	stored := *key
+	stored.PublicJWK = slices.Clone(key.PublicJWK)
+	stored.PrivateKeyEncrypted = slices.Clone(key.PrivateKeyEncrypted)
+	stored.IsCurrent = true
+	if !r.key.CompareAndSwap(nil, &stored) {
+		return storage.NewStorageError("CreateAndSetCurrent", storage.ErrorKindConflict, nil, "test key already exists")
+	}
+	return nil
+}
+
+func (r *testSigningKeyRepository) CountActiveInDomain(_ context.Context, domain storage.KeyDomain) (int, error) {
+	if key := r.key.Load(); key != nil && key.KeyDomain == domain {
+		return 1, nil
+	}
+	return 0, nil
+}
+
+func (r *testSigningKeyRepository) ListActiveInDomain(_ context.Context, domain storage.KeyDomain) ([]*storage.SigningKey, error) {
+	key := r.key.Load()
+	if key == nil || key.KeyDomain != domain {
+		return nil, nil
+	}
+	copy := *key
+	copy.PublicJWK = slices.Clone(key.PublicJWK)
+	copy.PrivateKeyEncrypted = slices.Clone(key.PrivateKeyEncrypted)
+	return []*storage.SigningKey{&copy}, nil
+}
+
+func (r *testSigningKeyRepository) KeySetVersion(context.Context) (int64, error) {
+	if r.key.Load() != nil {
+		return 1, nil
+	}
+	return 0, nil
+}

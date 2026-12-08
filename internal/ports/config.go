@@ -307,21 +307,20 @@ const (
 )
 
 // StorageConfig contains configuration for the storage layer.
-// Specifies which backend (memory or postgres) to use and its parameters.
+// PostgreSQL is the only supported storage backend.
 type StorageConfig struct {
-	Backend  string          `mapstructure:"backend" validate:"required,oneof=memory postgres"`
-	Postgres PostgresConfig  `mapstructure:"postgres"`
+	Backend  string          `mapstructure:"backend" validate:"required,oneof=postgres"`
+	Postgres PostgresConfig  `mapstructure:"postgres" validate:"required"`
 	Timeouts StorageTimeouts `mapstructure:"timeouts" validate:"required"`
 }
 
 // PostgresConfig contains PostgreSQL-specific connection parameters.
-// Only used when StorageConfig.Backend is "postgres".
 type PostgresConfig struct {
-	ConnectionURL string `mapstructure:"connection_url" validate:"required_if=Backend postgres"`
+	ConnectionURL string `mapstructure:"connection_url" validate:"required"`
 }
 
 // StorageTimeouts defines timeout durations for steady-state storage operations.
-// Applied to all backends to prevent indefinite hangs.
+// Applied to storage operations to prevent indefinite hangs.
 type StorageTimeouts struct {
 	Read  time.Duration `mapstructure:"read" validate:"required"`
 	Write time.Duration `mapstructure:"write" validate:"required"`

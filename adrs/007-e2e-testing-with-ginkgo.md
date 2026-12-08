@@ -4,6 +4,8 @@
 **Date**: 2026-01-06
 **Feature**: 009-oauth2-auth-server
 
+> **Superseded in part by [20261204-150000-postgres-only-storage](./20261204-150000-postgres-only-storage.md)**: E2E suites use a shared PostgreSQL container with per-test cloned migrated databases instead of in-memory storage without database containers. Ginkgo v2/Gomega, production bootstrap, stable-vs-volatile layering, and per-test isolation remain binding.
+
 ## Context
 
 The OAuth2 Authorization Server feature (009-oauth2-auth-server) requires comprehensive end-to-end (E2E) acceptance tests that validate the complete HTTP routing and configuration bootstrap. We need tests that:

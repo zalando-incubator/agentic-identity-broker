@@ -1,12 +1,13 @@
 # Development Configuration
-# In-memory storage for rapid development and testing
 
 log:
   level: debug
   format: text
 
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: ${IDENTITY_BROKER_STORAGE_POSTGRES_URL}
   timeouts:
     read: 5s
     write: 10s

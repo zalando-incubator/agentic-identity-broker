@@ -3,6 +3,7 @@
 All paths in this file are relative to the repository root. Run commands from the repository root.
 
 Read `tests/AGENTS.md` for the test architecture and governing sources.
+Read `adrs/20261204-150000-postgres-only-storage.md` for the PostgreSQL test architecture.
 Read the suite helpers before you add infrastructure-backed tests.
 Use `tests/integration/storage/README.md` for storage coverage and runtime troubleshooting.
 
@@ -11,7 +12,7 @@ Use `tests/integration/storage/README.md` for storage coverage and runtime troub
 Use standard `go test` with testify assertions. Use `require` for fatal assertions and `assert` for nonfatal assertions.
 Organize related cases with `t.Run`.
 
-Self-contained tests use in-memory adapters, `httptest`, or local configuration and chart tooling.
+Self-contained tests use focused port fakes, `httptest`, or local configuration and chart tooling. Keep these tests Docker-free.
 Container-backed tests require the `integration` build tag and a compatible Docker runtime.
 The infra recipe includes PostgreSQL repository tests under `internal/adapters/storage/postgres/`.
 
@@ -38,10 +39,10 @@ Use `-count=1` for live infrastructure coverage. A cached success must not bypas
 | `tests/integration/bootstrap/aws_emulator.go` | AWS emulator lifecycle, KMS key, DynamoDB table, SDK environment |
 | `tests/integration/bootstrap/*_test.go` | Bootstrap and cleanup behavior |
 | `tests/integration/infra/main_test.go` | Shared AWS emulator and PostgreSQL teardown |
-| `tests/integration/infra/*_test.go` | Encryption keyring, signing keys, targeted migration assertions |
-| `tests/integration/storage/lifecycle_test.go` | Memory adapter lifecycle and concurrency |
-| `tests/integration/storage/infra/postgres_test.go` | PostgreSQL adapter behavior |
+| `tests/integration/infra/*_test.go` | Encryption, signing keys, migrations, agent reconciliation, and credential-source API journeys |
+| `tests/integration/storage/infra/postgres_test.go` | PostgreSQL adapter lifecycle and error paths |
 | `tests/integration/storage/infra/thirdparty_service_test.go` | Third-party service repository behavior |
+| `tests/integration/storage/infra/service_account_test.go` | Service account repository contract against PostgreSQL |
 | `tests/integration/storage/infra/main_test.go` | Shared PostgreSQL teardown |
 | `tests/integration/migrations/doc.go` | Integration build-tag marker |
 | `tests/integration/migrations/framework.go` | PostgreSQL and go-migrate lifecycle helpers |
@@ -176,14 +177,14 @@ If subtests share a cloned database, apply these rules:
 
 ### `tests/integration/storage/infra/`
 
-- Use the shared PostgreSQL bootstrap.
+- Use the shared PostgreSQL bootstrap for repository contracts, constraints, and transactions.
 - Keep repository behavior isolated per cloned DB.
 - Reuse adapter setup helpers. Do not rebuild them in each test.
 
 ### Top-level self-contained tests
 
 - Use polling for server readiness.
-- If the behavior does not need containers, use in-memory adapters.
+- If the behavior does not need containers, use a port fake with only the methods the test calls.
 - Use the broker configuration loader for example coverage. Read `tests/integration/config_test.go` for effective-value assertions.
 - Assert behavior, not documentation wording or source comments.
 

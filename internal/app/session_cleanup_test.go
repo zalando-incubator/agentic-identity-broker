@@ -12,7 +12,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
@@ -20,6 +19,7 @@ import (
 	domstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/storagefake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,10 +32,7 @@ func TestBuilder_SessionCleanupLifecycle(t *testing.T) {
 					Server: ports.ServerConfig{
 						EndUser: ports.ServerInstanceConfig{PublicURL: "http://localhost:8000"},
 					},
-					Storage: ports.StorageConfig{
-						Backend:  "memory",
-						Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-					},
+					Storage: testStorageConfig(),
 					ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{
 						JWESigningKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
 					},
@@ -52,8 +49,7 @@ func TestBuilder_SessionCleanupLifecycle(t *testing.T) {
 						UpstreamTokenEndpoint:     "https://issuer.example.com/token",
 					}
 				}
-				adapter, err := storage.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-				require.NoError(t, err)
+				adapter := storagefake.New()
 				seed := func(signature string, expiresAt time.Time) {
 					t.Helper()
 					require.NoError(t, adapter.AuthorizationCodes().Create(t.Context(), &domstorage.AuthorizationCode{
@@ -126,18 +122,15 @@ func (f shutdownTokenTransport) RoundTrip(r *http.Request) (*http.Response, erro
 func TestBuilder_ShutdownDrainsTokenCommitAndRejectsBackgroundWork(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cfg := &ports.Config{
-			Server: ports.ServerConfig{EndUser: ports.ServerInstanceConfig{PublicURL: "http://localhost:8000"}},
-			Storage: ports.StorageConfig{
-				Backend: "memory", Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
-			},
+			Server:  ports.ServerConfig{EndUser: ports.ServerInstanceConfig{PublicURL: "http://localhost:8000"}},
+			Storage: testStorageConfig(),
 			ThirdPartyOAuth2: ports.ThirdPartyOAuth2Config{
 				JWESigningKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
 			},
 			Encryption:       ports.EncryptionConfig{Memory: &ports.MemoryConfig{RawKey: testutil.TestKEKBase64}},
 			OAuth2AuthServer: ports.OAuth2AuthServerConfig{Mode: "local", Local: ports.LocalModeConfig{TokenTTL: time.Hour}},
 		}
-		adapter, err := storage.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-		require.NoError(t, err)
+		adapter := storagefake.New()
 		logger := slog.New(slog.DiscardHandler)
 		application, err := NewBuilder().WithConfig(cfg).WithStorage(adapter).WithLogger(logger).Build()
 		require.NoError(t, err)

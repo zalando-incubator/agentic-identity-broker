@@ -50,9 +50,6 @@ var _ = Describe("Incremental Authorization Service Session Page", func() {
 
 		ctx := context.Background()
 		principal = fixtures.DefaultPrincipal().String()
-		agent, otherAgent = fixtures.ValidAgent(), fixtures.AnotherAgent()
-		Expect(store.Agents().Create(ctx, agent)).To(Succeed())
-		Expect(store.Agents().Create(ctx, otherAgent)).To(Succeed())
 		service = fixtures.GitHubService()
 		canonical := "github"
 		service.CanonicalID = &canonical
@@ -61,6 +58,9 @@ var _ = Describe("Incremental Authorization Service Session Page", func() {
 		service.Endpoints.TokenEndpoint = provider.URL() + "/oauth/token"
 		Expect(store.Services().Create(ctx, service)).To(Succeed())
 		Expect(fixtures.SeedPlaceholderGrantData(ctx, store, service.ID)).To(Succeed())
+		agent, otherAgent = fixtures.ValidAgent(), fixtures.AnotherAgent()
+		Expect(store.Agents().Create(ctx, agent)).To(Succeed())
+		Expect(store.Agents().Create(ctx, otherAgent)).To(Succeed())
 		Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID.String(), service.ID.String(), []string{"repo", "user"}))).To(Succeed())
 		Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(fixtures.AnotherPrincipal().String(), otherAgent.ID.String(), service.ID.String(), []string{"repo"}))).To(Succeed())
 		Expect(store.UserSessions().Create(ctx, fixtures.SessionForService(fixtures.AnotherPrincipal().String(), service.ID.String()))).To(Succeed())

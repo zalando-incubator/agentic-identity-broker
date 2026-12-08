@@ -115,6 +115,7 @@ var _ = Describe("US2: Server Mode Configuration (local mode)", func() {
 		Expect(err).ToNot(HaveOccurred())
 		defer func() { _ = storageFactory.CloseStorage(testStorage) }()
 
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 		agent := fixtures.LocalAgent()
 		Expect(testStorage.Agents().Create(context.Background(), agent)).ToNot(HaveOccurred())
 

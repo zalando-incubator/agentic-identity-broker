@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -40,7 +39,7 @@ func TestCredentialService_RevokeInvalidatesRefreshSessions(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			ctx := context.Background()
 			agentID, otherAgent := id.NewAgentID(), id.NewAgentID()
-			credentials, refresh := memory.NewClientCredentialStore(), memory.NewRefreshTokenSessionStore()
+			credentials, refresh := &testCredentialRepo{}, &testRefreshRepo{}
 			for _, agent := range []id.AgentID{agentID, otherAgent} {
 				require.NoError(t, credentials.Create(ctx, &storage.ClientCredential{ID: id.NewCredentialID(), AgentID: agent}))
 			}

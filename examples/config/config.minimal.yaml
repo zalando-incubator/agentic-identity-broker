@@ -1,5 +1,5 @@
 # Agentic Identity Broker - Minimal Configuration
-# This is the most minimal valid configuration using all defaults
+# This example uses default log and server settings.
 # Log settings are optional - if not provided, defaults are used:
 #   level: info
 #   format: text
@@ -16,7 +16,9 @@ log:
   format: text
 
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: "postgresql://broker:broker@localhost:5432/broker?sslmode=disable"
   timeouts:
     read: 5s
     write: 10s

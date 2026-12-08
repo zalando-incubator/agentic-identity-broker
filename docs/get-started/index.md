@@ -27,7 +27,7 @@ cd agentic-identity-broker
 ```
 
 You do not need Go, Node.js, PostgreSQL, or cloud credentials on your host.
-The stack uses an in-memory store and generates local encryption keys at startup.
+Docker Compose runs PostgreSQL in a container with a persistent `postgres-data` volume and stores local development encryption keys in `.env.compose`.
 This development stack trusts a simulated user identity. Do not expose it to other machines.
 
 Use `http://aib.localhost:3000` for browser consent. Browsers resolve this name
@@ -49,12 +49,29 @@ just compose-up-detached
 Without `just`, run:
 
 ```bash
-test -f .env.compose || cp .env.compose.example .env.compose
-IDENTITY_BROKER_JWE_SIGNING_KEY="$(./scripts/generate-jwe-key.sh)" \
-IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY="$(./scripts/generate-jwe-key.sh)" \
+(
+  umask 077
+  test -f .env.compose || cp .env.compose.example .env.compose
+  chmod go-rwx .env.compose
+  for name in IDENTITY_BROKER_JWE_SIGNING_KEY IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY; do
+    val=$(awk -v key="$name" '
+      { line=$0; sub(/^[[:space:]]+/,"",line); sub(/^export[[:space:]]+/,"",line)
+        if (index(line,key)!=1) next; rest=substr(line,length(key)+1)
+        if (rest !~ /^[[:space:]]*=/) next; sub(/^[[:space:]]*=[[:space:]]*/,"",rest)
+        if (substr(rest,1,1)=="\"") { rest=substr(rest,2); q=index(rest,"\""); val=(q>0)?substr(rest,1,q-1):rest }
+        else if (substr(rest,1,1)=="'"'"'") { rest=substr(rest,2); q=index(rest,"'"'"'"); val=(q>0)?substr(rest,1,q-1):rest }
+        else { sub(/[[:space:]]*#.*$/,"",rest); sub(/[[:space:]]+$/,"",rest); val=rest } }
+      END { printf "%s", val }' .env.compose)
+    if [ -z "$val" ]; then
+      printf '\n%s=%s\n' "$name" "$(./scripts/generate-jwe-key.sh)" >> .env.compose
+    fi
+  done
+)
+env -u IDENTITY_BROKER_JWE_SIGNING_KEY -u IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY \
   docker compose --env-file .env.compose -f docker-compose.yml up -d --build --wait --wait-timeout 600
 ```
 
+Keep the same `.env.compose` keys while the `postgres-data` volume exists so the broker can decrypt stored sessions and signing keys across restarts.
 The first run builds eight service images, including the Go backend and Vite frontend.
 Startup depends on your machine, network, and build cache. A clean-machine cold-start time is not yet measured.
 Startup waits for service health, including the frontend. The frontend runs `npm ci` to synchronize its dependency volume before Vite starts.
@@ -169,7 +186,7 @@ Without `just`:
 docker compose --env-file .env.compose -f docker-compose.yml down
 ```
 
-The in-memory store discards the seeded data, provider sessions, and grants when the broker stops.
+Normal teardown keeps the `postgres-data` volume and `.env.compose` keys, so seeded data, grants, and sessions remain on the next start. Run `just compose-down-volumes` (or `docker compose --env-file .env.compose -f docker-compose.yml down -v`) to erase the database volume.
 
 ## Where to go next
 
