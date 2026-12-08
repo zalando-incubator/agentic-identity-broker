@@ -318,7 +318,7 @@ func (s *Service) validatePermissionSetCapabilities(ctx context.Context, agent *
 	if len(agent.ServiceRequirements) == 0 {
 		return nil
 	}
-	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolvedSets))
+	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolvedSets, nil))
 	if err != nil {
 		return err
 	}

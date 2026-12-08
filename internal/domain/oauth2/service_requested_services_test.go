@@ -126,7 +126,7 @@ func newRequestedFixture(t *testing.T, cfg *OAuth2Config, covered bool) *request
 	}}
 	snapshots := &requestedSnapshots{snapshot: servicescope.SessionSnapshot{Usability: servicescope.UsabilityUsable, Scopes: []string{"repo", "user:email"}}}
 	svc := NewAuthorizationService(grants, newConnectedSessionRepository(), NewAgentClientResolver(agents, slog.New(slog.DiscardHandler)), cfg, nil, tokens).
-		WithCapabilities(testCapabilities).
+		WithCapabilities(testCapabilities, testCapabilities.PermissionSets()).
 		WithRequestedServices(servicescope.NewResolver(services, requestedPermissionSets{}, testCapabilities, requestedPublicURL), servicescope.NewEvaluator(requestedPermissionSets{}, testCapabilities, snapshots))
 	return &requestedFixture{svc: svc, agent: agent, grants: grants, services: services, snapshots: snapshots, tokens: tokens}
 }

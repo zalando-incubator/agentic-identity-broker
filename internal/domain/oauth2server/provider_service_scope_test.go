@@ -334,7 +334,7 @@ func TestProviderRefreshChecksNamedServiceScopes(t *testing.T) {
 		grants := f.provider.fositeStorage.verifier.(*testConsentVerifier).grants
 		grant, err := grants.FindByPrincipalAndAgent(context.Background(), id.Principal("user@example.com"), f.agent.ID)
 		require.NoError(t, err)
-		grant.GrantedPermissionSets[0].IncludedServiceIDs = nil
+		grant.GrantedPermissionSets[0].GrantedCapabilityIDs = nil
 		require.NoError(t, grants.Update(context.Background(), grant))
 		f.snapshots.snapshot = servicescope.SessionSnapshot{Usability: servicescope.UsabilityUnverifiableTransient}
 

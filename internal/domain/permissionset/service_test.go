@@ -136,6 +136,9 @@ func (s *stubGrantRepository) ListByPrincipalAndServiceID(_ context.Context, _ i
 func (s *stubGrantRepository) CountGrantsReferencingPermissionSet(_ context.Context, _ id.PermissionSetID) (int, error) {
 	return 0, nil
 }
+func (s *stubGrantRepository) CountActiveGrantsReferencingCapability(_ context.Context, _ id.CapabilityID) (int, error) {
+	return 0, nil
+}
 
 // stubAgentReferences returns a fixed list of agents declaring any permission set.
 type stubAgentReferences struct {
@@ -994,10 +997,15 @@ func TestUpdateAllowsChangesThatKeepDeclaringAgentsValid(t *testing.T) {
 	}
 }
 
-// grantHoldingRepository reports that grants reference every permission set.
+// grantHoldingRepository reports that grants hold every capability and reference every permission set.
 type grantHoldingRepository struct {
 	stubGrantRepository
 	calls int
+}
+
+func (r *grantHoldingRepository) CountActiveGrantsReferencingCapability(context.Context, id.CapabilityID) (int, error) {
+	r.calls++
+	return 3, nil
 }
 
 func (r *grantHoldingRepository) CountGrantsReferencingPermissionSet(context.Context, id.PermissionSetID) (int, error) {

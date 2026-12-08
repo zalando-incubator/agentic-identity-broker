@@ -16,7 +16,6 @@ const (
 	CoverageSatisfied                  CoverageFailure = ""
 	CoveragePermissionSetMissing       CoverageFailure = "permission_set_missing"
 	CoverageServiceOmitted             CoverageFailure = "service_omitted"
-	CoverageServiceDefinitionMissing   CoverageFailure = "service_definition_missing"
 	CoverageServiceRequirementExcluded CoverageFailure = "service_requirement_excluded"
 	CoverageScopeIntersectionEmpty     CoverageFailure = "scope_intersection_empty"
 )
@@ -32,34 +31,62 @@ type Coverage struct {
 }
 
 // UndeclaredPermissionSet reports whether a grant entry names a permission set the agent no
-// longer declares.
-func UndeclaredPermissionSet(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry) bool {
+// longer declares, or a capability outside the agent's effective capabilities for that set.
+// Sets absent from sets are left to Cover, which fails closed on them.
+func UndeclaredPermissionSet(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet) bool {
+	_, undeclared := FirstUndeclaredCapability(agent, entries, sets)
+	return undeclared
+}
+
+// FirstUndeclaredCapability returns the first granted capability the agent does not declare
+// (zero when a whole permission set is undeclared) and whether anything is undeclared.
+func FirstUndeclaredCapability(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet) (id.CapabilityID, bool) {
 	for _, entry := range entries {
-		if declaredEntry(agent, entry.PermissionSetID) == nil {
-			return true
+		index := slices.IndexFunc(agent.PermissionSets, func(declared storage.AgentPermissionSetEntry) bool {
+			return declared.PermissionSetID == entry.PermissionSetID
+		})
+		if index < 0 {
+			return id.CapabilityID{}, true
+		}
+		set, ok := sets[entry.PermissionSetID]
+		if !ok {
+			continue
+		}
+		effective := capability.Effective(set, agent.PermissionSets[index])
+		for _, capabilityID := range entry.GrantedCapabilityIDs {
+			if !inSet(set, capabilityID) {
+				continue
+			}
+			if !capability.Contains(effective, capabilityID) {
+				return capabilityID, true
+			}
 		}
 	}
-	return false
+	return id.CapabilityID{}, false
 }
 
-func declaredEntry(agent *storage.Agent, setID id.PermissionSetID) *storage.AgentPermissionSetEntry {
-	index := slices.IndexFunc(agent.PermissionSets, func(declared storage.AgentPermissionSetEntry) bool {
-		return declared.PermissionSetID == setID
-	})
-	if index < 0 {
-		return nil
+// FirstStaleCapability returns the first granted capability that its set no longer includes
+// or that has no definition, and whether one exists. A missing set reports true with a zero ID.
+func FirstStaleCapability(entries []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions) (id.CapabilityID, bool) {
+	for _, entry := range entries {
+		set, ok := sets[entry.PermissionSetID]
+		if !ok {
+			return id.CapabilityID{}, true
+		}
+		for _, capabilityID := range entry.GrantedCapabilityIDs {
+			if !inSet(set, capabilityID) {
+				return capabilityID, true
+			}
+			if _, ok := defs[capabilityID]; !ok {
+				return capabilityID, true
+			}
+		}
 	}
-	return &agent.PermissionSets[index]
+	return id.CapabilityID{}, false
 }
 
-// GrantedCapabilities returns the capabilities a stored grant entry holds: the agent's effective
-// capabilities of the set whose services the entry includes.
-func GrantedCapabilities(agent *storage.Agent, set *storage.PermissionSet, entry storage.GrantedPermissionSetEntry, defs capability.Definitions) []id.CapabilityID {
-	declared := storage.AgentPermissionSetEntry{PermissionSetID: set.ID}
-	if found := declaredEntry(agent, set.ID); found != nil {
-		declared = *found
-	}
-	return capability.GrantedForIncludedServices(capability.Effective(set, declared), defs, entry.IncludedServiceIDs)
+func inSet(set *storage.PermissionSet, capabilityID id.CapabilityID) bool {
+	return slices.ContainsFunc(set.Capabilities, func(entry storage.CapabilityEntry) bool { return entry.CapabilityID == capabilityID })
 }
 
 // RequiredScopes returns the service's configured required scopes and whether they form a
@@ -98,39 +125,30 @@ func effectiveContribution(agent *storage.Agent, serviceID id.ServiceID, union m
 }
 
 // Cover computes the coverage of serviceID by the selected grant entries. Every set referenced
-// by entries must be present in sets, and every capability of a set that includes serviceID must
-// have a definition; otherwise coverage fails closed with CoveragePermissionSetMissing. An entry contributes the scopes of its granted capabilities
-// (GrantedCapabilities) for the service when it includes the service.
+// by entries must be present in sets and every granted capability must be in its set and in
+// defs, and in the agent's effective capabilities for its set; otherwise coverage fails closed
+// with CoveragePermissionSetMissing.
 func Cover(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions, serviceID id.ServiceID) Coverage {
+	if _, stale := FirstStaleCapability(entries, sets, defs); stale {
+		return Coverage{Failure: CoveragePermissionSetMissing}
+	}
+	if _, undeclared := FirstUndeclaredCapability(agent, entries, sets); undeclared {
+		return Coverage{Failure: CoveragePermissionSetMissing}
+	}
 	// A persisted grant can repeat a permission set; its final entry decides inclusion.
-	final := make(map[id.PermissionSetID]storage.GrantedPermissionSetEntry, len(entries))
+	granted := make(map[id.PermissionSetID][]id.CapabilityID, len(entries))
 	for _, entry := range entries {
-		final[entry.PermissionSetID] = entry
+		granted[entry.PermissionSetID] = entry.GrantedCapabilityIDs
 	}
 	union := map[string]bool{}
-	included, defined := false, false
-	for _, entry := range entries {
-		set, ok := sets[entry.PermissionSetID]
-		if !ok {
-			return Coverage{Failure: CoveragePermissionSetMissing}
-		}
-		entry = final[entry.PermissionSetID]
-		if !slices.Contains(entry.IncludedServiceIDs, serviceID) {
-			continue
-		}
-		if slices.ContainsFunc(set.Capabilities, func(listed storage.CapabilityEntry) bool {
-			_, ok := defs[listed.CapabilityID]
-			return !ok
-		}) {
-			return Coverage{Failure: CoveragePermissionSetMissing}
-		}
-		included = true
-		for _, capabilityID := range GrantedCapabilities(agent, set, entry, defs) {
+	included := false
+	for _, capabilityIDs := range granted {
+		for _, capabilityID := range capabilityIDs {
 			scopes, needs := defs[capabilityID].ScopesFor(serviceID)
 			if !needs {
 				continue
 			}
-			defined = true
+			included = true
 			for _, value := range scopes {
 				union[value] = true
 			}
@@ -138,9 +156,6 @@ func Cover(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, se
 	}
 	if !included {
 		return Coverage{Failure: CoverageServiceOmitted}
-	}
-	if !defined {
-		return Coverage{Failure: CoverageServiceDefinitionMissing}
 	}
 	if hasRequirements, listed := requirementMode(agent, serviceID); hasRequirements && !listed {
 		return Coverage{Failure: CoverageServiceRequirementExcluded}

@@ -216,6 +216,6 @@ func TestUngrantableMandatorySets(t *testing.T) {
 func TestReferencedIDs(t *testing.T) {
 	f := newFixture()
 	ps := set(entry(f.view, mandatory), entry(f.edit, optional))
-	got := ReferencedIDs([]*storage.PermissionSet{ps, nil, set(entry(f.post, optional), entry(f.edit, optional))})
+	got := ReferencedIDs([]*storage.PermissionSet{ps, nil}, []storage.GrantedPermissionSetEntry{{GrantedCapabilityIDs: []id.CapabilityID{f.edit.ID, f.post.ID}}})
 	assert.Equal(t, []id.CapabilityID{f.view.ID, f.edit.ID, f.post.ID}, got)
 }

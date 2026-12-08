@@ -601,6 +601,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		app.CapabilityService = capability.NewService(
 			b.storage.CapabilityGroups(),
 			b.storage.Capabilities(),
+			b.storage.UserGrants(),
 			app.ProviderService,
 			b.logger,
 		)
@@ -810,7 +811,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			oauth2Config,
 			b.logger,
 			sessionTokenSvc,
-		).WithCapabilities(app.CapabilityService)
+		).WithCapabilities(app.CapabilityService, app.PermissionSetService)
 		app.OAuth2Service = authorizationService
 	}
 

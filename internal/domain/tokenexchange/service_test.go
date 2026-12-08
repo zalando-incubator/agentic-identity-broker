@@ -402,6 +402,10 @@ func (m *MockGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, p
 	return snapshot, nil
 }
 
+func (m *MockGrantRepository) CountActiveGrantsReferencingCapability(_ context.Context, _ id.CapabilityID) (int, error) {
+	return 0, nil
+}
+
 func (m *MockGrantRepository) CountGrantsReferencingPermissionSet(_ context.Context, _ id.PermissionSetID) (int, error) {
 	return 0, nil
 }
@@ -1771,16 +1775,22 @@ func TestExchange_UncoveredServiceDeniedBeforeSessionLookup(t *testing.T) {
 		{name: "undeclared permission set", mutate: func(f exchangeFixture) {
 			f.agent.PermissionSets = nil
 		}, wantDetail: "grant_permission_set_undeclared"},
-		{name: "included service no longer defined", mutate: func(f exchangeFixture) {
+		{name: "granted capability removed from its set", mutate: func(f exchangeFixture) {
 			f.psRepo.psMap[f.permissionSetID].Capabilities = nil
-		}, wantDetail: "grant_service_definition_missing", wantPSCalls: 1},
-		{name: "included service outside the agent's effective capabilities", mutate: func(f exchangeFixture) {
+		}, wantDetail: "grant_permission_set_missing", wantPSCalls: 1},
+		{name: "granted capability without a definition", mutate: func(f exchangeFixture) {
+			undefined := id.NewCapabilityID()
+			set := f.psRepo.psMap[f.permissionSetID]
+			set.Capabilities = append(set.Capabilities, storagedomain.CapabilityEntry{CapabilityID: undefined, RequirementType: storagedomain.RequirementTypeOptional})
+			f.grant.GrantedPermissionSets[0].GrantedCapabilityIDs = append(f.grant.GrantedPermissionSets[0].GrantedCapabilityIDs, undefined)
+		}, wantDetail: "grant_permission_set_missing", wantPSCalls: 1, wantScope: true},
+		{name: "granted capability outside the agent's effective list", mutate: func(f exchangeFixture) {
 			other := testCapabilities.Entries(f.permissionSetID,
 				capabilitytest.ServiceScope{ServiceID: f.serviceID, RequirementType: storagedomain.RequirementTypeOptional},
 				capabilitytest.ServiceScope{ServiceID: id.NewServiceID(), RequirementType: storagedomain.RequirementTypeOptional})
 			f.psRepo.psMap[f.permissionSetID].Capabilities = other
 			f.agent.PermissionSets[0].Capabilities = other[1:]
-		}, wantDetail: "grant_service_definition_missing", wantPSCalls: 1},
+		}, wantDetail: "grant_permission_set_undeclared", wantPSCalls: 1},
 		{name: "agent requirements exclude target", mutate: func(f exchangeFixture) {
 			f.agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: id.NewServiceID(), RequiredScopes: []string{"read"}}}
 		}, wantDetail: "grant_service_requirement_excluded", wantPSCalls: 1},
@@ -1807,7 +1817,7 @@ func TestExchange_UncoveredServiceDeniedBeforeSessionLookup(t *testing.T) {
 			f.psRepo.psMap = nil
 		}, wantDetail: "grant_permission_set_undeclared"},
 		{name: "missing precedes omission and requirement exclusion", coverage: grantStalePermissionSet, mutate: func(f exchangeFixture) {
-			f.grant.GrantedPermissionSets[0].IncludedServiceIDs = nil
+			f.grant.GrantedPermissionSets[0].GrantedCapabilityIDs = nil
 			f.agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: id.NewServiceID()}}
 		}, wantDetail: "grant_permission_set_missing", wantPSCalls: 1},
 		{name: "unrelated missing set invalidates covered target", mutate: func(f exchangeFixture) {
@@ -1818,19 +1828,19 @@ func TestExchange_UncoveredServiceDeniedBeforeSessionLookup(t *testing.T) {
 		{name: "omission precedes requirement exclusion", coverage: grantCoversOtherService, mutate: func(f exchangeFixture) {
 			f.agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: id.NewServiceID()}}
 		}, wantDetail: "grant_service_omitted", wantPSCalls: 1},
-		{name: "absent definition precedes requirement exclusion", mutate: func(f exchangeFixture) {
+		{name: "stale capability precedes requirement exclusion", mutate: func(f exchangeFixture) {
 			f.psRepo.psMap[f.permissionSetID].Capabilities = nil
 			f.agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: id.NewServiceID()}}
-		}, wantDetail: "grant_service_definition_missing", wantPSCalls: 1},
-		{name: "definition must come from an applicable inclusion", mutate: func(f exchangeFixture) {
+		}, wantDetail: "grant_permission_set_missing", wantPSCalls: 1},
+		{name: "coverage must come from a granted capability", mutate: func(f exchangeFixture) {
 			otherID, otherServiceID := id.NewPermissionSetID(), id.NewServiceID()
-			f.psRepo.psMap[f.permissionSetID].Capabilities = nil
+			f.grant.GrantedPermissionSets[0].GrantedCapabilityIDs = nil
 			f.psRepo.psMap[otherID] = &storagedomain.PermissionSet{ID: otherID, Capabilities: testCapabilities.Entries(otherID,
 				capabilitytest.ServiceScope{ServiceID: f.serviceID, Scopes: []string{"read"}},
 				capabilitytest.ServiceScope{ServiceID: otherServiceID, Scopes: []string{"read"}})}
 			f.agent.PermissionSets = append(f.agent.PermissionSets, storagedomain.AgentPermissionSetEntry{PermissionSetID: otherID})
 			f.grant.GrantedPermissionSets = append(f.grant.GrantedPermissionSets, testCapabilities.Grant(otherID, otherServiceID))
-		}, wantDetail: "grant_service_definition_missing", wantPSCalls: 1, wantScope: true},
+		}, wantDetail: "grant_service_omitted", wantPSCalls: 1, wantScope: true},
 		{name: "duplicate persisted entry uses final inclusion", mutate: func(f exchangeFixture) {
 			f.grant.GrantedPermissionSets = append(f.grant.GrantedPermissionSets, storagedomain.GrantedPermissionSetEntry{PermissionSetID: f.permissionSetID})
 		}, wantDetail: "grant_service_omitted", wantPSCalls: 1, wantScope: true},
@@ -1989,7 +1999,6 @@ func TestResolveEffectiveScopes_CoverageDetailPreservesOtherServiceScopes(t *tes
 	t.Parallel()
 	for _, wantDetail := range []FailureDetail{
 		"grant_service_omitted",
-		"grant_service_definition_missing",
 		"grant_service_requirement_excluded",
 		"grant_scope_intersection_empty",
 	} {
@@ -2004,9 +2013,6 @@ func TestResolveEffectiveScopes_CoverageDetailPreservesOtherServiceScopes(t *tes
 			switch wantDetail {
 			case "grant_service_omitted":
 				fixture.grant.GrantedPermissionSets[0] = testCapabilities.Grant(fixture.permissionSetID, otherServiceID)
-			case "grant_service_definition_missing":
-				definition := fixture.psRepo.psMap[fixture.permissionSetID]
-				definition.Capabilities = definition.Capabilities[1:]
 			case "grant_service_requirement_excluded":
 				fixture.agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: otherServiceID, RequiredScopes: []string{"read"}}}
 			case "grant_scope_intersection_empty":
@@ -2034,7 +2040,7 @@ func TestExchange_PermissionSetRepositoryFailureBeforeSessionLookup(t *testing.T
 	})
 	cause := errors.New("permission set repository unavailable")
 	fixture.psRepo.getByIDsErr = cause
-	fixture.grant.GrantedPermissionSets[0].IncludedServiceIDs = nil
+	fixture.grant.GrantedPermissionSets[0].GrantedCapabilityIDs = nil
 	response, err := fixture.svc.Exchange(context.Background(), fixture.req)
 	assert.Nil(t, response)
 	var tokenErr *TokenExchangeError

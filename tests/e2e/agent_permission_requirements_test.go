@@ -561,6 +561,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			}
 			err = testStorage.UserGrants().Create(context.Background(), grantWithRequiredScopes)
 			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderPermissionSet(context.Background(), testStorage, githubService.ID)).To(Succeed())
 
 			// And: User has an active session for the mandatory service with required scopes.
 			// Mandatory requirement validation is session-based — having a grant is necessary

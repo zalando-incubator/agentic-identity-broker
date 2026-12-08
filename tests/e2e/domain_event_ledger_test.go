@@ -214,8 +214,8 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 			Expect(events[0].Attributes).To(HaveKeyWithValue("valid_until", validUntil.UTC().Format(time.RFC3339Nano)))
 			Expect(events[0].Attributes).To(HaveKeyWithValue("updated_at", snapshot.UpdatedAt.UTC().Format(time.RFC3339Nano)))
 			Expect(events[0].Attributes).To(HaveKeyWithValue("granted_permission_sets", []any{map[string]any{
-				"permission_set_id":    fixtures.PlaceholderPermissionSetID.String(),
-				"included_service_ids": []any{fixtures.PlaceholderServiceID.String()},
+				"permission_set_id":      fixtures.PlaceholderPermissionSetID.String(),
+				"granted_capability_ids": []any{fixtures.CapabilityIDFor(fixtures.PlaceholderPermissionSetID, fixtures.PlaceholderServiceID).String()},
 			}}))
 			Expect(events[0].Attributes).To(HaveKeyWithValue("revoked_at", And(BeAssignableToTypeOf(""), HaveSuffix("Z"))))
 			revokedAt, err := time.Parse(time.RFC3339Nano, events[0].Attributes["revoked_at"].(string))

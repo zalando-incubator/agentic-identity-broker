@@ -337,17 +337,25 @@ func authorizationRef(principal id.Principal, agentID id.AgentID, grant *storage
 
 // resolveGrantCoverage resolves the grant's permission sets and capability definitions and
 // applies the shared servicescope coverage rule for the requested service (FR-011, FR-012).
-// A permission set the agent no longer declares, or one that no longer exists, fails closed.
-// Structural failures return an error; coverage failures return their diagnostic detail.
+// A permission set or capability the agent no longer declares, and a granted capability its set
+// no longer includes or that has no definition, fail closed. Structural failures return an
+// error; coverage failures return their diagnostic detail.
 func (r *GrantResolver) resolveGrantCoverage(
 	ctx context.Context,
 	grant *storage.UserGrant,
 	agent *storage.Agent,
 	requestedServiceID id.ServiceID,
 ) (map[id.ServiceID][]string, map[id.PermissionSetID]*storage.PermissionSet, capability.Definitions, FailureDetail, error) {
-	if servicescope.UndeclaredPermissionSet(agent, grant.GrantedPermissionSets) {
-		return nil, nil, nil, DetailNone, NewAccessDeniedError("grant references a permission set not declared by the agent; re-consent required").
-			WithErrorURI(r.agentConsentURL(agent.ID)).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantPermissionSetUndeclared))
+	undeclared := func(capabilityID id.CapabilityID) error {
+		return NewAccessDeniedError("grant references a permission set not declared by the agent; re-consent required").
+			WithErrorURI(r.agentConsentURL(agent.ID)).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantPermissionSetUndeclared).WithCapability(capabilityID))
+	}
+	missing := func(capabilityID id.CapabilityID) error {
+		return NewAccessDeniedError("grant references a missing permission set; re-consent required").
+			WithErrorURI(r.agentConsentURL(agent.ID)).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantPermissionSetMissing).WithCapability(capabilityID))
+	}
+	if servicescope.UndeclaredPermissionSet(agent, grant.GrantedPermissionSets, nil) {
+		return nil, nil, nil, DetailNone, undeclared(id.CapabilityID{})
 	}
 
 	psIDs := make([]id.PermissionSetID, len(grant.GrantedPermissionSets))
@@ -362,14 +370,20 @@ func (r *GrantResolver) resolveGrantCoverage(
 	for _, ps := range resolvedSets {
 		psIndex[ps.ID] = ps
 	}
-	defs, err := capability.Resolve(ctx, r.capabilities, capability.ReferencedIDs(resolvedSets))
+	if capabilityID, found := servicescope.FirstUndeclaredCapability(agent, grant.GrantedPermissionSets, psIndex); found {
+		return nil, nil, nil, DetailNone, undeclared(capabilityID)
+	}
+	defs, err := capability.Resolve(ctx, r.capabilities, capability.ReferencedIDs(resolvedSets, grant.GrantedPermissionSets))
 	if err != nil {
 		return nil, nil, nil, DetailNone, NewServerErrorWithCause("failed to resolve capabilities", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
+	}
+	if capabilityID, stale := servicescope.FirstStaleCapability(grant.GrantedPermissionSets, psIndex, defs); stale {
+		return nil, nil, nil, DetailNone, missing(capabilityID)
 	}
 
 	effectiveScopes := make(map[id.ServiceID][]string)
 	for _, entry := range grant.GrantedPermissionSets {
-		for _, serviceID := range entry.IncludedServiceIDs {
+		for _, serviceID := range capability.IncludedServices(entry.GrantedCapabilityIDs, defs) {
 			if _, seen := effectiveScopes[serviceID]; seen {
 				continue
 			}
@@ -383,13 +397,9 @@ func (r *GrantResolver) resolveGrantCoverage(
 	case servicescope.CoverageSatisfied:
 		return effectiveScopes, psIndex, defs, DetailNone, nil
 	case servicescope.CoveragePermissionSetMissing:
-		// Fail closed: any PS referenced by a stored grant must still exist.
-		return nil, nil, nil, DetailNone, NewAccessDeniedError("grant references a missing permission set; re-consent required").
-			WithErrorURI(r.agentConsentURL(agent.ID)).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantPermissionSetMissing))
+		return nil, nil, nil, DetailNone, missing(id.CapabilityID{})
 	case servicescope.CoverageServiceOmitted:
 		return effectiveScopes, psIndex, defs, DetailGrantServiceOmitted, nil
-	case servicescope.CoverageServiceDefinitionMissing:
-		return effectiveScopes, psIndex, defs, DetailGrantServiceDefinitionMissing, nil
 	case servicescope.CoverageServiceRequirementExcluded:
 		return effectiveScopes, psIndex, defs, DetailGrantServiceRequirementExcluded, nil
 	default:

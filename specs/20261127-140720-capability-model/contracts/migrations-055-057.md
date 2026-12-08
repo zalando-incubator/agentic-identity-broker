@@ -10,7 +10,7 @@ The upgrade is split into three migrations so that it lands with the stacked pul
 |---|---|---|
 | `055_capability_catalogue` | Up step 1 for `capability_groups`, `capabilities` and `capability_service_scopes` | Drops those tables |
 | `056_permission_set_capabilities` | The grant guard of up step 5, evaluated against `permission_set_service_scopes` before any change, then up steps 1 (`permission_set_capabilities`) to 4, and the drop of `permission_set_service_scopes` | Down guards 1–5, down step 2, then drops `permission_set_capabilities` and deletes every capability group |
-| `057_user_grant_capabilities` | Up step 5 with its guard, then the view of up step 6 | Down guard 6, down step 3, then drops the view |
+| `057_user_grant_capabilities` | Up step 5 with its `057` guard, then the view of up step 6 | Down guards 6 and 7, down step 3, then drops the view |
 
 Because `056` checks the grant guard first, an upgrade that would abort stops at `055` with no permission set converted.
 
@@ -33,6 +33,7 @@ Because `056` checks the grant guard first, an upgrade that would abort stops at
 4. **Scopes and set entries**: `capability_service_scopes` gets `(capability_id, svc, scopes)`, copied from the row. `permission_set_capabilities` gets `(ps, capability_id, position, requirement_type)`, also copied from the row.
 5. **Grants**: Rewrite `user_grants.granted_permission_sets`. Every element `{permission_set_id, included_service_ids}` becomes `{permission_set_id, granted_capability_ids}`: the capabilities of the entry's set whose services are all included, ordered by their first included service and then by position. For migrated data this maps each included service to its one capability, in `included_service_ids` order. `updated_at` stays unchanged, because the grant's meaning is the same and `GrantDetails.updated_at` feeds `ExchangeResultBinding`.
    - **Guard**: If any included service has no mapping row (a stored grant referencing a service its set no longer defines), the migration raises an exception and aborts. Silently dropping the reference would narrow, and silently keeping it would be impossible. The exception message names the count only, never principals. FR-018 requires this abort, and the upgrade guide gives the detection query and the remediation: revoke the affected grants before upgrading.
+   - **Guard in `057`**: Migration `057` applies the same refusal when an included service has no capability of the set whose services are all included. Between `056` and `057`, an operator can give a set a capability that also needs a service the grant leaves out. Converting such a grant would silently drop its access to the included service, and choosing that broader capability would add access. Migrated data never meets this condition.
 6. **View and drop**: Create the `user_grant_included_services` view from data-model.md, then drop `permission_set_service_scopes`.
 7. **Agents**: Leave `agents.permission_sets` unchanged (FR-007).
 
@@ -64,7 +65,8 @@ Journey 2 example: the set `ops-tools` and the services `github-production` and 
    - a permission set includes two capabilities for the same service;
    - an `agents.permission_sets` element has a `capabilities` member;
    - a permission set has no capability entries;
-   - a grant entry references a capability ID that does not exist or is not included by that entry's set.
+   - a grant entry references a capability ID that does not exist or is not included by that entry's set;
+   - a grant entry lacks a capability of its set whose services the entry's capabilities all cover, unless the agent's entry for that set lists capabilities and omits it. After step 3 the entry would include those services, and the pre-`057` model would grant that capability too.
 
    The messages name counts and the condition, never principals or scopes.
 2. **Recreate the service-scope table**: Recreate `permission_set_service_scopes` with its migration-020 shape, including the `requirement_type` default. Fill it from `permission_set_capabilities` joined to `capability_service_scopes`, with `(set, service, scopes, requirement_type)`.
@@ -84,6 +86,8 @@ These tests follow the pattern of `TestMigration040CredentialSourceLegacyBackfil
 | `TestCapabilityMigrationsConvertsSetsAndGrantsWithoutBroadening` (US2.1, US2.2, SC-001) | Up to `053`, seed Journey 2 (set with mandatory GitHub and optional Slack, one grant with GitHub only, one with both) plus a set without a canonical ID, then up to `057`. Assert one group per set, one capability per former scope row with that row's scopes and requirement type, `read_only = false`, the generated canonical IDs, the grant entries' capability IDs, unchanged `updated_at`, and unchanged `servicescope.Cover` results for every included service (FR-020, research R18) |
 | `TestCapabilityMigrationsGeneratedCanonicalIDsAreValidAndUnique` (FR-019) | Seed a long canonical ID, a collision pair (`a-b` + `c` and `a` + `b-c`) and services without canonical IDs. Assert the fallback form and that every value passes `storage.ValidateCanonicalID` |
 | `TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition` | Seed a grant that includes a service the set lacks. Assert that `up` fails in `056`, the version is `055` and not dirty after `Force`, no set is converted, and the grants are unchanged |
+| `TestCapabilityMigrationsAbortsOnPartlyCoveredGrantService` | Up to `056`, then make the GitHub capability also need Slack. Assert that `up` fails in `057` without naming a principal and leaves the grants unchanged |
+| `TestCapabilityMigrationsDownAllowsCapabilitiesTheAgentEntryExcludes` | Up to `057`, add a second GitHub capability that the agent entry's capability list omits. Assert that `057` down succeeds |
 | `TestCapabilityMigrationsDownRestoresPreUpgradeShape` (DB-005) | Run up to `057`, then down to `053`, then compare `permission_set_service_scopes` and the grant JSON to the pre-upgrade snapshot. Then run up again and compare to the first up (same canonical IDs) |
-| `TestCapabilityMigrationsDownRefusesUnrepresentableData` (DB-005) | One sub-test per down guard. The grant guard refuses `057` down; each set guard refuses `056` down after `057` down. Assert that the refused migration leaves schema and data unchanged |
+| `TestCapabilityMigrationsDownRefusesUnrepresentableData` (DB-005) | One sub-test per down guard. The grant guards refuse `057` down; each set guard refuses `056` down after `057` down. A second capability for a service that a grant holds only one of is refused by `057` down, because rolling back would grant it. Assert that the refused migration leaves schema and data unchanged |
 

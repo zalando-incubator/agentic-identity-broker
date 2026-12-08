@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
@@ -15,6 +16,7 @@ import (
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
@@ -72,6 +74,11 @@ func newCapabilityEnv() *capabilityEnv {
 // adminRequest sends an Admin API request as the operator. A nil body sends no body.
 func (e *capabilityEnv) adminRequest(method, path string, body any) capabilityResponse {
 	return capabilityDo(e.admin, method, path, e.operator, body)
+}
+
+// userRequest sends an end-user API request as Alice.
+func (e *capabilityEnv) userRequest(method, path string, body any) capabilityResponse {
+	return capabilityDo(e.enduser, method, path, e.user.String(), body)
 }
 
 func capabilityDo(server *bootstrap.TestServer, method, path, principal string, body any) capabilityResponse {
@@ -144,6 +151,27 @@ func (e *capabilityEnv) createAgent(body fixtures.AgentBody) id.AgentID {
 	return id.MustParseAgentID(capabilityDecode[struct {
 		ID string `json:"id"`
 	}](resp).ID)
+}
+
+// seedSession stores a usable session of the user for service with scopes.
+func (e *capabilityEnv) seedSession(service *model.ThirdpartyOAuth2ProviderEntity, scopes ...string) {
+	session := fixtures.SessionForServiceWithScopes(e.user.String(), service.ID.String(), scopes)
+	Expect(e.store.UserSessions().Create(context.Background(), session)).To(Succeed())
+}
+
+// consent sends today's end-user grant request: included services per permission set.
+func (e *capabilityEnv) consent(agentID id.AgentID, included map[string][]string) capabilityResponse {
+	return e.userRequest(http.MethodPost, "/api/consent/agents/"+agentID.String()+"/grants",
+		map[string]any{"granted_permission_sets": included})
+}
+
+// storedGrant returns the user's stored grant for the agent, or nil when there is none.
+func (e *capabilityEnv) storedGrant(agentID id.AgentID) *storage.UserGrant {
+	grant, err := e.store.UserGrants().FindByPrincipalAndAgent(context.Background(), e.user, agentID)
+	if err != nil {
+		return nil
+	}
+	return grant
 }
 
 // tasksGroup returns a valid single-capability group that a validation case then breaks.
@@ -264,18 +292,43 @@ var _ = Describe("Capability Groups", func() {
 		})
 	})
 
-	Context("when a permission set references a capability", func() {
-		var calendar, drive fixtures.CapabilityGroupResponseBody
+	Context("when a permission set or an active grant references a capability", func() {
+		var (
+			calendar, drive fixtures.CapabilityGroupResponseBody
+			grant           *storage.UserGrant
+		)
 
 		BeforeEach(func() {
+			ctx := context.Background()
 			googleID := env.google.ID.String()
 			calendar = env.createGroup(fixtures.CalendarGroupBody(googleID))
 			drive = env.createGroup(fixtures.DriveGroupBody(googleID))
 			env.createSet(fixtures.CalendarSetBody())
+			reader := env.createSet(fixtures.DriveReaderSetBody())
+			agentID := env.createAgent(fixtures.AgentBody{
+				ClientID: "drive-reader-agent", DisplayName: "Drive reader", Description: "Reads Drive files",
+				PermissionSets: []fixtures.AgentPermissionSetBody{{PermissionSetID: reader.ID, RequirementType: "optional"}},
+			})
+			validUntil := time.Now().Add(time.Hour)
+			grant = &storage.UserGrant{
+				ID: id.NewGrantID(), Principal: env.user, AgentID: agentID, ValidUntil: &validUntil,
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
+					PermissionSetID:      id.MustParsePermissionSetID(reader.ID),
+					GrantedCapabilityIDs: []id.CapabilityID{id.MustParseCapabilityID(drive.CapabilityID(fixtures.CapabilityGoogleDriveView))},
+				}},
+				CreatedAt: time.Now(), UpdatedAt: time.Now(),
+			}
+			Expect(env.store.UserGrants().Create(ctx, grant)).To(Succeed())
+
+			By("leaving the grant as the only reference to google-drive-view")
+			moved := fixtures.DriveReaderSetBody()
+			moved.Capabilities = []fixtures.CapabilityEntryBody{fixtures.Optional(fixtures.CapabilityGoogleCalendarEdit)}
+			resp := env.adminRequest(http.MethodPut, "/api/permission-sets/"+reader.ID, moved)
+			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
 		})
 
 		// Spec: US1.5 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.5)
-		It("refuses with 409 to delete a capability or group that a set references", func() {
+		It("refuses with 409 to delete a capability or group that a set or active grant references", func() {
 			omit := func(group fixtures.CapabilityGroupResponseBody, canonicalID string) fixtures.CapabilityGroupBody {
 				body := group.AsRequest()
 				kept := body.Capabilities[:0]
@@ -294,7 +347,14 @@ var _ = Describe("Capability Groups", func() {
 				omit(calendar, fixtures.CapabilityGoogleCalendarView)).Status).To(Equal(http.StatusConflict))
 			Expect(env.group(calendar.ID)).To(Equal(calendar))
 
-			By("no permission set includes the Drive capabilities")
+			By("only an active grant references google-drive-view")
+			Expect(env.adminRequest(http.MethodDelete, "/api/capability-groups/"+drive.ID, nil).Status).To(Equal(http.StatusConflict))
+			Expect(env.adminRequest(http.MethodPut, "/api/capability-groups/"+drive.ID,
+				omit(drive, fixtures.CapabilityGoogleDriveView)).Status).To(Equal(http.StatusConflict))
+			Expect(env.group(drive.ID)).To(Equal(drive))
+
+			By("the grant has expired")
+			Expect(bootstrap.SetGrantValidUntil(context.Background(), env.store, grant.ID, time.Now().Add(-time.Hour))).To(Succeed())
 			Expect(env.adminRequest(http.MethodDelete, "/api/capability-groups/"+drive.ID, nil).Status).To(Equal(http.StatusNoContent))
 			Expect(env.adminRequest(http.MethodGet, "/api/capability-groups/"+drive.ID, nil).Status).To(Equal(http.StatusNotFound))
 		})

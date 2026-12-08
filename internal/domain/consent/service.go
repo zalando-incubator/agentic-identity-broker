@@ -280,7 +280,7 @@ func (s *Service) resolvePermissionSets(ctx context.Context, agent *storage.Agen
 		return nil, fmt.Errorf("failed to resolve permission sets for consent: %w", err)
 	}
 
-	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolvedSets))
+	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolvedSets, nil))
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve capabilities for consent: %w", err)
 	}
@@ -362,7 +362,7 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 		}
 	}
 
-	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolvedPS))
+	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolvedPS, nil))
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve capabilities: %w", err)
 	}
@@ -378,9 +378,8 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 		return nil, err
 	}
 
-	// FR-010: the included services must grant exactly the effective capabilities whose services
-	// are all included.
-	granted, err := grantEntries(agent, req.GrantedPermissionSets, resolvedPS, defs)
+	// FR-010: store exactly the effective capabilities whose services are all included.
+	granted, err := deriveGrantedCapabilities(agent, req.GrantedPermissionSets, resolvedPS, defs)
 	if err != nil {
 		return nil, err
 	}
@@ -651,11 +650,11 @@ func (s *Service) validateGrantStructureWithResolved(_ context.Context, agent *s
 	return nil
 }
 
-// grantEntries returns the grant entries to store for the submitted sets. It checks each set
-// against the agent's effective capabilities whose services are all included (FR-010, research
-// R5) and rejects a request in which a mandatory capability needs an excluded service or an
-// included service yields no capability, with ErrInvalidServiceInclusion.
-func grantEntries(agent *storage.Agent, entries []ServiceInclusion, resolvedSets []*storage.PermissionSet, defs capability.Definitions) ([]storage.GrantedPermissionSetEntry, error) {
+// deriveGrantedCapabilities computes, for each submitted set, the agent's effective
+// capabilities whose services are all included (FR-010, research R5). It rejects a request in
+// which a mandatory capability needs an excluded service or an included service yields no
+// capability, with ErrInvalidServiceInclusion.
+func deriveGrantedCapabilities(agent *storage.Agent, entries []ServiceInclusion, resolvedSets []*storage.PermissionSet, defs capability.Definitions) ([]storage.GrantedPermissionSetEntry, error) {
 	sets := make(map[id.PermissionSetID]*storage.PermissionSet, len(resolvedSets))
 	for _, ps := range resolvedSets {
 		sets[ps.ID] = ps
@@ -672,10 +671,11 @@ func grantEntries(agent *storage.Agent, entries []ServiceInclusion, resolvedSets
 		if index < 0 {
 			return nil, fmt.Errorf("%w: permission set %s is not declared by the agent", ErrGrantValidation, entry.PermissionSetID)
 		}
-		if _, err := capability.ForIncludedServices(capability.EffectiveForAgent(agent, set, agent.PermissionSets[index], defs), defs, entry.IncludedServiceIDs); err != nil {
+		capabilityIDs, err := capability.ForIncludedServices(capability.EffectiveForAgent(agent, set, agent.PermissionSets[index], defs), defs, entry.IncludedServiceIDs)
+		if err != nil {
 			return nil, fmt.Errorf("%w: permission set %s: %w", ErrInvalidServiceInclusion, entry.PermissionSetID, err)
 		}
-		granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, IncludedServiceIDs: slices.Clone(entry.IncludedServiceIDs)})
+		granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, GrantedCapabilityIDs: capabilityIDs})
 	}
 	return granted, nil
 }
@@ -703,7 +703,7 @@ func validUntilMatches(left, right *time.Time) bool {
 func permissionSetsMatch(left, right []storage.GrantedPermissionSetEntry) bool {
 	return slices.EqualFunc(left, right, func(l, r storage.GrantedPermissionSetEntry) bool {
 		return l.PermissionSetID == r.PermissionSetID &&
-			slices.Equal(l.IncludedServiceIDs, r.IncludedServiceIDs)
+			slices.Equal(l.GrantedCapabilityIDs, r.GrantedCapabilityIDs)
 	})
 }
 
@@ -885,12 +885,20 @@ func sortAgentDelegations(delegations []AgentDelegation) {
 	})
 }
 
-// IncludedServices returns, per granted permission set, the services the grant includes: the
-// grant read model's service view.
-func (s *Service) IncludedServices(_ context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
+// IncludedServices returns, per granted permission set, the services the grant's capabilities
+// need (FR-015): the grant read model's service view.
+func (s *Service) IncludedServices(ctx context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
+	var granted []id.CapabilityID
+	for _, entry := range grant.GrantedPermissionSets {
+		granted = append(granted, entry.GrantedCapabilityIDs...)
+	}
+	defs, err := capability.Resolve(ctx, s.capabilities, granted)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve granted capabilities: %w", err)
+	}
 	result := make(map[id.PermissionSetID][]id.ServiceID, len(grant.GrantedPermissionSets))
 	for _, entry := range grant.GrantedPermissionSets {
-		result[entry.PermissionSetID] = slices.Clone(entry.IncludedServiceIDs)
+		result[entry.PermissionSetID] = capability.IncludedServices(entry.GrantedCapabilityIDs, defs)
 	}
 	return result, nil
 }

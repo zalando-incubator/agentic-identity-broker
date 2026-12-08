@@ -95,13 +95,13 @@ func TestRequestedServiceSecurityRecords(t *testing.T) {
 				grant, err := f.grants.FindByPrincipalAndAgent(context.Background(), requestedPrincipal, f.agent.ID)
 				require.NoError(t, err)
 				if tc.name == "not_selected" {
-					grant.GrantedPermissionSets[0].IncludedServiceIDs = nil
+					grant.GrantedPermissionSets[0].GrantedCapabilityIDs = nil
 				} else {
 					grant.GrantedPermissionSets[0] = testCapabilities.Grant(requestedTriageSet, requestedGitHubID)
 				}
 			}
 			svc := NewAuthorizationService(f.grants, newConnectedSessionRepository(), NewAgentClientResolver(agents, logger), f.svc.config, logger, f.svc.sessionTokenService).
-				WithCapabilities(testCapabilities).
+				WithCapabilities(testCapabilities, testCapabilities.PermissionSets()).
 				WithRequestedServices(servicescope.NewResolver(services, requestedPermissionSets{}, testCapabilities, requestedPublicURL), servicescope.NewEvaluator(permissions, testCapabilities, f.snapshots))
 			grant, err := f.grants.FindByPrincipalAndAgent(context.Background(), requestedPrincipal, f.agent.ID)
 			require.NoError(t, err)
