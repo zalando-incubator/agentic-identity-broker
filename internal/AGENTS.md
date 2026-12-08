@@ -129,6 +129,7 @@ app/
   handlers.go      AdminHandlers + EnduserHandlers struct definitions
 
 config/            Broker configuration adapter
+fscontain/         Contained file reads through os.Root, used by the jwks adapter
 telemetryhttp/     Credential-free outbound HTTP instrumentation
 testutil/          Adapter-backed test helpers, not for domain tests (see Testing Conventions)
 ptr/               Pointer helper
