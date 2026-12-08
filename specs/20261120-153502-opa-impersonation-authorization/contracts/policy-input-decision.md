@@ -53,6 +53,7 @@ and the reserved members.
     "actor_token": {"iss": "https://identity.example.com", "sub": "automation-worker", "aud": "broker-impersonation", "iat": 1795165140, "exp": 1795168800},
     "subject_token": {"iss": "https://identity.example.com", "sub": "alice@example.com", "aud": "broker-impersonation", "iat": 1795165140, "exp": 1795168800},
     "subject_unverified": false,
+    "subject_category": "human",
     "agent": {
       "id": "550e8400-e29b-41d4-a716-446655440000",
       "canonical_id": "inventory-assistant",
@@ -84,6 +85,7 @@ and the reserved members.
 | `context.client_assertion`, `.actor_token` | Validated, signature-verified claims | Same map as the CEL variable |
 | `context.subject_token` | Signed and verified claims, or the caller-asserted claims of an unsigned subject | Same map as the CEL variable |
 | `context.subject_unverified` | Rule's subject `verification` | `true` only for `verification: none` |
+| `context.subject_category` | Broker subject classification (2026-12-08 session) | `"human"` or `"agent"`, final after the cross-agent check; the rule's `allowed_subject_categories` already admitted it. No CEL equivalent |
 | `context.request` | Exchange parameters and resolved target | Same map as the CEL `request` variable; `resource` is always `""` |
 | `context.agent.id` | Resolved broker Agent | Target Agent UUID; equal to `context.request.agent_id`. Same member and meaning as ExtProc `input.context.agent.id` |
 | `context.agent.canonical_id` | Resolved broker Agent | Canonical ID; **omitted** when unset, never `null` or `""`. Same member and meaning as ExtProc `input.context.agent.canonical_id` |
@@ -122,6 +124,7 @@ documents: ExtProc's is the decoded MCP JSON-RPC message, the broker's is the pa
 Shared bundles separate the two by package: each impersonation rule names its own
 `authorization.opa.package`, which ExtProc's `authorization.policy.package` does not use.
 | `client_assertion`, `actor_token`, `subject_token`, `subject_unverified`, `request` | Absent | Present | CEL parity (FR-005); ExtProc does not use these names |
+| `subject_category` | Absent | Present | Broker classification; ExtProc does not use this name |
 
 The impersonation input never contains a reserved ExtProc member. A later feature that runs OPA
 after delegation and supplies a Grant Context MUST use the ExtProc members and shapes above.
@@ -212,8 +215,8 @@ A candidate is admitted only if every OPA rule's decision rule exists. Otherwise
 is rejected for all rules, the rejection names the first failing rule, and the previous admitted
 revision stays active for every rule. Every admitted snapshot must itself contain all configured
 bundles. At startup, a usable subset is not admitted; if the subsequent complete candidate is
-rejected, `impersonation.opa.startup_timeout` fails startup even if every bundle activated
-historically.
+rejected, `/ready` never reports ready and `impersonation.opa.startup_timeout` ends startup
+even if every bundle activated historically.
 
 ## 5. Built-ins (DEC-BUILTINS)
 

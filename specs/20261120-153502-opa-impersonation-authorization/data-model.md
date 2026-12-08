@@ -21,8 +21,8 @@ unchanged. Contract: [contracts/impersonation-opa-config.yaml](contracts/imperso
 
 ### OPA Engine (configuration, `impersonation.opa`)
 
-One per deployment, shared by every OPA rule (R11). Required when a rule selects `opa`; when none
-does, an absent block or `{}` is accepted and any populated key fails startup.
+One per deployment, shared by every OPA rule (R11). Required when a rule selects `opa`; optional
+otherwise, and a configured engine still starts and gates readiness (2026-12-08 session).
 
 | Field | Type | Default | Validation |
 | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ Any other key fails startup, including the former reserved `policy_url` and `pol
 ### Impersonation Policy Input
 
 Request-local document described in [contracts/policy-input-decision.md § 1](contracts/policy-input-decision.md#1-input-document).
-Built from validated claim maps, `subject_unverified`, the CEL `request` map, the configured public
+Built from validated claim maps, `subject_unverified`, the final `subject_category`, the CEL `request` map, the configured public
 URL, filtered transport metadata, Envoy's `version`, `parsed_query`, and `parsed_body` (the parsed form
 body without the credential-bearing OAuth parameters `client_assertion`, `actor_token`, `subject_token`, `client_secret`, `refresh_token`, `code`, and `code_verifier`), the constant `type: "impersonation"`, and the resolved broker
 Agent as `context.agent {id, canonical_id?, external_id?}` (unset IDs omitted). The `agent` shape and
@@ -84,7 +84,7 @@ rules.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Starting: NewService starts the engine (at least one OPA rule)
+    [*] --> Starting: NewService starts the configured engine; servers serve /health, /ready reports starting
     Starting --> Ready: SDK ready and a complete all-bundle snapshot admitted for every OPA rule
     Starting --> Failed: startup_timeout elapsed, bootstrap or local bundle invalid
     Failed --> [*]: broker exits, engine stopped

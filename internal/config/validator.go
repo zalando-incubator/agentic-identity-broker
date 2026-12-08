@@ -18,6 +18,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/impersonation"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwtauth"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/trustanchor"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -72,6 +73,9 @@ func Validate(cfg *ports.Config) error {
 
 	if err := validateTokenExchangeConfig(&cfg.TokenExchange, &cfg.Security); err != nil {
 		return err
+	}
+	if err := tokenexchange.ValidateAuthorizationType(cfg.TokenExchange.Authorization); err != nil {
+		return formatValidationError("token_exchange.authorization.type", cfg.TokenExchange.Authorization.Type, "'cel'", err)
 	}
 	clientAssertion := &cfg.TokenExchange.ClientAssertion
 	issuerURI := clientAssertion.IssuerURI
@@ -1064,6 +1068,7 @@ func validateImpersonationConfig(cfg *ports.ImpersonationConfig, mode servermode
 	}
 
 	seenNames := make(map[string]bool)
+	opaRules := false
 	for i := range cfg.Rules {
 		rule := &cfg.Rules[i]
 		rbase := fmt.Sprintf("%s.rules[%d]", base, i)
@@ -1074,9 +1079,37 @@ func validateImpersonationConfig(cfg *ports.ImpersonationConfig, mode servermode
 			return formatValidationError(rbase+".name", rule.Name, "unique rule name across rules", nil)
 		}
 		seenNames[rule.Name] = true
+		opaRules = opaRules || rule.Authorization.Type == "opa"
 		if err := validateImpersonationRule(rule, rbase, security); err != nil {
 			return err
 		}
+	}
+	if err := impersonation.ValidateOPAEngine(cfg.OPA, opaRules); err != nil {
+		return impersonationFieldError(base+".opa", err)
+	}
+	return nil
+}
+
+// impersonationFieldError reports a domain configuration field error under base.
+func impersonationFieldError(base string, err error) error {
+	var fieldErr *impersonation.ConfigFieldError
+	if !errors.As(err, &fieldErr) {
+		return formatValidationError(base, "", "valid configuration", err)
+	}
+	field := base
+	if fieldErr.Field != "" {
+		field += "." + fieldErr.Field
+	}
+	return formatValidationError(field, fieldErr.Value, fieldErr.Expected, nil)
+}
+
+// validateImpersonationAuthorization checks that a rule selects exactly one engine block.
+func validateImpersonationAuthorization(rule *ports.ImpersonationRuleConfig, rbase string) error {
+	if err := impersonation.ValidateAuthorization(rule.Authorization); err != nil {
+		return impersonationFieldError(fmt.Sprintf("%s (%s).authorization", rbase, rule.Name), err)
+	}
+	if rule.Authorization.Type == "cel" && rule.Authorization.CEL.Expression == "" {
+		return formatValidationError(rbase+".authorization.cel.expression", "", "non-empty CEL authorization expression", nil)
 	}
 	return nil
 }
@@ -1163,15 +1196,9 @@ func validateImpersonationRule(rule *ports.ImpersonationRuleConfig, rbase string
 		}
 	}
 
-	// CR-005: exactly one CEL authorization predicate.
-	if rule.Authorization.Type != "cel" {
-		return formatValidationError(rbase+".authorization.type", rule.Authorization.Type, "'cel'", nil)
-	}
-	if rule.Authorization.CEL.Expression == "" {
-		return formatValidationError(rbase+".authorization.cel.expression", "", "non-empty CEL authorization expression", nil)
-	}
-	if t := rule.Authorization.CEL.EvaluationTimeout; t != 0 && (t < 10*time.Millisecond || t > 5*time.Second) {
-		return formatValidationError(rbase+".authorization.cel.evaluation_timeout", t.String(), "a duration between 10ms and 5s", nil)
+	// CR-005: exactly one authorization engine block.
+	if err := validateImpersonationAuthorization(rule, rbase); err != nil {
+		return err
 	}
 
 	return validateImpersonationTrustedIssuers(rule, rbase, security)

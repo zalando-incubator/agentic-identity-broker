@@ -68,7 +68,7 @@ domain/
   consent/         Agent delegation and grant management
   encryption/      Encryption errors and branch-key subject types
   id/              Strongly typed entity IDs
-  impersonation/   Local-mode delegated token issuance
+  impersonation/   Local-mode delegated token issuance with CEL or OPA rule authorization
   jwe/             Encrypted token service
   jwtauth/         JWT authentication and claim extraction
   model/           Shared domain entities and value objects

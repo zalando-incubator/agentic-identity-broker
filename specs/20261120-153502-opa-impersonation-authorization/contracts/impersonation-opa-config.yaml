@@ -29,9 +29,9 @@ file_containment:            # R3 (revised 2026-11-24): applies to every file th
 engine:                      # oauth2_authorization_server.impersonation.opa
   presence:
     - required when at least one rule has authorization.type opa
-    - when no rule selects opa, an absent block or an empty block ({}) is accepted and starts
-      nothing; any populated key fails startup, so a CEL-only deployment never opens a bundle
-      connection
+    - when no rule selects opa, the block is optional; an absent or empty block ({}) starts
+      nothing, and a configured block starts the engine and gates readiness, so bundle
+      distribution can be rolled out before any rule selects opa (2026-12-08 session)
   properties:
     policy.config_file:
       type: string
@@ -69,7 +69,8 @@ engine:                      # oauth2_authorization_server.impersonation.opa
         Bound for the shared engine to become ready: SDK readiness (managed mode) and one admitted
         revision whose own committing snapshot contains every configured bundle and satisfies every
         OPA rule's admission. A historical bundle activation plus an earlier subset candidate cannot
-        satisfy readiness. Otherwise startup fails.
+        satisfy readiness. The servers serve /health meanwhile and the end-user /ready reports
+        starting; when the bound elapses the broker exits.
 
 rule:                        # oauth2_authorization_server.impersonation.rules[<i>]
   authorization.type:
@@ -200,7 +201,6 @@ startup_diagnostics:         # credential-free
   messages:
     - engine policy: "exactly one of policy.config_file and policy.path is required"
     - engine: "required when a rule selects authorization.type \"opa\""
-    - engine: "must be absent or empty when no rule selects authorization.type \"opa\""
     - engine policy.config_file: "<reason class> [key <name>]"
     - engine policy.path: "<reason class> [file <relative path>]"
     - engine plugins.aib_bearer_token_file.path: "<reason class>"

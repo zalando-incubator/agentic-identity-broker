@@ -70,7 +70,7 @@ T015 adds only compile-enabling declarations and the fixture migration that keep
 
 **Constitution Reference**: Principles IV (API Documentation & OpenAPI Transparency), X (API-First Development).
 
-- [X] T012 Verify the recorded API sign-off and publish the approved `POST /oauth2/token` description delta, including the Agent subjects paragraph (CEL rules need the `sub` binding; on OPA rules an unsigned exact-target subject is agent category and the policy must constrain `sub`; cross-agent rejection), the 500 example, and version `2.1.0` (from `2.0.0`) in `api/enduser/openapi.yaml` before endpoint implementation; correct the existing `impersonation_consent_required` example's `error_description` to the endpoint's returned `User authorization is insufficient. Please re-consent.`, because the OPA delegation journey (Scenario 1.3) documents that response; confirm no Admin API, request/response envelope, or token-claim change (`contracts/openapi-token-opa.yaml`, FR-007–FR-009, Principles IV, X).
+- [X] T012 Verify the recorded API sign-off and publish the approved `POST /oauth2/token` description delta, including the Agent subjects paragraph (CEL rules need the `sub` binding; on OPA rules an unsigned exact-target subject is agent category and the policy must constrain `sub`; cross-agent rejection), the 500 example, and version `2.2.0` (from `2.1.0`) in `api/enduser/openapi.yaml` before endpoint implementation; correct the existing `impersonation_consent_required` example's `error_description` to the endpoint's returned `User authorization is insufficient. Please re-consent.`, because the OPA delegation journey (Scenario 1.3) documents that response; confirm no Admin API, request/response envelope, or token-claim change (`contracts/openapi-token-opa.yaml`, FR-007–FR-009, Principles IV, X).
 
 **Checkpoint**: APIs designed and confirmed by user/stakeholder
 
@@ -196,7 +196,7 @@ Skipped: no new entity, handler, or repository (`plan.md` § Implementation Phas
 ## Phase 6: User Story 4 - Adopt OPA one rule at a time (Priority: P2)
 
 **Goal**: Explicit engine selection with unchanged valid CEL-only and ordinary-exchange behavior; explicit ordinary-exchange `type: opa` fails startup.
-**Independent Test**: Scenarios 4.1–4.3 prove an explicit OPA deny falls through to a later CEL rule, a CEL-only deployment needs no OPA, and ambiguous or misplaced engine configuration fails startup.
+**Independent Test**: Scenarios 4.1–4.4 prove an explicit OPA deny falls through to a later CEL rule, a CEL-only deployment needs no OPA, ambiguous or misplaced engine configuration fails startup, and a configured engine runs before any rule selects it.
 
 ### Tests for User Story 4 [MANDATORY - Principle VIII] ⚠️
 
@@ -244,7 +244,7 @@ Skipped: no new entity, handler, or repository (`plan.md` § Implementation Phas
 - [X] T068 Verify unrelated remediation is absent from the implementation diff and user-approved issue URLs, if any, are Future Work notes, not tasks, in `specs/20261120-153502-opa-impersonation-authorization/tasks.md` (Feature Scope & Deferred Findings).
 
 **API & Documentation** (Principles IV, X):
-- [X] T069 Verify `api/enduser/openapi.yaml` (version `2.1.0`), `docs/api/enduser-api.md`, `docs/reference/token-exchange.md`, and the HTTP implementation match the confirmed decision and error contract exactly, with unchanged request parameters, reserved claims, Admin API, and recovery behavior (Principles IV, X; FR-007–FR-009).
+- [X] T069 Verify `api/enduser/openapi.yaml` (version `2.2.0`), `docs/api/enduser-api.md`, `docs/reference/token-exchange.md`, and the HTTP implementation match the confirmed decision and error contract exactly, with unchanged request parameters, reserved claims, Admin API, and recovery behavior (Principles IV, X; FR-007–FR-009).
 
 **Architecture & Documentation** (Principle II):
 - [X] T070 Verify `ARCHITECTURE.md` § 3.1.y and § 10 and the root `AGENTS.md` ADR index reference `adrs/20261121-061324-opa-impersonation-authorization.md` by full file stem, that the ADR cites the recorded approval and its final supersession scope, that the root `AGENTS.md` Security-First summary matches constitution v5.2.0, and that default-branch ADRs are untouched (Principle II).
@@ -293,12 +293,15 @@ Skipped: no new entity, handler, or repository (`plan.md` § Implementation Phas
 - [X] T090 Accept only `cel` for `token_exchange.authorization.type`, reject OPA in any letter case with the impersonation-only message, and update the field comment, tag, and upgrade note (review F6; ADR decision 1).
 - [X] T091 Remove the review transcripts from the repository root (review F7).
 - [X] T092 Rename the audit and log attribute `policy_revision` to `policy_label`, the glossary term Impersonation Policy Engine to Rule Authorization Type, and `ports.ImpersonationOPAPolicySource` to `ImpersonationOPAPolicyLocation`; the `impersonation.opa.policy` YAML key is unchanged (review naming follow-up).
+- [X] T093 [US3] Bind the HTTP servers before the first admitted revision: `impersonation.Service.AwaitPolicyEngine` waits in the phase-2 server group of `cmd/agentic-identity-broker/root.go` through `App.AwaitStartup`, the end-user server serves `/ready` gated by `App.EnduserReady`, a startup failure shuts both servers down, and the chart's readiness probe uses `/ready` (review of the third stacked pull request; FR-003, End-User API 2.2.0).
+- [X] T094 [US4] Allow `impersonation.opa` without an OPA rule and always start a configured engine, with Scenario 4.4 in `tests/e2e/opa_impersonation_authorization_test.go` (same review; FR-002).
+- [X] T095 [US2] Add the broker's final subject classification as `input.context.subject_category` in `internal/domain/impersonation/policy_input.go`, asserted in `policy_input_test.go`, `opa_security_test.go`, and Scenario 2.1's `cel_equivalent.rego` (same review; FR-005).
 
 ## Requirement & Acceptance Traceability
 
 | Requirement / outcome | Implementing tasks | Acceptance / verification |
 | --- | --- | --- |
-| FR-001, FR-002 | T015, T027–T028, T036, T056–T057 | T032, T054–T055, T058; Scenarios 4.1–4.3 |
+| FR-001, FR-002 | T015, T027–T028, T036, T056–T057, T094 | T032, T054–T055, T058; Scenarios 4.1–4.4 |
 | FR-003, SR-002 | T005, T025, T034–T037, T048–T049 | T023, T030–T032, T045, T047; Scenarios 1.1, 3.3–3.4 |
 | FR-004, FR-012, SR-006 | T026, T033–T034, T048, T059 | T024, T045, T053; Scenarios 3.1, 3.4–3.5 |
 | FR-005, FR-006, SR-003 | T022, T036, T041–T042, T051 | T021, T039, T046; Scenarios 2.1–2.2; T076–T077 |
