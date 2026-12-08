@@ -52,8 +52,9 @@ type ImpersonationPolicyRevision interface {
 
 // ImpersonationPolicySource owns the one shared impersonation OPA engine.
 type ImpersonationPolicySource interface {
-	// AwaitReady blocks until an admitted revision containing every configured bundle is active,
-	// or returns when ctx ends or the engine fails.
+	// AwaitReady blocks until an admitted revision containing every configured bundle is active.
+	// A deadline or engine failure returns an ImpersonationPolicyNotReadyError; a cancelled ctx
+	// returns ctx.Err() without recording a startup failure.
 	AwaitReady(ctx context.Context) error
 	// Current returns the active revision; it is non-nil after AwaitReady succeeds.
 	Current() ImpersonationPolicyRevision
