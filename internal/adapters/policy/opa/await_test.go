@@ -1,7 +1,6 @@
 package opa
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"testing"
@@ -14,7 +13,7 @@ import (
 )
 
 func TestAwaitReadyEndsOnACancelledWaitWithoutAStartupFailure(t *testing.T) {
-	newPending := func(t *testing.T, logs *bytes.Buffer) ports.ImpersonationPolicySource {
+	newPending := func(t *testing.T, logs *lockedBuffer) ports.ImpersonationPolicySource {
 		t.Helper()
 		server := newBundleServer(t)
 		src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{
@@ -26,7 +25,7 @@ func TestAwaitReadyEndsOnACancelledWaitWithoutAStartupFailure(t *testing.T) {
 	}
 
 	t.Run("a shutdown cancels the wait", func(t *testing.T) {
-		var logs bytes.Buffer
+		var logs lockedBuffer
 		src := newPending(t, &logs)
 		ctx, cancel := context.WithCancel(context.Background())
 		time.AfterFunc(100*time.Millisecond, cancel)
@@ -36,7 +35,7 @@ func TestAwaitReadyEndsOnACancelledWaitWithoutAStartupFailure(t *testing.T) {
 	})
 
 	t.Run("the bound ends the wait", func(t *testing.T) {
-		var logs bytes.Buffer
+		var logs lockedBuffer
 		src := newPending(t, &logs)
 		err := awaitReady(t, src, 100*time.Millisecond)
 		var notReady *ports.ImpersonationPolicyNotReadyError
