@@ -179,3 +179,23 @@ func TestRevisionMetricsAndLogs(t *testing.T) {
 	src.Stop(context.Background())
 	assert.NotContains(t, c.metrics(t), "tokenexchange.impersonation_opa.revision_age", "gauge callbacks are unregistered on stop")
 }
+
+func TestStartupBeforeEveryBundleActivatesIsNotARejectedRevision(t *testing.T) {
+	c := captureTelemetry(t)
+	server := newBundleServer(t)
+	server.publish(t, "governance", "g1", map[string]string{"/p.rego": allowPolicy}, governance(true), "company", "governance")
+	server.publish(t, "lookup", "l1", map[string]string{"/lookup.rego": "package lookup\n\nimport rego.v1\n\nx := 1\n"}, nil, "lookup")
+	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{
+		ConfigFile: server.bootstrap(t, "", "governance", "lookup"),
+	}}, []ports.ImpersonationPolicyDecisionRef{governedDecision}, requireDecisions("governed"), c.logger())
+	require.NoError(t, err)
+	defer src.Stop(context.Background())
+	require.NoError(t, awaitReady(t, src, 10*time.Second))
+	assert.Equal(t, "governance=g1,lookup=l1", src.Current().Label())
+
+	assert.NotContains(t, c.logs.String(), "revision_rejected")
+	revisions := c.metrics(t)["tokenexchange.impersonation_opa.revisions"].(metricdata.Sum[int64])
+	for _, point := range revisions.DataPoints {
+		assert.Equal(t, "admitted", attributeMap(point.Attributes)["outcome"])
+	}
+}

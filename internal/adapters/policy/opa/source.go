@@ -300,10 +300,16 @@ func (s *source) build(ctx context.Context, in candidateInput) (*revision, *reje
 	return &revision{label: in.label, queries: queries, telemetry: s.telemetry}, nil
 }
 
+// reject records why a candidate was not admitted. Before the first admission, a candidate that
+// lacks a configured bundle only means OPA has not activated every bundle yet: it stays the
+// startup failure reason but is not reported as a rejected revision.
 func (s *source) reject(rej *rejection, label string) {
 	s.mu.Lock()
 	s.lastRejection = rej
 	s.mu.Unlock()
+	if rej.reason == reasonBundlesIncomplete && s.current.Load() == nil {
+		return
+	}
 	s.telemetry.revisionRejected(rej, label)
 }
 

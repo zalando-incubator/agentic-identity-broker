@@ -2445,7 +2445,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 
 | Value | Meaning |
 |---|---|
-| `bundles_incomplete` | Set when the candidate does not contain every configured bundle. |
+| `bundles_incomplete` | Set when the candidate does not contain every configured bundle. Before the first admission it is only the startup failure reason, not a rejected revision. |
 | `compile_failed` | Set when a module does not parse or compile; fix the policy and publish a new revision. |
 | `decision_absent` | Set when an OPA rule's decision rule does not exist in the candidate; the log names the first failing rule. |
 | `none` | Set on an admitted revision. |

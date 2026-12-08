@@ -64,6 +64,25 @@ func TestLocalBundleIsAdmittedOnce(t *testing.T) {
 	assert.Equal(t, "local=", src.Current().Label())
 }
 
+func TestLocalBundleFromAKubernetesVolume(t *testing.T) {
+	dir := t.TempDir()
+	const snapshot = "..2026_12_08_10_31_26.3185217291"
+	writeTree(t, dir, map[string]string{
+		snapshot + "/governance.rego": allowPolicy,
+		snapshot + "/data.json":       `{"governance": {"allowed": true}}`,
+		snapshot + "/.manifest":       `{"revision": "cm-1"}`,
+	})
+	require.NoError(t, os.Symlink(snapshot, filepath.Join(dir, "..data")))
+	for _, name := range []string{"governance.rego", "data.json", ".manifest"} {
+		require.NoError(t, os.Symlink("..data/"+name, filepath.Join(dir, name)))
+	}
+	src, err := loadLocalSource(t, dir, discardLogger())
+	require.NoError(t, err)
+	require.NoError(t, awaitReady(t, src, time.Second))
+	assert.Equal(t, "local=cm-1", src.Current().Label())
+	assert.Equal(t, ports.ImpersonationPolicyAllow, evaluate(t, src.Current()))
+}
+
 func TestLocalBundleRejections(t *testing.T) {
 	expectConfigError := func(t *testing.T, err error, reason, file string) {
 		t.Helper()
