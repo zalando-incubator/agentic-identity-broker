@@ -356,7 +356,7 @@ helm history broker
 The broker exposes health endpoints:
 
 - **Liveness**: `GET /health` on port 8000
-- **Readiness**: `GET /health` on port 8000
+- **Readiness**: `GET /ready` on port 8000. It reports `starting` until an `impersonation.opa` engine admits its first policy revision.
 
 ### Logs
 

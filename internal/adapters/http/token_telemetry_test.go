@@ -134,11 +134,12 @@ func TestHealthEndpointIsNotTraced(t *testing.T) {
 	t.Cleanup(func() { otel.SetTracerProvider(previous) })
 	handler := NewHandler(ServerConfig{Name: "enduser", Telemetry: ports.TelemetryConfig{Enabled: true}}, func(router chi.Router) {
 		router.Get("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+		router.Get("/ready", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 		router.Get("/api/me", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	}, slog.New(slog.DiscardHandler))
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	for _, path := range []string{"/health", "/api/me"} {
+	for _, path := range []string{"/health", "/ready", "/api/me"} {
 		response, err := server.Client().Get(server.URL + path)
 		require.NoError(t, err)
 		require.NoError(t, response.Body.Close())

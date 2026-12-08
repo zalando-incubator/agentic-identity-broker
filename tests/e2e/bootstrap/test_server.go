@@ -494,6 +494,14 @@ func NewTestServerV2(app *app.App, logger *slog.Logger, opts ...TestServerOption
 		healthComponents,
 		app.Logger,
 	))
+	if options.serverType == ServerTypeEndUser {
+		router.Get("/ready", httpAdapter.NewHealthHandler(
+			httpAdapter.ReadinessStatus(func() ports.HealthState { return ports.HealthStateHealthy }, app.EnduserReady),
+			time.Now(),
+			healthComponents,
+			app.Logger,
+		))
+	}
 
 	server.Config.Handler = router
 	server.Start()

@@ -24,6 +24,7 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jwk"
 	"github.com/lestrrat-go/jwx/v4/jwt"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -544,4 +545,90 @@ func TestRunRejectsMemoryStorageBackend(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "storage.backend")
 	require.Contains(t, err.Error(), "in-memory storage backend has been removed")
+}
+
+func TestRunServesLivenessWhileTheImpersonationPolicyIsPendingAndExitsAtTheBound(t *testing.T) {
+	useFakeCLIStorage(t)
+	enduserPort := freeBrokerPort(t)
+	adminPort := freeBrokerPort(t)
+	for adminPort == enduserPort {
+		adminPort = freeBrokerPort(t)
+	}
+	bundles := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(bundles.Close)
+	dir := t.TempDir()
+	bootstrap := filepath.Join(dir, "bootstrap.yaml")
+	require.NoError(t, os.WriteFile(bootstrap, []byte(fmt.Sprintf(
+		"services:\n  governance:\n    url: %s\nbundles:\n  impersonation:\n    service: governance\n    resource: bundle.tar.gz\n", bundles.URL)), 0o600))
+	configPath := writeBrokerConfig(t, enduserPort, adminPort)
+	configText, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(configPath, append(configText, []byte(fmt.Sprintf(`  impersonation:
+    audience_prefix: http://127.0.0.1:%d/impersonation
+    opa:
+      policy:
+        config_file: %s
+      startup_timeout: 2s
+    rules:
+      - name: cel-only
+        roles:
+          client_assertion: {expected_audience: aud, principal_expression: client_assertion.sub}
+          actor: {expected_audience: aud, principal_expression: actor_token.sub}
+          subject: {expected_audience: aud, principal_expression: subject_token.sub}
+        trusted_issuers:
+          - issuer_uri: %s
+            jwks_uri: %s/jwks.json
+            allowed_algorithms: [ES256]
+            signs_roles: [client_assertion, actor, subject]
+        authorization:
+          type: cel
+          cel: {expression: "true"}
+security:
+  skip_thirdparty_https_validation: true
+`, enduserPort, bootstrap, bundles.URL, bundles.URL))...), 0o600))
+	setBrokerConfigPath(t, configPath)
+
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		runErr = run(rootCmd, nil)
+		close(done)
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("broker did not exit after the startup bound")
+		}
+	})
+
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	waitForBrokerHealth(t, done, &runErr, client, enduserPort)
+	response, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/ready", enduserPort))
+	require.NoError(t, err)
+	var ready struct {
+		Status string `json:"status"`
+	}
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&ready))
+	require.NoError(t, response.Body.Close())
+	assert.Equal(t, http.StatusServiceUnavailable, response.StatusCode)
+	assert.Equal(t, "starting", ready.Status)
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("broker did not exit after the startup bound")
+	}
+	require.Error(t, runErr)
+	assert.Contains(t, runErr.Error(), "oauth2_authorization_server.impersonation.opa.startup_timeout")
+	for name, port := range map[string]int{"end-user": enduserPort, "admin": adminPort} {
+		listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			t.Errorf("%s port %d remained bound after the startup failure: %v", name, port, err)
+			continue
+		}
+		require.NoError(t, listener.Close())
+	}
 }
