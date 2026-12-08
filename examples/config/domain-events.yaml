@@ -1,5 +1,4 @@
 # Copy this block into your broker configuration file.
-# Use PostgreSQL for durable rows. Memory storage loses rows on process exit.
 domain_events:
   enabled: true          # Default: false. Disabling also stops retention and leaves existing rows.
   write_timeout: 1s      # Append context deadline (100ms-10s), not total logging or request latency.

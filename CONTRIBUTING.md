@@ -23,29 +23,49 @@ Infrastructure-backed verification also needs Docker, as described in the [stora
    just web-install
    ```
 3. Select the feature specification before implementation. Use the workflow in [Specification-Driven Development](#specification-driven-development).
-4. Start the broker from the repository root:
+4. Start the full local stack (PostgreSQL, migrations, broker, frontend, and mock providers) with persistent keys in `.env.compose`:
    ```bash
+   just compose-up-detached
+   ```
+   To run the broker natively instead, start a local PostgreSQL container, apply migrations, and save development keys once in a private `.env.local` file (reuse the same file for as long as the database retains encrypted rows):
+   ```bash
+   docker run -d --name aib-local-postgres -p 5432:5432 \
+     -e POSTGRES_USER=broker -e POSTGRES_PASSWORD=broker -e POSTGRES_DB=broker \
+     "$(just postgres-image)"
+   docker build -f build/docker/Dockerfile.migrate -t aib-migrate:local .
+   docker run --rm --network host aib-migrate:local \
+     -path /app/migrations -database "postgres://broker:broker@localhost:5432/broker?sslmode=disable" up
+   (
+     umask 077
+     if [ ! -f .env.local ]; then
+       cat > .env.local <<EOF
+   IDENTITY_BROKER_STORAGE_POSTGRES_URL=postgres://broker:broker@localhost:5432/broker?sslmode=disable
+   IDENTITY_BROKER_JWE_SIGNING_KEY=$(./scripts/generate-jwe-key.sh)
+   IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY=$(./scripts/generate-jwe-key.sh)
+   EOF
+     fi
+   )
+   set -a && source .env.local && set +a
    just run
    ```
-5. Start Vite in another terminal:
+5. Start Vite in another terminal when running the broker natively:
    ```bash
    just web-dev
    ```
 
-The [run recipe](justfile) builds the broker and supplies temporary JWE and memory-encryption keys.
+The [run recipe](justfile) builds and executes the broker binary using your exported PostgreSQL URL and keys.
 The root [config.yaml](config.yaml) selects local development configuration and an upstream OAuth2 server on port 9001.
 Vite requests port 3000 and proxies backend namespaces to port 8000 through [vite.config.ts](web/vite.config.ts).
 OAuth2 journeys also need the configured providers. The [Compose guide](docs/docker-compose-setup.md) describes the multi-service environment.
 This configuration trusts a proxy header and permits local HTTP providers. It is not a production deployment.
+If you later switch to `just compose-up*` in the same shell, unset `IDENTITY_BROKER_JWE_SIGNING_KEY` and `IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY` first so they do not conflict with `.env.compose`.
 
-For hot reload, supply both keys to the Air process:
+For hot reload with Air, source the same `.env.local` file before running `just dev`:
 
 ```bash
-export IDENTITY_BROKER_JWE_SIGNING_KEY="$(./scripts/generate-jwe-key.sh)"
-export IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY="$(./scripts/generate-jwe-key.sh)"
+set -a && source .env.local && set +a
 just dev
 ```
-
 The [Air configuration](.air.toml) runs [start-broker.sh](scripts/start-broker.sh), which also attempts to seed development data.
 Do not run `just run` and `just dev` on the same ports.
 

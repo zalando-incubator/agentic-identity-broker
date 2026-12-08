@@ -64,6 +64,7 @@ var _ = Describe("CIMD Authorization", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 	})
 
 	AfterEach(func() {

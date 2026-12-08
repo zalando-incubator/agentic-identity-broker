@@ -307,21 +307,20 @@ const (
 )
 
 // StorageConfig contains configuration for the storage layer.
-// Specifies which backend (memory or postgres) to use and its parameters.
+// PostgreSQL is the only supported storage backend.
 type StorageConfig struct {
-	Backend  string          `mapstructure:"backend" validate:"required,oneof=memory postgres"`
-	Postgres PostgresConfig  `mapstructure:"postgres"`
+	Backend  string          `mapstructure:"backend" validate:"required,oneof=postgres"`
+	Postgres PostgresConfig  `mapstructure:"postgres" validate:"required"`
 	Timeouts StorageTimeouts `mapstructure:"timeouts" validate:"required"`
 }
 
 // PostgresConfig contains PostgreSQL-specific connection parameters.
-// Only used when StorageConfig.Backend is "postgres".
 type PostgresConfig struct {
-	ConnectionURL string `mapstructure:"connection_url" validate:"required_if=Backend postgres"`
+	ConnectionURL string `mapstructure:"connection_url" validate:"required"`
 }
 
 // StorageTimeouts defines timeout durations for steady-state storage operations.
-// Applied to all backends to prevent indefinite hangs.
+// Applied to storage operations to prevent indefinite hangs.
 type StorageTimeouts struct {
 	Read  time.Duration `mapstructure:"read" validate:"required"`
 	Write time.Duration `mapstructure:"write" validate:"required"`
@@ -826,6 +825,46 @@ type ImpersonationConfig struct {
 	AudiencePrefix string `mapstructure:"audience_prefix"`
 	// Rules is a non-empty, ordered list evaluated first-match (CR-002, FR-004a).
 	Rules []ImpersonationRuleConfig `mapstructure:"rules"`
+	// OPA is the one OPA engine shared by every rule whose authorization type is "opa". It is
+	// required when a rule selects OPA and must be empty otherwise.
+	OPA ImpersonationOPAEngineConfig `mapstructure:"opa"`
+}
+
+// ImpersonationOPAEngineConfig is oauth2_authorization_server.impersonation.opa. It is required
+// when a rule selects OPA and optional otherwise. Defaults are applied at use, not by the loader.
+type ImpersonationOPAEngineConfig struct {
+	Policy ImpersonationOPAPolicyLocation `mapstructure:"policy"`
+	// StartupTimeout bounds the wait for the first admitted revision, during which /ready reports
+	// starting; after it the broker exits (default 30s, 1s-5m).
+	StartupTimeout time.Duration `mapstructure:"startup_timeout"`
+}
+
+// ImpersonationOPAPolicyLocation selects managed or local mode. Exactly one member is set.
+type ImpersonationOPAPolicyLocation struct {
+	// ConfigFile is the absolute path of the restricted OPA bootstrap file (managed bundles).
+	ConfigFile string `mapstructure:"config_file"`
+	// Path is the absolute path of a local bundle directory read once at startup.
+	Path string `mapstructure:"path"`
+}
+
+// ImpersonationAuthorizationConfig is one impersonation rule's authorization: exactly one of a
+// CEL predicate and an OPA decision.
+type ImpersonationAuthorizationConfig struct {
+	// Type is "cel" or "opa".
+	Type string                       `mapstructure:"type"`
+	CEL  CELAuthorizationConfig       `mapstructure:"cel"`
+	OPA  ImpersonationRuleOPADecision `mapstructure:"opa"`
+}
+
+// ImpersonationRuleOPADecision names one rule's decision in the shared OPA engine. Defaults are
+// applied at use, not by the loader.
+type ImpersonationRuleOPADecision struct {
+	// Package is the Rego package without the "data." prefix (default aib.broker.impersonation).
+	Package string `mapstructure:"package"`
+	// Decision is the rule in Package whose value is the decision document (default result).
+	Decision string `mapstructure:"decision"`
+	// EvaluationTimeout bounds one decision (default 100ms, 10ms-5s).
+	EvaluationTimeout time.Duration `mapstructure:"evaluation_timeout"`
 }
 
 // ImpersonationRuleConfig is a self-contained, atomically reviewable impersonation rule (CR-002/CR-003).
@@ -838,8 +877,8 @@ type ImpersonationRuleConfig struct {
 	Roles map[string]ImpersonationRoleConfig `mapstructure:"roles"`
 	// TrustedIssuers are the rule's trust anchors, each declaring which roles it may sign (CR-008).
 	TrustedIssuers []TrustedTokenIssuerConfig `mapstructure:"trusted_issuers"`
-	// Authorization is the rule's single CEL predicate, reusing the token-exchange schema (CR-005).
-	Authorization AuthorizationConfig `mapstructure:"authorization"`
+	// Authorization is the rule's single CEL predicate or OPA decision (CR-005).
+	Authorization ImpersonationAuthorizationConfig `mapstructure:"authorization"`
 }
 
 // ImpersonationRoleConfig declares role semantics once per role within a rule (data-model §1).
@@ -954,18 +993,19 @@ type ClaimExtractionConfig struct {
 // It does not control ExtProc request/tool authorization in internal/extproc, which is a
 // separate service boundary with its own configuration schema.
 type AuthorizationConfig struct {
-	// Type specifies the broker-side authorization method: "cel" (implemented) or "opa"
-	// (reserved for a future broker-side design).
+	// Type specifies the broker-side authorization method. Only "cel" is supported; any other
+	// value, including "opa", fails startup. OPA authorization is available only on impersonation
+	// rules (oauth2_authorization_server.impersonation.rules[].authorization).
 	// Default: "cel"
-	Type string `mapstructure:"type" validate:"required,oneof=cel opa"`
+	Type string `mapstructure:"type" validate:"required,oneof=cel"`
 
 	// CEL contains CEL-based authorization configuration.
 	// This is used when Type is "cel".
 	CEL CELAuthorizationConfig `mapstructure:"cel"`
 
-	// OPA contains broker-side OPA authorization configuration.
-	// Reserved for future broker token-exchange authorization. Currently ignored.
-	// This is distinct from the ExtProc OPA authorizer used by cmd/extproc-token-exchange.
+	// OPA is not read: third-party token-exchange authorization is CEL-only. It is distinct from
+	// the ExtProc OPA authorizer used by cmd/extproc-token-exchange and from the impersonation OPA
+	// engine.
 	OPA OPAAuthorizationConfig `mapstructure:"opa"`
 }
 

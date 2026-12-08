@@ -2,5 +2,5 @@
 package unlisted
 
 import (
-	_ "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory" // want depguard `adapters-unlisted.*Add an adapters-<name> rule`
+	_ "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/postgres" // want depguard `adapters-unlisted.*Add an adapters-<name> rule`
 )

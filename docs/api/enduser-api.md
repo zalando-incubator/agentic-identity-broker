@@ -73,7 +73,7 @@ The published `1.2.0` contract could mint a human impersonation token with an ac
 
 In local mode, a privileged client can request a token for a registered agent acting for itself. The [canonical OpenAPI](../../api/enduser/openapi.yaml) defines the contract. Use the complete [agent-subject configuration](../../examples/config/impersonation-agent-subject.yaml) and [configuration reference](../configuration.md#subject-categories-and-self-agent-issuance).
 
-Classification is rule-local. A raw string `sub` equal to the audience-selected target UUID is agent-category when the subject is signed and verified or, for an unsigned (`verification: none`) subject, the rule predicate binds `subject_token.sub`. A signed subject, or a predicate-bound unsigned subject, whose `sub` or extracted principal names another registered agent is also agent-category but always ineligible. Other subjects are human. There is no request category field. Aliases and alternate UUID spellings never select agent issuance. The target must exist, and existing scope limits still apply. Every credential validation, principal extraction and CEL authorization must succeed. The actor and client assertion always require signatures.
+Classification is rule-local. A raw string `sub` equal to the audience-selected target UUID is agent-category when the subject is signed and verified or, for an unsigned (`verification: none`) subject, when the rule is OPA-authorized or its CEL predicate binds `subject_token.sub`. Without that CEL binding an unsigned exact-target subject remains human and needs human eligibility and consent. On an OPA rule the policy is the only control on which agents a client may represent, so it must constrain `input.context.subject_token.sub`. A subject whose `sub` or extracted principal names another registered agent is also agent-category but always ineligible, when the subject is signed or, for an unsigned subject, when the rule is OPA-authorized or its CEL predicate binds `subject_token.sub`. Other subjects are human. There is no request category field. Aliases and alternate UUID spellings never select agent issuance. The target must exist, and existing scope limits still apply. Every credential validation, principal extraction and the rule's authorization must succeed. The actor and client assertion always require signatures.
 
 | `allowed_subject_categories` | Human | Exact-target agent subject |
 | --- | --- | --- |
@@ -81,7 +81,22 @@ Classification is rule-local. A raw string `sub` equal to the audience-selected 
 | `[agent]` | Ineligible | No human consent required |
 | `[human, agent]` (either order) | Consent required | No human consent required |
 
-Category-ineligible rules fall through. A human consent failure is terminal, with the `invalid_grant` recovery `error_uri` described above; no automatic agent retry is allowed. An unsigned-subject rule may list `agent`; it permits consent-free self-agent issuance only if the subject's raw `sub` equals the target UUID and the predicate binds `subject_token.sub`.
+Category-ineligible rules fall through. A human consent failure is terminal, with the `invalid_grant` recovery `error_uri` described above; no automatic agent retry is allowed. An unsigned-subject rule may list `agent`; it permits consent-free self-agent issuance only if the subject's raw `sub` equals the target UUID and the rule is OPA-authorized or its CEL predicate binds `subject_token.sub`.
+
+### Policy decisions
+
+API version 2.2.0 documents policy decisions on `POST /oauth2/token`, whose requests and responses are unchanged, and adds [`GET /ready`](#health-and-readiness).
+
+Each impersonation rule selects a CEL predicate or an operator-managed Open Policy Agent (OPA) policy (`authorization.type`). Selecting OPA never replaces credential validation, subject-category eligibility, cross-agent rejection, human consent, scope checks, or local minting. A rule's policy either allows the request or explicitly denies it. An explicit denial makes the rule not match, and later rules are evaluated in order; if none matches and this denial is the selected failure, the response is `403 access_denied` (`token exchange is not authorized`) without `error_uri`. An earlier rule's subject-category rejection has the same precedence and is selected instead (`impersonation not permitted`). A policy that cannot produce a valid allow or deny decision, an evaluation error, or a timeout stops rule evaluation; later rules are not tried and no token is issued:
+
+```http
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/json
+
+{"error":"server_error","error_description":"internal server error during token exchange"}
+```
+
+Policy-produced text is never returned. Request headers, including identity-looking headers, never replace the validated client, actor, or subject credentials that a policy evaluates. Caller cancellation stops authorization without issuance or later-rule fallback; a disconnected client receives no response. Policy updates apply to subsequent requests only; issued tokens are not revoked. See the [OPA policy reference](../reference/token-exchange.md#opa-impersonation-policies).
 
 ### Request and signed response
 
@@ -165,6 +180,10 @@ Content-Type: application/json
 A detection failure returns `503 service_unavailable`. `GET /api/approvals` authenticates only the client assertion and is unaffected.
 
 The [configuration reference](../configuration.md#subject-categories-and-self-agent-issuance), [concepts](../concepts/token-exchange.md#agent-subject-boundary), [field reference](../reference/token-exchange.md#agent-subject-boundary) and [example configurations](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/README.md#impersonation-agent-subjectyaml--signed-self-agent-issuance) describe the same contract.
+## Health and Readiness
+
+`GET /health` reports liveness, and `GET /ready` reports whether the server should receive traffic. Neither requires authentication, and both return the same body. `/ready` returns `503` with `"status": "starting"` until startup work that finishes after the server begins serving is done. With an `impersonation.opa` engine that loads managed bundles, that work is admitting the first policy revision. If no revision is admitted within `impersonation.opa.startup_timeout`, the broker exits. A local bundle (`policy.path`) is admitted before the server starts. Point readiness probes at `/ready` and liveness probes at `/health`.
+
 ## Incremental Service Authorization
 
 API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical-id-or-UUID>`. The [incremental authorization guide](../guides/incremental-authorization.md) describes the flows, and [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.

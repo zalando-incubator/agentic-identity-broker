@@ -4,11 +4,13 @@ This directory contains example configuration files for the Agentic Identity Bro
 
 ## Quick Start
 
-The simplest way to run the application:
+Apply the broker database migrations before you start the broker. See [`storage-postgres.yaml`](storage-postgres.yaml) for the PostgreSQL configuration.
+Set `IDENTITY_BROKER_STORAGE_POSTGRES_URL` to use a different database than the one in the example.
 
 ```bash
-# Use all defaults (log level: info, format: text)
-./agentic-identity-broker
+# Use the default log configuration (level: info, format: text)
+IDENTITY_BROKER_STORAGE_POSTGRES_URL='postgresql://broker:broker@localhost:5432/broker?sslmode=disable' \
+  ./agentic-identity-broker
 
 # Specify a configuration file
 ./agentic-identity-broker --config ./examples/config/config.development.yaml
@@ -30,7 +32,6 @@ It includes all five keys, with default values except `enabled: true`.
 
 Retention runs inside each broker replica while the ledger is enabled.
 Disabling the ledger stops writes and retention, but leaves existing rows unchanged.
-Use PostgreSQL for durable rows. Memory storage loses rows on process exit.
 
 The write timeout limits the append call, not total logging or request latency.
 A timed-out write can still commit. The ledger has an accepted post-commit loss window and no principal-erasure operation.
@@ -72,11 +73,7 @@ EXTPROC_CONFIG_PATH=./examples/config/extproc-grant-context.yaml ./extproc-token
 
 ### `config.minimal.yaml`
 
-The most minimal valid configuration. Demonstrates:
-- Only required fields (log section with level and format)
-- Uses explicit default values
-- No environment variable substitution
-- Suitable for testing or simple deployments
+A minimal configuration for a local PostgreSQL database. The file sets logging and storage options.
 
 **Usage:**
 ```bash
@@ -520,10 +517,25 @@ Every authorized human request, including one with an unverified subject, needs 
 
 Complete local-mode configuration for [feature 054 Journeys 1–2](../../specs/054-agent-subject-impersonation/spec.md). Replace example trust URLs and register the target Agent. The signed subject's raw `sub` must exactly equal the audience-selected target UUID. The example binds client, actor, subject and target explicitly in CEL and enables `allowed_subject_categories: [agent]`. It needs no human consent and creates no grant/session. The token has reserved `sub == agent_id`, existing `act`, and no category claim. Human-only and dual alternatives are included; nonmatching human subjects require a browser-equivalent consent check.
 
-Omitting `allowed_subject_categories` means `[human]`; signed exact-target collisions are rejected even with active same-text delegation. An unsigned subject is agent-category only when the rule's predicate binds `subject_token.sub`. The [token-exchange example](token-exchange.yaml) describes default third-party rejection, replacing overrides and their security responsibility.
+Omitting `allowed_subject_categories` means `[human]`; signed exact-target collisions are rejected even with active same-text delegation. An unsigned subject is agent-category only when the rule's CEL predicate binds `subject_token.sub` or the rule uses OPA authorization; an OPA policy must then constrain which agents the client may represent. The [token-exchange example](token-exchange.yaml) describes default third-party rejection, replacing overrides and their security responsibility.
 
 ```bash
 ./agentic-identity-broker --config ./examples/config/impersonation-agent-subject.yaml
+```
+
+### `impersonation-opa.yaml` — OPA Governance Policies for Impersonation Rules
+
+Complete local-mode configuration for [the OPA impersonation feature](../../specs/20261120-153502-opa-impersonation-authorization/spec.md) ([ADR `20261121-061324-opa-impersonation-authorization`](../../adrs/20261121-061324-opa-impersonation-authorization.md)). Each rule selects `authorization.type: cel` or `opa`; every OPA rule shares the one engine under `oauth2_authorization_server.impersonation.opa`. The example shows a governed signed rule, an unverified-subject rule, an audience-absent rule, and a later CEL rule.
+
+- `impersonation.opa.policy.config_file` — managed bundles through the restricted bootstrap [`opa/impersonation/bootstrap.yaml`](opa/impersonation/bootstrap.yaml), with the `aib_bearer_token_file` credential plugin that re-reads a mounted token before every bundle request
+- `impersonation.opa.policy.path` — local bundle directory [`opa/impersonation/local/`](opa/impersonation/local/) (`governance.rego`, `exceptional-modes.rego`, `data.json`, `.manifest`), read once at startup
+- `impersonation.opa.startup_timeout` — bound for `/ready` to report the first admitted managed-bundle revision before the broker exits (default `30s`, `1s`–`5m`); a local bundle is admitted before the servers start
+- `rules[].authorization.opa` — `package` (default `aib.broker.impersonation`), `decision` (default `result`), and `evaluation_timeout` (default `100ms`, `10ms`–`5s`); no other key is accepted
+
+Every policy defines a `default` decision: an undefined decision is a terminal `500`, not a deny. [`opa/impersonation/local/exceptional-modes.rego`](opa/impersonation/local/exceptional-modes.rego) shows policies that constrain `context.subject_token.sub`, `context.subject_token.email`, and an audience-absent role's token map, because on OPA rules the policy is the only control on those values.
+
+```bash
+./agentic-identity-broker --config ./examples/config/impersonation-opa.yaml
 ```
 
 ### `trust-anchor-local-jwks.yaml` — Inline and File-Based Trust Anchor Key Sets

@@ -63,8 +63,7 @@ storage:
   # Production uses PostgreSQL for persistence and high availability
   backend: postgres
   postgres:
-    # Connection URL MUST come from environment variable in production
-    # Uses in-memory backend if not provided (for testing/demos)
+    # Set IDENTITY_BROKER_STORAGE_POSTGRES_URL in production. The default is for local use.
     connection_url: ${IDENTITY_BROKER_STORAGE_POSTGRES_URL:postgresql://localhost:5432/identity_broker}
   timeouts:
     read: 5s

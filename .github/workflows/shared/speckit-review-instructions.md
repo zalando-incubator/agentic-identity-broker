@@ -22,11 +22,12 @@ finding text and file links, then the code it points to.
   and `AGENTS.md`. Write or extend tests first where the finding is about
   behavior or coverage. Never weaken, skip, or delete a test to resolve a
   finding.
-- Run `just check`, the smallest matching `just` test suites, and the
-  feature's complete E2E acceptance journeys. Resolve failures caused by the
-  change. The workflow runs `just install-tools` before this session.
+- Run `just check` and the smallest matching container-free `just` test
+  suites. Resolve failures caused by the change. The workflow runs
+  `just install-tools` before this session.
 - The sandbox has no Docker, by design. Do not run or try to enable
-  container-backed suites, such as `just test-integration-infra` and
+  container-backed suites, such as `just test-integration-infra`,
+  `just test-e2e-backend`, `just test-e2e-frontend`, and
   `just test-e2e-docker`, and never report their absence as a blocker. The
   container tests run them on the pushed commit after a completed phase, and a
   failure starts a repair run with their reports. List those suites in the

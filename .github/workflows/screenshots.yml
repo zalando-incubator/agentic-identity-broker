@@ -1,6 +1,6 @@
 # Screenshots — refresh the tracked frontend E2E screenshots on a PR.
 #
-# The frontend E2E suite runs in the independent CI `e2e-frontend` job;
+# The frontend E2E suite runs in the `e2e-frontend` job of `container-tests.yml` (invoked by CI);
 # this workflow exists only to regenerate the committed screenshots
 # and embed them in the PR description. It therefore runs only when the
 # frontend or its E2E tests change, and only for same-repository PRs (a fork

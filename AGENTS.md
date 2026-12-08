@@ -112,7 +112,7 @@ Check that this selection matches the task. Do not infer the feature from the br
 
 Treat `.specify/memory/constitution.md` as **BINDING**. Apply these principles:
 
-1. **Security-First** — Fail closed. Do not bypass security controls. Only accepted ADR 031 permits unsigned subjects, with its full controls. This exception applies only to explicit unverified-subject rules in local-mode impersonation. Client assertions, actor tokens, and signed subjects still require signature verification.
+1. **Security-First** — Fail closed. Do not bypass security controls. Only accepted ADR 031 permits unsigned subjects, with its full controls. For OPA-authorized rules under ADR `20261121-061324-opa-impersonation-authorization`, the subject-reference and email-binding controls do not apply; the operator's policy is the only control on the caller-asserted subject and email. This exception applies only to explicit unverified-subject rules in local-mode impersonation. Client assertions, actor tokens, and signed subjects still require signature verification.
 2. **Merged ADRs are Binding** — ADRs are never "Proposed". The PR that adds an ADR is its proposal, and merging it accepts the ADR.
    Write every new ADR with status "Accepted". Use `ARCHITECTURE.md` as the source of truth. A merged ADR requires a
    superseding ADR for deviations.
@@ -126,7 +126,7 @@ Treat `.specify/memory/constitution.md` as **BINDING**. Apply these principles:
    - **Domain packaging**: Make each new `domain/X/` a genuinely independent bounded context.
 7. **Configuration-Driven** — Use `internal/ports/config.go` for broker configuration. ExtProc has its own schema under accepted ADR 011. Update configuration documentation and examples with each parameter change. Update Helm values and templates only for workloads that the chart deploys.
 8. **TDD** — Use red-green-refactor. Write tests first. Make each test fail before implementation. Red-run evidence is not required.
-9. **Persistence Consistency** — Define ISP repos in `internal/ports/storage.go`. Use sqlx for PostgreSQL. Provide both in-memory and postgres adapters.
+9. **Persistence Consistency** — Define focused repository interfaces in `internal/ports/storage.go`. Implement them in the PostgreSQL adapter with `sqlx`. Test persistence against PostgreSQL with production migrations.
 10. **API-First** — Design APIs before implementation. Get stakeholder agreement before changes.
 11. **Design System Compliance** — Use shared semantic tokens and WCAG 2.1 AA in the single light theme; a dark theme is not required. Keep brand assets in the repository. Read the current visual direction in `web/src/design-system/docs/DESIGN_PRINCIPLES.md`. A change to that direction requires an ADR.
 12. **DI via Builder** — Put broker dependency wiring in `internal/app/builder.go`. Do not instantiate services in routing.
@@ -168,10 +168,10 @@ See Principle II in `.specify/memory/constitution.md`.
 | 002 | `adrs/002-configuration-libraries.md` | Viper + Cobra + godotenv config |
 | 003 | `adrs/003-chi-framework.md` | chi v5 HTTP router |
 | 004 | `adrs/004-dual-server-isolation.md` | errgroup dual-server :8000/:14000 |
-| 004 | `adrs/004-storage-layer-architecture.md` | Hexagonal storage, ISP repos, sqlx |
+| 004 | `adrs/004-storage-layer-architecture.md` | Hexagonal storage, segregated repository ports, and `sqlx`. `20261204-150000-postgres-only-storage` supersedes backend selection. |
 | 005 | `adrs/005-spa-serving-pattern.md` | SPA serving, with mount and build paths superseded by ADR 035 |
 | 006 | `adrs/006-frontend-stack.md` | React + Vite + Tailwind + Vitest |
-| 007 | `adrs/007-e2e-testing-with-ginkgo.md` | Ginkgo v2 BDD E2E tests |
+| 007 | `adrs/007-e2e-testing-with-ginkgo.md` | Ginkgo v2 E2E tests. `20261204-150000-postgres-only-storage` supersedes the database setup. |
 | 008 | `adrs/008-encryption-context-optimization.md` | Single-subject context: `service_id` or `kid`, as defined by its amendment |
 | 008 | `adrs/008-token-exchange-jwks-adapter-pattern.md` | JWKS adapter with jwx jwk.Cache |
 | 009 | `adrs/009-cel-for-authorization-policies.md` | cel-go for authorization + JWT claims |
@@ -230,6 +230,8 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261106-141214 | `adrs/20261106-141214-virtual-service-scopes.md` | Virtual service scopes, shared usability/coverage in `domain/servicescope/` and access-token-only refresh narrowing (Feature 055) |
 | 20261107-143056 | `adrs/20261107-143056-virtual-service-scopes-revision-1.md` | Proxy refresh pre-forward syntax/existence/eligibility checks; dot-segment canonical-ID limitation deferred to #446 |
 | 20261122-103452 | `adrs/20261122-103452-virtual-service-scopes-revision-2.md` | Optional `aib.tokenexchange.resource_metadata_url` challenge field; body-path grant-context denial adds the service-scope `insufficient_scope` challenge; local impersonation applies virtual-scope checks (agent subjects rejected) |
+| 20261121-061324 | `adrs/20261121-061324-opa-impersonation-authorization.md` | OPA selectable per impersonation rule in one shared engine; broker-admitted revisions; restricted bootstrap and built-ins; no static binding checks on OPA rules; partly supersedes ADRs 009, 031, 034, 045 for OPA rules |
+| 20261204-150000 | `adrs/20261204-150000-postgres-only-storage.md` | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. |
 
 ## Domain Glossary
 
@@ -240,9 +242,14 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Agent** | AI agent with optional client ID and client metadata document URLs. |
 | **External ID** | Optional nonempty, globally unique Agent governance identifier, matched literally; collection PUT reconciles by it without changing UUID identity. |
 | **Agent Reconciliation** | Reconcile is the canonical term for applying an Agent definition by External ID while preserving UUID identity; upsert and create-or-update are aliases for this operation. The `ReconcileUnchanged` outcome means no-op/replay: no write or mutation audit, with stored timestamps preserved. |
-| **Subject Category** | `agent` only for a raw `sub` exactly equal to the audience-selected target UUID that is signed and verified, or unverified with a predicate binding `subject_token.sub`; another registered agent's UUID is a rejected cross-agent request; otherwise `human`. |
+| **Subject Category** | `agent` only for a raw `sub` exactly equal to the audience-selected target UUID that is signed and verified, or unverified on an OPA rule or with a CEL predicate binding `subject_token.sub`; another registered agent's UUID is a rejected cross-agent request; otherwise `human`. |
 | **Allowed Subject Categories** | Per-rule eligibility list; omission means `[human]`. Classification is independent of eligibility. |
-| **Agent-Subject Token** | Impersonated broker token from self-agent issuance: reserved `sub == agent_id == target UUID`, no category claim. Detected by the boolean CEL detector `agent_subject_expression` (a replacement must reference `subject_token.sub`); rejected by third-party exchange and subject-token approval authentication before human-state access. |
+| **Agent-Subject Token** | Impersonated broker token from self-agent issuance: reserved `sub == agent_id == target UUID`, no category claim. Detected by the boolean CEL detector `agent_subject_expression` (a replacement must reference `subject_token.sub`); rejected by third-party exchange and subject-token approval authentication before human-state access. The detector is unrelated to the issuance binding controls, which apply to CEL rules only. |
+| **Impersonation Rule** | Ordered first-match rule with per-role validation and exactly one authorization: a CEL predicate or an OPA decision (`authorization.type`). |
+| **Rule Authorization Type** | The authorization one impersonation rule selects in `authorization.type`: `cel` or `opa`. Not the shared OPA runtime. |
+| **Impersonation OPA Engine** | The one OPA runtime (`impersonation.opa`) shared by every OPA rule: managed bundles through a Policy Bootstrap, or a local bundle directory read at startup. |
+| **Policy/Data Revision** | Immutable admitted snapshot of every configured bundle, with a broker `policy_admission_id` distinct from manifest labels; admitted only if every OPA rule's decision rule exists; one per request for all OPA rules. |
+| **Policy Bootstrap** | Contained OPA bootstrap file limited to `services`, `bundles`, `keys`, `labels`, and the `aib_bearer_token_file` plugin; no OPA-native local-file references. |
 | **ThirdpartyOAuth2Service** | External OAuth2 provider with credentials and scopes. |
 | **UserGrant** | User delegation of permission sets to an agent. One per user-agent pair. |
 | **AuthorizationSessionClaims** | JWE-sealed authorization context with a 10-minute TTL. |
@@ -333,4 +340,4 @@ Read `tests/integration/AGENTS.md` for migration tests.
 
 Read `go.mod` and each module's manifest for exact versions.
 The stack uses chi v5, sqlx, pgx v5, Ginkgo/Gomega, Viper/Cobra, CVA, OpenTelemetry (`otelhttp`, `otelslog`), and Envoy ExtProc.
-PostgreSQL is the production store. In-memory storage is for development and tests.
+PostgreSQL is the only broker storage backend.

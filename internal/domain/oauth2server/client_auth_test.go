@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -193,8 +192,8 @@ func TestClientAuthService_GenerateCredentials(t *testing.T) {
 
 func TestClientAuthService_Authenticate(t *testing.T) {
 	t.Run("valid credentials succeed", func(t *testing.T) {
-		credRepo := memory.NewClientCredentialStore()
-		agentRepo := memory.NewAgentRepository()
+		credRepo := &testCredentialRepo{}
+		agentRepo := &testAgentRepo{}
 
 		// Create test agent
 		agent := testAgent()
@@ -216,8 +215,8 @@ func TestClientAuthService_Authenticate(t *testing.T) {
 	})
 
 	t.Run("unknown agent_id fails", func(t *testing.T) {
-		credRepo := memory.NewClientCredentialStore()
-		agentRepo := memory.NewAgentRepository()
+		credRepo := &testCredentialRepo{}
+		agentRepo := &testAgentRepo{}
 		svc := NewClientAuthService(credRepo, &testClientResolver{agentRepo: agentRepo}, NewArgon2Hasher(1), testSlogger())
 
 		_, err := svc.Authenticate(context.Background(), id.NewAgentID(), "secret")
@@ -225,8 +224,8 @@ func TestClientAuthService_Authenticate(t *testing.T) {
 	})
 
 	t.Run("wrong secret fails", func(t *testing.T) {
-		credRepo := memory.NewClientCredentialStore()
-		agentRepo := memory.NewAgentRepository()
+		credRepo := &testCredentialRepo{}
+		agentRepo := &testAgentRepo{}
 
 		// Create test agent + credential
 		agent := testAgent()
@@ -252,7 +251,7 @@ func TestClientAuthService_Authenticate(t *testing.T) {
 			},
 		}
 		logger, buf := bufLogger()
-		svc := NewClientAuthService(credRepo, &testClientResolver{agentRepo: memory.NewAgentRepository()}, NewArgon2Hasher(1), logger)
+		svc := NewClientAuthService(credRepo, &testClientResolver{agentRepo: &testAgentRepo{}}, NewArgon2Hasher(1), logger)
 
 		_, err := svc.Authenticate(context.Background(), agentID, "secret")
 		require.ErrorIs(t, err, fosite.ErrInvalidClient)
@@ -267,7 +266,7 @@ func TestClientAuthService_Authenticate(t *testing.T) {
 			},
 		}
 		logger, buf := bufLogger()
-		svc := NewClientAuthService(credRepo, &testClientResolver{agentRepo: memory.NewAgentRepository()}, NewArgon2Hasher(1), logger)
+		svc := NewClientAuthService(credRepo, &testClientResolver{agentRepo: &testAgentRepo{}}, NewArgon2Hasher(1), logger)
 
 		_, err := svc.Authenticate(context.Background(), agentID, "secret")
 		require.ErrorIs(t, err, fosite.ErrInvalidClient)
@@ -275,7 +274,7 @@ func TestClientAuthService_Authenticate(t *testing.T) {
 	})
 
 	t.Run("client resolver timeout error logs at error level", func(t *testing.T) {
-		credRepo := memory.NewClientCredentialStore()
+		credRepo := &testCredentialRepo{}
 		agentID := id.NewAgentID()
 		cred := &storage.ClientCredential{
 			ID:         id.NewCredentialID(),
@@ -298,7 +297,7 @@ func TestClientAuthService_Authenticate(t *testing.T) {
 	})
 
 	t.Run("client resolver not-found does not log an error", func(t *testing.T) {
-		credRepo := memory.NewClientCredentialStore()
+		credRepo := &testCredentialRepo{}
 		agentID := id.NewAgentID()
 		cred := &storage.ClientCredential{
 			ID:         id.NewCredentialID(),

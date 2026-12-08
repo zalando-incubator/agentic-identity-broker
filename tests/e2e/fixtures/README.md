@@ -147,19 +147,19 @@ type DelegatedToken struct {
 
 ### 4. Configurations (`config.go`)
 
-Represent application configuration for E2E testing. All configs use safe defaults suitable for E2E tests with in-memory storage.
+These fixtures define broker configuration for E2E tests. The bootstrap supplies the connection URL for each cloned PostgreSQL database.
 
 ```go
 // Default configuration with sensible test defaults
 config := fixtures.DefaultOAuth2Config()
-// Uses: in-memory storage, localhost:8000, upstream at localhost:19000
+// Uses PostgreSQL and http://localhost:8000 as the broker public URL.
 
 // Configuration with custom upstream server
 config := fixtures.OAuth2ConfigWithUpstream("http://mock-upstream:8080")
 // Automatically sets authorize/token endpoints
 
 // Configuration with custom timeout
-config := fixtures.OAuth2ConfigWithTimeout(60) // seconds
+config := fixtures.OAuth2ConfigWithTimeout(60 * time.Second)
 
 // Configuration with custom log level
 config := fixtures.OAuth2ConfigWithLogLevel("debug")
@@ -174,14 +174,13 @@ config := fixtures.OAuth2ConfigWithPublicURL("https://broker.example.com")
 - `OAuth2ConfigWithTimeout(seconds)` - Custom upstream timeout
 - `OAuth2ConfigWithLogLevel(level)` - Custom log level
 - `OAuth2ConfigWithPublicURL(url)` - Custom public URL
-- `OAuth2ConfigWithStorage(backend)` - Custom storage backend
 
 **Config Properties (Default Values):**
 ```go
 Storage:
-    Backend: "memory"               // In-memory storage (no DB needed)
+    Backend: "postgres"
     Read Timeout: 5 seconds
-    Write Timeout: 5 seconds
+    Write Timeout: 10 seconds
 
 Server (EndUser):
     Port: 8000
@@ -190,11 +189,11 @@ Server (EndUser):
     Auth Header: "X-Remote-User"
 
 OAuth2AuthServer:
-    UpstreamIssuer: "http://localhost:19000"
-    UpstreamAuthorize: "http://localhost:19000/authorize"
-    UpstreamToken: "http://localhost:19000/token"
+    UpstreamIssuer: "http://127.0.0.1:19000"
+    UpstreamAuthorize: "http://127.0.0.1:19000/authorize"
+    UpstreamToken: "http://127.0.0.1:19000/token"
     SupportedResponseTypes: ["code"]
-    SupportedGrantTypes: ["authorization_code", "refresh_token"]
+    SupportedGrantTypes: ["authorization_code"]
     Timeout: 30 seconds
     Mode: "proxy"
 
@@ -207,59 +206,8 @@ Log:
 
 ### Basic E2E Test Setup
 
-```go
-import (
-    . "github.com/onsi/ginkgo/v2"
-    . "github.com/onsi/gomega"
-    "tests/e2e/fixtures"
-    "tests/e2e/bootstrap"
-)
-
-var _ = Describe("OAuth2 Authorization", func() {
-    var server *bootstrap.TestServer
-    var testStorage *storage.Adapter
-    var config *ports.Config
-
-    BeforeEach(func() {
-        // Create fresh config and storage for each test
-        config = fixtures.DefaultOAuth2Config()
-        testStorage = bootstrap.NewTestStorage()
-
-        // Build server using production app.Builder
-        var err error
-        server, err = bootstrap.NewServerFactory(config).
-            WithStorage(testStorage).
-            Build()
-        Expect(err).ToNot(HaveOccurred())
-    })
-
-    AfterEach(func() {
-        if server != nil {
-            server.Shutdown(context.Background())
-        }
-    })
-
-    It("should authorize valid client", func() {
-        // Setup: Register agent and grant using fixtures
-        agent := fixtures.ValidAgent()
-        Expect(testStorage.Agents().Create(context.Background(), agent)).ToNot(HaveOccurred())
-
-        grant := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), agent.ID)
-        Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
-
-        // Execute: Make authenticated request
-        resp, err := server.AuthenticatedGET(
-            "/oauth2/authorize?client_id="+agent.ClientID+"&...",
-            fixtures.DefaultPrincipal(),
-            nil,
-        )
-
-        // Verify
-        Expect(err).ToNot(HaveOccurred())
-        Expect(resp.StatusCode).To(Equal(http.StatusOK))
-    })
-})
-```
+Create the configuration with `fixtures.DefaultOAuth2Config()`. Use the [E2E setup pattern](../AGENTS.md#test-structure-pattern) to build the server against an isolated database clone.
+The suite applies the migrations to a template before it creates clones. Close the server and storage adapter before the bootstrap drops the clone.
 
 ### Fixtures with Custom Values
 
@@ -279,28 +227,8 @@ config := fixtures.OAuth2ConfigWithUpstream(mockUpstream.Server.URL)
 
 ### Testing Grant Expiration
 
-```go
-It("should reject expired grants", func() {
-    agent := fixtures.ValidAgent()
-    testStorage.Agents().Create(context.Background(), agent)
-
-    // Create expired grant
-    expiredGrant := fixtures.ExpiredGrant(
-        fixtures.DefaultPrincipal().String(),
-        agent.ID,
-    )
-    testStorage.UserGrants().Create(context.Background(), expiredGrant)
-
-    // Should redirect to consent (not proxy to upstream)
-    resp, _ := server.AuthenticatedGET(
-        "/oauth2/authorize?client_id="+agent.ClientID+"&...",
-        fixtures.DefaultPrincipal(),
-        nil,
-    )
-    Expect(resp.StatusCode).To(Equal(http.StatusFound))
-    // Redirect should be to consent, not upstream
-})
-```
+For authorization flows against PostgreSQL, create an active grant through the production repository. Then backdate it with `bootstrap.SetGrantValidUntil`.
+See the [expired-grant scenario](../oauth2_authorize_test.go) for setup and the consent redirect assertion.
 
 ## Fixture Characteristics
 

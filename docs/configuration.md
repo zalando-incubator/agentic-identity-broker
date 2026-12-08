@@ -46,6 +46,7 @@ Default values applied if no other source provides a value:
 
 - `log.level`: `info`
 - `log.format`: `text`
+- `storage.backend`: `postgres`
 
 ### 2. .env Files
 
@@ -485,17 +486,20 @@ See [the protected-resource configuration example](../examples/config/protected-
 
 #### Storage Configuration
 
-Storage configuration controls the persistence backend and steady-state timeout budgets used by storage-backed workflows.
+PostgreSQL is the only storage backend. The storage configuration also sets timeout limits for repository operations.
 
 | Option | Type | Default Value | Valid Values | Required? | Environment Variable | CLI Flag | Description |
 |--------|------|---------------|--------------|-----------|----------------------|----------|-------------|
-| `storage.backend` | enum | `memory` | `memory`, `postgres` | No | `IDENTITY_BROKER_STORAGE_BACKEND` | N/A | Selects the storage backend. Use `postgres` for persistent or multi-replica deployments. |
-| `storage.postgres.connection_url` | string | - | PostgreSQL connection URL | Yes when `storage.backend=postgres` | `IDENTITY_BROKER_STORAGE_POSTGRES_URL` | N/A | PostgreSQL connection string for the persistent storage backend. |
+| `storage.backend` | enum | `postgres` | `postgres` | No | `IDENTITY_BROKER_STORAGE_BACKEND` | N/A | Omit this option to use the default. |
+| `storage.postgres.connection_url` | string | - | URL with a `postgresql://` or `postgres://` scheme | Yes | `IDENTITY_BROKER_STORAGE_POSTGRES_URL` | N/A | Connection URL for the broker database. |
 | `storage.timeouts.read` | duration | `5s` | Positive duration | No | N/A | N/A | Timeout for steady-state storage read operations. |
 | `storage.timeouts.write` | duration | `10s` | Positive duration | No | N/A | N/A | Timeout for steady-state storage write operations. |
 
 **Storage configuration notes:**
 
+- The broker no longer supports `memory` as a storage backend and rejects it at startup.
+  If your configuration selects `memory`, remove that setting or change it to `postgres`.
+  Set `storage.postgres.connection_url` to a PostgreSQL database with the broker migrations applied.
 - `storage.timeouts.read` and `storage.timeouts.write` apply to steady-state repository
   operations.
 - `oauth2_authorization_server.local.signing_keys.bootstrap_timeout` defines the
@@ -731,14 +735,6 @@ The following configuration sections are planned for future releases. This table
 | `server.tls.enabled` | boolean | `false` | `true`, `false` | No | `IDENTITY_BROKER_SERVER_TLS_ENABLED` | `--server-tls-enabled` | Enable TLS/HTTPS for secure connections. |
 | `server.tls.cert_file` | string | - | Valid file path | Yes (if TLS enabled) | `IDENTITY_BROKER_SERVER_TLS_CERT_FILE` | `--server-tls-cert-file` | Path to TLS certificate file (PEM format). |
 | `server.tls.key_file` | string | - | Valid file path | Yes (if TLS enabled) | `IDENTITY_BROKER_SERVER_TLS_KEY_FILE` | `--server-tls-key-file` | Path to TLS private key file (PEM format). |
-| `database.type` | enum | `postgres` | `postgres`, `mysql`, `sqlite` | No | `IDENTITY_BROKER_DATABASE_TYPE` | `--database-type` | Database backend type for persistent storage. |
-| `database.host` | string | `localhost` | Valid hostname/IP | Yes | `IDENTITY_BROKER_DATABASE_HOST` | `--database-host` | Database server hostname or IP address. |
-| `database.port` | integer | `5432` | 1-65535 | No | `IDENTITY_BROKER_DATABASE_PORT` | `--database-port` | Database server port (defaults: PostgreSQL 5432, MySQL 3306). |
-| `database.name` | string | `identity_broker` | Valid database name | Yes | `IDENTITY_BROKER_DATABASE_NAME` | `--database-name` | Database name to use for broker data. |
-| `database.username` | string | - | Valid username | Yes | `IDENTITY_BROKER_DATABASE_USERNAME` | `--database-username` | Database authentication username. |
-| `database.password` | string | - | Any string | Yes | `IDENTITY_BROKER_DATABASE_PASSWORD` | N/A | Database authentication password. Sensitive - redacted in logs. |
-| `database.ssl_mode` | enum | `prefer` | `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full` | No | `IDENTITY_BROKER_DATABASE_SSL_MODE` | `--database-ssl-mode` | SSL/TLS mode for database connections. |
-| `database.max_connections` | integer | `25` | 1-1000 | No | `IDENTITY_BROKER_DATABASE_MAX_CONNECTIONS` | `--database-max-connections` | Maximum number of open database connections in pool. |
 | `auth.jwt.secret` | string | - | Base64 string (min 32 bytes) | Yes | `IDENTITY_BROKER_AUTH_JWT_SECRET` | N/A | JWT signing secret key. Sensitive - redacted in logs. |
 | `auth.jwt.expiry` | duration | `1h` | Valid duration (e.g., `30m`, `2h`) | No | `IDENTITY_BROKER_AUTH_JWT_EXPIRY` | `--auth-jwt-expiry` | JWT token expiration duration. |
 | `auth.session.timeout` | duration | `24h` | Valid duration | No | `IDENTITY_BROKER_AUTH_SESSION_TIMEOUT` | `--auth-session-timeout` | User session inactivity timeout. |
@@ -1660,7 +1656,7 @@ Grant and credential deletion precede session revocation because these repositor
 
 If refresh cleanup fails after grant deletion, the request returns the cleanup error. Retrying DELETE returns 404 because the grant is already absent.
 
-Memory storage rejects a late successor after lifecycle revocation, including renewal that retains the grant ID. Revocation also marks consumed predecessors. Successor insertion and its predecessor check share one lock. PostgreSQL retains the rotation transaction and agent lock through insertion. Neither backend retracts access tokens from a refresh that completed before revocation.
+PostgreSQL holds the agent lock through successor insertion in the rotation transaction. Revocation does not retract access tokens from a refresh that completed before revocation.
 
 **Accepted limits:**
 
@@ -1721,7 +1717,7 @@ The routing prefix never sets issued `aud`. The normal local `token_claims_expre
 
 `rules[].allowed_subject_categories` is an optional YAML-only string list, like the existing rule list. Omission alone means `[human]`. A present list must contain one or two distinct, case-sensitive values from `human` and `agent`; either dual order is valid. Empty lists, unknown/case-mismatched values, duplicates, explicit null, scalars, mappings, non-string entries and null entries fail startup. Errors identify `oauth2_authorization_server.impersonation.rules[i].allowed_subject_categories`, without credential content. Direct configurations enforce the same value invariants.
 
-The broker classifies a request as `agent` only after the rule's signed subject credential verifies and its raw string `sub` exactly equals the audience-selected target's canonical UUID. An unsigned (`verification: none`) subject with that exact `sub` is `agent` only when the rule's authorization predicate binds `subject_token.sub`. The broker only checks that the predicate uses that field, so make it limit the agents, for example `subject_token.sub in ['agent-uuid-a', 'agent-uuid-b']`; the predicate is then the only control on which agent a client may represent, because agent issuance skips consent. `subject_token.sub == request.agent_id` does not limit anything: an agent request already requires `sub` to equal the target, which is `request.agent_id`. A `sub` or extracted subject principal that is the canonical UUID of a different registered agent is rejected on every rule as a cross-agent request, without falling back to human delegation. Everything else is `human`. No alias/case/UUID normalization, extracted-principal mapping, or request parameter selects agent issuance. Eligibility is checked separately, before CEL authorization and delegation. Ineligible rules fall through; no matching rule returns generic `403 access_denied` without consent recovery. Signed exact-target equality is rejected on human-only/omitted rules even with active same-text delegation.
+The broker classifies a request as `agent` only after the rule's signed subject credential verifies and its raw string `sub` exactly equals the audience-selected target's canonical UUID. An unsigned (`verification: none`) subject with that exact `sub` is `agent` when the rule is an OPA rule (`authorization.type: opa`), or when a CEL rule's authorization predicate binds `subject_token.sub`. On an OPA rule the broker checks nothing about the policy: the policy alone decides which targets the client may represent, so constrain `input.context.agent.id` against an explicit list, as [`exceptional-modes.rego`](../examples/config/opa/impersonation/local/exceptional-modes.rego) does. The broker only checks that the predicate uses that field, so make it limit the agents, for example `subject_token.sub in ['agent-uuid-a', 'agent-uuid-b']`; the predicate is then the only control on which agent a client may represent, because agent issuance skips consent. `subject_token.sub == request.agent_id` does not limit anything: an agent request already requires `sub` to equal the target, which is `request.agent_id`. A `sub` or extracted subject principal that is the canonical UUID of a different registered agent is rejected as a cross-agent request, without falling back to human delegation, when the subject is signed or the rule is an OPA rule or a CEL rule whose predicate binds `subject_token.sub`. An unsigned subject on a CEL rule without that binding is not checked against other agents and stays `human`, so it needs human eligibility and consent. Everything else is `human`. No alias/case/UUID normalization, extracted-principal mapping, or request parameter selects agent issuance. Eligibility is checked separately, before rule authorization and delegation. Ineligible rules fall through; no matching rule returns generic `403 access_denied` without consent recovery. Signed exact-target equality is rejected on human-only/omitted rules even with active same-text delegation.
 
 | Allowed categories | Human subject | Exact-target agent subject |
 | --- | --- | --- |
@@ -1729,7 +1725,7 @@ The broker classifies a request as `agent` only after the rule's signed subject 
 | `[agent]` | Ineligible | No human consent required |
 | `[human, agent]` / `[agent, human]` | Consent required | No human consent required |
 
-Agents still require principal extraction and CEL authorization. The minted `sub` and reserved `agent_id` are the target UUID, and `act` keeps verified actor attribution. The broker skips agent email extraction, supplies no credential-derived email, and creates no human grant or session. Human consent denial is terminal; it never retries as agent. An unsigned-subject rule can list `agent`. If its predicate binds `subject_token.sub`, an exact-target `sub` is agent-category; a `sub` or extracted principal naming another registered agent is also agent-category but always ineligible. Client assertions and actor tokens still require signatures.
+Agents still require principal extraction and the rule's authorization, a CEL predicate or an OPA decision. The minted `sub` and reserved `agent_id` are the target UUID, and `act` keeps verified actor attribution. The broker skips agent email extraction, supplies no credential-derived email, and creates no human grant or session. Human consent denial is terminal; it never retries as agent. An unsigned-subject rule can list `agent`. If it is an OPA rule, or its CEL predicate binds `subject_token.sub`, an exact-target `sub` is agent-category; a `sub` or extracted principal naming another registered agent is also agent-category but always ineligible. Client assertions and actor tokens still require signatures.
 
 See the complete [agent-subject configuration](../examples/config/impersonation-agent-subject.yaml), [human configuration](../examples/config/impersonation.yaml), and [examples index](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/README.md).
 
@@ -1771,7 +1767,7 @@ token_exchange:
 | `impersonation.rules[].roles.<role>.audience_requirement` | enum | — | `absent` | No | Signed roles only. `absent` accepts only a credential with no `aud` claim and rejects a credential with an `aud`. It is mutually exclusive with `expected_audience`, forbidden on an unverified subject, and requires the authorization predicate to reference this role (CR-009). |
 | `impersonation.rules[].roles.<role>.principal_expression` | string | — | CEL expression | Yes | CEL extracting a non-empty identity from the role's token. |
 | `impersonation.rules[].roles.subject.verification` | enum | `jwks` | `jwks`, `none` | No | `subject` role only. `jwks` = signed subject validated against a trusted issuer; `none` = unverified unsigned `alg:none` subject JWT under `subject_token_type=urn:ietf:params:oauth:token-type:jwt` (broker profile extension, ADR 031). |
-| `impersonation.rules[].roles.subject.email_expression` | string | `""` | CEL expression | No | CEL extracting a human subject's email; not evaluated for agents; `subject` role only. For an unverified subject the email is minted only when the authorization predicate binds `subject_token.email` (FR-006a). Omitted from the issued token when it evaluates empty. |
+| `impersonation.rules[].roles.subject.email_expression` | string | `""` | CEL expression | No | CEL extracting a human subject's email; not evaluated for agents; `subject` role only. For an unverified subject on a CEL rule the email is minted only when the authorization predicate binds `subject_token.email` (FR-006a); on an OPA rule it is minted whenever the decision allows, so the policy must constrain it. Omitted from the issued token when it evaluates empty. |
 | `impersonation.rules[].trusted_issuers` | list | — | Non-empty | Yes (CR-008) | Trust anchors permitted to sign this rule's credentials. |
 | `impersonation.rules[].trusted_issuers[].issuer_uri` | string | — | Valid URI | Yes | Matched against a credential's `iss`. |
 | `impersonation.rules[].trusted_issuers[].jwks_uri` | string | Discovered from `issuer_uri` | Valid URI | No | Explicit JWKS endpoint; discovered from issuer metadata when empty. |
@@ -1781,9 +1777,15 @@ token_exchange:
 | `impersonation.rules[].trusted_issuers[].jwks_max_refresh` | duration | `max(jwks_min_refresh, 1h)` | Non-negative Go duration | No | Maximum JWKS refresh interval. For `jwks_file`, the default is `max(3 × jwks_min_refresh, 1h)` when unset or below the minimum; remote sources use `max(jwks_min_refresh, 1h)`. |
 | `impersonation.rules[].trusted_issuers[].allowed_algorithms` | list | — | Subset of `RS256,RS384,RS512,PS256,PS384,PS512,ES256,ES384,ES512,EdDSA` | Yes (CR-007) | Accepted signing algorithms; `none` and `HS*` are rejected. |
 | `impersonation.rules[].trusted_issuers[].signs_roles` | list | — | Subset of defined signed roles | Yes (CR-008) | Which signed roles this issuer may sign. |
-| `impersonation.rules[].authorization.type` | enum | — | `cel` | Yes (CR-005) | Authorization predicate type; reuses the token-exchange schema. |
-| `impersonation.rules[].authorization.cel.expression` | string | — | CEL expression | Yes (CR-005) | Predicate deciding the request; compiled at startup. |
+| `impersonation.rules[].authorization.type` | enum | — | `cel`, `opa` | Yes (CR-005) | The rule's engine: a CEL predicate or an OPA decision in the shared engine. |
+| `impersonation.rules[].authorization.cel.expression` | string | — | CEL expression | Yes for `cel` (CR-005) | Predicate deciding the request; compiled at startup. Must be empty for `opa`. |
 | `impersonation.rules[].authorization.cel.evaluation_timeout` | duration | `100ms` | `10ms`–`5s` | No (CR-005) | Per-evaluation CEL timeout. |
+| `impersonation.rules[].authorization.opa.package` | string | `aib.broker.impersonation` | Dot-separated Rego identifiers, without `data.` | No | Package of the rule's decision. Must be empty for `cel`. |
+| `impersonation.rules[].authorization.opa.decision` | string | `result` | Rego identifier | No | Rule in `package` whose value is the decision. |
+| `impersonation.rules[].authorization.opa.evaluation_timeout` | duration | `100ms` | `10ms`–`5s` | No | Per-decision OPA timeout. Timeouts are terminal `500 server_error`. |
+| `impersonation.opa.policy.config_file` | path | — | Absolute path | One of `config_file` and `path` when a rule selects `opa` | Managed mode: the OPA bootstrap file. See [OPA impersonation policies](#opa-impersonation-policies). |
+| `impersonation.opa.policy.path` | path | — | Absolute path | One of `config_file` and `path` when a rule selects `opa` | Local mode: a bundle directory read once at startup. |
+| `impersonation.opa.startup_timeout` | duration | `30s` | `1s`–`5m` | No | Bound for the first admitted managed-bundle revision. Until then `/ready` reports `starting`; after it the broker exits. A local bundle is admitted before the servers start and does not use it. |
 
 **Startup validation:** Each failure returns a `ConfigError` with an indexed field path. For
 example: `oauth2_authorization_server.impersonation.rules[1].trusted_issuers[0].allowed_algorithms`.
@@ -1799,13 +1801,19 @@ example: `oauth2_authorization_server.impersonation.rules[1].trusted_issuers[0].
   `principal_expression`. Signed roles require `expected_audience`. An unverified subject
   must not use it. Only `subject` can use `verification` and `email_expression`.
 - **CR-004:** The local `issuer_uri` must not be a trusted issuer for `client_assertion`.
-- **CR-005:** `authorization.type` is `cel`. Its expression is required and compiles at
-  startup. `authorization.cel.evaluation_timeout` must be 10ms through 5s. The default is
-  100ms.
+- **CR-005:** `authorization.type` is `cel` or `opa`, and only the selected block is set.
+  A CEL expression is required and compiles at startup. `authorization.cel.evaluation_timeout`
+  and `authorization.opa.evaluation_timeout` must be 10ms through 5s. The default is 100ms.
+  `authorization.opa` accepts only `package`, `decision`, and `evaluation_timeout`; any other
+  key, including `policy_url`, `policy_path`, `policy`, and `startup_timeout`, fails startup
+  naming `rules[<i>] (<name>)` and the key. `impersonation.opa` is required when a rule selects
+  `opa`. Without an OPA rule it is optional: a configured engine still starts and admits
+  revisions, so the engine can be rolled out before any rule selects it.
 - **CR-005a:** Unverified subject mode is disabled unless a rule declares
-  `verification: none`. Its authorization predicate must reference `subject_token`. The
-  broker checks this at startup. It can issue a caller-provided email only when the predicate
-  binds `subject_token.email`.
+  `verification: none`. On a CEL rule the authorization predicate must reference
+  `subject_token`, checked at startup, and the broker issues a caller-provided email only when
+  the predicate binds `subject_token.email`. On an OPA rule there is no such check: the policy
+  is the only control on the caller-asserted subject and email.
 - **CR-006:** The broker rejects `impersonation` outside local mode.
 - **CR-007:** `allowed_algorithms` is a non-empty subset of
   `{RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA}`. The broker
@@ -1818,6 +1826,97 @@ example: `oauth2_authorization_server.impersonation.rules[1].trusted_issuers[0].
 - **CR-010:** Impersonation requires the user-delegation verifier and
   `server.enduser.public_url`. The broker does not start without both. It has no bypass
   mode.
+
+##### OPA impersonation policies
+
+A rule with `authorization.type: opa` decides through the one OPA engine shared by every OPA
+rule. The engine lives under `oauth2_authorization_server.impersonation.opa`:
+
+```yaml
+oauth2_authorization_server:
+  impersonation:
+    opa:
+      policy:
+        config_file: /etc/broker/opa/bootstrap.yaml   # managed mode; or path: <bundle directory>
+      startup_timeout: 30s
+    rules:
+      - name: governed-inventory
+        # roles and trusted_issuers as for CEL rules
+        authorization:
+          type: opa
+          opa:
+            package: company.impersonation   # evaluates data.company.impersonation.result
+            decision: result
+            evaluation_timeout: 100ms
+```
+
+Defaults apply at use; the loader sets none. Every file is configured by absolute path and read
+through its own directory: relative Kubernetes `..data` links work, while links that leave the
+directory and absolute links fail. The broker reads no OPA file from
+`security.trust_material_dir`.
+
+**Managed mode** (`policy.config_file`) reads the OPA bootstrap file once at startup (a regular
+file of at most 1 MiB, YAML or JSON) and validates it against a closed allowlist before OPA sees
+it. Changing the file needs a restart; bundle contents update without one.
+
+| Bootstrap key | Accepted members |
+| --- | --- |
+| `services.<name>` | `url`, `headers`, `response_header_timeout_seconds`, `credentials` |
+| `services.<name>.credentials` | Exactly one of: `bearer` (`token`, `scheme`); `oauth2` client credentials (`grant_type: client_credentials`, `token_url`, `client_id`, `client_secret`, `scopes`, `additional_headers`, `additional_parameters`); `s3_signing` (`environment_credentials`, `metadata_credentials`, `assume_role_credentials` with an accepted nested `aws_signing`, `service`, `signature_version`); `gcp_metadata`; `azure_managed_identity`; `plugin: aib_bearer_token_file` |
+| `bundles.<name>` | `service`, `resource`, `signing` (`keyid`, `scope`, `exclude_files`), `polling`, `size_limit_bytes`, `trigger` |
+| `keys.<id>` | `algorithm`, `key`, `scope` (verification keys only) |
+| `labels` | Any string map |
+| `plugins.aib_bearer_token_file` | `path` (absolute, required), `scheme` (default `Bearer`) |
+
+At least one bundle is required. Everything else fails startup naming the key, never its value:
+other top-level keys (`decision_logs`, `status`, `discovery`, `server`, `persistence_directory`,
+`caching`, `distributed_tracing`, `nd_builtin_cache`, `storage`, `default_decision`, ...), other
+plugins, `persist: true`, `file://` resources, service `tls`, `client_tls`,
+`allow_insecure_tls`, and `type`, and every credential member that reads a file (`token_path`,
+`client_assertion_path`, signing keys, `web_identity_credentials`, `profile_credentials`,
+`sso_credentials`). The cloud credential forms that read no file (`environment_credentials`,
+`metadata_credentials`, `assume_role_credentials`, `gcp_metadata`, `azure_managed_identity`)
+are accepted. `metadata_credentials`, including inside a nested `aws_signing`, is rejected when
+both `AWS_CONTAINER_CREDENTIALS_FULL_URI` and `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` are set,
+because OPA would then read the container authorization token from that file. An ExtProc bootstrap works only if it uses this subset; copy only `services`,
+`bundles`, `keys`, and `labels`.
+
+The `aib_bearer_token_file` credential plugin reads the bundle token from its file before every
+bundle request (at most 64 KiB, whitespace trimmed, non-empty), so a rotated Secret applies
+without a restart. The path is checked at startup. A later read failure fails that download,
+keeps the active revision, and logs `token_unavailable` without the contents. One token file is
+supported per bootstrap. Every bundle download, whatever the service's credentials, is an
+outbound `http.request` client span. The credential requests OPA makes itself (the `oauth2`
+token endpoint and the AWS, GCP and Azure metadata or STS endpoints) are not traced.
+
+**Local mode** (`policy.path`) reads a bundle directory once at startup: `*.rego` modules,
+`data.json`, `data.yaml`, or `data.yml` documents, and an optional root `.manifest`, at most
+1,000 files and 16 MiB. Any other file fails startup naming its relative path. The manifest
+`revision` becomes the `policy_label` label (`local=<revision>`). Nothing is polled; policy
+and data change only on restart. Use managed mode for live governance updates.
+
+**Readiness.** With managed bundles, the broker serves `/health` (liveness) immediately, but
+`/ready` reports `starting` until the engine admits a revision that contains every configured
+bundle and defines every OPA rule's decision rule. If that takes longer than `startup_timeout`,
+the broker exits. A local bundle is read and admitted before the servers start; a failure fails
+startup, and `startup_timeout` does not apply.
+The error names the field and the last rejection, for example
+`oauth2_authorization_server.impersonation.opa.startup_timeout: no admissible policy revision
+within 30s (last rejection: decision_absent for rules[0] (governed-inventory))`. Diagnostics use
+the reason classes `unreadable`, `invalid_document`, `unsupported_key`, `no_bundles`,
+`persist_unsupported`, `invalid_opa_configuration`, `path_not_absolute`, `root_directory`,
+`escaping_link`, `file_too_large`, `local_file_unsupported`, `too_many_files`,
+`unsupported_file`, and `token_invalid`.
+
+See the [OPA policy reference](reference/token-exchange.md#opa-impersonation-policies) for the
+input, decision, built-ins, update behavior, and operational guidance, and
+`examples/config/impersonation-opa.yaml` for a complete example.
+
+**Upgrade note:** `token_exchange.authorization.type` now accepts only `cel` (or no value).
+`opa`, in any letter case, fails startup with
+`token_exchange.authorization.type: OPA is supported only on impersonation rules`; any other value
+fails with `token_exchange.authorization.type: must be "cel"`. Such values were previously ignored,
+and OPA was never implemented for ordinary exchange. Remove the value or set it to `cel`.
 
 **Example** (`local` mode; the same issuer signs the credentials of two signed rules):
 

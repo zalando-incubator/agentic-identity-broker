@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
@@ -90,11 +89,11 @@ func TestSessionDetailReflectsExpiryDuringProviderLookup(t *testing.T) {
 		provider := createTestService(id.NewServiceID())
 		provider.Secret = model.NewAbsentSecret()
 		provider.TokenEndpointAuthMethod = model.TokenEndpointAuthMethodNone
-		providers := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
+		providers := &testProviderRepository{}
 		require.NoError(t, providers.Create(ctx, provider))
 		providerService := thirdparty.NewThirdpartyOAuth2ProviderService(
 			delayedProviderLookup{providers}, newTestEncryption(t), newNoopBranchKeyManager(), nil, false, slog.Default())
-		sessions := memory.NewInMemoryUserSessionRepository()
+		sessions := &testSessionRepository{}
 		expiry := time.Now().Add(time.Second)
 		require.NoError(t, sessions.Create(ctx, &storage.UserSession{
 			ID: id.NewSessionID(), Principal: principal, ServiceID: provider.ID,
@@ -102,7 +101,7 @@ func TestSessionDetailReflectsExpiryDuringProviderLookup(t *testing.T) {
 			TokenType: "Bearer",
 		}))
 		service := oauth2session.NewOAuth2SessionService(providerService, sessions, sessions,
-			memory.NewUserGrantRepository(), nil, nil, nil, nil, oauth2session.DefaultConfig(), slog.Default())
+			&testGrantRepository{}, nil, nil, nil, nil, oauth2session.DefaultConfig(), slog.Default())
 		detail, err := service.GetSessionWithAgents(ctx, principal, provider.ID)
 		require.NoError(t, err)
 		assert.True(t, detail.Session.AccessTokenExpired)

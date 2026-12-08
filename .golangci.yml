@@ -78,13 +78,11 @@ linters:
         # issue #654). Every rule whose files match a file applies to it. In lax mode, an allow
         # entry overrides a shorter deny entry.
 
-        # Domain code and domain tests depend on ports. The test files of the five packages below
+        # Domain code and domain tests depend on ports. The test files of the three packages below
         # have their own rules with the exceptions that internal/AGENTS.md records.
         domain-boundary:
           files:
             - "**/internal/domain/**"
-            - "!**/internal/domain/consent/*_test.go"
-            - "!**/internal/domain/oauth2server/*_test.go"
             - "!**/internal/domain/oauth2session/*_test.go"
             - "!**/internal/domain/thirdparty/*_test.go"
             - "!**/internal/domain/tokenexchange/*_test.go"
@@ -95,12 +93,13 @@ linters:
               desc: Domain code must not import internal/app (internal/AGENTS.md, Hexagonal Architecture Boundaries).
             - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil
               desc: internal/testutil holds adapter-backed helpers. Domain tests use local port doubles (internal/AGENTS.md, Testing Conventions).
-        domain-tests-consent:
+        domain-tests-oauth2session:
           list-mode: lax
           files:
-            - "**/internal/domain/consent/*_test.go"
+            - "**/internal/domain/oauth2session/*_test.go"
           allow:
-            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/credentialfile$
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil$
           deny: &domain-test-exception-deny
             - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters
               desc: Domain tests use local port doubles. Only the adapters that internal/AGENTS.md lists for this package are permitted (internal/AGENTS.md, Testing Conventions).
@@ -108,34 +107,11 @@ linters:
               desc: Domain tests must not import internal/app (internal/AGENTS.md, Hexagonal Architecture Boundaries).
             - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil
               desc: Domain tests use local port doubles. Only the packages that internal/AGENTS.md lists may use internal/testutil (internal/AGENTS.md, Testing Conventions).
-        domain-tests-oauth2server:
-          list-mode: lax
-          files:
-            - "**/internal/domain/oauth2server/*_test.go"
-          allow:
-            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory$
-          deny: *domain-test-exception-deny
-        domain-tests-oauth2server-strategies:
-          files:
-            - "**/internal/domain/oauth2server/strategies_test.go"
-          deny:
-            - pkg: github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters
-              desc: The strategy tests use local port doubles (internal/AGENTS.md, Testing Conventions).
-        domain-tests-oauth2session:
-          list-mode: lax
-          files:
-            - "**/internal/domain/oauth2session/*_test.go"
-          allow:
-            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/credentialfile$
-            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory$
-            - github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil$
-          deny: *domain-test-exception-deny
         domain-tests-thirdparty:
           list-mode: lax
           files:
             - "**/internal/domain/thirdparty/*_test.go"
           allow:
-            - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory$
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil$
           deny: *domain-test-exception-deny
         domain-tests-tokenexchange:
