@@ -377,7 +377,7 @@ GET /api/approvals?principal=alice@example.com HTTP/1.1
 Authorization: …
 
 HTTP/1.1 200 OK
-ETag: "v2"
+ETag: "v…"
 
 {
   "data": {
