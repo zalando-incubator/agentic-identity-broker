@@ -144,7 +144,10 @@ func (s *Storage) DomainEventReferences() ports.DomainEventReferenceReader {
 	return s.Repos.DomainEventReferences
 }
 
-type agentRepository struct{ ports.AgentRepository }
+type agentRepository struct {
+	ports.AgentRepository
+	ports.AgentCanonicalIDRepository
+}
 
 func (agentRepository) List(context.Context) ([]*domstorage.Agent, error) { return nil, nil }
 

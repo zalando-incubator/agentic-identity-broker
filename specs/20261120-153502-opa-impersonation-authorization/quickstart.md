@@ -8,7 +8,7 @@ This guide describes how to validate the feature. It is not a record of any run.
 ## Prerequisites
 
 - Go toolchain and tools from `just install-tools`.
-- No container runtime: the acceptance suite uses an in-process bundle server and in-memory storage.
+- Docker: the acceptance suite uses an in-process bundle server and a cloned migrated PostgreSQL database, like the other backend E2E suites.
 - Bundle tarballs are built in tests with OPA's `bundle.Write`; Rego fixtures live in
   `tests/e2e/fixtures/opa/impersonation/`.
 
