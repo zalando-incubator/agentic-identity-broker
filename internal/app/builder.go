@@ -35,6 +35,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/jwks"
 	jwtauthadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/jwtauth"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/outboundhttp"
+	policyopa "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/policy/opa"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	postgresstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/postgres"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
@@ -141,9 +142,27 @@ type App struct {
 	jwksPublisherHealth ports.JWKSPublisherHealthPort
 	keyFileHealth       []ports.JWKSHealthPort
 
+	impersonationPolicy *impersonation.Service
+
 	// Shutdown must be called on graceful shutdown to release background resources
 	// (e.g. permission-set eviction and OAuth2 expired-record cleanup).
 	Shutdown func(context.Context) error
+}
+
+// AwaitStartup completes the startup steps that run once the servers serve: it waits up to
+// startup_timeout for the impersonation policy engine's first admitted revision. An error means
+// startup failed and the broker must stop.
+func (a *App) AwaitStartup(ctx context.Context) error {
+	if a == nil || a.impersonationPolicy == nil {
+		return nil
+	}
+	return a.impersonationPolicy.AwaitPolicyEngine(ctx)
+}
+
+// EnduserReady reports whether the end-user server may receive traffic: the impersonation policy
+// engine, when configured, has admitted its first revision.
+func (a *App) EnduserReady() bool {
+	return a == nil || a.impersonationPolicy == nil || a.impersonationPolicy.PolicyEngineReady()
 }
 
 // EnduserHealthComponents returns optional component-level health for the public /health endpoint.
@@ -176,6 +195,16 @@ func (a *App) addKeyFileHealth(components map[string]string) {
 		}
 	}
 	components["trust_anchor_key_files"] = string(state)
+}
+
+// newImpersonationPolicyFactory builds the shared impersonation OPA engine on demand; NewService
+// calls it only when a rule selects OPA.
+func (b *Builder) newImpersonationPolicyFactory() impersonation.PolicySourceFactory {
+	return func(cfg ports.ImpersonationOPAEngineConfig, decisions []ports.ImpersonationPolicyDecisionRef,
+		admit ports.ImpersonationPolicyAdmission,
+	) (ports.ImpersonationPolicySource, error) {
+		return policyopa.NewImpersonationPolicySource(cfg, decisions, admit, b.logger)
+	}
 }
 
 // chainShutdown runs stop before the previously registered shutdown.
@@ -424,6 +453,10 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			buildErr = abortBuild(app, buildErr)
 		}
 	}()
+
+	if err := tokenexchange.ValidateAuthorizationType(b.config.TokenExchange.Authorization); err != nil {
+		return nil, err
+	}
 
 	// T029: Initialize telemetry provider
 	// Per ADR-011: OTel provider wired at app layer, no port interface needed.
@@ -1326,13 +1359,15 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			}
 		}
 
-		svc, err := impersonation.NewService(impCfg, b.newImpersonationJWKSFactory(upstreamClient, localProviders), b.storage.Agents(), impersonationIssuer, 0, b.logger, newImpersonationConsentChecker(app.ConsentService), consentBaseURL)
+		svc, err := impersonation.NewService(impCfg, b.newImpersonationJWKSFactory(upstreamClient, localProviders), b.storage.Agents(), impersonationIssuer, 0, b.logger, newImpersonationConsentChecker(app.ConsentService), consentBaseURL, b.newImpersonationPolicyFactory(), b.config.Server.EndUser.PublicURL)
 		if err != nil {
 			return nil, fmt.Errorf("failed to build impersonation service: %w", err)
 		}
 		if serviceScopes != nil {
 			svc.WithServiceScopes(serviceScopes, serviceScopeEvaluator)
 		}
+		app.chainShutdown(svc.Close)
+		app.impersonationPolicy = svc
 		impersonationService = svc
 		b.logger.Info("oauth2 impersonation enabled", "audience_prefix", impCfg.AudiencePrefix, "rules", len(impCfg.Rules))
 	}

@@ -36,7 +36,7 @@ info:
 
     ## Authentication
 
-    All API endpoints (except `/health`, `/.well-known/oauth-authorization-server`, and the public `/.well-known/oauth-client/{service-id}` documents) require authentication via:
+    All API endpoints (except `/health`, `/ready`, `/.well-known/oauth-authorization-server`, and the public `/.well-known/oauth-client/{service-id}` documents) require authentication via:
     1. **Pre-authentication**: Reverse proxy (e.g., oauth2-proxy, nginx) validates the user
 
     2. **Principal Header**: Principal extracted from `X-Remote-User` header (configurable)
@@ -101,7 +101,7 @@ info:
     - The header is additive only; no request or response body schema changes are introduced by this feature.
     - Emission is enabled by default and can be disabled only through `request_context.trace.response_enabled`.
 
-  version: 2.1.0
+  version: 2.2.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -143,10 +143,12 @@ paths:
 
         This endpoint does not require authentication and is intended for:
 
-        - Load balancer health checks
-        - Kubernetes liveness/readiness probes
+        - Kubernetes liveness probes
         - Monitoring systems
-        - Service discovery health validation
+
+        It reports liveness: the server answers it while startup work such as admitting the first
+        impersonation policy revision is still pending. Use `/ready` to decide whether to route
+        traffic.
 
         **Status Codes**:
 
@@ -227,6 +229,60 @@ paths:
                     status: unhealthy
                     timestamp: "2025-12-19T10:35:00Z"
                     uptime_seconds: 600
+  /ready:
+    get:
+      summary: Readiness endpoint
+      description: |
+        Reports whether the end-user server should receive traffic. It does not require
+        authentication and is intended for Kubernetes readiness probes and load balancer checks.
+
+        The response matches `/health`, except that a healthy server reports `starting` until
+        startup work that finishes after the server begins serving is done. When an
+        `impersonation.opa` engine loads managed bundles, that work is the first admitted policy
+        revision. If it is not admitted within `impersonation.opa.startup_timeout`, the broker
+        exits. A local bundle (`policy.path`) is admitted before the server starts.
+
+        **Status Codes**:
+
+        - `200 OK`: Server is ready for traffic
+        - `503 Service Unavailable`: Server is starting, shutting down, or unhealthy
+      operationId: getReady
+      tags:
+        - Health
+      security: []
+      responses:
+        "200":
+          description: Server is ready for traffic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              examples:
+                ready:
+                  summary: Ready server
+                  value:
+                    status: healthy
+                    timestamp: "2026-12-08T10:30:00Z"
+                    uptime_seconds: 3600
+        "503":
+          description: Server is not ready (starting, shutting down, or unhealthy)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              examples:
+                awaitingPolicy:
+                  summary: Server serving but awaiting the first admitted impersonation policy revision
+                  value:
+                    status: starting
+                    timestamp: "2026-12-08T10:25:00Z"
+                    uptime_seconds: 4
+                shutting_down:
+                  summary: Server shutting down gracefully
+                  value:
+                    status: shutting_down
+                    timestamp: "2026-12-08T11:30:00Z"
+                    uptime_seconds: 7200
   /api/me:
     get:
       summary: Get current user information
@@ -1870,7 +1926,10 @@ paths:
         returns `400 invalid_scope` (`service scopes require a user authorization`). Granted
         virtual scopes appear in their requested form.
         Signed credentials are validated for signature, issuer, audience, expiry, and not-before
-        before a CEL authorization predicate decides the request. Bare suffixes and suffixes matching
+        before the rule's authorization decides the request. Each rule selects exactly one engine:
+        a CEL predicate or an operator-managed Open Policy Agent (OPA) policy. Selecting OPA never
+        replaces credential validation, subject-category eligibility, cross-agent rejection, user
+        delegation, scope checks, or local minting. Bare suffixes and suffixes matching
         neither identifier form return `invalid_request`; a well-formed UUID or canonical-ID suffix
         whose target is unknown returns `invalid_target`.
         No-match precedence is `access_denied` > `invalid_request` > `invalid_client`.
@@ -1896,24 +1955,43 @@ paths:
         parameters are unchanged. Other grant types and third-party token-vault exchange
         retain their existing behavior.
 
+        #### Policy decisions
+        A rule's policy either allows the request or explicitly denies it. An explicit denial
+        makes the rule not match, and later rules are evaluated in order; if none matches, the
+        response is `403 access_denied` without `error_uri`. Its description comes from the
+        selected no-match failure: `token exchange is not authorized` when the policy denial is
+        selected, or the earlier rule's text, such as `impersonation not permitted`, when an
+        earlier rule failed with the same error code.
+        A policy that cannot produce a valid allow or deny decision, an evaluation error, or a
+        timeout returns `500 server_error` (`internal server error during token exchange`) and stops rule
+        evaluation; later rules are not tried and no token is issued. Policy-produced text is
+        never returned. Request headers, including identity-looking headers, never replace the
+        validated client, actor, or subject credentials that a policy evaluates. Caller cancellation
+        stops authorization without issuance or later-rule fallback; the internal error mapping
+        remains `server_error`, but a disconnected client has no HTTP response guarantee. Policy updates
+        apply to subsequent requests only; issued tokens are not revoked.
+
         #### Agent subjects
         Each impersonation rule lists accepted `allowed_subject_categories`: `human`, `agent`,
-        or both. Omission means `[human]`. No request parameter selects the category. A request
-        is agent-category when its raw string `sub` equals the target's canonical UUID
-        byte-for-byte and either its signed subject credential verifies or its unsigned
-        (`verification: none`) subject is covered by a rule predicate binding
-        `subject_token.sub`.
-        Aliases and different UUID spellings do not qualify. A signed subject, or a
-        predicate-bound unsigned subject, whose raw `sub` or extracted principal is
-        another registered agent's canonical UUID is rejected without human consent
-        lookup. All configured principal extractions must still succeed; an eligible
-        agent's represented subject is the target UUID, not necessarily the extracted principal.
+        or both. Omission means `[human]`. No request parameter selects the category. A raw
+        string `sub` byte-for-byte equal to the audience-selected canonical target UUID is
+        agent-category when signed and verified; when explicitly unverified (`verification: none`),
+        it is agent-category on an OPA-authorized rule, and on a CEL-authorized rule only when the
+        predicate binds `subject_token.sub`. Without that CEL binding an unsigned exact-target
+        subject remains human and requires human eligibility and consent. For an unverified subject
+        on an OPA rule, the policy is the only control on which agents a client may represent, so it
+        must constrain `input.context.subject_token.sub`.
+        Aliases and different UUID spellings do not qualify. A signed subject, or an unsigned
+        subject classified as above, whose raw `sub` or extracted principal is another registered
+        agent's canonical UUID is rejected without human consent lookup. All configured principal
+        extractions must still succeed; an eligible agent's represented subject is the target UUID,
+        not necessarily the extracted principal.
 
         A category-ineligible rule falls through. No match returns the existing generic
         `403 access_denied` (`impersonation not permitted`) without `error_uri`.
-        Signed exact equality on human-only or omitted-category
+        Agent-category exact equality on human-only or omitted-category
         rules is ineligible even with active same-text human delegation. Eligible,
-        CEL-authorized agents need no human consent, never return a consent-required
+        rule-authorized agents need no human consent, never return a consent-required
         `error_uri`, and create no grant or session. Human consent denials
         remain terminal and are never retried as agents.
 
@@ -2260,6 +2338,11 @@ paths:
                   value:
                     error: "server_error"
                     error_description: "Client metadata or key set is unavailable"
+                impersonation_authorization_failed:
+                  summary: Impersonation - rule authorization could not be evaluated
+                  value:
+                    error: "server_error"
+                    error_description: "internal server error during token exchange"
 
   # ---- Tool Approval Endpoints ----
 

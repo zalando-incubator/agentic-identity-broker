@@ -31,6 +31,9 @@ type ServerConfig struct {
 	Authentication   ports.AuthenticationConfig
 	JWTAuthenticator domjwtauth.JWTAuthenticator // nil when JWT not configured
 	HealthComponents func() map[string]string
+	// Ready, when set, serves /ready, held at starting until startup work that finishes after the
+	// server serves is done. A nil Ready serves no /ready.
+	Ready func() bool
 }
 
 // Server implements HTTP server lifecycle management using the chi router framework.
@@ -43,7 +46,7 @@ type ServerConfig struct {
 // - Graceful shutdown (Shutdown)
 // - Health status reporting (HealthStatus)
 // - Common middleware setup (recovery, logging, optional principal)
-// - Public health endpoint (/health)
+// - Public liveness endpoint (/health) and, with a readiness gate, readiness endpoint (/ready)
 type Server struct {
 	config      ServerConfig       // Server configuration (port, bind address, auth)
 	routeSetup  func(r chi.Router) // Route registration function (provided by caller)
@@ -65,8 +68,14 @@ type Server struct {
 // server knowing about them.
 func NewServer(config ServerConfig, routeSetup func(r chi.Router), logger *slog.Logger) *Server {
 	return &Server{
-		config:      config,
-		routeSetup:  routeSetup,
+		config:     config,
+		routeSetup: routeSetup,
+		// Created here so that a shutdown before Serve stops a later Serve at once.
+		httpServer: &http.Server{
+			ReadTimeout:  15 * time.Second,
+			WriteTimeout: 15 * time.Second,
+			IdleTimeout:  60 * time.Second,
+		},
 		healthState: int32(HealthStateStarting),
 		logger:      logger,
 	}
@@ -167,8 +176,8 @@ func NewHandler(config ServerConfig, routeSetup func(chi.Router), logger *slog.L
 			otelchi.WithChiRoutes(router),
 			otelchi.WithRequestMethodInSpanName(true),
 			otelchi.WithPropagators(otel.GetTextMapPropagator()),
-			// Probes hit /health every few seconds; tracing them only adds noise.
-			otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/health" }),
+			// Probes hit /health and /ready every few seconds; tracing them only adds noise.
+			otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/health" && r.URL.Path != "/ready" }),
 		)))
 	}
 	router.Use(middleware.OptionalPrincipalMiddleware(config.Authentication, config.JWTAuthenticator, logger))
@@ -186,17 +195,14 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	// Build router via NewHandler, then add lifecycle-aware health endpoint
 	router := NewHandler(s.config, s.routeSetup, s.logger)
 	router.Get("/health", s.handleHealth())
-
-	// Create HTTP server
-	s.httpServer = &http.Server{
-		Handler:      router,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
-		IdleTimeout:  60 * time.Second,
+	if s.config.Ready != nil {
+		router.Get("/ready", s.handleReady())
 	}
 
-	// Set health state to healthy and record start time
-	atomic.StoreInt32(&s.healthState, int32(HealthStateHealthy))
+	s.httpServer.Handler = router
+
+	// A shutdown that came first keeps its state.
+	atomic.CompareAndSwapInt32(&s.healthState, int32(HealthStateStarting), int32(HealthStateHealthy))
 	s.startTime = time.Now()
 
 	s.logger.InfoContext(ctx, "server started serving requests",
