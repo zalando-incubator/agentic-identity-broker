@@ -1050,6 +1050,10 @@ with a server error on requests that read permission sets or grants: permission-
 consent, authorization, and token exchange. Upgrade in a low-traffic window, or scale the broker
 to zero replicas before the upgrade and back up after the migration job completes.
 
+Upgrade the broker before ExtProc. A gateway that uses grant context then receives the new
+`granted_capabilities` permit member (see
+[capability-based policy](/docs/guides/token-exchange-gateway#capability-based-policy)).
+
 ## Register an agent
 
 An agent is the AI agent that requests delegated access. Create one with `POST /api/agents`.
