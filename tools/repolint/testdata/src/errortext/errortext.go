@@ -317,3 +317,7 @@ func constantSequence(values string) bool {
 	}
 	return false
 }
+
+func scalar(err error) bool {
+	return int(err.Error()[0]) == 69 // want `comparison with the text of an error`
+}

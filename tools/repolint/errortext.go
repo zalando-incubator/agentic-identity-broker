@@ -237,7 +237,8 @@ func derivesText(text map[ssa.Value]bool, v ssa.Value) bool {
 	case *ssa.ChangeType:
 		return isString(v.Type()) && text[v.X]
 	case *ssa.Convert:
-		return text[v.X] && (isString(v.Type()) || onlyRead(v))
+		_, isSlice := v.Type().Underlying().(*types.Slice)
+		return text[v.X] && (!isSlice || onlyRead(v))
 	case *ssa.MakeInterface:
 		return isString(v.X.Type()) && text[v.X]
 	}
