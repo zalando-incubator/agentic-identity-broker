@@ -88,7 +88,7 @@ A session whose access token lived shorter than the lookahead expires inside eve
 - What happens when a session is deleted (user revoked consent) while a background refresh is in progress? The locked, update-only refresh MUST discard the result without re-creating the session.
 - What happens if the sweep lookahead window is set to a very large value covering all sessions? The sweep MUST paginate its database queries to avoid loading the entire `user_sessions` table into memory at once.
 - What happens if an access token has no expiry set (`access_token_expires_at IS NULL`)? The system treats it as perpetually valid — neither background refresh nor sweep will act on it.
-- What happens when a provider issues access tokens shorter than the sweep lookahead? The sweep refreshes each of its sessions once per keep-alive interval instead of on every run (FR-015). An exchange that finds the access token expired refreshes it on demand (FR-004).
+- What happens when a provider issues access tokens shorter than the sweep lookahead? The sweep refreshes each of its sessions once per keep-alive interval instead of on every run (FR-015). An exchange that finds the access token expiring within the refresh lookahead returns it and starts a background refresh (FR-002). One that finds it expired refreshes it on demand (FR-004).
 - What happens when another refresh renews a short-lived session after the sweep listed it? The locked re-check applies the same selection, finds the fresh write, and counts the candidate as skipped without a provider call.
 
 ## Concrete Example Journeys
