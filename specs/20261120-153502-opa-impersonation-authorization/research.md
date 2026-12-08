@@ -424,7 +424,7 @@ binding checks, R5). It does not widen the unsigned-subject exception (subject r
 `verification: none`, local mode). Constitution Principle I requires "a startup-verified
 authorization predicate reference to `subject_token`" and "an unverified email minted only when the
 predicate binds `subject_token.email`" for unsigned subjects, so **CONST-AMEND** limits
-those two controls to CEL-authorized rules. It was applied to the constitution as v4.9.0; it takes effect for OPA rules once ADR-OPA is Accepted.
+those two controls to CEL-authorized rules. It was applied to the constitution as v5.2.0; it takes effect for OPA rules once ADR-OPA is Accepted.
 ADR `028-opa-extproc-authorization` is unaffected.
 
 **Alternatives**: Separate ADRs for engine selection and the OPA control changes (two approvals for

@@ -35,6 +35,7 @@ var _ = Describe("OAuth2 Authorization Server Metadata Discovery", func() {
 	var (
 		server         *bootstrap.TestServer
 		storageFactory *bootstrap.StorageFactory
+		storageAdapter *storageadapter.Adapter
 		logger         *slog.Logger
 	)
 
@@ -46,7 +47,8 @@ var _ = Describe("OAuth2 Authorization Server Metadata Discovery", func() {
 		storageFactory = bootstrap.NewStorageFactory(logger)
 
 		// Create fresh storage for this test
-		storageAdapter, err := storageFactory.NewTestStorage()
+		var err error
+		storageAdapter, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
 
 		// Create server factory with OAuth2 config
@@ -66,9 +68,13 @@ var _ = Describe("OAuth2 Authorization Server Metadata Discovery", func() {
 	})
 
 	AfterEach(func() {
-		// Clean up server
 		if server != nil {
 			server.Close()
+			server = nil
+		}
+		if storageAdapter != nil {
+			Expect(storageFactory.CloseStorage(storageAdapter)).To(Succeed())
+			storageAdapter = nil
 		}
 	})
 
@@ -352,7 +358,7 @@ var _ = Describe("OAuth2 Authorization Server Metadata Discovery", func() {
 			// Create fresh storage for this test
 			testStorageAdapter, err := storageFactory.NewTestStorage()
 			Expect(err).ToNot(HaveOccurred())
-
+			defer func() { Expect(storageFactory.CloseStorage(testStorageAdapter)).To(Succeed()) }()
 			testFactory := bootstrap.NewServerFactory(testConfig, logger)
 
 			// Use the builder to ensure proper URL alignment

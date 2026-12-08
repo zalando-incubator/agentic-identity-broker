@@ -67,7 +67,7 @@ Agentgateway v1.5.0 and later can call the broker without the sidecar. Its
 ### State
 
 - **PostgreSQL** stores agents, services, permission sets, grants, and encrypted
-  third-party sessions. An in-memory backend is available for evaluation and tests.
+  third-party sessions.
 - **Encryption keys** are in AWS KMS. A DynamoDB table caches intermediate keys. In
   development, the broker uses a single raw key instead. See
   [encryption at rest](/docs/concepts/encryption).

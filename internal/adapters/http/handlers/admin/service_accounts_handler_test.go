@@ -26,7 +26,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	encryptionnoop "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
@@ -105,9 +104,8 @@ const saTestOperator = "ops-admin@example.com"
 func newSAHandlerHarness(t *testing.T) *saHandlerHarness {
 	t.Helper()
 	ctx := context.Background()
-	providers := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	accounts := memory.NewServiceAccountRepository().WithProviderRepository(providers)
-	providers.WithServiceAccountRepository(accounts)
+	providers := newAdminProviderRepository()
+	accounts := &adminServiceAccountRepository{accounts: make(map[id.ServiceAccountID]model.ServiceAccount)}
 	h := &saHandlerHarness{repo: &countingServiceAccountRepo{ServiceAccountRepository: accounts}, logs: &bytes.Buffer{}, bindings: &boundBindings{}}
 	for i, canonicalID := range []string{"company-platform", "other-platform"} {
 		name := canonicalID

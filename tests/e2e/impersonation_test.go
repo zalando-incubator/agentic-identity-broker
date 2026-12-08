@@ -174,6 +174,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 		targetAgent = fixtures.AgentWithClientID("impersonation-target")
 		canonicalID := "impersonation-target"
 		targetAgent.CanonicalID = &canonicalID
@@ -181,7 +182,6 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		targetAudience = imperAudience + "/" + targetAgent.ID.String()
 		canonicalAudience = imperAudience + "/" + canonicalID
 		Expect(testStorage.Agents().Create(context.Background(), targetAgent)).To(Succeed())
-		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 		Expect(testStorage.UserGrants().Create(context.Background(), fixtures.ActiveGrant(
 			"user-1", targetAgent.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"},
 		))).To(Succeed())
@@ -720,9 +720,11 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		// Scenario US5.3 from specs/037-oauth2-user-impersonation/spec.md
 		It("should reject an expired subject delegation without revealing its prior existence", func() {
 			config := validConfig()
-			Expect(testStorage.UserGrants().Create(context.Background(), fixtures.ExpiredGrant(
+			expiredGrant := fixtures.ActiveGrant(
 				"expired-user", targetAgent.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"},
-			))).To(Succeed())
+			)
+			Expect(testStorage.UserGrants().Create(context.Background(), expiredGrant)).To(Succeed())
+			Expect(bootstrap.SetGrantValidUntil(context.Background(), testStorage, expiredGrant.ID, time.Now().UTC().Add(-time.Hour))).To(Succeed())
 			Expect(boot(config)).To(Succeed())
 			req := baseRequest()
 			req.Set("subject_token", signCred("expired-user", "", imperAudience, now.Add(time.Hour)))

@@ -35,8 +35,9 @@ server:
     timeout: 5s
 
 storage:
-  # Memory backend for development
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: "postgresql://broker:broker@localhost:5432/broker?sslmode=disable"
   timeouts:
     read: 2s
     write: 5s

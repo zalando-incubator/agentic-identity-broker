@@ -2,7 +2,6 @@
 
 ## Scope
 
-[Memory lifecycle tests](lifecycle_test.go) run without containers.
 The [infra package](infra/) contains PostgreSQL adapter and third-party service tests under the `integration` build tag.
 Additional PostgreSQL repository tests live in [internal/adapters/storage/postgres/](../../../internal/adapters/storage/postgres/).
 
@@ -12,15 +11,6 @@ The [justfile](../../../justfile) defines package selection and execution comman
 ## Running tests
 
 Run these commands from the repository root ([integration instructions](../AGENTS.md)).
-
-For self-contained storage tests:
-
-```bash
-go test -v ./tests/integration/storage/...
-```
-
-This package uses the memory adapter in [lifecycle_test.go](lifecycle_test.go).
-`just test-integration` runs the wider self-contained integration suite ([recipe](../../../justfile)).
 
 For PostgreSQL-backed storage tests, provide an accessible Docker runtime.
 The [runtime helper](../bootstrap/postgres.go) checks `docker ps`.
@@ -44,9 +34,11 @@ This map describes source coverage, not a test total or pass report:
 
 | Source | Scope |
 |---|---|
-| [lifecycle_test.go](lifecycle_test.go) | Memory lifecycle, concurrent operations, cancellation, pagination, and error recovery |
 | [infra/postgres_test.go](infra/postgres_test.go) | Adapter error paths and CIMD signing-key persistence |
 | [infra/thirdparty_service_test.go](infra/thirdparty_service_test.go) | Authorization parameters and protected-resource lookup behavior |
+| [infra/refresh_token_session_postgres_test.go](infra/refresh_token_session_postgres_test.go) | Consent scope for refresh token revocation and grant identity |
+| [infra/service_icons_test.go](infra/service_icons_test.go) | Icon persistence across reads, updates, and reconnects |
+| [infra/service_account_test.go](infra/service_account_test.go) | Service account repository contract |
 | [PostgreSQL repository package](../../../internal/adapters/storage/postgres/) | Repository-level integration tests |
 | [infra/main_test.go](infra/main_test.go) | Shared PostgreSQL teardown after the package finishes |
 
@@ -83,7 +75,7 @@ These tests cover current-schema discovery, clone isolation, and historical fixt
 
 ## Container lifecycle
 
-The [shared bootstrap](../bootstrap/postgres.go) starts `postgres:15-alpine` once per test process.
+The [shared bootstrap](../bootstrap/postgres.go) starts the PostgreSQL image pinned in [`build/docker/Dockerfile.postgres`](../../../build/docker/Dockerfile.postgres) once per test process.
 Its template helper creates a database clone and returns a cleanup function.
 The [third-party service harness](infra/thirdparty_service_test.go) uses that helper for isolated databases.
 
@@ -109,7 +101,7 @@ For runtime errors, inspect the Docker runtime with `docker ps` ([runtime helper
 Then rerun the storage command with `-count=1 -tags=integration -v`, as shown in [the infrastructure recipe](../../../justfile).
 
 For image or startup errors, inspect the [container request](../bootstrap/postgres.go).
-It specifies `postgres:15-alpine` and waits for the PostgreSQL readiness log.
+It reads the image from [`build/docker/Dockerfile.postgres`](../../../build/docker/Dockerfile.postgres) and waits for the PostgreSQL readiness log.
 Do not assume that a local skipped test exercised PostgreSQL.
 
 For cleanup errors, inspect stderr for the message from [TestMain](infra/main_test.go).

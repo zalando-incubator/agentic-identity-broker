@@ -5,7 +5,7 @@ Official Helm chart for deploying the Agentic Identity Broker on Kubernetes.
 ## Features
 
 - 🚀 **Simple deployment** with sensible defaults
-- 🔐 **Flexible storage** options: in-memory, external PostgreSQL, or Zalando PostgreSQL Operator
+- 🔐 **PostgreSQL storage** with an existing database or the Zalando PostgreSQL Operator
 - 🔄 **Automatic migrations** via Helm hooks with separate credentials
 - 🌐 **Dual Ingress** support for end-user and admin APIs
 - 📊 **Production-ready** with Pod Security Standards, resource limits, and health checks
@@ -21,15 +21,13 @@ Official Helm chart for deploying the Agentic Identity Broker on Kubernetes.
 
 ## Quick Start
 
-### Install with In-Memory Storage
+### PostgreSQL Storage
 
-For evaluation and testing:
+The broker requires PostgreSQL. Enable either `postgresql.external.enabled` or `postgresql.operator.enabled`, not both.
+Both are off by default. If neither is enabled, supply `IDENTITY_BROKER_STORAGE_POSTGRES_URL` through `broker.extraEnv` and run migrations separately.
+The chart fails to render when no PostgreSQL source is configured.
 
-```bash
-helm install broker ./charts/agentic-identity-broker
-```
-
-⚠️ **Warning**: In-memory storage is ephemeral. Data is lost on pod restart. Use PostgreSQL for production.
+### Broker API configuration
 
 Set `broker.server.admin.publicUrl` (string, default `""`) to the external admin
 URL, for example `https://broker-admin.example.com`. An empty chart value uses
@@ -70,7 +68,6 @@ kubectl create secret generic broker-db \
 
 ```bash
 helm install broker ./charts/agentic-identity-broker \
-  --set storage.type=postgres \
   --set postgresql.external.enabled=true \
   --set postgresql.external.host=postgres.database.svc.cluster.local \
   --set postgresql.external.database=broker \
@@ -84,7 +81,6 @@ For automatic PostgreSQL provisioning:
 
 ```bash
 helm install broker ./charts/agentic-identity-broker \
-  --set storage.type=postgres \
   --set postgresql.operator.enabled=true \
   --set postgresql.operator.teamId=my-team
 ```
@@ -110,10 +106,11 @@ aws cloudformation describe-stacks \
   --output text
 ```
 
-3. Install the chart with IRSA enabled:
+3. Install the chart with IRSA enabled. Provide your PostgreSQL and broker configuration in `values-production.yaml`:
 
 ```bash
 helm install broker ./charts/agentic-identity-broker \
+  -f values-production.yaml \
   --set serviceAccount.irsa.enabled=true \
   --set serviceAccount.irsa.role="arn:aws:iam::123456789012:role/IdentityBrokerEncryptionRole-prod"
 ```
@@ -225,7 +222,9 @@ The bootstrap's `plugins.aib_bearer_token_file.path` then names `/var/run/secret
 | `broker.extraVolumeMounts` | Additional Kubernetes volume mounts for the broker container | `[]` |
 | `migration.image.repository` | Migration container image repository | `agentic-identity-broker-migrate` |
 | `migration.image.tag` | Migration image tag | Chart appVersion |
-| `storage.type` | Storage backend (`memory` or `postgres`) | `memory` |
+| `storage.type` | Storage backend. Only `postgres` is supported. | `postgres` |
+| `postgresql.external.enabled` | Use an existing PostgreSQL database and credential Secrets | `false` |
+| `postgresql.operator.enabled` | Provision PostgreSQL with the Zalando PostgreSQL Operator | `false` |
 | `serviceAccount.irsa.enabled` | Enable AWS IRSA annotation | `false` |
 | `serviceAccount.irsa.role` | IAM role ARN for IRSA | `""` |
 | `ingress.enduser.enabled` | Enable Ingress for end-user API | `false` |
@@ -323,8 +322,7 @@ broker:
       batchSize: 1000
 ```
 
-Retention runs inside the broker Deployment with either storage adapter. It needs no new workload or retention switch.
-Use PostgreSQL for durable rows. Memory storage loses rows on process exit.
+Retention runs inside the broker Deployment. It needs no new workload or retention switch.
 Disabling the ledger stops writes and retention, but leaves existing rows unchanged.
 Writes have an accepted post-commit loss window, and a timed-out write can still commit.
 There is no principal-erasure operation or ledger-read API.
@@ -658,12 +656,14 @@ helm template broker ./charts/agentic-identity-broker -n identity -f values.yaml
 Generate Kubernetes manifests without installing:
 
 ```bash
-# Generate with default values
-helm template broker ./charts/agentic-identity-broker > manifests.yaml
+# Render manifests for an existing PostgreSQL database
+helm template broker ./charts/agentic-identity-broker \
+  --set postgresql.external.enabled=true \
+  --set postgresql.external.host=postgres.database.svc.cluster.local \
+  > manifests.yaml
 
 # Generate with custom values
 helm template broker ./charts/agentic-identity-broker \
-  --set storage.type=postgres \
   --set postgresql.operator.enabled=true \
   --set postgresql.operator.teamId=my-team \
   > manifests.yaml
@@ -673,6 +673,15 @@ kubectl apply -f manifests.yaml
 ```
 
 ## Upgrading
+
+The broker no longer has in-memory storage. Before you upgrade a release that used it, configure a PostgreSQL connection:
+
+- Enable `postgresql.external.enabled` or `postgresql.operator.enabled`, or set `IDENTITY_BROKER_STORAGE_POSTGRES_URL` in `broker.extraEnv`.
+- Remove any `storage.type: memory` override.
+
+This applies also to a release that set no storage values, because the old chart default was in-memory storage.
+Without a PostgreSQL source, `helm upgrade` fails before it changes the release, and the running pods stay as they are.
+Data held in memory is not migrated.
 
 ```bash
 # Upgrade to new chart version or values

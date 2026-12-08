@@ -63,6 +63,41 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
+// Storage exposes the persistence repositories and transaction manager required to wire App.
+// *storage.Adapter implements this interface for production PostgreSQL storage.
+type Storage interface {
+	ports.StorageTransactionManager
+	Close(ctx context.Context) error
+	HealthCheck(ctx context.Context) error
+	Users() ports.UserRepository
+	Agents() ports.AgentRepository
+	Services() ports.ThirdpartyOAuth2ProviderRepository
+	DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
+	ServiceAccounts() ports.ServiceAccountRepository
+	UserGrants() ports.UserGrantRepository
+	UserSessions() ports.UserSessionRepository
+	SessionRefresh() ports.UserSessionRefreshRepository
+	SessionExpiry() ports.UserSessionExpiryRepository
+	SessionHealth() ports.UserSessionHealthRepository
+	ToolApprovals() ports.ToolApprovalRepository
+	ToolApprovalQueries() ports.ToolApprovalQueryRepository
+	ToolApprovalMetrics() ports.ToolApprovalMetricsRepository
+	ApprovalSyncState() ports.ApprovalSyncStateRepository
+	PermissionSets() ports.PermissionSetRepository
+	BrokerCredentials() ports.ClientCredentialRepository
+	SigningKeys() ports.SigningKeyRepository
+	SigningKeyBootstrapCoordinator() ports.SigningKeyBootstrapCoordinator
+	AuthorizationCodes() ports.AuthorizationCodeRepository
+	RefreshTokenSessions() ports.RefreshTokenSessionRepository
+	PKCESessions() ports.PKCESessionRepository
+	ClientAssertionReplays() ports.ClientAssertionReplayRepository
+	DomainEvents() ports.DomainEventAppender
+	DomainEventRetention() ports.DomainEventRetention
+	DomainEventReferences() ports.DomainEventReferenceReader
+}
+
+var _ Storage = (*storage.Adapter)(nil)
+
 // App represents a fully-wired application with all services and handlers initialized.
 // This is returned by Builder.Build() after dependency injection.
 type App struct {
@@ -70,7 +105,7 @@ type App struct {
 	Config *ports.Config
 
 	// Repositories
-	Storage          *storage.Adapter
+	Storage          Storage
 	BranchKeyManager ports.BranchKeyManager
 
 	// Domain services
@@ -81,9 +116,8 @@ type App struct {
 	OAuth2Service          ports.OAuth2Service
 	TokenExchangeService   *tokenexchange.TokenExchangeService
 	ApprovalService        *domainapproval.Service
-	ApprovalSyncSubscriber *postgresstorage.ApprovalSyncSubscriber // nil when storage is not postgres
+	ApprovalSyncSubscriber *postgresstorage.ApprovalSyncSubscriber
 	SessionTokenService    *sessiontoken.Service
-
 	// CIMD compile-time contracts are wired once the outbound key domain is implemented.
 	CIMDKeyService       ports.CIMDClientKeyService
 	CIMDKeyReadiness     ports.CIMDClientKeyReadiness
@@ -179,7 +213,7 @@ func (a *App) chainShutdown(stop func(context.Context) error) {
 //		Build()
 type Builder struct {
 	config                   *ports.Config
-	storage                  *storage.Adapter
+	storage                  Storage
 	logger                   *slog.Logger
 	staticWebResourcesPath   string
 	tracerProvider           *sdktrace.TracerProvider   // Optional: custom TracerProvider for testing
@@ -204,7 +238,7 @@ func (b *Builder) WithConfig(cfg *ports.Config) *Builder {
 }
 
 // WithStorage sets the storage adapter for the builder.
-func (b *Builder) WithStorage(storage *storage.Adapter) *Builder {
+func (b *Builder) WithStorage(storage Storage) *Builder {
 	b.storage = storage
 	return b
 }
@@ -1047,17 +1081,14 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		b.logger,
 	)
 
-	// Wire approval sync subscriber for PostgreSQL backend (cross-instance long-poll wake-up)
-	if b.config.Storage.Backend == "postgres" {
-		app.ApprovalSyncSubscriber = postgresstorage.NewApprovalSyncSubscriber(
-			b.config.Storage.Postgres.ConnectionURL,
-			approvalBroadcaster,
-			b.logger,
-		)
-	}
-
+	// Wire PostgreSQL approval sync subscriber (cross-instance long-poll wake-up)
+	app.ApprovalSyncSubscriber = postgresstorage.NewApprovalSyncSubscriber(
+		b.config.Storage.Postgres.ConnectionURL,
+		approvalBroadcaster,
+		b.logger,
+	)
 	// Assert PermissionSetService is available — FR-006 and FR-019 require it.
-	// Both storage backends always wire PermissionSets(), so nil means a wiring bug.
+	// PostgreSQL storage always wires PermissionSets(), so nil means a wiring bug.
 	if app.PermissionSetService == nil {
 		return nil, fmt.Errorf("permission set service is required: ensure storage.PermissionSets() is wired")
 	}

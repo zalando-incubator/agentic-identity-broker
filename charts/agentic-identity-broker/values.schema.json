@@ -256,8 +256,8 @@
       "properties": {
         "type": {
           "type": "string",
-          "enum": ["memory", "postgres"],
-          "description": "Storage type: memory (ephemeral) or postgres (persistent)"
+          "enum": ["postgres"],
+          "description": "PostgreSQL is the only supported storage backend"
         }
       },
       "required": ["type"]

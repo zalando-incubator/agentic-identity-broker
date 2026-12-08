@@ -12,7 +12,6 @@ import (
 
 	encryptionnoop "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/consent"
-	memorystorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	consentservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
@@ -46,7 +45,7 @@ func newIntegrationSessionTokenValidator() ports.SessionTokenValidator {
 
 func newIntegrationProviderService(t *testing.T) *thirdparty.ThirdpartyOAuth2ProviderService {
 	t.Helper()
-	repo := memorystorage.NewInMemoryThirdpartyOAuth2ProviderRepository()
+	repo := &consent.TestProviderRepository{}
 	return thirdparty.NewThirdpartyOAuth2ProviderService(repo, testutil.NewTestEncryptionAdapter(t), &encryptionnoop.BranchKeyManager{}, nil, false, slog.Default())
 }
 
@@ -97,11 +96,11 @@ func newGitHubServiceEntity() *model.ThirdpartyOAuth2ProviderEntity {
 }
 
 // TestIntegration_GetAgentDetail exercises the GET /api/consent/agent/:agentId endpoint
-// with real in-memory storage and encryption. No service requirements → Services list is empty.
+// with repository fakes and real encryption. No service requirements → Services list is empty.
 func TestIntegration_GetAgentDetail(t *testing.T) {
-	agentRepo := memorystorage.NewAgentRepository()
+	agentRepo := &consent.TestAgentRepository{}
 	providerService := newIntegrationProviderService(t)
-	grantRepo := memorystorage.NewUserGrantRepository()
+	grantRepo := &consent.TestGrantRepository{}
 
 	ctx := context.Background()
 	principalValue := "user@example.com"
@@ -128,7 +127,7 @@ func TestIntegration_GetAgentDetail(t *testing.T) {
 		t.Fatalf("failed to create service: %v", err)
 	}
 
-	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, memorystorage.NewInMemoryUserSessionRepository(), memorystorage.NewRefreshTokenSessionStore(), testPermissionSetQuerier{}, slog.Default())
+	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, &consent.TestSessionRepository{}, nil, testPermissionSetQuerier{}, slog.Default())
 	handler := consent.NewAgentDetailHandler(consentSvc, slog.New(slog.DiscardHandler), newIntegrationSessionTokenValidator())
 
 	reqCtx := principal.WithPrincipal(ctx, id.NewPrincipal(principalValue))
@@ -168,9 +167,9 @@ func TestIntegration_GetAgentDetail(t *testing.T) {
 
 // TestIntegration_GetAgentGrants exercises the GET /api/consent/agent/:agentId/grants endpoint.
 func TestIntegration_GetAgentGrants(t *testing.T) {
-	agentRepo := memorystorage.NewAgentRepository()
+	agentRepo := &consent.TestAgentRepository{}
 	providerService := newIntegrationProviderService(t)
-	grantRepo := memorystorage.NewUserGrantRepository()
+	grantRepo := &consent.TestGrantRepository{}
 
 	ctx := context.Background()
 	principalValue := "user@example.com"
@@ -205,7 +204,7 @@ func TestIntegration_GetAgentGrants(t *testing.T) {
 		t.Fatalf("failed to create grant: %v", err)
 	}
 
-	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, nil, memorystorage.NewRefreshTokenSessionStore(), testPermissionSetQuerier{}, slog.Default())
+	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, nil, nil, testPermissionSetQuerier{}, slog.Default())
 	handler := consent.NewGrantsHandler(consentSvc, slog.New(slog.DiscardHandler), newIntegrationSessionTokenValidator())
 
 	reqCtx := principal.WithPrincipal(ctx, id.NewPrincipal(principalValue))
@@ -249,9 +248,9 @@ func TestIntegration_GetAgentGrants(t *testing.T) {
 
 // TestIntegration_AgentDetailFlow tests the complete consent detail + grants flow.
 func TestIntegration_AgentDetailFlow(t *testing.T) {
-	agentRepo := memorystorage.NewAgentRepository()
+	agentRepo := &consent.TestAgentRepository{}
 	providerService := newIntegrationProviderService(t)
-	grantRepo := memorystorage.NewUserGrantRepository()
+	grantRepo := &consent.TestGrantRepository{}
 
 	ctx := context.Background()
 	principalValue := "alice@example.com"
@@ -338,7 +337,7 @@ func TestIntegration_AgentDetailFlow(t *testing.T) {
 		t.Fatalf("failed to create grant: %v", err)
 	}
 
-	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, memorystorage.NewInMemoryUserSessionRepository(), memorystorage.NewRefreshTokenSessionStore(), testPermissionSetQuerier{}, slog.Default())
+	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, &consent.TestSessionRepository{}, nil, testPermissionSetQuerier{}, slog.Default())
 
 	t.Run("GetAgentDetail", func(t *testing.T) {
 		handler := consent.NewAgentDetailHandler(consentSvc, slog.New(slog.DiscardHandler), newIntegrationSessionTokenValidator())

@@ -706,3 +706,35 @@ func TestUserGrantRepositoryConcurrentSnapshotDelete(t *testing.T) {
 		})
 	}
 }
+
+func TestUserGrantRepositoryNormalizesNonUTCTimestamps(t *testing.T) {
+	adapter, agents, grants, cleanup := setupUserGrantTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	agent := createUserGrantTestAgent(t, agents, "non-utc-timestamps")
+	grant := newUserGrant(id.Principal("non-utc@example.com"), agent.ID, newGrantedPermissionSetEntry(t, adapter))
+
+	plusTwo := time.FixedZone("UTC+2", 2*3600)
+	createdExpiry := time.Date(2030, 6, 15, 14, 30, 0, 0, plusTwo)
+	grant.ValidUntil = &createdExpiry
+	grant.CreatedAt = time.Date(2030, 6, 15, 13, 30, 0, 0, plusTwo)
+	grant.UpdatedAt = grant.CreatedAt
+
+	require.NoError(t, grants.Create(ctx, grant))
+	stored, err := grants.Get(ctx, grant.ID)
+	require.NoError(t, err)
+	require.NotNil(t, stored.ValidUntil)
+	assert.True(t, stored.ValidUntil.Equal(createdExpiry), "expected %v, got %v", createdExpiry.UTC(), stored.ValidUntil)
+
+	minusFive := time.FixedZone("UTC-5", -5*3600)
+	updatedExpiry := time.Date(2030, 6, 15, 8, 45, 0, 0, minusFive)
+	stored.ValidUntil = &updatedExpiry
+	stored.UpdatedAt = time.Date(2030, 6, 15, 7, 45, 0, 0, minusFive)
+
+	require.NoError(t, grants.Update(ctx, stored))
+	reloaded, err := grants.Get(ctx, stored.ID)
+	require.NoError(t, err)
+	require.NotNil(t, reloaded.ValidUntil)
+	assert.True(t, reloaded.ValidUntil.Equal(updatedExpiry), "expected %v, got %v", updatedExpiry.UTC(), reloaded.ValidUntil)
+}

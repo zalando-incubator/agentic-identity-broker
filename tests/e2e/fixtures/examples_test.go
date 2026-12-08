@@ -173,8 +173,8 @@ func TestConfigFixtures(t *testing.T) {
 		if c == nil {
 			t.Fatal("DefaultOAuth2Config returned nil")
 		}
-		if c.Storage.Backend != "memory" {
-			t.Errorf("got Backend %q, want %q", c.Storage.Backend, "memory")
+		if c.Storage.Backend != "postgres" {
+			t.Errorf("got Backend %q, want %q", c.Storage.Backend, "postgres")
 		}
 		if err := c.OAuth2AuthServer.Validate(); err != nil {
 			t.Errorf("validation failed: %v", err)

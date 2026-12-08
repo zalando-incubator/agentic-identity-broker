@@ -1,7 +1,7 @@
 # ADR 20261121-061324: OPA Authorization for Broker Impersonation Rules
 
 **Date**: 2026-11-21
-**Status**: Accepted (approved by mjungsbluth on 2026-11-26: https://github.com/zalando-incubator/agentic-identity-broker/pull/546#issuecomment-7197425049)
+**Status**: Accepted
 **Feature**: `20261120-153502-opa-impersonation-authorization` (issue #518, PR #546)
 **Supersedes (in part)**:
 - [`009-cel-for-authorization-policies`](009-cel-for-authorization-policies.md): the reservation of `opa` for broker authorization, for impersonation rules only.
@@ -133,7 +133,7 @@ reference to `subject_token` and email minting only with a `subject_token.email`
 drops both for OPA rules, so this ADR needs a constitution amendment, **CONST-AMEND**:
 Principle I limits those two controls to rules authorized by a CEL predicate and states that
 OPA-authorized unsigned-subject rules rely on the operator's policy, retaining every other control.
-The text is in the plan's approval item CONST-AMEND. It was applied to the constitution as v4.9.0; it takes effect for OPA rules once ADR-OPA is Accepted.
+The text is in the plan's approval item CONST-AMEND. It was applied to the constitution as v5.2.0; it takes effect for OPA rules once ADR-OPA is Accepted.
 Implementation of the exceptional modes requires approval of ADR-OPA.
 
 ## Consequences

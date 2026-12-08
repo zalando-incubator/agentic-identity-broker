@@ -222,6 +222,7 @@ var _ = Describe("Aggregated JWKS Endpoint", func() {
 			var err error
 			testStorage, err = storageFactory.NewTestStorage()
 			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 			serverFactory := bootstrap.NewServerFactory(config, logger)
 			app, err := serverFactory.BuildApp(testStorage)

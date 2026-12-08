@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -329,7 +328,7 @@ func TestCredentialIdentity_EmptyRecordedIdentityIsNotLegacyAbsence(t *testing.T
 			config.CredentialFiles = map[string]ports.CredentialFileBinding{"empty-identity": binding}
 			h.service = oauth2session.NewOAuth2SessionService(h.providers, h.sessions,
 				emptyIdentityRefreshRepository{h.sessions.(ports.UserSessionRefreshRepository)},
-				memory.NewUserGrantRepository(), memory.NewAgentRepository(), newTestEncryption(t),
+				&testGrantRepository{}, &testAgentRepository{}, newTestEncryption(t),
 				h.endpoint.server.Client(), jweService, config, slog.Default()).WithCredentialFileReader(h.reader)
 			_, err = h.service.ForceRefreshSession(context.Background(), principal, provider.ID)
 			assertCredentialSourceNotProviderFailure(t, err, model.CredentialSourceReasonIdentityMissing)
