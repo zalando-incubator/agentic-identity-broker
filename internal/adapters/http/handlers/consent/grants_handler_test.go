@@ -190,8 +190,6 @@ func TestCreateGrant_ValidUntilInPast(t *testing.T) {
 
 func TestToGrantResponse(t *testing.T) {
 	t.Parallel()
-	handler := NewGrantsHandler(&mockConsentService{}, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
-
 	testGrantID := id.NewGrantID()
 	testAgentID := id.NewAgentID()
 	testPSID1 := id.NewPermissionSetID()
@@ -213,10 +211,7 @@ func TestToGrantResponse(t *testing.T) {
 		UpdatedAt:             updatedAt,
 	}
 
-	response, err := handler.toGrantResponse(context.Background(), grant)
-	if err != nil {
-		t.Fatalf("toGrantResponse: %v", err)
-	}
+	response := toGrantResponse(grant, includedServices(grant))
 
 	// Verify basic fields
 	if response.ID != testGrantID.String() {

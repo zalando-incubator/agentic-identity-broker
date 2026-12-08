@@ -28,6 +28,7 @@ type Service struct {
 	providerService   ServiceRequirementValidator
 	permissionSets    PermissionSetResolver
 	capabilities      capability.Resolver
+	writeLock         ports.CapabilityModelWriteLock
 	logger            *slog.Logger
 	multiAgentEnabled bool
 }
@@ -38,6 +39,8 @@ type ServiceRequirementValidator interface {
 	ValidateServiceRequirements(ctx context.Context, reqs []storage.ServiceRequirement) error
 }
 
+// PermissionSetResolver loads the permission sets an agent declares. Agent writes check coverage
+// against it under the capability-model write lock, so it must read storage, not a cache.
 type PermissionSetResolver interface {
 	GetByIDs(context.Context, []id.PermissionSetID) ([]*storage.PermissionSet, error)
 }
@@ -69,6 +72,13 @@ func (s *Service) WithCapabilities(capabilities capability.Resolver) *Service {
 	return s
 }
 
+// WithWriteLock serializes agent writes with permission-set, capability and grant writes, so the
+// coverage and capability-list checks hold for the state each write commits against.
+func (s *Service) WithWriteLock(lock ports.CapabilityModelWriteLock) *Service {
+	s.writeLock = lock
+	return s
+}
+
 // ResolveID accepts a UUID or a type-scoped canonical ID.
 func (s *Service) ResolveID(ctx context.Context, value string) (id.AgentID, error) {
 	if parsed, err := id.ParseAgentID(value); err == nil {
@@ -89,6 +99,12 @@ func (s *Service) ResolveID(ctx context.Context, value string) (id.AgentID, erro
 // upstream client_id (local-minting or CIMD agents). When multiAgentEnabled is false,
 // client_id uniqueness is enforced for agents that have one.
 func (s *Service) Create(ctx context.Context, agent *storage.Agent) error {
+	return ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
+		return s.create(ctx, agent)
+	})
+}
+
+func (s *Service) create(ctx context.Context, agent *storage.Agent) error {
 	if agent.ID.IsZero() {
 		agent.ID = id.NewAgentID()
 	}
@@ -133,16 +149,18 @@ type UpdateInput struct {
 
 // Update validates and persists the effective definition, preserving omitted identities (ADR 017).
 func (s *Service) Update(ctx context.Context, agentID id.AgentID, agent *storage.Agent, input UpdateInput) error {
-	existing, err := s.repo.Get(ctx, agentID)
-	if err != nil {
-		return err
-	}
-	candidate, err := s.updateCandidate(ctx, existing, agent, input)
-	if err != nil {
-		return err
-	}
-	*agent = *candidate
-	return s.persistUpdate(ctx, existing, agent)
+	return ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
+		existing, err := s.repo.Get(ctx, agentID)
+		if err != nil {
+			return err
+		}
+		candidate, err := s.updateCandidate(ctx, existing, agent, input)
+		if err != nil {
+			return err
+		}
+		*agent = *candidate
+		return s.persistUpdate(ctx, existing, agent)
+	})
 }
 
 func (s *Service) updateCandidate(ctx context.Context, existing, desired *storage.Agent, input UpdateInput) (*storage.Agent, error) {

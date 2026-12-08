@@ -155,3 +155,38 @@ func TestCheckConsent(t *testing.T) {
 		})
 	}
 }
+
+// FR-023, US1.7: a capability made mandatory after consent asks for consent again, unless the
+// agent's service requirements exclude a service it needs, so consent could not grant it.
+func TestCheckConsentRequiresConsentForNewlyMandatoryCapability(t *testing.T) {
+	principal := id.NewPrincipal("user@example.com")
+	google, slack := id.NewServiceID(), id.NewServiceID()
+	future := time.Now().Add(time.Hour)
+	for _, tc := range []struct {
+		name         string
+		slack        storage.RequirementType
+		requirements []storage.ServiceRequirement
+		want         ports.ConsentReason
+	}{
+		{name: "an optional capability the grant lacks does not block", slack: storage.RequirementTypeOptional, want: ports.ConsentReady},
+		{name: "a capability made mandatory after consent needs consent again", slack: storage.RequirementTypeMandatory, want: ports.ConsentCapabilityStale},
+		{name: "a mandatory capability on a service outside the agent's requirements does not block", slack: storage.RequirementTypeMandatory,
+			requirements: []storage.ServiceRequirement{{ServiceID: google, RequirementType: storage.RequirementTypeOptional}}, want: ports.ConsentReady},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			catalog := capabilitytest.New()
+			setID := id.NewPermissionSetID()
+			catalog.Entries(setID,
+				capabilitytest.ServiceScope{ServiceID: google, RequirementType: storage.RequirementTypeOptional},
+				capabilitytest.ServiceScope{ServiceID: slack, RequirementType: tc.slack})
+			agent := &storage.Agent{ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID}}, ServiceRequirements: tc.requirements}
+			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, Principal: principal,
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(setID, google)}}
+			store := &consentSessionStore{sessions: map[id.ServiceID]*storage.UserSession{google: {AccessTokenExpiresAt: &future}}, calls: make(map[id.ServiceID]int)}
+
+			got, err := CheckConsent(context.Background(), consentGrantStore{grant: grant}, store, catalog.PermissionSets(), catalog, principal, agent)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.Reason)
+		})
+	}
+}

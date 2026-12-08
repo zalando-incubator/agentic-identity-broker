@@ -50,6 +50,7 @@ type Adapter struct {
 	capabilityGroups       ports.CapabilityGroupRepository
 	capabilities           ports.CapabilityRepository
 	agentReferences        ports.AgentPermissionSetReferenceRepository
+	capabilityModelLock    ports.CapabilityModelWriteLock
 	brokerCredentials      ports.ClientCredentialRepository
 	signingKeys            signingKeyAdapter
 	refreshTokenSessions   ports.RefreshTokenSessionRepository
@@ -126,6 +127,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		capabilityGroups:       capabilities,
 		capabilities:           capabilities,
 		agentReferences:        agents,
+		capabilityModelLock:    postgres.NewCapabilityModelLock(pgAdapter),
 		brokerCredentials:      postgres.NewClientCredentialRepo(pgAdapter),
 		signingKeys:            signingKeys,
 		authorizationCodes:     postgres.NewAuthorizationCodeRepo(pgAdapter),
@@ -274,6 +276,11 @@ func (a *Adapter) Capabilities() ports.CapabilityRepository {
 // AgentPermissionSetReferences returns the repository that lists agents declaring a set.
 func (a *Adapter) AgentPermissionSetReferences() ports.AgentPermissionSetReferenceRepository {
 	return a.agentReferences
+}
+
+// CapabilityModelWriteLock returns the lock that serializes capability-model writes.
+func (a *Adapter) CapabilityModelWriteLock() ports.CapabilityModelWriteLock {
+	return a.capabilityModelLock
 }
 
 // BrokerCredentials returns the ClientCredentialRepository interface implementation.

@@ -145,7 +145,7 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 				slog.Default(),
 			)
 
-			grant, err := svc.GrantConsent(context.Background(), &GrantRequest{
+			grant, _, err := svc.GrantConsent(context.Background(), &GrantRequest{
 				Principal:             principal,
 				AgentID:               agentID,
 				ValidUntil:            &future,

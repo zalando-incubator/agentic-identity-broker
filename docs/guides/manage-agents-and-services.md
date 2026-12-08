@@ -996,6 +996,13 @@ apply the same checks and return **400** instead.
 You can remove a capability that only grants hold. Those grants then stop working, and the user
 is sent to the consent page to consent again.
 
+You can make a capability mandatory when no agent's entry marks it optional. An agent whose entry
+lists no capabilities then requires it. A user whose grant lacks it keeps token exchange with
+the capabilities the grant holds. When the agent's service requirements allow every service
+that the capability needs, or the agent has no service requirements, the user's next
+authorization goes to the consent page, which requires those services. Otherwise consent could
+not grant the capability, and authorization continues without it.
+
 ## Migrate administrative consumers to Admin API 4.0.0
 
 Admin API `4.0.0` replaces Admin API `3.3.0` on the existing routes, without a compatibility

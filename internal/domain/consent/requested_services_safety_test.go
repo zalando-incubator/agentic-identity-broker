@@ -51,7 +51,7 @@ func TestRequestedServiceSubmissionDependencySafety(t *testing.T) {
 			service := newTestService(svc.agentRepo, nil, svc.grantRepo, svc.sessionRepo, svc.refreshRepo, svc.psService, slog.New(slog.NewJSONHandler(&logs, nil))).
 				WithRequestedServices(servicescope.NewResolver(lookup, svc.psService, testCapabilities, "https://broker.example.com"), servicescope.NewEvaluator(permissions, testCapabilities, f.snapshots))
 			before := f.grants.firstGrant().Copy()
-			grant, err := service.GrantConsent(context.Background(), f.request(f.readSet))
+			grant, _, err := service.GrantConsent(context.Background(), f.request(f.readSet))
 			require.ErrorIs(t, err, cause)
 			assert.Nil(t, grant)
 			assert.Zero(t, f.grants.createCalls+f.grants.updateCalls)
@@ -91,7 +91,7 @@ func TestRequestedServiceSubmissionSecurityRecord(t *testing.T) {
 				}
 			}
 			before := f.grants.firstGrant().Copy()
-			grant, err := service.GrantConsent(context.Background(), req)
+			grant, _, err := service.GrantConsent(context.Background(), req)
 			require.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
 			assert.Nil(t, grant)
 			assert.Equal(t, before, f.grants.firstGrant())

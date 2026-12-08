@@ -42,6 +42,7 @@ func includedServices(grant *storage.UserGrant) map[id.PermissionSetID][]id.Serv
 type mockConsentService struct {
 	getAgentConsentDetailFunc     func(ctx context.Context, agentID id.AgentID, principal id.Principal) (*consent.AgentConsentDetail, error)
 	grantConsentFunc              func(ctx context.Context, req *consent.GrantRequest) (*storage.UserGrant, error)
+	grantConsentIncluded          map[id.PermissionSetID][]id.ServiceID
 	revokeConsentFunc             func(ctx context.Context, principal id.Principal, agentID id.AgentID) error
 	revokeConsentForPrincipalFunc func(ctx context.Context, principal id.Principal, agentID id.AgentID) error
 	getAgentDelegationsFunc       func(ctx context.Context, principal id.Principal) ([]consent.AgentDelegation, error)
@@ -71,11 +72,20 @@ func (m *mockConsentService) GetAgentConsentDetail(ctx context.Context, agentID 
 	return &consent.AgentConsentDetail{}, nil
 }
 
-func (m *mockConsentService) GrantConsent(ctx context.Context, req *consent.GrantRequest) (*storage.UserGrant, error) {
-	if m.grantConsentFunc != nil {
-		return m.grantConsentFunc(ctx, req)
+// GrantConsent returns grantConsentIncluded as the included services when it is set, and
+// otherwise derives them from the test catalog as consent.Service does.
+func (m *mockConsentService) GrantConsent(ctx context.Context, req *consent.GrantRequest) (*storage.UserGrant, map[id.PermissionSetID][]id.ServiceID, error) {
+	if m.grantConsentFunc == nil {
+		return nil, nil, nil
 	}
-	return nil, nil
+	grant, err := m.grantConsentFunc(ctx, req)
+	if err != nil || grant == nil {
+		return grant, nil, err
+	}
+	if m.grantConsentIncluded != nil {
+		return grant, m.grantConsentIncluded, nil
+	}
+	return grant, includedServices(grant), nil
 }
 
 func (m *mockConsentService) RevokeConsent(ctx context.Context, principal id.Principal, agentID id.AgentID) error {

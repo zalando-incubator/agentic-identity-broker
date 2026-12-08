@@ -121,7 +121,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 					GrantedPermissionSets: []consent.ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}},
 				}
 				go func() {
-					grant, err := svc.GrantConsent(ctx, request)
+					grant, _, err := svc.GrantConsent(ctx, request)
 					results <- mutationResult{grant: grant, err: err}
 				}()
 			}
@@ -202,7 +202,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			assert.NotContains(t, logs.Raw(), "PRIVATE_PS_DESCRIPTION_SENTINEL")
 
 			// Once racing writes finish, the same persisted submission is a genuine no-op.
-			_, err = svc.GrantConsent(ctx, &consent.GrantRequest{
+			_, _, err = svc.GrantConsent(ctx, &consent.GrantRequest{
 				Principal: principal, AgentID: agentID, ValidUntil: stored.ValidUntil,
 				GrantedPermissionSets: []consent.ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}},
 			})

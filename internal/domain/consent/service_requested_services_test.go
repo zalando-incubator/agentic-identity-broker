@@ -135,7 +135,7 @@ func TestRequestedServiceConsent(t *testing.T) {
 		f := newRequestedConsentFixture(t)
 		f.snapshots[f.github] = servicescope.SessionSnapshot{Usability: servicescope.UsabilityUsable, Scopes: []string{"repo", "user:email"}}
 		req := f.request()
-		_, err := f.svc.GrantConsent(context.Background(), req)
+		_, _, err := f.svc.GrantConsent(context.Background(), req)
 		require.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
 		require.ErrorContains(t, err, f.github.String())
 		assert.Zero(t, f.grants.updateCalls+f.grants.createCalls, "no grant is written before the check")
@@ -144,10 +144,10 @@ func TestRequestedServiceConsent(t *testing.T) {
 	t.Run("partial coverage and unusable sessions are rejected before persistence", func(t *testing.T) {
 		f := newRequestedConsentFixture(t)
 		f.snapshots[f.github] = servicescope.SessionSnapshot{Usability: servicescope.UsabilityUsable, Scopes: []string{"repo", "user:email"}}
-		_, err := f.svc.GrantConsent(context.Background(), f.request(f.triageSet))
+		_, _, err := f.svc.GrantConsent(context.Background(), f.request(f.triageSet))
 		require.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
 		f.snapshots[f.github] = servicescope.SessionSnapshot{Usability: servicescope.UsabilityMissing}
-		_, err = f.svc.GrantConsent(context.Background(), f.request(f.readSet))
+		_, _, err = f.svc.GrantConsent(context.Background(), f.request(f.readSet))
 		require.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
 		assert.Zero(t, f.grants.updateCalls+f.grants.createCalls)
 	})
@@ -155,7 +155,7 @@ func TestRequestedServiceConsent(t *testing.T) {
 	t.Run("a covered and usable selection is saved without auto-selecting other sets", func(t *testing.T) {
 		f := newRequestedConsentFixture(t)
 		f.snapshots[f.github] = servicescope.SessionSnapshot{Usability: servicescope.UsabilityUsable, Scopes: []string{"repo", "user:email"}}
-		grant, err := f.svc.GrantConsent(context.Background(), f.request(f.readSet))
+		grant, _, err := f.svc.GrantConsent(context.Background(), f.request(f.readSet))
 		require.NoError(t, err)
 		require.Len(t, grant.GrantedPermissionSets, 2)
 		assert.Equal(t, f.future, *grant.ValidUntil)
@@ -166,7 +166,7 @@ func TestRequestedServiceConsent(t *testing.T) {
 		f.snapshots[f.github] = servicescope.SessionSnapshot{Usability: servicescope.UsabilityUsable, Scopes: []string{"repo", "user:email"}}
 		other := "github-old"
 		f.services.services[f.github].CanonicalID = &other
-		_, err := f.svc.GrantConsent(context.Background(), f.request(f.readSet))
+		_, _, err := f.svc.GrantConsent(context.Background(), f.request(f.readSet))
 		assert.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
 	})
 }
