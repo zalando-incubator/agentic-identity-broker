@@ -133,7 +133,7 @@ func verifyPostDecision(ctx context.Context, port, body string) verifyDecisionRe
 	req.Header.Set("Authorization", "Bearer "+verifyDecisionClientKey)
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	Expect(err).NotTo(HaveOccurred())
-	defer resp.Body.Close() //nolint:errcheck
+	defer resp.Body.Close() //nolint:errcheck // test cleanup
 	data, err := io.ReadAll(resp.Body)
 	Expect(err).NotTo(HaveOccurred())
 	return verifyDecisionResult{status: resp.StatusCode, body: data}
@@ -226,7 +226,7 @@ binds:
 			if err != nil {
 				return err.Error()
 			}
-			defer logs.Close() //nolint:errcheck
+			defer logs.Close() //nolint:errcheck // test cleanup
 			data, _ := io.ReadAll(logs)
 			return string(data)
 		}

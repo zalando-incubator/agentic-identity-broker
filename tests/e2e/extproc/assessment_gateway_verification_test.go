@@ -477,7 +477,7 @@ func (c *verifyMCPClient) post(ctx context.Context, body string, extraHeaders ma
 	start := time.Now()
 	resp, err := client.Do(req)
 	Expect(err).NotTo(HaveOccurred())
-	defer resp.Body.Close() //nolint:errcheck
+	defer resp.Body.Close() //nolint:errcheck // test cleanup
 	data, err := io.ReadAll(resp.Body)
 	Expect(err).NotTo(HaveOccurred())
 	return verifyHTTPResult{status: resp.StatusCode, headers: resp.Header, body: data, duration: time.Since(start)}
@@ -655,7 +655,7 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 			if err != nil {
 				return err.Error()
 			}
-			defer logs.Close() //nolint:errcheck
+			defer logs.Close() //nolint:errcheck // test cleanup
 			data, _ := io.ReadAll(logs)
 			return string(data)
 		}
