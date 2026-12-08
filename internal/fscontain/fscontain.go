@@ -122,10 +122,20 @@ func (d *Dir) ReadFile(name string, max int64) ([]byte, error) {
 // Walk visits the files below the root in lexical order. Every non-directory entry counts toward
 // maxFiles and must be, or link inside the root to, a regular file. accept selects the entries
 // whose bytes are read and passed to fn; their cumulative size must not exceed maxBytes.
+//
+// Top-level entries whose names start with ".." are skipped: they are the `..data` link and
+// timestamped directory of a Kubernetes Secret, ConfigMap, or projected volume, whose files are
+// reached through the top-level links that point into them.
 func (d *Dir) Walk(maxFiles int, maxBytes int64, accept func(name string) bool, fn func(name string, data []byte) error) error {
 	files := 0
 	var total int64
 	return fs.WalkDir(d.root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
+		if name != "." && !strings.Contains(name, "/") && strings.HasPrefix(name, "..") {
+			if entry != nil && entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		if walkErr != nil {
 			return &Error{Reason: ReasonUnreadable, Name: name, Err: walkErr}
 		}
