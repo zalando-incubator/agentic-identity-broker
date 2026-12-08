@@ -6,7 +6,9 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/open-policy-agent/opa/v1/ast"
@@ -34,25 +36,7 @@ func (s *source) loadLocal(dirPath string) error {
 	}
 	defer func() { _ = dir.Close() }()
 
-	modules := map[string]string{}
-	others := map[string][]byte{}
-	unsupported := ""
-	err = dir.Walk(maxLocalFiles, maxLocalBytes, func(name string) bool {
-		if !localFileSupported(name) {
-			if unsupported == "" {
-				unsupported = name
-			}
-			return false
-		}
-		return true
-	}, func(name string, data []byte) error {
-		if strings.HasSuffix(name, ".rego") {
-			modules["/"+name] = string(data)
-		} else {
-			others[name] = data
-		}
-		return nil
-	})
+	files, err := readLocalFiles(dirPath, func() (localFiles, error) { return walkLocalFiles(dir) })
 	if err != nil {
 		file := ""
 		var containErr *fscontain.Error
@@ -61,6 +45,7 @@ func (s *source) loadLocal(dirPath string) error {
 		}
 		return &configError{field: field, reason: containmentReason(err), file: file}
 	}
+	modules, others, unsupported := files.modules, files.others, files.unsupported
 	if unsupported != "" {
 		return &configError{field: field, reason: reasonUnsupportedFile, file: unsupported}
 	}
@@ -80,6 +65,67 @@ func (s *source) loadLocal(dirPath string) error {
 		close(s.final)
 	}
 	return nil
+}
+
+type localFiles struct {
+	modules     map[string]string
+	others      map[string][]byte
+	unsupported string
+}
+
+// maxLocalReads bounds re-reads when a Kubernetes volume switches generations during the read.
+const maxLocalReads = 3
+
+// errVolumeGenerationChanged reports a bundle volume that kept switching generations while read.
+var errVolumeGenerationChanged = errors.New("bundle volume changed during every read")
+
+// readLocalFiles reads the bundle directory with walk. A Kubernetes ConfigMap or Secret volume
+// exposes its files through links into the generation that the top-level ..data link names, and
+// the kubelet swaps that link on update. A read during which ..data changed may mix two
+// generations, so it is repeated until one generation was read throughout.
+func readLocalFiles(dirPath string, walk func() (localFiles, error)) (localFiles, error) {
+	for range maxLocalReads {
+		before := volumeGeneration(dirPath)
+		files, err := walk()
+		if err != nil {
+			return localFiles{}, err
+		}
+		if volumeGeneration(dirPath) == before {
+			return files, nil
+		}
+	}
+	return localFiles{}, errVolumeGenerationChanged
+}
+
+// volumeGeneration returns the target of the top-level ..data link, or "" when there is none. It
+// reads only the link name, never content, so it needs no containment.
+func volumeGeneration(dirPath string) string {
+	target, err := os.Readlink(filepath.Join(dirPath, "..data"))
+	if err != nil {
+		return ""
+	}
+	return target
+}
+
+func walkLocalFiles(dir *fscontain.Dir) (localFiles, error) {
+	files := localFiles{modules: map[string]string{}, others: map[string][]byte{}}
+	err := dir.Walk(maxLocalFiles, maxLocalBytes, func(name string) bool {
+		if !localFileSupported(name) {
+			if files.unsupported == "" {
+				files.unsupported = name
+			}
+			return false
+		}
+		return true
+	}, func(name string, data []byte) error {
+		if strings.HasSuffix(name, ".rego") {
+			files.modules["/"+name] = string(data)
+		} else {
+			files.others[name] = data
+		}
+		return nil
+	})
+	return files, err
 }
 
 // localFileSupported accepts Rego modules, data documents, and the root manifest.
