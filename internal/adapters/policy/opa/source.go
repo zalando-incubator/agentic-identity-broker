@@ -322,6 +322,10 @@ func (s *source) AwaitReady(ctx context.Context) error {
 		case <-s.final:
 			return s.notReady("local_bundle_invalid")
 		case <-ctx.Done():
+			// A cancelled wait is a shutdown, not a startup failure.
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return ctx.Err()
+			}
 			return s.notReady("timeout")
 		}
 	}
