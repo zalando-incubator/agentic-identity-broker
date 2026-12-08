@@ -434,6 +434,14 @@
       "status": "open",
       "updated_at": "2026-12-08",
       "note": "Committed a2cf2d83 focused override plus two lock records; draft publication intent #682 to follow. Frontend/coverage/docs/static gates pass; verify times out scanning. Verify live PR next run before retrying."
+    },
+    {
+      "issue": 685,
+      "pr": null,
+      "branch": "repo-assist/fix-issue-685-opa-agent-labels",
+      "status": "open",
+      "updated_at": "2026-12-08",
+      "note": "Command-mode f47ff8c6; draft publication intent follows. OPA target labels only; annotations/CEL deferred. check/build/test/race/Rego/E2E compile pass; verify stops on 3 existing gosec fixture findings; Docker acceptance awaits CI. Verify live PR by branch before retrying."
     }
   ],
   "checks": [
