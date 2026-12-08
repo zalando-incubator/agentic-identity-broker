@@ -43,8 +43,10 @@ func (l *CapabilityModelLock) WithLock(ctx context.Context, fn func(context.Cont
 	if l.adapter.db == nil {
 		return storage.NewStorageError(operation, storage.ErrorKindConnection, nil, "database not initialized")
 	}
-	// Waiting for a pool connection stays cancelable. The holding transaction then outlives a
-	// cancelled ctx until fn returns, so fn's writes cannot commit after the lock is released.
+	// Waiting for a pool connection stays cancelable. The holding transaction then ignores a
+	// cancelled ctx until fn returns, so cancellation cannot release the lock while fn writes.
+	// fn's repositories write on other connections, so if PostgreSQL ends the holding session
+	// during fn, the lock is released while fn still writes (#688).
 	conn, err := l.adapter.db.Connx(lockCtx)
 	if err != nil {
 		return capabilityModelLockError(operation, err)
