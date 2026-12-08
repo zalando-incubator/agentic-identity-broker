@@ -53,6 +53,16 @@ func TestRemovedBuiltinInsidePrintRejectsTheCandidate(t *testing.T) {
 	assert.Equal(t, "/decision.rego", rej.module)
 }
 
+func TestImportAliasNamedLikeARemovedBuiltinIsAllowed(t *testing.T) {
+	compiled, rej := compileSources(t, map[string]string{
+		"/helpers.rego": "package helpers\n\nimport rego.v1\n\nsend(x) := x\n",
+		"/decision.rego": "package aib.broker.impersonation\n\nimport rego.v1\nimport data.helpers as http\n\n" +
+			"default result := {\"action\": \"deny\"}\n\nresult := {\"action\": \"allow\"} if http.send(true)\n",
+	})
+	require.Nil(t, rej, "the call resolves to data.helpers.send, not the removed built-in")
+	require.NotNil(t, compiled)
+}
+
 func TestRestrictedCapabilitiesKeepClockBuiltins(t *testing.T) {
 	compiled, rej := compileSources(t, map[string]string{
 		"/decision.rego": "package aib.broker.impersonation\n\nimport rego.v1\n\n" +

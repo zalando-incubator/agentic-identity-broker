@@ -108,6 +108,17 @@ result := {"action": "allow"} if {
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
+func TestRevisionExpiredDeadlineNeverAllows(t *testing.T) {
+	ref := decision("rule", "company.impersonation", "result")
+	ref.EvaluationTimeout = time.Nanosecond
+	rev := localRevision(t, map[string]string{"/p.rego": allowPolicy}, governance(true), ref)
+	for range 200 {
+		action, err := rev.Evaluate(context.Background(), "rule", ports.ImpersonationPolicyInput{"context": map[string]any{}})
+		require.ErrorIs(t, err, ports.ErrPolicyEvaluationFailed)
+		require.Empty(t, action)
+	}
+}
+
 func TestRevisionUnknownRuleFailsClosed(t *testing.T) {
 	rev := localRevision(t, map[string]string{"/p.rego": allowPolicy}, governance(true), decision("rule", "company.impersonation", "result"))
 	_, err := rev.Evaluate(context.Background(), "other", nil)

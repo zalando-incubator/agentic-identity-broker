@@ -42,6 +42,7 @@ func expectBootstrapError(t *testing.T, err error, reason, key string) {
 }
 
 func TestReadBootstrapAcceptsTheAllowlist(t *testing.T) {
+	withoutAWSContainerCredentials(t)
 	tokenDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(tokenDir, "token"), []byte("  token-value\n"), 0o600))
 	content := `
@@ -179,6 +180,7 @@ func TestReadBootstrapRejectsEveryOtherMember(t *testing.T) {
 
 func TestReadBootstrapRejectsMetadataCredentialsThatReadATokenFile(t *testing.T) {
 	content := servicesWith("credentials:\n      s3_signing:\n        metadata_credentials: {aws_region: eu-central-1}")
+	withoutAWSContainerCredentials(t)
 	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", "http://127.0.0.1:1/creds")
 	_, err := readBootstrap(writeBootstrapFile(t, t.TempDir(), content))
 	require.NoError(t, err, "a token from the environment reads no file")
@@ -186,6 +188,16 @@ func TestReadBootstrapRejectsMetadataCredentialsThatReadATokenFile(t *testing.T)
 	t.Setenv("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", filepath.Join(t.TempDir(), "token"))
 	_, err = readBootstrap(writeBootstrapFile(t, t.TempDir(), content))
 	expectBootstrapError(t, err, reasonLocalFileUnsupported, "services.governance.credentials.s3_signing.metadata_credentials")
+}
+
+// withoutAWSContainerCredentials unsets the container-credential variables for the test and
+// restores them afterwards. An empty value is not enough, because their presence counts.
+func withoutAWSContainerCredentials(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"AWS_CONTAINER_CREDENTIALS_FULL_URI", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE"} {
+		t.Setenv(name, "")
+		require.NoError(t, os.Unsetenv(name))
+	}
 }
 
 func servicesWith(member string) string {
