@@ -39,6 +39,7 @@ var _ = Describe("US2: Server Mode Configuration (local mode)", func() {
 		app, err := serverFactory.BuildApp(testStorage)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(app).ToNot(BeNil())
+		defer func() { Expect(app.Shutdown(context.Background())).To(Succeed()) }()
 	})
 
 	// Scenario 2.2 from specs/025-oauth2-server/spec.md
@@ -55,6 +56,7 @@ var _ = Describe("US2: Server Mode Configuration (local mode)", func() {
 		app, err := serverFactory.BuildApp(testStorage)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(app).ToNot(BeNil())
+		defer func() { Expect(app.Shutdown(context.Background())).To(Succeed()) }()
 	})
 
 	// Scenario 2.3 from specs/025-oauth2-server/spec.md
