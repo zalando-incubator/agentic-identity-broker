@@ -32,6 +32,7 @@ const (
 	// reasonSnapshotFailed is set when the candidate's policy or data cannot be read or prepared.
 	reasonSnapshotFailed revisionReason = "snapshot_failed"
 	// reasonBundlesIncomplete is set when the candidate does not contain every configured bundle.
+	// Before the first admission it is only the startup failure reason, not a rejected revision.
 	reasonBundlesIncomplete revisionReason = "bundles_incomplete"
 )
 
