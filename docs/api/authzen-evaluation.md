@@ -83,7 +83,10 @@ X-Request-ID: delegation-001
            "updated_at":"2026-10-26T09:59:00Z","valid_until":"2026-10-26T10:00:15Z"},
   "permission_sets":[{"id":"770e8400-e29b-41d4-a716-446655440001","canonical_id":"repo-reader",
     "services":[{"id":"880e8400-e29b-41d4-a716-446655440010","canonical_id":"repo-api",
-                 "scopes":["read:repo"]}]}]}}
+                 "scopes":["read:repo"]}]}],
+  "granted_capabilities":[
+    {"id":"9a7e0000-0000-4000-8000-000000000002","canonical_id":"repo-pull-requests-review"},
+    {"id":"9a7e0000-0000-4000-8000-000000000001","canonical_id":"repo-read"}]}}
 ```
 
 - `resource.service_id` is the resolved owning service UUID; `resource.resource_uri` is the
@@ -93,6 +96,11 @@ X-Request-ID: delegation-001
   `permission_sets[].services[]` lists the services of the capabilities the grant holds from that
   permission set. Their `scopes` are the union of those capabilities' scopes for the service,
   before the ceiling, and `[]` when they define none.
+- `granted_capabilities` is always present. It has one `{id, canonical_id}` reference for each
+  capability the grant holds, across all granted permission sets. A capability that two granted
+  sets include appears once. The list is sorted by `canonical_id` in byte order and does not say
+  which permission set granted a capability. Unlike other references, `canonical_id` is always
+  present, because every capability has one.
 - Optional `canonical_id` members and `grant.valid_until` are omitted when unset, never null. `grant.updated_at` preserves the stored RFC 3339 instant, including fractional seconds, so updates within one second remain distinct.
 - Freshness: `max-age` is `floor(seconds until grant expiry)` capped at 60, or 60 without an
   expiry. The broker re-checks expiry before permitting. A consumer must measure `max-age` from
