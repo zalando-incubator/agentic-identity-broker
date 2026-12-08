@@ -9,6 +9,7 @@ import (
 	"os"
 	"testing"
 
+	e2ebootstrap "github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/integration/bootstrap"
 )
 
@@ -35,6 +36,7 @@ func TestMain(m *testing.M) {
 			fmt.Fprintf(os.Stderr, "failed to restore AWS emulator environment: %v\n", err)
 		}
 	}
+	e2ebootstrap.ClearSharedPostgres()
 	if err := bootstrap.TerminateSharedPostgres(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to terminate shared PostgreSQL container: %v\n", err)
 	}

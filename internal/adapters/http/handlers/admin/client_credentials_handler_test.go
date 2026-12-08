@@ -9,7 +9,6 @@ import (
 	"time"
 
 	encryptionnoop "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2server"
@@ -67,10 +66,18 @@ func (g credentialGeneratorFake) GenerateCredentials(agentID id.AgentID) (*stora
 	return &credential, "generated-secret", nil
 }
 
+type emptyCredentialRefreshSessions struct {
+	ports.RefreshTokenSessionRepository
+}
+
+func (emptyCredentialRefreshSessions) RevokeByAgent(context.Context, id.AgentID) (int, error) {
+	return 0, nil
+}
+
 func newClientCredentialsHandlerForTest(agentRepo *MockAgentRepository, serviceRepo *MockProviderRepository, credentialRepo ports.ClientCredentialRepository, generator ports.CredentialGenerator) *ClientCredentialsHandler {
 	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(serviceRepo, newTestEncryption(), &encryptionnoop.BranchKeyManager{}, nil, false, slog.Default())
 	agentService := agents.NewService(agentRepo, providerService, slog.Default(), true, nil)
-	credentialService := oauth2server.NewCredentialService(agentRepo, credentialRepo, memory.NewRefreshTokenSessionStore(), generator, slog.Default())
+	credentialService := oauth2server.NewCredentialService(agentRepo, credentialRepo, emptyCredentialRefreshSessions{}, generator, slog.Default())
 	return NewClientCredentialsHandler(credentialService, agentService, slog.Default())
 }
 

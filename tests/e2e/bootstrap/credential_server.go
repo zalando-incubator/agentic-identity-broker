@@ -16,6 +16,7 @@ import (
 	"time"
 
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/app"
 	brokerconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/spf13/cobra"
@@ -37,7 +38,8 @@ type CredentialServer struct {
 	Logs            *BufferedLogCapture
 	admin           *TestServer
 	endUser         *TestServer
-	storage         *storageadapter.Adapter
+	storage         app.Storage
+	storageFactory  *StorageFactory
 	logger          *slog.Logger
 	client          *http.Client
 	adminListener   net.Listener
@@ -119,9 +121,12 @@ func prepareCredentialServer(options CredentialServerOptions) (_ *CredentialServ
 
 func (s *CredentialServer) start(cfg *ports.Config) error {
 	var err error
-	s.storage, err = NewStorageFactory(s.logger).NewTestStorage()
-	if err != nil {
-		return err
+	if s.storage == nil {
+		s.storageFactory = NewStorageFactory(s.logger)
+		s.storage, err = s.storageFactory.NewTestStorage()
+		if err != nil {
+			return err
+		}
 	}
 	application, err := NewServerFactory(cfg, s.logger).BuildApp(s.storage)
 	if err != nil {
@@ -227,10 +232,16 @@ func (s *CredentialServer) Close() {
 		s.admin = nil
 	}
 	if s.storage != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := s.storage.Close(ctx); err != nil {
-			s.logger.Error("credential test storage shutdown failed", "error", err)
+		if adapter, ok := s.storage.(*storageadapter.Adapter); ok && s.storageFactory != nil {
+			if err := s.storageFactory.CloseStorage(adapter); err != nil {
+				s.logger.Error("credential test storage shutdown failed", "error", err)
+			}
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := s.storage.Close(ctx); err != nil {
+				s.logger.Error("credential test storage shutdown failed", "error", err)
+			}
 		}
 		s.storage = nil
 	}

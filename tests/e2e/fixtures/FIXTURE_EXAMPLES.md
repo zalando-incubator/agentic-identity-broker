@@ -199,7 +199,7 @@ resp, _ := server.AuthenticatedGET(
 ### ExpiredGrant("user@example.com", agentID)
 
 ```go
-grant := fixtures.ExpiredGrant("user@example.com", "550e8400-e29b-41d4-a716-446655440000")
+grant := fixtures.ExpiredGrant("user@example.com", "550e8400-e29b-41d4-a716-446655440000", fixtures.GitHubService().ID.String(), []string{"repo", "user"})
 // Output:
 // UserGrant {
 //   ID:         "aa54i945-j74g-86i9-f251-9911000aa555"  // Fresh UUID
@@ -218,18 +218,7 @@ grant := fixtures.ExpiredGrant("user@example.com", "550e8400-e29b-41d4-a716-4466
 // grant.IsActive() = false
 ```
 
-**Use Case**: Testing expired grant rejection
-```go
-grant := fixtures.ExpiredGrant(fixtures.DefaultPrincipal().String(), agent.ID)
-storage.UserGrants().Create(ctx, grant)
-
-resp, _ := server.AuthenticatedGET(
-    "/oauth2/authorize?client_id="+agent.ClientID+"&...",
-    fixtures.DefaultPrincipal(),
-    nil,
-)
-// Should redirect to consent (grant expired, treat as non-existent)
-```
+**Use case**: Testing expired grant rejection. For a persisted E2E scenario, [create an active grant and backdate it](README.md#testing-grant-expiration).
 
 ### GrantExpiringIn("user@example.com", agentID, 24*time.Hour)
 
@@ -355,29 +344,28 @@ config := fixtures.DefaultOAuth2Config()
 //     }
 //   }
 //   Storage: {
-//     Backend: "memory"
+//     Backend: "postgres"
+//     Postgres: {
+//       ConnectionURL: "postgres://testuser:testpass@127.0.0.1:5432/testdb?sslmode=disable"
+//     }
 //     Timeouts: {
 //       Read:  5 seconds
-//       Write: 5 seconds
+//       Write: 10 seconds
 //     }
 //   }
 //   OAuth2AuthServer: {
-//     UpstreamIssuerURI:         "http://localhost:19000"
-//     UpstreamAuthorizeEndpoint: "http://localhost:19000/authorize"
-//     UpstreamTokenEndpoint:     "http://localhost:19000/token"
+//     UpstreamIssuerURI:         "http://127.0.0.1:19000"
+//     UpstreamAuthorizeEndpoint: "http://127.0.0.1:19000/authorize"
+//     UpstreamTokenEndpoint:     "http://127.0.0.1:19000/token"
 //     SupportedResponseTypes:    ["code"]
-//     SupportedGrantTypes:       ["authorization_code", "refresh_token"]
+//     SupportedGrantTypes:       ["authorization_code"]
 //     UpstreamTimeout:           30 * time.Second
 //     Mode:                      "proxy"
 //   }
 // }
 ```
 
-**Use Case**: Basic E2E test setup
-```go
-config := fixtures.DefaultOAuth2Config()
-server, _ := bootstrap.NewServerFactory(config).Build()
-```
+**Use Case**: Basic E2E test setup. The [server bootstrap](../AGENTS.md#test-structure-pattern) replaces the fixture connection URL with the URL of the test's database clone.
 
 ### OAuth2ConfigWithUpstream("http://mock-upstream:8080")
 
@@ -396,7 +384,6 @@ config := fixtures.OAuth2ConfigWithUpstream("http://mock-upstream:8080")
 ```go
 mockUpstream := helpers.NewMockUpstreamOAuth2Server()
 config := fixtures.OAuth2ConfigWithUpstream(mockUpstream.Server.URL)
-server, _ := bootstrap.NewServerFactory(config).Build()
 ```
 
 ### OAuth2ConfigWithTimeout(60 * time.Second)
@@ -466,7 +453,7 @@ p1.String() == p2.String()  // true: "user@example.com" == "user@example.com"
 
 c1 := fixtures.DefaultOAuth2Config()
 c2 := fixtures.DefaultOAuth2Config()
-c1.Storage.Backend == c2.Storage.Backend  // true: "memory" == "memory"
+c1.Storage.Backend == c2.Storage.Backend  // true: "postgres" == "postgres"
 ```
 
 ### Non-Deterministic (Fresh UUIDs Each Time)
@@ -504,4 +491,3 @@ grant1.ID == grant2.ID  // false: different UUIDs
 | OAuth2ConfigWithTimeout | Config | Yes | Custom timeout |
 | OAuth2ConfigWithLogLevel | Config | Yes | Custom log level |
 | OAuth2ConfigWithPublicURL | Config | Yes | Custom public URL |
-| OAuth2ConfigWithStorage | Config | Yes | Custom storage backend |

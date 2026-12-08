@@ -10,6 +10,11 @@ log:
   # Log format: text, json
   format: ${IDENTITY_BROKER_LOG_FORMAT}
 
+storage:
+  backend: postgres
+  postgres:
+    connection_url: ${IDENTITY_BROKER_STORAGE_POSTGRES_URL}
+
 # Future configuration sections will be added here:
 # server:
 #   host: ${IDENTITY_BROKER_SERVER_HOST}

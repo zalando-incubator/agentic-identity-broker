@@ -39,6 +39,11 @@ server:
   shutdown:
     timeout: 30s # Maximum time to wait for in-flight requests to complete
 
+storage:
+  backend: postgres
+  postgres:
+    connection_url: ${IDENTITY_BROKER_STORAGE_POSTGRES_URL}
+
 third_party_oauth2:
   # JWE signing key for state tokens (REQUIRED)
   # Must be 32 bytes, base64 encoded

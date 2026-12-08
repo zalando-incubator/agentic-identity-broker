@@ -4,11 +4,13 @@ This directory contains example configuration files for the Agentic Identity Bro
 
 ## Quick Start
 
-The simplest way to run the application:
+Apply the broker database migrations before you start the broker. See [`storage-postgres.yaml`](storage-postgres.yaml) for the PostgreSQL configuration.
+Set `IDENTITY_BROKER_STORAGE_POSTGRES_URL` to use a different database than the one in the example.
 
 ```bash
-# Use all defaults (log level: info, format: text)
-./agentic-identity-broker
+# Use the default log configuration (level: info, format: text)
+IDENTITY_BROKER_STORAGE_POSTGRES_URL='postgresql://broker:broker@localhost:5432/broker?sslmode=disable' \
+  ./agentic-identity-broker
 
 # Specify a configuration file
 ./agentic-identity-broker --config ./examples/config/config.development.yaml
@@ -30,7 +32,6 @@ It includes all five keys, with default values except `enabled: true`.
 
 Retention runs inside each broker replica while the ledger is enabled.
 Disabling the ledger stops writes and retention, but leaves existing rows unchanged.
-Use PostgreSQL for durable rows. Memory storage loses rows on process exit.
 
 The write timeout limits the append call, not total logging or request latency.
 A timed-out write can still commit. The ledger has an accepted post-commit loss window and no principal-erasure operation.
@@ -72,11 +73,7 @@ EXTPROC_CONFIG_PATH=./examples/config/extproc-grant-context.yaml ./extproc-token
 
 ### `config.minimal.yaml`
 
-The most minimal valid configuration. Demonstrates:
-- Only required fields (log section with level and format)
-- Uses explicit default values
-- No environment variable substitution
-- Suitable for testing or simple deployments
+A minimal configuration for a local PostgreSQL database. The file sets logging and storage options.
 
 **Usage:**
 ```bash

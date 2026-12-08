@@ -1,14 +1,14 @@
 ---
 title: "Deploy on Kubernetes"
-description: Deploy the Agentic Identity Broker with the official Helm chart. This guide covers in-memory evaluation and production with PostgreSQL, KMS encryption, IRSA AWS access, and separate end-user and admin Ingress resources.
+description: Deploy the Agentic Identity Broker with the official Helm chart. This guide covers PostgreSQL storage, evaluation with local encryption, and production with KMS encryption, IRSA AWS access, and separate end-user and admin Ingress resources.
 ---
 
 # Deploy on Kubernetes
 
 The broker runs in containers on any Kubernetes cluster. The Helm chart is in
-`charts/agentic-identity-broker`. This guide starts with an in-memory evaluation install.
-It then describes a production layout with external PostgreSQL, KMS encryption, and
-least-privilege AWS access.
+`charts/agentic-identity-broker`. All deployments require PostgreSQL. This guide starts with an
+evaluation install backed by PostgreSQL and local raw-key encryption. It then describes a
+production layout with external PostgreSQL, KMS encryption, and least-privilege AWS access.
 
 The chart deploys a broker Deployment with an end-user API on port 8000 and an admin API
 on port 14000. It also deploys resources for storage, migrations, ingress, and AWS
@@ -19,11 +19,10 @@ encryption.
 - A Kubernetes cluster, version 1.25 or later.
 - `kubectl`, configured for that cluster.
 - Helm 3.x.
+- PostgreSQL version 12 or later accessible from the cluster (or the Zalando PostgreSQL Operator).
 
-For production, you also need these components:
+For production, you also need:
 
-- PostgreSQL version 12 or later. The cluster must be able to access it. You can use the
-  Zalando PostgreSQL Operator to create it.
 - Encryption infrastructure. Encryption at rest is mandatory. On AWS, use a
   customer-managed KMS key and a DynamoDB branch-key table. See
   [configure encryption at rest](/docs/guides/configure-encryption).
@@ -52,7 +51,7 @@ The chart main options follow:
 
 | Option | Values key | Purpose |
 |---|---|---|
-| **Storage** | `storage.type` | `memory` for evaluation or `postgres` for production. |
+| **Storage** | `storage.type` | `postgres` (sole supported storage backend). |
 | **External PostgreSQL** | `postgresql.external.*` | Use an existing database with separate migration and broker credentials. |
 | **Operator-managed PostgreSQL** | `postgresql.operator.*` | The Zalando PostgreSQL Operator creates a cluster, users, and Secrets. |
 | **Migration Job** | `migration.*` | A one-shot Job applies schema changes before the broker starts. It has a least-privilege database user. |
@@ -65,16 +64,33 @@ The chart main options follow:
 The chart uses restricted Pod Security defaults. It runs as a non-root user. Its root file
 system is read-only. It has no privilege escalation or Linux capabilities.
 
-## Evaluate with in-memory storage
+## Evaluate on Kubernetes
 
-For an evaluation, start the broker with in-memory storage and encryption. Encryption is
-mandatory. Supply an encryption key and JWE signing key. Both keys are base64-encoded and
-contain 32 bytes:
+For a local evaluation without provisioning Kubernetes or PostgreSQL, use the
+[Docker Compose quick start](/docs/get-started).
+
+To evaluate the Helm chart on Kubernetes, provision a PostgreSQL database and create the
+`broker-db-migration` and `broker-db` Secrets as shown in
+[Provision PostgreSQL with two database users](#provision-postgresql-with-two-database-users)
+(or use `postgresql.operator.enabled=true` instead of `postgresql.external.enabled=true` — do not
+enable both). Then install the chart with local `memory` encryption (a static 32-byte raw AES
+key), a base64-encoded JWE signing key, pre-authentication for both ports, and token exchange
+disabled until a trust anchor is configured. Set `postgresql.external.sslMode=disable` only for
+a non-TLS in-cluster evaluation database (the default is `require`):
 
 ```bash
 helm install broker ./charts/agentic-identity-broker \
-  --set-string broker.extraConfig.encryption.memory.raw_key="$(openssl rand -base64 32)" \
-  --set broker.thirdPartyOauth2.jweSigningKey="$(openssl rand -base64 32)"
+  --set postgresql.external.enabled=true \
+  --set postgresql.external.host=postgres.default.svc.cluster.local \
+  --set postgresql.external.database=broker \
+  --set postgresql.external.sslMode=disable \
+  --set postgresql.external.migrationSecretName=broker-db-migration \
+  --set postgresql.external.brokerSecretName=broker-db \
+  --set broker.server.enduser.authentication.preauth.principalHeaderName=X-Remote-User \
+  --set broker.server.admin.authentication.preauth.principalHeaderName=X-Remote-User \
+  --set broker.tokenExchange=null \
+  --set-string broker.encryption.memory.rawKey="$(openssl rand -base64 32)" \
+  --set-string broker.thirdPartyOauth2.jweSigningKeyBase64="$(openssl rand -base64 32)"
 ```
 
 Examine the pod and use the health endpoint:
@@ -86,9 +102,9 @@ curl http://localhost:8000/health
 ```
 
 :::warning
-In-memory storage loses agents, services, grants, and sessions when a pod restarts. The
-evaluation key is in a ConfigMap. Use this mode only to evaluate the broker. Do not use it
-for real delegations.
+The `encryption.memory` backend stores a single static raw key in Kubernetes configuration.
+Keep the same key while PostgreSQL holds encrypted rows, and do not use `encryption.memory` for
+real delegations.
 :::
 
 ## Deploy for production

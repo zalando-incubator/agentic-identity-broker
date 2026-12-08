@@ -1,3 +1,4 @@
+{{- include "agentic-identity-broker.postgresql.validate" . -}}
 # yamllint disable-file
 apiVersion: v1
 kind: ConfigMap
@@ -310,17 +311,9 @@ data:
         insecure: {{ .Values.broker.telemetry.exporter.insecure }}
     {{- end }}
 
-    {{- if eq .Values.storage.type "postgres" }}
-    # Storage configuration (overridden by environment variables)
-    # Environment variables IDENTITY_BROKER_STORAGE_BACKEND and
-    # IDENTITY_BROKER_STORAGE_POSTGRES_URL take precedence
+    # The Deployment supplies IDENTITY_BROKER_STORAGE_POSTGRES_URL.
     storage:
       backend: postgres
-    {{- else }}
-    # Storage configuration (in-memory)
-    storage:
-      backend: memory
-    {{- end }}
 
     {{- if .Values.broker.extraConfig }}
     # Additional configuration

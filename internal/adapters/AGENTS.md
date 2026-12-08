@@ -8,7 +8,7 @@ Use `ARCHITECTURE.md` and `.specify/memory/constitution.md` for architecture and
 
 - Keep domain behavior behind ports. Do not expose SQL models or AWS SDK types through ports.
 - Do not couple independent adapters, such as encryption and storage.
-- Keep backend selection in `internal/adapters/storage/factory.go`.
+- Compose PostgreSQL repositories in `internal/adapters/storage/factory.go`.
 - Keep shared encryption helpers in `internal/adapters/encryption/branchkey/`.
 - Keep HTTP route registration separate from service construction.
 - Pass pre-wired handlers from `internal/app/handlers.go` through the routing functions.
@@ -112,8 +112,7 @@ Each instance has independent accepted media types, timeout, and response-size l
 | `internal/adapters/jwtauth/` | Configurable end-user JWT authenticator |
 | `internal/adapters/outboundhttp/` | CIMD HTTP fetcher. Read `adrs/015-cimd-fetcher-architecture.md` for SSRF and redirect controls |
 | `internal/adapters/telemetry/` | OpenTelemetry providers and context-aware logging |
-| `internal/adapters/storage/factory.go` | Selects memory or PostgreSQL and returns the repository composite |
-| `internal/adapters/storage/memory/` | In-memory repositories for development and tests |
+| `internal/adapters/storage/factory.go` | Constructs the PostgreSQL adapter and returns the repository composite |
 | `internal/adapters/storage/postgres/` | PostgreSQL repositories with `sqlx` and `pgx` |
 
 Keep token-signing and CIMD client-authentication keys on separate public JWKS surfaces.
@@ -121,19 +120,17 @@ Read `adrs/037-cimd-client-authentication-key-domain.md` before key publication 
 Do not generalize the unsigned-subject exception to end-user authentication.
 Its complete scope is in `adrs/031-unverified-subject-unsigned-jwt.md` and Constitution Principle I.
 
-For storage changes, read `adrs/004-storage-layer-architecture.md`, `internal/ports/storage.go`, and `docs/STORAGE_EXTENSION_GUIDE.md`.
+For storage changes, read `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`, and `internal/ports/storage.go`.
+Use `docs/STORAGE_EXTENSION_GUIDE.md` to find existing patterns.
 List SQL result columns explicitly. Do not use `SELECT *` or `RETURNING *` in storage adapters.
 Additive schema changes must not break record scans.
-Implement the same required contracts in both storage backends.
 Put schema changes in `migrations/` with go-migrate names.
 Use `docs/STORAGE_TROUBLESHOOTING.md` for operational faults.
 
-Domain-event append, retention, and reference reads live in `internal/adapters/storage/memory/domain_event.go`,
-`internal/adapters/storage/memory/domain_event_references.go`, and `internal/adapters/storage/postgres/domain_event.go`.
+Domain-event append, retention, and reference reads live in `internal/adapters/storage/postgres/domain_event.go`.
 Read `specs/20261118-125900-domain-event-ledger/contracts/ports.md` and `adrs/20261202-115313-domain-event-references.md` before changes.
 All PostgreSQL methods use the connection pool, not a transaction from context. Keep ledger ports (`DomainEventAppender`, `DomainEventRetention`) write-only; `DomainEventReferenceReader` is read-only over catalog tables.
-Memory tests inspect the private occurrence slice; PostgreSQL tests use explicit-column SQL. Store rendered
-principal values unchanged, and add no principal attributes to storage spans.
+Use explicit-column SQL for test assertions. Store rendered principal values unchanged, and add no principal attributes to storage spans.
 
 ## Tests
 
@@ -141,4 +138,4 @@ Use nearby `_test.go` files for the local package convention.
 Both same-package and external-package tests exist.
 Use `testify/mock` where the package uses it, and `httptest` for HTTP behavior.
 Keep infrastructure-dependent coverage in `_integration_test.go` files.
-Cover shared storage contracts in both backends and PostgreSQL behavior with real migrations.
+Cover repository contracts against PostgreSQL with production migrations. Use focused port fakes for HTTP and domain unit tests.

@@ -1,0 +1,669 @@
+// Package storagefake provides the one app.Storage fake shared by tests that wire the whole
+// broker without PostgreSQL. Its default repositories implement only the operations that
+// builder wiring, startup, and background jobs use; other calls panic on the nil embedded port.
+// Tests replace individual repositories through Storage.Repos.
+package storagefake
+
+import (
+	"context"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	domstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+)
+
+// Repositories holds the repository returned by each Storage accessor of the same name.
+type Repositories struct {
+	Users                          ports.UserRepository
+	Agents                         ports.AgentRepository
+	Services                       ports.ThirdpartyOAuth2ProviderRepository
+	DiscoveryStatusWriter          ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
+	ServiceAccounts                ports.ServiceAccountRepository
+	UserGrants                     ports.UserGrantRepository
+	UserSessions                   ports.UserSessionRepository
+	SessionRefresh                 ports.UserSessionRefreshRepository
+	SessionExpiry                  ports.UserSessionExpiryRepository
+	SessionHealth                  ports.UserSessionHealthRepository
+	ToolApprovals                  ports.ToolApprovalRepository
+	ToolApprovalQueries            ports.ToolApprovalQueryRepository
+	ToolApprovalMetrics            ports.ToolApprovalMetricsRepository
+	ApprovalSyncState              ports.ApprovalSyncStateRepository
+	PermissionSets                 ports.PermissionSetRepository
+	BrokerCredentials              ports.ClientCredentialRepository
+	SigningKeys                    ports.SigningKeyRepository
+	SigningKeyBootstrapCoordinator ports.SigningKeyBootstrapCoordinator
+	AuthorizationCodes             ports.AuthorizationCodeRepository
+	RefreshTokenSessions           ports.RefreshTokenSessionRepository
+	PKCESessions                   ports.PKCESessionRepository
+	ClientAssertionReplays         ports.ClientAssertionReplayRepository
+	DomainEvents                   ports.DomainEventAppender
+	DomainEventRetention           ports.DomainEventRetention
+	DomainEventReferences          ports.DomainEventReferenceReader
+}
+
+// Storage implements app.Storage without transactions or network I/O.
+type Storage struct {
+	Repos Repositories
+}
+
+// New returns a Storage with the default fake repositories.
+func New() *Storage {
+	providers := &providerRepository{byID: make(map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity)}
+	sessions := &sessionRepository{byID: make(map[id.SessionID]*domstorage.UserSession), byKey: make(map[string]id.SessionID)}
+	approvals := approvalRepository{}
+	signingKeys := &signingKeyRepository{keys: make(map[id.KeyID]*domstorage.SigningKey)}
+	events := &domainEventRepository{}
+	return &Storage{Repos: Repositories{
+		Users:                 struct{ ports.UserRepository }{},
+		Agents:                agentRepository{},
+		Services:              providers,
+		DiscoveryStatusWriter: providers,
+		ServiceAccounts:       struct{ ports.ServiceAccountRepository }{},
+		UserGrants:            struct{ ports.UserGrantRepository }{},
+		UserSessions:          sessions,
+		SessionRefresh:        sessions,
+		SessionExpiry:         sessions,
+		SessionHealth:         sessions,
+		ToolApprovals:         approvals,
+		ToolApprovalQueries:   approvals,
+		ToolApprovalMetrics:   approvals,
+		ApprovalSyncState: struct {
+			ports.ApprovalSyncStateRepository
+		}{},
+		PermissionSets: struct{ ports.PermissionSetRepository }{},
+		BrokerCredentials: struct {
+			ports.ClientCredentialRepository
+		}{},
+		SigningKeys:                    signingKeys,
+		SigningKeyBootstrapCoordinator: signingKeys,
+		AuthorizationCodes:             &authorizationCodeRepository{byHash: make(map[string]*domstorage.AuthorizationCode)},
+		RefreshTokenSessions:           &refreshTokenRepository{bySig: make(map[string]*domstorage.RefreshTokenSession)},
+		PKCESessions:                   &pkceSessionRepository{bySig: make(map[string]*domstorage.PKCESession)},
+		ClientAssertionReplays:         replayRepository{},
+		DomainEvents:                   events,
+		DomainEventRetention:           events,
+		DomainEventReferences:          events,
+	}}
+}
+
+func (s *Storage) BeginTX(ctx context.Context) (context.Context, error) { return ctx, nil }
+func (s *Storage) Commit(context.Context) error                         { return nil }
+func (s *Storage) Rollback(context.Context) error                       { return nil }
+func (s *Storage) Close(context.Context) error                          { return nil }
+func (s *Storage) HealthCheck(context.Context) error                    { return nil }
+func (s *Storage) Users() ports.UserRepository                          { return s.Repos.Users }
+func (s *Storage) Agents() ports.AgentRepository                        { return s.Repos.Agents }
+func (s *Storage) Services() ports.ThirdpartyOAuth2ProviderRepository   { return s.Repos.Services }
+func (s *Storage) DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter {
+	return s.Repos.DiscoveryStatusWriter
+}
+func (s *Storage) ServiceAccounts() ports.ServiceAccountRepository    { return s.Repos.ServiceAccounts }
+func (s *Storage) UserGrants() ports.UserGrantRepository              { return s.Repos.UserGrants }
+func (s *Storage) UserSessions() ports.UserSessionRepository          { return s.Repos.UserSessions }
+func (s *Storage) SessionRefresh() ports.UserSessionRefreshRepository { return s.Repos.SessionRefresh }
+func (s *Storage) SessionExpiry() ports.UserSessionExpiryRepository   { return s.Repos.SessionExpiry }
+func (s *Storage) SessionHealth() ports.UserSessionHealthRepository   { return s.Repos.SessionHealth }
+func (s *Storage) ToolApprovals() ports.ToolApprovalRepository        { return s.Repos.ToolApprovals }
+func (s *Storage) ToolApprovalQueries() ports.ToolApprovalQueryRepository {
+	return s.Repos.ToolApprovalQueries
+}
+func (s *Storage) ToolApprovalMetrics() ports.ToolApprovalMetricsRepository {
+	return s.Repos.ToolApprovalMetrics
+}
+func (s *Storage) ApprovalSyncState() ports.ApprovalSyncStateRepository {
+	return s.Repos.ApprovalSyncState
+}
+func (s *Storage) PermissionSets() ports.PermissionSetRepository { return s.Repos.PermissionSets }
+func (s *Storage) BrokerCredentials() ports.ClientCredentialRepository {
+	return s.Repos.BrokerCredentials
+}
+func (s *Storage) SigningKeys() ports.SigningKeyRepository { return s.Repos.SigningKeys }
+func (s *Storage) SigningKeyBootstrapCoordinator() ports.SigningKeyBootstrapCoordinator {
+	return s.Repos.SigningKeyBootstrapCoordinator
+}
+func (s *Storage) AuthorizationCodes() ports.AuthorizationCodeRepository {
+	return s.Repos.AuthorizationCodes
+}
+func (s *Storage) RefreshTokenSessions() ports.RefreshTokenSessionRepository {
+	return s.Repos.RefreshTokenSessions
+}
+func (s *Storage) PKCESessions() ports.PKCESessionRepository { return s.Repos.PKCESessions }
+func (s *Storage) ClientAssertionReplays() ports.ClientAssertionReplayRepository {
+	return s.Repos.ClientAssertionReplays
+}
+func (s *Storage) DomainEvents() ports.DomainEventAppender { return s.Repos.DomainEvents }
+func (s *Storage) DomainEventRetention() ports.DomainEventRetention {
+	return s.Repos.DomainEventRetention
+}
+func (s *Storage) DomainEventReferences() ports.DomainEventReferenceReader {
+	return s.Repos.DomainEventReferences
+}
+
+type agentRepository struct{ ports.AgentRepository }
+
+func (agentRepository) List(context.Context) ([]*domstorage.Agent, error) { return nil, nil }
+
+type approvalRepository struct {
+	ports.ToolApprovalRepository
+	ports.ToolApprovalQueryRepository
+	ports.ToolApprovalMetricsRepository
+}
+
+func (approvalRepository) ListAllActive(context.Context, *id.Principal, []string) ([]*domstorage.ToolApproval, error) {
+	return nil, nil
+}
+
+func (approvalRepository) CountPendingByAgent(context.Context) (map[id.AgentID]int, error) {
+	return map[id.AgentID]int{}, nil
+}
+
+type replayRepository struct {
+	ports.ClientAssertionReplayRepository
+}
+
+func (replayRepository) DeleteExpired(context.Context) (int, error) { return 0, nil }
+
+type providerRepository struct {
+	ports.ThirdpartyOAuth2ProviderRepository
+	mu   sync.RWMutex
+	byID map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
+}
+
+func (r *providerRepository) Create(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if entity.ID.IsZero() {
+		entity.ID = id.NewServiceID()
+	}
+	if entity.Version == 0 {
+		entity.Version = 1
+	}
+	r.byID[entity.ID] = entity.Copy()
+	return nil
+}
+
+func (r *providerRepository) Get(_ context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	e, ok := r.byID[serviceID]
+	if !ok {
+		return nil, domstorage.NewStorageError("Get", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
+	}
+	return e.Copy(), nil
+}
+
+func (r *providerRepository) Update(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cur, ok := r.byID[entity.ID]
+	if !ok {
+		return domstorage.NewStorageError("Update", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
+	}
+	if expectedVersion != nil && cur.Version != *expectedVersion {
+		return domstorage.NewStorageError("Update", domstorage.ErrorKindConflict, nil, "version mismatch")
+	}
+	entity.Version = cur.Version + 1
+	r.byID[entity.ID] = entity.Copy()
+	return nil
+}
+
+func (r *providerRepository) List(context.Context) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]*model.ThirdpartyOAuth2ProviderEntity, 0, len(r.byID))
+	for _, e := range r.byID {
+		out = append(out, e.Copy())
+	}
+	return out, nil
+}
+
+func (r *providerRepository) RecordDiscoveryFailure(context.Context, id.ServiceID, int64, time.Time, string) error {
+	return nil
+}
+
+type signingKeyRepository struct {
+	mu      sync.Mutex
+	lockMu  sync.Mutex
+	keys    map[id.KeyID]*domstorage.SigningKey
+	version int64
+}
+
+func copySigningKey(k *domstorage.SigningKey) *domstorage.SigningKey {
+	if k == nil {
+		return nil
+	}
+	cp := *k
+	if k.PrivateKeyEncrypted != nil {
+		cp.PrivateKeyEncrypted = append([]byte(nil), k.PrivateKeyEncrypted...)
+	}
+	if k.PublicJWK != nil {
+		cp.PublicJWK = append([]byte(nil), k.PublicJWK...)
+	}
+	return &cp
+}
+
+func (r *signingKeyRepository) WithBootstrapLock(ctx context.Context, fn func(context.Context) error) error {
+	r.lockMu.Lock()
+	defer r.lockMu.Unlock()
+	return fn(ctx)
+}
+
+func (r *signingKeyRepository) Create(_ context.Context, key *domstorage.SigningKey) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.keys[key.KID]; exists {
+		return domstorage.NewStorageError("Create", domstorage.ErrorKindConflict, nil, "duplicate kid")
+	}
+	r.keys[key.KID] = copySigningKey(key)
+	r.version++
+	return nil
+}
+
+func (r *signingKeyRepository) CreateAndSetCurrent(_ context.Context, key *domstorage.SigningKey) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.keys[key.KID]; exists {
+		return domstorage.NewStorageError("CreateAndSetCurrent", domstorage.ErrorKindConflict, nil, "duplicate kid")
+	}
+	for _, existing := range r.keys {
+		if existing.KeyDomain == key.KeyDomain {
+			existing.IsCurrent = false
+		}
+	}
+	cp := copySigningKey(key)
+	cp.IsCurrent = true
+	r.keys[key.KID] = cp
+	r.version++
+	return nil
+}
+
+func (r *signingKeyRepository) GetByKIDInDomain(_ context.Context, domain domstorage.KeyDomain, kid id.KeyID) (*domstorage.SigningKey, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k, ok := r.keys[kid]
+	if !ok || k.KeyDomain != domain || k.RemovedAt != nil {
+		return nil, domstorage.NewStorageError("GetByKIDInDomain", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
+	}
+	return copySigningKey(k), nil
+}
+
+func (r *signingKeyRepository) GetCurrentInDomain(_ context.Context, domain domstorage.KeyDomain) (*domstorage.SigningKey, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now().UTC()
+	for _, k := range r.keys {
+		if k.KeyDomain == domain && k.IsCurrent && k.RemovedAt == nil && !k.ActivatesAt.After(now) {
+			return copySigningKey(k), nil
+		}
+	}
+	return nil, domstorage.NewStorageError("GetCurrentInDomain", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
+}
+
+func (r *signingKeyRepository) ListActiveInDomain(_ context.Context, domain domstorage.KeyDomain) ([]*domstorage.SigningKey, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*domstorage.SigningKey
+	for _, k := range r.keys {
+		if k.KeyDomain == domain && k.RemovedAt == nil {
+			out = append(out, copySigningKey(k))
+		}
+	}
+	return out, nil
+}
+
+func (r *signingKeyRepository) KeySetVersion(context.Context) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.version, nil
+}
+
+func (r *signingKeyRepository) SetCurrentInDomain(_ context.Context, domain domstorage.KeyDomain, kid id.KeyID, activatesAt time.Time) (*domstorage.SigningKey, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	target, ok := r.keys[kid]
+	if !ok || target.KeyDomain != domain || target.RemovedAt != nil {
+		return nil, domstorage.NewStorageError("SetCurrentInDomain", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
+	}
+	for _, k := range r.keys {
+		if k.KeyDomain == domain {
+			k.IsCurrent = false
+		}
+	}
+	target.IsCurrent = true
+	target.ActivatesAt = activatesAt
+	r.version++
+	return copySigningKey(target), nil
+}
+
+func (r *signingKeyRepository) SetPublicJWK(_ context.Context, kid id.KeyID, publicJWK []byte) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k, ok := r.keys[kid]
+	if !ok || len(k.PublicJWK) > 0 {
+		return false, nil
+	}
+	k.PublicJWK = append([]byte(nil), publicJWK...)
+	r.version++
+	return true, nil
+}
+
+func (r *signingKeyRepository) DeleteInDomain(_ context.Context, domain domstorage.KeyDomain, kid id.KeyID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k, ok := r.keys[kid]
+	if !ok || k.KeyDomain != domain {
+		return domstorage.NewStorageError("DeleteInDomain", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
+	}
+	now := time.Now().UTC()
+	k.RemovedAt = &now
+	k.IsCurrent = false
+	r.version++
+	return nil
+}
+
+func (r *signingKeyRepository) CountActiveInDomain(_ context.Context, domain domstorage.KeyDomain) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, k := range r.keys {
+		if k.KeyDomain == domain && k.RemovedAt == nil {
+			count++
+		}
+	}
+	return count, nil
+}
+
+type domainEventRepository struct {
+	mu     sync.Mutex
+	events []*model.DomainEvent
+}
+
+func (r *domainEventRepository) Append(_ context.Context, event *model.DomainEvent) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := *event
+	if cp.RecordedAt.IsZero() {
+		cp.RecordedAt = time.Now().UTC()
+	}
+	event.RecordedAt = cp.RecordedAt
+	r.events = append(r.events, &cp)
+	return nil
+}
+
+func (r *domainEventRepository) StorageTime(context.Context) (time.Time, error) {
+	return time.Now().UTC(), nil
+}
+
+func (r *domainEventRepository) DeleteRecordedBefore(_ context.Context, cutoff time.Time, limit int) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	sort.Slice(r.events, func(i, j int) bool {
+		return r.events[i].RecordedAt.Before(r.events[j].RecordedAt)
+	})
+	var kept []*model.DomainEvent
+	var deleted int64
+	for _, e := range r.events {
+		if e.RecordedAt.Before(cutoff) && (limit <= 0 || int(deleted) < limit) {
+			deleted++
+			continue
+		}
+		kept = append(kept, e)
+	}
+	r.events = kept
+	return deleted, nil
+}
+
+func (*domainEventRepository) GetReferences(context.Context, ports.DomainEventReferenceLookup) ([]domainevent.Reference, error) {
+	return nil, nil
+}
+
+type authorizationCodeRepository struct {
+	mu     sync.Mutex
+	byHash map[string]*domstorage.AuthorizationCode
+}
+
+func (r *authorizationCodeRepository) Create(_ context.Context, code *domstorage.AuthorizationCode) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := *code
+	r.byHash[code.CodeHash] = &cp
+	return nil
+}
+
+func (r *authorizationCodeRepository) FindByCodeHash(_ context.Context, codeHash string) (*domstorage.AuthorizationCode, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c, ok := r.byHash[codeHash]
+	if !ok {
+		return nil, domstorage.NewStorageError("FindByCodeHash", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
+	}
+	cp := *c
+	return &cp, nil
+}
+
+func (r *authorizationCodeRepository) MarkUsed(_ context.Context, codeID id.AuthorizationCodeID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.byHash {
+		if c.ID == codeID {
+			now := time.Now().UTC()
+			c.UsedAt = &now
+			return nil
+		}
+	}
+	return domstorage.NewStorageError("MarkUsed", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
+}
+
+func (r *authorizationCodeRepository) DeleteExpired(context.Context) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	deleted := 0
+	for h, c := range r.byHash {
+		if !c.ExpiresAt.After(now) {
+			delete(r.byHash, h)
+			deleted++
+		}
+	}
+	return deleted, nil
+}
+
+type pkceSessionRepository struct {
+	mu    sync.Mutex
+	bySig map[string]*domstorage.PKCESession
+}
+
+func (r *pkceSessionRepository) Create(_ context.Context, session *domstorage.PKCESession) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := *session
+	r.bySig[session.Signature] = &cp
+	return nil
+}
+
+func (r *pkceSessionRepository) FindBySignature(_ context.Context, signature string) (*domstorage.PKCESession, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.bySig[signature]
+	if !ok {
+		return nil, domstorage.NewStorageError("FindBySignature", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
+	}
+	cp := *s
+	return &cp, nil
+}
+
+func (r *pkceSessionRepository) Delete(_ context.Context, signature string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.bySig, signature)
+	return nil
+}
+
+func (r *pkceSessionRepository) DeleteExpired(context.Context) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	deleted := 0
+	for sig, s := range r.bySig {
+		if !s.ExpiresAt.After(now) {
+			delete(r.bySig, sig)
+			deleted++
+		}
+	}
+	return deleted, nil
+}
+
+type refreshTokenRepository struct {
+	ports.RefreshTokenSessionRepository
+	mu    sync.Mutex
+	bySig map[string]*domstorage.RefreshTokenSession
+}
+
+func (r *refreshTokenRepository) Create(_ context.Context, session *domstorage.RefreshTokenSession) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := *session
+	r.bySig[session.Signature] = &cp
+	return nil
+}
+
+func (r *refreshTokenRepository) FindBySignature(_ context.Context, signature string) (*domstorage.RefreshTokenSession, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.bySig[signature]
+	if !ok {
+		return nil, domstorage.NewStorageError("FindBySignature", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
+	}
+	cp := *s
+	return &cp, nil
+}
+
+func (r *refreshTokenRepository) DeleteExpired(context.Context) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	deleted := 0
+	for sig, s := range r.bySig {
+		if !s.ExpiresAt.After(now) {
+			delete(r.bySig, sig)
+			deleted++
+		}
+	}
+	return deleted, nil
+}
+
+type sessionRepository struct {
+	ports.UserSessionRepository
+	ports.UserSessionExpiryRepository
+	ports.UserSessionHealthRepository
+	mu      sync.Mutex
+	byID    map[id.SessionID]*domstorage.UserSession
+	byKey   map[string]id.SessionID
+	locksMu sync.Mutex
+	locks   map[string]*sync.Mutex
+}
+
+func (r *sessionRepository) pairLock(key string) *sync.Mutex {
+	r.locksMu.Lock()
+	defer r.locksMu.Unlock()
+	if r.locks == nil {
+		r.locks = make(map[string]*sync.Mutex)
+	}
+	m, ok := r.locks[key]
+	if !ok {
+		m = &sync.Mutex{}
+		r.locks[key] = m
+	}
+	return m
+}
+
+func sessionPairKey(p id.Principal, s id.ServiceID) string {
+	return string(p) + "\x00" + s.String()
+}
+
+func copyUserSession(s *domstorage.UserSession) *domstorage.UserSession {
+	if s == nil {
+		return nil
+	}
+	cp := *s
+	if s.EncryptedAccessToken != nil {
+		cp.EncryptedAccessToken = append([]byte(nil), s.EncryptedAccessToken...)
+	}
+	if s.EncryptedRefreshToken != nil {
+		cp.EncryptedRefreshToken = append([]byte(nil), s.EncryptedRefreshToken...)
+	}
+	if s.Scope != nil {
+		cp.Scope = append([]string(nil), s.Scope...)
+	}
+	if s.AccessTokenExpiresAt != nil {
+		t := *s.AccessTokenExpiresAt
+		cp.AccessTokenExpiresAt = &t
+	}
+	return &cp
+}
+
+func (r *sessionRepository) Create(_ context.Context, session *domstorage.UserSession) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := copyUserSession(session)
+	r.byID[cp.ID] = cp
+	r.byKey[sessionPairKey(cp.Principal, cp.ServiceID)] = cp.ID
+	return nil
+}
+
+func (r *sessionRepository) Get(_ context.Context, sessionID id.SessionID) (*domstorage.UserSession, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.byID[sessionID]
+	if !ok {
+		return nil, domstorage.NewStorageError("Get", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
+	}
+	return copyUserSession(s), nil
+}
+
+func (r *sessionRepository) FindByPrincipalAndService(_ context.Context, principal id.Principal, serviceID id.ServiceID) (*domstorage.UserSession, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	sid, ok := r.byKey[sessionPairKey(principal, serviceID)]
+	if !ok {
+		return nil, nil
+	}
+	return copyUserSession(r.byID[sid]), nil
+}
+
+func (r *sessionRepository) WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *domstorage.UserSession) (bool, error)) (*domstorage.UserSession, error) {
+	key := sessionPairKey(principal, serviceID)
+	pl := r.pairLock(key)
+	pl.Lock()
+	defer pl.Unlock()
+
+	r.mu.Lock()
+	sid, ok := r.byKey[key]
+	var current *domstorage.UserSession
+	if ok {
+		current = copyUserSession(r.byID[sid])
+	}
+	r.mu.Unlock()
+
+	changed, err := refresh(ctx, current)
+	if err != nil {
+		return nil, err
+	}
+	if changed && current != nil {
+		r.mu.Lock()
+		r.byID[current.ID] = copyUserSession(current)
+		r.byKey[key] = current.ID
+		r.mu.Unlock()
+	}
+	return copyUserSession(current), nil
+}
+
+// ListExpiringSessions reports no sessions: proactive refresh has nothing to do in wiring tests.
+func (*sessionRepository) ListExpiringSessions(context.Context, time.Time, domstorage.SessionExpiryCursor, int) ([]*domstorage.UserSession, error) {
+	return nil, nil
+}

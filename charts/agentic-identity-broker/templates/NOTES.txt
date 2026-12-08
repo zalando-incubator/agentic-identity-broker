@@ -7,19 +7,14 @@ To learn more about the release, try:
   $ helm status {{ .Release.Name }}
   $ helm get all {{ .Release.Name }}
 
-{{ if eq .Values.storage.type "memory" -}}
-⚠️  NOTICE: Running with in-memory storage (ephemeral)
-   Data will be lost when pods restart. This is suitable for evaluation only.
-   For production, configure PostgreSQL storage:
-   - External PostgreSQL: Set storage.type=postgres and postgresql.external.*
-   - Zalando Operator: Set storage.type=postgres and postgresql.operator.*
-
-{{- end }}
-
-{{ if and (eq .Values.storage.type "postgres") .Values.postgresql.operator.enabled -}}
-📦 PostgreSQL Operator provisioning database...
-   The PostgreSQL cluster may take 1-2 minutes to become ready.
-   Check status: kubectl get postgresql {{ .Values.postgresql.operator.teamId }}-{{ include "agentic-identity-broker.fullname" . }}
+{{ if .Values.postgresql.operator.enabled -}}
+📦 The Zalando PostgreSQL Operator manages the database.
+   Check status: kubectl get postgresql {{ .Values.postgresql.operator.teamId }}-{{ include "agentic-identity-broker.fullname" . }} -n {{ include "agentic-identity-broker.namespace" . }}
+{{ else if .Values.postgresql.external.enabled -}}
+📦 The broker uses external PostgreSQL at {{ include "agentic-identity-broker.postgresHost" . }}:{{ .Values.postgresql.external.port }}.
+{{ else -}}
+📦 The broker requires PostgreSQL. If neither database mode is enabled, supply
+   IDENTITY_BROKER_STORAGE_POSTGRES_URL through broker.extraEnv and run migrations separately.
 
 {{- end }}
 

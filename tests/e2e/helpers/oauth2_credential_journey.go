@@ -239,7 +239,8 @@ func (j *OAuth2CredentialJourney) Close() error {
 		shutdownErr = j.Application.Shutdown(context.Background())
 	}
 	if j.Storage != nil {
-		storageErr = j.Storage.Close(context.Background())
+		storageErr = bootstrap.NewStorageFactory(j.Logger).CloseStorage(j.Storage)
+		j.Storage = nil
 	}
 	if j.Upstream != nil {
 		j.Upstream.Close()
