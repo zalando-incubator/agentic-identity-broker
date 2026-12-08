@@ -985,7 +985,13 @@ make an agent that declares the set invalid:
 
 - it removes a capability that the agent's entry lists;
 - it makes mandatory a capability that the agent's entry marks optional;
-- it leaves one of the agent's service requirements without a capability that needs the service.
+- it leaves one of the agent's service requirements without a capability that needs the service;
+- it leaves a set that the agent declares as mandatory without a capability that the user can
+  grant the agent.
+
+When an agent has service requirements, the user can grant it only capabilities whose services
+are all among those requirements. Only those capabilities count in the checks above. Agent writes
+apply the same checks and return **400** instead.
 
 You can remove a capability that only grants hold. Those grants then stop working, and the user
 is sent to the consent page to consent again.
@@ -1001,7 +1007,10 @@ Update administrative consumers:
    them.
 2. Send `capabilities` instead of `service_scopes` in permission-set requests, and read
    `capabilities` in responses. A request that still sends `service_scopes` returns **400**.
-3. Expect **409** when a permission-set update would make a declaring agent invalid, and when a
+3. Optionally send `capabilities` in an agent's permission-set entry to narrow or tighten it
+   (see [Register an agent](#register-an-agent)). Responses echo the list only when one is
+   stored.
+4. Expect **409** when a permission-set update would make a declaring agent invalid, and when a
    capability that a set includes would be removed.
 
 The upgrade converts every permission set into a capability group of the same name. The group
@@ -1055,6 +1064,11 @@ The fields:
   required. Mandatory sets stop authorization until a user grants them. Optional sets let
   an agent continue without the access. See
   [delegation and consent](/docs/concepts/delegation-and-consent#mandatory-vs-optional-requirements).
+  An entry may also list `capabilities`, `{capability_id, requirement_type}` values, to use only
+  some of the set's capabilities or to make an optional one mandatory for this agent. Omit the
+  list to use every capability of the set as the set defines it; an empty list or `null` returns
+  **400**. Every listed capability must be in the set, at most once, and an entry may not mark
+  optional a capability the set marks mandatory; both return **400**.
 - `client_id` — Optional. Use it only for an agent that uses an upstream OAuth2 client ID.
   Omit it for agents identified in another way.
 - `external_id` — Optional external governance identifier, such as a URN. In Admin API 3.0.0 a set value must be non-empty and unique across agents by exact, case-sensitive equality. Any number of agents may omit it or store null. Empty strings return `400 validation failed`; a value held by another agent returns `409 conflict`.

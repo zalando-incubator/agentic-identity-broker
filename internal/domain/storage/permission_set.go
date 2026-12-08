@@ -9,28 +9,17 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 )
 
-// ServiceScope is one service of a permission set's per-service view: the union of the scopes
-// its capabilities need on ServiceID, mandatory when any capability needing the service is.
-type ServiceScope struct {
-	ServiceID       id.ServiceID
-	Scopes          []string
-	RequirementType RequirementType
-}
-
 // PermissionSet is an admin-defined bundle of capabilities, each mandatory or optional.
 type PermissionSet struct {
-	ID               id.PermissionSetID `json:"id" db:"id"`
-	CanonicalID      *string            `json:"canonical_id,omitempty" db:"canonical_id"`
-	ClearCanonicalID bool               `json:"-" db:"-"`
-	Name             string             `json:"name" db:"name"`
-	Description      string             `json:"description" db:"description"`
-	Capabilities     []CapabilityEntry  `json:"capabilities" db:"-"`
-	// ServiceScopes is the per-service view of Capabilities that permissionset.Service fills on
-	// read. It is never stored.
-	ServiceScopes  []ServiceScope       `json:"-" db:"-"`
-	ObjectMetadata model.ObjectMetadata `json:"-" db:"-"`
-	CreatedAt      time.Time            `json:"created_at" db:"created_at"`
-	UpdatedAt      time.Time            `json:"updated_at" db:"updated_at"`
+	ID               id.PermissionSetID   `json:"id" db:"id"`
+	CanonicalID      *string              `json:"canonical_id,omitempty" db:"canonical_id"`
+	ClearCanonicalID bool                 `json:"-" db:"-"`
+	Name             string               `json:"name" db:"name"`
+	Description      string               `json:"description" db:"description"`
+	Capabilities     []CapabilityEntry    `json:"capabilities" db:"-"`
+	ObjectMetadata   model.ObjectMetadata `json:"-" db:"-"`
+	CreatedAt        time.Time            `json:"created_at" db:"created_at"`
+	UpdatedAt        time.Time            `json:"updated_at" db:"updated_at"`
 }
 
 // validateCommon validates fields shared between Validate and ValidateForCreate.
@@ -94,12 +83,6 @@ func (ps *PermissionSet) Copy() *PermissionSet {
 	}
 
 	copy.Capabilities = CopyCapabilityEntries(ps.Capabilities)
-	if ps.ServiceScopes != nil {
-		copy.ServiceScopes = make([]ServiceScope, len(ps.ServiceScopes))
-		for i, ss := range ps.ServiceScopes {
-			copy.ServiceScopes[i] = ServiceScope{ServiceID: ss.ServiceID, Scopes: append([]string(nil), ss.Scopes...), RequirementType: ss.RequirementType}
-		}
-	}
 
 	return copy
 }

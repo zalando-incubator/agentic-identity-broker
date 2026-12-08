@@ -45,6 +45,9 @@ info:
     - **Permission sets**: `service_scopes` is removed from requests and responses. A permission
       set now lists one or more `capabilities` entries `{capability_id, requirement_type}`.
       A request that still sends `service_scopes` returns `400`. `metadata` is unchanged.
+    - **Agent permission-set entries**: An entry may list `capabilities` to use a subset of the
+      set's capabilities or to make an optional one mandatory. Omit it to use every capability of
+      the set with the set's requirement types.
     - **Fixed identity and services**: The canonical ID and the services of an existing
       capability cannot change. A group `PUT` that renames a capability or adds or removes one of
       its services returns `400`; its scopes may change.
@@ -5807,6 +5810,23 @@ components:
             Whether this permission set is mandatory (always granted, non-negotiable) or
             optional (user-togglable in the consent UI).
           example: mandatory
+        capabilities:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CapabilityEntry'
+          description: |
+            Optional subset of the set's capabilities for this agent. Omit it to use every
+            capability of the set with the set's requirement types; an empty array or `null` is
+            `400`.
+            Every listed capability must be in the set, at most once. An entry may restate a
+            mandatory capability or make an optional one mandatory, but marking `optional` a
+            capability that the set marks `mandatory` is `400`. Responses echo the list only when
+            one is stored; `capability_id` is the UUID, or the capability canonical ID with
+            `Prefer: reference-id=canonical`.
+          example:
+            - capability_id: google-calendar-view
+              requirement_type: mandatory
 
     CapabilityEntry:
       type: object

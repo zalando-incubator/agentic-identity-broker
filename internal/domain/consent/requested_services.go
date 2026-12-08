@@ -72,7 +72,7 @@ func (s *Service) RequestedServiceCoverage(ctx context.Context, principal id.Pri
 
 // validateRequestedServices rechecks the sealed bindings and evaluates the submitted selection
 // afresh before any grant is written.
-func (s *Service) validateRequestedServices(ctx context.Context, agent *storage.Agent, req *GrantRequest) error {
+func (s *Service) validateRequestedServices(ctx context.Context, agent *storage.Agent, req *GrantRequest, granted []storage.GrantedPermissionSetEntry) error {
 	if len(req.RequestedServiceIDs) == 0 {
 		return nil
 	}
@@ -88,7 +88,7 @@ func (s *Service) validateRequestedServices(ctx context.Context, agent *storage.
 			return fmt.Errorf("failed to resolve requested services: %w", err)
 		}
 	}
-	outcomes, err := s.serviceEvaluator.Evaluate(ctx, req.Principal, agent, req.GrantedPermissionSets, req.RequestedServiceIDs)
+	outcomes, err := s.serviceEvaluator.Evaluate(ctx, req.Principal, agent, granted, req.RequestedServiceIDs)
 	if err != nil {
 		return fmt.Errorf("failed to evaluate requested services: %w", err)
 	}

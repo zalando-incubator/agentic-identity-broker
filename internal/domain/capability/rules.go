@@ -38,6 +38,28 @@ type EffectiveCapability struct {
 	RequirementType storage.RequirementType
 }
 
+// EffectiveForAgent returns the agent's effective capabilities of set that consent can grant. An
+// agent with service requirements can only be granted services among them, so capabilities that
+// need any other service are left out, as consent ignored set services outside the requirements
+// before capabilities existed.
+func EffectiveForAgent(agent *storage.Agent, set *storage.PermissionSet, entry storage.AgentPermissionSetEntry, defs Definitions) []EffectiveCapability {
+	effective := Effective(set, entry)
+	if len(agent.ServiceRequirements) == 0 {
+		return effective
+	}
+	required := make(map[id.ServiceID]bool, len(agent.ServiceRequirements))
+	for _, requirement := range agent.ServiceRequirements {
+		required[requirement.ServiceID] = true
+	}
+	within := make([]EffectiveCapability, 0, len(effective))
+	for _, candidate := range effective {
+		if !slices.ContainsFunc(defs[candidate.CapabilityID].ServiceIDs(), func(serviceID id.ServiceID) bool { return !required[serviceID] }) {
+			within = append(within, candidate)
+		}
+	}
+	return within
+}
+
 // Effective returns the agent's effective capabilities for a set (FR-005–FR-007): the agent
 // entry's list, or every set entry when the entry lists none. A capability is mandatory when
 // the set entry or the agent entry says so. Order follows the set. Agent-listed capabilities
@@ -179,8 +201,9 @@ func IncludedServices(grantedIDs []id.CapabilityID, defs Definitions) []id.Servi
 	return services
 }
 
-// UncoveredRequirements returns the agent's required services that no effective capability
-// of any declared set needs. sets must hold every declared set the caller resolved.
+// UncoveredRequirements returns the agent's required services that no capability consent can
+// grant (EffectiveForAgent) of any declared set needs. sets must hold every declared set the
+// caller resolved.
 func UncoveredRequirements(agent *storage.Agent, sets map[id.PermissionSetID]*storage.PermissionSet, defs Definitions) []id.ServiceID {
 	if len(agent.ServiceRequirements) == 0 {
 		return nil
@@ -191,7 +214,7 @@ func UncoveredRequirements(agent *storage.Agent, sets map[id.PermissionSetID]*st
 		if !ok {
 			continue
 		}
-		for _, candidate := range Effective(set, entry) {
+		for _, candidate := range EffectiveForAgent(agent, set, entry, defs) {
 			if definition, ok := defs[candidate.CapabilityID]; ok {
 				for _, serviceID := range definition.ServiceIDs() {
 					covered[serviceID] = true
@@ -206,6 +229,24 @@ func UncoveredRequirements(agent *storage.Agent, sets map[id.PermissionSetID]*st
 		}
 	}
 	return uncovered
+}
+
+// UngrantableMandatorySets returns the sets the agent declares as mandatory that have no
+// capability consent can grant (EffectiveForAgent). Consent requires at least one included
+// service for a mandatory set, so such an agent could never be granted. Sets missing from sets
+// are left to the caller's existence check.
+func UngrantableMandatorySets(agent *storage.Agent, sets map[id.PermissionSetID]*storage.PermissionSet, defs Definitions) []id.PermissionSetID {
+	var ungrantable []id.PermissionSetID
+	for _, entry := range agent.PermissionSets {
+		set, ok := sets[entry.PermissionSetID]
+		if !ok || !entry.RequirementType.IsMandatory() {
+			continue
+		}
+		if len(EffectiveForAgent(agent, set, entry, defs)) == 0 {
+			ungrantable = append(ungrantable, set.ID)
+		}
+	}
+	return ungrantable
 }
 
 // ReferencedIDs returns the distinct capability IDs that sets include, in first-seen order, for

@@ -56,7 +56,7 @@ func TestRefreshScopeDependencyCauseNotLogged(t *testing.T) {
 	issued, err := f.exchange(code)
 	require.NoError(t, err)
 	logs.Reset()
-	f.provider.WithServiceScopes(servicescope.NewResolver(unsafeRefreshScopeServices{cause: errors.New(secret)}, scopePermissionSets{}, scopePublicURL), servicescope.NewEvaluator(scopePermissionSets{}, f.snapshots))
+	f.provider.WithServiceScopes(servicescope.NewResolver(unsafeRefreshScopeServices{cause: errors.New(secret)}, scopePermissionSets{}, scopeCatalog, scopePublicURL), servicescope.NewEvaluator(scopePermissionSets{}, scopeCatalog, f.snapshots))
 	_, err = f.refresh(issued.RefreshToken, "read offline_access "+githubScope)
 	requireRFC6749(t, err, "server_error", "requested service usability cannot be verified")
 	assert.NotContains(t, logs.String(), secret)
@@ -66,7 +66,7 @@ func TestRefreshScopeDependencyCauseNotLogged(t *testing.T) {
 	assert.Contains(t, logs.String(), `"level":"ERROR"`)
 	assert.Contains(t, logs.String(), `"reason":"service_lookup_failed"`)
 	assert.Contains(t, logs.String(), `"error_kind":"transient"`)
-	f.provider.WithServiceScopes(servicescope.NewResolver(f.services, scopePermissionSets{}, scopePublicURL), servicescope.NewEvaluator(scopePermissionSets{}, f.snapshots))
+	f.provider.WithServiceScopes(servicescope.NewResolver(f.services, scopePermissionSets{}, scopeCatalog, scopePublicURL), servicescope.NewEvaluator(scopePermissionSets{}, scopeCatalog, f.snapshots))
 	_, err = f.refresh(issued.RefreshToken, "read offline_access "+githubScope)
 	require.NoError(t, err, "dependency refusal must not consume the token")
 }
@@ -128,7 +128,7 @@ func TestRefreshScopeSecurityRecordClassifications(t *testing.T) {
 			case "unverifiable_transient":
 				f.snapshots.snapshot.Usability = servicescope.UsabilityUnverifiableTransient
 			}
-			f.provider.WithServiceScopes(servicescope.NewResolver(lookup, scopePermissionSets{}, scopePublicURL), servicescope.NewEvaluator(permissions, f.snapshots))
+			f.provider.WithServiceScopes(servicescope.NewResolver(lookup, scopePermissionSets{}, scopeCatalog, scopePublicURL), servicescope.NewEvaluator(permissions, scopeCatalog, f.snapshots))
 			before := grant.Copy()
 			refreshed, err := f.refresh(issued.RefreshToken, "read offline_access "+githubScope)
 			assert.Nil(t, refreshed, "a refusal issues no successor credential")
@@ -160,10 +160,10 @@ func TestRefreshScopeSecurityRecordClassifications(t *testing.T) {
 			f.services.services[scopeGitHubID].ID = scopeGitHubID
 			f.agent.ServiceRequirements[0].RequiredScopes = []string{"repo"}
 			require.NoError(t, f.agents.Update(context.Background(), f.agent))
-			grant.GrantedPermissionSets[0].IncludedServiceIDs = []id.ServiceID{scopeGitHubID}
+			grant.GrantedPermissionSets[0] = scopeGrant(grant.GrantedPermissionSets[0].PermissionSetID)
 			require.NoError(t, grants.Update(context.Background(), grant))
 			f.snapshots.snapshot.Usability = servicescope.UsabilityUsable
-			f.provider.WithServiceScopes(servicescope.NewResolver(f.services, scopePermissionSets{}, scopePublicURL), servicescope.NewEvaluator(scopePermissionSets{}, f.snapshots))
+			f.provider.WithServiceScopes(servicescope.NewResolver(f.services, scopePermissionSets{}, scopeCatalog, scopePublicURL), servicescope.NewEvaluator(scopePermissionSets{}, scopeCatalog, f.snapshots))
 			_, err = f.refresh(issued.RefreshToken, "read offline_access "+githubScope)
 			require.NoError(t, err, "every refusal leaves the same credential valid for retry")
 		})

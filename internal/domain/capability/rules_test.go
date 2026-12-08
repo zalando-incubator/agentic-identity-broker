@@ -169,6 +169,48 @@ func TestUncoveredRequirements(t *testing.T) {
 	t.Run("agent without requirements has nothing uncovered", func(t *testing.T) {
 		assert.Nil(t, UncoveredRequirements(&storage.Agent{}, sets, f.defs))
 	})
+	t.Run("a capability that needs a service outside the requirements covers nothing", func(t *testing.T) {
+		slackOnly := set(entry(f.post, mandatory))
+		agent := &storage.Agent{
+			ServiceRequirements: []storage.ServiceRequirement{{ServiceID: f.google}},
+			PermissionSets:      []storage.AgentPermissionSetEntry{{PermissionSetID: slackOnly.ID}},
+		}
+		assert.Equal(t, []id.ServiceID{f.google}, UncoveredRequirements(agent, map[id.PermissionSetID]*storage.PermissionSet{slackOnly.ID: slackOnly}, f.defs))
+	})
+}
+
+func TestUngrantableMandatorySets(t *testing.T) {
+	f := newFixture()
+	crossService := set(entry(f.post, mandatory))
+	mixed := set(entry(f.view, optional), entry(f.post, mandatory))
+	sets := map[id.PermissionSetID]*storage.PermissionSet{crossService.ID: crossService, mixed.ID: mixed}
+	googleOnly := []storage.ServiceRequirement{{ServiceID: f.google}}
+
+	tests := []struct {
+		name         string
+		requirements []storage.ServiceRequirement
+		entries      []storage.AgentPermissionSetEntry
+		want         []id.PermissionSetID
+	}{
+		{"mandatory set whose only capability needs an undeclared service", googleOnly,
+			[]storage.AgentPermissionSetEntry{{PermissionSetID: crossService.ID, RequirementType: mandatory}}, []id.PermissionSetID{crossService.ID}},
+		{"optional set is not checked", googleOnly,
+			[]storage.AgentPermissionSetEntry{{PermissionSetID: crossService.ID, RequirementType: optional}}, nil},
+		{"agent requiring both services can be granted the capability", []storage.ServiceRequirement{{ServiceID: f.google}, {ServiceID: f.slack}},
+			[]storage.AgentPermissionSetEntry{{PermissionSetID: crossService.ID, RequirementType: mandatory}}, nil},
+		{"mandatory set with a capability within the requirements", googleOnly,
+			[]storage.AgentPermissionSetEntry{{PermissionSetID: mixed.ID, RequirementType: mandatory}}, nil},
+		{"agent without requirements can be granted every capability", nil,
+			[]storage.AgentPermissionSetEntry{{PermissionSetID: crossService.ID, RequirementType: mandatory}}, nil},
+		{"unresolved set is left to the existence check", googleOnly,
+			[]storage.AgentPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), RequirementType: mandatory}}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agent := &storage.Agent{ServiceRequirements: tt.requirements, PermissionSets: tt.entries}
+			assert.Equal(t, tt.want, UngrantableMandatorySets(agent, sets, f.defs))
+		})
+	}
 }
 
 func TestReferencedIDs(t *testing.T) {
