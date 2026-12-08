@@ -1,0 +1,43 @@
+# Contract: Logs, Spans, and Metrics
+
+**Feature**: [../spec.md](../spec.md) | **Standards**: `coding-standards/LOGGING.md`, `coding-standards/OPENTELEMETRY.md`
+
+The feature adds no event identifier, no span, no metric instrument, no attribute key, and no
+audit record (FR-015). It adds two values to existing closed value sets.
+
+## 1. New values of existing attributes
+
+| Attribute | Where | New value | Documented by |
+|---|---|---|---|
+| `failure_detail` (log `oauth2_session` group, `oauth2session.proactive_refresh.failed` and sweep counters) | `oauth2session.ErrorDetail` | `client_id_invalidated` | Doc comment of `DetailClientIDInvalidated`, regenerated into `docs/reference/telemetry.md` |
+| `operation` on `session.oauth2.credential_source_failed` | `credentialOperation*` constants | `token_release` | Constant doc comment |
+
+`token_exchange.failure_detail` and the broker exchange `detail` keep `credential_identity_changed`.
+No new token-exchange value is added.
+
+## 2. Existing records that report the feature
+
+| Situation | Record | Key attributes |
+|---|---|---|
+| Admin update invalidates sessions | `service.thirdparty.provider_updated`, `service.thirdparty.cimd_public_service_updated`, `service.thirdparty.cimd_confidential_service_updated`, or the discovery update record, unchanged | `service_id` and the existing attributes. No session count (Clarification 2026-12-02). |
+| File client ID differs at release or refresh | `session.oauth2.credential_source_failed` | `service_id`, `operation` (`token_release` or `refresh`), `outcome=failed`, `reason` (`identity_mismatch` or `identity_missing`) |
+| Client-ID file unreadable at release | `session.oauth2.credential_source_failed` | `operation=token_release`, `reason` from the existing closed set |
+| Token exchange for an invalidated session | Existing token-exchange failure record and span status | `detail=credential_identity_changed`, `outcome=reauth_required` |
+
+Audit records are written after the commit, outside storage transactions (`LOGGING.md` §8).
+
+## 3. Spans
+
+The release check runs inside the existing `tokenexchange.get_valid_access_token` span. The file read
+runs inside it without a child span. `UpdateAndInvalidateSessions` reuses
+`storage.update.thirdparty_provider`, and the session `UPDATE` adds no child span. No span gets a new
+attribute.
+
+## 4. Required tests
+
+- A buffered JSON logger, span recorder, and metric reader in the E2E scenarios US1.1, US2.1, and US2.3
+  assert the records and values above.
+- Absence assertions in the same scenarios: no access token, refresh token, client secret, credential
+  file path, file content, or Established Client ID in logs, span attributes, or metric attributes
+  (SR-003).
+- `just telemetry-doc` runs after the Go change. Commit `docs/reference/telemetry.md` if it changes.
