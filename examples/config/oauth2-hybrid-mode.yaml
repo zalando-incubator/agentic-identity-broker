@@ -68,7 +68,9 @@ oauth2_authorization_server:
 
 # Storage backend
 storage:
-  backend: "memory" # Use "postgres" for production
+  backend: postgres
+  postgres:
+    connection_url: "postgresql://broker:broker@localhost:5432/broker?sslmode=disable"
 
 # Encryption for signing key private material (required in hybrid/local mode)
 encryption:

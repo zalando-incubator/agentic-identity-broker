@@ -1,8 +1,13 @@
 package impersonation
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
+	"path/filepath"
 	"reflect"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/lestrrat-go/jwx/v4/jwa"
@@ -39,7 +44,8 @@ type compiledRule struct {
 	name        string
 	roles       map[ports.CredentialRole]*compiledRole
 	issuers     []*compiledIssuer
-	authz       *authorizationProgram
+	authz       authorization
+	opa         *ports.ImpersonationPolicyDecisionRef // set only for OPA rules
 	allowsHuman bool
 	allowsAgent bool
 }
@@ -52,10 +58,22 @@ func compileRule(cfg ports.ImpersonationRuleConfig, factory JWKSProviderFactory,
 		return nil, err
 	}
 
-	timeout := cfg.Authorization.CEL.EvaluationTimeout
-	authz, err := compileAuthorization(cfg.Authorization.CEL.Expression, timeout)
-	if err != nil {
-		return nil, fmt.Errorf("authorization: %w", err)
+	// An OPA rule has no CEL timeout: its extraction uses the CEL default, and
+	// authorization.opa.evaluation_timeout bounds only the decision.
+	var timeout time.Duration
+	var authz *authorizationProgram
+	var opa *ports.ImpersonationPolicyDecisionRef
+	if cfg.Authorization.Type == engineOPA {
+		ref := opaDecisionRef(cfg)
+		opa = &ref
+	} else {
+		timeout = cfg.Authorization.CEL.EvaluationTimeout
+		var err error
+		authz, err = compileAuthorization(cfg.Authorization.CEL.Expression, timeout)
+		if err != nil {
+			return nil, fmt.Errorf("authorization: %w", err)
+		}
+		authz.rule = cfg.Name
 	}
 
 	roles := make(map[ports.CredentialRole]*compiledRole, len(cfg.Roles))
@@ -140,7 +158,7 @@ func compileRule(cfg ports.ImpersonationRuleConfig, factory JWKSProviderFactory,
 	// FR-007a / CR-005a: a rule that accepts the unverified subject mode MUST bind the subject in its
 	// single authorization predicate; the compiled expression MUST reference subject_token. Enforced
 	// at startup (fail-fast) from the checked AST so an unbound unverified rule can never start.
-	if roles[ports.CredentialRoleSubject].unverified && !authz.References(celSubjectToken) {
+	if authz != nil && roles[ports.CredentialRoleSubject].unverified && !authz.References(celSubjectToken) {
 		return nil, fmt.Errorf("rule %q: the unverified subject mode requires the authorization predicate to reference subject_token (FR-007a)", cfg.Name)
 	}
 
@@ -151,7 +169,7 @@ func compileRule(cfg ports.ImpersonationRuleConfig, factory JWKSProviderFactory,
 		ports.CredentialRoleActor,
 		ports.CredentialRoleSubject,
 	} {
-		if roles[role].requireAbsentAudience && !authz.References(extractionVariable(role)) {
+		if authz != nil && roles[role].requireAbsentAudience && !authz.References(extractionVariable(role)) {
 			return nil, fmt.Errorf("rule %q: role %q uses audience_requirement %q and requires the authorization predicate to reference %s (CR-009)",
 				cfg.Name, role, ports.ImpersonationAudienceRequirementAbsent, extractionVariable(role))
 		}
@@ -161,14 +179,144 @@ func compileRule(cfg ports.ImpersonationRuleConfig, factory JWKSProviderFactory,
 	if err != nil {
 		return nil, fmt.Errorf("rule %q: %w", cfg.Name, err)
 	}
-	return &compiledRule{
+	rule := &compiledRule{
 		allowsHuman: allowsHuman,
 		allowsAgent: allowsAgent,
 		name:        cfg.Name,
 		roles:       roles,
 		issuers:     issuers,
-		authz:       authz,
-	}, nil
+		opa:         opa,
+	}
+	if authz != nil {
+		rule.authz = authz
+	}
+	return rule, nil
+}
+
+// authorizationFor returns the rule's authorization for one request. An OPA rule decides on the
+// revision the request read before its first rule.
+func (r *compiledRule) authorizationFor(rev ports.ImpersonationPolicyRevision, publicURL *url.URL) authorization {
+	if r.opa == nil {
+		return r.authz
+	}
+	return opaAuthorization{rule: r.name, revision: rev, publicURL: publicURL}
+}
+
+// OPA rule decision defaults, applied at use.
+const (
+	defaultOPAPackage  = "aib.broker.impersonation"
+	defaultOPADecision = "result"
+)
+
+// opaDecisionRef names the rule's decision with the defaults applied.
+func opaDecisionRef(cfg ports.ImpersonationRuleConfig) ports.ImpersonationPolicyDecisionRef {
+	ref := ports.ImpersonationPolicyDecisionRef{
+		Rule:              cfg.Name,
+		Package:           cfg.Authorization.OPA.Package,
+		Decision:          cfg.Authorization.OPA.Decision,
+		EvaluationTimeout: cfg.Authorization.OPA.EvaluationTimeout,
+	}
+	if ref.Package == "" {
+		ref.Package = defaultOPAPackage
+	}
+	if ref.Decision == "" {
+		ref.Decision = defaultOPADecision
+	}
+	if ref.EvaluationTimeout == 0 {
+		ref.EvaluationTimeout = defaultEvaluationTimeout
+	}
+	return ref
+}
+
+var regoIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// ConfigFieldError names an invalid impersonation configuration field relative to the block that
+// was validated, so configuration loading and the domain report one rule under their own prefixes.
+type ConfigFieldError struct {
+	Field    string
+	Value    string
+	Expected string
+}
+
+func (e *ConfigFieldError) Error() string {
+	if e.Field == "" {
+		return "must be " + e.Expected
+	}
+	return e.Field + ": must be " + e.Expected
+}
+
+// under returns err with its field placed beneath base.
+func under(base string, err error) error {
+	var fieldErr *ConfigFieldError
+	if !errors.As(err, &fieldErr) {
+		return fmt.Errorf("%s: %w", base, err)
+	}
+	prefixed := *fieldErr
+	prefixed.Field = base
+	if fieldErr.Field != "" {
+		prefixed.Field += "." + fieldErr.Field
+	}
+	return &prefixed
+}
+
+// ValidateAuthorization enforces exactly one engine block per rule and the engine's value ranges.
+// Fields are relative to the rule's authorization block.
+func ValidateAuthorization(auth ports.ImpersonationAuthorizationConfig) error {
+	switch auth.Type {
+	case engineCEL:
+		if auth.OPA != (ports.ImpersonationRuleOPADecision{}) {
+			return &ConfigFieldError{Field: "opa", Expected: `empty when authorization.type is "cel"`}
+		}
+		if t := auth.CEL.EvaluationTimeout; t != 0 && (t < 10*time.Millisecond || t > 5*time.Second) {
+			return &ConfigFieldError{Field: "cel.evaluation_timeout", Value: t.String(), Expected: "a duration between 10ms and 5s"}
+		}
+	case engineOPA:
+		if auth.CEL != (ports.CELAuthorizationConfig{}) {
+			return &ConfigFieldError{Field: "cel", Expected: `empty when authorization.type is "opa"`}
+		}
+		if pkg := auth.OPA.Package; pkg != "" {
+			for _, segment := range strings.Split(pkg, ".") {
+				if !regoIdentifier.MatchString(segment) {
+					return &ConfigFieldError{Field: "opa.package", Value: pkg, Expected: "a dot-separated Rego package path"}
+				}
+			}
+		}
+		if decision := auth.OPA.Decision; decision != "" && !regoIdentifier.MatchString(decision) {
+			return &ConfigFieldError{Field: "opa.decision", Value: decision, Expected: "a Rego identifier"}
+		}
+		if t := auth.OPA.EvaluationTimeout; t != 0 && (t < 10*time.Millisecond || t > 5*time.Second) {
+			return &ConfigFieldError{Field: "opa.evaluation_timeout", Value: t.String(), Expected: "a duration between 10ms and 5s"}
+		}
+	default:
+		return &ConfigFieldError{Field: "type", Value: auth.Type, Expected: `"cel" or "opa"`}
+	}
+	return nil
+}
+
+// ValidateOPAEngine checks the shared OPA engine block on its raw values: it is required when a
+// rule selects OPA and optional otherwise, so the engine can run before any rule selects it.
+// Defaults apply at use. Fields are relative to the engine block.
+func ValidateOPAEngine(engine ports.ImpersonationOPAEngineConfig, opaRules bool) error {
+	if engine == (ports.ImpersonationOPAEngineConfig{}) {
+		if opaRules {
+			return &ConfigFieldError{Expected: `present when a rule selects authorization.type "opa"`}
+		}
+		return nil
+	}
+	configFile, path := engine.Policy.ConfigFile, engine.Policy.Path
+	if (configFile == "") == (path == "") {
+		return &ConfigFieldError{Field: "policy", Expected: "exactly one of policy.config_file and policy.path"}
+	}
+	if configFile != "" && !filepath.IsAbs(configFile) {
+		return &ConfigFieldError{Field: "policy.config_file", Expected: "an absolute path"}
+	}
+	if path != "" && !filepath.IsAbs(path) {
+		return &ConfigFieldError{Field: "policy.path", Expected: "an absolute path"}
+	}
+	if t := engine.StartupTimeout; t != 0 && (t < time.Second || t > 5*time.Minute) {
+		return &ConfigFieldError{Field: "startup_timeout", Value: t.String(), Expected: "a duration between 1s and 5m"}
+	}
+	return nil
 }
 
 // validateRuleInvariants enforces the structural rule invariants (CR-003, CR-005, CR-008) at
@@ -178,11 +326,8 @@ func validateRuleInvariants(cfg ports.ImpersonationRuleConfig) error {
 	if _, _, err := ParseAllowedSubjectCategories(cfg.AllowedSubjectCategories); err != nil {
 		return fmt.Errorf("rule %q: %w", cfg.Name, err)
 	}
-	if cfg.Authorization.Type != "cel" {
-		return fmt.Errorf("rule %q: authorization.type must be \"cel\"", cfg.Name)
-	}
-	if t := cfg.Authorization.CEL.EvaluationTimeout; t != 0 && (t < 10*time.Millisecond || t > 5*time.Second) {
-		return fmt.Errorf("rule %q: authorization.cel.evaluation_timeout must be between 10ms and 5s", cfg.Name)
+	if err := ValidateAuthorization(cfg.Authorization); err != nil {
+		return under("authorization", err)
 	}
 
 	for name := range cfg.Roles {

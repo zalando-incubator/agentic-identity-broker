@@ -36,6 +36,7 @@ var _ = Describe("US3: Client Credentials Grant (local mode)", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 		agent = fixtures.LocalAgent()
 		Expect(testStorage.Agents().Create(context.Background(), agent)).ToNot(HaveOccurred())

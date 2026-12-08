@@ -3,5 +3,5 @@ package fixture
 
 import (
 	_ "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/jwks"
-	_ "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory" // want depguard `adapters-jwks.*An adapter subsystem must not import another`
+	_ "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/postgres" // want depguard `adapters-jwks.*An adapter subsystem must not import another`
 )

@@ -60,9 +60,10 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 		)
 
 		BeforeEach(func() {
+			ctx := context.Background()
+			Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage)).To(Succeed())
 			alpha = fixtures.MultiAgentAlpha()
 			beta = fixtures.MultiAgentBeta()
-			ctx := context.Background()
 			Expect(testStorage.Agents().Create(ctx, alpha)).ToNot(HaveOccurred())
 			Expect(testStorage.Agents().Create(ctx, beta)).ToNot(HaveOccurred())
 		})
@@ -264,17 +265,6 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				defer enduserSrv.Close()
 
 				// Given: alpha and beta both have SharedUpstreamClientID (created in outer BeforeEach).
-				// Seed a permission set so the PUT update satisfies the FR-006 non-empty requirement.
-				ps := &storagedomain.PermissionSet{
-					ID:          fixtures.PlaceholderPermissionSetID,
-					Name:        "Multi-Agent Test PS",
-					Description: "Permission set for multi-agent client update regression test",
-					ServiceScopes: []storagedomain.ServiceScope{
-						{ServiceID: fixtures.PlaceholderServiceID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional},
-					},
-				}
-				Expect(testStorage.PermissionSets().Create(ctx, ps)).ToNot(HaveOccurred())
-
 				// When: Admin changes alpha's client_id to a unique value.
 				updatePayload := map[string]interface{}{
 					"client_id":    "other-unique-client", // new, distinct from SharedUpstreamClientID
@@ -433,16 +423,16 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			var clientAssertion string
 
 			BeforeEach(func() {
-				alpha = fixtures.MultiAgentAlpha()
 				ctx := context.Background()
-				Expect(testStorage.Agents().Create(ctx, alpha)).ToNot(HaveOccurred())
-
 				// Register GitHub as the third-party service for resource-based lookup.
 				// Token endpoint is pointed at the mock upstream so exchange requests reach it.
 				githubService := fixtures.GitHubService()
 				githubService.Endpoints.TokenEndpoint = mockUpstream.URL() + "/oauth/token"
 				Expect(testStorage.Services().Create(ctx, githubService)).ToNot(HaveOccurred())
 				Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, githubService.ID)).To(Succeed())
+
+				alpha = fixtures.MultiAgentAlpha()
+				Expect(testStorage.Agents().Create(ctx, alpha)).ToNot(HaveOccurred())
 
 				// Grant alpha agent access to GitHub service (required by token exchange flow).
 				grant := fixtures.ActiveGrant(
@@ -608,15 +598,15 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			var clientAssertionDisabled string
 
 			BeforeEach(func() {
-				alpha = fixtures.MultiAgentAlpha()
 				ctx := context.Background()
-				Expect(testStorage.Agents().Create(ctx, alpha)).ToNot(HaveOccurred())
-
 				// Register GitHub as the third-party service for resource-based lookup.
 				githubService := fixtures.GitHubService()
 				githubService.Endpoints.TokenEndpoint = mockUpstream.URL() + "/oauth/token"
 				Expect(testStorage.Services().Create(ctx, githubService)).ToNot(HaveOccurred())
 				Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, githubService.ID)).To(Succeed())
+
+				alpha = fixtures.MultiAgentAlpha()
+				Expect(testStorage.Agents().Create(ctx, alpha)).ToNot(HaveOccurred())
 
 				// Grant alpha agent access to GitHub service.
 				grant := fixtures.ActiveGrant(
@@ -765,6 +755,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			defer srv.Close()
 
 			// Then: Broker starts normally and serves requests (single-agent mode, no behavioral change)
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 			agent := fixtures.ValidAgent()
 			Expect(testStorage.Agents().Create(context.Background(), agent)).ToNot(HaveOccurred())
 

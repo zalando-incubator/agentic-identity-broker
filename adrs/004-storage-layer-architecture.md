@@ -3,6 +3,8 @@
 **Date**: 2025-12-15
 **Status**: Accepted
 
+> **Superseded in part by [20261204-150000-postgres-only-storage](./20261204-150000-postgres-only-storage.md)**: the dual `memory`/`postgres` backend design, runtime backend selection, and `memory` default are removed in favor of PostgreSQL-only storage. Hexagonal repository ports, `sqlx`, `StorageError`, and storage timeouts remain binding.
+
 ## Context
 
 The agentic-identity-broker needs to persist user identity data with support for both development and production environments. The system must:

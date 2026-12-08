@@ -47,6 +47,7 @@ func TestAgentSubjectExpressionCLI(t *testing.T) {
 			}
 			t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", brokerTestKey)
 			t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", brokerTestKey)
+			t.Setenv("IDENTITY_BROKER_STORAGE_POSTGRES_URL", "postgresql://user:pass@localhost:5432/testdb")
 			t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 			t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
 			t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")

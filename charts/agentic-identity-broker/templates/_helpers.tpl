@@ -97,14 +97,33 @@ Uses namespace.name if set, otherwise falls back to the release namespace.
 {{- .Values.namespace.name | default .Release.Namespace }}
 {{- end }}
 
+{{- define "agentic-identity-broker.postgresql.validate" -}}
+{{- $external := .Values.postgresql.external.enabled }}
+{{- $operator := .Values.postgresql.operator.enabled }}
+{{- if and $external $operator }}
+{{- fail "Enable only one of postgresql.external.enabled and postgresql.operator.enabled." }}
+{{- end }}
+{{- if not (or $external $operator) }}
+{{- $urlFromExtraEnv := false }}
+{{- range .Values.broker.extraEnv }}
+{{- if eq (.name | default "") "IDENTITY_BROKER_STORAGE_POSTGRES_URL" }}
+{{- $urlFromExtraEnv = true }}
+{{- end }}
+{{- end }}
+{{- if not $urlFromExtraEnv }}
+{{- fail "The broker requires PostgreSQL. Enable postgresql.external.enabled or postgresql.operator.enabled, or set IDENTITY_BROKER_STORAGE_POSTGRES_URL in broker.extraEnv." }}
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{/*
 PostgreSQL broker secret name helper
 Returns the name of the secret containing broker database credentials
 */}}
 {{- define "agentic-identity-broker.brokerSecretName" -}}
-{{- if and (eq .Values.storage.type "postgres") .Values.postgresql.external.enabled }}
+{{- if .Values.postgresql.external.enabled }}
 {{- .Values.postgresql.external.brokerSecretName }}
-{{- else if and (eq .Values.storage.type "postgres") .Values.postgresql.operator.enabled }}
+{{- else if .Values.postgresql.operator.enabled }}
 {{- $hasSuffix := hasKey .Values.postgresql.operator "secretSuffix" }}
 {{- $suffix := "postgresql.acid.zalan.do" }}
 {{- if $hasSuffix }}
@@ -125,9 +144,9 @@ PostgreSQL migration secret name helper
 Returns the name of the secret containing migration database credentials
 */}}
 {{- define "agentic-identity-broker.migrationSecretName" -}}
-{{- if and (eq .Values.storage.type "postgres") .Values.postgresql.external.enabled }}
+{{- if .Values.postgresql.external.enabled }}
 {{- .Values.postgresql.external.migrationSecretName }}
-{{- else if and (eq .Values.storage.type "postgres") .Values.postgresql.operator.enabled }}
+{{- else if .Values.postgresql.operator.enabled }}
 {{- $hasSuffix := hasKey .Values.postgresql.operator "secretSuffix" }}
 {{- $suffix := "postgresql.acid.zalan.do" }}
 {{- if $hasSuffix }}

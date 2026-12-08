@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	encryptionnoop "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 )
@@ -23,7 +22,7 @@ import (
 func TestAdminServiceIconLifecycle(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	repo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
+	repo := newAdminProviderRepository()
 	svc := thirdparty.NewThirdpartyOAuth2ProviderService(repo, newTestEncryption(), &encryptionnoop.BranchKeyManager{}, nil, false, logger)
 	handler := NewServicesHandler(svc, testConfig(), logger)
 	router := chi.NewRouter()

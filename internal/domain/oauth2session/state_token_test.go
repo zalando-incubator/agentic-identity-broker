@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -426,11 +425,10 @@ func setupTestService(t *testing.T) (*oauth2session.OAuth2SessionService, id.Ser
 	err = key.Set(jwk.AlgorithmKey, "A256GCM")
 	require.NoError(t, err)
 
-	// Create in-memory repositories
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	sessionRepo := memory.NewInMemoryUserSessionRepository()
-	grantRepo := memory.NewUserGrantRepository()
-	agentRepo := memory.NewAgentRepository()
+	serviceRepo := &testProviderRepository{}
+	sessionRepo := &testSessionRepository{}
+	grantRepo := &testGrantRepository{}
+	agentRepo := &testAgentRepository{}
 
 	// Create service with default config
 	config := oauth2session.DefaultConfig()

@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"testing"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -18,22 +18,39 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests exercise the existing registration path and real storage mutations.
+// These tests exercise registration against a versioned repository fake.
 // File bindings belong to the session domain; registration has no file-reader port.
 type credentialSourceRepository struct {
-	*memory.InMemoryThirdpartyOAuth2ProviderRepository
+	ports.ThirdpartyOAuth2ProviderRepository
+	ports.ThirdpartyOAuth2ProviderCanonicalIDRepository
+	rows     map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
 	creates  int
 	updates  int
 	afterGet func()
 }
 
-func (r *credentialSourceRepository) Create(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error {
+func (r *credentialSourceRepository) Create(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error {
 	r.creates++
-	return r.InMemoryThirdpartyOAuth2ProviderRepository.Create(ctx, entity)
+	if r.rows[entity.ID] != nil {
+		return storage.NewStorageError("Create provider", storage.ErrorKindConflict, nil, "provider already exists")
+	}
+	if err := r.checkOwnership("Create provider", entity); err != nil {
+		return err
+	}
+	entity.Version = 1
+	r.rows[entity.ID] = entity.Copy()
+	return nil
 }
 
-func (r *credentialSourceRepository) Get(ctx context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
-	entity, err := r.InMemoryThirdpartyOAuth2ProviderRepository.Get(ctx, serviceID)
+func (r *credentialSourceRepository) snapshot(serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	if row := r.rows[serviceID]; row != nil {
+		return row.Copy(), nil
+	}
+	return nil, storage.NewStorageError("Get provider", storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
+}
+
+func (r *credentialSourceRepository) Get(_ context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	entity, err := r.snapshot(serviceID)
 	if err == nil && r.afterGet != nil {
 		hook := r.afterGet
 		r.afterGet = nil
@@ -42,9 +59,91 @@ func (r *credentialSourceRepository) Get(ctx context.Context, serviceID id.Servi
 	return entity, err
 }
 
-func (r *credentialSourceRepository) Update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) error {
+func (r *credentialSourceRepository) Update(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) error {
 	r.updates++
-	return r.InMemoryThirdpartyOAuth2ProviderRepository.Update(ctx, entity, expectedVersion)
+	const operation = "Update provider"
+	previous := r.rows[entity.ID]
+	if previous == nil {
+		return storage.NewStorageError(operation, storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
+	}
+	if expectedVersion != nil && *expectedVersion != previous.Version {
+		return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, "provider version does not match")
+	}
+	proposed := *entity
+	if expectedVersion == nil {
+		proposed.ProtectedResources = previous.ProtectedResources
+	}
+	if err := r.checkOwnership(operation, &proposed); err != nil {
+		return err
+	}
+	proposed.CreatedAt = previous.CreatedAt
+	proposed.Version = previous.Version + 1
+	r.rows[entity.ID] = proposed.Copy()
+	*entity = proposed
+	return nil
+}
+
+func (r *credentialSourceRepository) checkOwnership(operation string, candidate *model.ThirdpartyOAuth2ProviderEntity) error {
+	for serviceID, row := range r.rows {
+		if serviceID == candidate.ID {
+			continue
+		}
+		if candidate.CanonicalID != nil && row.CanonicalID != nil && *candidate.CanonicalID == *row.CanonicalID {
+			return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, "provider canonical ID already exists")
+		}
+		for _, resource := range candidate.ProtectedResources {
+			if slices.Contains(row.ProtectedResources, resource) {
+				return storage.NewStorageError(operation, storage.ErrorKindConflict, storage.ErrProtectedResourceOwned, "protected resource is already owned")
+			}
+		}
+	}
+	return nil
+}
+
+func (r *credentialSourceRepository) List(context.Context) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
+	rows := make([]*model.ThirdpartyOAuth2ProviderEntity, 0, len(r.rows))
+	for _, row := range r.rows {
+		rows = append(rows, row.Copy())
+	}
+	return rows, nil
+}
+
+func (r *credentialSourceRepository) GetByCanonicalID(_ context.Context, canonicalID string) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	for _, row := range r.rows {
+		if row.CanonicalID != nil && *row.CanonicalID == canonicalID {
+			return row.Copy(), nil
+		}
+	}
+	return nil, storage.NewStorageError("Get provider by canonical ID", storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
+}
+
+func (r *credentialSourceRepository) FindByProtectedResource(_ context.Context, resource string) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	for _, row := range r.rows {
+		if slices.Contains(row.ProtectedResources, resource) {
+			return row.Copy(), nil
+		}
+	}
+	return nil, storage.NewStorageError("Find provider by resource", storage.ErrorKindNotFound, ports.ErrNotFound, "protected resource not found")
+}
+
+func (r *credentialSourceRepository) AddProtectedResource(_ context.Context, serviceID id.ServiceID, resource string) (ports.ProtectedResourceMutationResult, error) {
+	const operation = "Add protected resource"
+	row := r.rows[serviceID]
+	if row == nil {
+		return ports.ProtectedResourceMutationResult{}, storage.NewStorageError(operation, storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
+	}
+	changed := !slices.Contains(row.ProtectedResources, resource)
+	if changed {
+		proposed := *row
+		proposed.ProtectedResources = append(slices.Clone(row.ProtectedResources), resource)
+		if err := r.checkOwnership(operation, &proposed); err != nil {
+			return ports.ProtectedResourceMutationResult{}, err
+		}
+		slices.Sort(proposed.ProtectedResources)
+		proposed.Version++
+		*row = proposed
+	}
+	return ports.ProtectedResourceMutationResult{Resource: resource, ProtectedResources: slices.Clone(row.ProtectedResources), Version: row.Version, Changed: changed}, nil
 }
 
 type credentialSourceEncryption struct {
@@ -85,7 +184,7 @@ type credentialSourceFixture struct {
 
 func newCredentialSourceFixture(t *testing.T) *credentialSourceFixture {
 	t.Helper()
-	repo := &credentialSourceRepository{InMemoryThirdpartyOAuth2ProviderRepository: memory.NewInMemoryThirdpartyOAuth2ProviderRepository()}
+	repo := &credentialSourceRepository{rows: make(map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity)}
 	crypto := &credentialSourceEncryption{EncryptionPort: testutil.NewTestEncryptionAdapter(t)}
 	keys := &credentialSourceBranchKeys{}
 	service := thirdparty.NewThirdpartyOAuth2ProviderService(repo, crypto, keys, nil, false, slog.New(slog.DiscardHandler))
@@ -117,7 +216,7 @@ func credentialSourceEntity(serviceID id.ServiceID, source model.CredentialSourc
 
 func persistedCredentialSource(t *testing.T, fixture *credentialSourceFixture, serviceID id.ServiceID) *model.ThirdpartyOAuth2ProviderEntity {
 	t.Helper()
-	entity, err := fixture.repo.InMemoryThirdpartyOAuth2ProviderRepository.Get(context.Background(), serviceID)
+	entity, err := fixture.repo.snapshot(serviceID)
 	require.NoError(t, err)
 	return entity
 }
