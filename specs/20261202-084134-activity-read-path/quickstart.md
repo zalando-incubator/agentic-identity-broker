@@ -23,10 +23,10 @@ no migration.
 
 ## 2. Produce an event
 
-As Alice, create a grant for an agent in the consent UI. Then revoke it:
+As Alice, create a grant for an agent in the consent UI and note that agent's UUID. Then revoke it:
 
 ```sh
-export AGENT_ID='550e8400-e29b-41d4-a716-446655440000'
+export AGENT_ID='<uuid of the agent granted above>'
 ```
 
 ```sh
@@ -82,11 +82,12 @@ Expected: the oldest entry and no `next_cursor`.
 | Request | Expected |
 |---|---|
 | `?cursor=not-a-cursor` | `400`, `cursor is not valid` |
-| `?limit=0`, `?limit=101`, `?limit=abc`, `?limit=`, `?limit=2&limit=3` | `400`, `limit must be between 1 and 100` |
+| `?limit=0`, `?limit=101`, `?limit=abc`, `?limit=050`, `?limit=+5`, `?limit=`, `?limit=2&limit=3` | `400`, `limit must be between 1 and 100` |
 | `?cursor=` | `400`, `cursor is not valid` |
 | `?principal=alice%40example.com` as Bob | `400`, `query parameter is not supported` |
-| No `X-Remote-User` header | `401` |
-| Any request with `domain_events.enabled: false`, after a restart | `404`, `activity is not available` |
+| `?limit=5&x=%`, `?limit=5;x=1`, `?limit=%ZZ` | `400`, `query parameter is not supported` |
+| No `X-Remote-User` header | `401` (`{"error":"missing or empty principal"}`, no `message`) |
+| Any authenticated request (including `?foo=1` or `?limit=0`) with `domain_events.enabled: false`, after a restart | `404`, `activity is not available` |
 
 ## 6. Names outlive the object (PostgreSQL or memory)
 

@@ -46,10 +46,8 @@
      unavailable under any other principal rendering (FR-006, FR-007).
   2. A disabled ledger makes the operation return `404` instead of an empty list (FR-019).
   3. The allowed attributes of `consent.grant.revoked` are `agent_id`, `grant_id`,
-     `granted_permission_sets`, and, since the amendment of 2026-12-07, `references` (FR-011,
-     FR-022).
+     `granted_permission_sets`, and `references` (FR-011, FR-022).
   4. Page limit: default 50, maximum 100, invalid values rejected (FR-014).
 - Requirements without an E2E scenario, verified below the E2E layer because the E2E suite cannot
   declare event definitions or change the principal rendering: the not-owner-visible branch of
   FR-009, FR-007, FR-012, and SR-006.
-- Re-validated on 2026-12-07 after the amendment for recorded display names; all items still pass.

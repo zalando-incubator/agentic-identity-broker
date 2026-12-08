@@ -149,9 +149,12 @@ returns `ErrUnavailable` before it reads (FR-007, FR-019).
 ## Timestamp precision
 
 PostgreSQL stores `occurred_at` in whole microseconds. The memory adapter keeps nanoseconds. Both
-adapters order and compare by the stored instant, and the cursor carries nanoseconds, so paging is
-exact on both. The shared conformance cases use microsecond values, for which both adapters must
-return identical pages (FR-018). The response writes `occurred_at` with `time.RFC3339Nano` in UTC.
+adapters order and compare by the stored instant, and the cursor carries nanoseconds, so broker-issued
+cursors page identically on both. For a client-built cursor whose instant has a sub-microsecond
+remainder, PostgreSQL compares `occurred_at < floor(Before.OccurredAt) + 1µs` without the ID
+tie-break (research R7), so both adapters return identical pages for any cursor. The shared
+conformance cases test both microsecond instants and a sub-microsecond cursor bound (FR-018). The
+response writes `occurred_at` with `time.RFC3339Nano` in UTC.
 
 ## State
 

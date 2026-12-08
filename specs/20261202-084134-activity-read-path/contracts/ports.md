@@ -46,7 +46,10 @@ Contract for both adapters:
   such rows.
 - The comparison of `Principal` is bytewise. `%`, `_`, and case have no special meaning.
 - `Before` excludes the position itself: a record is returned when
-  `(OccurredAt, ID) < (Before.OccurredAt, Before.ID)`. IDs compare bytewise.
+  `(OccurredAt, ID) < (Before.OccurredAt, Before.ID)`. IDs compare bytewise. On PostgreSQL,
+  where stored `occurred_at` values are whole microseconds, a `Before.OccurredAt` with a
+  sub-microsecond remainder compares `occurred_at < floor(Before.OccurredAt) + 1µs` without the
+  ID tie-break, so that both adapters return identical rows for any cursor (research R7).
 - `Attributes` is a decoded copy. A change to it does not change the stored row. A stored empty
   document gives an empty, non-nil map.
 - All errors are `storage.StorageError` values. The read uses the configured read timeout.
@@ -107,6 +110,7 @@ func NewService(
 	enabled bool,
 ) (*Service, error)
 
+func (s *Service) Available() bool
 func (s *Service) List(ctx context.Context, request ListRequest) (Page, error)
 ```
 
@@ -131,18 +135,21 @@ does not import an emitting package, an adapter, or `internal/app`.
 
 | Step | Result |
 |---|---|
-| No principal in the context | `401`, `unauthorized` (the middleware answers first in production) |
+| No principal in the context | `401` (in production, `RequirePrincipalMiddleware` runs first and writes `{"error": "<reason>"}` with no `message`, or `400`/`503` for middleware errors; a direct handler call without a principal writes `401`, `unauthorized`, `authentication required`) |
+| `!service.Available()` (or `ErrUnavailable` from `List`) | `404`, `not found`, `activity is not available` (runs before query validation so every authenticated request to an unavailable deployment gets `404`) |
+| `url.ParseQuery(r.URL.RawQuery)` returns an error (invalid percent-encoding or `;` separator; `r.URL.Query()` MUST NOT be used) | `400`, `bad request`, `query parameter is not supported` |
 | A query key other than `limit` or `cursor` | `400`, `bad request`, `query parameter is not supported` |
 | `limit` is repeated, is empty, or does not match `^[1-9][0-9]{0,2}$`, or `ErrInvalidLimit` | `400`, `bad request`, `limit must be between 1 and 100` |
 | `cursor` is repeated or empty, or `ErrInvalidCursor` | `400`, `bad request`, `cursor is not valid` |
-| `ErrUnavailable` | `404`, `not found`, `activity is not available` |
 | Any other error | `500`, `internal server error`, `an unexpected error occurred` |
 | Success | `200` with the body of [activity-api.md](./activity-api.md) |
 
-The handler holds no rule about ownership, eligibility, or attributes. An error message never
-repeats a value of the request, a cursor included. The message for a query key that the operation
-does not define never names that key. An empty `cursor` is rejected by the handler, because the
-empty `ListRequest.Cursor` means "no cursor" (FR-017).
+The handler holds no rule about ownership, eligibility, availability policy, or attributes; it
+delegates availability to `service.Available()` before parsing `RawQuery`, and `Service.List`
+retains the same `ErrUnavailable` check first as defense in depth. An error message never repeats
+a value of the request, a cursor included. The message for an undefined query key or an
+undecodable raw query never names the key or quotes the query. An empty `cursor` is rejected by
+the handler, because the empty `ListRequest.Cursor` means "no cursor" (FR-017).
 
 ## 5. Wiring
 

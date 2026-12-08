@@ -34,8 +34,8 @@ next user. The narrow record also keeps the SQL projection explicit and minimal 
 
 **Alternatives considered**: add the method to `DomainEventAppender` (rejected: Interface
 Segregation, ADR `004-storage-layer-architecture`); return `model.DomainEvent` (rejected above);
-return the attribute document as raw JSON bytes (rejected: both adapters already decode, and the
-service needs a map).
+return the attribute document as raw JSON bytes (rejected: the service needs a map, and decoding
+in the adapter keeps the returned copy isolated per ports.md section 1; T028 and T029 add the decoding).
 
 ## R3 — How the service learns the stored form of a principal
 
@@ -58,10 +58,11 @@ declared, and a guard test pins the declaration to the identity policy (SR-006).
 owner-matchable in the same change. Activity is then unavailable for every user (R9). A row holds
 no mark of the policy that rendered its principal, so rows from before and after the change cannot
 be matched safely: a value from one policy can equal the value of another person under the other
-policy. The change that introduces the new policy must decide how old rows are matched, for
-example with a policy mark on each row or a cut-over time, before it declares the new policy
-owner-matchable. An unavailable history is better than a wrong one. `ARCHITECTURE.md` section 4.3
-and a comment at the constant state this rule.
+policy. The change that introduces the new policy must decide both (a) how old rows are matched
+before it declares the new policy owner-matchable, and (b) how rows written under the new policy
+are kept from being read by an older build on rollback (for example with a policy mark on each row
+or by keeping activity unavailable until those rows are gone). An unavailable history is better
+than a wrong one. `ARCHITECTURE.md` section 4.3 and a comment at the constant state this rule.
 
 The declaration is a statement that a test can only spot-check. A policy that breaks the property
 for inputs outside the guard's table is not detected, so a reviewer of a policy change must read
@@ -140,43 +141,75 @@ filter values later.
 base64 (rejected: longer, and tempts clients to read it); the bare ID (rejected: the keyset needs
 the event time, and a lookup by ID fails after retention deleted the row).
 
-**Consequence for the spec**: US3.6 said "a cursor that the broker did not issue". An unsigned
-cursor cannot be checked for that. The scenario now says "a cursor value that the broker cannot
-read", which is what FR-017 requires.
+**Consequence for the spec**: An unsigned cursor validates syntax and version only, matching
+FR-017 and US3.6 ("a cursor value that the broker cannot read").
 
 ## R7 — PostgreSQL query and index
 
-**Decision**:
+**Decision**: Use three explicit statements (never `$3 IS NULL OR ...`, which can stop PostgreSQL
+from pushing the cursor tuple into an `Index Cond`):
+
+First page (`Before == nil`):
 
 ```sql
 SELECT id, event, occurred_at, attributes
 FROM domain_events
 WHERE principal = $1
   AND event = ANY($2::text[])
-  AND ($3::timestamptz IS NULL OR (occurred_at, id) < ($3::timestamptz, $4::uuid))
+ORDER BY occurred_at DESC, id DESC
+LIMIT $3
+```
+
+Whole-microsecond cursor (`Before != nil` and `Before.OccurredAt.Truncate(time.Microsecond).Equal(Before.OccurredAt)`):
+
+```sql
+SELECT id, event, occurred_at, attributes
+FROM domain_events
+WHERE principal = $1
+  AND event = ANY($2::text[])
+  AND (occurred_at, id) < ($3::timestamptz, $4::uuid)
 ORDER BY occurred_at DESC, id DESC
 LIMIT $5
 ```
 
+Sub-microsecond cursor (`Before != nil` and `!floor.Equal(Before.OccurredAt)`, with `$3 = floor.Add(time.Microsecond)`):
+
+```sql
+SELECT id, event, occurred_at, attributes
+FROM domain_events
+WHERE principal = $1
+  AND event = ANY($2::text[])
+  AND occurred_at < $3::timestamptz
+ORDER BY occurred_at DESC, id DESC
+LIMIT $4
+```
+
 The query runs on the pool with the read timeout. An integration test reads the plan with
-`EXPLAIN` on a populated, analyzed table and asserts that it uses
-`idx_domain_events_principal` and has no sort node (DB-002).
+`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` on a populated, analyzed table (following
+`internal/adapters/storage/postgres/user_session_test.go:948-963`) and asserts for both the first
+page and a cursor page that the plan uses `idx_domain_events_principal`, has no `Sort` node, and
+for a cursor page seeks past the cursor bound in the scan's `Index Cond`
+(`ROW(occurred_at, id) < ROW(` for whole-microsecond cursors; `occurred_at <` for sub-microsecond
+cursors) rather than scanning from the newest row and filtering (DB-002).
 
 **Rationale**: Migration `053_create_domain_events` creates
-`idx_domain_events_principal ON domain_events (principal, occurred_at DESC, id DESC)`. Equality on
-`principal` and the order `occurred_at DESC, id DESC` match the index. The event filter is a
-residual filter on the scan. `uuid` values compare bytewise in PostgreSQL, as `bytes.Compare` does
-in the memory adapter. `principal` is `TEXT` with the database collation. PostgreSQL does not
-allow a nondeterministic collation as a database default, so `=` is bytewise equality.
+`idx_domain_events_principal ON domain_events (principal, occurred_at DESC, id DESC)`. Separating
+the first-page and cursor statements matches `listExpiringSessionsFirstPageQuery` /
+`listExpiringSessionsAfterCursorQuery` and lets PostgreSQL use `(occurred_at, id) < ($3, $4)` as
+an `Index Cond` boundary. Rounding a sub-microsecond cursor bound up to `floor + 1µs` without the
+ID tie-break matches `DeleteRecordedBefore` (`internal/adapters/storage/postgres/domain_event.go:92`):
+every stored `timestamptz` row is whole microseconds, so no row can equal a sub-microsecond bound
+and rows at `floor` with any ID are strictly earlier than the bound, preserving exact parity with
+the memory adapter (FR-018). The event filter is a residual filter on the scan. `uuid` values
+compare bytewise in PostgreSQL, as `bytes.Compare` does in the memory adapter. `principal` is
+`TEXT` with the database collation; PostgreSQL does not allow a nondeterministic collation as a
+database default, so `=` is bytewise equality.
 
-**Open point for implementation**: If the planner does not use the row comparison as an index
-boundary with the `DESC` index, replace it by the equivalent
-`occurred_at < $3 OR (occurred_at = $3 AND id < $4)` and keep the `EXPLAIN` test. The result set
-is the same.
-
-**Alternatives considered**: a new index on `(principal, event, occurred_at DESC, id DESC)`
-(rejected: DB-001, and no measured need); `storageExecutor(ctx)` (rejected: a read of the ledger
-never joins a caller's transaction, as the other ledger methods).
+**Alternatives considered**: a single `$3 IS NULL OR (occurred_at, id) < ($3, $4)` query (rejected:
+the `OR` with a nullable parameter lets the planner scan from the newest row and apply the cursor
+as a filter); a new index on `(principal, event, occurred_at DESC, id DESC)` (rejected: DB-001,
+and no measured need); `storageExecutor(ctx)` (rejected: a read of the ledger never joins a
+caller's transaction, as the other ledger methods).
 
 ## R8 — Memory adapter
 
@@ -185,18 +218,24 @@ identifier in the set, orders them by event time descending and then by ID bytes
 rows at or before the position, and returns at most `Limit` rows with a decoded copy of the
 attributes.
 
-**Rationale**: The slice is in insertion order, and events can be appended with any event time.
+**Rationale**: The slice has no event-time order (retention re-sorts it in place by recorded time
+and ID, and events can be appended with any event time).
 Sorting the selected rows on each call is acceptable for development and tests. A decoded copy
 keeps the stored snapshot isolated, as `Append` does.
 
 ## R9 — Availability
 
-**Decision**: The service returns `ErrUnavailable` when `domain_events.enabled` is false or
-`PrincipalPolicy.OwnerMatchable()` is false. The handler maps it to `404`. The route is always
-registered inside the authenticated router. The builder logs one `Warn` record at start when the
-ledger is enabled and the policy is not owner-matchable.
+**Decision**: The service exposes `Available() bool` and returns `ErrUnavailable` from `List` when
+`domain_events.enabled` is false or `PrincipalPolicy.OwnerMatchable()` is false. The handler checks
+`service.Available()` immediately after verifying the principal and before parsing `RawQuery`, so
+every authenticated request to an unavailable deployment gets `404` (including requests with
+invalid or unsupported query parameters). `Service.List` keeps the `ErrUnavailable` check first as
+defense in depth. The route is always registered inside the authenticated router. The builder logs
+one `Warn` record (`activity.read.disabled`) at start when the ledger is enabled and the policy is
+not owner-matchable.
 
-**Rationale**: FR-007 and FR-019 need one result for both cases. Registration behind
+**Rationale**: FR-007 and FR-019 require one unavailable result for every authenticated request in
+both cases, and `404` is the sole availability signal. Registration behind
 `RequirePrincipalMiddleware` gives `401` before `404`, so an unauthenticated caller learns nothing
 about the deployment. A service that is always constructed keeps the builder free of conditional
 route wiring.
@@ -206,18 +245,24 @@ route wiring.
 
 ## R10 — HTTP handler
 
-**Decision**: A new package `internal/adapters/http/handlers/activity` with `ListHandler`. It
-parses the query strictly, calls the service, and writes the response. It holds no rule.
+**Decision**: A new package `internal/adapters/http/handlers/activity` with `ListHandler`. After
+confirming the principal in context, it checks `service.Available()`, parses `r.URL.RawQuery`
+strictly with `url.ParseQuery`, calls the service, and writes the response. It holds no business
+rule.
 
+- `r.URL.Query()` MUST NOT be used because it silently drops malformed pairs (such as
+  `?limit=5&x=%`, `?limit=5;x=1`, or `?limit=%ZZ`). A `url.ParseQuery(r.URL.RawQuery)` error
+  returns `400` with `query parameter is not supported` and no event data.
 - Only `limit` and `cursor` are accepted. Any other key is `400` with a message that does not
   name the key.
 - A repeated or an empty `limit` or `cursor` is `400` with the message of that parameter. An empty
   value is a value that FR-014 or FR-017 rejects, so it does not get the message for a key that
   is not defined.
-- `limit` must match `^[1-9][0-9]{0,2}$`. The service checks the range 1 to 100 and applies the
-  default 50.
+- `limit` must match `^[1-9][0-9]{0,2}$` (canonical decimal without a sign or leading zeros;
+  FR-014). The service checks the range 1 to 100 and applies the default 50.
 - The service returns typed errors: `ErrInvalidLimit`, `ErrInvalidCursor`, `ErrUnavailable`. Any
-  other error is `500` with the generic body.
+  other error calls `FinalizeRequestSecurityContext` so `actor` is the reader, logs
+  `activity.read.failed` with `error_kind`, and writes `500` with the generic body.
 
 **Rationale**: `UserInfoHandler` for `/api/me` is in `handlers/consent`, whose package comment is
 "consent management APIs". Activity is not consent, and #538 will grow the handler. The handler
@@ -294,8 +339,8 @@ needs a measured query first.
 |---|---|
 | `api/enduser/openapi.yaml` | New operation, schemas, and examples; version `2.2.0` |
 | `docs/api/enduser-api.md` | Section "Activity": what a user gets and how to page |
-| `docs/configuration.md`, `examples/config/domain-events.yaml`, chart `values.yaml` and `README.md` | The description of `domain_events.enabled` also names the activity API. No key, default, or template changes |
-| `ARCHITECTURE.md` | Section 4.3 with the rule for a principal policy change (R3), glossary terms, package map, pagination convention (R11), the End-User API `2.2.0` paragraph in section 5. The Domain Event Ledger glossary entry and section 4.3 say today that the ledger has no reader. Both change. |
+| `docs/configuration.md`, `examples/config/domain-events.yaml`, `cmd/agentic-identity-broker/root.go`, chart `values.yaml`, `values.schema.json` (description only), and `README.md` | The description of `domain_events.enabled` also names the activity API, and `charts/agentic-identity-broker/README.md` replaces its sentence "There is no principal-erasure operation or ledger-read API." No key, default, schema constraint, or template changes |
+| `ARCHITECTURE.md` | Section 4.3 naming `internal/domain/activity` and `internal/adapters/http/handlers/activity` with the rule for a principal policy change (R3, forward and rollback), glossary terms, pagination convention (R11), and the End-User API `2.2.0` paragraph in section 5. The Domain Event Ledger glossary entry and section 4.3 say today that the ledger has no reader. Both change. |
 | `AGENTS.md`, `internal/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md` | Glossary, package map, port catalogue. The ledger rows of `internal/ports/AGENTS.md` ("No ledger read or update port") and `internal/adapters/AGENTS.md` ("Keep ledger ports … write-only") change together with the port, before the adapters. |
 | `docs/reference/telemetry-descriptions.yaml`, `docs/reference/telemetry.md` | The new span, then `just telemetry-doc` |
 
@@ -317,8 +362,7 @@ pagination convention of the end-user API (R11). `ARCHITECTURE.md`, the source o
 design, states both. A change of the principal policy changes Decision 7 behavior and needs its
 own ADR in any case.
 
-**Alternatives considered**: an ADR for all design decisions of the feature (drafted during
-planning and dropped on 2026-12-07 by the maintainer's decision: it repeated the spec and the
-Accepted ADRs); an ADR for the two rules only (rejected: the guard test is the enforcement of the
-first rule, and the convention is documentation of an API form that the OpenAPI contract already
-fixes).
+**Alternatives considered**: an ADR for all design decisions of the feature (rejected: it repeated
+the spec and the Accepted ADRs); an ADR for the two rules only (rejected: the guard test is the
+enforcement of the first rule, and the convention is documentation of an API form that the OpenAPI
+contract already fixes).

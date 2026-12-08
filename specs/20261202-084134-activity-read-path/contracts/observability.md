@@ -30,13 +30,15 @@ enters the ledger (FR-005).
 | Message | Level | `event` | Attributes | Emitted when |
 |---|---|---|---|---|
 | `activity read failed` | `Error` | `activity.read.failed` | `error_kind` | The service returns an error other than the three typed errors |
-| `activity is unavailable` | `Warn` | `activity.read.unavailable` | `reason` = `principal_policy` | One time at start, when the ledger is enabled and the principal policy is not owner-matchable |
+| `activity is unavailable` | `Warn` | `activity.read.disabled` | `reason` = `principal_policy` | One time at start, when the ledger is enabled and the principal policy is not owner-matchable |
 
 Rules:
 
 - No record contains the cursor, the `limit` value, a query parameter name or value, an event ID,
   or any stored attribute.
-- No record has a `principal` attribute. The context handler adds `actor`, as for every request.
+- No record has a `principal` attribute. `ListHandler` calls `FinalizeRequestSecurityContext`
+  before logging `activity.read.failed` (matching the consent write handlers), so the context
+  handler adds the authenticated reader as `actor` rather than `anonymous`.
 - `activity read failed` has no `error` value. A storage error can quote a row. `error_kind` is
   the `storage.ErrorKind`, or `unknown`.
 - A rejected request (`400`), an unavailable result (`404`), and a successful read write no
@@ -45,7 +47,11 @@ Rules:
 ## Tests
 
 - A span test asserts the name, the kind, and the error status of the storage span.
-- A handler test asserts that a failed read logs `activity.read.failed` without the cursor and
-  without an `error` value.
-- The existing guard test for typed definitions keeps passing: the feature logs no
-  `domainevent.Definition`.
+- A handler test asserts that a failed read logs `activity.read.failed` with the authenticated
+  reader as `actor` (not `anonymous`), without the cursor, and without an `error` value.
+- A handler test with a capturing `slog.Handler` asserts that no log record emitted on a
+  successful, rejected, unavailable, or failed read carries a `domainevent.Definition` (FR-005).
+- An E2E or builder test lists the user's rows through `DomainEventOwners().ListByPrincipal` with
+  every identifier of `domainevent.Definitions()` before and after two activity reads and asserts
+  that the count does not change (FR-005).
+- The existing static guard test for typed definitions keeps passing as a supplementary check.
