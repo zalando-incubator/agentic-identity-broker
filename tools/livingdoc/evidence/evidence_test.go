@@ -1,6 +1,7 @@
 package evidence
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -89,5 +90,62 @@ func TestForTest_RecordsTheKindOfTestFromItsLocation(t *testing.T) {
 	}
 	if records[0].Kind != KindUnit {
 		t.Errorf("a test outside tests/ is a unit test, got %q", records[0].Kind)
+	}
+}
+
+type recordingTB struct {
+	testing.TB
+	errors []string
+}
+
+func (r *recordingTB) Errorf(format string, args ...any) {
+	r.errors = append(r.errors, fmt.Sprintf(format, args...))
+}
+
+func TestFact_ReturnsTheValueAndRecordsItForEachExampleOfTheTest(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(EvidenceDirEnv, dir)
+	t.Run("bound", func(t *testing.T) {
+		ForTest(t, "tokens.refresh")
+		ForTest(t, "tokens.other")
+		if got := Fact(t, "status", 400); got != 400 {
+			t.Fatalf("Fact returned %v", got)
+		}
+		Fact(t, "status", 400)
+		Fact(t, "error", "invalid_grant")
+	})
+	records, err := ReadDir(dir)
+	if err != nil || len(records) != 2 {
+		t.Fatalf("records: %v %v", records, err)
+	}
+	for _, record := range records {
+		if record.State != StatePassed || record.Facts["status"] != float64(400) || record.Facts["error"] != "invalid_grant" {
+			t.Errorf("record %+v", record)
+		}
+	}
+}
+
+func TestFact_IgnoresAnUnboundTestAndReportsConflictingValues(t *testing.T) {
+	t.Setenv(EvidenceDirEnv, t.TempDir())
+	unbound := &recordingTB{TB: t}
+	if got := Fact(unbound, "status", 400); got != 400 || len(unbound.errors) != 0 {
+		t.Errorf("unbound test: value %v, errors %v", got, unbound.errors)
+	}
+	t.Run("conflict", func(t *testing.T) {
+		ForTest(t, "tokens.conflict")
+		spy := &recordingTB{TB: t}
+		Fact(spy, "status", 400)
+		Fact(spy, "status", 401)
+		if len(spy.errors) != 1 {
+			t.Errorf("conflicting values: errors %v", spy.errors)
+		}
+	})
+}
+
+func TestFact_DoesNothingWithoutEvidenceDirectory(t *testing.T) {
+	t.Setenv(EvidenceDirEnv, "")
+	spy := &recordingTB{TB: t}
+	if got := Fact(spy, "status", 400); got != 400 || len(spy.errors) != 0 {
+		t.Errorf("value %v, errors %v", got, spy.errors)
 	}
 }

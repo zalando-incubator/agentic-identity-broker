@@ -136,3 +136,79 @@ func TestStatus_ReportsEachValueAssertionUnderItsExpression(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestCheck_WhereSelectsTheExchangesThatMustAllYieldTheValue(t *testing.T) {
+	exchanges := []evidence.Exchange{
+		tokenExchange(200, `{"access_token":"x"}`),
+		tokenExchange(401, `{"error":"invalid_client"}`),
+		tokenExchange(401, `{"error":"invalid_client"}`),
+		tokenExchange(500, `{"error":"server_error"}`),
+	}
+	cases := map[string]string{
+		`[invalid_client](assert:tokens.refresh "response.body.error where response.status == 401")`: verdictPassed,
+		`[server_error](assert:tokens.refresh "response.body.error where last")`:                     verdictPassed,
+		`[401](assert:tokens.refresh "response.status where 'error' in response.body")`:              verdictStale,
+		`[401](assert:tokens.refresh "response.status where response.status == 404")`:                verdictStale,
+		`[401](assert:tokens.refresh "response.status where response.status")`:                       verdictStale,
+		`[rejected](assert:tokens.refresh "response.status >= 400 where 'error' in response.body")`:  verdictPassed,
+		`[x](assert:tokens.refresh "response.body.access_token where response.status == 200")`:       verdictPassed,
+		`[POST](assert:tokens.refresh "request.method where response.body.error == 'server_error'")`: verdictPassed,
+	}
+	for sentence, want := range cases {
+		results := checkSentence(t, sentence, exchanges...)
+		if len(results) != 1 || results[0].Verdict != want {
+			t.Errorf("%s: want %s, got %+v", sentence, want, results)
+		}
+	}
+}
+
+func factRecords(records ...evidence.Record) []evidence.Record {
+	for i := range records {
+		records[i].Example, records[i].State = "tokens.refresh", evidence.StatePassed
+	}
+	return records
+}
+
+func TestCheck_ValueAssertionReadsFactsOfATestWithoutExchanges(t *testing.T) {
+	records := factRecords(evidence.Record{Kind: evidence.KindUnit, Facts: map[string]any{"error": "access_denied", "attempts": float64(3), "scopes": []any{"a", "b"}}})
+	cases := map[string]string{
+		`[access_denied](assert:tokens.refresh "facts.error")`:                           verdictPassed,
+		`[3](assert:tokens.refresh "facts.attempts")`:                                    verdictPassed,
+		`[two scopes](assert:tokens.refresh "facts.scopes.size() == 2")`:                 verdictPassed,
+		`[invalid_grant](assert:tokens.refresh "facts.error")`:                           verdictStale,
+		`[x](assert:tokens.refresh "facts.missing")`:                                     verdictStale,
+		`[400](assert:tokens.refresh "response.status")`:                                 verdictStale,
+		`[access_denied](assert:tokens.refresh "facts.error where facts.attempts == 3")`: verdictPassed,
+	}
+	for sentence, want := range cases {
+		claims, err := parsePage("tokens.md", sentence)
+		if err != nil {
+			t.Fatal(err)
+		}
+		results := check(claims, records)
+		if len(results) != 1 || results[0].Verdict != want {
+			t.Errorf("%s: want %s, got %+v", sentence, want, results)
+		}
+	}
+}
+
+func TestCheck_FactsBelongToTheExchangesOfTheSameTest(t *testing.T) {
+	records := factRecords(
+		evidence.Record{Spec: "a", Facts: map[string]any{"subject": "alice"}, Exchanges: []evidence.Exchange{tokenExchange(200, `{}`)}},
+		evidence.Record{Spec: "b", Facts: map[string]any{"subject": "bob"}, Exchanges: []evidence.Exchange{tokenExchange(403, `{}`)}},
+	)
+	claims, _ := parsePage("tokens.md", `[bob](assert:tokens.refresh "facts.subject where response.status == 403") [alice](assert:tokens.refresh "facts.subject where response.status == 403")`)
+	results := check(claims, records)
+	if results[0].Verdict != verdictPassed || results[1].Verdict != verdictStale {
+		t.Errorf("got %+v", results)
+	}
+}
+
+func TestUnreadFacts_ListsFactsNoPageReads(t *testing.T) {
+	records := factRecords(evidence.Record{Facts: map[string]any{"error": "x", "attempts": 3, "status": 400}})
+	claims, _ := parsePage("tokens.md", `[x](assert:tokens.refresh "facts.error") [400](assert:tokens.refresh "facts['status']")`)
+	got := unreadFacts(claims, records)
+	if len(got) != 1 || got[0] != "tokens.refresh: attempts" {
+		t.Errorf("got %v", got)
+	}
+}

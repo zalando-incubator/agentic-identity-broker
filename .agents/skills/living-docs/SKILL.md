@@ -94,19 +94,49 @@ quotes for strings in the expression, or write the title in single quotes.
 - The check passes when the expression yields the link text. Backticks in the text do not count.
 - An expression that yields `true` passes with any text except `false`. Use this for a sentence
   such as "has no `error_uri`".
-- The expression reads one recorded exchange: `request.method`, `request.path`, `request.query`,
-  `request.headers`, `request.body`, `response.status`, `response.headers`, `response.body`.
-  Header names are lower case. A JSON or form body is an object; any other body is a string.
 - `jwt(token)` returns the claims of a compact JWT, for example
   `jwt(response.body.access_token).sub`.
+
+An expression reads one of two sources.
+
+**A recorded exchange** (backend scenarios in `tests/e2e/` only): `request.method`,
+`request.path`, `request.query`, `request.headers`, `request.body`, `response.status`,
+`response.headers`, `response.body`. Header names are lower case. A JSON or form body is an
+object; any other body is a string.
+
+**A fact**: a named value that the test asserted, read as `facts.<name>`. Use a fact for a unit
+or integration test, and for a value of a scenario that is not in an exchange. Record a fact by
+wrapping the asserted value. The helper returns its argument:
+
+```go
+// Plain Go test, in a function that calls evidence.ForTest:
+assert.Equal(t, "access_denied", evidence.Fact(t, "error", tokenErr.Code()))
+
+// Ginkgo scenario with example(...). Add the helper to the suite package as in tests/e2e/:
+Expect(fact("email", claims["email"])).To(Equal("user@example.com"))
+```
+
+Lint (`livingdoclint`) requires that the result of a fact goes straight into an assertion
+(`Expect`, `Eventually`, or a testify `assert`/`require` call), that the name is a string literal
+in the form `error_code`, and that a plain Go test calls `evidence.ForTest` in the same function.
+A fact name has one value per test: two different values fail the test in a living-docs run. In
+a table test, bind one case with `evidence.ForTest`; facts of the other cases are ignored. The
+check report lists facts that no page reads.
+
+Which exchange an expression reads:
+
 - When the page has an exchange block for the same example, the expression reads the exchange
-  that the closest block matches. Without a block, the check passes when any exchange of the
-  example yields the value.
-- The example needs recorded exchanges, so today the test must be a backend scenario in
-  `tests/e2e/`.
+  that the closest block matches.
+- Without a block, the check passes when any exchange of the example yields the value. This is
+  enough for a scenario with one request.
+- For a scenario with several requests, add a condition: `<expression> where <condition>`. Every
+  exchange that satisfies the condition must yield the value. `last` is true for the last
+  exchange of a scenario: `response.body.error where last`,
+  `response.status where request.path == '/oauth2/token'`.
 
 Keep the example marker in the sentence. Use a value link for a value that a reader acts on:
-a status, an error code, a claim, a header. Do not link every word.
+a status, an error code, a claim, a header. Do not link every word. Link a value only to a test
+that checks that value: a response status does not prove what an audit record contains.
 
 ### Screens
 

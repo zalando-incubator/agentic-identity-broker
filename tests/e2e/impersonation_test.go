@@ -406,7 +406,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 			Expect(claims).To(HaveKey("iat"))
 			Expect(claims).To(HaveKey("exp"))
 			Expect(claims).To(HaveKey("jti"))
-			Expect(claims["email"]).To(Equal("user@example.com"))
+			Expect(fact("email", claims["email"])).To(Equal("user@example.com"))
 			Expect(claims).ToNot(HaveKey("client_assertion"))
 			Expect(claims).ToNot(HaveKey("subject_token"))
 		})

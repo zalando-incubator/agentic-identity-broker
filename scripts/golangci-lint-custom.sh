@@ -21,7 +21,7 @@ fingerprint="$(
     {
         go env GOVERSION
         sha256sum .custom-gcl.yml
-        git ls-files --cached --others --exclude-standard -- tools/telemetrylint \
+        git ls-files --cached --others --exclude-standard -- tools/telemetrylint tools/livingdoclint \
             | grep -E '(\.go|/go\.(mod|sum))$' \
             | grep -v '/testdata/' \
             | LC_ALL=C sort \

@@ -238,7 +238,7 @@ func TestCheck_ReportsTheKindsOfTestBehindAClaim(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", result.Claim.Example, result.Kind, want[i])
 		}
 	}
-	if report := render(results, nil); !strings.Contains(report, "| e2e, unit |") {
+	if report := render(results, nil, nil); !strings.Contains(report, "| e2e, unit |") {
 		t.Errorf("the report must show the kind of test:\n%s", report)
 	}
 }

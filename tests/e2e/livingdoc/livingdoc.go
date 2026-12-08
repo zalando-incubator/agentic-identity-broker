@@ -32,42 +32,67 @@ func Example(id string) ginkgo.Labels {
 	return ginkgo.Label(labelPrefix + id)
 }
 
+var current struct {
+	mu        sync.Mutex
+	on        bool
+	recording bool
+	exchanges []evidence.Exchange
+	facts     *evidence.Facts
+}
+
+// Fact records value under name for the examples of the running scenario, and
+// returns value. Pass the result straight to the assertion that checks it,
+// so that a page can only state a value that the scenario asserts:
+//
+//	Expect(livingdoc.Fact("status", response.StatusCode)).To(Equal(http.StatusBadRequest))
+func Fact[T any](name string, value T) T {
+	current.mu.Lock()
+	facts, on, recording := current.facts, current.on, current.recording
+	current.mu.Unlock()
+	if !on {
+		return value
+	}
+	if !recording {
+		ginkgo.Fail(fmt.Sprintf("fact %q needs an example on the scenario", name), 1)
+	}
+	if err := facts.Add(name, value); err != nil {
+		ginkgo.Fail(err.Error(), 1)
+	}
+	return value
+}
+
 // Record registers evidence recording for the calling suite. Call it once at
 // package level. It records the outcome of each scenario that carries an
-// example, and the exchanges that the sources report while it runs.
+// example, the exchanges that the sources report while it runs, and its facts.
 func Record(sources ...ExchangeSource) bool {
 	dir := os.Getenv(evidence.EvidenceDirEnv)
 	if dir == "" {
 		return false
 	}
-	var (
-		mu        sync.Mutex
-		recording bool
-		exchanges []evidence.Exchange
-	)
+	current.on = true
 	for _, source := range sources {
 		source(func(exchange evidence.Exchange) {
-			mu.Lock()
-			defer mu.Unlock()
-			if recording {
-				exchanges = append(exchanges, exchange)
+			current.mu.Lock()
+			defer current.mu.Unlock()
+			if current.recording {
+				current.exchanges = append(current.exchanges, exchange)
 			}
 		})
 	}
 	ginkgo.ReportBeforeEach(func(report ginkgo.SpecReport) {
-		mu.Lock()
-		defer mu.Unlock()
-		recording, exchanges = len(examples(report)) > 0, nil
+		current.mu.Lock()
+		defer current.mu.Unlock()
+		current.recording, current.exchanges, current.facts = len(examples(report)) > 0, nil, &evidence.Facts{}
 	})
 	ginkgo.ReportAfterEach(func(report ginkgo.SpecReport) {
-		mu.Lock()
-		recorded := exchanges
-		recording, exchanges = false, nil
-		mu.Unlock()
+		current.mu.Lock()
+		exchanges, facts := current.exchanges, current.facts
+		current.recording, current.exchanges = false, nil
+		current.mu.Unlock()
 		for _, id := range examples(report) {
 			record := evidence.Record{
 				Example: id, Spec: report.FullText(), Location: location(report),
-				State: state(report), Kind: evidence.KindE2E, Exchanges: recorded,
+				State: state(report), Kind: evidence.KindE2E, Exchanges: exchanges, Facts: facts.Snapshot(),
 			}
 			if err := evidence.Write(dir, record); err != nil {
 				ginkgo.GinkgoWriter.Printf("living documentation evidence not written: %v\n", err)

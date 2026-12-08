@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -48,6 +49,8 @@ type Record struct {
 	State     string     `json:"state"`
 	Kind      string     `json:"kind,omitempty"`
 	Exchanges []Exchange `json:"exchanges,omitempty"`
+	// Facts are named values that the test asserted and that pages can state.
+	Facts map[string]any `json:"facts,omitempty"`
 }
 
 // Write stores the record in dir under a name derived from its example and scenario.
@@ -119,7 +122,11 @@ func ForTest(t testing.TB, id string) {
 			file = relative
 		}
 	}
+	facts := factsOf(t.Name())
 	t.Cleanup(func() {
+		recorded.mu.Lock()
+		delete(recorded.byTest, t.Name())
+		recorded.mu.Unlock()
 		state := StatePassed
 		switch {
 		case t.Failed():
@@ -127,11 +134,95 @@ func ForTest(t testing.TB, id string) {
 		case t.Skipped():
 			state = StateSkipped
 		}
-		record := Record{Example: id, Spec: t.Name(), Location: fmt.Sprintf("%s:%d", filepath.ToSlash(file), line), State: state, Kind: kind}
+		record := Record{Example: id, Spec: t.Name(), Location: fmt.Sprintf("%s:%d", filepath.ToSlash(file), line), State: state, Kind: kind, Facts: facts.Snapshot()}
 		if err := Write(dir, record); err != nil {
 			t.Errorf("living documentation evidence not written: %v", err)
 		}
 	})
+}
+
+// Fact records value under name for the examples that ForTest bound to the test,
+// and returns value. In a test that binds no example it only returns value, so
+// that a table test can bind one of its cases. Pass the result straight to the assertion that checks it,
+// so that a page can only state a value that the test asserts:
+//
+//	require.Equal(t, http.StatusBadRequest, evidence.Fact(t, "status", response.Code))
+func Fact[T any](t testing.TB, name string, value T) T {
+	t.Helper()
+	if os.Getenv(EvidenceDirEnv) == "" {
+		return value
+	}
+	recorded.mu.Lock()
+	facts, bound := recorded.byTest[t.Name()]
+	recorded.mu.Unlock()
+	if !bound {
+		return value
+	}
+	if err := facts.Add(name, value); err != nil {
+		t.Errorf("evidence.Fact: %v", err)
+	}
+	return value
+}
+
+var recorded = struct {
+	mu     sync.Mutex
+	byTest map[string]*Facts
+}{byTest: map[string]*Facts{}}
+
+func factsOf(test string) *Facts {
+	recorded.mu.Lock()
+	defer recorded.mu.Unlock()
+	if recorded.byTest[test] == nil {
+		recorded.byTest[test] = &Facts{}
+	}
+	return recorded.byTest[test]
+}
+
+// Facts collects the facts of one test in their JSON form.
+type Facts struct {
+	mu     sync.Mutex
+	values map[string]any
+	seen   map[string]string
+}
+
+// Add stores value under name. A name keeps one value per test: a second,
+// different value is an error, because a page could not tell which one it states.
+func (f *Facts) Add(name string, value any) error {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("fact %q is not JSON: %w", name, err)
+	}
+	var decoded any
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		return fmt.Errorf("fact %q is not JSON: %w", name, err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if previous, ok := f.seen[name]; ok {
+		if previous != string(encoded) {
+			return fmt.Errorf("fact %q has two values in one test: %s and %s", name, previous, encoded)
+		}
+		return nil
+	}
+	if f.values == nil {
+		f.values, f.seen = map[string]any{}, map[string]string{}
+	}
+	f.values[name], f.seen[name] = decoded, string(encoded)
+	return nil
+}
+
+// Snapshot returns the facts recorded so far, or nil when there are none.
+func (f *Facts) Snapshot() map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.values) == 0 {
+		return nil
+	}
+	values := make(map[string]any, len(f.values))
+	for name, value := range f.values {
+		values[name] = value
+	}
+	return values
 }
 
 // kindOf classifies a plain Go test: a test under tests/, or in a file that

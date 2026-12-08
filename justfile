@@ -263,9 +263,10 @@ lint:
     "$linter" run ./...
     go run ./tools/lintrules -bin "$linter"
 
-# Run the telemetrylint analyzer tests (tools/telemetrylint is a separate Go module)
+# Run the lint plugin tests (tools/telemetrylint and tools/livingdoclint are separate Go modules)
 lint-plugin-test:
     cd tools/telemetrylint && go test -race ./...
+    cd tools/livingdoclint && go test -race ./...
 
 # Format Go code with gofmt
 fmt:
@@ -345,7 +346,7 @@ verify-unit-junit:
     (cd mocks/upstream-oauth2-server && go test -json ./internal/handlers/...) \
         > test-results/mock-oauth2-output.json 2> test-results/mock-oauth2-stderr.log &
     MOCK_OAUTH2_PID=$!
-    (cd tools/telemetrylint && go test -json -race ./...) \
+    (cd tools/telemetrylint && go test -json -race ./... && cd ../livingdoclint && go test -json -race ./...) \
         > test-results/lint-plugin-output.json 2> test-results/lint-plugin-stderr.log &
     LINT_PLUGIN_PID=$!
     if [ "$WEB_INSTALL_EXIT" -eq 0 ]; then

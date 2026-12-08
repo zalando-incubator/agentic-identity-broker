@@ -62,7 +62,7 @@ func main() {
 		claims = append(claims, pageClaims...)
 	}
 	results := check(claims, records)
-	report := render(results, undocumented(claims, records))
+	report := render(results, undocumented(claims, records), unreadFacts(claims, records))
 	fmt.Print(report)
 	if *reportPath != "" {
 		if err := os.WriteFile(*reportPath, []byte(report), 0o600); err != nil {
@@ -85,7 +85,7 @@ func main() {
 	}
 }
 
-func render(results []Result, uncited []string) string {
+func render(results []Result, uncited, unread []string) string {
 	var out strings.Builder
 	counts := map[string]int{}
 	out.WriteString("# Living documentation check\n\n| Page | Line | Example | Shows | Test | Verdict |\n|---|---|---|---|---|---|\n")
@@ -130,6 +130,12 @@ func render(results []Result, uncited []string) string {
 		out.WriteString("\n## Examples no page cites\n\n")
 		for _, example := range uncited {
 			fmt.Fprintf(&out, "- `%s`\n", example)
+		}
+	}
+	if len(unread) > 0 {
+		out.WriteString("\n## Facts no page reads\n\n")
+		for _, fact := range unread {
+			fmt.Fprintf(&out, "- `%s`\n", fact)
 		}
 	}
 	return out.String()

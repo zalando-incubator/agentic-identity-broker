@@ -174,7 +174,7 @@ compile. `example:token-exchange.policy.invalid-expression`
 The expression can read the claims of the ClientAssertion as `client_assertion`, the claims of the
 subject token as `subject_token`, and values of the request such as `request.resource`. `example:token-exchange.policy.inputs`
 When the expression gives `false` for a gateway, the exchange ends with the error
-`access_denied`. `example:token-exchange.policy.denied`
+[`access_denied`](assert:token-exchange.policy.denied "facts.error"). `example:token-exchange.policy.denied`
 
 ### Which claims name Alice and the agent
 
@@ -195,7 +195,7 @@ A broker can issue the agent's tokens itself instead of relying on an upstream a
 server. A token that the broker issued to the Research Assistant for Alice is then a valid subject
 token. `example:token-exchange.subject.locally-issued` The gateway still has to prove its own
 identity with a ClientAssertion from an external issuer. A token that the broker issued is not
-accepted as a ClientAssertion, and the answer is [`401`](assert:token-exchange.gateway.local-assertion-rejected "response.status") with [`invalid_client`](assert:token-exchange.gateway.local-assertion-rejected "response.status == 401 ? response.body.error : ''"). `example:token-exchange.gateway.local-assertion-rejected`
+accepted as a ClientAssertion, and the answer is [`401`](assert:token-exchange.gateway.local-assertion-rejected "response.status where last") with [`invalid_client`](assert:token-exchange.gateway.local-assertion-rejected "response.body.error where last"). `example:token-exchange.gateway.local-assertion-rejected`
 
 In hybrid mode the broker issues tokens and also accepts the tokens of an upstream authorization
 server. It then accepts both as subject tokens: a token from the upstream `example:token-exchange.subject.hybrid-upstream`
@@ -260,7 +260,7 @@ The gateway gets the same `403 access_denied` answer in two more situations:
 - No granted scope is among the scopes that the requirement names. `example:token-exchange.scope.no-common-scope`
 
 Alice's UserSession must hold every scope that the exchange needs. When it does not, the error is
-`invalid_grant` with status `400` and the sign-in link of the next section. `example:token-exchange.scope.session-insufficient`
+[`invalid_grant`](assert:token-exchange.scope.session-insufficient "facts.error") with status [`400`](assert:token-exchange.scope.session-insufficient "facts.status") and the sign-in link of the next section. `example:token-exchange.scope.session-insufficient`
 
 ## A grant without a usable session
 

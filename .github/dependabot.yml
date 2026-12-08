@@ -13,6 +13,7 @@ updates:
       - "/infra/cdk"
       - "/mocks/*"
       - "/tools/telemetrylint"
+      - "/tools/livingdoclint"
     schedule:
       interval: "monthly"
       day: "monday"

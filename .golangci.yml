@@ -19,6 +19,7 @@ linters:
     - forcetypeassert
     - ginkgolinter
     - gocritic
+    - livingdoclint
     - nilerr
     - nolintlint
     - sloglint
@@ -296,6 +297,10 @@ linters:
         - encoded-compare
         - float-compare
     custom:
+      livingdoclint:
+        type: module
+        description: Checks that living-documentation facts have literal names and are passed straight to an assertion.
+        original-url: github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoclint
       telemetrylint:
         type: module
         description: Checks span, metric, attribute, principal, and credential rules of the OpenTelemetry and logging standards.

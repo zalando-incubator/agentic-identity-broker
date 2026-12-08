@@ -133,13 +133,13 @@ The same scenario decodes the access token and checks these claims:
 - `scope` is empty, and the response has no `scope` member, because the request asked for none.
 
 The token also has the usual `iss`, `iat`, `exp`, and `jti` claims of a broker token, and the
-`email` claim `user@example.com` from the subject token. It contains none of the submitted
+`email` claim [`user@example.com`](assert:impersonation.issue.claims "facts.email") from the subject token. It contains none of the submitted
 credentials. `example:impersonation.issue.claims`
 
 The broker records an `impersonation.decision.recorded` audit event for the request. The event contains
 none of the three submitted tokens and not the issued token. `example:impersonation.audit.no-credentials`
 For an issued token, the event names the rule that matched, the gateway, and the Target Agent. `example:impersonation.audit.success`
-For a refused request, it has the OAuth error code, for example [`access_denied`](assert:impersonation.audit.failure "response.body.error"). `example:impersonation.audit.failure`
+For a refused request, it has the OAuth error code, for example `access_denied`. `example:impersonation.audit.failure`
 The event has only these members, apart from the time, level, and message of the log record: `event`, `outcome`,
 `target_agent_id`, `rule`, `issuer_roles`, `privileged_client_identity`, `actor_identity`,
 `subject_identity`, `subject_category`, `oauth_error_code`, and `request_id`. `example:impersonation.audit.fields`
@@ -365,8 +365,8 @@ accepts `agent`, and its predicate binds `subject_token.sub`. `example:impersona
 
 An Agent-Subject Token represents no user, so it must not reach anything that belongs to a
 user. The broker refuses to exchange it for a third-party service token. The answer is
-[`403`](assert:impersonation.agent-subject.no-third-party-exchange "response.body.error_description.startsWith('agent-subject') ? response.status : 0") Forbidden with `access_denied` and the description
-[`agent-subject tokens cannot be exchanged for third-party service tokens`](assert:impersonation.agent-subject.no-third-party-exchange "response.body.error_description.startsWith('agent-subject') ? response.body.error_description : ''"). `example:impersonation.agent-subject.no-third-party-exchange`
+[`403`](assert:impersonation.agent-subject.no-third-party-exchange "response.status where last") Forbidden with [`access_denied`](assert:impersonation.agent-subject.no-third-party-exchange "response.body.error where last") and the description
+[`agent-subject tokens cannot be exchanged for third-party service tokens`](assert:impersonation.agent-subject.no-third-party-exchange "response.body.error_description where last"). `example:impersonation.agent-subject.no-third-party-exchange`
 
 It also cannot ask a user for a tool approval. The gateway sends the Agent-Subject Token as the
 bearer token in `Authorization`, and the broker creates no **ToolApproval**: `example:impersonation.agent-subject.no-approvals`

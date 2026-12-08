@@ -35,6 +35,8 @@ var _ = livingdoc.Record(func(record func(evidence.Exchange)) {
 
 func example(id string) Labels { return livingdoc.Example(id) }
 
+func fact[T any](name string, value T) T { return livingdoc.Fact(name, value) }
+
 func TestE2E(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "OAuth2 Authorization Server E2E Suite")

@@ -24,6 +24,12 @@ cannot read them as a description of the product.
   exchanges of its test clients. `tools/livingdoc` compares the pages with that evidence. A
   citation without a passing scenario, and a shown exchange that the scenario did not perform,
   fail the check. `just living-docs` runs both steps.
+- A page can state a single value as a checked value: the visible text of a link and a CEL
+  expression (`cel-go`, as in `adrs/009-cel-for-authorization-policies.md`). The expression
+  reads a recorded exchange or a fact. A fact is a named value that a test passes through
+  `evidence.Fact` or the suite helper `fact` on its way into an assertion, so a page can state
+  only a value that a test asserts. The lint plugin `tools/livingdoclint` enforces this use.
+  The check fails when the expression does not yield the text.
 - A language model can write and maintain the prose under `.agents/skills/living-docs/SKILL.md`.
   It has no part in the check. The check is deterministic.
 - One page exists for each capability in `specs/capability-map.md`. Evidence comes from the
@@ -42,8 +48,11 @@ cannot read them as a description of the product.
 - A badge and the check report name the type of test behind each claim: end-to-end, integration,
   or unit. A unit test is accepted as proof and is shown as such.
 - Recorded bodies are stored as sent. Pages and fixtures must keep to synthetic data.
-- Open before acceptance: recorded evidence other than HTTP exchanges (decoded token claims,
-  gateway requests, telemetry), and whether feature
+- Prose that states no checked value can still go out of date without a failed check. Checked
+  values reduce this; they do not remove it.
+- Tests that back a checked value gain a wrapper around the asserted value. The wrapper returns
+  its argument and records only when evidence recording is on.
+- Not decided here: recorded gateway requests and telemetry as evidence, and whether feature
   specs cite examples by the same identifiers.
 
 ## Alternatives

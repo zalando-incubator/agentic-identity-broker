@@ -61,11 +61,13 @@ func checkClaim(claim Claim, records []evidence.Record) Result {
 		return Result{Claim: claim, Verdict: verdictUnbound, Detail: "no acceptance scenario carries this example"}
 	}
 	var exchanges []evidence.Exchange
+	var passing []evidence.Record
 	passed := false
 	for _, record := range records {
 		switch record.State {
 		case evidence.StatePassed:
 			passed = true
+			passing = append(passing, record)
 			exchanges = append(exchanges, record.Exchanges...)
 		case evidence.StateSkipped:
 		default:
@@ -76,7 +78,7 @@ func checkClaim(claim Claim, records []evidence.Record) Result {
 		return Result{Claim: claim, Verdict: verdictNotRun, Detail: fmt.Sprintf("%s (%s)", records[0].Spec, records[0].Location)}
 	}
 	if claim.Assert != nil {
-		return checkAssert(claim, exchanges)
+		return checkAssert(claim, passing)
 	}
 	if claim.Exchange == nil {
 		return Result{Claim: claim, Verdict: verdictPassed}

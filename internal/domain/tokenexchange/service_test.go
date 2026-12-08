@@ -2499,7 +2499,7 @@ func TestExchange_FinalizesSecurityContextWhenAuthorizationDenied(t *testing.T) 
 	assert.Nil(t, resp)
 	tokenErr, ok := err.(*TokenExchangeError)
 	require.True(t, ok, "error must be *TokenExchangeError, got %T: %v", err, err)
-	assert.Equal(t, "access_denied", tokenErr.Code(),
+	assert.Equal(t, "access_denied", evidence.Fact(t, "error", tokenErr.Code()),
 		"CEL privileged-client denial must surface as access_denied")
 
 	sc, ok := holder.Finalized()
@@ -2593,8 +2593,8 @@ func TestExchange_AuthorizationContext(t *testing.T) {
 				var tokenErr *TokenExchangeError
 				require.ErrorAs(t, err, &tokenErr)
 				assert.Equal(t, tc.wantDetail, tokenErr.Diagnostic().Detail())
-				assert.Equal(t, tc.wantCode, tokenErr.Code())
-				assert.Equal(t, tc.wantStatus, tokenErr.HTTPStatus())
+				assert.Equal(t, tc.wantCode, evidence.Fact(t, "error", tokenErr.Code()))
+				assert.Equal(t, tc.wantStatus, evidence.Fact(t, "status", tokenErr.HTTPStatus()))
 				assert.Equal(t, ServiceRef{ID: fixture.serviceID}, tokenErr.Service())
 				if tc.wantCode == "invalid_grant" {
 					assert.Equal(t, "https://broker.example.com/api/third-party/"+fixture.serviceID.String()+"/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2F"+fixture.serviceID.String(), tokenErr.ErrorURI())

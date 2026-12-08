@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -22,6 +24,8 @@ func assertEnv() (*cel.Env, error) {
 	return cel.NewEnv(
 		cel.Variable("request", message),
 		cel.Variable("response", message),
+		cel.Variable("facts", message),
+		cel.Variable("last", cel.BoolType),
 		ext.Strings(),
 		cel.Function("jwt", cel.Overload("jwt_string", []*cel.Type{cel.StringType}, message, cel.UnaryBinding(jwtClaims))),
 	)
@@ -46,7 +50,34 @@ func jwtClaims(token ref.Val) ref.Val {
 	return types.DefaultTypeAdapter.NativeToValue(claims)
 }
 
-func checkAssert(claim Claim, exchanges []evidence.Exchange) Result {
+// observation is one place where an expression can be evaluated: an exchange
+// of a test together with that test's facts, or the facts of a test that
+// recorded no exchange.
+type observation struct {
+	exchange *evidence.Exchange
+	last     bool
+	facts    map[string]any
+}
+
+func observations(records []evidence.Record) []observation {
+	var all []observation
+	for _, record := range records {
+		if len(record.Exchanges) == 0 {
+			if len(record.Facts) > 0 {
+				all = append(all, observation{facts: record.Facts})
+			}
+			continue
+		}
+		for i := range record.Exchanges {
+			all = append(all, observation{exchange: &record.Exchanges[i], last: i == len(record.Exchanges)-1, facts: record.Facts})
+		}
+	}
+	return all
+}
+
+const whereKeyword = " where "
+
+func checkAssert(claim Claim, records []evidence.Record) Result {
 	stale := func(format string, args ...any) Result {
 		return Result{Claim: claim, Verdict: verdictStale, Detail: fmt.Sprintf("`%s`: ", claim.Assert.Expr) + fmt.Sprintf(format, args...)}
 	}
@@ -54,32 +85,50 @@ func checkAssert(claim Claim, exchanges []evidence.Exchange) Result {
 	if err != nil {
 		return stale("%v", err)
 	}
-	ast, issues := env.Compile(claim.Assert.Expr)
-	if issues.Err() != nil {
-		return stale("invalid expression: %v", issues.Err())
-	}
-	program, err := env.Program(ast)
+	valueExpr, whereExpr, selective := strings.Cut(claim.Assert.Expr, whereKeyword)
+	value, err := compile(env, valueExpr)
 	if err != nil {
 		return stale("invalid expression: %v", err)
 	}
+	candidates := observations(records)
 	if context := claim.Assert.Context; context != nil {
-		var selected []evidence.Exchange
-		for _, exchange := range exchanges {
-			if matches(context, exchange) {
-				selected = append(selected, exchange)
+		var shown []observation
+		for _, candidate := range candidates {
+			if candidate.exchange != nil && matches(context, *candidate.exchange) {
+				shown = append(shown, candidate)
+			}
+		}
+		if len(shown) == 0 {
+			return stale("the block for this example (%s %s) matches no recorded exchange", context.Method, context.Target)
+		}
+		candidates = shown
+	}
+	if selective {
+		where, err := compile(env, whereExpr)
+		if err != nil {
+			return stale("invalid condition: %v", err)
+		}
+		if where.OutputType() != cel.BoolType && where.OutputType() != cel.DynType {
+			return stale("the condition after `where` must be true or false")
+		}
+		var selected []observation
+		for _, candidate := range candidates {
+			if out, _, err := where.program.Eval(activation(candidate)); err == nil && out.Value() == true {
+				selected = append(selected, candidate)
 			}
 		}
 		if len(selected) == 0 {
-			return stale("the block for this example (%s %s) matches no recorded exchange", context.Method, context.Target)
+			return stale("the test recorded nothing that satisfies `%s`", strings.TrimSpace(whereExpr))
 		}
-		exchanges = selected
+		candidates = selected
 	}
-	if len(exchanges) == 0 {
-		return stale("the test recorded no exchange to read the value from")
+	if len(candidates) == 0 {
+		return stale("the test recorded no exchange and no fact to read the value from")
 	}
 	var seen []string
-	for _, exchange := range exchanges {
-		out, _, err := program.Eval(activation(exchange))
+	holds := 0
+	for _, candidate := range candidates {
+		out, _, err := value.program.Eval(activation(candidate))
 		if err != nil {
 			seen = appendNew(seen, err.Error())
 			continue
@@ -89,11 +138,60 @@ func checkAssert(claim Claim, exchanges []evidence.Exchange) Result {
 			return stale("%v", err)
 		}
 		if got == claim.Assert.Text || (isBool && got == "true" && claim.Assert.Text != "false") {
-			return Result{Claim: claim, Verdict: verdictPassed}
+			holds++
+			continue
 		}
 		seen = appendNew(seen, strconv.Quote(got))
 	}
+	// With a condition, every selected observation must yield the value.
+	// Without one, the value must occur somewhere in the example.
+	if holds == len(candidates) || (!selective && holds > 0) {
+		return Result{Claim: claim, Verdict: verdictPassed}
+	}
 	return stale("the page says %q, the test recorded %s", claim.Assert.Text, strings.Join(seen, ", "))
+}
+
+type compiled struct {
+	*cel.Ast
+	program cel.Program
+}
+
+func compile(env *cel.Env, expression string) (compiled, error) {
+	ast, issues := env.Compile(expression)
+	if issues.Err() != nil {
+		return compiled{}, issues.Err()
+	}
+	program, err := env.Program(ast)
+	return compiled{Ast: ast, program: program}, err
+}
+
+var factReference = regexp.MustCompile(`\bfacts(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*['"]([^'"]+)['"]\s*\])`)
+
+// unreadFacts lists, as "<example>: <fact>", the recorded facts that no value
+// assertion of the example reads.
+func unreadFacts(claims []Claim, records []evidence.Record) []string {
+	read := map[string]bool{}
+	for _, claim := range claims {
+		if claim.Assert == nil {
+			continue
+		}
+		for _, reference := range factReference.FindAllStringSubmatch(claim.Assert.Expr, -1) {
+			read[claim.Example+": "+reference[1]+reference[2]] = true
+		}
+	}
+	seen := map[string]bool{}
+	var unread []string
+	for _, record := range records {
+		for name := range record.Facts {
+			key := record.Example + ": " + name
+			if !read[key] && !seen[key] {
+				seen[key] = true
+				unread = append(unread, key)
+			}
+		}
+	}
+	sort.Strings(unread)
+	return unread
 }
 
 func appendNew(values []string, value string) []string {
@@ -122,7 +220,15 @@ func shown(out ref.Val) (string, bool, error) {
 	}
 }
 
-func activation(exchange evidence.Exchange) map[string]any {
+func activation(observed observation) map[string]any {
+	facts := observed.facts
+	if facts == nil {
+		facts = map[string]any{}
+	}
+	if observed.exchange == nil {
+		return map[string]any{"facts": facts, "last": false}
+	}
+	exchange := *observed.exchange
 	request := map[string]any{
 		"method":  exchange.Method,
 		"target":  exchange.Target,
@@ -136,6 +242,8 @@ func activation(exchange evidence.Exchange) map[string]any {
 		request["query"] = firstValues(target.Query())
 	}
 	return map[string]any{
+		"facts":   facts,
+		"last":    observed.last,
 		"request": request,
 		"response": map[string]any{
 			"status":  exchange.Status,
