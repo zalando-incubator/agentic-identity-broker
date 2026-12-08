@@ -28,8 +28,8 @@ Append to the `PUT /api/services/{service-id}` description:
 ```yaml
   **Effect on user sessions**: When the update changes the service's stored client ID,
   including a switch between `static` and `cimd` client registration or a change from
-  `filesystem` to `stored` credentials, the broker invalidates every user session of this
-  service that was not established with the new client ID, in the same commit. Affected
+  `filesystem` to `stored` credentials, every user session of this service that was not
+  established with the new client ID is invalid from that commit on. Affected
   users must connect the service again; agents receive `invalid_grant` with a reconnection
   `error_uri` until they do. A change back to an earlier client ID does not restore
   invalidated sessions. A change to `filesystem` credentials invalidates nothing at commit;

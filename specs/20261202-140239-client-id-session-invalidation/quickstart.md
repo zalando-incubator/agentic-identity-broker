@@ -47,12 +47,15 @@ go test -tags=integration -count=1 ./tests/integration/migrations/... ./tests/in
 ```
 
 Expected: pass. Migration `054` applies UP, DOWN, and UP on the production chain. DOWN copies each
-invalidation into `refresh_token_expires_at`. The storage tests show that:
+persisted and derived invalidation into `refresh_token_expires_at`. The storage tests show that:
 
-- `UpdateAndInvalidateSessions` invalidates only sessions whose Established Client ID differs.
-- A version conflict rolls back both writes.
-- A refresh that holds the session lock when the update starts is invalidated after it commits.
-- A refresh that starts after the commit sends no provider request.
+- `UpdateWithClientIdentityChange` writes one epoch increment and one history row, and a version
+  conflict writes neither.
+- The Go rule and the SQL projection agree on the shared case table, including the A→B→A revert
+  and the session that was already on B.
+- The update commits while another transaction holds a session row lock, and a locked session read
+  does not lock the service row.
+- A session read after the commit reports the session as unusable.
 
 ## 5. Sessions page (US3.3)
 

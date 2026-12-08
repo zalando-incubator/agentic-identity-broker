@@ -19,7 +19,7 @@ No new token-exchange value is added.
 
 | Situation | Record | Key attributes |
 |---|---|---|
-| Admin update invalidates sessions | `service.thirdparty.provider_updated`, `service.thirdparty.cimd_public_service_updated`, `service.thirdparty.cimd_confidential_service_updated`, or the discovery update record, unchanged | `service_id` and the existing attributes. No session count (Clarification 2026-12-02). |
+| Admin update changes the effective client ID (epoch and history row) | `service.thirdparty.provider_updated`, `service.thirdparty.cimd_public_service_updated`, `service.thirdparty.cimd_confidential_service_updated`, or the discovery update record, unchanged | `service_id` and the existing attributes. No session count (Clarification 2026-12-02). |
 | File client ID differs at release or refresh | `session.oauth2.credential_source_failed` | `service_id`, `operation` (`token_release` or `refresh`), `outcome=failed`, `reason` (`identity_mismatch` or `identity_missing`) |
 | Client-ID file unreadable at release | `session.oauth2.credential_source_failed` | `operation=token_release`, `reason` from the existing closed set |
 | Token exchange for an invalidated session | Existing token-exchange failure record and span status | `detail=credential_identity_changed`, `outcome=reauth_required` |
@@ -29,9 +29,9 @@ Audit records are written after the commit, outside storage transactions (`LOGGI
 ## 3. Spans
 
 The release check runs inside the existing `tokenexchange.get_valid_access_token` span. The file read
-runs inside it without a child span. `UpdateAndInvalidateSessions` reuses
-`storage.update.thirdparty_provider`, and the session `UPDATE` adds no child span. No span gets a new
-attribute.
+runs inside it without a child span. `UpdateWithClientIdentityChange` reuses
+`storage.update.thirdparty_provider`, and the history `INSERT` adds no child span. The derived rule
+runs inside the existing session-read storage spans. No span gets a new attribute.
 
 ## 4. Required tests
 

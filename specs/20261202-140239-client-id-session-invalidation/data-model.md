@@ -2,70 +2,33 @@
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md) | **Research**: [research.md](research.md)
 
-The feature adds no entity and no typed ID. It adds one field and one state to the existing
-`UserSession` aggregate, one pure function to the service model, and one column.
+The feature adds no aggregate and no typed ID. It adds a counter and an append-only change history to
+the service, one recorded value and one persisted state to `UserSession`, and a derived usability
+rule. An Admin client-ID change writes one service row and one history row and never writes a
+session.
 
-## 1. UserSession (existing aggregate, `internal/domain/storage/user_session.go`)
+## 1. ThirdpartyOAuth2ProviderEntity (existing, `internal/domain/model/thirdparty_oauth2_provider.go`)
 
 | Field | Type | Column | Change |
 |---|---|---|---|
-| `UpstreamClientID` | `*id.ClientID` | `upstream_client_id TEXT NULL` | Now set for every new session of every service kind (FR-001). Glossary: **Established Client ID**. Never changed by refresh. Replaced only by a new callback generation. |
-| `ClientIDInvalidatedAt` | `*time.Time` | `client_id_invalidated_at TIMESTAMPTZ NULL` | **New**. Set once when the Established Client ID is superseded. Never cleared except by a new callback generation (FR-010, FR-013). Not exposed in any API response. |
+| `ClientIdentityEpoch` | `int64` | `client_identity_epoch BIGINT NOT NULL DEFAULT 0` | **New**. Read by every adapter read. Written only by `UpdateWithClientIdentityChange`, which increments it. Ignored on input. Never in an API response. |
 
-### Methods
-
-| Method | Rule |
-|---|---|
-| `ClientIDInvalidated() bool` | **New**. `ClientIDInvalidatedAt != nil`. |
-| `RequiresReauthentication() bool` | `true` when client-ID invalidated, refresh rejected, or the access token expired without a refresh token. |
-| `storage.RequiresReauthentication(accessExpiry, refreshRejected, clientIDInvalidated, hasRefreshToken)` | Gains the `clientIDInvalidated` parameter. Metadata projections call it without token blobs. |
-| `CanRefresh() bool` | `false` when client-ID invalidated. Background, on-demand, and sweep refresh never send a provider request for such a session (FR-008, SC-005). |
-| `HasValidAccessToken() bool` | Unchanged. It is never consulted before the invalidation check (SR-004). |
-
-`UserSessionSummary` and `UserSessionDetails` do not change shape. `NewUserSessionSummary` sets
-`requires_reauthentication` and `is_expired` from the extended rule (FR-011).
-
-### Usability states
-
-```mermaid
-stateDiagram-v2
-    [*] --> Usable: callback stores session with Established Client ID
-    Usable --> Usable: refresh (Established Client ID unchanged)
-    Usable --> RefreshRejected: provider invalid_grant
-    Usable --> AccessExpired: access expired, no refresh token
-    Usable --> ClientIDInvalidated: Admin commit with other effective client ID, or file differs at use
-    RefreshRejected --> ClientIDInvalidated: Admin commit with other effective client ID
-    AccessExpired --> ClientIDInvalidated: Admin commit with other effective client ID
-    ClientIDInvalidated --> Usable: new callback generation with current client ID
-    RefreshRejected --> Usable: new callback generation
-    AccessExpired --> Usable: new callback generation
-    Usable --> [*]: terminate
-    RefreshRejected --> [*]: terminate
-    AccessExpired --> [*]: terminate
-    ClientIDInvalidated --> [*]: terminate
-```
-
-`RefreshRejected`, `AccessExpired`, and `ClientIDInvalidated` all report
-`requires_reauthentication: true`. The states are not exclusive: a rejected session can also be
-invalidated. `ClientIDInvalidated` has priority in token-exchange diagnostics.
-
-### Invariants
-
-1. A new session always has a non-empty `UpstreamClientID` (FR-001). `Validate` keeps the existing
-   check that a present value is non-empty. Legacy rows can stay `NULL` (DB-002).
-2. `WithLockedSession` persists `ClientIDInvalidatedAt`. When the callback generation does not
-   change, a stored non-null value is kept even if the callback cleared it.
-3. A new callback generation writes `ClientIDInvalidatedAt = nil`, `RefreshRejectedAt = nil`, and the
-   new `UpstreamClientID` together.
-4. The release path checks `ClientIDInvalidated()` before `DecryptAccessToken` (SR-004).
-
-## 2. ThirdpartyOAuth2ProviderEntity (existing, `internal/domain/model/thirdparty_oauth2_provider.go`)
-
-No field change. One new pure function:
+New value object:
 
 ```go
-// EffectiveClientIDChange reports whether an update from previous to proposed must invalidate
-// sessions at commit, and returns the stored client ID that sessions must match.
+// ClientIdentityChange is one recorded change of a service's effective stored client ID.
+type ClientIdentityChange struct {
+    Epoch     int64       // > 0, unique per service, increases by 1 per change
+    ClientID  id.ClientID // the stored client ID from this epoch on
+    ChangedAt time.Time
+}
+```
+
+New pure function:
+
+```go
+// EffectiveClientIDChange reports whether an update from previous to proposed changes the
+// effective stored client ID at commit, and returns the new stored client ID.
 func EffectiveClientIDChange(previous, proposed *ThirdpartyOAuth2ProviderEntity) (id.ClientID, bool)
 ```
 
@@ -79,61 +42,190 @@ Callers pass entities after source defaulting and after CIMD derivation, so `pro
 the effective stored client ID. Secret, icon, scope, metadata, protected-resource, and discovery
 status changes never affect the result (FR-004).
 
-## 3. Value objects and glossary
+## 2. UserSession (existing aggregate, `internal/domain/storage/user_session.go`)
+
+| Field | Type | Column | Change |
+|---|---|---|---|
+| `UpstreamClientID` | `*id.ClientID` | `upstream_client_id TEXT NULL` | Now set for every new session of every kind (FR-001). Glossary: **Established Client ID**. |
+| `ClientIdentityEpoch` | `int64` | `client_identity_epoch BIGINT NULL` | **New**. The service epoch of the entity that the callback used for the code exchange. Written with every new callback generation. `NULL` on legacy rows reads as 0. |
+| `ClientIDInvalidatedAt` | `*time.Time` | `client_id_invalidated_at TIMESTAMPTZ NULL` | **New**. Persisted by detection at use (file client ID differs or is absent). Cleared only by a new callback generation. |
+| `ClientIdentitySuperseded` | `bool` | — (computed on read) | **New, read-only**. Result of the derived rule (§3) when the repository read the row. Never persisted. |
+| `ServiceClientIdentityEpoch` | `int64` | — (computed on read) | **New, read-only**. The service epoch that the same read saw. Used to detect a stale refresh-flight result. |
+
+### Methods
+
+| Method | Rule |
+|---|---|
+| `ClientIDInvalidated() bool` | **New**. `ClientIdentitySuperseded \|\| ClientIDInvalidatedAt != nil`. |
+| `RequiresReauthentication() bool` | `true` when `ClientIDInvalidated()`, refresh rejected, or the access token expired without a refresh token. |
+| `storage.RequiresReauthentication(accessExpiry, refreshRejected, clientIDInvalidated, hasRefreshToken)` | Gains the `clientIDInvalidated` parameter for metadata projections. |
+| `CanRefresh() bool` | `false` when `ClientIDInvalidated()` (FR-008, SC-005). |
+| `HasValidAccessToken() bool` | Unchanged. Never consulted before the invalidation check (SR-004). |
+
+`UserSessionSummary` and `UserSessionDetails` do not change shape. `NewUserSessionSummary` sets
+`requires_reauthentication` and `is_expired` from the extended rule (FR-011).
+
+## 3. Derived rule: Client-Identity Superseded
+
+```go
+// ClientIdentitySuperseded reports whether a session's Established Client ID is no longer
+// current for its service. changes holds the service's history rows with Epoch > sessionEpoch.
+func ClientIdentitySuperseded(established *id.ClientID, sessionEpoch int64,
+    service ServiceClientIdentity, changes []model.ClientIdentityChange) bool
+```
+
+`ServiceClientIdentity` carries the service's `CredentialSource`, stored `ClientID`,
+`CredentialSourceTransitioned`, and `ClientIdentityEpoch`. The function returns `true` when any rule
+holds:
+
+| Rule | Condition |
+|---|---|
+| (a) | source is `stored`, `established != nil`, and `*established != service.ClientID` |
+| (b) | source is `stored`, `established == nil`, and `service.CredentialSourceTransitioned` |
+| (c) | some change has `Epoch > sessionEpoch` and a `ClientID` that differs from `established` (`nil` differs from every value) |
+
+PostgreSQL projection, used in the session column list and the usability predicates (`s` is
+`user_sessions`):
+
+```sql
+EXISTS (
+  SELECT 1 FROM thirdparty_oauth2_services svc
+  WHERE svc.id = s.service_id
+    AND (
+      (svc.credential_source = 'stored' AND s.upstream_client_id IS NOT NULL
+        AND svc.client_id IS DISTINCT FROM s.upstream_client_id)
+      OR (svc.credential_source = 'stored' AND s.upstream_client_id IS NULL
+        AND svc.credential_source_transitioned)
+      OR EXISTS (
+        SELECT 1 FROM service_client_identity_changes h
+        WHERE h.service_id = s.service_id
+          AND h.epoch > COALESCE(s.client_identity_epoch, 0)
+          AND h.client_id IS DISTINCT FROM s.upstream_client_id)))
+```
+
+The Go function and the SQL expression must agree on one shared table of cases (parity test).
+
+### Worked cases (service changes A→B at epoch 1, then B→A at epoch 2)
+
+| Session | Established | Session epoch | Superseded after epoch 1 | Superseded after epoch 2 |
+|---|---|---|---|---|
+| S1 | A | 0 | yes (a) | yes (c: B at 1) |
+| S2 | B | 0 (on B before the change) | no | yes (a) |
+| S3 | B | 1 (reconnected) | no | yes (a) |
+| S4 | none, stored, not transitioned | 0 | yes (c) | yes (c) |
+| S5 | A | 2 (reconnected after revert) | — | no |
+
+S2 is US1.7. S1 after epoch 2 is US1.8.
+
+### Usability states
+
+```mermaid
+stateDiagram-v2
+    [*] --> Usable: callback stores session with Established Client ID and epoch
+    Usable --> Usable: refresh (identity unchanged)
+    Usable --> RefreshRejected: provider invalid_grant
+    Usable --> AccessExpired: access expired, no refresh token
+    Usable --> ClientIDInvalidated: history departs from Established Client ID, or file differs at use
+    RefreshRejected --> ClientIDInvalidated: history departs from Established Client ID
+    AccessExpired --> ClientIDInvalidated: history departs from Established Client ID
+    ClientIDInvalidated --> Usable: new callback generation with current client ID
+    RefreshRejected --> Usable: new callback generation
+    AccessExpired --> Usable: new callback generation
+    Usable --> [*]: terminate
+    RefreshRejected --> [*]: terminate
+    AccessExpired --> [*]: terminate
+    ClientIDInvalidated --> [*]: terminate
+```
+
+`RefreshRejected`, `AccessExpired`, and `ClientIDInvalidated` all report
+`requires_reauthentication: true`. The states are not exclusive. `ClientIDInvalidated` has priority
+in token-exchange diagnostics. Only a new callback generation leaves `ClientIDInvalidated`, because
+the history is append-only and the new generation gets the current epoch.
+
+### Invariants
+
+1. A new session has a non-empty `UpstreamClientID` and the callback entity's epoch (FR-001).
+2. `WithLockedSession` persists `ClientIDInvalidatedAt` and `ClientIdentityEpoch`. When the callback
+   generation does not change, a stored non-null `ClientIDInvalidatedAt` is kept, and the epoch is
+   not changed.
+3. A new callback generation writes the new `UpstreamClientID`, the new epoch,
+   `ClientIDInvalidatedAt = nil`, and `RefreshRejectedAt = nil` together.
+4. Every repository read fills `ClientIdentitySuperseded` and `ServiceClientIdentityEpoch`.
+5. No session operation locks a service or history row. PostgreSQL uses `FOR UPDATE OF user_sessions`
+   for the locked read.
+6. The release path checks `ClientIDInvalidated()` before `DecryptAccessToken` (SR-004).
+
+## 4. Glossary
 
 | Term | Definition (for `ARCHITECTURE.md` and the root `AGENTS.md` Domain Glossary) |
 |---|---|
-| **Established Client ID** | The non-secret client ID that obtained a UserSession's tokens (`UpstreamClientID`). Recorded for every service kind at authorization. Immutable for the session's life; only a new authorization callback replaces it. |
-| **Client-ID Invalidation** | Durable UserSession state set when the service's effective client ID no longer equals the Established Client ID: at the commit of an Admin update that changes the stored effective client ID, or when the broker reads a different file client ID at use. It blocks release, refresh, and consent use until the user reconnects or terminates the session, and survives a revert of the client ID. |
+| **Established Client ID** | The non-secret client ID that obtained a UserSession's tokens (`UpstreamClientID`). Recorded for every service kind at authorization. Only a new authorization callback replaces it. |
+| **Client Identity Epoch** | Per-service counter that increases by one, with one recorded **Client Identity Change**, each time an Admin update changes the service's effective stored client ID. A session records the epoch under which it was established. |
+| **Client-ID Invalidation** | UserSession state in which its Established Client ID is no longer current: derived from the Client Identity Epoch and change history after an Admin change, or recorded when the broker reads a different file client ID at use. It blocks release, refresh, and consent use until the user reconnects or terminates the session, and survives a revert of the client ID. |
 
-## 4. Persistence
+## 5. Persistence
 
-### Migration `054_user_session_client_id_invalidation` (atomic, Principle IX)
+### Migration `054_client_identity_epoch` (atomic, Principle IX)
 
 Re-check the next unused number before you create the files.
 
 **UP**
 
 ```sql
-ALTER TABLE user_sessions ADD COLUMN client_id_invalidated_at TIMESTAMPTZ NULL;
-COMMENT ON COLUMN user_sessions.client_id_invalidated_at IS
-  'When the established client ID was superseded; cleared only by a new authorization callback.';
+ALTER TABLE thirdparty_oauth2_services
+  ADD COLUMN client_identity_epoch BIGINT NOT NULL DEFAULT 0;
+
+CREATE TABLE service_client_identity_changes (
+  service_id UUID NOT NULL REFERENCES thirdparty_oauth2_services(id) ON DELETE CASCADE,
+  epoch      BIGINT NOT NULL CHECK (epoch > 0),
+  client_id  TEXT NOT NULL CHECK (client_id <> ''),
+  changed_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (service_id, epoch)
+);
+
+ALTER TABLE user_sessions
+  ADD COLUMN client_identity_epoch BIGINT NULL,
+  ADD COLUMN client_id_invalidated_at TIMESTAMPTZ NULL;
 ```
 
-No backfill. No client ID is inferred (DB-002). No index.
+`ADD COLUMN ... DEFAULT 0` is metadata-only in PostgreSQL 11 and later. No backfill. No client ID is
+inferred (DB-002).
 
 **DOWN**
 
 ```sql
-UPDATE user_sessions
-SET refresh_token_expires_at = client_id_invalidated_at
-WHERE client_id_invalidated_at IS NOT NULL AND refresh_token_expires_at IS NULL;
-ALTER TABLE user_sessions DROP COLUMN client_id_invalidated_at;
+UPDATE user_sessions s
+SET refresh_token_expires_at = COALESCE(s.client_id_invalidated_at, now())
+WHERE s.refresh_token_expires_at IS NULL
+  AND (s.client_id_invalidated_at IS NOT NULL OR <superseded expression from §3>);
+DROP TABLE service_client_identity_changes;
+ALTER TABLE user_sessions DROP COLUMN client_identity_epoch, DROP COLUMN client_id_invalidated_at;
+ALTER TABLE thirdparty_oauth2_services DROP COLUMN client_identity_epoch;
 ```
 
-DOWN keeps rollback fail-closed: the previous release treats a folded row as a refresh rejection
-(research §6).
+DOWN keeps rollback fail-closed (research §6). It is a bulk write. Run it in a maintenance window.
 
 ### Adapter changes
 
 | Location | Change |
 |---|---|
-| `userSessionColumns`, `userSessionRecord`, `recordToSession`, insert and upsert | Add `client_id_invalidated_at`. `CreateIfAbsent` and the `Create` upsert write the session's value (`NULL` for a new connection). |
-| `WithLockedSession` `UPDATE` | Write `client_id_invalidated_at`. Keep the locked row's non-null value when `callback_id` is unchanged. |
-| `usableSessionPredicate` | Add `AND client_id_invalidated_at IS NULL`. |
-| `listExpiringSessions*Query` | Add `AND client_id_invalidated_at IS NULL`. |
-| `countSessionsByExpiryQuery` | `refresh_usable` adds `AND client_id_invalidated_at IS NULL`. |
-| Summary projection | Pass `client_id_invalidated_at IS NOT NULL` to `storage.RequiresReauthentication`. |
-| `thirdparty_provider.go` | New `UpdateAndInvalidateSessions`: the existing `Update` transaction plus the session `UPDATE` from research §4, after the service `UPDATE` and before commit. Shares one private implementation with `Update`. |
-| Memory adapter | Same fields, predicates, and merge rule. `UpdateAndInvalidateSessions` under the provider lock and `issuerSessionGate`. |
+| `providerColumns`, provider record and scan | Read `client_identity_epoch`. `Update` never writes it. |
+| Provider `UpdateWithClientIdentityChange` | The existing `Update` transaction plus `client_identity_epoch = client_identity_epoch + 1` in the same `UPDATE` and one history `INSERT` with the returned epoch, before commit. Shares one private implementation with `Update`. Sets `entity.ClientIdentityEpoch`. |
+| `userSessionColumns`, record, `recordToSession` | Add `client_identity_epoch`, `client_id_invalidated_at`, and the two computed values. |
+| Insert, upsert, `CreateIfAbsent` | Write the session's epoch and `client_id_invalidated_at` (`NULL` for a new connection). |
+| `WithLockedSession` | `FOR UPDATE OF user_sessions`. Writes the two persisted columns under invariant 2. |
+| `usableSessionPredicate`, `listExpiringSessions*Query`, `countSessionsByExpiryQuery` (`refresh_usable`), summary projection | Add `client_id_invalidated_at IS NULL AND NOT (<superseded expression>)`. |
+| Memory provider repository | Epoch field, history slice per service, and `UpdateWithClientIdentityChange` under its lock. A read-only snapshot method returns `ServiceClientIdentity` and the changes after an epoch. |
+| Memory session repository | Fill the computed fields on every read from the bound provider's snapshot, read under `provider.mu.RLock` as the issuer guard does. Apply the same predicates and merge rule. |
 
-## 5. Validation rules from requirements
+## 6. Validation rules from requirements
 
 | Rule | Source |
 |---|---|
-| An Admin update invalidates exactly the sessions of that service whose Established Client ID is not the new stored client ID, including `NULL` | FR-002, FR-003, US1.4, US1.7 |
-| A rejected update (validation, `409`, `412`) invalidates nothing: invalidation runs in the same transaction, after every check | FR-004, US1.6 |
-| A stored-to-filesystem transition invalidates nothing at commit | FR-003 |
-| A filesystem release or refresh with a different or absent Established Client ID invalidates | FR-005, US2.5 |
+| An Admin update that changes the effective stored client ID writes one epoch increment and one history row, in its transaction | FR-002, FR-003 |
+| A rejected update (validation, `409`, `412`) writes neither | FR-004, US1.6 |
+| A stored-to-filesystem transition writes neither | FR-003 |
+| Rules (a)–(c) decide which sessions are superseded; sessions already on the new client stay usable | FR-002, US1.4, US1.7, US1.8 |
+| A filesystem release or refresh with a different or absent Established Client ID persists the invalidation on that session only | FR-005, US2.5 |
 | A failed client-ID file read invalidates nothing and releases nothing | FR-006, SR-002 |
-| Sessions of other services, grants, permission sets, and agents are never written | FR-014 |
+| Sessions of other services, grants, permission sets, and agents are never written or affected | FR-014 |
