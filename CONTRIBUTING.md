@@ -110,7 +110,7 @@ plugin (`tools/telemetrylint`) for the coding standards and the `repolint` plugi
 other repository rules. It rebuilds the binary only when `.custom-gcl.yml`, a plugin module, or the Go version changes.
 Plain `golangci-lint run` cannot load `.golangci.yml`, because the configuration enables these plugins.
 Each plugin is a separate Go module. `just lint-plugin-test` runs the analyzer tests of each plugin in `.custom-gcl.yml`.
-To add a plugin module, list it in `.custom-gcl.yml`, `.golangci.yml`, and `.github/dependabot.yml`.
+To add a plugin module, list it in `.custom-gcl.yml`, `.golangci.yml`, `.github/dependabot.yml`, and `scripts/security-scan.sh`.
 The configuration also enables code-quality linters: `bodyclose`, `errorlint`, `exhaustive`, `forcetypeassert`,
 `nilerr`, and `spancheck` for production code, and `testifylint` and `ginkgolinter` for test code.
 `nolintlint` rejects a `//nolint` directive that does not name its linter or does not give its reason on the same line.
