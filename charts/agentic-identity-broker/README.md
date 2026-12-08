@@ -33,7 +33,7 @@ Set `broker.server.admin.publicUrl` (string, default `""`) to the external admin
 URL, for example `https://broker-admin.example.com`. An empty chart value uses
 the broker's default `http://localhost:14000`. Admin `/api` requests must match
 this URL's Host authority; ingress and other reverse proxies must preserve it.
-Forwarded Host headers are not trusted. `/health` probes remain unrestricted.
+Forwarded Host headers are not trusted. The `/health` liveness and `/ready` readiness probes remain unrestricted.
 
 The admin port must only be reachable through an authenticated proxy. Restrict access at deployment level. The optional [scheduled session sweep](#scheduled-session-sweep) calls the admin Service directly unless `sessionSweep.url` points at the proxy; that section describes the trust requirements of each target.
 
@@ -173,7 +173,7 @@ Authorization initiation reads only the client-ID file. Metadata reads resolve n
 
 ### OPA Impersonation Policies
 
-Impersonation rules can select `authorization.type: opa` instead of `cel`. Every OPA rule shares the one engine under `broker.oauth2AuthorizationServer.impersonation.opa`, which the chart copies verbatim (snake_case) like the rest of the `impersonation` block. Its `policy` sets exactly one of `config_file` (an OPA bootstrap file for managed bundles) and `path` (a local bundle directory read once at startup); `startup_timeout` bounds readiness (default `30s`). Each OPA rule sets only `authorization.opa.{package,decision,evaluation_timeout}`. The schema rejects a rule that mixes `cel` and `opa` blocks. See `examples/config/impersonation-opa.yaml`.
+Impersonation rules can select `authorization.type: opa` instead of `cel`. Every OPA rule shares the one engine under `broker.oauth2AuthorizationServer.impersonation.opa`, which the chart copies verbatim (snake_case) like the rest of the `impersonation` block. Its `policy` sets exactly one of `config_file` (an OPA bootstrap file for managed bundles) and `path` (a local bundle directory read once at startup); The engine block is optional while no rule selects OPA, so it can be rolled out before any rule uses it. The readiness probe (`/ready`) fails until the engine admits its first policy revision; `startup_timeout` (default `30s`) bounds that wait, after which the broker exits. Each OPA rule sets only `authorization.opa.{package,decision,evaluation_timeout}`. The schema rejects a rule that mixes `cel` and `opa` blocks. See `examples/config/impersonation-opa.yaml`.
 
 Mount the bootstrap, a local bundle, and a bundle token file with the existing volume inputs; no chart value is added for them, and they share no mount with the trust directory. Each file is read through its own directory: relative Kubernetes `..data` links work, and links that leave the directory fail. A token file mounted from a Secret rotates without a restart; inline bootstrap credentials need a restart.
 

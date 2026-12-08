@@ -270,6 +270,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			By("revoking the agent through a bundle update")
 			j.publish(opaBundleName, "r1", j.governanceData(), "governance.rego")
 			j.boot(j.managed(j.config(governed()), 10*time.Second))
+			Expect(j.probe("/ready")).To(Equal(http.StatusOK))
 			j.expectHumanToken(j.exchange(j.request(j.agent)))
 			admitted := j.countEvents(revisionAdmittedEvent, "impersonation=r2")
 			j.publish(opaBundleName, "r2", opaFixtureData("data_revoked.json"), "governance.rego")
@@ -456,6 +457,11 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 				}
 				Expect(err.Error()).NotTo(ContainSubstring(secret))
 				Expect(j.logs.Raw()).NotTo(ContainSubstring(secret))
+				if j.enduser != nil {
+					By("serving liveness but not readiness until the bound ends startup")
+					Expect(j.probe("/health")).To(Equal(http.StatusOK))
+					Expect(j.probe("/ready")).To(Equal(http.StatusServiceUnavailable))
+				}
 			}
 		})
 
@@ -570,6 +576,21 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			Expect(j.bundles.TotalRequests()).To(BeZero())
 		})
 
+		// Scenario 4.4 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 4)
+		It("runs the shared engine before any rule selects OPA", func() {
+			By("a CEL-only deployment that already configures the engine")
+			j.publish(opaBundleName, "r1", j.governanceData(), "governance.rego")
+			j.boot(j.managed(j.config(j.rule("cel-only").CEL(`client_assertion.sub == "gateway-1"`)), 10*time.Second))
+			Expect(j.probe("/ready")).To(Equal(http.StatusOK))
+			Expect(j.events(revisionAdmittedEvent)).NotTo(BeEmpty())
+
+			By("CEL authorizing without an OPA decision")
+			j.expectHumanToken(j.exchange(j.request(j.agent)))
+			audit := j.lastAudit()
+			Expect(audit).To(HaveKeyWithValue("authorization_engine", "cel"))
+			Expect(audit).NotTo(HaveKey("policy_label"))
+		})
+
 		// Scenario 4.3 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 4)
 		It("fails startup for unknown, conflicting, or missing engine configuration", func() {
 			const rulePrefix = "oauth2_authorization_server.impersonation.rules[0] (governed-inventory): "
@@ -600,11 +621,6 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 				}, rulePrefix + "authorization.opa"},
 				{"OPA rule without the shared engine block", func() *ports.Config {
 					return j.config(governed())
-				}, "oauth2_authorization_server.impersonation.opa"},
-				{"populated engine block without an OPA rule", func() *ports.Config {
-					config := j.config(j.rule("governed-inventory").CEL("true"))
-					config.OAuth2AuthServer.Impersonation.OPA = engineBlock
-					return config
 				}, "oauth2_authorization_server.impersonation.opa"},
 				{"ordinary exchange selecting OPA", func() *ports.Config {
 					config := j.config(j.rule("governed-inventory").CEL("true"))

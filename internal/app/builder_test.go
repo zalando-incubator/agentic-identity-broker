@@ -2098,13 +2098,25 @@ func TestBuilderStartsAndStopsTheImpersonationPolicyEngine(t *testing.T) {
 	app, logs, err := buildTrustAnchorApp(t, opaBuilderConfig(t, "package aib.broker.impersonation\n\nimport rego.v1\n\ndefault result := {\"action\": \"deny\"}\n"))
 	require.NoError(t, err)
 	require.NotNil(t, app)
+	require.NoError(t, app.AwaitStartup(context.Background()))
+	assert.True(t, app.EnduserReady())
 	assert.Len(t, logs.records(t, "impersonation policy loaded from local bundle"), 1)
 	assert.Len(t, logs.records(t, "impersonation policy revision admitted"), 1)
 
-	_, logs, err = buildTrustAnchorApp(t, opaBuilderConfig(t, "package other\n\nimport rego.v1\n\nresult := 1\n"))
+	app, logs, err = buildTrustAnchorApp(t, opaBuilderConfig(t, "package other\n\nimport rego.v1\n\nresult := 1\n"))
+	require.NoError(t, err, "building never waits for the policy")
+	assert.False(t, app.EnduserReady())
+	err = app.AwaitStartup(context.Background())
 	require.ErrorContains(t, err, "oauth2_authorization_server.impersonation.opa.startup_timeout")
 	require.ErrorContains(t, err, "decision_absent for rules[0] (governed)")
 	assert.Len(t, logs.records(t, "impersonation policy not ready"), 1)
+}
+
+func TestEnduserReadyWithoutImpersonation(t *testing.T) {
+	app, _, err := buildTrustAnchorApp(t, trustAnchorTestConfig(newTrustDir(t)))
+	require.NoError(t, err)
+	require.NoError(t, app.AwaitStartup(context.Background()))
+	assert.True(t, app.EnduserReady())
 }
 
 func TestBuilderRejectsOrdinaryExchangeOPA(t *testing.T) {

@@ -196,8 +196,9 @@ func SetupEnduserRoutes(r chi.Router, h *app.EnduserHandlers, cfg EnduserRouteCo
 		}
 	})
 
-	// Reserve the health namespace; Server registers its GET endpoint after route setup.
+	// Reserve the health and readiness namespaces; Server registers their GET endpoints after route setup.
 	r.Route("/health", func(chi.Router) {})
+	r.Route("/ready", func(chi.Router) {})
 
 	// Register SPA handler after reserved namespaces, for static-view GET and HEAD requests.
 	if h.SPA != nil {

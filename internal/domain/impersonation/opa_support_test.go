@@ -131,6 +131,10 @@ type opaHarness struct {
 	verifier *recordingConsentChecker
 	agents   map[id.AgentID]*storage.Agent
 	target   *Target
+	// engine configures the shared engine even when no rule selects OPA.
+	engine bool
+	// decisions records the decision refs the engine was started with; nil when it never started.
+	decisions []ports.ImpersonationPolicyDecisionRef
 }
 
 const opaTestIssuer = "https://idp.example.com"
@@ -201,7 +205,7 @@ func (h *opaHarness) service(rules ...ports.ImpersonationRuleConfig) (*Service, 
 	h.t.Helper()
 	cfg := &ports.ImpersonationConfig{AudiencePrefix: "https://broker/impersonation", Rules: rules}
 	for _, rule := range rules {
-		if rule.Authorization.Type == "opa" {
+		if rule.Authorization.Type == "opa" || h.engine {
 			cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: "/policy"}}
 		}
 	}
@@ -213,7 +217,11 @@ func (h *opaHarness) service(rules ...ports.ImpersonationRuleConfig) (*Service, 
 	}}
 	return NewService(cfg, func(ports.TrustedTokenIssuerConfig) (tokenexchange.JWKSProvider, error) {
 		return configurableJWKSProvider{set: h.keyset}, nil
-	}, agents, h.issuer, 0, nil, h.verifier, "https://broker.example.com", sourceFactory(h.source), "https://broker.example.com")
+	}, agents, h.issuer, 0, nil, h.verifier, "https://broker.example.com",
+		func(_ ports.ImpersonationOPAEngineConfig, decisions []ports.ImpersonationPolicyDecisionRef, _ ports.ImpersonationPolicyAdmission) (ports.ImpersonationPolicySource, error) {
+			h.decisions = append([]ports.ImpersonationPolicyDecisionRef{}, decisions...)
+			return h.source, nil
+		}, "https://broker.example.com")
 }
 
 func (h *opaHarness) mustService(rules ...ports.ImpersonationRuleConfig) *Service {

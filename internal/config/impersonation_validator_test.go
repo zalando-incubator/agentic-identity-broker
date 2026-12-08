@@ -251,6 +251,11 @@ func TestValidateImpersonationOPAEngine(t *testing.T) {
 		cfg.OPA = ports.ImpersonationOPAEngineConfig{}
 		require.NoError(t, validateImpersonationConfig(cfg, servermode.Local, &ports.SecurityConfig{}))
 	})
+	t.Run("a CEL-only configuration may run the engine before any rule selects it", func(t *testing.T) {
+		cfg := validImpersonationConfig()
+		cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{ConfigFile: "/etc/broker/opa/bootstrap.yaml"}}
+		require.NoError(t, validateImpersonationConfig(cfg, servermode.Local, &ports.SecurityConfig{}))
+	})
 
 	const rule = "oauth2_authorization_server.impersonation.rules[0] (internal-gateway).authorization"
 	for name, tc := range map[string]struct {
@@ -264,13 +269,10 @@ func TestValidateImpersonationOPAEngine(t *testing.T) {
 			c.Rules[0].Authorization = ports.ImpersonationAuthorizationConfig{Type: "cel", CEL: ports.CELAuthorizationConfig{Expression: "true"}, OPA: ports.ImpersonationRuleOPADecision{Decision: "result"}}
 		}, rule + ".opa"},
 		"missing engine block": {func(c *ports.ImpersonationConfig) { c.OPA = ports.ImpersonationOPAEngineConfig{} }, "oauth2_authorization_server.impersonation.opa"},
-		"populated engine block without an OPA rule": {func(c *ports.ImpersonationConfig) {
-			c.Rules[0].Authorization = ports.ImpersonationAuthorizationConfig{Type: "cel", CEL: ports.CELAuthorizationConfig{Expression: "true"}}
-		}, "oauth2_authorization_server.impersonation.opa"},
 		"only a startup timeout without an OPA rule": {func(c *ports.ImpersonationConfig) {
 			c.Rules[0].Authorization = ports.ImpersonationAuthorizationConfig{Type: "cel", CEL: ports.CELAuthorizationConfig{Expression: "true"}}
 			c.OPA = ports.ImpersonationOPAEngineConfig{StartupTimeout: time.Second}
-		}, "oauth2_authorization_server.impersonation.opa"},
+		}, "oauth2_authorization_server.impersonation.opa.policy"},
 		"both policy sources": {func(c *ports.ImpersonationConfig) { c.OPA.Policy.Path = "/opt/policy" }, "oauth2_authorization_server.impersonation.opa.policy"},
 		"no policy source": {func(c *ports.ImpersonationConfig) {
 			c.OPA = ports.ImpersonationOPAEngineConfig{StartupTimeout: time.Second}

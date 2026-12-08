@@ -47,8 +47,8 @@ engine settings moved to `impersonation.opa`. It reuses the loader's existing ma
 decode-hook pattern (`rejectNonSequenceSubjectCategoriesHook` in `internal/config/loader.go`): a
 hook keyed on `ImpersonationRuleOPADecision` rejects unknown keys of that map before the typed
 decode drops them. The validator then reports the error under the indexed
-`oauth2_authorization_server.impersonation.rules[<i>] (<name>)` prefix. An absent `impersonation.opa`
-block or `{}` is accepted when no rule selects OPA; a populated block without an OPA rule fails.
+`oauth2_authorization_server.impersonation.rules[<i>] (<name>)` prefix. Without an OPA rule,
+`impersonation.opa` is optional; a configured block is validated and starts the engine.
 
 `AuthorizationConfig` and `OPAAuthorizationConfig` (used by `token_exchange.authorization`) are
 unchanged as declarations, but the loader and ordinary-exchange service construction reject explicit
@@ -124,11 +124,15 @@ type PolicySourceFactory func(cfg ports.ImpersonationOPAEngineConfig,
 ```
 
 - `NewService` appends two trailing parameters, `policySources PolicySourceFactory, publicURL string`;
-  CEL-only callers pass `nil, ""`. A nil factory with an OPA rule fails startup. `NewService` takes
-  no context (`Builder.Build()` has none): with at least one OPA rule it starts one source with
-  every OPA rule's decision reference, then calls `AwaitReady` with
-  `context.WithTimeout(context.Background(), startup_timeout)`; on failure it stops the source and
-  returns the engine error naming the last rejecting rule. With no OPA rule it starts nothing.
+  callers without an engine pass `nil, ""`. A nil factory with a configured engine fails startup.
+  `NewService` takes no context (`Builder.Build()` has none): with a configured engine it starts one
+  source with every OPA rule's decision reference (possibly none) and does not wait. With no engine
+  it starts nothing.
+- `Service.AwaitPolicyEngine(ctx context.Context) error` calls `AwaitReady` with
+  `context.WithTimeout(ctx, startup_timeout)` after the servers serve (`App.AwaitStartup` in the
+  phase-2 server group); on failure it stops the source and returns the engine error naming the
+  last rejecting rule, or the caller's cancellation. `Service.PolicyEngineReady() bool` reports an
+  admitted revision (or no engine) and gates the end-user `/ready` through `App.EnduserReady`.
   `validateRuleInvariants` accepts `type: opa`, and the four OPA defaults (`startup_timeout` 30s,
   `package`, `decision`, `evaluation_timeout` 100ms) are applied here at use.
 - `Service.Close(ctx context.Context) error` stops the source and returns nil when no source runs.

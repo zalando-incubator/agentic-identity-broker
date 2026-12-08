@@ -22,6 +22,7 @@ func samplePolicyInputs() policyInputs {
 		actorClaims:       map[string]any{"sub": "automation-worker", "groups": []any{"ops"}},
 		subjectClaims:     map[string]any{"sub": "alice@example.com", "profile": map[string]any{"dept": "inventory"}},
 		subjectUnverified: false,
+		subjectCategory:   SubjectCategoryHuman,
 		request:           requestContext{GrantType: GrantType, Scope: "read", AgentID: "550e8400-e29b-41d4-a716-446655440000"}.toMap(),
 		http: RequestAttributes{
 			Method: "POST", Path: "/oauth2/token", RawQuery: "", Protocol: "HTTP/1.1",
@@ -65,6 +66,7 @@ func TestBuildPolicyInput(t *testing.T) {
 	assert.Equal(t, []any{"ops"}, context["actor_token"].(map[string]any)["groups"])
 	assert.Equal(t, map[string]any{"dept": "inventory"}, context["subject_token"].(map[string]any)["profile"])
 	assert.Equal(t, false, context["subject_unverified"])
+	assert.Equal(t, "human", context["subject_category"])
 	assert.Equal(t, map[string]any{"resource": "", "grant_type": GrantType, "scope": "read", "agent_id": "550e8400-e29b-41d4-a716-446655440000"}, context["request"])
 	assert.Equal(t, map[string]any{"id": "550e8400-e29b-41d4-a716-446655440000", "canonical_id": "inventory-assistant", "external_id": "inventory-agent"}, context["agent"])
 	for _, reserved := range []string{"principal", "resource", "grant", "permission_sets", "granted_permission_sets", "granted_permission_sets_available", "agent_session_id"} {

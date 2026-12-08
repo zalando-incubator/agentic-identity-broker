@@ -88,8 +88,11 @@ above is not evidence that the full recipe passed; do not change tests or CI to 
 - `impersonation.decision.recorded` records contain `authorization_engine=opa`, `policy_label`, and
   `policy_admission_id` (the deciding snapshot's process-instance UUID/engine sequence), and no
   claim values ([contracts/observability.md](contracts/observability.md)).
-- Initial readiness requires one admitted all-configured-bundle snapshot; a usable first subset
-  followed by a rejected complete candidate never becomes ready.
+- Initial readiness (`GET /ready`) requires one admitted all-configured-bundle snapshot while
+  `GET /health` already answers; a usable first subset followed by a rejected complete candidate
+  never becomes ready, and the broker exits after `startup_timeout`.
+- A CEL-only deployment that configures `impersonation.opa` starts the engine and reports ready
+  after the first admission, while every request keeps its CEL outcome (Scenario 4.4).
 - Cancellation acceptance uses a correlated ended `canceled` evaluation span, no issuance and no
   later-rule authorization; a disconnected client is not expected to receive HTTP 500.
 - Equal or empty manifest labels on two admitted snapshots must still yield different admission

@@ -830,11 +830,12 @@ type ImpersonationConfig struct {
 	OPA ImpersonationOPAEngineConfig `mapstructure:"opa"`
 }
 
-// ImpersonationOPAEngineConfig is oauth2_authorization_server.impersonation.opa. Defaults are
-// applied at use, not by the loader.
+// ImpersonationOPAEngineConfig is oauth2_authorization_server.impersonation.opa. It is required
+// when a rule selects OPA and optional otherwise. Defaults are applied at use, not by the loader.
 type ImpersonationOPAEngineConfig struct {
 	Policy ImpersonationOPAPolicyLocation `mapstructure:"policy"`
-	// StartupTimeout bounds readiness of the first admitted revision (default 30s, 1s-5m).
+	// StartupTimeout bounds the wait for the first admitted revision, during which /ready reports
+	// starting; after it the broker exits (default 30s, 1s-5m).
 	StartupTimeout time.Duration `mapstructure:"startup_timeout"`
 }
 

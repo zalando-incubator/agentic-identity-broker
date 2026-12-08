@@ -294,17 +294,14 @@ func ValidateAuthorization(auth ports.ImpersonationAuthorizationConfig) error {
 }
 
 // ValidateOPAEngine checks the shared OPA engine block on its raw values: it is required when a
-// rule selects OPA and must be absent or empty otherwise. Defaults apply at use. Fields are
-// relative to the engine block.
+// rule selects OPA and optional otherwise, so the engine can run before any rule selects it.
+// Defaults apply at use. Fields are relative to the engine block.
 func ValidateOPAEngine(engine ports.ImpersonationOPAEngineConfig, opaRules bool) error {
-	if !opaRules {
-		if engine != (ports.ImpersonationOPAEngineConfig{}) {
-			return &ConfigFieldError{Expected: `absent or empty when no rule selects authorization.type "opa"`}
+	if engine == (ports.ImpersonationOPAEngineConfig{}) {
+		if opaRules {
+			return &ConfigFieldError{Expected: `present when a rule selects authorization.type "opa"`}
 		}
 		return nil
-	}
-	if engine == (ports.ImpersonationOPAEngineConfig{}) {
-		return &ConfigFieldError{Expected: `present when a rule selects authorization.type "opa"`}
 	}
 	configFile, path := engine.Policy.ConfigFile, engine.Policy.Path
 	if (configFile == "") == (path == "") {

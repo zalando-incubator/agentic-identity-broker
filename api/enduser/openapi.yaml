@@ -36,7 +36,7 @@ info:
 
     ## Authentication
 
-    All API endpoints (except `/health`, `/.well-known/oauth-authorization-server`, and the public `/.well-known/oauth-client/{service-id}` documents) require authentication via:
+    All API endpoints (except `/health`, `/ready`, `/.well-known/oauth-authorization-server`, and the public `/.well-known/oauth-client/{service-id}` documents) require authentication via:
     1. **Pre-authentication**: Reverse proxy (e.g., oauth2-proxy, nginx) validates the user
 
     2. **Principal Header**: Principal extracted from `X-Remote-User` header (configurable)
@@ -143,10 +143,12 @@ paths:
 
         This endpoint does not require authentication and is intended for:
 
-        - Load balancer health checks
-        - Kubernetes liveness/readiness probes
+        - Kubernetes liveness probes
         - Monitoring systems
-        - Service discovery health validation
+
+        It reports liveness: the server answers it while startup work such as admitting the first
+        impersonation policy revision is still pending. Use `/ready` to decide whether to route
+        traffic.
 
         **Status Codes**:
 
@@ -227,6 +229,59 @@ paths:
                     status: unhealthy
                     timestamp: "2025-12-19T10:35:00Z"
                     uptime_seconds: 600
+  /ready:
+    get:
+      summary: Readiness endpoint
+      description: |
+        Reports whether the end-user server should receive traffic. It does not require
+        authentication and is intended for Kubernetes readiness probes and load balancer checks.
+
+        The response matches `/health`, except that a healthy server reports `starting` until
+        startup work that finishes after the server begins serving is done. When an
+        `impersonation.opa` engine is configured, that work is the first admitted policy revision.
+        If it is not admitted within `impersonation.opa.startup_timeout`, the broker exits.
+
+        **Status Codes**:
+
+        - `200 OK`: Server is ready for traffic
+        - `503 Service Unavailable`: Server is starting, shutting down, or unhealthy
+      operationId: getReady
+      tags:
+        - Health
+      security: []
+      responses:
+        "200":
+          description: Server is ready for traffic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              examples:
+                ready:
+                  summary: Ready server
+                  value:
+                    status: healthy
+                    timestamp: "2026-12-08T10:30:00Z"
+                    uptime_seconds: 3600
+        "503":
+          description: Server is not ready (starting, shutting down, or unhealthy)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              examples:
+                awaitingPolicy:
+                  summary: Server serving but awaiting the first admitted impersonation policy revision
+                  value:
+                    status: starting
+                    timestamp: "2026-12-08T10:25:00Z"
+                    uptime_seconds: 4
+                shutting_down:
+                  summary: Server shutting down gracefully
+                  value:
+                    status: shutting_down
+                    timestamp: "2026-12-08T11:30:00Z"
+                    uptime_seconds: 7200
   /api/me:
     get:
       summary: Get current user information

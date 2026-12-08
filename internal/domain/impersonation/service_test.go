@@ -820,12 +820,14 @@ func TestImpersonate_VerificationReuseRespectsRuleTrust(t *testing.T) {
 	}
 }
 
-func TestNewServiceStartsTheSharedEngineOnlyForOPARules(t *testing.T) {
+func TestNewServiceStartsTheSharedEngineWithoutWaiting(t *testing.T) {
 	h := newOPAHarness(t)
 	var engine ports.ImpersonationOPAEngineConfig
 	var refs []ports.ImpersonationPolicyDecisionRef
 	var deadline time.Duration
+	awaited := false
 	h.source.ready = func(ctx context.Context) error {
+		awaited = true
 		at, ok := ctx.Deadline()
 		require.True(t, ok)
 		deadline = time.Until(at)
@@ -841,7 +843,9 @@ func TestNewServiceStartsTheSharedEngineOnlyForOPARules(t *testing.T) {
 			return h.source, nil
 		}, "https://broker.example.com")
 	require.NoError(t, err)
+	assert.False(t, awaited, "building the service never waits for a revision")
 
+	require.NoError(t, svc.AwaitPolicyEngine(context.Background()))
 	assert.Equal(t, 30*time.Second, engine.StartupTimeout, "startup_timeout defaults at use")
 	assert.InDelta(t, (30 * time.Second).Seconds(), deadline.Seconds(), 1)
 	assert.Equal(t, []ports.ImpersonationPolicyDecisionRef{{
@@ -853,20 +857,61 @@ func TestNewServiceStartsTheSharedEngineOnlyForOPARules(t *testing.T) {
 
 	celOnly := newOPAHarness(t)
 	svc = celOnly.mustService(celRule("cel", "true"))
+	require.NoError(t, svc.AwaitPolicyEngine(context.Background()), "nothing to wait for without an engine")
+	assert.True(t, svc.PolicyEngineReady())
 	require.NoError(t, svc.Close(context.Background()), "Close is a no-op without an engine")
 	assert.Zero(t, celOnly.source.stopped.Load())
 }
 
-func TestNewServiceFailsAndStopsTheEngineWhenNotReady(t *testing.T) {
+func TestPolicyEngineReadyAfterTheFirstAdmittedRevision(t *testing.T) {
+	h := newOPAHarness(t)
+	h.source.current.Store(nil)
+	svc := h.mustService(opaRule("governed"))
+	assert.False(t, svc.PolicyEngineReady())
+	h.source.set(allowingRevision("bundle=r1", "instance-1"))
+	assert.True(t, svc.PolicyEngineReady())
+}
+
+func TestTheEngineRunsWithoutAnOPARule(t *testing.T) {
+	h := newOPAHarness(t)
+	h.source.current.Store(nil)
+	h.engine = true
+	svc := h.mustService(celRule("cel", "true"))
+	require.NotNil(t, h.decisions, "the engine starts")
+	assert.Empty(t, h.decisions)
+	assert.False(t, svc.PolicyEngineReady(), "readiness still waits for the first admitted revision")
+
+	outcome, err := svc.Impersonate(context.Background(), h.request(h.signed("alice@example.com", nil)), h.target)
+	require.NoError(t, err, "a CEL rule never depends on the engine")
+	require.NotNil(t, outcome.Response)
+	require.NoError(t, svc.Close(context.Background()))
+	assert.Equal(t, int32(1), h.source.stopped.Load())
+}
+
+func TestAwaitPolicyEngineFailsAndStopsTheEngineWhenNotReady(t *testing.T) {
 	h := newOPAHarness(t)
 	h.source.ready = func(context.Context) error {
 		return &ports.ImpersonationPolicyNotReadyError{Reason: "decision_absent", Rule: "second"}
 	}
-	_, err := h.service(opaRule("first"), opaRule("second"))
+	svc, err := h.service(opaRule("first"), opaRule("second"))
+	require.NoError(t, err)
+	err = svc.AwaitPolicyEngine(context.Background())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "oauth2_authorization_server.impersonation.opa.startup_timeout: no admissible policy revision within 30s")
 	assert.Contains(t, err.Error(), "last rejection: decision_absent for rules[1] (second)")
 	assert.Equal(t, int32(1), h.source.stopped.Load())
+}
+
+func TestAwaitPolicyEngineReturnsTheCallerCancellation(t *testing.T) {
+	h := newOPAHarness(t)
+	h.source.ready = func(ctx context.Context) error {
+		<-ctx.Done()
+		return &ports.ImpersonationPolicyNotReadyError{}
+	}
+	svc := h.mustService(opaRule("governed"))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.ErrorIs(t, svc.AwaitPolicyEngine(ctx), context.Canceled, "shutdown during startup is not a startup failure")
 }
 
 func TestNewServiceRequiresAnEngineForOPARules(t *testing.T) {
@@ -880,7 +925,7 @@ func TestNewServiceRequiresAnEngineForOPARules(t *testing.T) {
 
 	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: "/policy"}}
 	_, err = NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", nil, "https://broker.example.com")
-	require.ErrorContains(t, err, "no policy engine is available", "a nil factory with an OPA rule fails closed")
+	require.ErrorContains(t, err, "no policy engine is available", "a nil factory with an engine fails closed")
 
 	_, err = NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com",
 		func(ports.ImpersonationOPAEngineConfig, []ports.ImpersonationPolicyDecisionRef, ports.ImpersonationPolicyAdmission) (ports.ImpersonationPolicySource, error) {
@@ -889,8 +934,9 @@ func TestNewServiceRequiresAnEngineForOPARules(t *testing.T) {
 	require.ErrorIs(t, err, assert.AnError)
 
 	empty := &fakePolicySource{}
-	_, err = NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", sourceFactory(empty), "https://broker.example.com")
-	require.ErrorContains(t, err, "no admitted policy revision", "readiness without a revision fails closed")
+	svc, err := NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", sourceFactory(empty), "https://broker.example.com")
+	require.NoError(t, err)
+	require.ErrorContains(t, svc.AwaitPolicyEngine(context.Background()), "no admitted policy revision", "readiness without a revision fails closed")
 	assert.Equal(t, int32(1), empty.stopped.Load())
 }
 

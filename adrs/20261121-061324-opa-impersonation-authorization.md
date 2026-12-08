@@ -74,7 +74,12 @@ ADR `028-opa-extproc-authorization` governs the separate ExtProc service and is 
    UUID plus an increasing engine sequence identifier, copied to deciding audits and the admission log;
    empty/reused manifest labels are not identity. Readiness requires SDK readiness and that same
    admitted complete snapshot, never historical bundle activation plus a subset candidate. There
-   is no broker-enforced maximum revision age.
+   is no broker-enforced maximum revision age. The HTTP servers bind and serve liveness (`/health`)
+   before the first admission. Only the end-user readiness endpoint (`/ready`) waits for it, and
+   the broker exits when `impersonation.opa.startup_timeout` elapses first, so a slow bundle
+   service does not trip liveness restarts. The engine block is required when a rule selects
+   OPA and optional otherwise. A configured engine always starts and gates readiness, even with
+   no OPA rule, so operators can roll out bundle distribution before any rule selects OPA.
 4. **No policy-time networking.** Candidate revisions compile without any built-in that OPA marks
    nondeterministic, except `time.now_ns` and `io.jwt.decode_verify`, which only read the clock. In
    OPA v1.21.4 this removes `http.send`, `net.lookup_ip_addr`, `opa.runtime`, `rand.intn`,
@@ -117,7 +122,9 @@ ADR `028-opa-extproc-authorization` governs the separate ExtProc service and is 
    omitted. Governance examples key by `external_id` with no UUID fallback. Callers and bundles
    cannot override the mapping; routing/minted identity remains UUID. The input carries
    `type: "impersonation"`, and ExtProc grant-context members are reserved and absent, because
-   OPA runs before human delegation.
+   OPA runs before human delegation. `context.subject_category` carries the broker's final
+   `human` or `agent` classification, so policies do not re-derive it. Agent labels are not in
+   the input; `20261204-153127-agent-label-token-claims` limits them to token-claims CEL.
 9. **Envelope consistency without binary coupling.** Keep the domain builder; shared request/input
    vectors under `tests/testdata/opa-envoy-input/` are tested by broker and ExtProc for supported
    common Envoy fields, with broker credential/body exclusions asserted separately. Production

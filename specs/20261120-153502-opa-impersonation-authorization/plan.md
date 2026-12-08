@@ -43,14 +43,15 @@ rule names only its decision (`package`, `decision`, `evaluation_timeout`).
   reserved and absent. `allow`/`deny` map to match/non-match; failures map internally to terminal
   `server_error` with new diagnostics (HTTP 500 for connected callers).
   ([contracts/policy-input-decision.md](contracts/policy-input-decision.md))
-- **Startup is bounded.** A new `impersonation.opa.startup_timeout` (default `30s`) bounds readiness;
-  without an admitted snapshot containing every configured bundle the broker does not start.
+- **Startup is bounded.** A new `impersonation.opa.startup_timeout` (default `30s`) bounds readiness.
+  The servers bind and serve `/health` first; the end-user `/ready` reports `starting` until an
+  admitted snapshot contains every configured bundle, and the broker exits after the bound.
   Completeness is read from that same snapshot, not combined from historical activations.
 - **Defaults apply at use.** All four OPA defaults (`startup_timeout`, `package`, `decision`,
   `evaluation_timeout`) are applied in the domain or adapter at use, as the CEL
   `defaultEvaluationTimeout` is, never as loader or Viper defaults. The empty-block check runs on
-  the raw configured values, so CEL-only deployments stay valid: an absent block or `{}` is
-  accepted when no rule selects OPA, and any populated key fails.
+  the raw configured values, so CEL-only deployments stay valid: without an OPA rule the block is
+  optional, and a configured engine still starts and gates readiness (2026-12-08 session).
 - **Bundle downloads are observable.** In managed mode a listener registered with OPA's bundle
   plugin (`bundle.Plugin.Register`) feeds a per-bundle download counter, a download-age gauge, and a
   rate-limited download-failure log, so a failing bundle service is visible although it builds no
@@ -126,7 +127,7 @@ No NEEDS CLARIFICATION remains; [research.md](research.md) resolves every open d
 - [x] **Zalando Guidelines**: No new resource or field; the OpenAPI change is descriptive.
 - [x] **End-User Docs**: `docs/api/enduser-api.md`, `docs/reference/token-exchange.md`, `docs/configuration.md`, and an OPA impersonation section with equivalent CEL/Rego examples in `docs/reference/token-exchange.md` (FR-011).
 - [x] **Migration Testing**: N/A.
-- [x] **Hexagonal Architecture (VI)**: New port `ports.ImpersonationPolicySource`; `impersonation.NewService` appends two trailing parameters, `policySources PolicySourceFactory, publicURL string` (`nil, ""` is valid when no rule selects OPA), takes no context, and waits with `AwaitReady(context.WithTimeout(context.Background(), startup_timeout))`; `Service.Close(ctx context.Context) error`; the handler sets `req.HTTP` after `impersonation.ParseRequest`; the `authorization` seam and `internal/fscontain` API are declared in [internal contracts § 3 and § 6](contracts/internal-contracts.md); adapter in `internal/adapters/policy/opa/`; binding rules and admission in the domain; handler only passes transport facts.
+- [x] **Hexagonal Architecture (VI)**: New port `ports.ImpersonationPolicySource`; `impersonation.NewService` appends two trailing parameters, `policySources PolicySourceFactory, publicURL string` (`nil, ""` is valid when no engine is configured), takes no context, and starts the engine without waiting; `Service.AwaitPolicyEngine(ctx)` waits with `AwaitReady(context.WithTimeout(ctx, startup_timeout))` after the servers serve, and `Service.PolicyEngineReady` gates `/ready`; `Service.Close(ctx context.Context) error`; the handler sets `req.HTTP` after `impersonation.ParseRequest`; the `authorization` seam and `internal/fscontain` API are declared in [internal contracts § 3 and § 6](contracts/internal-contracts.md); adapter in `internal/adapters/policy/opa/`; binding rules and admission in the domain; handler only passes transport facts.
 - [x] **Persistence Patterns (IX)**: N/A.
 - [x] **Configuration (VII)**: Broker-only keys under `internal/ports/config.go`; validator, docs, examples, and Helm schema updated together.
 - [x] **TDD (VIII)**: Unit and E2E tests precede each implementation task.
@@ -321,6 +322,7 @@ and one `It` per scenario.
 | US4 Scenario 4.1 | same file | `It("lets a later CEL rule authorize after an explicit OPA deny")` |
 | US4 Scenario 4.2 | same file | `It("keeps CEL-only deployments unchanged without OPA configuration")` |
 | US4 Scenario 4.3 | same file | `It("fails startup for unknown, conflicting, or missing engine configuration")` |
+| US4 Scenario 4.4 | same file | `It("runs the shared engine before any rule selects OPA")` |
 
 **Red Phase Requirements**: Tests compile against the new configuration types and assert real HTTP
 status codes, OAuth error bodies, decoded token claims, startup errors, and captured log records. No

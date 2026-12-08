@@ -965,7 +965,7 @@
                 "opa": {
                   "type": "object",
                   "additionalProperties": false,
-                  "description": "Shared OPA engine for every rule with authorization.type 'opa'. Required when a rule selects OPA; absent or empty otherwise.",
+                  "description": "Shared OPA engine for every rule with authorization.type 'opa'. Required when a rule selects OPA; optional otherwise, so it can start before any rule uses it.",
                   "properties": {
                     "policy": {
                       "type": "object",

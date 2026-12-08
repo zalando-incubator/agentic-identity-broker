@@ -142,9 +142,27 @@ type App struct {
 	jwksPublisherHealth ports.JWKSPublisherHealthPort
 	keyFileHealth       []ports.JWKSHealthPort
 
+	impersonationPolicy *impersonation.Service
+
 	// Shutdown must be called on graceful shutdown to release background resources
 	// (e.g. permission-set eviction and OAuth2 expired-record cleanup).
 	Shutdown func(context.Context) error
+}
+
+// AwaitStartup completes the startup steps that run once the servers serve: it waits up to
+// startup_timeout for the impersonation policy engine's first admitted revision. An error means
+// startup failed and the broker must stop.
+func (a *App) AwaitStartup(ctx context.Context) error {
+	if a == nil || a.impersonationPolicy == nil {
+		return nil
+	}
+	return a.impersonationPolicy.AwaitPolicyEngine(ctx)
+}
+
+// EnduserReady reports whether the end-user server may receive traffic: the impersonation policy
+// engine, when configured, has admitted its first revision.
+func (a *App) EnduserReady() bool {
+	return a == nil || a.impersonationPolicy == nil || a.impersonationPolicy.PolicyEngineReady()
 }
 
 // EnduserHealthComponents returns optional component-level health for the public /health endpoint.
@@ -1349,6 +1367,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			svc.WithServiceScopes(serviceScopes, serviceScopeEvaluator)
 		}
 		app.chainShutdown(svc.Close)
+		app.impersonationPolicy = svc
 		impersonationService = svc
 		b.logger.Info("oauth2 impersonation enabled", "audience_prefix", impCfg.AudiencePrefix, "rules", len(impCfg.Rules))
 	}

@@ -33,6 +33,9 @@ type Service struct {
 	serviceEvaluator *servicescope.Evaluator
 	logger           *slog.Logger
 	policies         ports.ImpersonationPolicySource
+	opaRules         bool
+	startupTimeout   time.Duration
+	ruleIndex        map[string]int
 	publicURL        *url.URL
 }
 
@@ -102,9 +105,9 @@ const (
 	defaultStartupTimeout = 30 * time.Second
 )
 
-// startPolicyEngine starts the shared OPA engine when at least one rule selects OPA and waits
-// for its first admitted revision within startup_timeout. With no OPA rule nothing starts, and a
-// populated engine block fails.
+// startPolicyEngine starts the shared OPA engine when its block is configured, whether or not a
+// rule selects OPA yet, so the engine can be rolled out before any rule depends on it. It never
+// waits: AwaitPolicyEngine bounds the first admission once the servers serve.
 func (s *Service) startPolicyEngine(cfg *ports.ImpersonationConfig, policySources PolicySourceFactory, publicURL string) error {
 	var decisions []ports.ImpersonationPolicyDecisionRef
 	var names []string
@@ -120,7 +123,7 @@ func (s *Service) startPolicyEngine(cfg *ports.ImpersonationConfig, policySource
 	if err := ValidateOPAEngine(engine, len(decisions) > 0); err != nil {
 		return under(opaEngineField, err)
 	}
-	if len(decisions) == 0 {
+	if engine == (ports.ImpersonationOPAEngineConfig{}) {
 		return nil
 	}
 	if engine.StartupTimeout == 0 {
@@ -139,27 +142,51 @@ func (s *Service) startPolicyEngine(cfg *ports.ImpersonationConfig, policySource
 	if err != nil {
 		return fmt.Errorf("%s: %w", opaEngineField, err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), engine.StartupTimeout)
-	defer cancel()
-	if err := source.AwaitReady(ctx); err != nil {
-		source.Stop(context.Background())
-		var notReady *ports.ImpersonationPolicyNotReadyError
-		if errors.As(err, &notReady) && notReady.Reason != "" {
-			rule := ""
-			if notReady.Rule != "" {
-				rule = fmt.Sprintf(" for rules[%d] (%s)", index[notReady.Rule], notReady.Rule)
-			}
-			return fmt.Errorf("%s.startup_timeout: no admissible policy revision within %s (last rejection: %s%s)",
-				opaEngineField, engine.StartupTimeout, notReady.Reason, rule)
-		}
-		return fmt.Errorf("%s.startup_timeout: no admissible policy revision within %s", opaEngineField, engine.StartupTimeout)
-	}
-	if source.Current() == nil {
-		source.Stop(context.Background())
-		return fmt.Errorf("%s: no admitted policy revision", opaEngineField)
-	}
 	s.policies = source
+	s.opaRules = len(decisions) > 0
+	s.startupTimeout = engine.StartupTimeout
+	s.ruleIndex = index
 	return nil
+}
+
+// AwaitPolicyEngine waits up to startup_timeout for the engine's first admitted revision. A
+// failure stops the engine and fails startup; a caller cancellation returns its error.
+func (s *Service) AwaitPolicyEngine(ctx context.Context) error {
+	if s.policies == nil {
+		return nil
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, s.startupTimeout)
+	defer cancel()
+	err := s.policies.AwaitReady(waitCtx)
+	if err == nil && s.policies.Current() == nil {
+		err = errors.New("no admitted policy revision")
+	}
+	if err == nil {
+		return nil
+	}
+	s.policies.Stop(context.Background())
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var notReady *ports.ImpersonationPolicyNotReadyError
+	if errors.As(err, &notReady) {
+		if notReady.Reason == "" {
+			return fmt.Errorf("%s.startup_timeout: no admissible policy revision within %s", opaEngineField, s.startupTimeout)
+		}
+		rule := ""
+		if notReady.Rule != "" {
+			rule = fmt.Sprintf(" for rules[%d] (%s)", s.ruleIndex[notReady.Rule], notReady.Rule)
+		}
+		return fmt.Errorf("%s.startup_timeout: no admissible policy revision within %s (last rejection: %s%s)",
+			opaEngineField, s.startupTimeout, notReady.Reason, rule)
+	}
+	return fmt.Errorf("%s: %w", opaEngineField, err)
+}
+
+// PolicyEngineReady reports whether impersonation can serve: true without an engine, and with
+// one only once a revision has been admitted.
+func (s *Service) PolicyEngineReady() bool {
+	return s.policies == nil || s.policies.Current() != nil
 }
 
 // Close stops the shared OPA engine. It is safe to call when no engine runs and more than once.
@@ -219,7 +246,7 @@ func (s *Service) Impersonate(ctx context.Context, req *Request, target *Target)
 
 	// Every OPA rule of this request decides on the same revision, read once before the first rule.
 	var revision ports.ImpersonationPolicyRevision
-	if s.policies != nil {
+	if s.opaRules {
 		revision = s.policies.Current()
 		if revision == nil {
 			err := serverError("impersonation policy is unavailable").
@@ -404,6 +431,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 		actorClaims:       actorClaims,
 		subjectClaims:     subjectClaims,
 		subjectUnverified: subjectUnverified,
+		subjectCategory:   res.category,
 		request:           request.toMap(),
 		http:              req.HTTP,
 		agent:             agent,

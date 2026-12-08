@@ -30,9 +30,11 @@ type authorization interface {
 type policyInputs struct {
 	clientClaims, actorClaims, subjectClaims map[string]any
 	subjectUnverified                        bool
-	request                                  map[string]any
-	http                                     RequestAttributes
-	agent                                    *AgentContext
+	// subjectCategory is the final classification; only the OPA input carries it.
+	subjectCategory SubjectCategory
+	request         map[string]any
+	http            RequestAttributes
+	agent           *AgentContext
 }
 
 // Authorization engine values, recorded as the audit authorization_engine.

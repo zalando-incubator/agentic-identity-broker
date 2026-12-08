@@ -82,16 +82,17 @@ oauth2_authorization_server:
   impersonation:
     audience_prefix: "https://broker.example.com/impersonation"
 
-    # The one OPA engine shared by every OPA rule. Required when a rule selects OPA; when none
-    # does, omit it (or leave it {}).
+    # The one OPA engine shared by every OPA rule. Required when a rule selects OPA. Without an
+    # OPA rule it is optional; when configured it still starts, so the engine can be rolled out
+    # before any rule selects it.
     opa:
       policy:
         # Exactly one of config_file (managed bundles) and path (local bundle directory).
         # Both are absolute and are read through the file's own directory.
         config_file: "/etc/agentic-identity-broker/opa/bootstrap.yaml"
         # path: "/etc/agentic-identity-broker/opa/impersonation-bundle"
-      # Startup waits until a revision containing every configured bundle is admitted
-      # (default 30s, range 1s-5m); otherwise the broker does not start.
+      # /ready reports "starting" until a revision containing every configured bundle is admitted
+      # (default 30s, range 1s-5m); after the bound the broker exits. /health is served at once.
       startup_timeout: "30s"
 
     rules:

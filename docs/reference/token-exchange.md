@@ -623,6 +623,7 @@ and `scheme` from `server.enduser.public_url`), `version`, `parsed_path`, `parse
 | --- | --- |
 | `client_assertion`, `actor_token`, `subject_token` | The validated claims, the same maps as the CEL variables. An unsigned subject's claims are caller-asserted |
 | `subject_unverified` | `true` only for `verification: none` |
+| `subject_category` | `"human"` or `"agent"`: `"agent"` for a subject equal to the target Agent, otherwise `"human"`. Rule eligibility (`allowed_subject_categories`) is enforced before evaluation. CEL has no such variable |
 | `request` | `resource` (always `""`), `grant_type`, `scope`, `agent_id`, as the CEL `request` |
 | `agent` | The resolved target Agent: `id`, and `canonical_id` and `external_id` when set (omitted otherwise) |
 

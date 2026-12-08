@@ -1,5 +1,6 @@
 # Scenario 2.1: the policy sees Envoy-compatible HTTP fields and the same context as the CEL
-# activation, with JSON value types preserved. data.expected holds per-test values.
+# activation, with JSON value types preserved, plus the broker's subject_category. data.expected
+# holds per-test values.
 package company.impersonation
 
 import rego.v1
@@ -36,6 +37,7 @@ envelope if {
 context_parity if {
 	c := input.context
 	c.subject_unverified == false
+	c.subject_category == "human"
 	c.client_assertion.sub == "gateway-1"
 	c.client_assertion.tenant_level == 3
 	is_number(c.client_assertion.tenant_level)

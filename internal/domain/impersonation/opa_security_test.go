@@ -27,6 +27,7 @@ func TestOPAUnsignedHumanMintsTheExtractedEmail(t *testing.T) {
 	assert.Equal(t, SubjectCategoryHuman, outcome.Audit.SubjectCategory)
 	assert.Equal(t, 1, h.verifier.calls, "an unsigned human still needs delegation")
 	assert.Equal(t, true, rev.lastInput("chat")["context"].(map[string]any)["subject_unverified"])
+	assert.Equal(t, "human", rev.lastInput("chat")["context"].(map[string]any)["subject_category"])
 
 	denied := newOPAHarness(t)
 	denied.source.set(decidingRevision("r", func(string) (ports.ImpersonationPolicyAction, error) { return ports.ImpersonationPolicyDeny, nil }))
@@ -38,12 +39,15 @@ func TestOPAUnsignedHumanMintsTheExtractedEmail(t *testing.T) {
 
 func TestOPAUnsignedExactTargetIsAgentCategory(t *testing.T) {
 	h := newOPAHarness(t)
+	rev := allowingRevision("bundle=r1", "instance-1")
+	h.source.set(rev)
 	svc := h.mustService(unverified(opaRule("chat", "agent")))
 	outcome, err := svc.Impersonate(context.Background(), h.request(unsignedSubjectJWT(t, map[string]any{"sub": h.target.Agent.ID.String()})), h.target)
 	require.NoError(t, err)
 	assert.Equal(t, SubjectCategoryAgent, outcome.Audit.SubjectCategory)
 	assert.Equal(t, h.target.Agent.ID.String(), h.issuer.input.Subject)
 	assert.Zero(t, h.verifier.calls)
+	assert.Equal(t, "agent", rev.lastInput("chat")["context"].(map[string]any)["subject_category"], "the policy sees the final category")
 }
 
 func TestOPACrossAgentSubjectsAreRejected(t *testing.T) {

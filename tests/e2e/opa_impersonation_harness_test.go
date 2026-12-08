@@ -175,12 +175,13 @@ func (j *opaImpersonation) publish(bundleName, revision string, data map[string]
 	Expect(j.bundles.Publish(bundleName, helpers.OPABundle{Modules: files, Data: data, Revision: revision})).To(Succeed())
 }
 
-// build starts the broker. It returns the BuildApp error so startup scenarios can assert it.
+// build starts the broker. It returns the BuildApp or startup error so startup scenarios can assert it.
 func (j *opaImpersonation) build(config *ports.Config) error {
 	return j.buildWith(config, nil)
 }
 
 func (j *opaImpersonation) buildWith(config *ports.Config, tp *sdktrace.TracerProvider) error {
+	j.enduser = nil
 	factory := bootstrap.NewServerFactory(config, j.logger)
 	var err error
 	var application *app.App
@@ -205,7 +206,8 @@ func (j *opaImpersonation) buildWith(config *ports.Config, tp *sdktrace.TracerPr
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(j.enduser.Close)
 	Expect(helpers.ProvisionSigningKey(j.admin.BaseURL())).To(Succeed())
-	return nil
+	// The servers already serve, as in production, while the first policy revision is admitted.
+	return application.AwaitStartup(context.Background())
 }
 
 func (j *opaImpersonation) boot(config *ports.Config) {
@@ -277,6 +279,14 @@ func (j *opaImpersonation) exchangeWithHeaders(form url.Values, headers http.Hea
 }
 
 // status returns only the status of an exchange, for Eventually.
+// probe returns the status of a public end-user health endpoint.
+func (j *opaImpersonation) probe(path string) int {
+	response, err := http.Get(j.enduser.BaseURL() + path)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(response.Body.Close()).To(Succeed())
+	return response.StatusCode
+}
+
 func (j *opaImpersonation) status(form func() url.Values) func() int {
 	return func() int {
 		status, _ := j.exchange(form())

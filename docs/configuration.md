@@ -1785,7 +1785,7 @@ token_exchange:
 | `impersonation.rules[].authorization.opa.evaluation_timeout` | duration | `100ms` | `10ms`–`5s` | No | Per-decision OPA timeout. Timeouts are terminal `500 server_error`. |
 | `impersonation.opa.policy.config_file` | path | — | Absolute path | One of `config_file` and `path` when a rule selects `opa` | Managed mode: the OPA bootstrap file. See [OPA impersonation policies](#opa-impersonation-policies). |
 | `impersonation.opa.policy.path` | path | — | Absolute path | One of `config_file` and `path` when a rule selects `opa` | Local mode: a bundle directory read once at startup. |
-| `impersonation.opa.startup_timeout` | duration | `30s` | `1s`–`5m` | No | Bound for the first admitted policy revision; otherwise the broker does not start. |
+| `impersonation.opa.startup_timeout` | duration | `30s` | `1s`–`5m` | No | Bound for the first admitted policy revision. Until then `/ready` reports `starting`; after it the broker exits. |
 
 **Startup validation:** Each failure returns a `ConfigError` with an indexed field path. For
 example: `oauth2_authorization_server.impersonation.rules[1].trusted_issuers[0].allowed_algorithms`.
@@ -1807,7 +1807,8 @@ example: `oauth2_authorization_server.impersonation.rules[1].trusted_issuers[0].
   `authorization.opa` accepts only `package`, `decision`, and `evaluation_timeout`; any other
   key, including `policy_url`, `policy_path`, `policy`, and `startup_timeout`, fails startup
   naming `rules[<i>] (<name>)` and the key. `impersonation.opa` is required when a rule selects
-  `opa`, and must be absent or empty otherwise.
+  `opa`. Without an OPA rule it is optional: a configured engine still starts and admits
+  revisions, so the engine can be rolled out before any rule selects it.
 - **CR-005a:** Unverified subject mode is disabled unless a rule declares
   `verification: none`. On a CEL rule the authorization predicate must reference
   `subject_token`, checked at startup, and the broker issues a caller-provided email only when
@@ -1894,9 +1895,10 @@ token endpoint and the AWS, GCP and Azure metadata or STS endpoints) are not tra
 `revision` becomes the `policy_label` label (`local=<revision>`). Nothing is polled; policy
 and data change only on restart. Use managed mode for live governance updates.
 
-**Readiness.** The broker starts only after it admits a revision that contains every configured
-bundle and defines every OPA rule's decision rule, within `startup_timeout`. A failure names the
-field and the last rejection, for example
+**Readiness.** The broker serves `/health` (liveness) immediately, but `/ready` reports
+`starting` until the engine admits a revision that contains every configured bundle and defines
+every OPA rule's decision rule. If that takes longer than `startup_timeout`, the broker exits.
+The error names the field and the last rejection, for example
 `oauth2_authorization_server.impersonation.opa.startup_timeout: no admissible policy revision
 within 30s (last rejection: decision_absent for rules[0] (governed-inventory))`. Diagnostics use
 the reason classes `unreadable`, `invalid_document`, `unsupported_key`, `no_bundles`,

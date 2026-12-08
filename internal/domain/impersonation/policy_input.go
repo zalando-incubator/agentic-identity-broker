@@ -76,6 +76,7 @@ func buildPolicyInput(in policyInputs, publicURL *url.URL) (ports.ImpersonationP
 		celSubjectToken:      orEmptyMap(in.subjectClaims),
 		celSubjectUnverified: in.subjectUnverified,
 		celRequest:           in.request,
+		"subject_category":   string(in.subjectCategory),
 	}
 	if in.agent != nil {
 		context["agent"] = in.agent.toMap()
