@@ -998,10 +998,12 @@ is sent to the consent page to consent again.
 
 You can make a capability mandatory when no agent's entry marks it optional. An agent whose entry
 lists no capabilities then requires it. A user whose grant lacks it keeps token exchange with
-the capabilities the grant holds. When the agent's service requirements allow every service
-that the capability needs, or the agent has no service requirements, the user's next
-authorization goes to the consent page, which requires those services. Otherwise consent could
-not grant the capability, and authorization continues without it.
+the capabilities the grant holds. If the agent's service requirements exclude a service that
+the capability needs, consent could not grant the capability, and authorization continues
+without it. Otherwise the user's next authorization goes to the consent page. Consent then
+requires the capability's services if the user grants the permission set that holds it. The
+user can instead deselect that set when it is optional, as long as another permission set stays
+granted.
 
 ## Migrate administrative consumers to Admin API 4.0.0
 
