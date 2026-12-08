@@ -170,7 +170,7 @@ approval items; none is an approval.
 
 The maintainer decided these points on the review of the third stacked pull request.
 
-- The HTTP servers bind and serve `/health` (liveness) before the first policy revision is admitted. Only a new end-user `/ready` endpoint waits for it (End-User API 2.2.0), and `startup_timeout` still ends startup by exiting the broker. Reason: waiting before binding let a slow bundle service trip liveness restarts.
+- The HTTP servers bind and serve `/health` (liveness) before the first policy revision is admitted. Only a new end-user `/ready` endpoint waits for it (End-User API 2.2.0), and `startup_timeout` still ends startup by exiting the broker. Reason: waiting before binding let a slow bundle service trip liveness restarts. A local bundle (`policy.path`) has no network wait: it is read and admitted while the application is built, before the servers bind, and a failure fails startup without `startup_timeout`.
 - `impersonation.opa` is optional without an OPA rule, and a configured engine always starts and gates readiness. Reason: operators can roll out bundle distribution first and select OPA per rule later. This replaces the earlier rule that a populated block without an OPA rule fails startup (Scenarios 4.3 and 4.4, FR-002).
 - `input.context.subject_category` carries the broker's final classification (`human` or `agent`), so a policy need not re-derive it from `subject_token.sub` and the target (FR-005).
 - Agent labels in the policy input are deferred to issue #685, because `20261204-153127-agent-label-token-claims` limits labels to token-claims CEL.
@@ -807,7 +807,7 @@ The proposed keys below extend the broker's existing singular `oauth2_authorizat
 | `impersonation.opa` (block) | object | Required when a rule selects `opa`; optional otherwise, and a configured engine still starts and gates readiness |
 | `impersonation.opa.policy.config_file` | string | Managed mode: bootstrap configuration file; exactly one of `config_file` and `path`; no default |
 | `impersonation.opa.policy.path` | string | Local mode: bundle directory read once at startup; exactly one of `config_file` and `path`; no default |
-| `impersonation.opa.startup_timeout` | duration | Proposed default `30s`, range `1s`–`5m`; `/ready` waits for the first admitted revision and the broker exits after the bound |
+| `impersonation.opa.startup_timeout` | duration | Proposed default `30s`, range `1s`–`5m`; `/ready` waits for the first admitted managed-bundle revision and the broker exits after the bound; a local bundle is admitted before the servers bind |
 | `rules[].authorization.type` | enum | Existing explicit `cel` selection extended with `opa`; no implicit allow or engine selection |
 | `rules[].authorization.opa.package` | string | Policy package, e.g. `company.impersonation`; proposed default `aib.broker.impersonation`; a decision rule absent from a revision fails admission; a decision undefined at evaluation is a terminal `500`; neither allows |
 | `rules[].authorization.opa.decision` | string | Decision document name; proposed default `result` |

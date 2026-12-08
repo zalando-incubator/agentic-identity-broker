@@ -1785,7 +1785,7 @@ token_exchange:
 | `impersonation.rules[].authorization.opa.evaluation_timeout` | duration | `100ms` | `10ms`–`5s` | No | Per-decision OPA timeout. Timeouts are terminal `500 server_error`. |
 | `impersonation.opa.policy.config_file` | path | — | Absolute path | One of `config_file` and `path` when a rule selects `opa` | Managed mode: the OPA bootstrap file. See [OPA impersonation policies](#opa-impersonation-policies). |
 | `impersonation.opa.policy.path` | path | — | Absolute path | One of `config_file` and `path` when a rule selects `opa` | Local mode: a bundle directory read once at startup. |
-| `impersonation.opa.startup_timeout` | duration | `30s` | `1s`–`5m` | No | Bound for the first admitted policy revision. Until then `/ready` reports `starting`; after it the broker exits. |
+| `impersonation.opa.startup_timeout` | duration | `30s` | `1s`–`5m` | No | Bound for the first admitted managed-bundle revision. Until then `/ready` reports `starting`; after it the broker exits. A local bundle is admitted before the servers start and does not use it. |
 
 **Startup validation:** Each failure returns a `ConfigError` with an indexed field path. For
 example: `oauth2_authorization_server.impersonation.rules[1].trusted_issuers[0].allowed_algorithms`.
@@ -1895,9 +1895,11 @@ token endpoint and the AWS, GCP and Azure metadata or STS endpoints) are not tra
 `revision` becomes the `policy_label` label (`local=<revision>`). Nothing is polled; policy
 and data change only on restart. Use managed mode for live governance updates.
 
-**Readiness.** The broker serves `/health` (liveness) immediately, but `/ready` reports
-`starting` until the engine admits a revision that contains every configured bundle and defines
-every OPA rule's decision rule. If that takes longer than `startup_timeout`, the broker exits.
+**Readiness.** With managed bundles, the broker serves `/health` (liveness) immediately, but
+`/ready` reports `starting` until the engine admits a revision that contains every configured
+bundle and defines every OPA rule's decision rule. If that takes longer than `startup_timeout`,
+the broker exits. A local bundle is read and admitted before the servers start; a failure fails
+startup, and `startup_timeout` does not apply.
 The error names the field and the last rejection, for example
 `oauth2_authorization_server.impersonation.opa.startup_timeout: no admissible policy revision
 within 30s (last rejection: decision_absent for rules[0] (governed-inventory))`. Diagnostics use

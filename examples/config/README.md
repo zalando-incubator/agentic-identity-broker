@@ -529,7 +529,7 @@ Complete local-mode configuration for [the OPA impersonation feature](../../spec
 
 - `impersonation.opa.policy.config_file` — managed bundles through the restricted bootstrap [`opa/impersonation/bootstrap.yaml`](opa/impersonation/bootstrap.yaml), with the `aib_bearer_token_file` credential plugin that re-reads a mounted token before every bundle request
 - `impersonation.opa.policy.path` — local bundle directory [`opa/impersonation/local/`](opa/impersonation/local/) (`governance.rego`, `exceptional-modes.rego`, `data.json`, `.manifest`), read once at startup
-- `impersonation.opa.startup_timeout` — bound for `/ready` to report the first admitted revision before the broker exits (default `30s`, `1s`–`5m`)
+- `impersonation.opa.startup_timeout` — bound for `/ready` to report the first admitted managed-bundle revision before the broker exits (default `30s`, `1s`–`5m`); a local bundle is admitted before the servers start
 - `rules[].authorization.opa` — `package` (default `aib.broker.impersonation`), `decision` (default `result`), and `evaluation_timeout` (default `100ms`, `10ms`–`5s`); no other key is accepted
 
 Every policy defines a `default` decision: an undefined decision is a terminal `500`, not a deny. [`opa/impersonation/local/exceptional-modes.rego`](opa/impersonation/local/exceptional-modes.rego) shows policies that constrain `context.subject_token.sub`, `context.subject_token.email`, and an audience-absent role's token map, because on OPA rules the policy is the only control on those values.

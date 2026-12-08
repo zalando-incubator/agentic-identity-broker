@@ -182,7 +182,7 @@ A detection failure returns `503 service_unavailable`. `GET /api/approvals` auth
 The [configuration reference](../configuration.md#subject-categories-and-self-agent-issuance), [concepts](../concepts/token-exchange.md#agent-subject-boundary), [field reference](../reference/token-exchange.md#agent-subject-boundary) and [example configurations](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/README.md#impersonation-agent-subjectyaml--signed-self-agent-issuance) describe the same contract.
 ## Health and Readiness
 
-`GET /health` reports liveness, and `GET /ready` reports whether the server should receive traffic. Neither requires authentication, and both return the same body. `/ready` returns `503` with `"status": "starting"` until startup work that finishes after the server begins serving is done. With an `impersonation.opa` engine, that work is admitting the first policy revision. If no revision is admitted within `impersonation.opa.startup_timeout`, the broker exits. Point readiness probes at `/ready` and liveness probes at `/health`.
+`GET /health` reports liveness, and `GET /ready` reports whether the server should receive traffic. Neither requires authentication, and both return the same body. `/ready` returns `503` with `"status": "starting"` until startup work that finishes after the server begins serving is done. With an `impersonation.opa` engine that loads managed bundles, that work is admitting the first policy revision. If no revision is admitted within `impersonation.opa.startup_timeout`, the broker exits. A local bundle (`policy.path`) is admitted before the server starts. Point readiness probes at `/ready` and liveness probes at `/health`.
 
 ## Incremental Service Authorization
 

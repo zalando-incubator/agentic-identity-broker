@@ -126,8 +126,9 @@ type PolicySourceFactory func(cfg ports.ImpersonationOPAEngineConfig,
 - `NewService` appends two trailing parameters, `policySources PolicySourceFactory, publicURL string`;
   callers without an engine pass `nil, ""`. A nil factory with a configured engine fails startup.
   `NewService` takes no context (`Builder.Build()` has none): with a configured engine it starts one
-  source with every OPA rule's decision reference (possibly none) and does not wait. With no engine
-  it starts nothing.
+  source with every OPA rule's decision reference (possibly none) and does not wait for managed
+  bundles. A local bundle is read and admitted inside the source constructor, before the servers
+  bind, so `startup_timeout` does not apply to it. With no engine it starts nothing.
 - `Service.AwaitPolicyEngine(ctx context.Context) error` calls `AwaitReady` with
   `context.WithTimeout(ctx, startup_timeout)` after the servers serve (`App.AwaitStartup` in the
   phase-2 server group); on failure it stops the source and returns the engine error naming the

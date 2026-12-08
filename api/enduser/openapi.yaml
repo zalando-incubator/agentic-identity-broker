@@ -238,8 +238,9 @@ paths:
 
         The response matches `/health`, except that a healthy server reports `starting` until
         startup work that finishes after the server begins serving is done. When an
-        `impersonation.opa` engine is configured, that work is the first admitted policy revision.
-        If it is not admitted within `impersonation.opa.startup_timeout`, the broker exits.
+        `impersonation.opa` engine loads managed bundles, that work is the first admitted policy
+        revision. If it is not admitted within `impersonation.opa.startup_timeout`, the broker
+        exits. A local bundle (`policy.path`) is admitted before the server starts.
 
         **Status Codes**:
 
@@ -1957,7 +1958,10 @@ paths:
         #### Policy decisions
         A rule's policy either allows the request or explicitly denies it. An explicit denial
         makes the rule not match, and later rules are evaluated in order; if none matches, the
-        response is `403 access_denied` (`token exchange is not authorized`) without `error_uri`.
+        response is `403 access_denied` without `error_uri`. Its description comes from the
+        selected no-match failure: `token exchange is not authorized` when the policy denial is
+        selected, or the earlier rule's text, such as `impersonation not permitted`, when an
+        earlier rule failed with the same error code.
         A policy that cannot produce a valid allow or deny decision, an evaluation error, or a
         timeout returns `500 server_error` (`internal server error during token exchange`) and stops rule
         evaluation; later rules are not tried and no token is issued. Policy-produced text is
