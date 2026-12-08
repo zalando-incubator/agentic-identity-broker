@@ -603,9 +603,10 @@ rejection, human consent, scope checks, and minting still apply, in the same ord
 | Decision | Effect | Diagnostic |
 | --- | --- | --- |
 | `{"action": "allow"}` | The rule matches; delegation and minting continue | — |
-| `{"action": "deny"}` | The rule does not match; later rules are tried. No match returns `403 access_denied` (`token exchange is not authorized`) | `client_authorization/client_policy_denied` |
+| `{"action": "deny"}` | The rule does not match; later rules are tried. When no rule matches and this denial is the selected failure, the broker returns `403 access_denied` (`token exchange is not authorized`). An earlier rule's subject-category rejection has the same precedence and is selected instead (`impersonation not permitted`, `subject_category_ineligible`) | `client_authorization/client_policy_denied` |
 | Undefined, non-object, missing or other `action` (including `approval_required`) | `500 server_error`; later rules are not tried | `client_authorization/opa_decision_invalid` |
-| Evaluation error, strict built-in error, timeout, cancellation | `500 server_error`; later rules are not tried | `client_authorization/opa_evaluation_failed` |
+| Evaluation error, strict built-in error, timeout | `500 server_error`; later rules are not tried | `client_authorization/opa_evaluation_failed` |
+| Caller cancellation during evaluation | Authorization stops; later rules are not tried, and a disconnected caller receives no response | `client_authorization/caller_canceled` |
 
 Other members such as `reasons` are ignored and never returned or logged. **Every policy needs
 a `default` decision.** A decision that is undefined for a request is a terminal `500`, not a
@@ -646,7 +647,10 @@ Envoy plugin's request mapping. A policy written for ExtProc may need changes:
 | `context` | Grant context | The validated impersonation members above |
 
 **Other headers, `parsed_query`, and `parsed_body` are unvalidated caller data**: base identity
-and target decisions on `context`, which only validated values populate. ExtProc's grant-context
+and target decisions on `context`. The broker populates `context` from validated credentials and
+the resolved target, except `context.subject_token` when `subject_unverified` is `true`: those
+claims are caller-asserted, and the policy must constrain them (see the exceptional credential
+modes below). ExtProc's grant-context
 members (`principal`, `resource`, `grant`, `permission_sets`, `granted_permission_sets*`,
 `agent_session_id`) are never present, because the policy runs before delegation.
 
@@ -684,9 +688,7 @@ updates fail. A rejected bundle blocks updates of other bundles until it is repu
 because every later candidate contains it. Each broker instance activates updates on its own
 polling schedule. Admitted revisions apply to the next request; issued tokens are not revoked.
 The broker's revision telemetry, not OPA's bundle status, is authoritative for the active
-revision: alert on the `rejected` outcome of `tokenexchange.impersonation_opa.revisions` and on
-failing `tokenexchange.impersonation_opa.bundle_downloads`, and watch
-`tokenexchange.impersonation_opa.revision_age` and `tokenexchange.impersonation_opa.bundle_download_age`.
+revision ([telemetry reference](telemetry.md)).
 
 **Memory.** The broker holds governance data about twice (OPA's store and the active revision),
 plus a third copy briefly while it builds a candidate. Every instance loads the same bundles,
