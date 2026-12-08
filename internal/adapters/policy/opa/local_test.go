@@ -83,6 +83,50 @@ func TestLocalBundleFromAKubernetesVolume(t *testing.T) {
 	assert.Equal(t, ports.ImpersonationPolicyAllow, evaluate(t, src.Current()))
 }
 
+func TestLocalBundleReadIsRepeatedWhenTheVolumeSwitchesGenerations(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"..gen-a/p.rego": allowPolicy, "..gen-b/p.rego": allowPolicy})
+	link := filepath.Join(dir, "..data")
+	require.NoError(t, os.Symlink("..gen-a", link))
+	swap := func(target string) {
+		require.NoError(t, os.Remove(link))
+		require.NoError(t, os.Symlink(target, link))
+	}
+
+	t.Run("a swap during the read repeats it", func(t *testing.T) {
+		reads := 0
+		files, err := readLocalFiles(dir, func() (localFiles, error) {
+			reads++
+			if reads == 1 {
+				swap("..gen-b")
+			}
+			return localFiles{unsupported: volumeGeneration(dir)}, nil
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 2, reads)
+		assert.Equal(t, "..gen-b", files.unsupported, "the result comes from the read that saw one generation")
+	})
+
+	t.Run("a volume that never settles fails", func(t *testing.T) {
+		next := map[string]string{"..gen-a": "..gen-b", "..gen-b": "..gen-a"}
+		reads := 0
+		_, err := readLocalFiles(dir, func() (localFiles, error) {
+			reads++
+			swap(next[volumeGeneration(dir)])
+			return localFiles{}, nil
+		})
+		require.ErrorIs(t, err, errVolumeGenerationChanged)
+		assert.Equal(t, maxLocalReads, reads)
+	})
+
+	t.Run("a directory without ..data is read once", func(t *testing.T) {
+		reads := 0
+		_, err := readLocalFiles(t.TempDir(), func() (localFiles, error) { reads++; return localFiles{}, nil })
+		require.NoError(t, err)
+		assert.Equal(t, 1, reads)
+	})
+}
+
 func TestLocalBundleRejections(t *testing.T) {
 	expectConfigError := func(t *testing.T, err error, reason, file string) {
 		t.Helper()
