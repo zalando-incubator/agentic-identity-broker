@@ -52,19 +52,31 @@ type candidateCompilation struct {
 // disabled. A call to a removed built-in in any module, reachable or not, is prohibited_builtin.
 func compileCandidate(modules map[string]*ast.Module) (*candidateCompilation, *rejection) {
 	caps, removed := restrictedCapabilities()
-	if rej := removedBuiltinCall(modules, removed); rej != nil {
-		return nil, rej
-	}
-	compiler := ast.NewCompiler().WithCapabilities(caps).WithEnablePrintStatements(false)
+	var prohibited *rejection
+	compiler := ast.NewCompiler().WithCapabilities(caps).WithEnablePrintStatements(false).
+		WithStageAfterID(ast.StageResolveRefs, ast.CompilerStageDefinition{
+			Name:       "CheckRemovedBuiltinCalls",
+			MetricName: "compile_stage_check_removed_builtin_calls",
+			Stage: func(c *ast.Compiler) *ast.Error {
+				if prohibited = removedBuiltinCall(c.Modules, removed); prohibited != nil {
+					return ast.NewError(ast.CompileErr, nil, "prohibited built-in %s", prohibited.builtin)
+				}
+				return nil
+			},
+		})
 	compiler.Compile(modules)
+	if prohibited != nil {
+		return nil, prohibited
+	}
 	if compiler.Failed() {
 		return nil, classifyCompileErrors(compiler.Errors, removed)
 	}
 	return &candidateCompilation{compiler: compiler}, nil
 }
 
-// removedBuiltinCall finds a call to a removed built-in before the compiler erases print
-// statements, which would drop a call nested in a print argument unchecked.
+// removedBuiltinCall finds a call to a removed built-in once the compiler has resolved imports
+// and before it erases print statements, which would drop a call nested in a print argument
+// unchecked. A call through an import alias already names its data path here.
 func removedBuiltinCall(modules map[string]*ast.Module, removed map[string]bool) *rejection {
 	paths := make([]string, 0, len(modules))
 	for path := range modules {

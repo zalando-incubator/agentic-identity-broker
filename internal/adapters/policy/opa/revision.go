@@ -89,6 +89,10 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Impers
 		return "", fmt.Errorf("policy input conversion failed: %w", ports.ErrPolicyEvaluationFailed)
 	}
 	results, err := q.query.Eval(evalCtx, rego.EvalParsedInput(value))
+	// OPA observes cancellation asynchronously, so a query can finish after its deadline.
+	if err == nil {
+		err = evalCtx.Err()
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			recordEvaluation(span, actionCanceled, "")
