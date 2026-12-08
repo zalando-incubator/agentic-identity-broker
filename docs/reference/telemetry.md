@@ -70,6 +70,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.count_referencing_permission_set.user_grant`](#storagecount_referencing_permission_setuser_grant) | Client | `storage` | Yes | Counts the user grants that are not expired and include a permission set. |
 | [`storage.create.agent`](#storagecreateagent) | Client | `storage` | Yes | Inserts an agent with its client URIs, after it checks that its permission sets and required services exist. |
 | [`storage.create.authorization_code`](#storagecreateauthorization_code) | Client | `storage` | Yes | Inserts an authorization code. |
+| [`storage.create.capability_group`](#storagecreatecapability_group) | Client | `storage` | Yes | Inserts a capability group with its capabilities and their service scopes in one transaction. A taken canonical ID is a `validation` error. |
 | [`storage.create.client_credential`](#storagecreateclient_credential) | Client | `storage` | Yes | Inserts the client credential of an agent. |
 | [`storage.create.permission_set`](#storagecreatepermission_set) | Client | `storage` | Yes | Inserts a permission set with its service scopes. |
 | [`storage.create.pkce_session`](#storagecreatepkce_session) | Client | `storage` | Yes | Inserts a PKCE session. |
@@ -85,6 +86,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.create_successor.refresh_token_session`](#storagecreate_successorrefresh_token_session) | Client | `storage` | Yes | Inserts the refresh token session that replaces a used one, in a `storage.create.refresh_token_session` child span. It requires the token rotation transaction. |
 | [`storage.current_time.domain_event`](#storagecurrent_timedomain_event) | Client | `storage` | Yes | Reads the PostgreSQL clock to compute a fixed cutoff for a retention run. |
 | [`storage.delete.agent`](#storagedeleteagent) | Client | `storage` | Yes | Deletes an agent with its grants and client URIs. Deleting a missing agent succeeds. |
+| [`storage.delete.capability_group`](#storagedeletecapability_group) | Client | `storage` | Yes | Deletes a capability group with its capabilities, in a serializable transaction that it tries up to three times. Deleting a missing group succeeds. |
 | [`storage.delete.client_credential`](#storagedeleteclient_credential) | Client | `storage` | Yes | Deletes the client credential of an agent. |
 | [`storage.delete.permission_set`](#storagedeletepermission_set) | Client | `storage` | Yes | Deletes a permission set that no agent and no active user grant references, in a serializable transaction that it tries up to three times. Deleting a missing permission set succeeds. |
 | [`storage.delete.pkce_session`](#storagedeletepkce_session) | Client | `storage` | Yes | Deletes a PKCE session by its signature. |
@@ -111,6 +113,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.find_by_protected_resource.thirdparty_provider`](#storagefind_by_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Retrieves the third-party service that lists a protected resource. An unregistered resource is `not_found`. |
 | [`storage.find_pending.tool_approval`](#storagefind_pendingtool_approval) | Client | `storage` | Yes | Retrieves the pending approval that is not expired for a principal, agent, tool and arguments hash. |
 | [`storage.get.agent`](#storagegetagent) | Client | `storage` | Yes | Retrieves an agent by ID from PostgreSQL. |
+| [`storage.get.capability_group`](#storagegetcapability_group) | Client | `storage` | Yes | Retrieves a capability group by ID, with its capabilities and their service scopes. |
 | [`storage.get.client_credential`](#storagegetclient_credential) | Client | `storage` | Yes | Retrieves the client credential of an agent. |
 | [`storage.get.permission_set`](#storagegetpermission_set) | Client | `storage` | Yes | Retrieves a permission set by ID, with its service scopes. |
 | [`storage.get.service_account`](#storagegetservice_account) | Client | `storage` | Yes | Reads one service account of a service by its ID. |
@@ -128,6 +131,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.get_by_client_uri.agent`](#storageget_by_client_uriagent) | Client | `storage` | Yes | Retrieves the agent that registered a Client ID Metadata Document URL. When only a registered URL pattern matches, it retrieves that agent in a `storage.get.agent` child span. |
 | [`storage.get_by_external_id.agent`](#storageget_by_external_idagent) | Client | `storage` | Yes | Retrieves the agent with an external ID. |
 | [`storage.get_by_ids.agent`](#storageget_by_idsagent) | Client | `storage` | Yes | Retrieves the agents with the given IDs, with their client URIs. A missing ID is left out. |
+| [`storage.get_by_ids.capability`](#storageget_by_idscapability) | Client | `storage` | Yes | Retrieves the capabilities with the given IDs, with their service scopes. A missing ID is left out. |
 | [`storage.get_by_ids.permission_set`](#storageget_by_idspermission_set) | Client | `storage` | Yes | Retrieves the permission sets with the given IDs, with their service scopes. A missing ID is left out. |
 | [`storage.get_by_ids.thirdparty_provider`](#storageget_by_idsthirdparty_provider) | Client | `storage` | Yes | Retrieves the third-party services with the given IDs. A missing ID is left out. |
 | [`storage.get_canonical_ids.permission_set`](#storageget_canonical_idspermission_set) | Client | `storage` | Yes | Retrieves the canonical IDs of the given permission sets. |
@@ -138,6 +142,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.get_version.approval_sync`](#storageget_versionapproval_sync) | Client | `storage` | Yes | Retrieves the current approval sync version. |
 | [`storage.increment_version.approval_sync`](#storageincrement_versionapproval_sync) | Client | `storage` | Yes | Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent. |
 | [`storage.list.agent`](#storagelistagent) | Client | `storage` | Yes | Lists all agents with their client URIs. |
+| [`storage.list.capability_group`](#storagelistcapability_group) | Client | `storage` | Yes | Lists all capability groups by name, with their capabilities and their service scopes. |
 | [`storage.list.permission_set`](#storagelistpermission_set) | Client | `storage` | Yes | Lists all permission sets, or those with a scope of one service. |
 | [`storage.list.service_account`](#storagelistservice_account) | Client | `storage` | Yes | Lists the service accounts of a service in canonical ID byte order. |
 | [`storage.list.thirdparty_provider`](#storagelistthirdparty_provider) | Client | `storage` | Yes | Lists all third-party services. |
@@ -160,6 +165,8 @@ Error status: whether the span can end with status `Error`.
 | [`storage.record_discovery_failure.thirdparty_provider`](#storagerecord_discovery_failurethirdparty_provider) | Client | `storage` | Yes | Records a failed metadata discovery of a third-party service at an expected version. A stale attempt is a `conflict`. |
 | [`storage.remove_protected_resource.thirdparty_provider`](#storageremove_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Removes a protected resource from a third-party service and increments the service version. |
 | [`storage.rename_protected_resource.thirdparty_provider`](#storagerename_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Renames a protected resource of a third-party service and increments the service version. |
+| [`storage.resolve_canonical_id.capability`](#storageresolve_canonical_idcapability) | Client | `storage` | Yes | Looks up the capability ID of a canonical ID. |
+| [`storage.resolve_canonical_id.capability_group`](#storageresolve_canonical_idcapability_group) | Client | `storage` | Yes | Looks up the capability group ID of a canonical ID. |
 | [`storage.revoke_by_agent.refresh_token_session`](#storagerevoke_by_agentrefresh_token_session) | Client | `storage` | Yes | Revokes the unused refresh token sessions of an agent. |
 | [`storage.revoke_by_principal_and_agent.refresh_token_session`](#storagerevoke_by_principal_and_agentrefresh_token_session) | Client | `storage` | Yes | Revokes the unused refresh token sessions of a principal and agent pair. |
 | [`storage.revoke_by_request.refresh_token_session`](#storagerevoke_by_requestrefresh_token_session) | Client | `storage` | Yes | Revokes the unused refresh token sessions of a token request. |
@@ -168,6 +175,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.set_current.signing_key`](#storageset_currentsigning_key) | Client | `storage` | Yes | Makes a signing key the current key of its domain from an activation time, and demotes the previous current key. |
 | [`storage.set_public_jwk.signing_key`](#storageset_public_jwksigning_key) | Client | `storage` | Yes | Stores the public JWK of a signing key that has none. |
 | [`storage.update.agent`](#storageupdateagent) | Client | `storage` | Yes | Updates an agent and replaces its client URIs, in a transaction that also checks that its permission sets and required services exist. |
+| [`storage.update.capability_group`](#storageupdatecapability_group) | Client | `storage` | Yes | Replaces a capability group and its capabilities, in a serializable transaction that it tries up to three times. |
 | [`storage.update.permission_set`](#storageupdatepermission_set) | Client | `storage` | Yes | Updates a permission set and replaces its service scopes. |
 | [`storage.update.service_account`](#storageupdateservice_account) | Client | `storage` | Yes | Updates a service account and increments its version, optionally only at an expected version. |
 | [`storage.update.thirdparty_provider`](#storageupdatethirdparty_provider) | Client | `storage` | Yes | Updates a third-party service, optionally only at an expected version. Changing the issuer or the resource of a service that has user sessions is a `conflict`. |
@@ -734,6 +742,19 @@ Started in `internal/adapters/storage/postgres/authorization_code_repo.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.create.capability_group
+
+Inserts a capability group with its capabilities and their service scopes in one transaction. A taken canonical ID is a `validation` error.
+
+Started in `internal/adapters/storage/postgres/capability_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `CreateCapabilityGroup` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.create.client_credential
 
 Inserts the client credential of an agent.
@@ -925,6 +946,19 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `DeleteAgent` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.delete.capability_group
+
+Deletes a capability group with its capabilities, in a serializable transaction that it tries up to three times. Deleting a missing group succeeds.
+
+Started in `internal/adapters/storage/postgres/capability_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `DeleteCapabilityGroup` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -1267,6 +1301,19 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.get.capability_group
+
+Retrieves a capability group by ID, with its capabilities and their service scopes.
+
+Started in `internal/adapters/storage/postgres/capability_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `GetCapabilityGroup` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.get.client_credential
 
 Retrieves the client credential of an agent.
@@ -1488,6 +1535,19 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.get_by_ids.capability
+
+Retrieves the capabilities with the given IDs, with their service scopes. A missing ID is left out.
+
+Started in `internal/adapters/storage/postgres/capability_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `GetCapabilitiesByIDs` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.get_by_ids.permission_set
 
 Retrieves the permission sets with the given IDs, with their service scopes. A missing ID is left out.
@@ -1614,6 +1674,19 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `ListAgents` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.list.capability_group
+
+Lists all capability groups by name, with their capabilities and their service scopes.
+
+Started in `internal/adapters/storage/postgres/capability_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `ListCapabilityGroups` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -1904,6 +1977,32 @@ Started in `internal/adapters/storage/postgres/thirdparty_provider.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.resolve_canonical_id.capability
+
+Looks up the capability ID of a canonical ID.
+
+Started in `internal/adapters/storage/postgres/capability_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `ResolveCapabilityCanonicalID` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.resolve_canonical_id.capability_group
+
+Looks up the capability group ID of a canonical ID.
+
+Started in `internal/adapters/storage/postgres/capability_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `ResolveCapabilityGroupCanonicalID` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.revoke_by_agent.refresh_token_session
 
 Revokes the unused refresh token sessions of an agent.
@@ -2004,6 +2103,19 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `UpdateAgent` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.update.capability_group
+
+Replaces a capability group and its capabilities, in a serializable transaction that it tries up to three times.
+
+Started in `internal/adapters/storage/postgres/capability_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `UpdateCapabilityGroup` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |

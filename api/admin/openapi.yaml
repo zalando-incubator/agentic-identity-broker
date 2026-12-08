@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 3.2.0
+  version: 3.3.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -32,6 +32,17 @@ info:
     it returns `400` with `client_secret is required when client_id, issuer_uri, or token_endpoint changes`.
     Other requests keep their existing validation.
     `"REDACTED"` is a literal non-empty credential on POST and PUT. Remove `client_secret` from a GET-derived body to request retention.
+
+    ### Capability Groups (Admin API 3.3.0)
+
+    Admin API 3.3.0 adds capability groups. The change is additive: no existing operation
+    changes. `/api/capability-groups` and `/api/capability-groups/{capability-group-id}` list,
+    create, read, fully replace and delete capability groups. A group owns capabilities. Each
+    capability has a required, globally unique `canonical_id`, a name, a description, a
+    `read_only` flag and one or more `service_scopes`. The canonical ID and the services of an
+    existing capability cannot change; a group `PUT` that renames a capability or adds or removes
+    one of its services returns `400`. `Prefer: reference-id=canonical` renders nested service
+    references by canonical ID. Migration `055` creates the capability tables.
 
     ### Service Accounts (Admin API 3.1.0)
 
@@ -249,6 +260,8 @@ tags:
     description: Administrative operations for third-party OAuth2 service configurations
   - name: Service Accounts
     description: Machine credentials attached to a third-party service, bounded by a scope ceiling
+  - name: CapabilityGroups
+    description: Operator catalogue of capabilities
   - name: PermissionSets
     description: CRUD operations for permission set management
   - name: Client Credentials
@@ -2354,6 +2367,201 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/capability-groups:
+    post:
+      summary: Create a capability group
+      operationId: createCapabilityGroup
+      tags:
+        - CapabilityGroups
+      description: |
+        Creates a capability group with its capabilities. A capability names one thing an agent may
+        do, such as viewing calendar events, through the scopes it needs on one or more services.
+        The group is the operator's catalogue unit and has no runtime meaning.
+
+        **Validation rules** (`400`, nothing is stored):
+        - `capabilities` must contain at least one entry, and a capability must not carry an `id`.
+        - Each capability needs a `canonical_id` that is unique within the request and across all
+          capabilities, and `read_only`.
+        - `service_scopes` needs at least one entry, with no duplicate service. Every service must
+          exist. `scopes` may be empty only when the service defines no scopes; supplied values
+          must be non-empty and unique.
+        - A group `canonical_id`, when present, must be unique among groups.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapabilityGroupRequest'
+            examples:
+              google_calendar:
+                summary: Calendar group with a view and an edit capability
+                value:
+                  canonical_id: google-calendar
+                  name: Google Calendar
+                  description: Calendar access for assistants
+                  capabilities:
+                    - canonical_id: google-calendar-view
+                      name: View calendar events
+                      description: Read events on the user's calendars
+                      read_only: true
+                      service_scopes:
+                        - service_id: google-workspace
+                          scopes:
+                            - https://www.googleapis.com/auth/calendar.readonly
+                    - canonical_id: google-calendar-edit
+                      name: Create and change calendar events
+                      description: Create, update and delete events on the user's calendars
+                      read_only: false
+                      service_scopes:
+                        - service_id: google-workspace
+                          scopes:
+                            - https://www.googleapis.com/auth/calendar.events
+      responses:
+        '201':
+          description: Capability group created
+          headers:
+            Location:
+              description: URL of the created capability group
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CapabilityGroupResponse'
+        '400':
+          description: |
+            Invalid request format, a missing or invalid field, a duplicate or taken canonical ID,
+            an `id` on a capability, or an unknown service
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    get:
+      summary: List capability groups
+      operationId: listCapabilityGroups
+      tags:
+        - CapabilityGroups
+      description: Returns every capability group with its capabilities. The order is not specified.
+      parameters:
+        - $ref: '#/components/parameters/PreferCanonicalReferences'
+      responses:
+        '200':
+          description: List of capability groups
+          headers:
+            Preference-Applied:
+              $ref: '#/components/headers/PreferenceApplied'
+            Vary:
+              $ref: '#/components/headers/VaryPrefer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CapabilityGroupListResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/capability-groups/{capability-group-id}:
+    get:
+      summary: Get a capability group
+      operationId: getCapabilityGroup
+      tags:
+        - CapabilityGroups
+      parameters:
+        - $ref: '#/components/parameters/CapabilityGroupId'
+        - $ref: '#/components/parameters/PreferCanonicalReferences'
+      responses:
+        '200':
+          description: Capability group found
+          headers:
+            Preference-Applied:
+              $ref: '#/components/headers/PreferenceApplied'
+            Vary:
+              $ref: '#/components/headers/VaryPrefer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CapabilityGroupResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    put:
+      summary: Replace a capability group
+      operationId: updateCapabilityGroup
+      tags:
+        - CapabilityGroups
+      description: |
+        Fully replaces a capability group. An omitted or `null` group `canonical_id` clears it.
+        Capabilities are matched by `id`:
+        - A capability with an `id` of this group is updated. Its name, description, `read_only`
+          and scopes may change, but its canonical ID and its set of services may not (`400`).
+        - A capability without an `id` is created.
+        - A stored capability that the request omits is deleted.
+
+        The validation rules of `POST` apply. An `id` that does not belong to this group is `400`.
+        Nothing changes on `400` or `409`.
+      parameters:
+        - $ref: '#/components/parameters/CapabilityGroupId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapabilityGroupRequest'
+      responses:
+        '200':
+          description: Capability group replaced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CapabilityGroupResponse'
+        '400':
+          description: |
+            Invalid request, an `id` of another group, a changed canonical ID of an existing
+            capability (`canonical_id of an existing capability cannot be changed`), or a changed
+            set of services of an existing capability (`service_scopes services of an existing
+            capability cannot be changed`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: A concurrent change interfered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      summary: Delete a capability group
+      operationId: deleteCapabilityGroup
+      tags:
+        - CapabilityGroups
+      description: |
+        Deletes a capability group with its capabilities.
+      parameters:
+        - $ref: '#/components/parameters/CapabilityGroupId'
+      responses:
+        '204':
+          description: Capability group deleted
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: A concurrent change interfered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/permission-sets:
     post:
       summary: Create a permission set
@@ -3248,6 +3456,17 @@ components:
         header returns 428 and a stale value returns 412.
       schema:
         type: string
+
+    CapabilityGroupId:
+      name: capability-group-id
+      in: path
+      required: true
+      description: UUID or canonical identifier of the capability group
+      schema:
+        type: string
+      examples:
+        uuid: { value: 3f2a8c10-5b7e-4d21-9a6f-0c1d2e3f4a5b }
+        canonical: { value: google-calendar }
 
     PermissionSetId:
       name: permission-set-id
@@ -5580,6 +5799,173 @@ components:
             Whether this permission set is mandatory (always granted, non-negotiable) or
             optional (user-togglable in the consent UI).
           example: mandatory
+
+    CapabilityGroupRequest:
+      type: object
+      required:
+        - name
+        - description
+        - capabilities
+      properties:
+        canonical_id:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._-]+$'
+          description: |
+            Optional canonical administrative identifier, unique among groups and not UUID-shaped.
+            An omitted or `null` value on `PUT` clears it.
+          example: google-calendar
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Google Calendar
+        description:
+          type: string
+          minLength: 1
+          example: Calendar access for assistants
+        capabilities:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CapabilityRequest'
+
+    CapabilityRequest:
+      type: object
+      required:
+        - canonical_id
+        - name
+        - description
+        - read_only
+        - service_scopes
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: |
+            `PUT` only: keeps the identity of a stored capability of this group. An `id` on `POST`,
+            or one that does not belong to this group, is `400`.
+        canonical_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._-]+$'
+          description: |
+            Required, globally unique across capabilities, and not UUID-shaped. A taken value is
+            `400`.
+          example: google-calendar-view
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: View calendar events
+        description:
+          type: string
+          minLength: 1
+          example: Read events on the user's calendars
+        read_only:
+          type: boolean
+          description: |
+            The operator's classification. Stored and returned, never verified against the scopes,
+            and without runtime effect.
+        service_scopes:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CapabilityServiceScope'
+          description: |
+            The services the capability needs, each at most once, with the scopes it needs on
+            them. The set of services is fixed once the capability exists.
+
+    CapabilityServiceScope:
+      type: object
+      required:
+        - service_id
+        - scopes
+      properties:
+        service_id:
+          type: string
+          description: |
+            UUID or canonical service identifier on writes; UUID on responses, or the service
+            canonical ID with `Prefer: reference-id=canonical`
+          example: google-workspace
+        scopes:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+          description: |
+            OAuth2 scopes the capability needs on the service. Required for a service that defines
+            scopes; may be empty for a scope-less service.
+          example:
+            - https://www.googleapis.com/auth/calendar.readonly
+
+    CapabilityResponse:
+      allOf:
+        - $ref: '#/components/schemas/CapabilityRequest'
+        - type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+              format: uuid
+              readOnly: true
+              example: 9a7e0000-0000-4000-8000-000000000001
+
+    CapabilityGroupResponse:
+      type: object
+      required:
+        - id
+        - canonical_id
+        - name
+        - description
+        - capabilities
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          example: 3f2a8c10-5b7e-4d21-9a6f-0c1d2e3f4a5b
+        canonical_id:
+          type: string
+          nullable: true
+          example: google-calendar
+        name:
+          type: string
+          example: Google Calendar
+        description:
+          type: string
+          example: Calendar access for assistants
+        capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/CapabilityResponse'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: '2026-11-27T09:00:00Z'
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: '2026-11-27T09:00:00Z'
+
+    CapabilityGroupListResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CapabilityGroupResponse'
 
     CreatePermissionSetRequest:
       type: object

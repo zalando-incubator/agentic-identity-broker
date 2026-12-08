@@ -34,6 +34,8 @@ type Repositories struct {
 	ToolApprovalMetrics            ports.ToolApprovalMetricsRepository
 	ApprovalSyncState              ports.ApprovalSyncStateRepository
 	PermissionSets                 ports.PermissionSetRepository
+	CapabilityGroups               ports.CapabilityGroupRepository
+	Capabilities                   ports.CapabilityRepository
 	BrokerCredentials              ports.ClientCredentialRepository
 	SigningKeys                    ports.SigningKeyRepository
 	SigningKeyBootstrapCoordinator ports.SigningKeyBootstrapCoordinator
@@ -76,6 +78,10 @@ func New() *Storage {
 			ports.ApprovalSyncStateRepository
 		}{},
 		PermissionSets: struct{ ports.PermissionSetRepository }{},
+		CapabilityGroups: struct {
+			ports.CapabilityGroupRepository
+		}{},
+		Capabilities: struct{ ports.CapabilityRepository }{},
 		BrokerCredentials: struct {
 			ports.ClientCredentialRepository
 		}{},
@@ -119,6 +125,10 @@ func (s *Storage) ApprovalSyncState() ports.ApprovalSyncStateRepository {
 	return s.Repos.ApprovalSyncState
 }
 func (s *Storage) PermissionSets() ports.PermissionSetRepository { return s.Repos.PermissionSets }
+func (s *Storage) CapabilityGroups() ports.CapabilityGroupRepository {
+	return s.Repos.CapabilityGroups
+}
+func (s *Storage) Capabilities() ports.CapabilityRepository { return s.Repos.Capabilities }
 func (s *Storage) BrokerCredentials() ports.ClientCredentialRepository {
 	return s.Repos.BrokerCredentials
 }

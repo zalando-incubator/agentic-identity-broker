@@ -500,6 +500,7 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 	refreshTokens := NewRefreshTokenSessionRepo(adapter)
 	approvals := NewToolApprovalRepository(adapter)
 	permissionSets := NewPermissionSetRepository(adapter)
+	capabilities := NewCapabilityRepository(adapter)
 	signingKeys := NewSigningKeyRepo(adapter)
 	providers := NewPostgresThirdpartyOAuth2ProviderRepository(adapter)
 	sessions := NewUserSessionRepository(adapter)
@@ -636,6 +637,36 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 		}},
 		{"storage.delete.permission_set", func(ctx context.Context) error {
 			_, err := permissionSets.Delete(ctx, permissionSetID)
+			return err
+		}},
+		{"storage.create.capability_group", func(ctx context.Context) error {
+			return capabilities.Create(ctx, &storage.CapabilityGroup{})
+		}},
+		{"storage.get.capability_group", func(ctx context.Context) error {
+			_, err := capabilities.Get(ctx, id.NewCapabilityGroupID())
+			return err
+		}},
+		{"storage.list.capability_group", func(ctx context.Context) error {
+			_, err := capabilities.List(ctx)
+			return err
+		}},
+		{"storage.update.capability_group", func(ctx context.Context) error {
+			return capabilities.Update(ctx, &storage.CapabilityGroup{ID: id.NewCapabilityGroupID()})
+		}},
+		{"storage.delete.capability_group", func(ctx context.Context) error {
+			_, err := capabilities.Delete(ctx, id.NewCapabilityGroupID())
+			return err
+		}},
+		{"storage.get_by_ids.capability", func(ctx context.Context) error {
+			_, err := capabilities.GetByIDs(ctx, []id.CapabilityID{id.NewCapabilityID()})
+			return err
+		}},
+		{"storage.resolve_canonical_id.capability_group", func(ctx context.Context) error {
+			_, err := capabilities.ResolveGroupCanonicalID(ctx, "group")
+			return err
+		}},
+		{"storage.resolve_canonical_id.capability", func(ctx context.Context) error {
+			_, err := capabilities.ResolveCapabilityCanonicalID(ctx, "capability")
 			return err
 		}},
 		{"storage.list.permission_set", func(ctx context.Context) error {
