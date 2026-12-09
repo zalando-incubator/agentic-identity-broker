@@ -22,17 +22,17 @@ var excludedFormParameters = []string{
 	"client_assertion", "actor_token", "subject_token", "client_secret", "refresh_token", "code", "code_verifier",
 }
 
-// AgentContext is the broker-resolved target Agent in ExtProc's Grant Context agent shape plus
+// policyAgent is the broker-resolved target Agent in ExtProc's Grant Context agent shape plus
 // the literal External ID and labels. Unset optional identifiers are omitted.
-type AgentContext struct {
+type policyAgent struct {
 	ID          string
 	CanonicalID string
 	ExternalID  string
 	Labels      map[string]string
 }
 
-func agentContext(agent *storage.Agent) *AgentContext {
-	ctx := &AgentContext{ID: agent.ID.String(), Labels: agent.ObjectMetadata.Labels()}
+func agentContext(agent *storage.Agent) *policyAgent {
+	ctx := &policyAgent{ID: agent.ID.String(), Labels: agent.ObjectMetadata.Labels()}
 	if agent.CanonicalID != nil {
 		ctx.CanonicalID = *agent.CanonicalID
 	}
@@ -42,7 +42,7 @@ func agentContext(agent *storage.Agent) *AgentContext {
 	return ctx
 }
 
-func (a *AgentContext) toMap() map[string]any {
+func (a *policyAgent) toMap() map[string]any {
 	labels := make(map[string]any, len(a.Labels))
 	for key, value := range a.Labels {
 		labels[key] = value

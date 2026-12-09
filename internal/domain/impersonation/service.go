@@ -319,7 +319,7 @@ func authorizationFailureDetail(err error) tokenexchange.FailureDetail {
 	}
 }
 
-func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz authorization, req *Request, request requestContext, agent *AgentContext, targetAgent *storage.Agent, validationCache *verifiedCredentialCache) *ruleResult {
+func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz authorization, req *Request, request requestContext, agent *policyAgent, targetAgent *storage.Agent, validationCache *verifiedCredentialCache) *ruleResult {
 	res := &ruleResult{ruleName: rule.name}
 
 	clientClaims, _, err := s.validateCredential(ctx, rule, ports.CredentialRoleClientAssertion, req.ClientAssertion, validationCache)

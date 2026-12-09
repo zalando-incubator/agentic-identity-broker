@@ -12,6 +12,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
+// TestAgentLabelsAcceptancePolicy evaluates the Scenario 2.6 E2E fixture, so moving that fixture breaks this test.
 func TestAgentLabelsAcceptancePolicy(t *testing.T) {
 	module, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "tests", "e2e", "fixtures", "opa", "impersonation", "agent_labels.rego"))
 	require.NoError(t, err)

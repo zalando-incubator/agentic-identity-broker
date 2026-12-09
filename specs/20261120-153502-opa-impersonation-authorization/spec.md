@@ -292,44 +292,6 @@ An operator retains existing CEL rules while opting individual impersonation rul
 
 ## Concrete Example Journeys *(mandatory)*
 
-### Journey 5 — Admin-managed application attribution (User Story 2, Scenario 2.6)
-
-Use Journey 1's local-mode configuration, signed credentials, target UUID, and active human delegation, but select this policy instead of its External ID governance lookup:
-
-```rego
-package company.impersonation
-
-import rego.v1
-
-default result := {"action": "deny"}
-result := {"action": "allow"} if {
-    input.context.client_assertion.sub == "gateway-1"
-    input.context.actor_token.sub == "automation-worker"
-    input.context.agent.labels.application == "inventory-api"
-}
-```
-
-1. With no target labels, submit Journey 1's exchange. It returns `403 access_denied` and no token, even if caller claims, headers or form fields assert `application: inventory-api`.
-2. An authorized Admin writer GETs `/api/agents/550e8400-e29b-41d4-a716-446655440000` and PUTs the returned definition with `metadata` replaced by `{"labels":{"application":"inventory-api"},"annotations":{"private-note":"not-for-policy"}}`. The existing Admin PUT contract returns `200 OK`.
-3. Repeat the same token request without changing the bundle or restarting. Policy input now contains `context.agent.labels == {"application":"inventory-api"}` and no `context.agent.annotations`. The exchange returns Journey 1's `200 OK` token and decoded claims; there is no automatic `application` claim.
-4. PUT the definition again with `metadata.labels` set to `{}`. Repeat the otherwise-identical exchange:
-
-```http
-POST /oauth2/token HTTP/1.1
-Host: broker.example.com
-Content-Type: application/x-www-form-urlencoded
-
-grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer&client_assertion=SYNTHETIC_CLIENT_JWT&actor_token_type=urn:ietf:params:oauth:token-type:jwt&actor_token=SYNTHETIC_ACTOR_JWT&subject_token_type=urn:ietf:params:oauth:token-type:jwt&subject_token=SYNTHETIC_SUBJECT_JWT&audience=https%3A%2F%2Fbroker.example.com%2Fimpersonate%2F550e8400-e29b-41d4-a716-446655440000&scope=read
-
-HTTP/1.1 403 Forbidden
-Content-Type: application/json
-
-{"error":"access_denied","error_description":"token exchange is not authorized"}
-```
-
-The first issued token remains valid until expiry. Admin writes before target lookup affect subsequent decisions; a racing write after lookup need not affect the in-flight request. Label keys and values remain absent from logs, traces, metrics and decision logs throughout. Annotations and impersonation authorization CEL stay excluded.
-
-
 ### Journey 1 — Permit only a governed agent (User Story 1, Scenarios 1.1–1.4; User Story 2, Scenarios 2.1–2.2)
 
 **Cast and initial state**: Broker `https://broker.example.com` runs in local mode. Registered agent `550e8400-e29b-41d4-a716-446655440000` has broker Canonical ID `inventory-assistant` and External ID `inventory-agent` and belongs to application `inventory-api` in the organization's governance data and permits scope `read`. Human `alice@example.com` has an active UserGrant for that agent. Privileged client `gateway-1` and actor `automation-worker` use issuer `https://identity.example.com`. All times and credentials below are synthetic; the clock is 2026-11-20 09:00:00 UTC.
@@ -718,6 +680,43 @@ The OPA decision checks `context.actor_token.sub == "automation-worker"` and `co
 the response is Journey 1 Step 4's `200` result with `act.sub` `automation-worker`.
 
 **Observable result**: OPA can replace CEL authorization for every existing credential mode while preserving explicit opt-ins, trust provenance, human consent, and target-derived agent identity. For the exceptional modes, the policy alone constrains the caller-asserted subject, email, and audience-absent roles.
+
+### Journey 5 — Admin-managed application attribution (User Story 2, Scenario 2.6)
+
+Use Journey 1's local-mode configuration, signed credentials, target UUID, and active human delegation, but select this policy instead of its External ID governance lookup:
+
+```rego
+package company.impersonation
+
+import rego.v1
+
+default result := {"action": "deny"}
+result := {"action": "allow"} if {
+    input.context.client_assertion.sub == "gateway-1"
+    input.context.actor_token.sub == "automation-worker"
+    input.context.agent.labels.application == "inventory-api"
+}
+```
+
+1. With no target labels, submit Journey 1's exchange. It returns `403 access_denied` and no token, even if caller claims, headers or form fields assert `application: inventory-api`.
+2. An authorized Admin writer GETs `/api/agents/550e8400-e29b-41d4-a716-446655440000` and PUTs the returned definition with `metadata` replaced by `{"labels":{"application":"inventory-api"},"annotations":{"private-note":"not-for-policy"}}`. The existing Admin PUT contract returns `200 OK`.
+3. Repeat the same token request without changing the bundle or restarting. Policy input now contains `context.agent.labels == {"application":"inventory-api"}` and no `context.agent.annotations`. The exchange returns Journey 1's `200 OK` token and decoded claims; there is no automatic `application` claim.
+4. PUT the definition again with `metadata.labels` set to `{}`. Repeat the otherwise-identical exchange:
+
+```http
+POST /oauth2/token HTTP/1.1
+Host: broker.example.com
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer&client_assertion=SYNTHETIC_CLIENT_JWT&actor_token_type=urn:ietf:params:oauth:token-type:jwt&actor_token=SYNTHETIC_ACTOR_JWT&subject_token_type=urn:ietf:params:oauth:token-type:jwt&subject_token=SYNTHETIC_SUBJECT_JWT&audience=https%3A%2F%2Fbroker.example.com%2Fimpersonate%2F550e8400-e29b-41d4-a716-446655440000&scope=read
+
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+
+{"error":"access_denied","error_description":"token exchange is not authorized"}
+```
+
+The first issued token remains valid until expiry. Admin writes before target lookup affect subsequent decisions; a racing write after lookup need not affect the in-flight request. Label keys and values remain absent from logs, traces, metrics and decision logs throughout. Annotations and impersonation authorization CEL stay excluded.
 
 ## Alternatives Considered
 

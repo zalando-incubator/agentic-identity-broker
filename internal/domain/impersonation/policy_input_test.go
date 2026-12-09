@@ -38,7 +38,7 @@ func samplePolicyInputs() policyInputs {
 				"refresh_token": {"r"}, "code": {"c"}, "code_verifier": {"v"}, "resource": {"", "x"},
 			},
 		},
-		agent: &AgentContext{ID: "550e8400-e29b-41d4-a716-446655440000", CanonicalID: "inventory-assistant", ExternalID: "inventory-agent"},
+		agent: &policyAgent{ID: "550e8400-e29b-41d4-a716-446655440000", CanonicalID: "inventory-assistant", ExternalID: "inventory-agent"},
 	}
 }
 
