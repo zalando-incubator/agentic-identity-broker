@@ -192,6 +192,8 @@ var backgroundMetricKeys = map[string][]string{
 	"oauth2session.proactive_refresh.triggered": {"triggered_by", "service_id"},
 	"oauth2session.proactive_refresh.dropped":   {"triggered_by"},
 	"oauth2session.proactive_refresh.failed":    {"triggered_by", "service_id", "failure_detail"},
+	// Counted on the exchange path, so it carries no service lookup, like dropped.
+	"oauth2session.proactive_refresh.wait_expired": {"triggered_by"},
 }
 
 func assertBackgroundMetrics(t *testing.T, reader *sdkmetric.ManualReader, expected map[string]int64) {

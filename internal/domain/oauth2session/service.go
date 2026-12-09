@@ -212,7 +212,8 @@ type Config struct {
 	MaxRetries               int           // Default: 3
 	RetryBaseDelay           time.Duration // Default: 1 second
 	RefreshStorageTimeout    time.Duration // Budget for provider lookup and session storage operations
-	RefreshLookahead         time.Duration // Access-token lookahead for background and sweep refresh.
+	RefreshLookahead         time.Duration // Access-token lookahead for exchange-time and sweep refresh.
+	RefreshExchangeWait      time.Duration // Longest wait for an exchange-time refresh; 0 refreshes in the background.
 	BackgroundRefreshWorkers int           // Maximum in-flight background refreshes per replica.
 	SweepDefaultPageSize     int           // Default keyset page size for an admin sweep.
 	SweepKeepAliveInterval   time.Duration // Keep-alive interval for sessions whose access token lived shorter than the lookahead.
@@ -227,6 +228,7 @@ func DefaultConfig() Config {
 		MaxRetries:               3,
 		RetryBaseDelay:           time.Second,
 		RefreshLookahead:         5 * time.Minute,
+		RefreshExchangeWait:      3 * time.Second,
 		BackgroundRefreshWorkers: 10,
 		SweepDefaultPageSize:     100,
 		SweepKeepAliveInterval:   24 * time.Hour,
@@ -250,6 +252,8 @@ func NewConfigFromPorts(portsCfg ports.ThirdPartyOAuth2Config, refreshCfg ports.
 	if refreshCfg.LookaheadDuration > 0 {
 		cfg.RefreshLookahead = refreshCfg.LookaheadDuration
 	}
+	// Zero is meaningful: it turns the wait off. The loader supplies the default.
+	cfg.RefreshExchangeWait = max(refreshCfg.ExchangeWait, 0)
 	if refreshCfg.BackgroundWorkers > 0 {
 		cfg.BackgroundRefreshWorkers = refreshCfg.BackgroundWorkers
 	}
@@ -1725,7 +1729,10 @@ func (s *OAuth2SessionService) GetValidAccessToken(
 			return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailDecryptionFailed, err)
 		}
 		if session.CanRefresh() && session.AccessTokenExpiresBy(time.Now().Add(s.config.RefreshLookahead)) {
-			s.background.submit(ctx, session, s.config.RefreshLookahead)
+			pending := s.background.submit(ctx, session, s.config.RefreshLookahead)
+			if pending != nil && s.config.RefreshExchangeWait > 0 {
+				return s.awaitExchangeRefresh(ctx, session, accessToken, pending)
+			}
 		}
 		return session, accessToken, nil
 	}
@@ -1771,6 +1778,58 @@ func (s *OAuth2SessionService) GetValidAccessToken(
 		}
 		return current, token, nil
 	}
+}
+
+// awaitExchangeRefresh waits up to RefreshExchangeWait for an admitted refresh of an access token inside
+// the lookahead. Some providers invalidate the previous access token when they issue a new one, so the
+// caller should receive the new token rather than one that the refresh is about to invalidate (spec 029
+// FR-002). It returns the current token when the wait runs out or the refresh fails transiently; the
+// refresh carries on. A provider rejection returns the re-authentication error.
+func (s *OAuth2SessionService) awaitExchangeRefresh(ctx context.Context, session *storage.UserSession, accessToken string, pending *pendingRefresh) (*storage.UserSession, string, error) {
+	timer := time.NewTimer(s.config.RefreshExchangeWait)
+	defer timer.Stop()
+	select {
+	case <-pending.done:
+	case <-timer.C:
+		s.background.countWaitExpired(ctx)
+		return session, accessToken, nil
+	case <-ctx.Done():
+		return nil, "", sessionOperationError(ctx, OperationRefresh, DetailCallerCanceled, ctx.Err())
+	}
+	if pending.err != nil {
+		if errors.Is(pending.err, ErrRefreshRejected) || errors.Is(pending.err, ErrReauthenticationRequired) {
+			return nil, "", pending.err
+		}
+		return session, accessToken, nil
+	}
+	current := pending.flight.session
+	if current == nil {
+		return session, accessToken, nil
+	}
+	if current.RefreshRejected() {
+		return nil, "", refreshUnavailableError(ctx, current, nil)
+	}
+	token, err := s.DecryptAccessToken(ctx, current)
+	if err != nil {
+		return nil, "", sessionOperationError(ctx, OperationRefresh, DetailDecryptionFailed, err)
+	}
+	return current, token, nil
+}
+
+// ExchangeExpiresIn returns the expires_in that a token exchange reports for session at now (spec 029
+// FR-016). It is the access token's remaining lifetime in whole seconds, minus the refresh lookahead
+// when the session can refresh, so a caller that caches the token stops using it before an exchange
+// can refresh it. It is nil when the access token has no expiry.
+func (s *OAuth2SessionService) ExchangeExpiresIn(session *storage.UserSession, now time.Time) *int64 {
+	if session == nil || session.AccessTokenExpiresAt == nil {
+		return nil
+	}
+	remaining := session.AccessTokenExpiresAt.Sub(now)
+	if session.CanRefresh() {
+		remaining -= s.config.RefreshLookahead
+	}
+	seconds := max(int64(0), int64(remaining.Seconds()))
+	return &seconds
 }
 
 type refreshClientInfo struct {

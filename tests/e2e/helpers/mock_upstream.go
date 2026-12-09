@@ -83,6 +83,10 @@ type MockUpstreamOAuth2Server struct {
 	codeChallengesByCode    map[string]pkceChallenge
 	refreshErrorCode        string
 	tokenScope              string
+	invalidatingRefresh     bool
+	currentAccessToken      string
+	issuedAccessTokens      int
+	invalidatedTokens       map[string]bool
 
 	// RSA key pair for JWT signing (generated on init)
 	privateKeyPEM string
@@ -190,6 +194,39 @@ func (m *MockUpstreamOAuth2Server) WithOmittedRefreshToken() *MockUpstreamOAuth2
 	defer m.requestMutex.Unlock()
 	m.omitRefreshToken = true
 	return m
+}
+
+// WithInvalidatingRefresh models a provider that invalidates the previous access token whenever
+// a refresh issues a new one. current is the access token the session holds now. Each successful
+// refresh returns a new token, numbered after the configured access token, and invalidates the
+// token it replaces.
+func (m *MockUpstreamOAuth2Server) WithInvalidatingRefresh(current string) *MockUpstreamOAuth2Server {
+	m.requestMutex.Lock()
+	defer m.requestMutex.Unlock()
+	m.invalidatingRefresh = true
+	m.currentAccessToken = current
+	m.invalidatedTokens = make(map[string]bool)
+	return m
+}
+
+// IsInvalidated reports whether a refresh has invalidated token.
+func (m *MockUpstreamOAuth2Server) IsInvalidated(token string) bool {
+	m.requestMutex.RLock()
+	defer m.requestMutex.RUnlock()
+	return m.invalidatedTokens[token]
+}
+
+func (m *MockUpstreamOAuth2Server) rotateAccessToken(configured string) string {
+	m.requestMutex.Lock()
+	defer m.requestMutex.Unlock()
+	if !m.invalidatingRefresh {
+		return configured
+	}
+	m.issuedAccessTokens++
+	next := fmt.Sprintf("%s-%d", configured, m.issuedAccessTokens)
+	m.invalidatedTokens[m.currentAccessToken] = true
+	m.currentAccessToken = next
+	return next
 }
 
 // WithResponseDelay adds a delay to token endpoint responses (simulates network latency).
@@ -548,6 +585,10 @@ func (m *MockUpstreamOAuth2Server) handleToken(w http.ResponseWriter, r *http.Re
 		}
 		_ = json.NewEncoder(w).Encode(errResp)
 		return
+	}
+
+	if r.Form.Get("grant_type") == "refresh_token" {
+		accessToken = m.rotateAccessToken(accessToken)
 	}
 
 	// Return successful token response

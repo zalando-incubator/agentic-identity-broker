@@ -22,6 +22,14 @@ type refreshFlightResult struct {
 	client    refreshClientInfo
 }
 
+// pendingRefresh lets token exchanges wait for an admitted background refresh (spec 029 FR-002).
+// done closes after flight and err are set.
+type pendingRefresh struct {
+	done   chan struct{}
+	flight refreshFlightResult
+	err    error
+}
+
 type backgroundRefresher struct {
 	service  *OAuth2SessionService
 	slots    chan struct{}
@@ -34,10 +42,11 @@ type backgroundRefresher struct {
 	closed  bool
 	drained chan struct{}
 
-	triggered metric.Int64Counter
-	dropped   metric.Int64Counter
-	failed    metric.Int64Counter
-	trigger   attribute.KeyValue
+	triggered   metric.Int64Counter
+	dropped     metric.Int64Counter
+	failed      metric.Int64Counter
+	waitExpired metric.Int64Counter
+	trigger     attribute.KeyValue
 }
 
 func newBackgroundRefresher(service *OAuth2SessionService, workers int) *backgroundRefresher {
@@ -58,27 +67,36 @@ func newBackgroundRefresher(service *OAuth2SessionService, workers int) *backgro
 	if err != nil {
 		logger.Warn("metric instrument creation failed", "instrument", "oauth2session.proactive_refresh.failed", "error", err)
 	}
+	waitExpired, err := meter.Int64Counter("oauth2session.proactive_refresh.wait_expired",
+		metric.WithDescription("Token exchanges that returned the current token because the exchange wait ran out"), metric.WithUnit("{exchange}"))
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "oauth2session.proactive_refresh.wait_expired", "error", err)
+	}
 	baseCtx, cancel := context.WithCancel(context.Background())
 	return &backgroundRefresher{
 		service: service, slots: make(chan struct{}, workers),
 		baseCtx: baseCtx, cancel: cancel, tracer: otel.Tracer("oauth2session"),
 		drained:   make(chan struct{}),
-		triggered: triggered, dropped: dropped, failed: failed,
+		triggered: triggered, dropped: dropped, failed: failed, waitExpired: waitExpired,
 		trigger: attribute.String("triggered_by", string(RefreshTriggerBackground)),
 	}
 }
 
-func (p *backgroundRefresher) submit(ctx context.Context, session *storage.UserSession, lookahead time.Duration) {
+// submit admits a refresh of session without waiting for it. It returns the refresh that an exchange
+// can wait for: the one already in flight for the session, or a newly admitted one. It returns nil when
+// the pool is closed or every slot is busy.
+func (p *backgroundRefresher) submit(ctx context.Context, session *storage.UserSession, lookahead time.Duration) *pendingRefresh {
 	principal, serviceID, sessionID := session.Principal, session.ServiceID, session.ID
 	key := principal.String() + "|" + serviceID.String()
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		return
+		return nil
 	}
-	if _, present := p.inflight.LoadOrStore(key, struct{}{}); present {
+	pending := &pendingRefresh{done: make(chan struct{})}
+	if existing, present := p.inflight.LoadOrStore(key, pending); present {
 		p.mu.Unlock()
-		return
+		return existing.(*pendingRefresh) //nolint:forcetypeassert // inflight holds only *pendingRefresh
 	}
 	select {
 	case p.slots <- struct{}{}:
@@ -91,15 +109,21 @@ func (p *backgroundRefresher) submit(ctx context.Context, session *storage.UserS
 			"session_id", sessionID.String(), "service_id", serviceID.String(),
 			"principal", principal,
 			"triggered_by", RefreshTriggerBackground, "workers", cap(p.slots))
-		return
+		return nil
 	}
 	p.mu.Unlock()
 	origin := trace.SpanContextFromContext(ctx)
-	go p.refresh(key, principal, serviceID, sessionID, lookahead, origin)
+	go p.refresh(key, pending, principal, serviceID, sessionID, lookahead, origin)
+	return pending
 }
 
-func (p *backgroundRefresher) refresh(key string, principal id.Principal, serviceID id.ServiceID, sessionID id.SessionID, lookahead time.Duration, origin trace.SpanContext) {
-	defer p.finish(key)
+// countWaitExpired records an exchange that stopped waiting for an admitted refresh.
+func (p *backgroundRefresher) countWaitExpired(ctx context.Context) {
+	p.waitExpired.Add(ctx, 1, metric.WithAttributes(p.trigger))
+}
+
+func (p *backgroundRefresher) refresh(key string, pending *pendingRefresh, principal id.Principal, serviceID id.ServiceID, sessionID id.SessionID, lookahead time.Duration, origin trace.SpanContext) {
+	defer p.finish(key, pending)
 	options := []trace.SpanStartOption{trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindInternal)}
 	if origin.IsValid() {
 		options = append(options, trace.WithLinks(trace.Link{SpanContext: origin}))
@@ -121,6 +145,7 @@ func (p *backgroundRefresher) refresh(key string, principal id.Principal, servic
 	if err == nil {
 		flight, err = p.continueSharedRefresh(refreshCtx, principal, serviceID, lookahead, flight)
 	}
+	pending.flight, pending.err = flight, err
 	if err == nil {
 		outcome := "not_due"
 		if flight.refreshed {
@@ -169,7 +194,7 @@ func (p *backgroundRefresher) continueSharedRefresh(ctx context.Context, princip
 	return flight, nil
 }
 
-func (p *backgroundRefresher) finish(key string) {
+func (p *backgroundRefresher) finish(key string, pending *pendingRefresh) {
 	p.mu.Lock()
 	p.inflight.Delete(key)
 	<-p.slots
@@ -177,6 +202,7 @@ func (p *backgroundRefresher) finish(key string) {
 		close(p.drained)
 	}
 	p.mu.Unlock()
+	close(pending.done)
 }
 
 func (p *backgroundRefresher) Close(ctx context.Context) error {

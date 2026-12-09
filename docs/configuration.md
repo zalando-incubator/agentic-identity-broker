@@ -373,7 +373,8 @@ See [Operating the ledger](https://github.com/zalando-incubator/agentic-identity
 
 | Option | Type | Default Value | Valid Values | Required? | Environment Variable | CLI Flag | Description |
 |--------|------|---------------|--------------|-----------|----------------------|----------|-------------|
-| `token_refresh.lookahead_duration` | Go duration string | `5m` | Positive Go duration | No | `IDENTITY_BROKER_TOKEN_REFRESH_LOOKAHEAD_DURATION` | `--token_refresh.lookahead_duration` | Window before access-token expiry for background refresh. Set it shorter than the provider's access-token lifetime. |
+| `token_refresh.lookahead_duration` | Go duration string | `5m` | Positive Go duration | No | `IDENTITY_BROKER_TOKEN_REFRESH_LOOKAHEAD_DURATION` | `--token_refresh.lookahead_duration` | Window before access-token expiry in which a token exchange refreshes the token. Exchanges report `expires_in` minus this window for a session that can refresh. Set it shorter than the provider's access-token lifetime. |
+| `token_refresh.exchange_wait` | Go duration string | `3s` | `0` or a positive Go duration | No | `IDENTITY_BROKER_TOKEN_REFRESH_EXCHANGE_WAIT` | `--token_refresh.exchange_wait` | Longest wait for that refresh before a token exchange returns the current token. `0` refreshes in the background without waiting. Keep it below the timeout of every token-exchange client. |
 | `token_refresh.background_workers` | integer | `10` | 1–20 | No | `IDENTITY_BROKER_TOKEN_REFRESH_BACKGROUND_WORKERS` | `--token_refresh.background_workers` | Maximum concurrent background refreshes per replica. PostgreSQL separately limits all locked-session operations to 20 across background, on-demand, sweep, and reconnect traffic. |
 | `token_refresh.sweep.default_page_size` | integer | `100` | 1–1000 | No | `IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_DEFAULT_PAGE_SIZE` | `--token_refresh.sweep.default_page_size` | Number of candidates per admin sweep page when the request omits `page_size`. |
 | `token_refresh.sweep.keep_alive_interval` | Go duration string | `24h` | Positive Go duration | No | `IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_KEEP_ALIVE_INTERVAL` | `--token_refresh.sweep.keep_alive_interval` | Keep-alive interval for sessions whose access token lived shorter than the sweep lookahead. Each such session comes due half to the full interval after its last refresh, fixed by its ID, and the next sweep run refreshes it. |
@@ -710,7 +711,9 @@ These options control the authorization-code flow and token refresh for third-pa
 
 **Refresh notes:**
 
-- Token exchange returns a still-valid access token immediately, unless the provider has rejected the session's refresh token. A recorded rejection refuses the exchange with `invalid_grant` even while the access token has not expired. Within `token_refresh.lookahead_duration` (default `5m`), a usable refresh token allows background refresh without delaying the response. Failed or dropped background work does not change the response.
+- Token exchange returns a still-valid access token, unless the provider has rejected the session's refresh token. A recorded rejection refuses the exchange with `invalid_grant` even while the access token has not expired.
+- Within `token_refresh.lookahead_duration` (default `5m`), an exchange with a usable refresh token refreshes the access token and returns the new one. It waits at most `token_refresh.exchange_wait` (default `3s`). It returns the current token when the wait runs out, when no refresh slot is free, or when the refresh fails transiently. A refresh that outlasts the wait still completes. A rejected refresh returns `invalid_grant`. Some providers invalidate the previous access token on refresh, so the exchange doesn't hand out a token that the refresh is about to replace.
+- For a session with a usable refresh token, the exchange reports `expires_in` as the remaining lifetime minus `token_refresh.lookahead_duration`, and `0` inside that window. A client that caches the token for `expires_in`, such as ExtProc, stops using it before an exchange can refresh it.
 - Refresh retries complete HTTP 5xx and 429 error responses and pre-send dial failures, with at most three attempts. Backoff delays are 1s and 2s. It honors `Retry-After` up to 10 seconds; larger values, including numeric overflow, stop retries. It does not retry incomplete response bodies, other 4xx rejections, timeouts, or ambiguous transport failures after sending request headers. A lost response can lose a provider rotation; stored credentials remain unchanged, and a later provider rejection can require login.
 - Refresh error bodies are limited to 64 KiB. Larger bodies are treated as incomplete and are not retried.
 - If a reconnect omits `refresh_token`, the broker accepts the new access token and clears the stored refresh token and any recorded rejection. This prevents combining credentials from different upstream accounts. The connection requires login again after the new access token expires. To restore automatic refresh, obtain a new refresh token through provider consent. For providers that require it, configure `prompt=consent` through the service's authorization parameters.
@@ -851,6 +854,7 @@ Set these optional values for proactive refresh of third-party OAuth2 access tok
 ```yaml
 token_refresh:
   lookahead_duration: 5m
+  exchange_wait: 3s
   background_workers: 10
   sweep:
     default_page_size: 100
@@ -860,9 +864,11 @@ token_refresh:
     query_timeout: 5s
 ```
 
-The source order is CLI flags > environment variables > YAML file > defaults. The six flags use the exact names in the [reference table](#token-refresh-configuration).
+The source order is CLI flags > environment variables > YAML file > defaults. The seven flags use the exact names in the [reference table](#token-refresh-configuration).
 
-Set `lookahead_duration` to less than the shortest access-token lifetime that your providers issue. Otherwise, every token exchange can submit a refresh while the token remains valid.
+Set `lookahead_duration` to less than the shortest access-token lifetime that your providers issue. Otherwise, every token exchange refreshes the token and waits for the provider.
+
+Keep `exchange_wait` below the timeout of every token-exchange client. ExtProc waits for the broker for `oauth2.exchange_timeout` (default `5s`). A refresh that outlasts the wait still completes, and the next exchange returns the new token. With `exchange_wait: 0`, exchanges refresh in the background instead. A provider that invalidates the previous access token on refresh then breaks the token that callers have just cached, until their cache entries expire.
 
 A session whose access token lived shorter than the sweep's lookahead, from its last refresh to its expiry, expires inside every sweep window. The sweep refreshes such a session only when its last refresh is older than its share of `sweep.keep_alive_interval`: between half and the full interval, fixed by the session ID, so sessions refreshed together come due in different runs. This keeps its refresh token in use. Exchanges refresh its access token when they need it. Set the interval, plus one sweep schedule period and a margin for missed or late runs, below the shortest time after which your providers expire an unused refresh token.
 

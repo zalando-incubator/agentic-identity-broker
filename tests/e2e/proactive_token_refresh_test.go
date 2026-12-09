@@ -31,10 +31,19 @@ type proactiveExchangeResult struct {
 }
 
 func proactiveExchangeForm(upstream *helpers.MockUpstreamOAuth2Server, principal string, agent *storagedomain.Agent) url.Values {
+	return proactiveExchangeFormForClient(upstream, principal, agent, "")
+}
+
+// proactiveExchangeFormForClient names the calling client in the subject token, so two clients of
+// one user send different subject tokens and get separate ExtProc cache entries.
+func proactiveExchangeFormForClient(upstream *helpers.MockUpstreamOAuth2Server, principal string, agent *storagedomain.Agent, clientName string) url.Values {
 	now := time.Now()
 	claims := map[string]interface{}{
 		"sub": principal, "azp": agent.ID.String(), "iss": upstream.URL(),
 		"aud": "token-exchange-broker", "exp": now.Add(time.Hour).Unix(), "iat": now.Unix(),
+	}
+	if clientName != "" {
+		claims["test_client"] = clientName
 	}
 	subject, err := helpers.SignTestJWT(claims, upstream.GetPrivateKeyPEM())
 	Expect(err).NotTo(HaveOccurred())
@@ -181,9 +190,13 @@ var _ = Describe("Proactive Token Refresh", func() {
 	Describe("User Story 1: when an agent exchanges an active session token", func() {
 		BeforeEach(func() {
 			config.TokenRefresh.BackgroundWorkers = 1
+			config.TokenRefresh.ExchangeWait = 5 * time.Second
 			Expect(fixtures.SeedPlaceholderGrantData(ctx, store, serviceID)).To(Succeed())
 			agent = fixtures.ValidAgent()
 			Expect(store.Agents().Create(ctx, agent)).To(Succeed())
+		})
+
+		JustBeforeEach(func() {
 			factory = bootstrap.NewServerFactory(config, logger)
 			app, err := factory.BuildApp(store)
 			Expect(err).NotTo(HaveOccurred())
@@ -208,16 +221,27 @@ var _ = Describe("Proactive Token Refresh", func() {
 			})
 
 			// US1-S1 from specs/029-proactive-token-refresh/spec.md
-			It("should drop a saturated refresh without delaying due or healthy exchanges", func() {
-				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, first, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
-				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, second, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
+			It("should drop a saturated refresh and answer due and healthy exchanges without waiting", func() {
+				waiting := make(chan proactiveExchangeResult, 1)
+				go func() { waiting <- proactiveExchange(enduser, proactiveExchangeForm(upstream, first, agent)) }()
+				Eventually(func() int { return len(upstream.GetTokenRequests()) }).Should(Equal(1))
+
+				started := time.Now()
+				dropped := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, second, agent)), http.StatusOK)
+				Expect(dropped).To(HaveKeyWithValue("access_token", "github-token-xyz"))
+				Expect(dropped).To(HaveKeyWithValue("expires_in", BeNumerically("==", 0)))
 				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, healthy, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
+				Expect(time.Since(started)).To(BeNumerically("<", time.Second))
 				Eventually(func() []map[string]any { return proactiveEvents(logs, "session.oauth2.proactive_refresh_dropped") }).Should(HaveLen(1))
 				event := proactiveEvents(logs, "session.oauth2.proactive_refresh_dropped")[0]
 				Expect(event).To(HaveKeyWithValue("level", "WARN"))
 				Expect(event).To(HaveKeyWithValue("session_id", storedSession(second).ID.String()))
 				Expect(event).To(HaveKeyWithValue("service_id", serviceID.String()))
-				Eventually(func() int { return len(upstream.GetTokenRequests()) }).Should(Equal(1))
+
+				release()
+				var renewed proactiveExchangeResult
+				Eventually(waiting).Should(Receive(&renewed))
+				Expect(proactiveExchangeBody(renewed, http.StatusOK)["access_token"]).To(Equal("renewed-github-token"))
 				Consistently(func() int { return len(upstream.GetTokenRequests()) }, 200*time.Millisecond).Should(Equal(1))
 			})
 		})
@@ -231,77 +255,168 @@ var _ = Describe("Proactive Token Refresh", func() {
 				expiry := time.Now().Add(2 * time.Minute)
 				session.AccessTokenExpiresAt = &expiry
 				seedSession(session)
-				release = upstream.WithTokenResponseGate()
 			})
 
 			// US1-S2 from specs/029-proactive-token-refresh/spec.md
-			It("should return the old token before committing background renewal", func() {
+			It("should wait for the refresh and return the renewed token", func() {
 				original := storedSession(principal)
-				oldExpiry := *original.AccessTokenExpiresAt
-				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
-				Eventually(func() int { return len(upstream.GetTokenRequests()) }).Should(Equal(1))
-				Expect(*storedSession(principal).AccessTokenExpiresAt).To(Equal(oldExpiry))
-				release()
-				Eventually(func() bool {
-					current := storedSession(principal)
-					return current.AccessTokenExpiresAt.After(oldExpiry) && !bytes.Equal(current.EncryptedAccessToken, original.EncryptedAccessToken)
-				}).Should(BeTrue())
-				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)["access_token"]).To(Equal("renewed-github-token"))
-				Consistently(func() int { return len(upstream.GetTokenRequests()) }, 200*time.Millisecond).Should(Equal(1))
+				body := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)
+				Expect(body).To(HaveKeyWithValue("access_token", "renewed-github-token"))
+				Expect(body).To(HaveKeyWithValue("expires_in", BeNumerically("~", 3300, 2)))
+				Expect(upstream.GetTokenRequests()).To(HaveLen(1))
+				current := storedSession(principal)
+				Expect(current.AccessTokenExpiresAt).To(HaveValue(BeTemporally(">", *original.AccessTokenExpiresAt)))
+				Expect(current.EncryptedAccessToken).NotTo(Equal(original.EncryptedAccessToken))
 			})
 
-			// US2-S3 from specs/015-extproc-token-exchange/spec.md.
-			It("should replace a near-expiry token through broker and ExtProc without extending its lifetime", func() {
+			// US1-S3 from specs/029-proactive-token-refresh/spec.md
+			It("should let a concurrent exchange wait for the same refresh", func() {
+				release = upstream.WithTokenResponseGate()
 				form := proactiveExchangeForm(upstream, principal, agent)
+				first := make(chan proactiveExchangeResult, 1)
+				go func() { first <- proactiveExchange(enduser, form) }()
+				Eventually(func() int { return len(upstream.GetTokenRequests()) }).Should(Equal(1))
+				second := make(chan proactiveExchangeResult, 1)
+				go func() { second <- proactiveExchange(enduser, form) }()
+				Consistently(func() int { return len(upstream.GetTokenRequests()) }, 200*time.Millisecond).Should(Equal(1))
+				Expect(first).NotTo(Receive())
+				Expect(second).NotTo(Receive())
+				release()
+				for _, result := range []chan proactiveExchangeResult{first, second} {
+					var joined proactiveExchangeResult
+					Eventually(result).Should(Receive(&joined))
+					Expect(proactiveExchangeBody(joined, http.StatusOK)["access_token"]).To(Equal("renewed-github-token"))
+				}
+				Expect(upstream.GetTokenRequests()).To(HaveLen(1))
+			})
+
+			// US1-S5 from specs/029-proactive-token-refresh/spec.md
+			It("should return the current token when the provider fails transiently", func() {
+				// The refresh makes three attempts, 1 and 2 seconds apart, all within the 5-second wait.
+				upstream.WithTransientTokenFailures(http.StatusServiceUnavailable, 3)
+				original := storedSession(principal)
+				body := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)
+				Expect(body).To(HaveKeyWithValue("access_token", "github-token-xyz"))
+				Expect(body).To(HaveKeyWithValue("expires_in", BeNumerically("==", 0)))
+				current := storedSession(principal)
+				Expect(current.EncryptedAccessToken).To(Equal(original.EncryptedAccessToken))
+				Expect(current.AccessTokenExpiresAt).To(HaveValue(BeTemporally("==", *original.AccessTokenExpiresAt)))
+				Eventually(func() []map[string]any { return proactiveEvents(logs, "session.oauth2.refresh_failed") }).Should(HaveLen(1))
+				event := proactiveEvents(logs, "session.oauth2.refresh_failed")[0]
+				Expect(event).To(HaveKeyWithValue("session_id", original.ID.String()))
+				Expect(event).To(HaveKeyWithValue("triggered_by", "background"))
+			})
+
+			// US1-S6 from specs/029-proactive-token-refresh/spec.md
+			It("should require reauthentication when the provider rejects the refresh token", func() {
+				upstream.WithRefreshGrantError("invalid_grant")
+				original := storedSession(principal)
+				body := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusBadRequest)
+				Expect(body).To(HaveKeyWithValue("error", "invalid_grant"))
+				current := storedSession(principal)
+				Expect(current.EncryptedAccessToken).To(Equal(original.EncryptedAccessToken))
+				Expect(current.EncryptedRefreshToken).To(Equal(original.EncryptedRefreshToken))
+				Expect(current.RefreshRejectedAt).NotTo(BeNil())
+			})
+
+			Context("and the provider answers after the exchange wait", func() {
+				BeforeEach(func() {
+					config.TokenRefresh.ExchangeWait = 300 * time.Millisecond
+					release = upstream.WithTokenResponseGate()
+				})
+
+				// US1-S4 from specs/029-proactive-token-refresh/spec.md
+				It("should return the current token when the wait runs out and the renewed token afterwards", func() {
+					original := storedSession(principal)
+					started := time.Now()
+					body := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)
+					Expect(time.Since(started)).To(BeNumerically(">=", 300*time.Millisecond))
+					Expect(body).To(HaveKeyWithValue("access_token", "github-token-xyz"))
+					Expect(body).To(HaveKeyWithValue("expires_in", BeNumerically("==", 0)))
+					Expect(storedSession(principal).EncryptedAccessToken).To(Equal(original.EncryptedAccessToken))
+					release()
+					Eventually(func() bool {
+						return storedSession(principal).AccessTokenExpiresAt.After(time.Now().Add(30 * time.Minute))
+					}).Should(BeTrue())
+					renewed := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)
+					Expect(renewed).To(HaveKeyWithValue("access_token", "renewed-github-token"))
+					Expect(upstream.GetTokenRequests()).To(HaveLen(1))
+				})
+
+				// US2-S3 from specs/015-extproc-token-exchange/spec.md.
+				It("should forward the current token through ExtProc without caching it", func() {
+					form := proactiveExchangeForm(upstream, principal, agent)
+					policyPath, err := filepath.Abs("extproc/fixtures/policies/allow_all.rego")
+					Expect(err).NotTo(HaveOccurred())
+					environment, err := bootstrap.NewExtProcEnvironment(enduser.BaseURL(), form.Get("client_assertion"), policyPath, logger)
+					Expect(err).NotTo(HaveOccurred())
+					defer environment.Close()
+					client, connection := extprochelpers.ConnectToExtProc(environment.Address)
+					defer func() { Expect(connection.Close()).To(Succeed()) }()
+					request := extprochelpers.NewRequestHeaders().
+						WithTokenExchangeMetadata(form.Get("subject_token"), "https://api.github.com").
+						WithAgentgatewayProtocol("mcp").BuildWithMetadata()
+
+					response := extprochelpers.SendRequestHeaders(ctx, client, request)
+					Expect(extprochelpers.ExtractMutatedAuthorizationHeader(response)).To(Equal("Bearer github-token-xyz"))
+					release()
+					Eventually(func() bool {
+						return storedSession(principal).AccessTokenExpiresAt.After(time.Now().Add(30 * time.Minute))
+					}).Should(BeTrue())
+					response = extprochelpers.SendRequestHeaders(ctx, client, request)
+					Expect(extprochelpers.ExtractMutatedAuthorizationHeader(response)).To(Equal("Bearer renewed-github-token"))
+					Expect(upstream.GetTokenRequests()).To(HaveLen(1))
+				})
+			})
+		})
+
+		Context("and the provider invalidates the previous access token on refresh", func() {
+			var principal string
+			BeforeEach(func() {
+				config.TokenRefresh.LookaheadDuration = 2 * time.Second
+				principal = fixtures.DefaultPrincipal().String()
+				seedGrant(principal)
+				upstream.WithInvalidatingRefresh("github-token-xyz")
+			})
+
+			// US1-S7 from specs/029-proactive-token-refresh/spec.md
+			It("should never forward an invalidated token from either of two cache entries", func() {
+				firstForm := proactiveExchangeForm(upstream, principal, agent)
+				secondForm := proactiveExchangeFormForClient(upstream, principal, agent, "second-client")
+				Expect(secondForm.Get("subject_token")).NotTo(Equal(firstForm.Get("subject_token")))
 				policyPath, err := filepath.Abs("extproc/fixtures/policies/allow_all.rego")
 				Expect(err).NotTo(HaveOccurred())
-				environment, err := bootstrap.NewExtProcEnvironment(enduser.BaseURL(), form.Get("client_assertion"), policyPath, logger)
+				environment, err := bootstrap.NewExtProcEnvironment(enduser.BaseURL(), firstForm.Get("client_assertion"), policyPath, logger)
 				Expect(err).NotTo(HaveOccurred())
 				defer environment.Close()
 				client, connection := extprochelpers.ConnectToExtProc(environment.Address)
 				defer func() { Expect(connection.Close()).To(Succeed()) }()
-				request := extprochelpers.NewRequestHeaders().
-					WithTokenExchangeMetadata(form.Get("subject_token"), "https://api.github.com").
+				firstRequest := extprochelpers.NewRequestHeaders().
+					WithTokenExchangeMetadata(firstForm.Get("subject_token"), "https://api.github.com").
 					WithAgentgatewayProtocol("mcp").BuildWithMetadata()
-				original := storedSession(principal)
-				oldExpiry := time.Now().UTC().Truncate(time.Microsecond).Add(900 * time.Millisecond)
-				original.AccessTokenExpiresAt = &oldExpiry
-				seedSession(original)
+				secondRequest := extprochelpers.NewRequestHeaders().
+					WithTokenExchangeMetadata(secondForm.Get("subject_token"), "https://api.github.com").
+					WithAgentgatewayProtocol("mcp").BuildWithMetadata()
 
-				response := extprochelpers.SendRequestHeaders(ctx, client, request)
-				Expect(extprochelpers.ExtractMutatedAuthorizationHeader(response)).To(Equal("Bearer github-token-xyz"))
-				Expect(time.Now()).To(BeTemporally("<", oldExpiry))
-				Eventually(func() int { return len(upstream.GetTokenRequests()) }).Should(Equal(1))
-				Expect(*storedSession(principal).AccessTokenExpiresAt).To(BeTemporally("==", oldExpiry))
-				release()
-				Eventually(func() bool {
-					return storedSession(principal).AccessTokenExpiresAt.After(time.Now().Add(30 * time.Minute))
-				}).Should(BeTrue())
-				Eventually(time.Now, 2*time.Second, 10*time.Millisecond).Should(BeTemporally(">", oldExpiry))
-				response = extprochelpers.SendRequestHeaders(ctx, client, request)
-				Expect(extprochelpers.ExtractMutatedAuthorizationHeader(response)).To(Equal("Bearer " + "renewed-github-token"))
-				Expect(upstream.GetTokenRequests()).To(HaveLen(1))
-			})
-
-			// US1-S3 from specs/029-proactive-token-refresh/spec.md
-			It("should deduplicate concurrent exchanges during an in-flight refresh", func() {
-				form := proactiveExchangeForm(upstream, principal, agent)
-				first := make(chan proactiveExchangeResult, 1)
-				go func() { first <- proactiveExchange(enduser, form) }()
-				var initial proactiveExchangeResult
-				Eventually(first).Should(Receive(&initial))
-				Expect(proactiveExchangeBody(initial, http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
-				Eventually(func() int { return len(upstream.GetTokenRequests()) }).Should(Equal(1))
-				second := make(chan proactiveExchangeResult, 1)
-				go func() { second <- proactiveExchange(enduser, form) }()
-				var joined proactiveExchangeResult
-				Eventually(second).Should(Receive(&joined))
-				Expect(proactiveExchangeBody(joined, http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
-				Consistently(func() int { return len(upstream.GetTokenRequests()) }, 200*time.Millisecond).Should(Equal(1))
-				release()
-				Eventually(func() bool {
-					return storedSession(principal).AccessTokenExpiresAt.After(time.Now().Add(30 * time.Minute))
-				}).Should(BeTrue())
+				session := fixtures.GitHubSessionForPrincipal(principal)
+				expiry := time.Now().Add(6 * time.Second)
+				session.AccessTokenExpiresAt = &expiry
+				seedSession(session)
+				var forwarded []string
+				for i := 0; time.Now().Before(expiry.Add(time.Second)); i++ {
+					request := firstRequest
+					if i%2 == 1 {
+						request = secondRequest
+					}
+					header := extprochelpers.ExtractMutatedAuthorizationHeader(extprochelpers.SendRequestHeaders(ctx, client, request))
+					Expect(header).To(HavePrefix("Bearer "))
+					token := strings.TrimPrefix(header, "Bearer ")
+					Expect(upstream.IsInvalidated(token)).To(BeFalse(), "request %d forwarded the invalidated token %q", i, token)
+					forwarded = append(forwarded, token)
+					time.Sleep(100 * time.Millisecond)
+				}
+				Expect(forwarded).To(ContainElement("github-token-xyz"))
+				Expect(forwarded).To(ContainElement("renewed-github-token-1"))
 				Expect(upstream.GetTokenRequests()).To(HaveLen(1))
 			})
 		})

@@ -193,17 +193,17 @@ description: "Task list for proactive token refresh"
 
 ### Tests for the amendment
 
-- [ ] T077 [US1] Add a mode to `helpers.MockUpstreamOAuth2Server` in which a refresh invalidates the access token it replaces, and let tests ask whether a token was invalidated.
-- [ ] T078 [US1] In `tests/e2e/proactive_token_refresh_test.go`, rewrite US1-S1 to US1-S3 and spec 015 US2-S3, and add US1-S4 to US1-S7. US1-S7 sends two subject tokens for the same session through one ExtProc environment, so it has two cache entries, and asserts that no forwarded token was invalidated. Update other E2E assertions on `expires_in`, such as spec 013 Journey 1. Confirm each new scenario fails semantically before T081.
-- [ ] T079 [P] [US1] In `internal/domain/oauth2session`, add unit tests for the waited refresh: renewed in time, wait ran out (the refresh still commits), no free slot, transient failure, rejection, `RefreshExchangeWait` `0`, and a second exchange that joins the flight.
-- [ ] T080 [P] [US1] In `internal/domain/tokenexchange`, add unit tests for `expires_in`: refreshable outside the lookahead, within it, without a usable refresh token, and without an expiry.
+- [X] T077 [US1] Add a mode to `helpers.MockUpstreamOAuth2Server` in which a refresh invalidates the access token it replaces, and let tests ask whether a token was invalidated.
+- [X] T078 [US1] In `tests/e2e/proactive_token_refresh_test.go`, rewrite US1-S1 to US1-S3 and spec 015 US2-S3, and add US1-S4 to US1-S7. US1-S7 sends two subject tokens for the same session through one ExtProc environment, so it has two cache entries, and asserts that no forwarded token was invalidated. Update other E2E assertions on `expires_in`, such as spec 013 Journey 1. Confirm each new scenario fails semantically before T081.
+- [X] T079 [P] [US1] In `internal/domain/oauth2session`, add unit tests for the waited refresh: renewed in time, wait ran out (the refresh still commits), no free slot, transient failure, rejection, `RefreshExchangeWait` `0`, and a second exchange that joins the flight.
+- [X] T080 [P] [US1] In `internal/domain/tokenexchange`, add unit tests for `expires_in`: refreshable outside the lookahead, within it, without a usable refresh token, and without an expiry.
 
 ### Implementation for the amendment
 
-- [ ] T081 [US1] In `GetValidAccessToken` (`internal/domain/oauth2session/service.go`), replace the background submission with a refresh that the exchange waits for: admit it through the existing slot pool, share the session's `refreshGroup` flight with on-demand refreshes, and wait at most `RefreshExchangeWait`. Keep `background.submit` for `RefreshExchangeWait == 0`. Add the `oauth2session.proactive_refresh.wait_expired` counter.
-- [ ] T082 [US1] Report `expires_in` per FR-016 in `internal/domain/tokenexchange/service.go`.
-- [ ] T083 [US1] Add `token_refresh.exchange_wait` (default `3s`, `≥ 0`) to `internal/ports/config.go`, `internal/config/loader.go`, `internal/config/validator.go`, `cmd/agentic-identity-broker/root.go`, `oauth2session.Config`, the chart (`broker.tokenRefresh.exchangeWait`), and their tests.
-- [ ] T084 [P] [US1] Update `docs/configuration.md`, `docs/reference/telemetry-descriptions.yaml`, `docs/reference/telemetry.md`, `ARCHITECTURE.md` (the proactive refresh, refresh configuration and session metrics bullets, the glossary entry for Exchange Wait, and the ADR index row, which also marks `038-proactive-token-refresh` as further superseded), `examples/config/third-party-oauth2.yaml`, and the chart README.
+- [X] T081 [US1] In `GetValidAccessToken` (`internal/domain/oauth2session/service.go`), replace the background submission with a refresh that the exchange waits for: admit it through the existing slot pool, share the session's `refreshGroup` flight with on-demand refreshes, and wait at most `RefreshExchangeWait`. Keep `background.submit` for `RefreshExchangeWait == 0`. Add the `oauth2session.proactive_refresh.wait_expired` counter.
+- [X] T082 [US1] Report `expires_in` per FR-016 in `internal/domain/tokenexchange/service.go`.
+- [X] T083 [US1] Add `token_refresh.exchange_wait` (default `3s`, `≥ 0`) to `internal/ports/config.go`, `internal/config/loader.go`, `internal/config/validator.go`, `cmd/agentic-identity-broker/root.go`, `oauth2session.Config`, the chart (`broker.tokenRefresh.exchangeWait`), and their tests.
+- [X] T084 [P] [US1] Update `docs/configuration.md`, `docs/reference/telemetry-descriptions.yaml`, `docs/reference/telemetry.md`, `ARCHITECTURE.md` (the proactive refresh, refresh configuration and session metrics bullets, the glossary entry for Exchange Wait, and the ADR index row, which also marks `038-proactive-token-refresh` as further superseded), `examples/config/third-party-oauth2.yaml`, and the chart README.
 
 ## Phase N: Constitution Compliance & Polish
 
