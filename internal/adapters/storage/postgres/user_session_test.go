@@ -885,6 +885,29 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 		}
 		assert.Equal(t, expirySessionIDs(expected), combined)
 	})
+
+	t.Run("E9 a sub-microsecond lookahead lists what Includes selects", func(t *testing.T) {
+		adapter, cleanup := setupUserSessionTestDB(t)
+		defer cleanup()
+		serviceID := id.NewServiceID()
+		insertTestService(t, adapter, serviceID)
+		repo := NewUserSessionRepository(adapter)
+		now := threshold.Add(-2 * time.Hour)
+		selection := storage.SessionSweepSelection{Now: now, Threshold: threshold, Lookahead: 2*time.Hour + 500*time.Nanosecond, KeepAlive: 24 * time.Hour}
+		written := now.Add(-time.Hour)
+		expiry := written.Add(2 * time.Hour)
+		session := &storage.UserSession{
+			ID: expiryTestID(1), Principal: id.Principal(expiryTestID(1).String() + "@example.com"), ServiceID: serviceID,
+			EncryptedAccessToken: []byte{1}, EncryptedRefreshToken: []byte{2}, TokenType: "Bearer",
+			AccessTokenExpiresAt: &expiry, Scope: []string{"repo"}, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
+			InitiatedAt: written, CreatedAt: written, UpdatedAt: written,
+		}
+		require.NoError(t, repo.Create(ctx, session))
+		require.False(t, selection.Includes(session), "a token that lived 2h is shorter than the lookahead")
+		page, err := repo.ListExpiringSessions(ctx, selection, storage.SessionExpiryCursor{}, 10)
+		require.NoError(t, err)
+		assert.Empty(t, expirySessionIDs(page))
+	})
 }
 
 // keepAliveExpiryCases share one sweep: now, a PT2H lookahead and a 24h keep-alive interval.

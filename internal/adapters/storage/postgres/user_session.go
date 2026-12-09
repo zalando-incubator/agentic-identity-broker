@@ -17,7 +17,8 @@ encrypted_access_token, encrypted_refresh_token, token_type, access_token_expire
 refresh_token_expires_at, scope, encryption_context, initiated_at, created_at, updated_at`
 
 // listExpiringSessionsPredicate mirrors storage.SessionSweepSelection.Includes. $1 is the threshold,
-// $2 the lookahead and $4 the keep-alive interval, both in microseconds, and $3 is the sweep's now.
+// $2 the lookahead rounded up and $4 the keep-alive interval, both in microseconds, and $3 is the
+// sweep's now.
 // A token that lived shorter than the lookahead is due only once its last write is at least the
 // session's keep-alive interval old: $4 less $4 * (last byte of the session ID) / 512.
 const listExpiringSessionsPredicate = `access_token_expires_at IS NOT NULL
@@ -521,9 +522,11 @@ func (r *PostgresUserSessionRepository) ListActiveByPrincipal(ctx context.Contex
 	return sessions, nil
 }
 
-// listExpiringSessionsArgs binds $1 through $4 of listExpiringSessionsPredicate.
+// listExpiringSessionsArgs binds $1 through $4 of listExpiringSessionsPredicate. Stored times have
+// microsecond precision, so rounding the lookahead up compares a lifetime with it as Includes does.
 func listExpiringSessionsArgs(selection storage.SessionSweepSelection) []any {
-	return []any{selection.Threshold, selection.Lookahead.Microseconds(), selection.Now, selection.KeepAlive.Microseconds()}
+	lookahead := (selection.Lookahead + time.Microsecond - time.Nanosecond).Microseconds()
+	return []any{selection.Threshold, lookahead, selection.Now, selection.KeepAlive.Microseconds()}
 }
 
 // ListExpiringSessions lists sessions due for the admin sweep.
