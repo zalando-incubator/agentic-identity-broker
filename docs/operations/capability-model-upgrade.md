@@ -8,12 +8,14 @@ description: Prepare grants, choose a rollout that avoids mixed-version errors, 
 The capability-model release moves the Admin API to `4.0.0` and converts permission sets into
 capability groups (see
 [Migrate administrative consumers to Admin API 4.0.0](../guides/manage-agents-and-services.md#migrate-administrative-consumers-to-admin-api-400)).
-Migrations `055` and `056` run in the Helm pre-upgrade Job:
+Migrations `055` to `057` run in the Helm pre-upgrade Job:
 
 - `055` adds the capability catalogue tables.
 - `056` creates one capability group per permission set and one capability per former service
   scope, moves every permission set onto those capabilities, and drops
   `permission_set_service_scopes`.
+- `057` rewrites every grant from included services to the capabilities those services
+  grant.
 
 Existing grants keep exactly the access they had.
 [ADR `20261127-190555-capability-model`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/adrs/20261127-190555-capability-model.md)
@@ -41,10 +43,10 @@ records the decision.
    ```
 
 3. Revoke every grant the query returns. Its user can consent again after the upgrade.
-4. Choose how to roll out. The migrations replace the permission-set data that broker pods of the
-   previous version read. Until the rollout replaces every old pod, old pods fail closed with a
-   server error on requests that read permission sets: permission-set calls, consent,
-   authorization, and token exchange. Either upgrade in a low-traffic window, or scale the broker
+4. Choose how to roll out. The migrations replace the permission-set and grant data that broker
+   pods of the previous version read. Until the rollout replaces every old pod, old pods fail
+   closed with a server error on requests that read permission sets or grants: permission-set
+   calls, consent, authorization, and token exchange. Either upgrade in a low-traffic window, or scale the broker
    to zero replicas before the upgrade and back up after the migration Job completes.
 
 ## 2. Apply
@@ -57,8 +59,8 @@ holds. If it gives up, it reports a lock timeout, the Job fails, and the databas
 version before that migration. Run the upgrade again once the old pod's request has finished.
 Scaling the broker to zero avoids the wait.
 
-A migration that stops for another reason names the cause in the Job log. The guard of `056`
-reports the number of grants to revoke and never names a principal; repeat step 1.2.
+A migration that stops for another reason names the cause in the Job log. The guards of `056`
+and `057` report the number of grants to revoke and never name a principal; repeat step 1.2.
 
 ## 3. Verify
 
@@ -86,12 +88,15 @@ Roll back with the migration image to version `053`, for example `migrate ... go
 broker to zero first, and start a broker of the previous version only after the Job completes.
 
 Rolling back restores `permission_set_service_scopes` with each set's services, scopes and
-requirement types. It deletes the capability groups and capabilities, including their names,
+requirement types, and rewrites every grant back to its included services in the original
+order. It deletes the capability groups and capabilities, including their names,
 descriptions, `read_only` flags and canonical IDs; none of these affects what a grant allows.
 Running the upgrade again regenerates the same canonical IDs with new UUIDs.
 
-The down migration refuses, and changes nothing, when the capability data no longer fits the
-previous model: a capability that needs more or fewer than one service, a capability that is in
+The down migrations refuse, and change nothing, when a grant no longer fits the previous model:
+it holds a capability its permission set no longer includes, or rolling back would grant it a
+capability the user did not consent to. Revoke those grants first. They also refuse when the
+capability data no longer fits the previous model: a capability that needs more or fewer than one service, a capability that is in
 no permission set or in several, a permission set with two capabilities for the same service or
 with none, or an agent entry that lists capabilities. Undo those changes through the Admin API
 first. The error states which condition applies and how many records it affects.
