@@ -60,7 +60,8 @@ When the configuration gives no timeouts, the PostgreSQL backend uses
 [5](assert:storage-and-encryption.backend.timeout-defaults "facts.read_timeout / 1000000000.0") seconds for a read and
 [10](assert:storage-and-encryption.backend.timeout-defaults "facts.write_timeout / 1000000000.0") seconds for a write. `example:storage-and-encryption.backend.timeout-defaults`
 
-The backend keeps part of its connection pool free. At most 20 token refreshes hold a database
+The backend keeps part of its connection pool free. At most
+[20](assert:storage-and-encryption.backend.connection-reserve "facts.connections_in_use") token refreshes hold a database
 connection at the same time. One more refresh waits without a connection, and it fails when the
 deadline of its caller or the write timeout passes. Five connections stay available for other
 work during that time. `example:storage-and-encryption.backend.connection-reserve`
@@ -81,8 +82,9 @@ and a "down" direction. The operator applies them with a separate migration imag
 database role before the new broker version starts. The page "Deployment" describes the Helm
 Job that does this.
 
-All migrations apply to an empty database. They also roll back to nothing and apply again, and
-no step leaves the schema marked as dirty. `example:storage-and-encryption.migrations.lifecycle`
+All migrations apply to an empty database. They also roll back to
+[nothing](assert:storage-and-encryption.migrations.lifecycle "facts.version_after_rollback == 0") and apply again, and
+[no step leaves the schema marked as dirty](assert:storage-and-encryption.migrations.lifecycle "facts.schema_dirty == false"). `example:storage-and-encryption.migrations.lifecycle`
 
 Each migration is one transaction: it applies completely or not at all. One migration is an
 approved exception. It builds the index for session expiry without a transaction, so that it does
@@ -96,10 +98,12 @@ A migration can add a rule that old data breaks. The migration that makes each a
 External ID, and agents with an empty External ID.
 
 Suppose two agents both carry `urn:example:ai-registry:agent:7f3a9c`. The operator runs the
-migrations. The migration stops with the error `agent external_id uniqueness migration blocked`
+migrations. The migration stops with the error
+[`agent external_id uniqueness migration blocked`](assert:storage-and-encryption.migrations.external-id-atomic "facts.error_message.contains('agent external_id uniqueness migration blocked')")
 and names the UUIDs of both agents. No agent, grant, or client URI has changed. The old index is
-still there and the unique index is not. The migration tool records the schema version as 47 and
-dirty. The broker that was already running still serves both agents. `example:storage-and-encryption.migrations.external-id-blocked`
+still there and the unique index is not. The migration tool records the schema version as
+[47](assert:storage-and-encryption.migrations.external-id-atomic "facts.schema_version") and
+[dirty](assert:storage-and-encryption.migrations.external-id-atomic "facts.schema_dirty"). The broker that was already running still serves both agents. `example:storage-and-encryption.migrations.external-id-blocked`
 
 An agent with an empty External ID blocks the migration in the same way. The error reports the
 duplicates and the empty values together. `example:storage-and-encryption.migrations.external-id-empty`
@@ -131,19 +135,21 @@ Other migrations refuse old data in the same way:
 - The migration that moves protected resources into their own table stops on a value that is
   not in normalized form, such as `https://resource.example/path/`. `example:storage-and-encryption.migrations.protected-resource-noncanonical`
   It also stops when two services claim the same resource. `example:storage-and-encryption.migrations.protected-resource-collision`
-  In both cases the old column is still there and the new table does not exist.
+  In both cases the
+  [old column is still there](assert:storage-and-encryption.migrations.protected-resource-noncanonical "facts.old_column_count == '1'") and the
+  [new table does not exist](assert:storage-and-encryption.migrations.protected-resource-collision "facts.new_table_count == '0'").
 - The migration that validates the credential source stops on a service whose stored client
   secret is empty. The schema version is recorded as
   [41](assert:storage-and-encryption.migrations.credential-source-blocked "facts.schema_version") and
   [dirty](assert:storage-and-encryption.migrations.credential-source-blocked "facts.schema_dirty"), and schema and data are
   unchanged. After the operator removes that row and resets the version to 40, the migration
-  succeeds. `example:storage-and-encryption.migrations.credential-source-blocked`
+  [succeeds](assert:storage-and-encryption.migrations.credential-source-blocked "facts.schema_version_after_repair == 41 && facts.schema_dirty_after_repair == false"). `example:storage-and-encryption.migrations.credential-source-blocked`
 - The migration that classifies client registrations stops on a service that authenticates
   with `private_key_jwt` but whose client ID is not the client metadata document URL that the
   broker hosts for it. The schema version is recorded as
   [45](assert:storage-and-encryption.migrations.client-registration-blocked "facts.schema_version") and
   [dirty](assert:storage-and-encryption.migrations.client-registration-blocked "facts.schema_dirty"), and the row keeps its
-  old classification. `example:storage-and-encryption.migrations.client-registration-blocked`
+  [old classification](assert:storage-and-encryption.migrations.client-registration-blocked "facts.client_registration == 'static'"). `example:storage-and-encryption.migrations.client-registration-blocked`
 
 ## Encryption at rest
 

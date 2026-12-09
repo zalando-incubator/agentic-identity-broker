@@ -104,7 +104,7 @@ caller canceled leaves the status unset and sets `storage.outcome`. No span hold
 string. `example:observability-and-audit.spans.storage-result`
 
 A key-set fetch that fails ends `jwks.fetch` with the status [`Error`](assert:observability-and-audit.spans.key-fetch "facts.span_status == 1") and
-[`error.type=jwks_unavailable`](assert:observability-and-audit.spans.key-fetch "'error.type=' + facts.error_type"), and with no exception event. `example:observability-and-audit.spans.key-fetch`
+[`error.type=jwks_unavailable`](assert:observability-and-audit.spans.key-fetch "'error.type=' + facts.error_type"), and with [no exception event](assert:observability-and-audit.spans.key-fetch "facts.span_events == null"). `example:observability-and-audit.spans.key-fetch`
 An outbound call is a client span below the span that made it, and the receiver gets its
 `traceparent`. The span has the method and the response status as attributes, and the error type when the call
 fails. The URL, the
@@ -115,10 +115,10 @@ request's span. `example:observability-and-audit.spans.background-refresh`
 ### The trace continues through the gateway filter
 
 The gateway sends the W3C `traceparent` header to the filter. The filter's span
-`extproc.token_exchange` joins that trace; it does not start a new one. `example:observability-and-audit.extproc.trace-joined`
+`extproc.token_exchange` [joins that trace](assert:observability-and-audit.extproc.trace-joined "facts.span_trace_id == '4bf92f3577b34da6a3ce929d0e0e4736'"); it does not start a new one. `example:observability-and-audit.extproc.trace-joined`
 
 The filter then calls the broker and passes the trace on. The broker receives a `traceparent`
-with the same Trace ID. Its parent is the filter's outbound call, which is a child of
+with [the same Trace ID](assert:observability-and-audit.extproc.trace-passed-on "facts.outbound_traceparent.startsWith('00-4bf92f3577b34da6a3ce929d0e0e4736-')"). Its parent is the filter's outbound call, which is a child of
 `extproc.token_exchange`. `example:observability-and-audit.extproc.trace-passed-on`
 
 ```text
@@ -157,7 +157,7 @@ Traceresponse: 00-…-01
 
 The value has [four fields](assert:observability-and-audit.trace-id.traceresponse "response.headers.traceresponse.split('-').size() == 4"): version, Trace ID, span ID, and flags. The second field is the Trace ID.
 
-When the caller sends a valid `traceparent`, the broker reuses its Trace ID: `example:observability-and-audit.trace-id.reused`
+When the caller sends a valid `traceparent`, the broker [reuses its Trace ID](assert:observability-and-audit.trace-id.reused "response.headers.traceresponse.split('-')[1] == request.headers.traceparent.split('-')[1]"): `example:observability-and-audit.trace-id.reused`
 
 ```http example="observability-and-audit.trace-id.reused"
 GET /api/me HTTP/1.1
@@ -204,8 +204,10 @@ So one search for a Trace ID returns the filter's records and the broker's recor
 
 The broker builds a **request security context** when a request arrives and completes it when
 authentication finishes. Code does not add these fields to a log call; they come from the
-context. When `user@example.com` calls `GET /api/me`, the access log record carries the Trace
-ID, [the actor](assert:observability-and-audit.context.actor "facts.access_log.actor == 'user@example.com'"), and the client address, and [no calling peer](assert:observability-and-audit.context.actor "!('calling_peer' in facts.access_log)"). `example:observability-and-audit.context.actor`
+context. When `user@example.com` calls [`GET /api/me`](assert:observability-and-audit.context.actor "request.method + ' ' + request.path where request.path == '/api/me'"), the access log record carries
+[the Trace ID](assert:observability-and-audit.context.actor "facts.access_log.trace_id == response.headers.traceresponse.split('-')[1] where request.path == '/api/me'"),
+[the actor](assert:observability-and-audit.context.actor "facts.access_log.actor == 'user@example.com'"),
+and [the client address](assert:observability-and-audit.context.actor "facts.access_log.client_ip != ''"), and [no calling peer](assert:observability-and-audit.context.actor "!('calling_peer' in facts.access_log)"). `example:observability-and-audit.context.actor`
 The record looks like this (illustration):
 
 ```json
@@ -228,8 +230,9 @@ The record looks like this (illustration):
 | `calling_peer` | The authenticated client that sent the request, when it is not the actor. Absent otherwise. |
 | `client_ip` | The network address of the caller |
 
-The same scenario shows that the audit record of an OAuth2 authorization request carries the
-`trace_id` of its request and the `actor`.
+The same scenario shows that the audit record of an OAuth2 authorization request carries
+[the `trace_id` of its request](assert:observability-and-audit.context.actor "facts.authorize_audit_log.trace_id == response.headers.traceresponse.split('-')[1] where request.path == '/oauth2/authorize'") and
+[the `actor`](assert:observability-and-audit.context.actor "facts.authorize_audit_log.actor == 'user@example.com'").
 
 ### Anonymous is a value, not a gap
 
@@ -250,12 +253,14 @@ HTTP layer. `example:observability-and-audit.context.every-layer`
 
 ### The client address comes from the connection unless a proxy is trusted
 
-By default the broker ignores forwarding headers. A caller that sends `X-Forwarded-For: 1.2.3.4`
+By default the broker ignores forwarding headers. A caller that sends
+[`X-Forwarded-For: 1.2.3.4`](assert:observability-and-audit.client-address.forged-header "'X-Forwarded-For: ' + request.headers['x-forwarded-for']")
 [does not get `1.2.3.4` into the record](assert:observability-and-audit.client-address.forged-header "facts.access_log.client_ip != '1.2.3.4'"); the broker records the address of the connection. `example:observability-and-audit.client-address.forged-header`
 
 Behind a load balancer the operator sets `request_context.trusted_proxy.enabled` to `true` and
 names the header in `request_context.trusted_proxy.forwarded_header`. The broker then takes the right-most entry of the header, which is the one the proxy added. For
-`X-Forwarded-For: 9.9.9.9, 10.0.0.5` the record says [`client_ip=10.0.0.5`](assert:observability-and-audit.client-address.trusted-proxy "'client_ip=' + facts.access_log.client_ip"). `example:observability-and-audit.client-address.trusted-proxy`
+[`X-Forwarded-For: 9.9.9.9, 10.0.0.5`](assert:observability-and-audit.client-address.trusted-proxy "'X-Forwarded-For: ' + request.headers['x-forwarded-for']")
+the record says [`client_ip=10.0.0.5`](assert:observability-and-audit.client-address.trusted-proxy "'client_ip=' + facts.access_log.client_ip"). `example:observability-and-audit.client-address.trusted-proxy`
 
 ## What is never recorded
 
@@ -275,11 +280,13 @@ The log is operational evidence. For selected events the broker can also keep th
 see "The domain event ledger" below.
 
 When Alice grants the *Research Assistant* access, the broker writes one record per committed
-write. The record names the event (`consent.grant.created` or `consent.grant.updated`), the
+write. The record names the event
+([`consent.grant.created`](assert:observability-and-audit.audit.grant-records "facts.events['consent.grant.created'] == 1") or
+[`consent.grant.updated`](assert:observability-and-audit.audit.grant-records "facts.events['consent.grant.updated'] == 1")), the
 `principal`, the `agent_id`, the `grant_id`, the timestamps of the grant, and the granted
 permission sets with their included services. It does not contain the agent's display name or
 description, or the permission set's description. Two concurrent first submissions produce one
-grant and two records, one for each write. A later identical submission changes nothing and writes
+grant and [two records](assert:observability-and-audit.audit.grant-records "facts.events.size() == 2 && facts.events.all(k, facts.events[k] == 1)"), one for each write. A later identical submission changes nothing and writes
 no record. `example:observability-and-audit.audit.grant-records`
 
 A record written inside a request also gets `trace_id` and `actor` from the request security
@@ -299,8 +306,9 @@ second delete of the same thing finds nothing and writes no record. `example:obs
 
 The revocation record describes the grant that is now gone: the `principal`, the `agent_id`, the
 `grant_id`, `valid_until`, `updated_at`, the granted permission sets, and the time `revoked_at`.
-It also has a list `references`. Each entry names one related object, which is the agent, a
-granted permission set, or an included service, with its `type`, its `id`, and the `display_name`
+It also has a list `references`. Each entry names one related object, which is
+[the agent, a granted permission set, or an included service](assert:observability-and-audit.audit.deletions "facts.revocation_references.all(r, r.type in ['agent', 'permission_set', 'service']) && ['agent', 'permission_set', 'service'].all(t, facts.revocation_references.exists(r, r.type == t))"),
+with [its `type`, its `id`, and the `display_name`](assert:observability-and-audit.audit.deletions "facts.revocation_references.all(r, 'type' in r && 'id' in r && 'display_name' in r)")
 that it had at that moment. `example:observability-and-audit.audit.deletions`
 The record looks like this (illustration, shortened):
 
@@ -323,9 +331,11 @@ The record looks like this (illustration, shortened):
 }
 ```
 
-Each generate, promote, and remove of a CIMD client-authentication key writes a record with only
-`event`, `key_id`, `operation`, and `outcome` (`success` or `rejected`). The event is, for
-example, `cimd.client_key.generated`, or `cimd.client_key.generate_rejected` for a refused
+Each generate, promote, and remove of a CIMD client-authentication key writes a record with
+[only `event`, `key_id`, `operation`, and `outcome`](assert:observability-and-audit.audit.cimd-key-lifecycle "facts.lifecycle_records.all(r, r.all(k, k in ['time', 'level', 'msg', 'event', 'key_id', 'operation', 'outcome']))")
+([`success`](assert:observability-and-audit.audit.cimd-key-lifecycle "facts.lifecycle_records[0].outcome") or [`rejected`](assert:observability-and-audit.audit.cimd-key-lifecycle "facts.lifecycle_records[4].outcome")). The event is, for example,
+[`cimd.client_key.generated`](assert:observability-and-audit.audit.cimd-key-lifecycle "facts.lifecycle_records[0].event"), or
+[`cimd.client_key.generate_rejected`](assert:observability-and-audit.audit.cimd-key-lifecycle "facts.lifecycle_records[4].event") for a refused
 attempt. The record holds no key material. `example:observability-and-audit.audit.cimd-key-lifecycle`
 
 The `impersonation.decision.recorded` audit event is on [Impersonation](impersonation.md). The
@@ -399,7 +409,7 @@ runs. A broker that starts with the ledger off leaves old rows in the table. `ex
 Metrics have no user in them. No metric carries a principal, a session ID, or a grant ID.
 
 The session-health gauge `oauth2session.sessions` counts stored **UserSession** records. Its only
-attributes are `service_id`, `expiry`, and `refreshable`. `example:observability-and-audit.metrics.session-health-attributes`
+attributes are [`service_id`, `expiry`, and `refreshable`](assert:observability-and-audit.metrics.session-health-attributes "facts.attribute_keys == ['expiry', 'refreshable', 'service_id']"). `example:observability-and-audit.metrics.session-health-attributes`
 
 The gauge reads PostgreSQL once for each export. When that query fails, the gauge reports no
 points and the broker logs the warning `session health query failed`; the next export has the
@@ -407,7 +417,8 @@ counts again. `example:observability-and-audit.metrics.health-query-failure`
 With `token_refresh.health_metrics.enabled` set to `false`, the broker issues no query at all. `example:observability-and-audit.metrics.health-disabled`
 
 Refresh outcomes are counted per service. A sweep that refreshes one session at GitHub and fails
-on a session of another service adds one to `oauth2session.sweep.refreshed` for the first and one
+on a session of another service adds [one](assert:observability-and-audit.metrics.refresh-outcomes "facts.sweep_refreshed.size() == 1 && facts.sweep_refreshed.all(k, facts.sweep_refreshed[k] == 1)")
+to `oauth2session.sweep.refreshed` for the first and [one](assert:observability-and-audit.metrics.refresh-outcomes "facts.sweep_failed.size() == 1 && facts.sweep_failed.all(k, facts.sweep_failed[k] == 1)")
 to `oauth2session.sweep.failed` for the second, with the reason as `failure_detail`. `example:observability-and-audit.metrics.refresh-outcomes`
 
 | Instrument | Kind | Attributes |
@@ -422,9 +433,9 @@ to `oauth2session.sweep.failed` for the second, with the reason as `failure_deta
 What the sweep and the refresh do is on [Third-party sessions](third-party-sessions.md).
 
 The filter counts every token exchange in `extproc.token_exchange.requests` and measures it in
-`extproc.token_exchange.duration`. Both carry the same six `token_exchange.*` attributes as the
-span below and no caller-supplied value. For a successful exchange the outcome is `success` and
-the failure and recovery attributes are `none`. `example:observability-and-audit.extproc.metrics`
+`extproc.token_exchange.duration`. Both carry the same [six](assert:observability-and-audit.extproc.metrics "facts.metric_labels.size() == 6") `token_exchange.*` attributes as the
+span below and no caller-supplied value. For a successful exchange the outcome is [`success`](assert:observability-and-audit.extproc.metrics "facts.metric_labels['token_exchange.outcome']") and
+the failure and recovery attributes are [`none`](assert:observability-and-audit.extproc.metrics "['token_exchange.failure_stage', 'token_exchange.failure_detail', 'token_exchange.recovery_action', 'token_exchange.recovery_target'].all(k, facts.metric_labels[k] == 'none') ? 'none' : 'mixed'"). `example:observability-and-audit.extproc.metrics`
 
 The filter also counts the decisions of its approval gate; see [Tool approvals](tool-approvals.md).
 
