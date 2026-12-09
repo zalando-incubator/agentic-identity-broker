@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 643
+    "investigation_after": 648
   },
   "issues": [
     {
@@ -240,12 +240,6 @@
       "note": "Maintainer replacement #545 no longer open. Do not duplicate old #403 attempt or assume pending draft; inspect current inbound-exchange implementation and closure criteria if revisited."
     },
     {
-      "number": 497,
-      "state": "deferred",
-      "updated_at": "2026-12-04",
-      "note": "External icon implementation #523 no longer open; current main has IconSVG. Review remaining issue/fallback criteria before new work; do not duplicate implementation."
-    },
-    {
       "number": 418,
       "state": "awaiting_clarification",
       "updated_at": "2026-12-04",
@@ -406,6 +400,18 @@
       "state": "deferred",
       "updated_at": "2026-12-09",
       "note": "Submitted enhancement label for external attenuated agent-to-agent token proposal. No external draft/project inspection, prototype or endorsement. Maintainer scope/key/trust decision needed."
+    },
+    {
+      "number": 646,
+      "state": "awaiting_clarification",
+      "updated_at": "2026-12-09",
+      "note": "Recommended documenting existing nested wire to preserve SPA translation; asked versioned camelCase vs current-wire policy. Raw JSON/schema tests needed: success decodes own DTO, icon test checks item not envelope. Coordinate #650; baseline race suites pass."
+    },
+    {
+      "number": 648,
+      "state": "commented",
+      "updated_at": "2026-12-09",
+      "note": "Recommended DELETE-only revocation contract per FR-014/spec022. Remove all POST empty-object/array revoke claims and 204; test rejected POST preserves grant, retain cleanup/audit semantics. SPA POST204 branch not server evidence. Maintenance-only candidate."
     }
   ],
   "fixes": [
@@ -520,31 +526,31 @@
     {
       "area": "repo_assist_prs",
       "checked_at": "2026-12-09",
-      "result": "Nine live open Repo Assist PRs; checked both check runs and statuses plus comments/reviews. Published-head test pipelines pass; #424/#432/#448/#456 dirty. #420/#448/#682/#689 lack allowed-to-maintainer classification labels. No code-failure push needed.",
-      "follow_up": "Base-to-main binary diffs for dirty PRs are 22-23 MB, beyond prior 4 MiB publication budget. Keep append-only/approved integration constraints; no oversized push or history rewrite."
+      "result": "Nine live PRs; read both check/status channels, comments/reviews/threads. No code-check failures; #424/#432/#448/#456 dirty. #420/#448/#682/#689 need classification labels outside allowlist; approvals pending.",
+      "follow_up": "Conflict integration remains blocked: head-to-main binary diffs 22.4–23.5 MB exceed prior 4 MiB publication budget. No oversized push/history rewrite or redundant comment."
     },
     {
       "area": "code",
       "checked_at": "2026-12-09",
-      "result": "Investigated #581 metadata presence/no-op and #643 OTLP serialization; posted concrete domain/handler and shared bridge-wrapper plans. #626/#641 already have live #680/#644. Read #646/#648 but no code investigation yet. Maintenance-only, no new PR.",
-      "follow_up": "Resume after #643; #581 awaits contract choice, #643 is fix candidate after capacity."
+      "result": "Investigated #646 consent wire/schema/SPA and #648 POST-revoke contract/domain/DELETE lifecycle. Submitted compatibility recommendation and concrete raw-JSON/no-mutation coverage plans. No source changes in maintenance-only mode.",
+      "follow_up": "Resume oldest-first after #648. #646 awaits wire/version policy; #648 contract correction candidate after capacity. Existing #643/#687 candidates retained."
     },
     {
       "area": "tests",
       "checked_at": "2026-12-09",
-      "result": "Maintained just test package overrides pass race-enabled Agent/third-party/Admin-handler and telemetry/typed-ID suites on main. Initial just argument order corrected before execution. No source changes, new regression, build/static/full-gate, collector or Docker run.",
+      "result": "Maintained just test package override passes consent-domain and consent-handler suites uncached with race detector on main. No new regression, browser, build/static/full-gate, or Docker result claimed.",
       "follow_up": null
     },
     {
       "area": "hygiene",
       "checked_at": "2026-12-09",
-      "result": "Submitted labels for four unlabelled issues (#685/#687/#688/#690) and #689. Rechecked 66 monthly action targets/comments, no newly checked completions or closed targets. Repair malformed #682 references and include #689. Working tree unchanged.",
+      "result": "All 138 open issues and all open PRs labelled; Task 1 falls back to Task 2. Rechecked 70 monthly action targets/comments and #668; #497 closed, no new checkbox completions. Monthly update removes closed target and adds #646/#648.",
       "follow_up": null
     },
     {
       "area": "release",
       "checked_at": "2026-12-09",
-      "result": "Latest published release v0.2.21 (Dec8) includes OPA stack #637-639. Existing drafts belong in normal review; no separate release proposal.",
+      "result": "Latest published release remains v0.2.21 (Dec8), including OPA stack #637-639. No additional release proposal; existing drafts need normal review.",
       "follow_up": null
     }
   ],
@@ -585,8 +591,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #643",
-      "note": "#581 awaits omission preservation decision; #626/#641 have live fixes. Continue #646/#648 code assessment. #643 bridge-only fix candidate when capacity permits."
+      "item": "Resume oldest-first investigation after #648",
+      "note": "#646 awaits current-wire vs versioned casing policy; #648 DELETE-only contract correction candidate. Continue #652 lint project/backlog and skip existing #676 work; recheck source and live activity first."
     }
   ]
 }
