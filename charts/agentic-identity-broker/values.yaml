@@ -710,8 +710,9 @@ broker:
     sweep:
       # -- Default page size for the external POST /api/sessions/sweep (1-1000).
       defaultPageSize: 100
-      # -- Longest time a sweep leaves a session unrefreshed whose access token lived shorter than the
-      # sweep lookahead (Go duration). Each such session is refreshed once every half to full interval.
+      # -- Keep-alive interval (Go duration) for sessions whose access token lived shorter than the sweep
+      # lookahead. Each such session comes due half to the full interval after its last refresh, and the
+      # next sweep run refreshes it.
       keepAliveInterval: "24h"
     healthMetrics:
       # -- Publish the oauth2session.sessions{service_id,expiry,refreshable} gauge when telemetry metrics are enabled.

@@ -215,7 +215,7 @@ type Config struct {
 	RefreshLookahead         time.Duration // Access-token lookahead for background and sweep refresh.
 	BackgroundRefreshWorkers int           // Maximum in-flight background refreshes per replica.
 	SweepDefaultPageSize     int           // Default keyset page size for an admin sweep.
-	SweepKeepAliveInterval   time.Duration // Longest sweep gap for sessions whose access token lived shorter than the lookahead.
+	SweepKeepAliveInterval   time.Duration // Keep-alive interval for sessions whose access token lived shorter than the lookahead.
 	CredentialFiles          map[string]ports.CredentialFileBinding
 }
 

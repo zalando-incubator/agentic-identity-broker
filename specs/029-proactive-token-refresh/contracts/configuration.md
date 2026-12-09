@@ -56,8 +56,8 @@ token_refresh:
   sweep:
     # Sessions read per page by the admin sweep when the request omits page_size (1-1000).
     default_page_size: 100
-    # Longest time the admin sweep leaves a session unrefreshed whose access token lived
-    # shorter than the sweep lookahead. Each such session comes due after half to the full interval.
+    # Keep-alive interval for sessions whose access token lived shorter than the sweep
+    # lookahead. Each such session comes due half to the full interval after its last refresh.
     keep_alive_interval: 24h
 ```
 

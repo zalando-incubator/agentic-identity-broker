@@ -100,7 +100,7 @@ A session whose access token lived shorter than the lookahead expires inside eve
 ```yaml
 token_refresh:
   sweep:
-    keep_alive_interval: 24h   # longest gap for sessions whose access token lived shorter than the lookahead
+    keep_alive_interval: 24h   # keep-alive interval for sessions whose access token lived shorter than the lookahead
 ```
 
 **Initial state on 2026-12-07 at 09:00Z**:
@@ -248,7 +248,7 @@ sequenceDiagram
 - **`token_refresh.lookahead_duration`**: Duration, the time before access token expiry at which proactive background refresh is triggered. Default: `5m`.
 - **`token_refresh.background_workers`**: Integer, maximum number of concurrent background refresh goroutines per broker replica. Excess proactive refresh requests are dropped silently. Default: `10`.
 - **`token_refresh.sweep.default_page_size`**: Integer, number of sessions processed per page during an admin sweep. Default: `100`.
-- **`token_refresh.sweep.keep_alive_interval`**: Duration, the longest time the sweep leaves a session unrefreshed whose access token lived shorter than the lookahead (FR-015). Must be positive. Default: `24h`.
+- **`token_refresh.sweep.keep_alive_interval`**: Duration, the keep-alive interval for sessions whose access token lived shorter than the lookahead (FR-015). Such a session comes due half to the full interval after its last token write, and the next run refreshes it. Must be positive. Default: `24h`.
 
 **Example YAML Configuration**:
 ```yaml

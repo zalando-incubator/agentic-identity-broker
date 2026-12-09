@@ -276,7 +276,7 @@ The bootstrap's `plugins.aib_bearer_token_file.path` then names `/var/run/secret
 | `broker.tokenRefresh.lookaheadDuration` | String (Go duration): refresh before expiry; set below each provider access-token lifetime. | `"5m"` |
 | `broker.tokenRefresh.backgroundWorkers` | Integer (1–20): concurrent refreshes per replica. The 20-worker cap reserves 5 of 25 pooled database connections. | `10` |
 | `broker.tokenRefresh.sweep.defaultPageSize` | Integer (1–1000): default sessions per page for the externally triggered admin sweep. | `100` |
-| `broker.tokenRefresh.sweep.keepAliveInterval` | String (Go duration): longest time the admin sweep leaves a session unrefreshed whose access token lived shorter than the sweep lookahead. Each such session comes due after half to the full interval, fixed by its ID. | `"24h"` |
+| `broker.tokenRefresh.sweep.keepAliveInterval` | String (Go duration): keep-alive interval for sessions whose access token lived shorter than the sweep lookahead. Each such session comes due half to the full interval after its last refresh, fixed by its ID, and the next sweep run refreshes it. | `"24h"` |
 | `broker.tokenRefresh.healthMetrics.enabled` | Boolean: publish the `oauth2session.sessions{service_id,expiry,refreshable}` gauge when telemetry metrics are enabled. Each replica runs one grouped count query per metric export cycle. | `true` |
 | `broker.tokenRefresh.healthMetrics.queryTimeout` | String (Go duration): timeout of the per-export health count query; a slower query reports no data for that cycle. | `"5s"` |
 | `broker.telemetry.serviceName` | Service name reported in every telemetry signal | `agentic-identity-broker` |

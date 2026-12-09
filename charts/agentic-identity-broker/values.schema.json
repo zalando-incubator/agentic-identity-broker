@@ -1415,7 +1415,7 @@
                 "keepAliveInterval": {
                   "type": "string",
                   "pattern": "^[0-9]+(ns|us|µs|ms|s|m|h)([0-9]+(ns|us|µs|ms|s|m|h))*$",
-                  "description": "Longest sweep gap, as a Go duration, for sessions whose access token lived shorter than the sweep lookahead"
+                  "description": "Keep-alive interval, as a Go duration, for sessions whose access token lived shorter than the sweep lookahead"
                 }
               }
             },

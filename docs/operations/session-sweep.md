@@ -47,6 +47,8 @@ curl --cert "$OPERATOR_CERT_FILE" --key "$OPERATOR_KEY_FILE" \
 
 CAUTION: Sending `{}` starts a real sweep with the configured lookahead and page size. Omitted `dry_run` defaults to `false`. `lookahead_duration` accepts a positive ISO 8601 duration, such as `PT10M` or `P1D`. It does not accept `10m`, weeks, months, or years. `page_size` accepts `1` through `1000`. The broker rejects invalid or unknown request fields with `400`.
 
+The lookahead also decides which sessions count as short-lived (see [Schedule sweeps](#schedule-sweeps)). A manual sweep with a wider lookahead than the schedule's, such as `P1D`, skips every session whose access token lived shorter than that until its keep-alive interval has passed, so it can refresh fewer sessions than a scheduled run.
+
 A completed sweep returns a count-only response:
 
 ```json
@@ -67,9 +69,9 @@ If you get `403`, check the proxy URL, Host header, and browser origin. If you g
 Choose the schedule and lookahead together:
 
 - The lookahead must cover the schedule interval plus a margin for one missed or late run. Otherwise, inactive sessions can expire between runs and wait for an on-demand refresh.
-- Access tokens that live shorter than the lookahead are refreshed once per keep-alive interval instead of on every run. Set `token_refresh.sweep.keep_alive_interval` below the shortest time after which your providers expire an unused refresh token.
+- Access tokens that live shorter than the lookahead are refreshed once per keep-alive interval instead of on every run. Set `token_refresh.sweep.keep_alive_interval`, plus one schedule interval, below the shortest time after which your providers expire an unused refresh token.
 
-For example, an hourly schedule with a two-hour lookahead (`PT2H`) keeps access tokens valid for more than two hours fresh between runs. Sessions with one-hour or shorter tokens are refreshed about once a day and by the exchanges that use them. Allow for provider latency and the number of sessions due when you set timeouts, and keep the Job deadline above the request timeout.
+For example, an hourly schedule with a two-hour lookahead (`PT2H`) keeps access tokens valid for more than two hours fresh between runs. Sessions with tokens shorter than two hours, such as one-hour tokens, are refreshed by the exchanges that use them and otherwise about every 12 to 24 hours. Allow for provider latency and the number of sessions due when you set timeouts, and keep the Job deadline above the request timeout.
 
 ### Use the chart-managed schedule
 
