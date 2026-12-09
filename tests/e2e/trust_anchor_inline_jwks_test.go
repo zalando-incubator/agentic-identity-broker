@@ -41,7 +41,7 @@ var _ = Describe("Inline key sets for the client-assertion trust anchor", Label(
 			resp := env.exchange(env.mintLocalSubjectToken(), env.assertion(env.gateway, env.issuer.URL()))
 			defer func() { _ = resp.Body.Close() }()
 
-			Expect(env.issuer.Count()).To(BeZero())
+			Expect(fact("issuer_requests", env.issuer.Count())).To(BeZero())
 		})
 
 		// US1-S2 from specs/052-inline-jwks-trust-anchors/spec.md
@@ -249,7 +249,7 @@ var _ = Describe("Invalid or ambiguous key configuration for the client-assertio
 			Expect(env.build(inlineConfig(set))).To(Succeed())
 
 			records := env.logRecords("trust anchor key set loaded")
-			Expect(records).To(HaveLen(1))
+			Expect(fact("loaded_records", records)).To(HaveLen(1))
 			Expect(records[0]).To(HaveKeyWithValue("trust_anchor", clientAssertionPath))
 			Expect(records[0]).To(HaveKeyWithValue("key_source", "inline"))
 			Expect(records[0]).To(HaveKeyWithValue("key_count", BeNumerically("==", 1)))

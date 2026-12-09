@@ -148,7 +148,7 @@ var _ = Describe("Local key sets for impersonation trusted issuers", Label(trust
 			Expect(ok).To(BeTrue())
 			Expect(act["iss"]).To(Equal(issuer.URL()))
 			Expect(act["sub"]).To(Equal("actor-1"))
-			Expect(issuer.Count()).To(BeZero())
+			Expect(fact("issuer_requests", issuer.Count())).To(BeZero())
 		})
 	})
 

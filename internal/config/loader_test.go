@@ -1018,7 +1018,7 @@ telemetry:
 			if source.Type != ports.SourceTypeYAML {
 				continue
 			}
-			assert.Contains(t, source.Keys, "log.level")
+			assert.Contains(t, evidence.Fact(t, "yaml_source_keys", source.Keys), "log.level")
 			assert.Contains(t, source.Keys, "server.enduser.port")
 			assert.Contains(t, source.Keys, "telemetry.resource_attributes.service.namespace")
 			assert.Contains(t, source.Keys, "telemetry.exporter.headers.x.vendor.token")
@@ -1039,8 +1039,8 @@ telemetry:
 		require.NoError(t, loader.loadEnvFile(envPath))
 		var cfg ports.Config
 		require.NoError(t, loader.v.Unmarshal(&cfg))
-		assert.Equal(t, "debug", string(cfg.Log.Level))
-		assert.Equal(t, 8200, cfg.Server.EndUser.Port)
+		assert.Equal(t, "debug", evidence.Fact(t, "log_level", string(cfg.Log.Level)))
+		assert.Equal(t, 8200, evidence.Fact(t, "enduser_port", cfg.Server.EndUser.Port))
 		assert.Equal(t, "ordinary", loader.v.GetString(configutil.Key("custom", "value")))
 		for _, source := range loader.GetSources() {
 			if source.Type != ports.SourceTypeEnvFile {

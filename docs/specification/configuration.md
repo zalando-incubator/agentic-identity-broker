@@ -111,14 +111,15 @@ This keeps a secret out of the file: the file names the variable, and the enviro
 value.
 
 A reference to a variable that is not set is an error. The broker does not replace it with an
-empty text. The error names the variable: `environment variable 'TRUST_ANCHOR_TEST_UNSET' is not set`.
+empty text. The error names the variable:
+[`environment variable 'TRUST_ANCHOR_TEST_UNSET' is not set`](assert:configuration.substitution.undefined "facts.error_message.contains('TRUST_ANCHOR_TEST_UNSET') && facts.error_message.contains('is not set')").
 When the setting holds key material, the error does not repeat the value of the setting. `example:configuration.substitution.undefined`
 
 ## Files of environment variables
 
 The broker also reads `.env` files from its working directory. A line such as
-`IDENTITY_BROKER_LOG_LEVEL=debug` sets `log.level`, and
-`IDENTITY_BROKER_SERVER_ENDUSER_PORT=8200` sets `server.enduser.port`. The broker records the
+[`IDENTITY_BROKER_LOG_LEVEL=debug`](assert:configuration.env-file.loaded "'IDENTITY_BROKER_LOG_LEVEL=' + facts.log_level") sets `log.level`, and
+[`IDENTITY_BROKER_SERVER_ENDUSER_PORT=8200`](assert:configuration.env-file.loaded "'IDENTITY_BROKER_SERVER_ENDUSER_PORT=' + string(int(facts.enduser_port))") sets `server.enduser.port`. The broker records the
 file as a source with the settings that it supplied. `example:configuration.env-file.loaded`
 
 ## Flags
@@ -167,8 +168,9 @@ Without a value from any layer, the level is `info`. `example:configuration.prec
 
 For each source that it read, the broker keeps the type of the source, its path, and the settings
 that it supplied. It writes the settings in the same dotted form that the YAML file and the
-reference use, such as `log.level` and `server.enduser.port`. A key that contains a dot of its
-own, such as the resource attribute `service.namespace`, stays readable in that list. `example:configuration.summary.yaml-keys`
+reference use, such as [`log.level`](assert:configuration.summary.yaml-keys "'log.level' in facts.yaml_source_keys") and
+[`server.enduser.port`](assert:configuration.summary.yaml-keys "'server.enduser.port' in facts.yaml_source_keys"). A key that contains a dot of its
+own, such as the resource attribute [`service.namespace`](assert:configuration.summary.yaml-keys "'telemetry.resource_attributes.service.namespace' in facts.yaml_source_keys"), stays readable in that list. `example:configuration.summary.yaml-keys`
 At startup the broker prints a summary from this record, so the operator can see which source
 supplied a value.
 

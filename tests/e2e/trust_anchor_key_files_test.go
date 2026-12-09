@@ -97,7 +97,7 @@ var _ = Describe("File key sets for the client-assertion trust anchor", Label(tr
 				Should(Equal(http.StatusOK))
 			Eventually(func() int { return exchangeStatus(env.gateway) }, 3*time.Second, 100*time.Millisecond).
 				Should(Equal(http.StatusUnauthorized))
-			Expect(env.logRecords("trust anchor key set changed")).ToNot(BeEmpty())
+			Expect(fact("changed_records", env.logRecords("trust anchor key set changed"))).ToNot(BeEmpty())
 		})
 
 		// US2-S4 from specs/052-inline-jwks-trust-anchors/spec.md
@@ -110,7 +110,7 @@ var _ = Describe("File key sets for the client-assertion trust anchor", Label(tr
 			Expect(exchangeStatus(env.gateway)).To(Equal(http.StatusOK))
 
 			failures := env.logRecords("trust anchor key set re-read failed")
-			Expect(failures).ToNot(BeEmpty())
+			Expect(fact("re_read_failures", failures)).ToNot(BeEmpty())
 			Expect(failures[0]).To(HaveKeyWithValue("trust_anchor", clientAssertionPath))
 			Expect(failures[0]).To(HaveKeyWithValue("key_source", "file"))
 			Expect(failures[0]).To(HaveKeyWithValue("error_kind", "not_a_jwk_set"))
@@ -124,16 +124,16 @@ var _ = Describe("File key sets for the client-assertion trust anchor", Label(tr
 			staleBody := decodeResponseBody(stale)
 			Expect(staleBody["error"]).To(Equal("server_error"))
 			Expect(staleBody).ToNot(HaveKey("access_token"))
-			Expect(env.healthComponents()["trust_anchor_key_files"]).To(Equal("degraded"))
+			Expect(fact("health_after_expiry", env.healthComponents()["trust_anchor_key_files"])).To(Equal("degraded"))
 			expired := env.logRecords("trust anchor key set expired")
-			Expect(expired).To(HaveLen(1))
+			Expect(fact("expired_records", expired)).To(HaveLen(1))
 			Expect(expired[0]).To(HaveKeyWithValue("error_kind", "stale"))
 
 			env.trust.SwapKubernetesLayout(gatewayKeyFile, helpers.PublicKeySet(env.gateway), "gen3")
 
 			Eventually(func() any { return env.healthComponents()["trust_anchor_key_files"] }, 3*time.Second, 50*time.Millisecond).
 				Should(Equal("healthy"))
-			Expect(env.logRecords("trust anchor key set recovered")).ToNot(BeEmpty())
+			Expect(fact("recovered_records", env.logRecords("trust anchor key set recovered"))).ToNot(BeEmpty())
 			Expect(exchangeStatus(env.gateway)).To(Equal(http.StatusOK))
 		})
 	})
@@ -155,7 +155,7 @@ var _ = Describe("File key sets for the client-assertion trust anchor", Label(tr
 			var err error
 			Eventually(built, 2*time.Second).Should(Receive(&err))
 			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring(outsideMessage(fifo)))
+			Expect(fact("startup_error", err.Error())).To(ContainSubstring(outsideMessage(fifo)))
 		})
 
 		// US2-S6 from specs/052-inline-jwks-trust-anchors/spec.md

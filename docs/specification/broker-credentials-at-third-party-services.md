@@ -47,16 +47,16 @@ settings. The sections below take them in turn.
 
 | `client_registration` | `token_endpoint_auth_method` | The broker is |
 |---|---|---|
-| `static` | `null` | A confidential client with a client secret |
-| `static` | `none` | A public client with PKCE and no secret |
-| `cimd` | `private_key_jwt` | A confidential client that signs assertions and publishes a metadata document |
-| `cimd` | `none` | A keyless public client that publishes a metadata document |
+| [`static`](assert:broker-credentials-at-third-party-services.secret.create "response.body.client_registration") | [`null`](assert:broker-credentials-at-third-party-services.secret.create "response.body.token_endpoint_auth_method == null") | A confidential client with a client secret |
+| [`static`](assert:broker-credentials-at-third-party-services.public.create "response.body.client_registration") | [`none`](assert:broker-credentials-at-third-party-services.public.create "response.body.token_endpoint_auth_method") | A public client with PKCE and no secret |
+| [`cimd`](assert:broker-credentials-at-third-party-services.cimd.create "response.body.client_registration") | [`private_key_jwt`](assert:broker-credentials-at-third-party-services.cimd.create "response.body.token_endpoint_auth_method") | A confidential client that signs assertions and publishes a metadata document |
+| [`cimd`](assert:broker-credentials-at-third-party-services.cimd-public.create "response.body.client_registration where request.method == 'POST'") | [`none`](assert:broker-credentials-at-third-party-services.cimd-public.create "response.body.token_endpoint_auth_method where request.method == 'POST'") | A keyless public client that publishes a metadata document |
 
 ## A stored client secret
 
 This is what the administrator gets by sending a client ID and a client secret and nothing else.
-The broker never shows the secret again. The representation carries the word `REDACTED` in its
-place: `example:broker-credentials-at-third-party-services.secret.create`
+The broker never shows the secret again. The representation carries the word
+[`REDACTED`](assert:broker-credentials-at-third-party-services.secret.create "response.body.client_secret") in its place: `example:broker-credentials-at-third-party-services.secret.create`
 
 ```http example="broker-credentials-at-third-party-services.secret.create"
 POST /api/services HTTP/1.1
@@ -98,8 +98,8 @@ instead. `example:broker-credentials-at-third-party-services.secret.connect-and-
 ## A public client: PKCE and no secret
 
 Some providers register the broker as a public client and issue no secret. The administrator
-declares this with `token_endpoint_auth_method: "none"`. The representation then has no
-`client_secret` member at all: `example:broker-credentials-at-third-party-services.public.create`
+declares this with `token_endpoint_auth_method: "none"`. The representation then has
+[no `client_secret` member](assert:broker-credentials-at-third-party-services.public.create "!('client_secret' in response.body)") at all: `example:broker-credentials-at-third-party-services.public.create`
 
 ```http example="broker-credentials-at-third-party-services.public.create"
 POST /api/services HTTP/1.1
@@ -159,7 +159,8 @@ HTTP/1.1 400 Bad Request
 ```
 
 Without a secret, PKCE is what ties the code exchange to the authorization. When Alice starts to
-connect, the broker sends her browser to the provider with an S256 code challenge:
+connect, the broker sends her browser to the provider with an
+[S256](assert:broker-credentials-at-third-party-services.public.connect "response.headers.location.split('code_challenge_method=')[1].split('&')[0]") code challenge:
 
 ```http example="broker-credentials-at-third-party-services.public.connect"
 GET /api/third-party/550e8400-e29b-41d4-a716-446655440001/oauth2/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fdone HTTP/1.1
@@ -210,8 +211,9 @@ Content-Type: application/json
 }
 ```
 
-The request did not name `client_registration`. A `private_key_jwt` method implies `cimd`, and
-every other method implies `static`. `example:broker-credentials-at-third-party-services.combinations.omitted-registration`
+The request did not name `client_registration`. A `private_key_jwt` method implies
+[`cimd`](assert:broker-credentials-at-third-party-services.combinations.omitted-registration "response.body.client_registration where request.method == 'POST' && request.body.token_endpoint_auth_method == 'private_key_jwt'"), and every other method implies
+[`static`](assert:broker-credentials-at-third-party-services.combinations.omitted-registration "response.body.client_registration where request.method == 'POST' && request.path == '/api/services' && !('token_endpoint_auth_method' in request.body && request.body.token_endpoint_auth_method == 'private_key_jwt')"). `example:broker-credentials-at-third-party-services.combinations.omitted-registration`
 
 Anyone can fetch the document, without authentication. This is the document of a service that
 uses `private_key_jwt`:
@@ -236,12 +238,14 @@ Content-Type: application/json
 }
 ```
 
-The document has exactly these seven members. `example:broker-credentials-at-third-party-services.cimd.document`
+The document has [exactly these seven members](assert:broker-credentials-at-third-party-services.cimd.document "facts.document.size() == 7"). `example:broker-credentials-at-third-party-services.cimd.document`
 Its `client_id` equals the URL it was fetched from, which is how the provider knows the document
-belongs to the client. The `jwks_uri` leads to the public halves of the signing keys. Each entry
-is an ES256 key on the P-256 curve with a `kid`, marked for signatures, and has no private member. `example:broker-credentials-at-third-party-services.cimd.key-set`
+belongs to the client. The `jwks_uri` leads to the public halves of the signing keys. Each entry is an
+[ES256](assert:broker-credentials-at-third-party-services.cimd.key-set "facts.keys[0].alg") key on the [P-256](assert:broker-credentials-at-third-party-services.cimd.key-set "facts.keys[0].crv") curve with a `kid`,
+marked for signatures, and has no private member. `example:broker-credentials-at-third-party-services.cimd.key-set`
 
-At the token endpoint the broker sends its client ID URL and exactly one signed client assertion
+At the token endpoint the broker sends its client ID URL and
+[exactly one](assert:broker-credentials-at-third-party-services.cimd.assertion "facts.client_assertion_count == 1") signed client assertion
 of the JWT-bearer type, and no secret. The assertion is signed with ES256 and names its key. Its
 issuer and its subject are the client ID URL, its only audience is the provider's token endpoint,
 and it has a unique ID and a lifetime of at most five minutes. `example:broker-credentials-at-third-party-services.cimd.assertion`
@@ -258,7 +262,7 @@ promoting, or deleting one of them leaves the token-signing keys untouched. `exa
 The two key sets share no key ID, and the broker's own key set at `/oauth2/jwks.json` never lists
 a key that signs client assertions. `example:broker-credentials-at-third-party-services.cimd.key-set-separate`
 Every key is an ES256 key. A request for another algorithm, such as RS256, receives
-`400 Bad Request` and adds no key. `example:broker-credentials-at-third-party-services.cimd.es256-only`
+[`400`](assert:broker-credentials-at-third-party-services.cimd.es256-only "response.status where request.method == 'POST'") Bad Request and adds no key. `example:broker-credentials-at-third-party-services.cimd.es256-only`
 The operator cannot delete the key that signs now, or the last key. The broker answers
 `409 Conflict` with the error `current_key` or `last_key`, and the key stays. `example:broker-credentials-at-third-party-services.cimd.key-delete-guards`
 
@@ -273,7 +277,8 @@ set keeps working:
 The `jwks_uri` in the document does not change during a rotation. `example:broker-credentials-at-third-party-services.cimd.rotation.stable-location`
 
 A confidential CIMD service with no usable key is not a client at all. Its document and its key
-set answer `404 Not Found`, and a refresh fails before any request reaches the provider. `example:broker-credentials-at-third-party-services.cimd.rotation.no-usable-key`
+set answer [`404`](assert:broker-credentials-at-third-party-services.cimd.rotation.no-usable-key "response.status where request.path.startsWith('/.well-known/oauth-client/')") Not Found,
+and a refresh fails before any request reaches the provider. `example:broker-credentials-at-third-party-services.cimd.rotation.no-usable-key`
 A broker that starts with such a service and no key generates the first key itself, and that key
 signs at once. If the broker cannot publish a usable key, it does not start. `example:broker-credentials-at-third-party-services.cimd.startup`
 
@@ -281,7 +286,8 @@ signs at once. If the broker cannot publish a usable key, it does not start. `ex
 
 The fourth pair combines the hosted document with a public client. The administrator sends
 `client_registration: "cimd"` and `token_endpoint_auth_method: "none"`, again without a client ID
-or secret. The broker assigns the same kind of URL and shows no `client_secret`. `example:broker-credentials-at-third-party-services.cimd-public.create`
+or secret. The broker assigns the same kind of URL and shows
+[no `client_secret`](assert:broker-credentials-at-third-party-services.cimd-public.create "!('client_secret' in response.body) where request.path.startsWith('/api/services')"). `example:broker-credentials-at-third-party-services.cimd-public.create`
 This pair must be asked for by name. A request that says only `none` creates a static public
 client. `example:broker-credentials-at-third-party-services.combinations.omitted-registration`
 
@@ -306,7 +312,7 @@ Content-Type: application/json
 }
 ```
 
-The key set URL of such a service answers `404 Not Found`. `example:broker-credentials-at-third-party-services.cimd-public.no-key-set`
+The key set URL of such a service answers [`404`](assert:broker-credentials-at-third-party-services.cimd-public.no-key-set "response.status where request.path.endsWith('/jwks.json')") Not Found. `example:broker-credentials-at-third-party-services.cimd-public.no-key-set`
 When Alice connects, the token request carries the client ID URL and the PKCE verifier, and no
 assertion and no secret. `example:broker-credentials-at-third-party-services.cimd-public.connect`
 A refresh is equally free of credentials. `example:broker-credentials-at-third-party-services.cimd-public.refresh`
@@ -356,7 +362,7 @@ completely. Three rules follow from that.
 **The secret goes when it is no longer used.** Updating a confidential service to `none` removes
 the stored secret. `example:broker-credentials-at-third-party-services.switch.secret-removed`
 The way back needs a secret in the same request. Without one the broker answers
-`client_secret is required` and the service stays public. `example:broker-credentials-at-third-party-services.switch.secret-required`
+[`client_secret is required`](assert:broker-credentials-at-third-party-services.switch.secret-required "response.body.message where request.method == 'PUT'") and the service stays public. `example:broker-credentials-at-third-party-services.switch.secret-required`
 
 **Alice's session survives.** A switch does not touch stored sessions. Her encrypted tokens are
 the same before and after. The next refresh uses the mode in force at that moment: no secret
@@ -366,7 +372,7 @@ after the switch to public, the new secret after the switch back. `example:broke
 CIMD replaces the administrator's client ID with the hosted URL and removes the secret. A request
 that still carries the old secret is refused, and the service keeps its client ID and its secret.
 Moving back to static needs a client ID from the administrator. After that the hosted document
-answers `404 Not Found`. `example:broker-credentials-at-third-party-services.switch.registration`
+answers [`404`](assert:broker-credentials-at-third-party-services.switch.registration "response.status where last") Not Found. `example:broker-credentials-at-third-party-services.switch.registration`
 
 ## Credentials from mounted files
 
@@ -418,7 +424,8 @@ Content-Type: application/json
 }
 ```
 
-The representation shows the source and neither credential, not even the client ID. The broker
+The representation shows the source and neither credential,
+[not even the client ID](assert:broker-credentials-at-third-party-services.files.create "!('client_id' in response.body) && !('client_secret' in response.body)"). The broker
 reads the files when it needs them. When Alice starts to connect, the client ID in the redirect
 to the provider is the content of the client ID file at that moment. `example:broker-credentials-at-third-party-services.files.create`
 The broker removes spaces, tabs, and line breaks around the content of each file and keeps every
@@ -442,7 +449,8 @@ receives a session under the new client ID. `example:broker-credentials-at-third
 
 A service that selects `filesystem` and has no binding cannot authenticate. The broker does not
 fall back to anything. Starting a connection and refreshing a session both fail with
-`500 Internal Server Error` and the error `internal_error`, and no request reaches the provider. `example:broker-credentials-at-third-party-services.files.unbound`
+[`500`](assert:broker-credentials-at-third-party-services.files.unbound "response.status where request.path.startsWith('/api/third-party/')") Internal Server Error and the error
+[`internal_error`](assert:broker-credentials-at-third-party-services.files.unbound "response.body.error where request.path.startsWith('/api/third-party/')"), and no request reaches the provider. `example:broker-credentials-at-third-party-services.files.unbound`
 
 A bound file that the broker cannot use stops the operation that needs it in the same way, before
 any request reaches the provider. That is a file that is missing, `example:broker-credentials-at-third-party-services.files.unusable.missing`
@@ -450,8 +458,9 @@ empty or only whitespace, `example:broker-credentials-at-third-party-services.fi
 unreadable for the broker, `example:broker-credentials-at-third-party-services.files.unusable.unreadable`
 not a regular file, `example:broker-credentials-at-third-party-services.files.unusable.not-regular`
 or larger than 65536 bytes. `example:broker-credentials-at-third-party-services.files.unusable.too-large`
-A code exchange that needs such a file sends Alice back to `/sessions` with the error
-`callback_failed`. When the file is usable again, the next connection and the next refresh use
+A code exchange that needs such a file sends Alice back to
+[`/sessions`](assert:broker-credentials-at-third-party-services.files.unusable.restored "response.headers.location.split('?')[0] where request.path.endsWith('/oauth2/callback') && response.headers.location.contains('error=')") with the error
+[`callback_failed`](assert:broker-credentials-at-third-party-services.files.unusable.restored "response.headers.location.split('error=')[1].split('&')[0] where request.path.endsWith('/oauth2/callback') && response.headers.location.startsWith('/sessions')"). When the file is usable again, the next connection and the next refresh use
 its current content. `example:broker-credentials-at-third-party-services.files.unusable.restored`
 
 The log tells the operator which side failed. A file problem writes the event
@@ -462,7 +471,8 @@ failure. `example:broker-credentials-at-third-party-services.files.events`
 ### What the source excludes
 
 A `filesystem` service that also sends `client_id` or `client_secret`, even as `null` or an empty
-string, is rejected with `inline credentials must be absent for filesystem credential_source`. `example:broker-credentials-at-third-party-services.files.inline-rejected`
+string, is rejected with
+[`inline credentials must be absent for filesystem credential_source`](assert:broker-credentials-at-third-party-services.files.inline-rejected "response.body.message where request.body.credential_source == 'filesystem' && !(!('client_id' in request.body) && !('client_secret' in request.body))"). `example:broker-credentials-at-third-party-services.files.inline-rejected`
 Files hold a client ID and a secret, so only a static confidential service can select them. A
 public client, a `private_key_jwt` service, and a `google` service reject `filesystem`. `example:broker-credentials-at-third-party-services.files.excluded-modes`
 
@@ -499,13 +509,16 @@ session continues only if the newly selected client ID equals the one it was est
 An administrator who registers a service from a protected-resource URL does not choose any of
 this. The broker reads what the provider supports and picks the hosted `private_key_jwt` document
 first and dynamic client registration otherwise. A request that tries to set
-`client_registration` as well is rejected. The response reports the outcome: `cimd` for the
-hosted document, `static` for a dynamically registered client. A dynamically registered client
-also reports the method that the provider registered, for example `client_secret_basic`. `example:broker-credentials-at-third-party-services.discovery.selection`
+`client_registration` as well is rejected. The response reports the outcome:
+[`cimd`](assert:broker-credentials-at-third-party-services.discovery.selection "response.body.client_registration where request.method == 'POST' && response.body.discovery.client_method == 'cimd'") for the hosted document,
+[`static`](assert:broker-credentials-at-third-party-services.discovery.selection "response.body.client_registration where request.method == 'POST' && response.body.discovery.client_method == 'dcr'") for a dynamically registered client.
+A dynamically registered client also reports the method that the provider registered, for example
+[`client_secret_basic`](assert:broker-credentials-at-third-party-services.discovery.selection "response.body.token_endpoint_auth_method where request.method == 'POST' && response.body.discovery.client_method == 'dcr'"). `example:broker-credentials-at-third-party-services.discovery.selection`
 
 A provider can offer dynamic registration for a confidential and for a public client. The broker
 then registers the confidential one. `example:broker-credentials-at-third-party-services.discovery.confidential-first`
-It registers a public client, with the method `none` and PKCE, only when the provider offers
+It registers a public client, with the method
+[`none`](assert:broker-credentials-at-third-party-services.discovery.public-only "response.body.token_endpoint_auth_method where request.method == 'POST'") and PKCE, only when the provider offers
 nothing else. `example:broker-credentials-at-third-party-services.discovery.public-only`
 
 ## Not yet on this page

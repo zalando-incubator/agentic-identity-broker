@@ -103,7 +103,7 @@ var _ = Describe("Third-Party CIMD Metadata", func() {
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			document := decodeJSON[map[string]any](response)
 
-			Expect(document).To(HaveLen(7))
+			Expect(fact("document", document)).To(HaveLen(7))
 			Expect(document).To(HaveKeyWithValue("redirect_uris", []any{fixtures.CIMDCallbackURL(cimdService.ID)}))
 			Expect(document).To(HaveKeyWithValue("grant_types", []any{"authorization_code", "refresh_token"}))
 			Expect(document).To(HaveKeyWithValue("response_types", []any{"code"}))
@@ -130,7 +130,7 @@ var _ = Describe("Third-Party CIMD Metadata", func() {
 			jwks := decodeJSON[map[string]any](jwksResponse)
 			keys, ok := jwks["keys"].([]any)
 			Expect(ok).To(BeTrue())
-			Expect(keys).NotTo(BeEmpty())
+			Expect(fact("keys", keys)).NotTo(BeEmpty())
 			for _, key := range keys {
 				publicKey, ok := key.(map[string]any)
 				Expect(ok).To(BeTrue())

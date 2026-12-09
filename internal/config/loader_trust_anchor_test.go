@@ -71,7 +71,7 @@ func TestTrustAnchorKeySourceEnvironmentVariables(t *testing.T) {
 		var configErr *domconfig.ConfigError
 		require.ErrorAs(t, err, &configErr)
 		assert.Equal(t, inlineRedacted, configErr.Value)
-		assert.Contains(t, err.Error(), "environment variable 'TRUST_ANCHOR_TEST_UNSET' is not set")
+		assert.Contains(t, evidence.Fact(t, "error_message", err.Error()), "environment variable 'TRUST_ANCHOR_TEST_UNSET' is not set")
 		assert.NotContains(t, err.Error(), trustAnchorDocumentMarker)
 	})
 }

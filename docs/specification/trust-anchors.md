@@ -55,7 +55,8 @@ token_exchange:
       {"keys":[{"kty":"EC","crv":"P-256","kid":"agentgateway-2026-10","alg":"ES256","use":"sig","x":"<base64url x>","y":"<base64url y>"}]}
 ```
 
-The broker starts and verifies a ClientAssertion without sending any request to the issuer's
+The broker starts and verifies a ClientAssertion
+[without sending any request](assert:trust-anchors.inline.no-outbound-request "facts.issuer_requests == 0") to the issuer's
 host. `example:trust-anchors.inline.no-outbound-request` The issuer does not have to publish
 metadata or keys.
 
@@ -121,7 +122,7 @@ broker then expects the upstream issuer in the ClientAssertion, and it keeps two
 apart: `example:trust-anchors.inline.upstream-issuer`
 
 - A ClientAssertion signed by the gateway's inline key is accepted.
-- A ClientAssertion signed by the upstream issuer's own key is refused with `invalid_client`.
+- A ClientAssertion signed by the upstream issuer's own key is refused with [`invalid_client`](assert:trust-anchors.inline.upstream-issuer "response.body.error where response.status == 401").
 - A subject token signed by the gateway's key is refused. Subject tokens still verify against
   the upstream issuer's keys.
 
@@ -129,8 +130,11 @@ apart: `example:trust-anchors.inline.upstream-issuer`
 
 Only the origin of the public keys differs between the sources. The acceptance suite sends the
 same ClientAssertion to three brokers: one with a `jwks_uri`, one with `jwks`, and one with
-`jwks_file`. A valid assertion gets `200 OK` from all three, and a wrongly signed one gets the
-same `401 Unauthorized` with `invalid_client` from all three. `example:trust-anchors.source.parity`
+`jwks_file`. A valid assertion gets
+[`200`](assert:trust-anchors.source.parity "response.status where request.path == '/oauth2/token' && 'access_token' in response.body") OK
+from all three, and a wrongly signed one gets the same
+[`401`](assert:trust-anchors.source.parity "response.status where request.path == '/oauth2/token' && 'error' in response.body") Unauthorized
+with [`invalid_client`](assert:trust-anchors.source.parity "response.body.error where request.path == '/oauth2/token' && 'error' in response.body") from all three. `example:trust-anchors.source.parity`
 
 ### Keys from a URL
 
@@ -174,8 +178,9 @@ with a timestamp in its name. The broker follows that chain of links. `example:t
 The gateway moves to a new key, `agentgateway-2027-01`. The operator updates the Secret, and the
 cluster swaps the link to a new directory. The broker re-reads the file on its own. Soon after,
 an assertion signed by the new key is accepted, and an assertion signed by the old key gets
-`401 Unauthorized`, because the new file no longer lists the old key. The broker logs
-`trust anchor key set changed`. `example:trust-anchors.file.rotation`
+[`401`](assert:trust-anchors.file.rotation "response.status where last") Unauthorized,
+because the new file no longer lists the old key. The broker logs
+[`trust anchor key set changed`](assert:trust-anchors.file.rotation "facts.changed_records[0].msg"). `example:trust-anchors.file.rotation`
 
 `jwks_min_refresh` sets how often the broker re-reads the file. The scenario uses 200
 milliseconds so that the change is visible within three seconds.
@@ -210,8 +215,12 @@ HTTP/1.1 200 OK
 The HTTP status and the top-level `status` do not change. An operator who wants an alert must
 watch `components`.
 
-The broker also logs `trust anchor key set re-read failed`. The record names the trust anchor
-(`token_exchange.client_assertion`), the source (`file`), the kind of error (`not_a_jwk_set`),
+The broker also logs
+[`trust anchor key set re-read failed`](assert:trust-anchors.file.failed-re-read "facts.re_read_failures[0].msg").
+The record names the trust anchor
+([`token_exchange.client_assertion`](assert:trust-anchors.file.failed-re-read "facts.re_read_failures[0].trust_anchor")),
+the source ([`file`](assert:trust-anchors.file.failed-re-read "facts.re_read_failures[0].key_source")),
+the kind of error ([`not_a_jwk_set`](assert:trust-anchors.file.failed-re-read "facts.re_read_failures[0].error_kind")),
 the time of the last successful read, and the time at which verification will stop. It does not
 contain the file's contents.
 
@@ -240,10 +249,13 @@ Cache-Control: no-store
 }
 ```
 
-The broker logs `trust anchor key set expired` once, and health stays `degraded`. When the
-operator puts a valid file back, the next re-read applies it. The broker logs
-`trust anchor key set recovered`, the gateway's exchange succeeds again, and
-`trust_anchor_key_files` returns to `healthy`.
+The broker logs
+[`trust anchor key set expired`](assert:trust-anchors.file.failed-re-read "facts.expired_records[0].msg")
+[once](assert:trust-anchors.file.failed-re-read "facts.expired_records.size() == 1"),
+and health stays [`degraded`](assert:trust-anchors.file.failed-re-read "facts.health_after_expiry").
+When the operator puts a valid file back, the next re-read applies it. The broker logs
+[`trust anchor key set recovered`](assert:trust-anchors.file.failed-re-read "facts.recovered_records[0].msg"),
+the gateway's exchange succeeds again, and `trust_anchor_key_files` returns to `healthy`.
 
 ### The Trust Directory is a hard boundary
 
@@ -266,7 +278,8 @@ can read, such as a credential. The broker therefore refuses to start in each of
 
 The broker does not open a path outside the Trust Directory to find out what it is. When
 `jwks_file` names a named pipe outside the Trust Directory, startup fails with the same
-"is outside" error and does not wait for a writer on the pipe. `example:trust-anchors.trust-directory.outside-not-opened`
+["is outside" error](assert:trust-anchors.trust-directory.outside-not-opened "facts.startup_error.contains('is outside security.trust_material_dir')")
+and does not wait for a writer on the pipe. `example:trust-anchors.trust-directory.outside-not-opened`
 
 ## A wrong key configuration stops startup
 
@@ -305,8 +318,11 @@ rejected key. `example:trust-anchors.startup.private-key`
 issuer stops startup with `must be an external identity provider, not the broker's own issuer`.
 An inline or file key set does not lift that rule. `example:trust-anchors.startup.own-issuer`
 
-When the key set is valid, the broker logs `trust anchor key set loaded` once for the trust
-anchor, with the source (`inline`), the number of keys, and the key identifiers. The log does not
+When the key set is valid, the broker logs
+[`trust anchor key set loaded`](assert:trust-anchors.startup.loaded-log "facts.loaded_records[0].msg")
+[once](assert:trust-anchors.startup.loaded-log "facts.loaded_records.size() == 1") for the trust anchor,
+with the source ([`inline`](assert:trust-anchors.startup.loaded-log "facts.loaded_records[0].key_source")),
+the number of keys, and the key identifiers. The log does not
 contain the JWK Set or any key material. `example:trust-anchors.startup.loaded-log`
 
 ## The same sources for the other trust anchors
@@ -329,8 +345,9 @@ oauth2_authorization_server:
             signs_roles: ["client_assertion", "actor"]
 ```
 
-With an inline key set, the broker starts without contacting the issuer and issues an
-impersonation token for credentials that the gateway's key signed. `example:trust-anchors.impersonation.inline`
+With an inline key set, the broker starts
+[without contacting the issuer](assert:trust-anchors.impersonation.inline "facts.issuer_requests == 0")
+and issues an impersonation token for credentials that the gateway's key signed. `example:trust-anchors.impersonation.inline`
 With a key-set file, the result is the same. `example:trust-anchors.impersonation.file`
 
 `allowed_algorithms` limits the signature algorithms of one trusted issuer. Suppose the key set
