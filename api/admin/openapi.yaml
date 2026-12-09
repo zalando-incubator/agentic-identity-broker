@@ -36,15 +36,18 @@ info:
     ### Capability Groups and Capability-Based Permission Sets (Admin API 4.0.0)
 
     Admin API 4.0.0 is a breaking change on the permission-set and agent resources. There is no
-    versioned route, compatibility field or alias.
+    versioned route or alias. Permission-set responses keep one compatibility field, the
+    deprecated, read-only `service_scopes`.
 
     - **New resources**: `/api/capability-groups` and `/api/capability-groups/{capability-group-id}`
       list, create, read, fully replace and delete capability groups. A group owns capabilities.
       Each capability has a required, globally unique `canonical_id`, a name, a description, a
       `read_only` flag and one or more `service_scopes`.
-    - **Permission sets**: `service_scopes` is removed from requests and responses. A permission
-      set now lists one or more `capabilities` entries `{capability_id, requirement_type}`.
-      A request that still sends `service_scopes` returns `400`. `metadata` is unchanged.
+    - **Permission sets**: A permission set now lists one or more `capabilities` entries
+      `{capability_id, requirement_type}`. Requests set them through `capabilities`; a request
+      without `capabilities` returns `400`. Responses still carry `service_scopes`, now deprecated
+      and read-only: it is derived from the capabilities, so a client that reads a set's services
+      from it keeps working. Writes ignore it. `metadata` is unchanged.
     - **Agent permission-set entries**: An entry may list `capabilities` to use a subset of the
       set's capabilities or to make an optional one mandatory. Omit it to use every capability of
       the set with the set's requirement types.
@@ -53,8 +56,9 @@ info:
       its services returns `400`; its scopes may change.
     - **Referential protection**: Removing a capability, or deleting its group, returns `409`
       while a permission set includes it or an active user grant holds it. A permission-set
-      update returns `409` when it would invalidate an agent entry or leave an agent's service
-      requirement without a covering capability.
+      update returns `409` when it would invalidate an agent entry, newly leave an agent's
+      service requirement without a covering capability, or newly leave a mandatory set that
+      consent cannot grant the agent. An agent already in such a state does not block updates.
     - **References**: `capability_id` accepts a UUID or a capability canonical ID on writes.
       `Prefer: reference-id=canonical` renders nested capability and service references by
       canonical ID.
@@ -2604,7 +2608,7 @@ paths:
         - `capabilities` must contain at least one entry, with no upper bound (400)
         - Each `capability_id` must reference an existing capability, by UUID or capability
           canonical ID, and appear at most once (400)
-        - `service_scopes` is not accepted since Admin API 4.0.0 (400)
+        - `service_scopes` is read-only since Admin API 4.0.0 and ignored
       requestBody:
         required: true
         content:
@@ -2641,7 +2645,7 @@ paths:
         '400':
           description: |
             Invalid request format, missing or empty `capabilities`, a duplicate entry, an unknown
-            `capability_id`, an invalid `requirement_type`, or a `service_scopes` member
+            `capability_id`, or an invalid `requirement_type`
           content:
             application/json:
               schema:
@@ -2742,9 +2746,11 @@ paths:
 
         **Rejected with 409 Conflict** when the update would invalidate an agent that declares
         the set: it drops a capability that an agent entry lists, makes mandatory a capability
-        that an agent entry marks optional, or leaves an agent's service requirement without a
-        covering capability. It also returns `409` when the agents that declare the set change
-        while the update runs.
+        that an agent entry marks optional, newly leaves an agent's service requirement without a
+        covering capability, or newly leaves a set the agent declares as mandatory without a
+        capability that consent can grant the agent. A requirement or set that was already in
+        that state before the update does not block it. It also returns `409` when the agents
+        that declare the set change while the update runs.
 
         Dropping a capability that only user grants hold is allowed. Token exchange and access
         evaluation for those grants then fail closed and send the user to the consent page.
@@ -2769,7 +2775,7 @@ paths:
         '400':
           description: |
             Invalid request format or ID, missing or empty `capabilities`, a duplicate entry, an
-            unknown `capability_id`, an invalid `requirement_type`, or a `service_scopes` member
+            unknown `capability_id`, or an invalid `requirement_type`
           content:
             application/json:
               schema:
@@ -6044,11 +6050,9 @@ components:
         - name
         - description
         - capabilities
-      not:
-        required:
-          - service_scopes
       description: |
-        `service_scopes` was removed in Admin API 4.0.0. A request that sends it returns `400`.
+        `service_scopes` is read-only since Admin API 4.0.0. A request may send it back, as read
+        from a response, and the broker ignores it.
       properties:
         canonical_id:
           type: string
@@ -6112,6 +6116,19 @@ components:
           items:
             $ref: '#/components/schemas/PermissionSetCapabilityEntry'
           description: The set's capability entries in stored order
+        service_scopes:
+          type: array
+          deprecated: true
+          readOnly: true
+          items:
+            $ref: '#/components/schemas/PermissionSetServiceScope'
+          description: |
+            Deprecated since Admin API 4.0.0 and kept for clients that read a set's services from
+            it; read `capabilities` instead. Derived from the capabilities: one entry per service
+            they need, in first-seen order, with the union of their scopes for that service. A
+            service is `mandatory` when a mandatory capability entry needs it. With
+            `Prefer: reference-id=canonical`, `service_id` is the service's canonical ID when it
+            has one. Writes ignore this member.
         created_at:
           type: string
           format: date-time
@@ -6126,6 +6143,32 @@ components:
           readOnly: true
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
+
+    PermissionSetServiceScope:
+      type: object
+      deprecated: true
+      readOnly: true
+      required:
+        - service_id
+        - scopes
+        - requirement_type
+      properties:
+        service_id:
+          type: string
+          description: 'Service UUID, or its canonical ID with `Prefer: reference-id=canonical`'
+          example: 550e8400-e29b-41d4-a716-446655440001
+        scopes:
+          type: array
+          items:
+            type: string
+          description: Union of the scopes that the set's capabilities need on this service
+          example:
+            - repo:read
+        requirement_type:
+          type: string
+          enum:
+            - mandatory
+            - optional
 
     ObjectMetadata:
       type: object
