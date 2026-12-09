@@ -1,0 +1,111 @@
+---
+title: Capability-model upgrade
+description: Prepare grants, choose a rollout that avoids mixed-version errors, retry a migration that gives up on a lock, and roll back the capability-model migrations.
+---
+
+# Upgrade to the capability model
+
+The capability-model release moves the Admin API to `4.0.0` and converts permission sets into
+capability groups (see
+[Migrate administrative consumers to Admin API 4.0.0](../guides/manage-agents-and-services.md#migrate-administrative-consumers-to-admin-api-400)).
+Migrations `055` to `057` run in the Helm pre-upgrade Job:
+
+- `055` adds the capability catalogue tables.
+- `056` creates one capability group per permission set and one capability per former service
+  scope, moves every permission set onto those capabilities, and drops
+  `permission_set_service_scopes`.
+- `057` rewrites every grant from included services to the capabilities those services
+  grant.
+
+Existing grants keep exactly the access they had.
+[ADR `20261127-190555-capability-model`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/adrs/20261127-190555-capability-model.md)
+records the decision.
+
+## 1. Prepare
+
+1. Back up the database and record the deployed broker and migration image versions.
+2. Find grants that include a service their permission set no longer defines. Migration `056`
+   stops and changes nothing while one exists. Run this read-only query against the broker
+   database:
+
+   ```sql
+   SELECT ug.id AS grant_id, ug.agent_id,
+          entry ->> 'permission_set_id' AS permission_set_id,
+          included.service_id
+   FROM user_grants ug
+   CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
+   CROSS JOIN LATERAL jsonb_array_elements_text(
+       coalesce(entry -> 'included_service_ids', '[]'::jsonb)) AS included(service_id)
+   WHERE NOT EXISTS (
+       SELECT 1 FROM permission_set_service_scopes psss
+       WHERE psss.permission_set_id = (entry ->> 'permission_set_id')::uuid
+         AND psss.service_id = included.service_id::uuid);
+   ```
+
+3. Revoke every grant the query returns. Its user can consent again after the upgrade.
+4. Choose how to roll out. The migrations replace the permission-set and grant data that broker
+   pods of the previous version read. Until the rollout replaces every old pod, old pods fail
+   closed with a server error on requests that read permission sets or grants: permission-set
+   calls, consent, authorization, and token exchange. Either upgrade in a low-traffic window, or scale the broker
+   to zero replicas before the upgrade and back up after the migration Job completes.
+
+## 2. Apply
+
+Run the upgrade as usual (`helm upgrade`). The migration Job applies the migrations before any
+new broker pod starts.
+
+Each capability-model migration waits at most five seconds for a lock that an old pod's request
+holds. If it gives up, it reports a lock timeout, the Job fails, and the database stays at the
+version before that migration. Run the upgrade again once the old pod's request has finished.
+Scaling the broker to zero avoids the wait.
+
+A migration that stops for another reason names the cause in the Job log. The guards of `056`
+and `057` report the number of grants to revoke and never name a principal; repeat step 1.2.
+
+### Upgrade ExtProc after the broker
+
+Upgrade ExtProc only after every broker pod runs the new version. In grant-context mode, the
+broker's AuthZEN permit now carries the required member `granted_capabilities`. An ExtProc of
+the previous version ignores it and keeps working. A new ExtProc rejects every permit without
+it and returns `503`, so it fails closed while it talks to a broker of the previous version.
+Deploy capability-based OPA policies, such as the sample tool map, together with the new
+ExtProc.
+
+## 3. Verify
+
+1. The migration Job completed, and `schema_migrations` shows the new version as not dirty:
+
+   ```sql
+   SELECT version, dirty FROM schema_migrations;
+   ```
+
+2. Every permission set has a capability group of the same name, and every set lists capability
+   entries:
+
+   ```sql
+   SELECT COUNT(*) FROM permission_sets ps
+   WHERE NOT EXISTS (SELECT 1 FROM permission_set_capabilities psc WHERE psc.permission_set_id = ps.id);
+   ```
+
+   The query returns `0`.
+3. `GET /api/capability-groups` lists the generated groups, and `GET /api/permission-sets` returns
+   `capabilities` for each set.
+
+## 4. Roll back
+
+Roll back with the migration image to version `053`, for example `migrate ... goto 53`. Scale the
+broker to zero first, and start a broker of the previous version only after the Job completes.
+
+Rolling back restores `permission_set_service_scopes` with each set's services, scopes and
+requirement types, and rewrites every grant back to its included services in the original
+order. It deletes the capability groups and capabilities, including their names,
+descriptions, `read_only` flags and canonical IDs; none of these affects what a grant allows.
+Running the upgrade again regenerates the same canonical IDs with new UUIDs.
+
+The down migrations refuse, and change nothing, when a grant no longer fits the previous model:
+it holds a capability its permission set no longer includes, or rolling back would grant it a
+capability the user did not consent to. Revoke those grants first. They also refuse when the
+capability data no longer fits the previous model: a capability that needs more or fewer than one service, a capability that is in
+no permission set or in several, a permission set with two capabilities for the same service or
+with none, or an agent entry that lists capabilities. Undo those changes through the Admin API
+first. The error states which condition applies and how many records it affects.

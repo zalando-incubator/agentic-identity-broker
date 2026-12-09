@@ -1034,39 +1034,13 @@ To describe behaviors rather than services, create new capabilities with the can
 want and move your permission sets to them. A grant that still holds a capability its set no
 longer includes is denied until its user consents again.
 
-**Before you upgrade**, make sure no grant includes a service that its permission set no longer
-defines. The upgrade stops and changes nothing when one does. Run this query against the broker
-database before the upgrade:
+Before you upgrade, follow the [capability-model upgrade runbook](../operations/capability-model-upgrade.md).
+It covers the grants to revoke first, how to avoid errors from broker pods of the previous
+version during the rollout, and rollback.
 
-```sql
-SELECT ug.id AS grant_id, ug.agent_id,
-       entry ->> 'permission_set_id' AS permission_set_id,
-       included.service_id
-FROM user_grants ug
-CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
-CROSS JOIN LATERAL jsonb_array_elements_text(
-    coalesce(entry -> 'included_service_ids', '[]'::jsonb)) AS included(service_id)
-WHERE NOT EXISTS (
-    SELECT 1 FROM permission_set_service_scopes psss
-    WHERE psss.permission_set_id = (entry ->> 'permission_set_id')::uuid
-      AND psss.service_id = included.service_id::uuid);
-```
-
-Revoke every grant the query returns before you upgrade. Its user can consent again afterward.
-
-**During the upgrade**, the migrations replace the permission-set and grant data that broker
-pods of the previous version read. Until the rollout replaces every old pod, old pods fail closed
-with a server error on requests that read permission sets or grants: permission-set calls,
-consent, authorization, and token exchange. Upgrade in a low-traffic window, or scale the broker
-to zero replicas before the upgrade and back up after the migration job completes.
-
-The permission-set and grant migrations wait at most five seconds for a lock that an old pod's
-request holds. If they give up, the migration job fails without changing data; run the upgrade
-again.
-
-Upgrade the broker before ExtProc. A gateway that uses grant context then receives the new
-`granted_capabilities` permit member (see
-[capability-based policy](/docs/guides/token-exchange-gateway#capability-based-policy)).
+A gateway that uses grant context receives the new `granted_capabilities` permit member (see
+[capability-based policy](/docs/guides/token-exchange-gateway#capability-based-policy)). The
+runbook also gives the order in which to upgrade the broker and ExtProc.
 
 ## Register an agent
 
