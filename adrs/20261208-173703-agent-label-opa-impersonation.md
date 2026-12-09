@@ -4,7 +4,7 @@
 **Date**: 2026-12-08
 **Issue**: #685 (maintainer request to implement, 2026-12-08)
 **Supersedes (in part)**:
-- `20261204-153127-agent-label-token-claims`, decisions 2–3: the exclusion of Agent labels from OPA impersonation authorization.
+- `20261204-153127-agent-label-token-claims`, decision 3: the exclusion of Agent labels from OPA impersonation authorization.
 - `20261127-130441-object-labels-annotations`, “No runtime effect and no telemetry”: for Agent labels in OPA impersonation authorization only.
 - `20261121-061324-opa-impersonation-authorization`, decision 8: the exclusion of Agent labels from `context.agent`.
 

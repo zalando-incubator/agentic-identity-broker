@@ -373,8 +373,8 @@ Tests first (semantic red) → implementation → focused journey green → exis
 ### Constitution compliance and validation
 
 - [X] L006 Run focused race tests (including the real Rego acceptance fixture), `just test`, build, format/lint checks, telemetry generation and E2E compilation (Principles VIII, XIII, XV). Telemetry output is unchanged.
-- [ ] L008 Complete the full verification gate and container-backed Scenario 2.6 in CI. Local `just verify` stops on three existing gosec findings in untouched PostgreSQL E2E fixtures/bootstrap; Docker is unavailable for backend acceptance. These are not passing local validations.
 - [X] L007 Review no API shape, schema, dependency, port, wiring, credential-control, audit-value or automatic token-claim change; confirm 1:1 Scenario 2.6 mapping and explicit Admin-writer trust (Principles I–XV, applicable scope).
+- [ ] L008 Complete the full verification gate in CI. Scenario 2.6 and the other OPA impersonation E2E specs pass against a migrated PostgreSQL clone, and `just check` passes. gosec, the infrastructure-backed integration suites and the complete E2E run still require CI (Principles VIII, XIII).
 
 ## Implementation Strategy
 

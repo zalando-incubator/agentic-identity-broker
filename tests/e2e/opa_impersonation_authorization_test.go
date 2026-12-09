@@ -191,7 +191,13 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			Expect(j.logs.Raw()).NotTo(ContainSubstring("not-for-tokens"))
 			Expect(recorder.Ended()).NotTo(BeEmpty())
 			for _, span := range recorder.Ended() {
-				for _, attr := range span.Attributes() {
+				Expect(span.Status().Description).NotTo(ContainSubstring("inventory-api"))
+				attrs := span.Attributes()
+				for _, event := range span.Events() {
+					Expect(event.Name).NotTo(ContainSubstring("inventory-api"))
+					attrs = append(attrs, event.Attributes...)
+				}
+				for _, attr := range attrs {
 					Expect(string(attr.Key)).NotTo(ContainSubstring("application"))
 					Expect(attr.Value.String()).NotTo(ContainSubstring("inventory-api"))
 				}
