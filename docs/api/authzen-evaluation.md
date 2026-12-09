@@ -160,9 +160,10 @@ exchange `access_denied` ([incremental authorization guide](../guides/incrementa
 without a non-empty, sorted and duplicate-free `granted_capabilities` list as unusable and returns
 503. Without `grant_context.enabled`, OPA input has no `granted_capabilities`.
 
-**Upgrade order**: Upgrade the broker before ExtProc. An older ExtProc ignores
-`granted_capabilities`, but an ExtProc that expects it rejects every permit from a broker that
-does not send it.
+**Compatibility**: An older ExtProc ignores `granted_capabilities`, but an ExtProc that expects
+it rejects every permit from a broker that does not send it. The
+[capability-model upgrade runbook](../operations/capability-model-upgrade.md#upgrade-extproc-after-the-broker)
+gives the upgrade order.
 
 For new enabled-mode policies, `input.context.permission_sets` is canonical. Its service scopes
 are raw contributions; use `input.context.resource.scopes` for the effective resource ceiling.

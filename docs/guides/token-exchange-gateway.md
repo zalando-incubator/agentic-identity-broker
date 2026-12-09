@@ -315,8 +315,10 @@ reaches the MCP server. Without a capability, the policy allows only the MCP lif
 discovery methods (`initialize`, `notifications/initialized`, `ping` and `tools/list`) and the
 `GET` session stream. Every other MCP method, such as `resources/read` or `prompts/get`, is
 denied. With grant-context mode disabled, the input has no `granted_capabilities`, so the
-sample policy denies every mapped tool. Upgrade the broker before ExtProc: ExtProc rejects a
-permit without `granted_capabilities` with `503`.
+sample policy denies every mapped tool. ExtProc rejects a permit without `granted_capabilities`
+with `503`, so the broker must send it first; the
+[capability-model upgrade runbook](../operations/capability-model-upgrade.md#upgrade-extproc-after-the-broker)
+gives the upgrade order.
 
 :::warning
 The broker narrows only the OAuth2 scopes that a grant yields. Tool-level enforcement happens only

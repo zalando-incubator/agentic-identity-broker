@@ -62,6 +62,15 @@ Scaling the broker to zero avoids the wait.
 A migration that stops for another reason names the cause in the Job log. The guards of `056`
 and `057` report the number of grants to revoke and never name a principal; repeat step 1.2.
 
+### Upgrade ExtProc after the broker
+
+Upgrade ExtProc only after every broker pod runs the new version. In grant-context mode, the
+broker's AuthZEN permit now carries the required member `granted_capabilities`. An ExtProc of
+the previous version ignores it and keeps working. A new ExtProc rejects every permit without
+it and returns `503`, so it fails closed while it talks to a broker of the previous version.
+Deploy capability-based OPA policies, such as the sample tool map, together with the new
+ExtProc.
+
 ## 3. Verify
 
 1. The migration Job completed, and `schema_migrations` shows the new version as not dirty:
