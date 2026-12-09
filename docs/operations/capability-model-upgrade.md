@@ -17,7 +17,8 @@ Migrations `055` to `057` run in the Helm pre-upgrade Job:
 - `057` rewrites every grant from included services to the capabilities those services
   grant.
 
-Existing grants keep exactly the access they had.
+Existing grants keep exactly the access they had: token exchange issues the same scopes as
+before. Some users must consent again before their next authorization (step 1.4).
 [ADR `20261127-190555-capability-model`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/adrs/20261127-190555-capability-model.md)
 records the decision.
 
@@ -43,7 +44,38 @@ records the decision.
    ```
 
 3. Revoke every grant the query returns. Its user can consent again after the upgrade.
-4. Choose how to roll out. The migrations replace the permission-set and grant data that broker
+4. Find the users who must consent again. The previous version issues an authorization code for
+   a grant that lacks a service its permission set marks mandatory. After the upgrade, the
+   broker sends such a user to the consent page at their next authorization, and refuses local
+   impersonation for them, until they consent to the missing service. Token exchange keeps
+   working with the capabilities the grant holds. This applies only when the agent's service
+   requirements allow that service, or the agent has none. Run this read-only query against the
+   broker database to list them:
+
+   ```sql
+   SELECT ug.id AS grant_id, ug.agent_id,
+          entry ->> 'permission_set_id' AS permission_set_id,
+          psss.service_id AS missing_service_id
+   FROM user_grants ug
+   JOIN agents a ON a.id = ug.agent_id
+   CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
+   JOIN permission_set_service_scopes psss
+     ON psss.permission_set_id = (entry ->> 'permission_set_id')::uuid
+    AND psss.requirement_type = 'mandatory'
+   WHERE (ug.valid_until IS NULL OR ug.valid_until > now())
+     AND a.permission_sets @> jsonb_build_array(
+           jsonb_build_object('permission_set_id', entry ->> 'permission_set_id'))
+     AND NOT coalesce(entry -> 'included_service_ids', '[]'::jsonb) ? psss.service_id::text
+     AND (coalesce(CASE WHEN jsonb_typeof(a.service_requirements) = 'array'
+                        THEN jsonb_array_length(a.service_requirements) END, 0) = 0
+          OR a.service_requirements @> jsonb_build_array(
+               jsonb_build_object('service_id', psss.service_id::text)));
+   ```
+
+   Tell the owners of agents that authorize without a user present, such as local
+   impersonation callers, that these users must consent again. To avoid it, make the service
+   optional in the permission set before the upgrade.
+5. Choose how to roll out. The migrations replace the permission-set and grant data that broker
    pods of the previous version read. Until the rollout replaces every old pod, old pods fail
    closed with a server error on requests that read permission sets or grants: permission-set
    calls, consent, authorization, and token exchange. Either upgrade in a low-traffic window, or scale the broker

@@ -30,6 +30,7 @@ description: A pre-deployment, deployment, and post-deployment checklist for run
 ### Admin API 4.0.0 / capability-model upgrade
 
 - [ ] Follow the [capability-model upgrade runbook](./capability-model-upgrade.md). Revoke the grants its query returns before the migrations run.
+- [ ] Run the runbook's query for users who must consent again, and tell the owners of agents that authorize without a user present.
 - [ ] Upgrade in a low-traffic window, or scale the broker to zero during the migration Job: broker pods of the previous version fail closed on permission-set and grant requests until the rollout replaces them.
 - [ ] If a migration gives up on a lock, run the upgrade again after the blocking request finishes.
 - [ ] Upgrade ExtProc only after every broker pod runs the new version; a new ExtProc rejects permits from an older broker.
