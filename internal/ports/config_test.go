@@ -364,7 +364,7 @@ func TestOAuth2AuthServerConfig_Validate_CIMDGating(t *testing.T) {
 		cfg.CIMD = CIMDConfig{Enabled: true}
 		err := cfg.Validate()
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "cimd")
+		assert.Contains(t, evidence.Fact(t, "proxy_mode_error", err.Error()), "cimd")
 	})
 
 	t.Run("CIMD enabled in local mode — no error", func(t *testing.T) {

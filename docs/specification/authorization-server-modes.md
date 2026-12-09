@@ -67,7 +67,7 @@ The broker checks this block when it starts and refuses a combination that canno
 - `proxy` mode rejects settings of the `local` section, such as `local.token_ttl`. `local` mode
   rejects settings of the `proxy` section, such as `proxy.upstream_issuer_uri`. `example:authorization-server-modes.configuration.opposite-mode-fields`
 - `hybrid` mode needs the three upstream endpoints. When `local.token_ttl` is absent, it becomes [one hour](assert:authorization-server-modes.configuration.hybrid-requires-both "facts.default_token_ttl == 3600 * 1000000000"). `example:authorization-server-modes.configuration.hybrid-requires-both`
-- Client metadata documents can be enabled in `local` and `hybrid` mode, not in `proxy` mode. `example:authorization-server-modes.configuration.cimd-gating`
+- Client metadata documents can be enabled in `local` and `hybrid` mode, [not in `proxy` mode](assert:authorization-server-modes.configuration.cimd-gating "facts.proxy_mode_error.contains('cimd') && facts.proxy_mode_error.contains('incompatible with proxy mode')"). `example:authorization-server-modes.configuration.cimd-gating`
 
 In `proxy` and `hybrid` mode the broker reads the metadata of the upstream server at startup.
 When it cannot reach that metadata, it does not start. `example:authorization-server-modes.startup.upstream-unreachable`
