@@ -294,8 +294,8 @@ HTTP/1.1 201 Created
 }
 ```
 
-The response has no `external_id` member, because the agent has none. An empty string does not
-mean "none". The create call and the update call both reject `"external_id": ""` with
+The response has [no `external_id` member](assert:agent-registration.by-uuid.create "!('external_id' in response.body)"), because the agent has none.
+An empty string does not mean "none". The create call and the update call both reject `"external_id": ""` with
 `400 Bad Request` and the error `validation failed`. `example:agent-registration.by-uuid.create`
 
 The administrator reads the agent at `GET /api/agents/…` with its UUID. `example:agent-registration.by-uuid.read`
@@ -350,10 +350,11 @@ definition: the response no longer shows the URLs, the scope, or the service req
 
 ### Deleting an agent
 
-`DELETE /api/agents/…` with the agent's UUID answers `204 No Content`. A refresh token that the
-broker issued to the agent then gets an error and no tokens. `example:agent-registration.delete.tokens-end`
+`DELETE /api/agents/…` with the agent's UUID answers
+[`204`](assert:agent-registration.delete.tokens-end "response.status where request.method == 'DELETE'") No Content.
+A refresh token that the broker issued to the agent then gets an error and no tokens. `example:agent-registration.delete.tokens-end`
 The call can be repeated: for an agent that does not exist, the answer is also
-`204 No Content`. `example:agent-registration.delete.idempotent`
+[`204`](assert:agent-registration.delete.idempotent "facts.status") No Content. `example:agent-registration.delete.idempotent`
 
 ## Labels and annotations
 
@@ -417,19 +418,22 @@ A controller does not always write map keys in the same order. A reconciliation 
 carries the same labels and annotations in another key order changes nothing: the answer is
 `200 OK` with the same `updated_at`, and no audit record is written. `example:agent-registration.metadata.reconcile-reordered`
 When the controller changes one label, here `deployment` from `local` to `production`, and
-nothing else, the call is a real update. `updated_at` advances and the broker writes one
-`agents.agent.updated` audit record. No log record, span, or metric carries a key or value of
+nothing else, the call is a real update. `updated_at` advances and the broker writes
+[one](assert:agent-registration.metadata.reconcile-label-change "facts.updated_audit_records == 1") `agents.agent.updated` audit record. No log record, span, or metric carries a key or value of
 either map. `example:agent-registration.metadata.reconcile-label-change`
 
 Metadata is part of the definition, so each write replaces it whole. This holds for a `PUT` to
 the UUID and for reconciliation. A definition without `metadata`, or with `"metadata": {}`,
 leaves the agent with no labels and no annotations. A definition with only `labels` removes
-every annotation. Keys are never merged. A response omits an empty map, and omits `metadata`
+every annotation. Keys are never merged. A response omits an empty map, and
+[omits `metadata`](assert:agent-registration.metadata.full-replacement "!('metadata' in response.body) where !('metadata' in request.body)")
 when both maps are empty. `example:agent-registration.metadata.full-replacement`
 
 `"metadata": null` is not a way to clear. The create call, the `PUT` to the UUID, and
-reconciliation reject it with `400 Bad Request` and the message `metadata must not be null`, and
-the agent stays as it was. A `null` for `labels` or for `annotations` means that this map is
+reconciliation reject it with
+[`400`](assert:agent-registration.metadata.null "response.status where response.body.message == 'metadata must not be null'") Bad Request
+and the message [`metadata must not be null`](assert:agent-registration.metadata.null "response.body.message where response.status == 400"),
+and the agent stays as it was. A `null` for `labels` or for `annotations` means that this map is
 empty. `example:agent-registration.metadata.null`
 
 ### Metadata that the broker refuses
@@ -438,12 +442,15 @@ The broker compares keys and values literally. It does not trim them or change t
 an agent can carry the labels `exposure` and `Exposure` side by side. An annotation key may have
 upper-case letters in its prefix, as in `Example.com/Owner`. A label key may not. `example:agent-registration.metadata.literal`
 
-A write with metadata that breaks a rule is refused whole with `400 Bad Request` and the error
-`validation failed`, and nothing is stored. Examples are a label key with a leading space, with
+A write with metadata that breaks a rule is refused whole with
+[`400`](assert:agent-registration.metadata.invalid-label "response.status where request.method == 'POST'") Bad Request and the error
+[`validation failed`](assert:agent-registration.metadata.invalid-label "response.body.error where response.status == 400"), and nothing is stored. Examples are a label key with a leading space, with
 an upper-case prefix, or with two `/` separators; a label value with a trailing space or with 64
 characters; and a key that appears twice in one map. `example:agent-registration.metadata.invalid-label`
-An agent holds at most 64 labels. The keys and values of its annotations together take at most
-65,536 bytes. One label or one byte more is refused. `example:agent-registration.metadata.limits`
+An agent holds at most
+[64](assert:agent-registration.metadata.limits "request.body.metadata.labels.size() where response.status == 200 && request.body.metadata.labels.size() != 0") labels.
+The keys and values of its annotations together take at most
+[65,536 bytes](assert:agent-registration.metadata.limits "response.body.message.endsWith('exceeds 65536 bytes') where response.status == 400 && response.body.message.startsWith('metadata.annotations')"). One label or one byte more is refused. `example:agent-registration.metadata.limits`
 
 Keys with the prefix `agenticidentitybroker.dev`, or with a prefix that ends in
 `.agenticidentitybroker.dev`, are reserved for the broker in both maps. The message names the map
@@ -481,8 +488,8 @@ omitted one. The decoder refuses a body that spells the member `Metadata` or rep
 
 ### Who sees metadata, and where else it applies
 
-Only the admin API returns and accepts metadata. Alice's delegation overview and agent detail
-carry no `metadata`, and a `metadata` member in an end-user request writes nothing. Consent,
+Only the admin API returns and accepts metadata. Alice's delegation overview and agent detail carry
+[no `metadata`](assert:agent-registration.metadata.admin-only "!('metadata' in response.body.data.agent) where request.method == 'GET' && request.path.startsWith('/api/consent/agents/') && !request.path.endsWith('/grants')"), and a `metadata` member in an end-user request writes nothing. Consent,
 token exchange, and tool approval give the same results for resources with and without
 metadata. `example:agent-registration.metadata.admin-only`
 A token claims policy can select Agent labels on purpose; see

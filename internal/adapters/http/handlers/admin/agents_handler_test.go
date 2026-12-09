@@ -763,7 +763,6 @@ func TestAgentsHandler_UpdateAgent(t *testing.T) {
 }
 
 func TestAgentsHandler_DeleteAgent(t *testing.T) {
-	evidence.ForTest(t, "agent-registration.delete.idempotent")
 	logger := slog.Default()
 
 	for _, tc := range []struct {
@@ -774,6 +773,9 @@ func TestAgentsHandler_DeleteAgent(t *testing.T) {
 		{name: "absent agent remains idempotent", deleted: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if !tc.deleted {
+				evidence.ForTest(t, "agent-registration.delete.idempotent")
+			}
 			mockRepo := new(MockAgentRepository)
 			mockServiceRepo := new(MockProviderRepository)
 			handler := newAgentsHandlerForTest(mockRepo, mockServiceRepo, logger)
@@ -790,7 +792,7 @@ func TestAgentsHandler_DeleteAgent(t *testing.T) {
 
 			handler.DeleteAgent(w, req)
 
-			assert.Equal(t, http.StatusNoContent, w.Code)
+			assert.Equal(t, http.StatusNoContent, evidence.Fact(t, "status", w.Code))
 			assert.Empty(t, w.Body.String())
 
 			mockRepo.AssertExpectations(t)

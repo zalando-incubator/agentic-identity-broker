@@ -325,7 +325,7 @@ var _ = Describe("Service icons", func() {
 				response, err := enduser.DirectRequest(route.method, route.path, "", nil, nil)
 				Expect(err).NotTo(HaveOccurred())
 				expectNoIconSource(response)
-				Expect(response.StatusCode).To(Equal(http.StatusUnauthorized), "%s %s", route.method, route.path)
+				Expect(fact("anonymous_status", response.StatusCode)).To(Equal(http.StatusUnauthorized), "%s %s", route.method, route.path)
 			}
 
 			By("keeping another authenticated user's sessions and grants separate")

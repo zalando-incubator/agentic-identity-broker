@@ -292,7 +292,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 				updated := broker.expectAdmin(http.MethodPut, selector, metadataAgentBody(broker.setID, fixtures.MetadataJSON(labels, fixtures.SentinelAnnotations())), http.StatusOK)
 				Expect(updated.body["metadata"].(map[string]any)["labels"]).To(HaveKeyWithValue("deployment", "production"))
 				Expect(broker.storedAgent(created.body["id"].(string)).UpdatedAt).To(BeTemporally(">", before))
-				Expect(broker.auditRecords("agents.agent.updated")).To(Equal(1))
+				Expect(fact("updated_audit_records", broker.auditRecords("agents.agent.updated"))).To(Equal(1))
 				broker.expectNoSentinelLeaks()
 			})
 
