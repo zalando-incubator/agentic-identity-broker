@@ -21,10 +21,10 @@ them are equal.
 
 ## The cast
 
-`admin@example.com` manages the broker through the admin API, by hand and with scripts. The broker
-already knows the provider *GitHub* under the canonical ID `github-service`. It also knows the
-permission set *GitHub Read* under the canonical ID `github-read`. That permission set contains the
-scope `read` of GitHub.
+[`admin@example.com`](assert:resource-identifiers.assign.create "request.headers['x-remote-user']") manages the broker through the admin API, by hand and with scripts. The broker
+already knows the provider *GitHub* under the canonical ID [`github-service`](assert:resource-identifiers.read.default "response.body.canonical_id where request.path.startsWith('/api/services/')"). It also knows the
+permission set *GitHub Read* under the canonical ID [`github-read`](assert:resource-identifiers.read.default "response.body.canonical_id"). That permission set contains the
+scope [`read`](assert:resource-identifiers.read.default "response.body.service_scopes[0].scopes[0]") of GitHub.
 
 The UUID of a resource is its **Stable Identifier**. Relationships between resources store UUIDs
 only. A canonical ID is optional. It is an alias that the admin API accepts as input and reports
@@ -32,7 +32,7 @@ as the attribute `canonical_id`.
 
 ## Give a resource a readable name
 
-The administrator registers a new agent and chooses the canonical ID `research-agent`. The request
+The administrator registers a new agent and chooses the canonical ID [`research-agent`](assert:resource-identifiers.assign.create "response.body.canonical_id"). The request
 also names the provider and the permission set by their canonical IDs, so the administrator copies
 no UUID: `example:resource-identifiers.assign.create`
 
@@ -101,7 +101,7 @@ another agent is refused with [`409`](assert:resource-identifiers.assign.unique 
 ### Keep, change, or remove the name
 
 A full update with `PUT` treats `canonical_id` in three ways. When the body omits the member, the
-agent keeps its canonical ID. A string replaces it. An explicit `null` removes it, and the agent
+agent keeps its canonical ID. A string replaces it. An explicit [`null`](assert:resource-identifiers.assign.update "response.body.canonical_id == null where last") removes it, and the agent
 keeps its UUID: `example:resource-identifiers.assign.update`
 
 ```http example="resource-identifiers.assign.update"
@@ -128,7 +128,7 @@ HTTP/1.1 200 OK
 ## Either identifier addresses the same resource
 
 Wherever an admin path takes the identifier of an agent, a service, or a permission set, it takes
-the UUID or the canonical ID. Both lead to the same resource. For the agent `path-agent`, the
+the UUID or the canonical ID. Both lead to the same resource. For the agent [`path-agent`](assert:resource-identifiers.address.either-identifier "response.body.canonical_id"), the
 administrator reads it by name:
 
 ```http example="resource-identifiers.address.either-identifier"
@@ -232,7 +232,7 @@ HTTP/1.1 200 OK
 ```
 
 A person who reads the response prefers names. A client asks for them with the request header
-`Prefer: reference-id=canonical`. The broker then shows each reference as the canonical ID of its
+[`Prefer: reference-id=canonical`](assert:resource-identifiers.read.prefer-canonical "'Prefer: ' + request.headers['prefer'] where request.method == 'GET'"). The broker then shows each reference as the canonical ID of its
 target and confirms this with [`Preference-Applied`](assert:resource-identifiers.read.prefer-canonical "response.headers['preference-applied'] == 'reference-id=canonical' where request.method == 'GET'"): `example:resource-identifiers.read.prefer-canonical`
 
 ```http example="resource-identifiers.read.prefer-canonical"
