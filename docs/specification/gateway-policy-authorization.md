@@ -156,8 +156,8 @@ when the user granted the matching permission set.
 `input.context.granted_permission_sets_available` says whether the broker supplied that
 information. A policy must check it first, because "the user granted nothing" and "the broker did
 not say" are different facts. The test policy shows the three cases. With a grant that includes
-the required service, the tool is allowed. With an empty grant, it is denied as "required
-permission set missing". Without the information, it is denied before the service check. `example:gateway-policy-authorization.permission-sets.policy`
+the required service, the tool is allowed. With an empty grant, it is denied as
+"[required permission set missing](assert:gateway-policy-authorization.permission-sets.policy "facts.empty_grant_reasons[0]")". Without the information, it is denied before the service check. `example:gateway-policy-authorization.permission-sets.policy`
 
 Through the running service, a tool that the policy allows only with a grant for the service is
 forwarded when the token exchange returned that grant. `example:gateway-policy-authorization.permission-sets.granted`
@@ -246,8 +246,8 @@ The policy check never lets a request through because something went wrong.
   [`request_too_large`](assert:gateway-policy-authorization.fail-closed.body-too-large "facts.body.contains('request_too_large')"). The policy is not evaluated. `example:gateway-policy-authorization.fail-closed.body-too-large`
 - **Ambiguous message.** JSON lets a message repeat a member, or add one that differs only in
   upper and lower case, such as `arguments` and `Arguments`. The policy and the MCP server could
-  then read different tool calls. Such a message gets `403`, alone or in a batch, and the policy
-  is not evaluated. `example:gateway-policy-authorization.fail-closed.ambiguous-members`
+  then read different tool calls. Such a message gets [`403`](assert:gateway-policy-authorization.fail-closed.ambiguous-members "facts.status"), alone or in a batch, and the policy
+  is [not evaluated](assert:gateway-policy-authorization.fail-closed.ambiguous-members "facts.policy_calls == 0"). `example:gateway-policy-authorization.fail-closed.ambiguous-members`
 
 The rules about protocol and server name mean that a route which the operator forgot to
 configure fails visibly. It cannot slip past a rule that is written for one server.

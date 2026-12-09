@@ -285,9 +285,9 @@ write. The record names the event
 [`consent.grant.updated`](assert:observability-and-audit.audit.grant-records "facts.events['consent.grant.updated'] == 1")), the
 `principal`, the `agent_id`, the `grant_id`, the timestamps of the grant, and the granted
 permission sets with their included services. It does not contain the agent's display name or
-description, or the permission set's description. Two concurrent first submissions produce one
-grant and [two records](assert:observability-and-audit.audit.grant-records "facts.events.size() == 2 && facts.events.all(k, facts.events[k] == 1)"), one for each write. A later identical submission changes nothing and writes
-no record. `example:observability-and-audit.audit.grant-records`
+description, or the permission set's description. Two concurrent first submissions produce
+[one grant](assert:observability-and-audit.audit.grant-records "facts.stored_grants.size() == 1") and [two records](assert:observability-and-audit.audit.grant-records "facts.events.size() == 2 && facts.events.all(k, facts.events[k] == 1)"), one for each write. A later identical submission changes nothing and writes
+[no record](assert:observability-and-audit.audit.grant-records "facts.records_after_later_submission.size() == 2"). `example:observability-and-audit.audit.grant-records`
 
 A record written inside a request also gets `trace_id` and `actor` from the request security
 context, as described above for the authorization audit record.

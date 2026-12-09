@@ -2199,8 +2199,8 @@ func TestServer_OPA_AmbiguousMCPMembers_DeniedBeforePolicy(t *testing.T) {
 			require.NotNil(t, bodyResp)
 			immediate, ok := bodyResp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 			require.True(t, ok, "ambiguous MCP request must be denied")
-			assert.Equal(t, int32(httpv3.StatusCode_Forbidden), int32(immediate.ImmediateResponse.Status.Code))
-			assert.Zero(t, policyCalls, "ambiguous MCP request must not reach policy")
+			assert.Equal(t, int32(httpv3.StatusCode_Forbidden), evidence.Fact(t, "status", int32(immediate.ImmediateResponse.Status.Code)))
+			assert.Zero(t, evidence.Fact(t, "policy_calls", policyCalls), "ambiguous MCP request must not reach policy")
 		})
 	}
 }

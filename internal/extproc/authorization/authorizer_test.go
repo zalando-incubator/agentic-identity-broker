@@ -491,9 +491,12 @@ func TestOPAAuthorizer_PermissionSetContextAvailability(t *testing.T) {
 			})
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantAction, decision.Action)
-			if tt.wantReason == "" {
+			switch {
+			case tt.wantReason == "":
 				assert.Empty(t, decision.Reasons)
-			} else {
+			case tt.name == "available empty snapshot denies missing service":
+				assert.Contains(t, evidence.Fact(t, "empty_grant_reasons", decision.Reasons), tt.wantReason)
+			default:
 				assert.Contains(t, decision.Reasons, tt.wantReason)
 			}
 		})

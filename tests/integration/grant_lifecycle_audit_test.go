@@ -160,7 +160,11 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			assert.Equal(t, committed[0].CreatedAt, stored.CreatedAt)
 			all, err := grants.ListByPrincipalAndAgent(ctx, principal, agentID)
 			require.NoError(t, err)
-			require.Len(t, all, 1)
+			if identical {
+				require.Len(t, all, 1)
+			} else {
+				require.Len(t, evidence.Fact(t, "stored_grants", all), 1)
+			}
 			records, err := logs.Records()
 			require.NoError(t, err)
 			require.Len(t, records, 2)
@@ -208,7 +212,11 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			require.NoError(t, err)
 			records, err = logs.Records()
 			require.NoError(t, err)
-			assert.Len(t, records, 2)
+			if identical {
+				assert.Len(t, records, 2)
+			} else {
+				assert.Len(t, evidence.Fact(t, "records_after_later_submission", records), 2)
+			}
 		})
 	}
 }
