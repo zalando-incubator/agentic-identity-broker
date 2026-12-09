@@ -69,14 +69,16 @@ The operator did nothing to prepare a signing key for this exchange. A broker th
 [marks it as current](assert:token-issuance-and-refresh.signing-keys.first-key "response.body.items.size() == 1 && response.body.items[0].is_current where request.path == '/api/oauth2-server/signing-keys'"), and
 [publishes its public half](assert:token-issuance-and-refresh.signing-keys.first-key "response.body.keys.size() == 1 where request.path == '/oauth2/jwks.json'"). `example:token-issuance-and-refresh.signing-keys.first-key`
 
-A wrong client secret gets [`401`](assert:token-issuance-and-refresh.client-credentials.wrong-secret "response.status where request.path == '/oauth2/token'") Unauthorized and
+A wrong client secret gets [`401`](assert:token-issuance-and-refresh.client-credentials.wrong-secret "response.status where request.path == '/oauth2/token'") Unauthorized, the error
+[`invalid_client`](assert:token-issuance-and-refresh.client-credentials.wrong-secret "response.body.error where request.path == '/oauth2/token'"), and
 [no token](assert:token-issuance-and-refresh.client-credentials.wrong-secret "!('access_token' in response.body) where request.path == '/oauth2/token'"). `example:token-issuance-and-refresh.client-credentials.wrong-secret`
 
 ### Allowed scopes limit what the agent can ask for
 
 An agent can carry a list of allowed scopes. Suppose the administrator limits the Research
 Assistant to the scope `read`. A token request for the scope `admin` is then rejected with
-[`400`](assert:token-issuance-and-refresh.client-credentials.scope-limit "response.status where request.path == '/oauth2/token'") Bad Request. `example:token-issuance-and-refresh.client-credentials.scope-limit`
+[`400`](assert:token-issuance-and-refresh.client-credentials.scope-limit "response.status where request.path == '/oauth2/token'") Bad Request and the error
+[`invalid_scope`](assert:token-issuance-and-refresh.client-credentials.scope-limit "response.body.error where request.path == '/oauth2/token'"). `example:token-issuance-and-refresh.client-credentials.scope-limit`
 An agent without such a list can request any scope, as in the examples that follow.
 
 The same list limits an authorization request. Inside the broker, a scope outside the list is
@@ -144,9 +146,11 @@ also started the flow.
 Two rules at the token endpoint follow from the same reason:
 
 - A code presented with a verifier that does not fit the challenge is rejected with
-  [`400`](assert:token-issuance-and-refresh.authorization-code.wrong-verifier "response.status where request.path == '/oauth2/token'") Bad Request. `example:token-issuance-and-refresh.authorization-code.wrong-verifier`
+  [`400`](assert:token-issuance-and-refresh.authorization-code.wrong-verifier "response.status where request.path == '/oauth2/token'") Bad Request and the error
+  [`invalid_grant`](assert:token-issuance-and-refresh.authorization-code.wrong-verifier "response.body.error where request.path == '/oauth2/token'"). `example:token-issuance-and-refresh.authorization-code.wrong-verifier`
 - A code works once. A second exchange of the same code is rejected with
-  [`400`](assert:token-issuance-and-refresh.authorization-code.code-replay "response.status where last") Bad Request, even with the right verifier. `example:token-issuance-and-refresh.authorization-code.code-replay`
+  [`400`](assert:token-issuance-and-refresh.authorization-code.code-replay "response.status where last") Bad Request and the error
+  [`invalid_grant`](assert:token-issuance-and-refresh.authorization-code.code-replay "response.body.error where last"), even with the right verifier. `example:token-issuance-and-refresh.authorization-code.code-replay`
 
 Inside the broker, a missing code challenge is the error `invalid_request`. `example:token-issuance-and-refresh.authorization-code.pkce-required-error`
 A wrong verifier and a replayed code are both the error `invalid_grant`. `example:token-issuance-and-refresh.authorization-code.wrong-verifier-error` `example:token-issuance-and-refresh.authorization-code.code-replay-error`
@@ -208,7 +212,8 @@ The administrator removes all labels, and the next token says
 The broker reads the labels at each token request. The first token does not change: it still says
 [`platform`](assert:token-issuance-and-refresh.claims.agent-labels "facts.first_token_team") until it expires. `example:token-issuance-and-refresh.claims.agent-labels`
 
-`agent.labels` is always a map of strings. It is empty for an agent without labels. Keys and
+`agent.labels` is always a map of strings. It is
+[empty](assert:token-issuance-and-refresh.claims.label-projection "facts.label_count_without_labels == 0") for an agent without labels. Keys and
 values arrive unchanged, an empty value included. The expression can return the whole map as one
 claim. It cannot see the agent's annotations. `example:token-issuance-and-refresh.claims.label-projection`
 
@@ -244,8 +249,8 @@ accepts an unverified subject. `example:token-issuance-and-refresh.claims.target
 ### Base claims stay as the broker set them
 
 Every access token carries `iss`, `sub`, `iat`, `exp`, `jti`, `scope`, and `agent_id`. The claim
-`agent_id` is the agent's UUID. In a token from the authorization-code flow, `sub` is the user's
-Principal. `example:token-issuance-and-refresh.claims.standard-authorization-code` In a token from the client-credentials
+`agent_id` is the agent's UUID. In a token from the authorization-code flow, `sub` is
+[the user's Principal](assert:token-issuance-and-refresh.claims.standard-authorization-code "facts.token_sub == 'user@example.com'"). `example:token-issuance-and-refresh.claims.standard-authorization-code` In a token from the client-credentials
 grant, `sub` is the agent's UUID. An expression cannot replace these claims: with `"sub"` and
 `"agent_id"` in the expression, the token still carries
 [the agent's UUID in both](assert:token-issuance-and-refresh.claims.agent-labels "jwt(response.body.access_token).sub == request.body.client_id && jwt(response.body.access_token).agent_id == request.body.client_id where request.path == '/oauth2/token'"). `example:token-issuance-and-refresh.claims.agent-labels`
@@ -365,13 +370,18 @@ granted less the second time.
 
 A grant that expired has the same protection. When Alice renews her expired grant, the broker
 revokes the refresh tokens that the agent holds for her, and writes an audit record with the
-trigger `expired_grant_renewed` and the number of revoked tokens. The tokens of other users stay
+trigger
+[`expired_grant_renewed`](assert:token-issuance-and-refresh.consent.expired-grant-renewal "facts.audit_trigger") and
+[the number of revoked tokens](assert:token-issuance-and-refresh.consent.expired-grant-renewal "facts.revoked_token_count == 1"). The tokens of other users stay
 valid. A new consent decision on a grant that is still active revokes nothing. `example:token-issuance-and-refresh.consent.expired-grant-renewal`
 
 ### What the broker records
 
 Each refresh that the broker refuses because of the grant writes a log record with the reason:
-`grant_missing`, `grant_expired`, or `grant_mismatch`. The agent still sees only `invalid_grant`.
+[`grant_missing`](assert:token-issuance-and-refresh.consent.grant-recheck "facts.reason_grant_missing"),
+[`grant_expired`](assert:token-issuance-and-refresh.consent.grant-recheck "facts.reason_grant_expired"), or
+[`grant_mismatch`](assert:token-issuance-and-refresh.consent.grant-recheck "facts.reason_grant_mismatch"). The agent still sees only
+[`invalid_grant`](assert:token-issuance-and-refresh.consent.grant-recheck "facts.refused_error_code").
 A refresh token that was stored without a grant is an exception to the grant check. The broker
 accepts it once if it was issued after Alice's current grant was created, and ties its successor
 to that grant. It refuses such a token if the token is older than the grant. `example:token-issuance-and-refresh.consent.grant-recheck`
@@ -463,9 +473,9 @@ The only key that exists cannot be deleted either. The answer is also [`409`](as
 
 ## Not yet on this page
 
-- The error codes in the HTTP answer for a refused scope, a missing code challenge, a wrong
-  verifier, and a replayed code. The scenarios check only the status code; unit tests prove the
-  codes inside the broker. The 60-second lifetime of a code is not tested.
+- The error code in the HTTP answer for a missing code challenge. The scenario accepts a direct
+  error or a redirect with an `error` parameter; a unit test proves the code inside the broker.
+  The 60-second lifetime of a code is not tested.
 - The moment at which a refresh token expires (`refresh_token_ttl`), and the rule that only the
   client that received a refresh token can redeem it.
 - Access tokens that are already issued stay valid until they expire when a grant ends.

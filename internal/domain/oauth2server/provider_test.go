@@ -1189,7 +1189,7 @@ func TestProvider_AccessToken_ClaimsAndSignature(t *testing.T) {
 
 		sub, ok := tok.Subject()
 		require.True(t, ok, "sub must be present")
-		assert.Equal(t, wantSub, sub)
+		assert.Equal(t, wantSub, evidence.Fact(t, "token_sub", sub))
 
 		iat, ok := tok.IssuedAt()
 		require.True(t, ok, "iat must be present")

@@ -254,7 +254,7 @@ func TestTokenClaimsEvaluator_AgentLabels(t *testing.T) {
 			claims, err := eval.Evaluate(context.Background(), req)
 			require.NoError(t, err)
 			assert.Equal(t, "unassigned", claims["team"])
-			assert.EqualValues(t, 0, claims["count"])
+			assert.EqualValues(t, 0, evidence.Fact(t, "label_count_without_labels", claims["count"]))
 
 			eval, err = NewTokenClaimsEvaluator(`{"team": agent.labels["team"]}`)
 			require.NoError(t, err)

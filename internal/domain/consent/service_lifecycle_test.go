@@ -51,8 +51,8 @@ func assertConsentRevocationAudit(t *testing.T, logs []byte, trigger string, cou
 		require.NoError(t, err)
 		if _, ok := record["trigger"]; ok {
 			found++
-			assert.Equal(t, trigger, record["trigger"])
-			assert.Equal(t, float64(count), record["row_count"])
+			assert.Equal(t, trigger, evidence.Fact(t, "audit_trigger", record["trigger"]))
+			assert.Equal(t, float64(count), evidence.Fact(t, "revoked_token_count", record["row_count"]))
 		}
 	}
 	assert.Equal(t, 1, found)
