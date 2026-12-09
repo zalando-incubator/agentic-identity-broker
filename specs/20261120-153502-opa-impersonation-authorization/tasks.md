@@ -374,7 +374,7 @@ Tests first (semantic red) → implementation → focused journey green → exis
 
 - [X] L006 Run focused race tests (including the real Rego acceptance fixture), `just test`, build, format/lint checks, telemetry generation and E2E compilation (Principles VIII, XIII, XV). Telemetry output is unchanged.
 - [X] L007 Review no API shape, schema, dependency, port, wiring, credential-control, audit-value or automatic token-claim change; confirm 1:1 Scenario 2.6 mapping and explicit Admin-writer trust (Principles I–XV, applicable scope).
-- [ ] L008 Complete the full verification gate in CI. Scenario 2.6 and the other OPA impersonation E2E specs pass against a migrated PostgreSQL clone, and `just check` passes. gosec, the infrastructure-backed integration suites and the complete E2E run still require CI (Principles VIII, XIII).
+- [X] L008 Complete the full verification gate in CI. PR CI passed on the final head: unit, integration and infrastructure-backed integration tests, backend (including Scenario 2.6), ExtProc, frontend and Docker E2E suites, CodeQL and the docs build; `just check` passes. gosec, govulncheck and osv-scanner run only on `main` by design (`.github/workflows/security.yml`), not on pull requests (Principles VIII, XIII).
 
 ## Implementation Strategy
 
