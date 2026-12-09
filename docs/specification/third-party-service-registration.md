@@ -91,12 +91,13 @@ Three details are worth noticing:
 
 - The broker gives the service a UUID. Other records refer to the service by that UUID.
 - The response never returns the secret. It shows the word [`REDACTED`](assert:third-party-service-registration.service.create "response.body.client_secret") in its place.
-- `discovery.enable_discovery` is `false`, so the broker uses the two endpoints exactly as given.
+- `discovery.enable_discovery` is [`false`](assert:third-party-service-registration.service.create "response.body.discovery.enable_discovery"), so the broker uses the two endpoints exactly as given.
 
 `GET /api/services/…` returns one service. `example:third-party-service-registration.service.read`
 `GET /api/services` returns all services. `example:third-party-service-registration.service.list`
-`DELETE /api/services/…` removes a service and answers `204 No Content`. When the store reports
-that other records still refer to the service, the answer is `409 Conflict`. `example:third-party-service-registration.service.delete`
+`DELETE /api/services/…` removes a service and answers [`204`](assert:third-party-service-registration.service.delete "facts.status_deleted") No Content.
+When the store reports that other records still refer to the service, the answer is
+[`409`](assert:third-party-service-registration.service.delete "facts.status_in_use") Conflict. `example:third-party-service-registration.service.delete`
 The PostgreSQL store reports that for a service that an agent requires, that a permission set or
 an active grant names, or that has a user session, and it keeps the service. `example:third-party-service-registration.service.delete-in-use`
 
@@ -110,22 +111,23 @@ service keeps the client ID and the secret that the administrator sent. `example
 Providers differ in details, for example in the form of the credential. The field `oauth2_flavor`
 names the dialect. The broker accepts three values:
 [`standard`, `google`, and `github`](assert:third-party-service-registration.flavor.unknown "response.body.message.endsWith('accepted values are: standard, google, github')").
-Any other value, such as `azure`, is refused with [`400`](assert:third-party-service-registration.flavor.unknown "response.status") Bad Request. `example:third-party-service-registration.flavor.unknown`
+Any other value, such as [`azure`](assert:third-party-service-registration.flavor.unknown "request.body.oauth2_flavor"), is refused with [`400`](assert:third-party-service-registration.flavor.unknown "response.status") Bad Request. `example:third-party-service-registration.flavor.unknown`
 
 The administrator can leave the field out. The broker then chooses:
 
 - A service whose token endpoint is at `github.com` becomes [`github`](assert:third-party-service-registration.flavor.github-detected "response.body.oauth2_flavor"). `example:third-party-service-registration.flavor.github-detected`
 - Any other service becomes [`standard`](assert:third-party-service-registration.flavor.default-standard "response.body.oauth2_flavor"). `example:third-party-service-registration.flavor.default-standard`
 
-The `google` flavor changes what the credential is. The administrator sends a Google service
+The [`google`](assert:third-party-service-registration.flavor.google "response.body.oauth2_flavor") flavor changes what the credential is. The administrator sends a Google service
 account key, a JSON document, in `client_secret` and sends no `client_id`. The broker takes the
 client ID from that document, and it redacts the document in responses like any other
 secret. `example:third-party-service-registration.flavor.google`
 The broker checks the key before it stores anything. Each of these requests is refused with
-`400 Bad Request`:
+[`400`](assert:third-party-service-registration.flavor.google-not-json "response.status") Bad Request:
 
 - The value is not JSON. `example:third-party-service-registration.flavor.google-not-json`
-- The `type` of the key is not `service_account`. `example:third-party-service-registration.flavor.google-wrong-type`
+- The `type` of the key is not
+  [`service_account`](assert:third-party-service-registration.flavor.google-wrong-type "response.status == 400 && response.body.message.contains('service_account')"). `example:third-party-service-registration.flavor.google-wrong-type`
 - [`client_id`](assert:third-party-service-registration.flavor.google-missing-field "response.body.message.contains('client_id')") or
   [`private_key`](assert:third-party-service-registration.flavor.google-missing-field "response.body.message.contains('private_key')") is empty.
   The message names the field. `example:third-party-service-registration.flavor.google-missing-field`
@@ -134,8 +136,9 @@ The broker checks the key before it stores anything. Each of these requests is r
 
 Without an `issuer_uri`, the token endpoint is the `token_uri` of the key. `example:third-party-service-registration.flavor.google-token-uri`
 
-The credential must always fit the flavor. An update that changes a `standard` service to
-`google` but carries a plain-text secret is refused with
+The credential must always fit the flavor. An update that changes a
+[`standard`](assert:third-party-service-registration.flavor.change-revalidates "response.body.oauth2_flavor where request.method == 'POST'") service to
+[`google`](assert:third-party-service-registration.flavor.change-revalidates "request.body.oauth2_flavor where request.method == 'PUT'") but carries a plain-text secret is refused with
 [`400`](assert:third-party-service-registration.flavor.change-revalidates "response.status where request.method == 'PUT'") Bad Request. `example:third-party-service-registration.flavor.change-revalidates`
 
 ## Extra parameters that one provider needs
@@ -182,7 +185,8 @@ A later update of the service has two ways to treat the parameters:
 - An update that sends an empty object removes them. `example:third-party-service-registration.authorization-params.clear`
 
 The broker builds some parameters itself, such as `state` and `client_id`. An administrator
-cannot configure those names. A service that carries `"state": "unsafe"` in its
+cannot configure those names. A service that carries
+[`"state": "unsafe"`](assert:third-party-service-registration.authorization-params.broker-owned "request.body.authorization_params.state == 'unsafe'") in its
 `authorization_params` is refused with [`400`](assert:third-party-service-registration.authorization-params.broker-owned "response.status") Bad Request. `example:third-party-service-registration.authorization-params.broker-owned`
 
 ## The resources that a service protects
@@ -229,12 +233,14 @@ The same step has more forms:
   The other fields of the service stay as they were. `example:third-party-service-registration.protected-resources.add-by-uri`
 - Adding a URI that the service already owns succeeds with
   [`200`](assert:third-party-service-registration.protected-resources.add-again "response.status") OK and changes nothing. `example:third-party-service-registration.protected-resources.add-again`
-- `PATCH` on a resource with a body such as `{"to": "https://resources.example.test/target/"}`
+- `PATCH` on a resource with a body such as
+  [`{"to": "https://resources.example.test/target/"}`](assert:third-party-service-registration.protected-resources.rename "request.method == 'PATCH' && request.body.to == 'https://resources.example.test/target/' && response.body.resource == 'https://resources.example.test/target'")
   replaces that URI with the new, normalized one. `example:third-party-service-registration.protected-resources.rename`
 - `GET /api/services/…/protected-resources` returns the set and the current
   `ETag`. `example:third-party-service-registration.protected-resources.list`
 
-A second service, *Google*, owns `https://shared.example.test/resource`. GitHub cannot claim the
+A second service, *Google*, owns
+[`https://shared.example.test/resource`](assert:third-party-service-registration.protected-resources.owned-elsewhere "'https://shared.example.test/resource' in response.body.protected_resources where request.method == 'GET' && response.body.display_name == 'Google'"). GitHub cannot claim the
 same address. The request is refused with
 [`409`](assert:third-party-service-registration.protected-resources.owned-elsewhere "response.status where request.method == 'PUT'") Conflict, and neither set changes. `example:third-party-service-registration.protected-resources.owned-elsewhere`
 
@@ -246,7 +252,7 @@ never holds the raw input. `example:third-party-service-registration.protected-r
 
 GitHub owns `https://resources.example.test/resolution`, and a gateway exchanges tokens for it
 successfully. The administrator removes the resource with `DELETE` on its path. The answer is
-`200 OK` with the remaining set. The next exchange for that address fails, although Alice's
+[`200`](assert:third-party-service-registration.protected-resources.remove "response.status where request.method == 'DELETE'") OK with the remaining set. The next exchange for that address fails, although Alice's
 grant and session are unchanged: `example:third-party-service-registration.protected-resources.remove`
 
 ```http example="third-party-service-registration.protected-resources.remove"
@@ -299,14 +305,16 @@ ETag: "2"
 }
 ```
 
-Without `If-Match`, the same update is refused with `428 Precondition Required`. With an
-outdated value it is refused with `412 Precondition Failed`. In both cases the service stays as
+Without `If-Match`, the same update is refused with
+[`428`](assert:third-party-service-registration.protected-resources.replace-needs-if-match "facts.status_without_if_match") Precondition Required. With an outdated value it is refused with
+[`412`](assert:third-party-service-registration.protected-resources.replace-needs-if-match "facts.status_stale_if_match") Precondition Failed. In both cases the service stays as
 it was. `example:third-party-service-registration.protected-resources.replace-needs-if-match`
 
 ## Letting the broker find the provider from a resource
 
 For some services the administrator knows only the address of the API, for example an MCP server
-at `https://cimd-only.example.test/mcp`. Such a resource can say which authorization server
+at
+[`https://cimd-only.example.test/mcp`](assert:third-party-service-registration.discovery.create "request.body.discovery.resource_url"). Such a resource can say which authorization server
 protects it. The administrator gives the broker the address and nothing else: `example:third-party-service-registration.discovery.create`
 
 ```http example="third-party-service-registration.discovery.create"
@@ -346,7 +354,7 @@ HTTP/1.1 201 Created
 }
 ```
 
-To build this answer the broker made three requests: one to the resource itself, one for the
+To build this answer the broker made [three requests](assert:third-party-service-registration.discovery.create "facts.provider_calls.size() == 3"): one to the resource itself, one for the
 resource's metadata document, and one for the metadata of the issuer that the document names.
 The scenario checks exactly this sequence. The result:
 
@@ -362,9 +370,12 @@ The broker looks for metadata in a fixed order:
 - For the resource: the address in the resource's `WWW-Authenticate` challenge, if there is
   one. `example:third-party-service-registration.discovery.order-challenge` Otherwise the well-known address that includes the
   path of the resource, before the one at the root of the host. `example:third-party-service-registration.discovery.order-path-first`
-- For an issuer with a path such as `/tenant`: `/.well-known/oauth-authorization-server/tenant`,
-  then `/.well-known/openid-configuration/tenant`, then
-  `/tenant/.well-known/openid-configuration`. `example:third-party-service-registration.discovery.order-issuer-metadata`
+- For an issuer with a path such as `/tenant`:
+  [`/.well-known/oauth-authorization-server/tenant`](assert:third-party-service-registration.discovery.order-issuer-metadata "facts.provider_calls[2].endsWith('.test/.well-known/oauth-authorization-server/tenant')"),
+  then
+  [`/.well-known/openid-configuration/tenant`](assert:third-party-service-registration.discovery.order-issuer-metadata "facts.provider_calls[3].endsWith('.test/.well-known/openid-configuration/tenant')"),
+  then
+  [`/tenant/.well-known/openid-configuration`](assert:third-party-service-registration.discovery.order-issuer-metadata "facts.provider_calls[4].endsWith('.test/tenant/.well-known/openid-configuration')"). `example:third-party-service-registration.discovery.order-issuer-metadata`
 
 The administrator can choose another token audience by sending `authorization_params.resource`.
 The broker stores it apart from `discovery.resource_url`. `example:third-party-service-registration.discovery.explicit-audience`
@@ -383,7 +394,9 @@ A connection that a user started before the audience changed fails at the callba
 
 ### When the resource names two issuers
 
-The resource `https://shared.example.test/mcp` accepts tokens from two authorization servers. The
+The resource
+[`https://shared.example.test/mcp`](assert:third-party-service-registration.discovery.issuer-selection "request.body.discovery.resource_url")
+accepts tokens from two authorization servers. The
 broker does not guess. It creates nothing and returns the choices: `example:third-party-service-registration.discovery.issuer-selection`
 
 ```http example="third-party-service-registration.discovery.issuer-selection"
@@ -410,7 +423,8 @@ HTTP/1.1 400 Bad Request
 }
 ```
 
-The administrator repeats the request with `"issuer_uri": "https://login-b.example.test"`. The
+The administrator repeats the request with
+[`"issuer_uri": "https://login-b.example.test"`](assert:third-party-service-registration.discovery.issuer-selection "request.body.issuer_uri == 'https://login-b.example.test' && response.status == 201 where last"). The
 broker then creates the service and contacts only that issuer.
 
 ### Discovery has no fallback
@@ -440,7 +454,7 @@ A service that was registered by hand reports
 
 A full update of a discovered service repeats discovery. Suppose the service *Files MCP* works,
 Alice is connected, and the issuer then publishes a broken metadata document. The update fails
-with `400 Bad Request`, and the status records the attempt: `example:third-party-service-registration.discovery.failed-refresh`
+with [`400`](assert:third-party-service-registration.discovery.failed-refresh "response.status where request.method == 'PUT'") Bad Request, and the status records the attempt: `example:third-party-service-registration.discovery.failed-refresh`
 
 ```http example="third-party-service-registration.discovery.failed-refresh"
 GET /api/services/660e8400-e29b-41d4-a716-446655440004/discovery-status HTTP/1.1
@@ -490,12 +504,16 @@ HTTP/1.1 200 OK
 
 The broker returns the document exactly as sent. Only the icon and the update time of the service
 changed; Alice's grant and session are the same. Her next consent data carries the document as
-`iconSvg`, and her session data carries it as `service_icon_svg`: a session shows the current icon
+[`iconSvg`](assert:third-party-service-registration.icons.replace "response.body.data.services[0].iconSvg.contains('Atlas replacement') where request.path.startsWith('/api/consent/agents/') && !request.path.endsWith('/grants')"),
+and her session data carries it as
+[`service_icon_svg`](assert:third-party-service-registration.icons.replace "response.body.data.sessions[0].service_icon_svg.contains('Atlas replacement') where request.path == '/api/third-party/sessions'"):
+a session shows the current icon
 of its service. With the PostgreSQL store, the icon survives a restart of the broker. `example:third-party-service-registration.icons.kept-after-restart`
 An update that does not mention `icon_svg` keeps the icon. An update that sends `null` removes
 it, and the answers then have no icon field. `example:third-party-service-registration.icons.omit-keeps-null-clears`
 
-An SVG document can carry a program, so the broker checks it. A document with a `script` element
+An SVG document can carry a program, so the broker checks it. A document with a
+[`script`](assert:third-party-service-registration.icons.protected "request.body.icon_svg.contains('script') && response.status == 400") element
 is refused, and the message never repeats the document: `example:third-party-service-registration.icons.protected`
 
 ```http example="third-party-service-registration.icons.protected"

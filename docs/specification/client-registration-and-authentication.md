@@ -58,10 +58,10 @@ HTTP/1.1 201 Created
 }
 ```
 
-The client ID is the agent's UUID. The broker never shows the secret again: a later `GET` of the
+The client ID is the agent's UUID. The broker [never shows the secret again](assert:client-registration-and-authentication.credentials.rotate "!('client_secret' in response.body) where request.method == 'GET'"): a later `GET` of the
 same path returns only `client_id` and `created_at`.
 
-The same call on an agent that already has credentials rotates them. It answers `200 OK` with a
+The same call on an agent that already has credentials rotates them. It answers [`200`](assert:client-registration-and-authentication.credentials.rotate "response.status") OK with a
 new secret and the time at which the broker invalidated the previous one:
 
 ```http example="client-registration-and-authentication.credentials.rotate"
@@ -96,7 +96,7 @@ broker accepts three kinds of entry:
 
 The broker stores the list as written and returns it in the same order. `example:client-registration-and-authentication.private-use.register`
 It refuses any other kind of URI, such as `javascript://oauth/callback`, with [`400`](assert:client-registration-and-authentication.private-use.unsafe "response.status where request.path == '/api/agents'") and a message
-that names the position of the bad entry, here `redirect_uris[0]`. It refuses in the same way a
+that [names the position of the bad entry](assert:client-registration-and-authentication.private-use.unsafe "response.body.message.startsWith('redirect_uris[0] ') where request.path == '/api/agents'"), here `redirect_uris[0]`. It refuses in the same way a
 private-use URI that is not in its plainest form: one with a fragment, an upper-case scheme, user
 information, a `..` segment, or a percent-encoded character. `example:client-registration-and-authentication.private-use.unsafe`
 
@@ -106,7 +106,7 @@ Three rules decide whether a requested `redirect_uri` is registered:
 
 - **A loopback URI matches on any port.** A native app listens on a port that the operating
   system picks at run time. An agent registered with `http://localhost:3000/callback` can ask
-  for `http://localhost:9999/callback`, and the broker delivers the code there. `example:client-registration-and-authentication.redirect.loopback-uuid-agent`
+  for `http://localhost:9999/callback`, and the broker [delivers the code there](assert:client-registration-and-authentication.redirect.loopback-uuid-agent "response.headers.location.startsWith('http://localhost:9999/callback?code=') where last"). `example:client-registration-and-authentication.redirect.loopback-uuid-agent`
 - **An `https` entry with `*` in its host matches a family of hosts.** A preview deployment gets
   a new host name for each pull request. The administrator registers one pattern for all of
   them, such as `https://preview*.app-*.example.com/api/oidc/callback`.
@@ -131,7 +131,7 @@ Location: https://preview-pr-123.app-test.example.com/api/oidc/callback?code=…
 A pattern is a narrow exception to exact matching. These rules bound it:
 
 - **A `*` stands for characters inside one host label.** It can stand for no character:
-  `preview.app-test.example.com` also matches the pattern. `example:client-registration-and-authentication.wildcard-redirect.empty-match`
+  [`preview.app-test.example.com`](assert:client-registration-and-authentication.wildcard-redirect.empty-match "response.headers.location.startsWith('https://preview.app-test.example.com/api/oidc/callback?code=') where request.path == '/oauth2/authorize' && 'session_token' in request.query") also matches the pattern. `example:client-registration-and-authentication.wildcard-redirect.empty-match`
   It never stands for a dot, so `preview-pr-123.extra.app-test.example.com` does not match. `example:client-registration-and-authentication.wildcard-redirect.one-label`
 - **Everything outside the host stays exact.** The broker answers [`400`](assert:client-registration-and-authentication.wildcard-redirect.scheme-and-path "response.status where request.query.state == 'out-of-scope'") with
   [`invalid_redirect_uri`](assert:client-registration-and-authentication.wildcard-redirect.scheme-and-path "response.body.error where request.query.state == 'out-of-scope'") and does not redirect when a request for a matching host uses `http` or
@@ -155,8 +155,8 @@ A URL alone does not make a client welcome. The administrator must first add the
 UUID.
 
 A client URI is an `https` URL with a path, or a pattern as described below. The admin API
-answers `400` with `validation failed` to an agent whose `client_uris` has another kind of entry,
-such as `not-a-valid-url` or an `http` URL. It answers `409` with `conflict` when the store
+answers [`400`](assert:client-registration-and-authentication.client-uris.admin-api-refusal "facts.status_malformed_client_uri") with [`validation failed`](assert:client-registration-and-authentication.client-uris.admin-api-refusal "facts.error_malformed_client_uri") to an agent whose `client_uris` has another kind of entry,
+such as `not-a-valid-url` or an `http` URL. It answers [`409`](assert:client-registration-and-authentication.client-uris.admin-api-refusal "facts.status_held_client_uri") with [`conflict`](assert:client-registration-and-authentication.client-uris.admin-api-refusal "facts.error_held_client_uri") when the store
 reports that another agent already holds the client URI. `example:client-registration-and-authentication.client-uris.admin-api-refusal`
 The PostgreSQL store refuses such a duplicate and leaves the second agent as it was. `example:client-registration-and-authentication.client-uris.one-agent`
 
@@ -212,7 +212,7 @@ Some vendors give each installation its own document URL. The administrator can 
 pattern in which `*` stands for exactly one path segment. Suppose the Research Assistant has the
 client URI `https://cimd-wildcard.test.invalid/oauth/codex/*/client.json`. A concrete URL with
 one segment in that place, such as `…/oauth/codex/dIwd44EtAHp-/client.json`, resolves to the
-agent and leads to its consent screen. `example:client-registration-and-authentication.wildcard.match`
+agent and [leads to its consent screen](assert:client-registration-and-authentication.wildcard.match "response.status == 302 && response.headers.location.contains('/agents/')"). `example:client-registration-and-authentication.wildcard.match`
 
 Three rules keep a pattern from matching more than the administrator meant:
 
@@ -233,7 +233,7 @@ differs from the URL that served it. `example:client-registration-and-authentica
 It also refuses a document that asks for a shared-secret method such as `client_secret_post`: a
 client that anyone can install cannot keep a shared secret. `example:client-registration-and-authentication.cimd.shared-secret-method`
 
-Four more faults make the broker reject the whole document with `invalid_client`:
+Four more faults make the broker reject the whole document with [`invalid_client`](assert:client-registration-and-authentication.cimd.empty-redirect-uris "response.body.error"):
 
 - its `redirect_uris` list is empty; `example:client-registration-and-authentication.cimd.empty-redirect-uris`
 - it has a `client_secret` member; `example:client-registration-and-authentication.cimd.client-secret-member`
@@ -249,7 +249,7 @@ The loopback rule and the exact rule of the previous section apply here as well.
 `*` in the host does not:
 
 - A document that lists `http://localhost:3000/callback` lets the client use
-  `http://localhost:9999/callback`. `example:client-registration-and-authentication.redirect.loopback-any-port`
+  [`http://localhost:9999/callback`](assert:client-registration-and-authentication.redirect.loopback-any-port "response.headers.location.startsWith('http://localhost:9999/callback?code=') where last"). `example:client-registration-and-authentication.redirect.loopback-any-port`
 - Only the port is free. With `http://localhost/callback` in the document, the broker refuses
   `http://localhost:52341/other`. `example:client-registration-and-authentication.redirect.loopback-path`
 - A URI that is not loopback keeps its port. With `https://…:443/callback` in the document, the
@@ -292,8 +292,8 @@ HTTP/1.1 400 Bad Request
 }
 ```
 
-The answer is the same for a loopback address such as `127.0.0.1` `example:client-registration-and-authentication.fetch.loopback-address`
-and for a link-local address such as `169.254.169.254`, where cloud providers serve instance
+[The answer is the same](assert:client-registration-and-authentication.fetch.loopback-address "response.status == 400 && response.body.error == 'invalid_client' && response.body.error_description == 'CIMD document validation failed'") for a loopback address such as `127.0.0.1` `example:client-registration-and-authentication.fetch.loopback-address`
+[and for a link-local address](assert:client-registration-and-authentication.fetch.link-local-address "response.status == 400 && response.body.error == 'invalid_client' && response.body.error_description == 'CIMD document validation failed'") such as `169.254.169.254`, where cloud providers serve instance
 metadata. `example:client-registration-and-authentication.fetch.link-local-address`
 A `client_id` URL with the scheme `http` `example:client-registration-and-authentication.fetch.plain-http`
 or with a dot segment, such as `https://example.com/./client`, is refused with [`invalid_client`](assert:client-registration-and-authentication.fetch.dot-segments "response.body.error"). `example:client-registration-and-authentication.fetch.dot-segments`
@@ -306,13 +306,12 @@ The fetch is also bounded in size and time:
   request fail with [`500`](assert:client-registration-and-authentication.fetch.timeout "response.status") and [`server_error`](assert:client-registration-and-authentication.fetch.timeout "response.body.error"): the fault is in a dependency, not in the client. `example:client-registration-and-authentication.fetch.timeout`
 
 The broker keeps a valid document in a cache. A second authorization request for the same client
-within the cache lifetime does not fetch the document again. `example:client-registration-and-authentication.fetch.cache-hit`
-A failed fetch is not kept: when the document host answers with an error, the next request tries
-again. `example:client-registration-and-authentication.fetch.failure-not-cached`
+within the cache lifetime [does not fetch the document again](assert:client-registration-and-authentication.fetch.cache-hit "facts.fetches_after_second_request == 1"). `example:client-registration-and-authentication.fetch.cache-hit`
+A failed fetch is not kept: when the document host answers with an error, the next request [tries again](assert:client-registration-and-authentication.fetch.failure-not-cached "facts.fetches_after_second_request == 2"). `example:client-registration-and-authentication.fetch.failure-not-cached`
 
 The document host can ask for a cache lifetime with `Cache-Control: max-age`. A value above
 `oauth2_authorization_server.cimd.cache.max_ttl` does not make the broker refuse the document:
-the second request is still served from the cache. `example:client-registration-and-authentication.fetch.cache-lifetime-clamped`
+the second request is [still served from the cache](assert:client-registration-and-authentication.fetch.cache-lifetime-clamped "facts.fetches_after_second_request == 1"). `example:client-registration-and-authentication.fetch.cache-lifetime-clamped`
 When the lifetime ends, the next request fetches the document again. The scenario uses
 `max-age=1` and a `min_ttl` of one second. `example:client-registration-and-authentication.fetch.cache-expiry`
 
@@ -432,12 +431,12 @@ HTTP/1.1 401 Unauthorized
 A client can rotate its key without telling the broker. When an assertion names a `kid` that the
 broker has not seen, the broker reads the key set again and accepts the new key. `example:client-registration-and-authentication.assertion.key-rotation`
 A client cannot use this to make the broker call its host without limit: three token requests
-with an unknown `kid` cause at most two reads of the key set. `example:client-registration-and-authentication.key-set.unknown-kid-limit`
+with an unknown `kid` cause [at most two reads](assert:client-registration-and-authentication.key-set.unknown-kid-limit "facts.key_set_reads in [0, 1, 2]") of the key set. `example:client-registration-and-authentication.key-set.unknown-kid-limit`
 
 The broker reads `jwks_uri` with the same care as the document. When the URI points to an
 address that is not public, such as `https://10.0.0.1/jwks.json`, the token request fails with
 [a server error](assert:client-registration-and-authentication.key-set.blocked-address "response.status == 500 && response.body.error == 'server_error' where last") and [no token](assert:client-registration-and-authentication.key-set.blocked-address "!('access_token' in response.body) where last"). `example:client-registration-and-authentication.key-set.blocked-address`
-The result is the same when the key-set host redirects, sends an oversized body or malformed
+[The result is the same](assert:client-registration-and-authentication.key-set.fetch-failure "response.status == 500 && response.body.error == 'server_error' && !('access_token' in response.body) where last") when the key-set host redirects, sends an oversized body or malformed
 JSON, or does not answer in time. `example:client-registration-and-authentication.key-set.fetch-failure`
 
 The broker selects only strong signature keys. When the key set offers a 1024-bit RSA key, a

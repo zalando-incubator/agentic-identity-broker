@@ -22,16 +22,16 @@ them are equal.
 ## The cast
 
 Alice uses the agent *Research Assistant*. In the acceptance suite her **Principal** is
-`user@example.com`. She gave the agent a **UserGrant** that covers the provider *GitHub*, and she
+[`user@example.com`](assert:token-exchange.exchange.success "response.body.principal"). She gave the agent a **UserGrant** that covers the provider *GitHub*, and she
 connected her GitHub account, so the broker holds a **UserSession** with her GitHub tokens.
 
 GitHub is registered as a **ThirdpartyOAuth2Service** with the protected resource
-`https://api.github.com`.
+[`https://api.github.com`](assert:token-exchange.exchange.success "request.body.resource").
 
 A **Privileged Client**, here an API gateway, sits between the agent and GitHub. The agent sends
 its request with a token that names Alice in `sub` and the agent's UUID in `azp`. This token is
 the *subject token*. The gateway also holds a signed JWT of its own, the **ClientAssertion**. The
-broker runs at `http://localhost:8000` in these examples.
+broker runs at [`http://localhost:8000`](assert:token-exchange.grant.missing "response.body.error_uri.substring(0, 21)") in these examples.
 
 ## One request, one third-party token
 
@@ -73,16 +73,20 @@ Cache-Control: no-store
 Four details are worth noticing:
 
 - `access_token` is the token that GitHub issued to Alice. The broker does not mint it.
-- The response also has `expires_in`, the remaining lifetime of that token in seconds.
+- The response [also has `expires_in`](assert:token-exchange.exchange.success "'expires_in' in response.body"), the remaining lifetime of that token in seconds.
 - `granted_permission_sets` repeats what Alice granted: each permission set, with the services
-  she included in it. Here it is one permission set with two services, and GitHub is the second.
+  she included in it. Here it is
+  [one permission set](assert:token-exchange.exchange.success "response.body.granted_permission_sets.size() == 1") with
+  [two services](assert:token-exchange.exchange.success "response.body.granted_permission_sets.all(k, response.body.granted_permission_sets[k].size() == 2)"), and GitHub is the second.
 - `principal` and `agent_id` tell the gateway whom the broker verified. A gateway needs them to
   apply its own rules to the call.
 
-These eight members are the complete success response. `example:token-exchange.exchange.permission-sets`
+These [eight members](assert:token-exchange.exchange.permission-sets "response.body.size() == 8") are the complete success response. `example:token-exchange.exchange.permission-sets`
 
-The broker returns `agent_id` as the agent's UUID in its canonical lower-case form, also when the
-subject token carries the same UUID in upper case. `example:token-exchange.exchange.identity`
+The broker returns `agent_id` as the agent's UUID in its
+[canonical lower-case form](assert:token-exchange.exchange.identity "response.body.agent_id == jwt(request.body.subject_token).azp.lowerAscii()"), also when the
+subject token carries
+[the same UUID in upper case](assert:token-exchange.exchange.identity "jwt(request.body.subject_token).azp == response.body.agent_id.upperAscii() && jwt(request.body.subject_token).azp != response.body.agent_id"). `example:token-exchange.exchange.identity`
 
 ## The resource selects the service
 
@@ -231,7 +235,8 @@ HTTP/1.1 403 Forbidden
 `error_uri` is a link for Alice, not for the gateway. It opens the broker page where she can grant
 this agent access. The UUID in the link is the agent's UUID.
 
-`scope` is the **Virtual Service Scope** of GitHub: the broker's public URL, `/sessions/`, and the
+`scope` is the **Virtual Service Scope** of GitHub: the broker's public URL,
+[`/sessions/`](assert:token-exchange.grant.missing "response.body.scope.substring(21, 31)"), and the
 service's canonical ID. GitHub has no canonical ID in these examples, so the value ends with the
 service's UUID. The value names the service that the exchange needs. A gateway can copy it into
 its own challenge to the agent, and the agent's client can then ask the broker for exactly this
@@ -253,10 +258,10 @@ the agent's **ServiceRequirement** for the service names scopes, the broker keep
 It keeps all collected scopes when the requirement asks for all scopes or when the agent has no
 ServiceRequirements. `example:token-exchange.scope.no-limit`
 
-The gateway gets the same `403 access_denied` answer in two more situations:
+The gateway gets the same [`403`](assert:token-exchange.scope.requirement-excludes-service "response.status") [`access_denied`](assert:token-exchange.scope.no-common-scope "response.body.error") answer in two more situations:
 
 - The agent has ServiceRequirements, but none for the requested service. `example:token-exchange.scope.requirement-excludes-service`
-  The agent may not request this service, so this answer has `error_uri` but no `scope` member.
+  The agent may not request this service, so this answer [has `error_uri`](assert:token-exchange.scope.requirement-excludes-service "'error_uri' in response.body") but [no `scope` member](assert:token-exchange.scope.requirement-excludes-service "!('scope' in response.body)").
 - No granted scope is among the scopes that the requirement names. `example:token-exchange.scope.no-common-scope`
 
 Alice's UserSession must hold every scope that the exchange needs. When it does not, the error is
@@ -299,7 +304,7 @@ its own public URL and from the service that it found for the resource.
 
 ### The link repairs the session
 
-The administrator `admin@example.com` also uses the Research Assistant and is in this situation.
+The administrator [`admin@example.com`](assert:token-exchange.session.recovery "request.headers['x-remote-user']") also uses the Research Assistant and is in this situation.
 The gateway shows the link, and the administrator opens it in a browser. The broker redirects to
 GitHub's authorization page: `example:token-exchange.session.recovery`
 
@@ -360,12 +365,13 @@ Access tokens expire. The gateway does not handle that; the broker does.
   returns it at once and the broker renews it in the background. A later exchange returns the
   renewed token. `example:token-exchange.refresh.near-expiry`
 - **Short provider outage.** GitHub answers the refresh with `503` once. The exchange still
-  succeeds, and the gateway sees no `error_uri`. `example:token-exchange.refresh.transient-outage`
+  succeeds, and the gateway sees [no `error_uri`](assert:token-exchange.refresh.transient-outage "!('error_uri' in response.body)"). `example:token-exchange.refresh.transient-outage`
 
 ### When the provider rejects the refresh token
 
 GitHub can answer the refresh with `invalid_grant`, for example after Alice revoked the broker's
-access at GitHub. This is a **Refresh Rejection**. The gateway gets the same `400 invalid_grant`
+access at GitHub. This is a **Refresh Rejection**. The gateway gets the same
+[`400`](assert:token-exchange.refresh.rejected "response.status where request.path == '/oauth2/token'") [`invalid_grant`](assert:token-exchange.refresh.rejected "response.body.error where request.path == '/oauth2/token'")
 answer and the same sign-in link as for a missing session. The answer contains nothing of GitHub's
 error text. The broker keeps the stored tokens as they are and records the rejection. For the next
 exchange it does not ask GitHub again; it returns the same answer directly. `example:token-exchange.refresh.rejected`
@@ -375,7 +381,7 @@ session, and exchanges succeed again. `example:token-exchange.session.recovery-a
 ### When the provider rejects the broker
 
 GitHub can also reject the broker's own client credentials during a refresh. Alice cannot repair
-that, so the answer has no `error_uri`: `example:token-exchange.refresh.provider-client-rejected`
+that, so the answer has [no `error_uri`](assert:token-exchange.refresh.provider-client-rejected "!('error_uri' in response.body)"): `example:token-exchange.refresh.provider-client-rejected`
 
 ```http example="token-exchange.refresh.provider-client-rejected"
 POST /oauth2/token HTTP/1.1
@@ -402,8 +408,9 @@ The answers to the gateway are general. The detail is for operators. For each ex
 writes one log record and one trace span. Both name the outcome, the service, the agent, and the
 grant, and the log record has the trace ID of the request. `example:token-exchange.diagnostics.one-record`
 For a failed exchange they also name the reason. When the grant does not include the service,
-`token_exchange.failure_detail` is `grant_service_omitted`, `token_exchange.failure_stage` is
-`grant_authorization`, and `token_exchange.recovery_action` is `reconsent`. `example:token-exchange.diagnostics.denial`
+`token_exchange.failure_detail` is [`grant_service_omitted`](assert:token-exchange.diagnostics.denial "facts.failure_detail"),
+`token_exchange.failure_stage` is [`grant_authorization`](assert:token-exchange.diagnostics.denial "facts.failure_stage"), and
+`token_exchange.recovery_action` is [`reconsent`](assert:token-exchange.diagnostics.denial "facts.recovery_action"). `example:token-exchange.diagnostics.denial`
 `docs/reference/token-exchange.md` lists every value.
 
 ## What the gateway does with each answer

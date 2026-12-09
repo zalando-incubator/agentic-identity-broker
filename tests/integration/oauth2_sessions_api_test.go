@@ -1794,7 +1794,7 @@ func assertSessionError(t *testing.T, w *httptest.ResponseRecorder, status int, 
 	require.Equal(t, status, evidence.Fact(t, "status", w.Code))
 	var resp map[string]string
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, expectedError, evidence.Fact(t, "error", resp["error"]))
+	assert.Equal(t, expectedError, resp["error"])
 }
 
 func createOAuth2SessionService(

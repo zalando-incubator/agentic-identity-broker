@@ -64,16 +64,16 @@ metadata. The broker receives the metadata values only. `example:gateway-token-e
 The reason is trust. The gateway has validated the token that it writes into metadata. A raw
 header is whatever the caller sent.
 
-A request that has a bearer token and a path but no metadata is rejected. It is not passed
+A request that has a bearer token and a path but no metadata is [rejected](assert:gateway-token-exchange.input.raw-request-rejected "facts.status == 503"). It is not passed
 through, and [the broker is not called](assert:gateway-token-exchange.input.raw-request-rejected "facts.broker_calls == 0"). `example:gateway-token-exchange.input.raw-request-rejected`
 
 ### Missing or invalid metadata has two fixed answers
 
-The ExtProc service checks the metadata before it calls the broker. Both rejections are HTTP 503
-with a JSON body, and neither sets an `Authorization` header on the request.
+The ExtProc service checks the metadata before it calls the broker. Both rejections are HTTP [503](assert:gateway-token-exchange.input.invalid-subject-token "facts.status")
+with a [JSON body](assert:gateway-token-exchange.input.invalid-subject-token "facts.content_type == 'application/json'"), and neither [sets an `Authorization` header](assert:gateway-token-exchange.input.invalid-resource "facts.authorization_header == ''") on the request.
 
 The subject token must be a non-empty string without the `Bearer ` scheme prefix. A missing,
-empty, prefixed, or non-string value is rejected. `example:gateway-token-exchange.input.invalid-subject-token`
+empty, prefixed, or non-string value is [rejected](assert:gateway-token-exchange.input.invalid-subject-token "facts.body.substring(10, 31) == 'invalid_subject_token'"). `example:gateway-token-exchange.input.invalid-subject-token`
 
 ```text
 HTTP/1.1 503 Service Unavailable
@@ -83,7 +83,7 @@ content-type: application/json
 ```
 
 The resource must be a non-empty string. A missing, empty, non-string, or relative value is
-rejected. `example:gateway-token-exchange.input.invalid-resource`
+[rejected](assert:gateway-token-exchange.input.invalid-resource "facts.body.substring(10, 26) == 'invalid_resource'"). `example:gateway-token-exchange.input.invalid-resource`
 
 ```text
 HTTP/1.1 503 Service Unavailable
@@ -93,12 +93,12 @@ content-type: application/json
 ```
 
 The resource must also be an absolute HTTP or HTTPS URL with a host. A relative path, another
-scheme, and `https:///missing-host` all get the `invalid_resource` answer. `example:gateway-token-exchange.input.resource-absolute-url`
+scheme, and `https:///missing-host` all get the [`invalid_resource`](assert:gateway-token-exchange.input.resource-absolute-url "facts.body.substring(10, 26)") answer. `example:gateway-token-exchange.input.resource-absolute-url`
 
 The subject token is checked first. When both values are invalid, the answer is
-`invalid_subject_token`. `example:gateway-token-exchange.input.subject-checked-first`
+[`invalid_subject_token`](assert:gateway-token-exchange.input.subject-checked-first "facts.body.substring(10, 31)"). `example:gateway-token-exchange.input.subject-checked-first`
 
-The status is 503 and not 401 because these cases are gateway configuration faults. The caller
+The status is [503](assert:gateway-token-exchange.input.invalid-resource "facts.status") and not 401 because these cases are gateway configuration faults. The caller
 cannot fix them.
 
 ## The exchange
@@ -145,7 +145,7 @@ the exchanged token. The request then continues to the MCP server. `example:gate
 ### On failure, no credential is forwarded
 
 Suppose the broker refuses the exchange with `403 access_denied`, for example because Alice has
-no grant for the agent. The ExtProc service stops the request with HTTP 500 and a fixed body. It
+no grant for the agent. The ExtProc service stops the request with HTTP [500](assert:gateway-token-exchange.exchange.failure-rejected "facts.status") and a [fixed body](assert:gateway-token-exchange.exchange.failure-rejected "facts.body.contains('token_exchange_failed')"). It
 [sets no `Authorization` header](assert:gateway-token-exchange.exchange.failure-rejected "facts.authorization_header == ''"), so the caller's token never reaches the MCP server. `example:gateway-token-exchange.exchange.failure-rejected`
 
 ```text
@@ -224,9 +224,9 @@ circuit_breaker:
 ```
 
 After `max_failures` consecutive failures, the circuit opens. Further requests fail at once, and
-the broker receives no call. `example:gateway-token-exchange.circuit-breaker.opens`
+[the broker receives no call](assert:gateway-token-exchange.circuit-breaker.opens "facts.broker_calls_after_open == facts.broker_calls_when_opened"). `example:gateway-token-exchange.circuit-breaker.opens`
 
-While the circuit is open, the caller gets HTTP [503](assert:gateway-token-exchange.circuit-breaker.response "facts.status") with this body and [no `Authorization` header](assert:gateway-token-exchange.circuit-breaker.response "facts.authorization_header == ''"): `example:gateway-token-exchange.circuit-breaker.response`
+While the circuit is open, the caller gets HTTP [503](assert:gateway-token-exchange.circuit-breaker.response "facts.status") with [this body](assert:gateway-token-exchange.circuit-breaker.response "facts.body.contains('circuit breaker is open')") and [no `Authorization` header](assert:gateway-token-exchange.circuit-breaker.response "facts.authorization_header == ''"): `example:gateway-token-exchange.circuit-breaker.response`
 
 ```text
 HTTP/1.1 503 Service Unavailable
@@ -252,18 +252,18 @@ renewed, the body says [`client assertion expired`](assert:gateway-token-exchang
 ## When the user must sign in to the provider again
 
 Alice's GitHub session can end: the provider revokes it, or its refresh token stops working. The
-broker then refuses the exchange and adds an `error_uri` and a `scope` to its error. The
+broker then refuses the exchange and adds an [`error_uri`](assert:gateway-token-exchange.reauth.service-scope "'error_uri' in response.body where response.status == 400") and a [`scope`](assert:gateway-token-exchange.reauth.service-scope "'scope' in response.body where response.status == 400") to its error. The
 `error_uri` is the recovery link: it starts a new sign-in at GitHub for Alice and returns her to
 the broker's page for that service. The `scope` is the **Virtual Service Scope** of the service,
 which is the address of that page.
 
 The ExtProc service turns this refusal into a challenge that an agent can act on. The response
-is HTTP 403. Its `WWW-Authenticate` header carries [`insufficient_scope`](assert:gateway-token-exchange.reauth.challenge "facts.www_authenticate.contains('insufficient_scope')"), the broker's description,
-and the recovery link. Its body is a JSON-RPC URL-elicitation error with the code `-32042`, the
+is HTTP [403](assert:gateway-token-exchange.reauth.challenge "facts.status"). Its `WWW-Authenticate` header carries [`insufficient_scope`](assert:gateway-token-exchange.reauth.challenge "facts.www_authenticate.contains('insufficient_scope')"), [the broker's description](assert:gateway-token-exchange.reauth.challenge "facts.www_authenticate.contains('mock exchange error')"),
+and [the recovery link](assert:gateway-token-exchange.reauth.challenge "facts.www_authenticate.contains('error_uri=')"). Its body is a JSON-RPC URL-elicitation error with the code `-32042`, the
 same link, a null `id`, and a fresh elicitation ID. [No `Authorization` header](assert:gateway-token-exchange.reauth.challenge "facts.authorization_header == ''") is set. `example:gateway-token-exchange.reauth.challenge`
 
 After the link, the header carries the broker's `scope`. With a real broker behind the ExtProc
-service, it is the Virtual Service Scope of GitHub, and the description is the broker's text. `example:gateway-token-exchange.reauth.service-scope`
+service, it is [the Virtual Service Scope of GitHub](assert:gateway-token-exchange.reauth.service-scope "response.body.scope.endsWith('/sessions/github') where response.status == 400"), and the description is the broker's text. `example:gateway-token-exchange.reauth.service-scope`
 
 ```text
 HTTP/1.1 403 Forbidden
@@ -312,7 +312,7 @@ header. A link with a space or a quote is left out too. The other attribute stay
 
 The ExtProc service does not repeat a refused exchange at once. For a short time, more requests
 with the same subject token and resource get the same refusal and the same recovery link, and
-the broker is not called. `example:gateway-token-exchange.reauth.cooldown`
+[the broker is not called](assert:gateway-token-exchange.reauth.cooldown "facts.broker_calls_after_cooldown == facts.broker_calls_after_first"). `example:gateway-token-exchange.reauth.cooldown`
 
 Alice follows the link, signs in at GitHub, and lands on [`/sessions/github`](assert:gateway-token-exchange.reauth.service-scope "facts.return_path"). When the agent then
 repeats the tool call, the request continues with her new GitHub token. `example:gateway-token-exchange.reauth.service-scope`

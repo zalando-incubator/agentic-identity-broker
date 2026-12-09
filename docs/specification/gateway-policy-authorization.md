@@ -46,8 +46,8 @@ authorization:
 ```
 
 With a local Rego file, ExtProc compiles the policy when it starts and applies it to every
-request. A read-only tool call is forwarded, and a destructive one is answered with `403` and the
-reason that the policy gave. `example:gateway-policy-authorization.policy.allow-and-deny`
+request. A read-only tool call is forwarded, and a destructive one is answered with [`403`](assert:gateway-policy-authorization.policy.allow-and-deny "facts.status") and
+[the reason that the policy gave](assert:gateway-policy-authorization.policy.allow-and-deny "facts.body.contains('tool is destructive')"). `example:gateway-policy-authorization.policy.allow-and-deny`
 
 ExtProc refuses to start with a policy that it cannot use. A Rego file with a syntax error stops
 the start, and the error names the file. `example:gateway-policy-authorization.configuration.invalid-policy`
@@ -64,7 +64,7 @@ With `policy.config_file`, OPA loads the policy as its own configuration says, f
 a bundle. ExtProc then decides requests with the bundle's policy. `example:gateway-policy-authorization.configuration.opa-config-file`
 
 A bundle server can be unreachable when ExtProc starts. ExtProc still starts, and OPA keeps
-trying. Until the bundle arrives there is no policy, so every request gets `403`. When the bundle
+trying. Until the bundle arrives there is no policy, so every request gets [`403`](assert:gateway-policy-authorization.configuration.bundle-unavailable "facts.status"). When the bundle
 loads, the same request is forwarded. `example:gateway-policy-authorization.configuration.bundle-unavailable`
 
 ### When the check is off
@@ -99,9 +99,9 @@ It can match on the method and its parameters for other MCP methods. `example:ga
 A request without a body is evaluated too, in the headers phase, and it carries the target server
 name. `example:gateway-policy-authorization.input.headers-only`
 
-`input.mcp.session_id` is the value of the request header `Mcp-Session-Id`. A tool call carries
-it, `example:gateway-policy-authorization.input.session-id-tool-call`
-and so does a request without a body. `example:gateway-policy-authorization.input.session-id-headers-only`
+`input.mcp.session_id` is the value of the request header `Mcp-Session-Id`. A tool call
+[carries it](assert:gateway-policy-authorization.input.session-id-tool-call "facts.session_id == 'mcp-session'"), `example:gateway-policy-authorization.input.session-id-tool-call`
+and [so does a request without a body](assert:gateway-policy-authorization.input.session-id-headers-only "facts.mcp.session_id == 'sess-abc123'"). `example:gateway-policy-authorization.input.session-id-headers-only`
 
 For any other protocol, `input.type` is `unknown` and there is no MCP part. The policy can still
 decide on the raw body in `input.attributes.request.http.body`. `example:gateway-policy-authorization.input.unknown-protocol`
@@ -144,7 +144,7 @@ illustration built from the test fixtures; the check does not compare it.
 is not part of the MCP message. With it, one policy can hold different rules for different
 servers. Under a policy that allows tool calls only on `github-mcp`, a call of
 `list_repositories` on `github-mcp` is forwarded. `example:gateway-policy-authorization.target-server.allowed`
-The same call on `salesforce-mcp` gets `403`. `example:gateway-policy-authorization.target-server.denied`
+The same call on `salesforce-mcp` gets [`403`](assert:gateway-policy-authorization.target-server.denied "facts.status"). `example:gateway-policy-authorization.target-server.denied`
 
 ### What the user granted
 
@@ -212,12 +212,12 @@ ExtProc reads one document from the policy, by default `result` in the package
 | `action` | What the gateway does |
 |---|---|
 | `allow` | Forwards the request with the exchanged token. |
-| `deny` | Answers [`403`](assert:gateway-policy-authorization.decisions.deny-body "facts.status"). The body carries the policy's `reasons`. |
+| `deny` | Answers [`403`](assert:gateway-policy-authorization.decisions.deny-body "facts.status"). The body carries [the policy's `reasons`](assert:gateway-policy-authorization.decisions.deny-body "facts.body.contains('tool is destructive')"). |
 | `approval_required` | Asks the user to approve this tool call. |
 | `ciba_required` | Answers [`403`](assert:gateway-policy-authorization.decisions.ciba-required "facts.status"). This action is not supported yet. |
 
 Allow and deny are shown above. `example:gateway-policy-authorization.policy.allow-and-deny`
-The body of a denial is JSON with the error code [`access_denied`](assert:gateway-policy-authorization.decisions.deny-body "facts.body.contains('access_denied')") and the reasons of the policy. `example:gateway-policy-authorization.decisions.deny-body`
+The body of a denial is JSON with the error code [`access_denied`](assert:gateway-policy-authorization.decisions.deny-body "facts.body.contains('access_denied')") and [the reasons of the policy](assert:gateway-policy-authorization.decisions.deny-body "facts.body.contains('tool is destructive')"). `example:gateway-policy-authorization.decisions.deny-body`
 
 For `approval_required`, the gateway does not forward the call. It creates a pending
 [**ToolApproval**](assert:gateway-policy-authorization.decisions.approval-required "facts.approvals_created == 1") at the broker and answers the agent itself. `example:gateway-policy-authorization.decisions.approval-required`
@@ -236,10 +236,10 @@ The policy check never lets a request through because something went wrong.
 - **No decision.** A policy that defines no `result` for a request [denies it](assert:gateway-policy-authorization.fail-closed.undefined-result "facts.action == 'deny'"). `example:gateway-policy-authorization.fail-closed.undefined-result`
   Through a real gateway, a tool that no rule of the policy mentions gets `403`. `example:gateway-policy-authorization.policy.default-deny`
 - **Timeout.** An evaluation that takes longer than `evaluation_timeout` denies the request with
-  `403`, and the body says "evaluation timeout". `example:gateway-policy-authorization.fail-closed.timeout`
+  [`403`](assert:gateway-policy-authorization.fail-closed.timeout "facts.status"), and the body says "[evaluation timeout](assert:gateway-policy-authorization.fail-closed.timeout "facts.body.contains('evaluation timeout')")". `example:gateway-policy-authorization.fail-closed.timeout`
 - **No protocol.** When the gateway does not say which protocol the route carries, ExtProc
   answers [`403`](assert:gateway-policy-authorization.fail-closed.missing-protocol "facts.status"). It neither evaluates the policy nor exchanges the token. `example:gateway-policy-authorization.fail-closed.missing-protocol`
-- **No server name.** An MCP request without the gateway's server name gets `403` in the headers
+- **No server name.** An MCP request without the gateway's server name gets [`403`](assert:gateway-policy-authorization.fail-closed.missing-server-name "facts.status") in the headers
   phase, before the body is read. `example:gateway-policy-authorization.fail-closed.missing-server-name`
 
 - **Body too large.** A body longer than `max_body_size` bytes gets [`403`](assert:gateway-policy-authorization.fail-closed.body-too-large "facts.status") with the error code
@@ -262,7 +262,7 @@ When the policy denies any message, the whole batch gets one [`403`](assert:gate
 
 A batch cannot ask the user for approval. When a message in a batch evaluates to
 `approval_required`, the batch gets [`403`](assert:gateway-policy-authorization.batch.approval-required "facts.status") with a reason that tells the agent to send that tool
-call as a standalone request. [No approval is created](assert:gateway-policy-authorization.batch.approval-required "facts.approvals_created == 0"). `example:gateway-policy-authorization.batch.approval-required`
+call as a [standalone](assert:gateway-policy-authorization.batch.approval-required "facts.body.contains('standalone')") request. [No approval is created](assert:gateway-policy-authorization.batch.approval-required "facts.approvals_created == 0"). `example:gateway-policy-authorization.batch.approval-required`
 
 ## The audit log
 

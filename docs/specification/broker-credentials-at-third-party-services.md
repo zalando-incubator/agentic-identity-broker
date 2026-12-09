@@ -40,7 +40,7 @@ A service carries three settings that together answer the provider's question.
 |---|---|---|
 | `client_registration` | `static`, `cimd` | Where the client ID comes from: the administrator, or a URL that the broker hosts |
 | `token_endpoint_auth_method` | `null`, `none`, `private_key_jwt` | How the broker authenticates at the token endpoint. `null` means a client secret. |
-| `credential_source` | `stored`, `filesystem` | Where a static client ID and secret live: in the broker's storage, or in mounted files |
+| `credential_source` | [`stored`](assert:broker-credentials-at-third-party-services.secret.create "response.body.credential_source"), [`filesystem`](assert:broker-credentials-at-third-party-services.files.create "response.body.credential_source where request.method == 'POST' && request.path == '/api/services'") | Where a static client ID and secret live: in the broker's storage, or in mounted files |
 
 An administrator who registers a service by hand can choose four pairs of the first two
 settings. The sections below take them in turn.
@@ -137,7 +137,7 @@ The members that the block shortens are the same as in the first example. This r
 otherwise complete, and it has no secret in it.
 
 A public client that also sends a secret contradicts itself. The broker does not drop the secret
-silently. It rejects the request and stores nothing: `example:broker-credentials-at-third-party-services.public.secret-rejected`
+silently. It rejects the request and [stores nothing](assert:broker-credentials-at-third-party-services.public.secret-rejected "response.body.size() == 0 where request.method == 'GET'"): `example:broker-credentials-at-third-party-services.public.secret-rejected`
 
 ```http example="broker-credentials-at-third-party-services.public.secret-rejected"
 POST /api/services HTTP/1.1
@@ -185,7 +185,7 @@ The confidential form authenticates with `private_key_jwt`. It needs a signing k
 the broker refuses the registration while none exists. `example:broker-credentials-at-third-party-services.cimd-public.no-key`
 The platform operator therefore generates a key with `POST /api/cimd-client-keys`. The
 administrator then registers the service without a client ID and without a secret. The broker assigns the client ID:
-its own public URL, the path `/.well-known/oauth-client/`, and the UUID of the service: `example:broker-credentials-at-third-party-services.cimd.create`
+[its own public URL, the path `/.well-known/oauth-client/`, and the UUID of the service](assert:broker-credentials-at-third-party-services.cimd.create "response.body.client_id == 'https://broker.e2e.test/.well-known/oauth-client/' + response.body.id"): `example:broker-credentials-at-third-party-services.cimd.create`
 
 ```http example="broker-credentials-at-third-party-services.cimd.create"
 POST /api/services HTTP/1.1
@@ -216,7 +216,7 @@ The request did not name `client_registration`. A `private_key_jwt` method impli
 [`static`](assert:broker-credentials-at-third-party-services.combinations.omitted-registration "response.body.client_registration where request.method == 'POST' && request.path == '/api/services' && !('token_endpoint_auth_method' in request.body && request.body.token_endpoint_auth_method == 'private_key_jwt')"). `example:broker-credentials-at-third-party-services.combinations.omitted-registration`
 
 Anyone can fetch the document, without authentication. This is the document of a service that
-uses `private_key_jwt`:
+uses [`private_key_jwt`](assert:broker-credentials-at-third-party-services.cimd-public.switch-method "response.body.token_endpoint_auth_method"):
 
 ```http example="broker-credentials-at-third-party-services.cimd-public.switch-method"
 GET /.well-known/oauth-client/550e8400-e29b-41d4-a716-446655440003 HTTP/1.1
@@ -239,14 +239,14 @@ Content-Type: application/json
 ```
 
 The document has [exactly these seven members](assert:broker-credentials-at-third-party-services.cimd.document "facts.document.size() == 7"). `example:broker-credentials-at-third-party-services.cimd.document`
-Its `client_id` equals the URL it was fetched from, which is how the provider knows the document
+Its `client_id` [equals the URL it was fetched from](assert:broker-credentials-at-third-party-services.cimd-public.switch-method "response.body.client_id.endsWith(request.path)"), which is how the provider knows the document
 belongs to the client. The `jwks_uri` leads to the public halves of the signing keys. Each entry is an
-[ES256](assert:broker-credentials-at-third-party-services.cimd.key-set "facts.keys[0].alg") key on the [P-256](assert:broker-credentials-at-third-party-services.cimd.key-set "facts.keys[0].crv") curve with a `kid`,
-marked for signatures, and has no private member. `example:broker-credentials-at-third-party-services.cimd.key-set`
+[ES256](assert:broker-credentials-at-third-party-services.cimd.key-set "facts.key_algorithm") key on the [P-256](assert:broker-credentials-at-third-party-services.cimd.key-set "facts.key_curve") curve with a `kid`,
+[marked for signatures](assert:broker-credentials-at-third-party-services.cimd.key-set "facts.key_use == 'sig'"), and has no private member. `example:broker-credentials-at-third-party-services.cimd.key-set`
 
 At the token endpoint the broker sends its client ID URL and
 [exactly one](assert:broker-credentials-at-third-party-services.cimd.assertion "facts.client_assertion_count == 1") signed client assertion
-of the JWT-bearer type, and no secret. The assertion is signed with ES256 and names its key. Its
+[of the JWT-bearer type](assert:broker-credentials-at-third-party-services.cimd.assertion "facts.jwt_bearer_assertion_type"), and no secret. The assertion is signed with ES256 and names its key. Its
 issuer and its subject are the client ID URL, its only audience is the provider's token endpoint,
 and it has a unique ID and a lifetime of at most five minutes. `example:broker-credentials-at-third-party-services.cimd.assertion`
 The broker does the same in `proxy` mode, and sends nothing to the upstream authorization server
@@ -261,10 +261,10 @@ operator manages them under `/api/cimd-client-keys` in every server mode, and ge
 promoting, or deleting one of them leaves the token-signing keys untouched. `example:broker-credentials-at-third-party-services.cimd.key-domain`
 The two key sets share no key ID, and the broker's own key set at `/oauth2/jwks.json` never lists
 a key that signs client assertions. `example:broker-credentials-at-third-party-services.cimd.key-set-separate`
-Every key is an ES256 key. A request for another algorithm, such as RS256, receives
+Every key is an [ES256](assert:broker-credentials-at-third-party-services.cimd.es256-only "response.body.items.all(k, k.algorithm == 'ES256') where request.method == 'GET' && request.path == '/api/cimd-client-keys'") key. A request for another algorithm, such as [RS256](assert:broker-credentials-at-third-party-services.cimd.es256-only "request.body.algorithm where request.method == 'POST'"), receives
 [`400`](assert:broker-credentials-at-third-party-services.cimd.es256-only "response.status where request.method == 'POST'") Bad Request and adds no key. `example:broker-credentials-at-third-party-services.cimd.es256-only`
 The operator cannot delete the key that signs now, or the last key. The broker answers
-`409 Conflict` with the error `current_key` or `last_key`, and the key stays. `example:broker-credentials-at-third-party-services.cimd.key-delete-guards`
+[`409`](assert:broker-credentials-at-third-party-services.cimd.key-delete-guards "facts.delete_guard_status") Conflict with the error `current_key` or `last_key`, and the key stays. `example:broker-credentials-at-third-party-services.cimd.key-delete-guards`
 
 Rotation is the operator's decision, and it has two steps so that a provider with a cached key
 set keeps working:
@@ -286,12 +286,12 @@ signs at once. If the broker cannot publish a usable key, it does not start. `ex
 
 The fourth pair combines the hosted document with a public client. The administrator sends
 `client_registration: "cimd"` and `token_endpoint_auth_method: "none"`, again without a client ID
-or secret. The broker assigns the same kind of URL and shows
+or secret. The broker assigns [the same kind of URL](assert:broker-credentials-at-third-party-services.cimd-public.create "response.body.client_id == 'https://broker.e2e.test/.well-known/oauth-client/' + response.body.id where request.path.startsWith('/api/services')") and shows
 [no `client_secret`](assert:broker-credentials-at-third-party-services.cimd-public.create "!('client_secret' in response.body) where request.path.startsWith('/api/services')"). `example:broker-credentials-at-third-party-services.cimd-public.create`
-This pair must be asked for by name. A request that says only `none` creates a static public
+This pair must be asked for by name. A request that says only `none` creates a [static](assert:broker-credentials-at-third-party-services.combinations.omitted-registration "response.body.client_registration where request.method == 'POST' && request.path == '/api/services' && !('client_registration' in request.body) && 'token_endpoint_auth_method' in request.body && request.body.token_endpoint_auth_method == 'none'") public
 client. `example:broker-credentials-at-third-party-services.combinations.omitted-registration`
 
-No key is involved: the broker creates and updates such a service while its key set is empty. `example:broker-credentials-at-third-party-services.cimd-public.no-key`
+No key is involved: the broker creates and updates such a service while [its key set is empty](assert:broker-credentials-at-third-party-services.cimd-public.no-key "response.body.items.size() == 0 where request.path == '/api/cimd-client-keys'"). `example:broker-credentials-at-third-party-services.cimd-public.no-key`
 The document says so by leaving out the two members about keys:
 
 ```http example="broker-credentials-at-third-party-services.cimd-public.switch-method"
@@ -348,21 +348,20 @@ HTTP/1.1 400 Bad Request
 ```
 
 The opposite mistake, `cimd` with no method, receives the message
-`client_registration cimd requires private_key_jwt or none`. `example:broker-credentials-at-third-party-services.combinations.rejected`
+[`client_registration cimd requires private_key_jwt or none`](assert:broker-credentials-at-third-party-services.combinations.rejected "response.body.message where (request.method == 'POST' || request.method == 'PUT') && request.body.client_registration == 'cimd'"). `example:broker-credentials-at-third-party-services.combinations.rejected`
 
 Two kinds of service cannot use a hosted document. A service of the `google` flavor takes its
 client ID from a credential document, and a service that reads its credentials from files has a
-client ID that the broker does not control. Both reject `cimd` and accept an explicit `static`. `example:broker-credentials-at-third-party-services.combinations.google-and-files`
+client ID that the broker does not control. Both reject [`cimd`](assert:broker-credentials-at-third-party-services.combinations.google-and-files "request.body.client_registration where response.status == 400") and accept an explicit [`static`](assert:broker-credentials-at-third-party-services.combinations.google-and-files "response.body.client_registration where response.status == 201"). `example:broker-credentials-at-third-party-services.combinations.google-and-files`
 
 ## Switching between modes
 
 An update replaces the whole service, so a switch is a `PUT` that describes the new mode
 completely. Three rules follow from that.
 
-**The secret goes when it is no longer used.** Updating a confidential service to `none` removes
-the stored secret. `example:broker-credentials-at-third-party-services.switch.secret-removed`
+**The secret goes when it is no longer used.** Updating a confidential service to [`none`](assert:broker-credentials-at-third-party-services.switch.secret-removed "response.body.token_endpoint_auth_method where request.method == 'PUT'") [removes the stored secret](assert:broker-credentials-at-third-party-services.switch.secret-removed "!('client_secret' in response.body) where request.method == 'PUT'"). `example:broker-credentials-at-third-party-services.switch.secret-removed`
 The way back needs a secret in the same request. Without one the broker answers
-[`client_secret is required`](assert:broker-credentials-at-third-party-services.switch.secret-required "response.body.message where request.method == 'PUT'") and the service stays public. `example:broker-credentials-at-third-party-services.switch.secret-required`
+[`client_secret is required`](assert:broker-credentials-at-third-party-services.switch.secret-required "response.body.message where request.method == 'PUT'") and the service [stays public](assert:broker-credentials-at-third-party-services.switch.secret-required "response.body.token_endpoint_auth_method == 'none' where request.method == 'GET'"). `example:broker-credentials-at-third-party-services.switch.secret-required`
 
 **Alice's session survives.** A switch does not touch stored sessions. Her encrypted tokens are
 the same before and after. The next refresh uses the mode in force at that moment: no secret
@@ -478,7 +477,7 @@ public client, a `private_key_jwt` service, and a `google` service reject `files
 
 ### Changing the source
 
-Switching a stored service to `filesystem` removes the stored client ID and secret in the same
+Switching a stored service to [`filesystem`](assert:broker-credentials-at-third-party-services.files.switch-to-files "response.body.credential_source where request.method == 'PUT'") [removes the stored client ID and secret](assert:broker-credentials-at-third-party-services.files.switch-to-files "!('client_id' in response.body) && !('client_secret' in response.body) where request.method == 'PUT'") in the same
 update. `example:broker-credentials-at-third-party-services.files.switch-to-files`
 The way back never copies the file values into storage. The administrator must send the
 credentials to store: `example:broker-credentials-at-third-party-services.files.switch-to-stored`
@@ -509,7 +508,7 @@ session continues only if the newly selected client ID equals the one it was est
 An administrator who registers a service from a protected-resource URL does not choose any of
 this. The broker reads what the provider supports and picks the hosted `private_key_jwt` document
 first and dynamic client registration otherwise. A request that tries to set
-`client_registration` as well is rejected. The response reports the outcome:
+`client_registration` as well [is rejected](assert:broker-credentials-at-third-party-services.discovery.selection "response.status == 400 where request.method == 'POST' && request.path == '/api/services' && 'client_registration' in request.body"). The response reports the outcome:
 [`cimd`](assert:broker-credentials-at-third-party-services.discovery.selection "response.body.client_registration where request.method == 'POST' && response.body.discovery.client_method == 'cimd'") for the hosted document,
 [`static`](assert:broker-credentials-at-third-party-services.discovery.selection "response.body.client_registration where request.method == 'POST' && response.body.discovery.client_method == 'dcr'") for a dynamically registered client.
 A dynamically registered client also reports the method that the provider registered, for example
