@@ -632,7 +632,6 @@ func TestGrantsIntegration_Validation(t *testing.T) {
 // TestGrantsIntegration_FR020_UnconnectedServices tests that submitting a grant
 // with included services that have no active OAuth2 session returns HTTP 400 (FR-020).
 func TestGrantsIntegration_FR020_UnconnectedServices(t *testing.T) {
-	evidence.ForTest(t, "consent-and-delegation.grant.unconnected-provider-refused")
 	agentRepo := &consentAgentRepository{}
 	serviceRepo := &consentProviderRepository{}
 	grantRepo := &consentGrantRepository{}
@@ -663,6 +662,7 @@ func TestGrantsIntegration_FR020_UnconnectedServices(t *testing.T) {
 	handler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 	t.Run("returns_400_when_included_service_has_no_active_session", func(t *testing.T) {
+		evidence.ForTest(t, "consent-and-delegation.grant.unconnected-provider-refused")
 		psID := permissionSetID
 		reqBody := GrantRequest{
 			GrantedPermissionSets: map[string][]string{psID.String(): {unconnectedServiceID.String()}},
@@ -677,9 +677,9 @@ func TestGrantsIntegration_FR020_UnconnectedServices(t *testing.T) {
 		rr := httptest.NewRecorder()
 		handler.CreateGrant(rr, req)
 
-		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, http.StatusBadRequest, evidence.Fact(t, "status", rr.Code))
 		var errResp ErrorResponse
 		require.NoError(t, json.NewDecoder(rr.Body).Decode(&errResp))
-		assert.Equal(t, "unconnected services", errResp.Error)
+		assert.Equal(t, "unconnected services", evidence.Fact(t, "error", errResp.Error))
 	})
 }

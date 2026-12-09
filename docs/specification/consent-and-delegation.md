@@ -74,14 +74,16 @@ HTTP/1.1 400 Bad Request
 ```
 
 The other user cannot approve with it either. The broker refuses that attempt with
-`403 Forbidden`. `example:consent-and-delegation.session-token.other-user-save`
+[`403`](assert:consent-and-delegation.session-token.other-user-save "response.status") Forbidden. `example:consent-and-delegation.session-token.other-user-save`
 
 The token is also bound to the agent. A token that was issued for one agent is refused on the
 consent screen of another, with the message
-`authorization session does not match requested agent`. `example:consent-and-delegation.session-token.other-agent`
+[`authorization session does not match requested agent`](assert:consent-and-delegation.session-token.other-agent "response.body.message"). `example:consent-and-delegation.session-token.other-agent`
 
 If Alice leaves the consent screen open for more than ten minutes and then approves, the broker
-stores nothing and answers `400 Bad Request` with the error `session_expired`. She has to start
+stores nothing and answers
+[`400`](assert:consent-and-delegation.session-token.expired "response.status") Bad Request with the error
+[`session_expired`](assert:consent-and-delegation.session-token.expired "response.body.error"). She has to start
 the request again from the agent. `example:consent-and-delegation.session-token.expired`
 
 ## What the consent screen shows
@@ -249,7 +251,8 @@ HTTP/1.1 201 Created
 ```
 
 The UserGrant holds the principal, the agent, and the chosen permission sets with their
-providers. It holds no tokens. The grant has no `valid_until` member here, because Alice set no
+providers. It holds no tokens. The grant has
+[no `valid_until` member](assert:consent-and-delegation.grant.record "!('valid_until' in response.body.data)") here, because Alice set no
 end date. When she sets one, the request carries it as `valid_until`, and so does the grant in
 the answer. `example:consent-and-delegation.grant.end-date` An end date in the past is refused
 with `400 Bad Request` and the message `valid_until must be in the future`. `example:consent-and-delegation.grant.end-date-in-past`
@@ -280,7 +283,9 @@ HTTP/1.1 400 Bad Request
 
 The broker checks the provider connections too. A choice that includes a provider without an
 active UserSession fails the check, and the error names that provider. `example:consent-and-delegation.grant.unconnected-provider`
-The answer is `400 Bad Request` with the error `unconnected services`. `example:consent-and-delegation.grant.unconnected-provider-refused`
+The answer is
+[`400`](assert:consent-and-delegation.grant.unconnected-provider-refused "facts.status") Bad Request with the error
+[`unconnected services`](assert:consent-and-delegation.grant.unconnected-provider-refused "facts.error"). `example:consent-and-delegation.grant.unconnected-provider-refused`
 
 ## Back to the agent
 
@@ -317,7 +322,8 @@ returning request on its own: it must still be the request that the broker seale
 user and the same agent, within the same ten minutes. The check at the time of approval is not
 enough, because the request could change between the approval and the return. A returning request
 with a changed token, or with the token twice, goes back to the agent with the error
-`access_denied` and without a code. The unchanged URL still works afterwards. `example:consent-and-delegation.one-more-service.altered-return`
+[`access_denied`](assert:consent-and-delegation.one-more-service.altered-return "response.headers.location.split('error=')[1].split('&')[0] where request.path == '/oauth2/authorize' && response.headers.location.contains('error=')") and
+[without a code](assert:consent-and-delegation.one-more-service.altered-return "!response.headers.location.contains('code=') where request.path == '/oauth2/authorize' && response.headers.location.contains('error=')"). The unchanged URL still works afterwards. `example:consent-and-delegation.one-more-service.altered-return`
 
 This time the grant exists, so the broker completes the request. In this example the broker is
 its own authorization server and returns Alice to the agent with a code. The broker keeps the
@@ -334,9 +340,12 @@ Location: https://client.example.com/cb?code=…&state=originalstate456
 ```
 
 Alice can also open the consent screen on her own, without any request from the agent. Then
-there is no token and nowhere to return to, and the answer has no `redirect_url`. `example:consent-and-delegation.grant.without-authorization-request`
+there is no token and nowhere to return to, and the answer has
+[no `redirect_url`](assert:consent-and-delegation.grant.without-authorization-request "!('redirect_url' in response.body) where request.path.endsWith('/grants')"). `example:consent-and-delegation.grant.without-authorization-request`
 Only a missing `session_token` has this meaning. An empty one, or two of them, is refused on the
-consent screen and at approval with `400 Bad Request` and the error `invalid_token`. `example:consent-and-delegation.one-more-service.journey`
+consent screen and at approval with
+[`400`](assert:consent-and-delegation.one-more-service.journey "response.status where response.body.error == 'invalid_token'") Bad Request and the error
+[`invalid_token`](assert:consent-and-delegation.one-more-service.journey "response.body.error where request.path.startsWith('/api/consent/') && response.status == 400"). `example:consent-and-delegation.one-more-service.journey`
 
 ## Seeing what she allowed
 
@@ -387,10 +396,12 @@ HTTP/1.1 200 OK
 ```
 
 The effect is immediate. A token exchange that the agent made for Alice a moment before the
-revocation succeeded. The same exchange right after it is refused with `403 Forbidden`. `example:consent-and-delegation.revoke.token-exchange-refused`
+revocation succeeded. The same exchange right after it is refused with
+[`403`](assert:consent-and-delegation.revoke.token-exchange-refused "response.status where last") Forbidden. `example:consent-and-delegation.revoke.token-exchange-refused`
 
 Alice can revoke only her own grant. When another user sends the same request for the same
-agent, the broker answers `404 Not Found`, as if no grant existed. The answer does not reveal
+agent, the broker answers
+[`404`](assert:consent-and-delegation.revoke.other-user "response.status") Not Found, as if no grant existed. The answer does not reveal
 that Alice has one. `example:consent-and-delegation.revoke.other-user`
 
 ## When consent is asked again
@@ -418,7 +429,8 @@ the agent is "Data Analysis Assistant" and the provider is "GitHub Production", 
 `http://localhost:8000/sessions/github`.
 
 A refresh happens without Alice, and only Alice can include a provider. A refresh that adds
-the scope is therefore refused with `invalid_scope`, and the refresh token stays valid. `example:consent-and-delegation.one-more-service.refresh-cannot-add`
+the scope is therefore refused with
+[`invalid_scope`](assert:consent-and-delegation.one-more-service.refresh-cannot-add "response.body.error where request.body.grant_type == 'refresh_token' && response.status == 400"), and the refresh token stays valid. `example:consent-and-delegation.one-more-service.refresh-cannot-add`
 The agent sends a new authorization request with the scope added. If the grant includes GitHub
 and the connection is usable, the broker returns a code at once. `example:consent-and-delegation.one-more-service.already-usable`
 Otherwise Alice comes to the consent screen, and the consent answer says what the agent asked for: `example:consent-and-delegation.one-more-service.focused-consent`
@@ -447,7 +459,9 @@ HTTP/1.1 200 OK
 }
 ```
 
-`usability` is `missing` because Alice has no GitHub session. `covering_permission_sets` lists
+`usability` is
+[`missing`](assert:consent-and-delegation.one-more-service.focused-consent "response.body.data.requested_service_coverage[0].usability")
+because Alice has no GitHub session. `covering_permission_sets` lists
 each permission set that includes GitHub, with the needed provider scopes that it supplies. The
 second one does not supply `user:email`, so it is not enough alone.
 
@@ -465,20 +479,26 @@ scopes apply to this request only; the agent's registered requirements do not ch
 
 Alice keeps "GitHub Read Access" and logs in to GitHub. The login returns her to the same
 consent URL with the same `session_token`. She saves, and the request continues as in "Back to
-the agent". The agent's new token lists the Virtual Service Scope in its `scope`, and the token
+the agent". The agent's new token
+[lists the Virtual Service Scope](assert:consent-and-delegation.one-more-service.journey "jwt(response.body.access_token).scope.contains('http://localhost:8000/sessions/github')") in its `scope`, and the token
 exchange that failed before now succeeds. `example:consent-and-delegation.one-more-service.journey`
 
 Some limits apply:
 
 - The broker accepts the scope only for a provider that exists and that the agent is registered
-  to use. Any other scope under `/sessions/` returns to the agent with `invalid_scope`. `example:consent-and-delegation.one-more-service.crafted-scopes`
+  to use. Any other scope under `/sessions/` returns to the agent with
+  [`invalid_scope`](assert:consent-and-delegation.one-more-service.crafted-scopes "response.headers.location.split('error=')[1].split('&')[0] where request.path == '/oauth2/authorize' && response.headers.location.contains('error=')"). `example:consent-and-delegation.one-more-service.crafted-scopes`
 - The identifier is the provider's canonical ID or its UUID. The sealed token records which
   provider the scope meant. If the canonical ID changes or moves to another provider before
-  Alice returns, the request fails with `invalid_scope`. `example:consent-and-delegation.one-more-service.identifier-forms`
+  Alice returns, the request fails with
+  [`invalid_scope`](assert:consent-and-delegation.one-more-service.identifier-forms "response.headers.location.split('error=')[1].split('&')[0] where request.path == '/oauth2/authorize' && response.headers.location.contains('error=')"). `example:consent-and-delegation.one-more-service.identifier-forms`
 - When the broker cannot reach GitHub to check a connection that the grant includes, it returns
-  to the agent with `temporarily_unavailable`. `example:consent-and-delegation.one-more-service.provider-unavailable`
+  to the agent with
+  [`temporarily_unavailable`](assert:consent-and-delegation.one-more-service.provider-unavailable "response.headers.location.split('error=')[1].split('&')[0] where request.path == '/oauth2/authorize' && response.headers.location.contains('error=')"). `example:consent-and-delegation.one-more-service.provider-unavailable`
 - A later refresh that names the scope is checked again. If GitHub is no longer included or
-  usable, the answer is `invalid_scope`, and the refresh token stays valid. `example:consent-and-delegation.one-more-service.refresh-recheck`
+  usable, the answer is
+  [`invalid_scope`](assert:consent-and-delegation.one-more-service.refresh-recheck "response.body.error where request.body.grant_type == 'refresh_token' && response.status == 400"),
+  and the refresh token stays valid. `example:consent-and-delegation.one-more-service.refresh-recheck`
 - The broker's discovery document does not list these scopes. `example:consent-and-delegation.one-more-service.not-advertised` When
   a company identity provider issues the agent's tokens, the broker does not send them to it. `example:consent-and-delegation.one-more-service.upstream-identity-provider`
 
