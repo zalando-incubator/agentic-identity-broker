@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 580
+    "investigation_after": 643
   },
   "issues": [
     {
@@ -376,6 +376,36 @@
       "state": "commented",
       "updated_at": "2026-12-08",
       "note": "Latest scheduled scan reaches OSV and reports minimatch 11.0.8, fixed 11.0.10. Posted focused patch/validation; no reproduction. Do not close until complete Security rerun; earlier gosec-stop diagnosis superseded."
+    },
+    {
+      "number": 581,
+      "state": "awaiting_clarification",
+      "updated_at": "2026-12-09",
+      "note": "Posted preserve-on-omission recommendation for all four resources. Decoder presence must reach Agent update/reconcile before no-op and concurrent-create fallback; {} clears. Asked collection PUT policy. Existing race packages pass; no behavior change."
+    },
+    {
+      "number": 643,
+      "state": "commented",
+      "updated_at": "2026-12-09",
+      "note": "Posted shared OTLP-only constructor/wrapper plan; preserve typed ledger marker, principal/error policy, nested attrs and integer precision. Existing cross-sink test covers references only. Telemetry/ID race tests pass; fix candidate after capacity, no implementation."
+    },
+    {
+      "number": 687,
+      "state": "deferred",
+      "updated_at": "2026-12-09",
+      "note": "Submitted bug label. Main Agent/Permission Set name validators count bytes; capability names live in unmerged stack. Unicode 255/256 boundary fix candidate after capacity; no duplicate PR."
+    },
+    {
+      "number": 688,
+      "state": "deferred",
+      "updated_at": "2026-12-09",
+      "note": "Submitted bug label for reported advisory-lock holder vs repository transaction lifetime gap in #644. No session termination or security reproduction. Unmerged capability stack owns follow-up."
+    },
+    {
+      "number": 690,
+      "state": "deferred",
+      "updated_at": "2026-12-09",
+      "note": "Submitted enhancement label for external attenuated agent-to-agent token proposal. No external draft/project inspection, prototype or endorsement. Maintainer scope/key/trust decision needed."
     }
   ],
   "fixes": [
@@ -429,19 +459,19 @@
     },
     {
       "issue": 670,
-      "pr": null,
-      "branch": "repo-assist/eng-minimatch-patch-20261208",
+      "pr": 682,
+      "branch": "repo-assist/eng-minimatch-patch-20261208-ca179e90cf49a5fb",
       "status": "open",
-      "updated_at": "2026-12-08",
-      "note": "Committed a2cf2d83 focused override plus two lock records; draft publication intent #682 to follow. Frontend/coverage/docs/static gates pass; verify times out scanning. Verify live PR next run before retrying."
+      "updated_at": "2026-12-09",
+      "note": "Verified live draft #682 head ff05bf6c. Both check/status channels show external pipeline/unit/integration/E2E pass; required classification and approvals pending. No complete Security pass claimed. No new push."
     },
     {
       "issue": 685,
-      "pr": null,
-      "branch": "repo-assist/fix-issue-685-opa-agent-labels",
+      "pr": 689,
+      "branch": "repo-assist/fix-issue-685-opa-agent-labels-36bc1321404d905b",
       "status": "open",
-      "updated_at": "2026-12-08",
-      "note": "Command-mode f47ff8c6; draft publication intent follows. OPA target labels only; annotations/CEL deferred. check/build/test/race/Rego/E2E compile pass; verify stops on 3 existing gosec fixture findings; Docker acceptance awaits CI. Verify live PR by branch before retrying."
+      "updated_at": "2026-12-09",
+      "note": "Verified live draft #689 head 95441807. Both channels show external pipeline/unit/integration/E2E pass; classification and approvals pending. Submitted enhancement label cannot satisfy COMPR classification. No fresh full Security or local acceptance pass."
     }
   ],
   "checks": [
@@ -488,33 +518,33 @@
       "follow_up": null
     },
     {
-      "area": "tests",
-      "checked_at": "2026-12-08",
-      "result": "342 Vitest tests in 40 files pass normally and with coverage. Frontend lint zero errors/two warnings; manifest Prettier and diff whitespace pass. Consent/service-scope uncached race tests pass. No E2E/full-gate pass.",
-      "follow_up": null
+      "area": "repo_assist_prs",
+      "checked_at": "2026-12-09",
+      "result": "Nine live open Repo Assist PRs; checked both check runs and statuses plus comments/reviews. Published-head test pipelines pass; #424/#432/#448/#456 dirty. #420/#448/#682/#689 lack allowed-to-maintainer classification labels. No code-failure push needed.",
+      "follow_up": "Base-to-main binary diffs for dirty PRs are 22-23 MB, beyond prior 4 MiB publication budget. Keep append-only/approved integration constraints; no oversized push or history rewrite."
     },
     {
       "area": "code",
-      "checked_at": "2026-12-08",
-      "result": "Investigated #575 connection-vs-scope status and configured-scope OAuth login. Posted contract choice and recovery test plan. #579/#580 have live stacks; no duplicate feature or API change.",
-      "follow_up": null
+      "checked_at": "2026-12-09",
+      "result": "Investigated #581 metadata presence/no-op and #643 OTLP serialization; posted concrete domain/handler and shared bridge-wrapper plans. #626/#641 already have live #680/#644. Read #646/#648 but no code investigation yet. Maintenance-only, no new PR.",
+      "follow_up": "Resume after #643; #581 awaits contract choice, #643 is fix candidate after capacity."
     },
     {
-      "area": "release",
-      "checked_at": "2026-12-08",
-      "result": "Latest published release v0.2.18 (Dec7). Focused dependency patch belongs in normal review; no separate release PR proposed.",
-      "follow_up": null
-    },
-    {
-      "area": "repo_assist_prs",
-      "checked_at": "2026-12-08",
-      "result": "Live list has seven open Repo Assist PRs; #640 merged Dec7. Pruned obsolete fix and review/comment actions. No existing PR update or fresh check/status assessment this run.",
+      "area": "tests",
+      "checked_at": "2026-12-09",
+      "result": "Maintained just test package overrides pass race-enabled Agent/third-party/Admin-handler and telemetry/typed-ID suites on main. Initial just argument order corrected before execution. No source changes, new regression, build/static/full-gate, collector or Docker run.",
       "follow_up": null
     },
     {
       "area": "hygiene",
-      "checked_at": "2026-12-08",
-      "result": "Reread monthly issue/comments and 64 pending targets. #640 merged; remove its actions. No new checkbox completion. No source files changed beyond intended web manifest/lockfile.",
+      "checked_at": "2026-12-09",
+      "result": "Submitted labels for four unlabelled issues (#685/#687/#688/#690) and #689. Rechecked 66 monthly action targets/comments, no newly checked completions or closed targets. Repair malformed #682 references and include #689. Working tree unchanged.",
+      "follow_up": null
+    },
+    {
+      "area": "release",
+      "checked_at": "2026-12-09",
+      "result": "Latest published release v0.2.21 (Dec8) includes OPA stack #637-639. Existing drafts belong in normal review; no separate release proposal.",
       "follow_up": null
     }
   ],
@@ -555,8 +585,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #580",
-      "note": "#575 awaits configured-vs-selected reconnect scope contract; #579/#580 already have implementation stacks. Resume newer unaddressed issues, checking live fixes first."
+      "item": "Resume oldest-first investigation after #643",
+      "note": "#581 awaits omission preservation decision; #626/#641 have live fixes. Continue #646/#648 code assessment. #643 bridge-only fix candidate when capacity permits."
     }
   ]
 }
