@@ -60,13 +60,14 @@ Content-Type: application/json
 }
 ```
 
-The access token is a signed JWT. Its lifetime is the configured `token_ttl`, here one hour. This
-response has [no refresh token](assert:token-issuance-and-refresh.client-credentials.issue "!('refresh_token' in response.body)").
+The access token is a signed JWT. Its lifetime is the configured `token_ttl`, here
+[one hour](assert:token-issuance-and-refresh.client-credentials.issue "response.body.expires_in == 3600"). This response has [no refresh token](assert:token-issuance-and-refresh.client-credentials.issue "!('refresh_token' in response.body)").
 The agent can ask again with its secret at any time.
 
 The operator did nothing to prepare a signing key for this exchange. A broker that starts in
-`local` mode without a signing key creates one, marks it as current, and publishes its public
-half. `example:token-issuance-and-refresh.signing-keys.first-key`
+`local` mode without a signing key creates one,
+[marks it as current](assert:token-issuance-and-refresh.signing-keys.first-key "response.body.items.size() == 1 && response.body.items[0].is_current where request.path == '/api/oauth2-server/signing-keys'"), and
+[publishes its public half](assert:token-issuance-and-refresh.signing-keys.first-key "response.body.keys.size() == 1 where request.path == '/oauth2/jwks.json'"). `example:token-issuance-and-refresh.signing-keys.first-key`
 
 A wrong client secret gets [`401`](assert:token-issuance-and-refresh.client-credentials.wrong-secret "response.status where request.path == '/oauth2/token'") Unauthorized and
 [no token](assert:token-issuance-and-refresh.client-credentials.wrong-secret "!('access_token' in response.body) where request.path == '/oauth2/token'"). `example:token-issuance-and-refresh.client-credentials.wrong-secret`
@@ -100,8 +101,8 @@ Location: https://client.example.com/cb?code=…&state=refresh-consent
 ```
 
 The broker does not ask Alice to sign in again or to confirm anything. It trusts the identity in
-`X-Remote-User`, finds her grant, and sends the browser back to the agent with a one-time code
-and the agent's `state`.
+`X-Remote-User`, finds her grant, and sends the browser back to the agent with a one-time code and
+[the agent's `state`](assert:token-issuance-and-refresh.consent.grant-deleted "response.headers.location.contains('state=refresh-consent') where request.path == '/oauth2/authorize'").
 
 The agent then exchanges the code. It proves that it started the flow by sending the verifier:
 
@@ -149,20 +150,21 @@ Two rules at the token endpoint follow from the same reason:
 
 Inside the broker, a missing code challenge is the error `invalid_request`. `example:token-issuance-and-refresh.authorization-code.pkce-required-error`
 A wrong verifier and a replayed code are both the error `invalid_grant`. `example:token-issuance-and-refresh.authorization-code.wrong-verifier-error` `example:token-issuance-and-refresh.authorization-code.code-replay-error`
-A code also has an expiry time. After that time the broker refuses the code with `invalid_grant`,
+A code also has an expiry time. After that time the broker refuses the code with
+[`invalid_grant`](assert:token-issuance-and-refresh.authorization-code.expired-code "facts.expired_code_error"),
 even with the right verifier. `example:token-issuance-and-refresh.authorization-code.expired-code`
 
 ### An agent without a secret
 
-An agent that cannot keep a secret, such as a desktop application, runs the same flow and leaves
-`client_secret` out of the token request. The code verifier takes its place as the proof. `example:token-issuance-and-refresh.authorization-code.public-client`
+An agent that cannot keep a secret, such as a desktop application, runs the same flow and
+[leaves `client_secret` out](assert:token-issuance-and-refresh.authorization-code.public-client "!('client_secret' in request.body) where request.path == '/oauth2/token'") of the token request. The code verifier takes its place as the proof. `example:token-issuance-and-refresh.authorization-code.public-client`
 How an agent gets a secret, or identifies itself in another way, belongs to client registration
 and authentication.
 
 ### No grant, no code
 
 A user who never delegated anything to the Research Assistant does not get a code. The broker
-redirects the browser to the agent's consent view under `/agents/` instead. `example:token-issuance-and-refresh.authorization-code.consent-gate`
+[redirects the browser](assert:token-issuance-and-refresh.authorization-code.consent-gate "facts.authorize_status == 302") to the agent's consent view under `/agents/` instead. `example:token-issuance-and-refresh.authorization-code.consent-gate`
 The flow continues after the user has decided there. The page
 [Authorization server modes](authorization-server-modes.md) shows this redirect as an exchange.
 
@@ -212,7 +214,8 @@ claim. It cannot see the agent's annotations. `example:token-issuance-and-refres
 
 An expression that reads a label without the `in` test fails for an agent that has no such label.
 Suppose the expression is `{"team": agent.labels["team"]}` and the Research Assistant has no
-labels. The broker then issues no token: `example:token-issuance-and-refresh.claims.missing-label`
+labels. The broker then
+[issues no token](assert:token-issuance-and-refresh.claims.missing-label "!('access_token' in response.body)"): `example:token-issuance-and-refresh.claims.missing-label`
 
 ```http example="token-issuance-and-refresh.claims.missing-label"
 POST /oauth2/token HTTP/1.1
@@ -249,8 +252,9 @@ grant, `sub` is the agent's UUID. An expression cannot replace these claims: wit
 
 ## Staying authorized after the access token expires
 
-An access token lasts an hour. An agent that works longer needs a refresh token, and it has to
-ask for one: the broker returns a refresh token only when the authorization request includes the
+An access token lasts
+[an hour](assert:token-issuance-and-refresh.refresh.offline-access "response.body.expires_in == 3600 where request.path == '/oauth2/token'"). An agent that works longer needs a refresh token, and it has to ask for one: the broker
+[returns a refresh token](assert:token-issuance-and-refresh.refresh.offline-access "'refresh_token' in response.body where request.path == '/oauth2/token'") only when the authorization request includes the
 scope `offline_access`. `example:token-issuance-and-refresh.refresh.offline-access` Without that
 scope the token response has
 [no `refresh_token` member](assert:token-issuance-and-refresh.refresh.no-offline-access "!('refresh_token' in response.body) where request.path == '/oauth2/token'"). `example:token-issuance-and-refresh.refresh.no-offline-access`
@@ -284,13 +288,15 @@ Content-Type: application/json
 }
 ```
 
-The response carries a new refresh token, different from the one the agent sent. The agent must
+The response carries
+[a new refresh token, different from the one the agent sent](assert:token-issuance-and-refresh.refresh.rotation "response.body.refresh_token != request.body.refresh_token where request.path == '/oauth2/token' && request.body.grant_type == 'refresh_token'"). The agent must
 store it, because the new token is the only one that works from now on.
 
 ### A refresh token works once
 
 Each refresh token is good for one exchange. If the agent, or someone who copied the token, sends
-a refresh token that was already used, the broker refuses: `example:token-issuance-and-refresh.refresh.reuse`
+a refresh token that was already used,
+[the broker refuses](assert:token-issuance-and-refresh.refresh.reuse "response.status == 400 && response.body.error == 'invalid_grant' where last"): `example:token-issuance-and-refresh.refresh.reuse`
 
 ```http example="token-issuance-and-refresh.consent.grant-deleted"
 POST /oauth2/token HTTP/1.1
@@ -341,8 +347,8 @@ The other ways in which consent can end have the same effect:
 | The administrator deletes the agent's client credentials, and the agent tries to continue without a secret | [`invalid_grant`](assert:token-issuance-and-refresh.consent.credentials-deleted "response.body.error where last") `example:token-issuance-and-refresh.consent.credentials-deleted` |
 | The administrator deletes the agent | [An error](assert:token-issuance-and-refresh.consent.agent-deleted "'error' in response.body where last") and [no tokens](assert:token-issuance-and-refresh.consent.agent-deleted "!('access_token' in response.body) && !('refresh_token' in response.body) where last") `example:token-issuance-and-refresh.consent.agent-deleted` |
 
-An agent without a secret is treated the same way: when Alice deletes her grant, its refresh
-token stops working. `example:token-issuance-and-refresh.consent.public-client`
+An agent without a secret is treated the same way: when Alice deletes her grant, its refresh token
+[stops working](assert:token-issuance-and-refresh.consent.public-client "facts.refused_refresh_answer.error == 'invalid_grant'"). `example:token-issuance-and-refresh.consent.public-client`
 
 Every scenario in this section passes in `local` mode and, for an agent without an upstream
 client ID, in `hybrid` mode.
@@ -350,7 +356,9 @@ client ID, in `hybrid` mode.
 ### A new grant does not revive an old refresh token
 
 Suppose Alice revokes her grant and gives the Research Assistant a new one a minute later. The
-refresh token from before the revocation stays dead. The agent gets a working refresh token only
+refresh token from before the revocation
+[stays dead](assert:token-issuance-and-refresh.consent.regrant "facts.refused_refresh_answer.error == 'invalid_grant'"). The agent gets
+[a working refresh token](assert:token-issuance-and-refresh.consent.regrant "response.status == 200 && 'refresh_token' in response.body where last") only
 through a new authorization-code flow under the new grant. `example:token-issuance-and-refresh.consent.regrant`
 A revocation that could be undone by granting again would not be a revocation: Alice may have
 granted less the second time.
@@ -400,8 +408,10 @@ Content-Type: application/json
 }
 ```
 
-The new key is published at once, next to the old one. It does not sign yet: `activates_at` lies
-after `created_at`, and a token issued in between still carries the `kid` of the old key. The
+The new key is
+[published at once, next to the old one](assert:token-issuance-and-refresh.signing-keys.rotation "response.body.keys.size() == 2 where request.path == '/oauth2/jwks.json'"). It does not sign yet:
+[`activates_at` lies after `created_at`](assert:token-issuance-and-refresh.signing-keys.rotation "response.body.activates_at != response.body.created_at where request.method == 'POST' && request.path == '/api/oauth2-server/signing-keys'"), and a token issued in between still carries
+[the `kid` of the old key](assert:token-issuance-and-refresh.signing-keys.rotation "facts.overlap_token_kid != response.body.kid where request.method == 'POST' && request.path == '/api/oauth2-server/signing-keys'"). The
 delay gives verifiers time to fetch the new public key before the first token arrives that needs
 it.
 
@@ -423,13 +433,15 @@ Content-Type: application/json
 }
 ```
 
-From this moment new tokens carry the new `kid`. The old key stays in the published key set, so
+From this moment new tokens carry
+[the new `kid`](assert:token-issuance-and-refresh.signing-keys.rotation "facts.promoted_token_kid == response.body.kid where request.method == 'PUT'"). The old key
+[stays in the published key set](assert:token-issuance-and-refresh.signing-keys.rotation "response.body.keys.size() == 2 where last"), so
 tokens that it signed remain verifiable until they expire.
 
 ### Removing a key ends the tokens that it signed
 
-Once the old tokens have expired, the administrator deletes the old key. It disappears from the
-published key set, and a token that it signed no longer passes verification. `example:token-issuance-and-refresh.signing-keys.removal`
+Once the old tokens have expired, the administrator deletes the old key. It
+[disappears from the published key set](assert:token-issuance-and-refresh.signing-keys.removal "response.body.keys.size() == 1 where request.path == '/oauth2/jwks.json'"), and a token that it signed no longer passes verification. `example:token-issuance-and-refresh.signing-keys.removal`
 
 The broker refuses a removal that would leave it unable to sign. The key that still signs tokens
 while its successor waits for `activates_at` cannot be deleted: `example:token-issuance-and-refresh.signing-keys.removal-refused`

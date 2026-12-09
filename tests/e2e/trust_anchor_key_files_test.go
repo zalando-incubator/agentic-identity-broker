@@ -170,7 +170,7 @@ var _ = Describe("File key sets for the client-assertion trust anchor", Label(tr
 
 			real := env.trust.WriteFile("real.json", helpers.PublicKeySet(env.gateway))
 			absolute := env.trust.LinkAbsolute("absolute.json", real)
-			Expect(fact("absolute_link_error", env.startupFailure(fileConfig(absolute)).Error())).To(ContainSubstring(outsideMessage(absolute)))
+			env.expectStartupFailure(fileConfig(absolute), outsideMessage(absolute))
 		})
 
 		// US2-S7 from specs/052-inline-jwks-trust-anchors/spec.md

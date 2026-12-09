@@ -89,7 +89,7 @@ Cache-Control: no-store
 }
 ```
 
-The same request with a ClientAssertion that another key signed gives no token. The other key
+The same request with a ClientAssertion that another key signed [gives no token](assert:trust-anchors.inline.reject-unknown-key "!('access_token' in response.body)"). The other key
 has the identifier `rogue-2026-10`, and the inline set does not contain it: `example:trust-anchors.inline.reject-unknown-key`
 
 ```http example="trust-anchors.inline.reject-unknown-key"
@@ -123,7 +123,8 @@ apart: `example:trust-anchors.inline.upstream-issuer`
 
 - A ClientAssertion signed by the gateway's inline key is accepted.
 - A ClientAssertion signed by the upstream issuer's own key is refused with [`invalid_client`](assert:trust-anchors.inline.upstream-issuer "response.body.error where response.status == 401").
-- A subject token signed by the gateway's key is refused. Subject tokens still verify against
+- A subject token signed by the gateway's key is refused and
+  [gives no token](assert:trust-anchors.inline.upstream-issuer "!('access_token' in response.body) where last"). Subject tokens still verify against
   the upstream issuer's keys.
 
 ### The source does not change the decision
@@ -186,10 +187,15 @@ because the new file no longer lists the old key. The broker logs
 milliseconds so that the change is visible within three seconds.
 
 Without these settings, the broker re-reads a key-set file of the client-assertion trust anchor
-or of a trusted issuer every 15 minutes, and uses the last valid set for at most one hour. With
-a longer `jwks_min_refresh`, the default maximum is three times that value and at least one hour.
+or of a trusted issuer every
+[15 minutes](assert:trust-anchors.file.default-refresh-bounds "facts.client_assertion_defaults.Min == 900000000000 && facts.impersonation_defaults.Min == 900000000000"),
+and uses the last valid set for at most
+[one hour](assert:trust-anchors.file.default-refresh-bounds "facts.client_assertion_defaults.Max == 3600000000000 && facts.impersonation_defaults.Max == 3600000000000").
+With a longer `jwks_min_refresh`, the default maximum is
+[three times that value](assert:trust-anchors.file.default-refresh-bounds "facts.two_hour_minimum_bounds.Max == 3.0 * facts.two_hour_minimum_bounds.Min") and at least one hour.
 An explicit `jwks_max_refresh` applies when it is not below the minimum. JWT pre-authentication has no such
-settings: its bounds are fixed at 5 and 15 minutes. `example:trust-anchors.file.default-refresh-bounds`
+settings: its bounds are fixed at
+[5 and 15 minutes](assert:trust-anchors.file.default-refresh-bounds "facts.jwt_preauth_bounds.Min == 300000000000 && facts.jwt_preauth_bounds.Max == 900000000000"). `example:trust-anchors.file.default-refresh-bounds`
 
 ### A bad file does not replace a good one
 
@@ -255,7 +261,8 @@ The broker logs
 and health stays [`degraded`](assert:trust-anchors.file.failed-re-read "facts.health_after_expiry").
 When the operator puts a valid file back, the next re-read applies it. The broker logs
 [`trust anchor key set recovered`](assert:trust-anchors.file.failed-re-read "facts.recovered_records[0].msg"),
-the gateway's exchange succeeds again, and `trust_anchor_key_files` returns to `healthy`.
+the gateway's exchange
+[succeeds again](assert:trust-anchors.file.failed-re-read "response.status == 200 where last"), and `trust_anchor_key_files` returns to `healthy`.
 
 ### The Trust Directory is a hard boundary
 
@@ -263,18 +270,21 @@ A file path in the configuration could otherwise make the broker read any file t
 can read, such as a credential. The broker therefore refuses to start in each of these cases:
 
 - `jwks_file` is set and `security.trust_material_dir` is not. The error is
-  `token_exchange.client_assertion: jwks_file requires security.trust_material_dir to be set`. `example:trust-anchors.trust-directory.required`
+  [`token_exchange.client_assertion: jwks_file requires security.trust_material_dir to be set`](assert:trust-anchors.trust-directory.required "facts.startup_error"). `example:trust-anchors.trust-directory.required`
 - The path leaves the Trust Directory through `..` segments, or through a relative symbolic link
   that points outside. The error names the path and the Trust Directory, for example
-  `jwks_file "…" is outside security.trust_material_dir "…"`. `example:trust-anchors.trust-directory.escape`
+  [`jwks_file "…" is outside security.trust_material_dir "…"`](assert:trust-anchors.trust-directory.escape "facts.relative_link_error.startsWith('token_exchange.client_assertion: jwks_file ') && facts.relative_link_error.contains(' is outside security.trust_material_dir ')"). `example:trust-anchors.trust-directory.escape`
 - The path is an absolute symbolic link, even when its target lies inside the Trust Directory.
   The broker follows relative links only. `example:trust-anchors.trust-directory.escape`
-- The path does not exist (`jwks_file "…" does not exist`), or it is a directory
-  (`jwks_file "…" is not a regular file`). `example:trust-anchors.file.missing-path`
-- The path is relative. The error is `jwks_file "trust/a.json" must be an absolute path`. `example:trust-anchors.trust-directory.relative-path`
+- The path does not exist
+  ([`jwks_file "…" does not exist`](assert:trust-anchors.file.missing-path "facts.missing_file_error.startsWith('token_exchange.client_assertion: jwks_file ') && facts.missing_file_error.endsWith(' does not exist')")),
+  or it is a directory
+  ([`jwks_file "…" is not a regular file`](assert:trust-anchors.file.missing-path "facts.directory_error.startsWith('token_exchange.client_assertion: jwks_file ') && facts.directory_error.endsWith(' is not a regular file')")). `example:trust-anchors.file.missing-path`
+- The path is relative. The error is
+  [`jwks_file "trust/a.json" must be an absolute path`](assert:trust-anchors.trust-directory.relative-path "facts.relative_path_error.replace('token_exchange.client_assertion: ', '')"). `example:trust-anchors.trust-directory.relative-path`
 - `security.trust_material_dir` is relative or is `/`. A Trust Directory of `/` would allow
   every file again. The error says that the setting must be an
-  `absolute path to an existing directory other than /`. `example:trust-anchors.trust-directory.root`
+  [`absolute path to an existing directory other than /`](assert:trust-anchors.trust-directory.relative-path "facts.relative_trust_directory_error.endsWith(' must be an absolute path to an existing directory other than /')"). `example:trust-anchors.trust-directory.root`
 
 The broker does not open a path outside the Trust Directory to find out what it is. When
 `jwks_file` names a named pipe outside the Trust Directory, startup fails with the same
@@ -289,21 +299,21 @@ operator knows which setting to correct.
 
 **One source for each trust anchor.** There is no order of precedence between the sources. A
 trust anchor that sets `jwks_uri` and `jwks` together stops startup with
-`token_exchange.client_assertion: only one of jwks_uri, jwks, jwks_file may be set (found: jwks_uri, jwks)`. `example:trust-anchors.startup.one-source`
+[`token_exchange.client_assertion: only one of jwks_uri, jwks, jwks_file may be set (found: jwks_uri, jwks)`](assert:trust-anchors.startup.one-source "facts.startup_error"). `example:trust-anchors.startup.one-source`
 
 **A valid Local Key Set.** A **Local Key Set** is the JWK Set from an inline or file source. The
 broker checks it before it serves any request. Each of these documents stops startup:
 
 | The document | Error after `token_exchange.client_assertion.jwks: ` | Proof |
 |---|---|---|
-| Is one JWK, not a JWK Set | `key set is not a valid JWK Set document` | `example:trust-anchors.startup.malformed-key-set` |
-| Has no keys | `key set contains no keys` | `example:trust-anchors.startup.malformed-key-set` |
-| Is larger than 1 MiB | `key set exceeds 1048576 bytes` | `example:trust-anchors.startup.malformed-key-set` |
-| Has a key with no `kid` or an empty `kid` | `key at index 0 requires a non-empty kid` | `example:trust-anchors.startup.malformed-key-set` |
-| Uses one `kid` for two keys | `key identifier "dup-1" appears more than once` | `example:trust-anchors.startup.duplicate-kid` |
-| Contains a private key | `key set contains private key material; only public keys are allowed` | `example:trust-anchors.startup.private-key` |
-| Contains a symmetric key | `key set contains a symmetric key; only public asymmetric keys are allowed` | `example:trust-anchors.startup.symmetric-key` |
-| Declares `HS256` as a key's `alg` | `key "agentgateway-2026-10" declares an algorithm outside the approved asymmetric set` | `example:trust-anchors.startup.symmetric-key` |
+| Is one JWK, not a JWK Set | [`key set is not a valid JWK Set document`](assert:trust-anchors.startup.malformed-key-set "facts.bare_jwk_error.replace('token_exchange.client_assertion.jwks: ', '')") | `example:trust-anchors.startup.malformed-key-set` |
+| Has no keys | [`key set contains no keys`](assert:trust-anchors.startup.malformed-key-set "facts.no_keys_error.replace('token_exchange.client_assertion.jwks: ', '')") | `example:trust-anchors.startup.malformed-key-set` |
+| Is larger than 1 MiB | [`key set exceeds 1048576 bytes`](assert:trust-anchors.startup.malformed-key-set "facts.oversized_error.replace('token_exchange.client_assertion.jwks: ', '')") | `example:trust-anchors.startup.malformed-key-set` |
+| Has a key with no `kid` or an empty `kid` | [`key at index 0 requires a non-empty kid`](assert:trust-anchors.startup.malformed-key-set "facts.missing_kid_error.replace('token_exchange.client_assertion.jwks: ', '')") | `example:trust-anchors.startup.malformed-key-set` |
+| Uses one `kid` for two keys | [`key identifier "dup-1" appears more than once`](assert:trust-anchors.startup.duplicate-kid "facts.startup_error.replace('token_exchange.client_assertion.jwks: ', '')") | `example:trust-anchors.startup.duplicate-kid` |
+| Contains a private key | [`key set contains private key material; only public keys are allowed`](assert:trust-anchors.startup.private-key "facts.startup_error.replace('token_exchange.client_assertion.jwks: ', '')") | `example:trust-anchors.startup.private-key` |
+| Contains a symmetric key | [`key set contains a symmetric key; only public asymmetric keys are allowed`](assert:trust-anchors.startup.symmetric-key "facts.symmetric_key_error.replace('token_exchange.client_assertion.jwks: ', '')") | `example:trust-anchors.startup.symmetric-key` |
+| Declares `HS256` as a key's `alg` | [`key "agentgateway-2026-10" declares an algorithm outside the approved asymmetric set`](assert:trust-anchors.startup.symmetric-key "facts.algorithm_error.replace('token_exchange.client_assertion.jwks: ', '')") | `example:trust-anchors.startup.symmetric-key` |
 
 The same rules apply to a file. Its errors start with the path of the `jwks_file` setting.
 
@@ -315,8 +325,10 @@ rejected key. `example:trust-anchors.startup.private-key`
 `jwks` stops startup, because an inline key set never refreshes. `example:trust-anchors.startup.inline-refresh-bounds`
 
 **Never the broker's own issuer.** A client-assertion `issuer_uri` that equals the broker's own
-issuer stops startup with `must be an external identity provider, not the broker's own issuer`.
-An inline or file key set does not lift that rule. `example:trust-anchors.startup.own-issuer`
+issuer stops startup with
+[`must be an external identity provider, not the broker's own issuer`](assert:trust-anchors.startup.own-issuer "facts.inline_source_error.contains('must be an external identity provider, not the broker\x27s own issuer')").
+An inline or file key set
+[does not lift that rule](assert:trust-anchors.startup.own-issuer "facts.file_source_error.contains('must be an external identity provider, not the broker\x27s own issuer')"). `example:trust-anchors.startup.own-issuer`
 
 When the key set is valid, the broker logs
 [`trust anchor key set loaded`](assert:trust-anchors.startup.loaded-log "facts.loaded_records[0].msg")
@@ -375,7 +387,8 @@ server:
         jwks_file: "/etc/agentic-identity-broker/trust/mesh-jwks.json"
 ```
 
-A request whose JWT the mesh signed for the subject `user@example.com` is authenticated as that
+A request whose JWT the mesh signed for the subject
+[`user@example.com`](assert:trust-anchors.jwt.local-key-set "response.body.data.principal where response.status == 200") is authenticated as that
 Principal. This holds for an inline key set and for a key-set file. `example:trust-anchors.jwt.local-key-set`
 
 ```http example="trust-anchors.jwt.local-key-set"
@@ -410,11 +423,11 @@ from the operator proxy succeeds, and an admin request with a JWT from the mesh 
 
 `verification: none` means that the broker does not check signatures. A key set next to it would
 give a false sense of safety, so `jwks` or `jwks_file` with `verification: none` stops startup:
-`server.enduser.authentication.jwt: verification 'none' and jwks are mutually exclusive`. `example:trust-anchors.jwt.verification-none`
+[`server.enduser.authentication.jwt: verification 'none' and jwks are mutually exclusive`](assert:trust-anchors.jwt.verification-none "facts.inline_source_error"). `example:trust-anchors.jwt.verification-none`
 
 The opposite mistake stops startup too. `verification: jwks` with no `jwks_uri`, `jwks`, or
 `jwks_file` has no keys to verify with. The error starts with
-`server.enduser.authentication.jwt: failed to create JWT authenticator`. `example:trust-anchors.jwt.no-key-source`
+[`server.enduser.authentication.jwt: failed to create JWT authenticator`](assert:trust-anchors.jwt.no-key-source "facts.startup_error.startsWith('server.enduser.authentication.jwt: failed to create JWT authenticator')"). `example:trust-anchors.jwt.no-key-source`
 
 ## Not yet on this page
 

@@ -21,15 +21,23 @@ them are equal.
 ## The cast
 
 Alice uses the agent *Research Assistant*. In the acceptance suite her **Principal** is
-`user@example.com`. The provider *GitHub* is registered as a **ThirdpartyOAuth2Service** with the
-client ID `github-client-id` and the scopes `repo`, `user`, and `read:org`. In these examples its
-UUID is `660e8400-e29b-41d4-a716-446655440010`.
+[`user@example.com`](assert:third-party-sessions.connect.reconnect "request.headers['x-remote-user'] where request.path.endsWith('/oauth2/authorize')").
+The provider *GitHub* is registered as a **ThirdpartyOAuth2Service** with the client ID
+[`github-client-id`](assert:third-party-sessions.connect.reconnect "response.headers.location.contains('client_id=github-client-id') where request.path.endsWith('/oauth2/authorize')")
+and the scopes
+[`repo`](assert:third-party-sessions.connect.reconnect "response.headers.location.contains('scope=repo+') where request.path.endsWith('/oauth2/authorize')"),
+[`user`](assert:third-party-sessions.connect.reconnect "response.headers.location.contains('+user+') where request.path.endsWith('/oauth2/authorize')"), and
+[`read:org`](assert:third-party-sessions.connect.reconnect "response.headers.location.contains('+read%3Aorg') where request.path.endsWith('/oauth2/authorize')").
+In these examples its UUID is `660e8400-e29b-41d4-a716-446655440010`.
 
 A **UserSession** is the broker's record of Alice's connection to one service. It holds her
 access token and, when the provider issues one, her refresh token. Both are stored encrypted.
 
-The platform operator `admin@example.com` keeps sessions healthy through the admin API. The broker
-runs at `http://localhost:8000` in these examples.
+The platform operator
+[`admin@example.com`](assert:third-party-sessions.sweep.due-sessions "request.headers['x-remote-user']")
+keeps sessions healthy through the admin API. The broker runs at
+[`http://localhost:8000`](assert:third-party-sessions.connect.reconnect "response.headers.location.startsWith('http://localhost:8000/sessions?') where request.path.endsWith('/oauth2/callback')")
+in these examples.
 
 ## Alice connects her GitHub account
 
@@ -50,7 +58,9 @@ The redirect is an authorization code request with PKCE:
 
 - `client_id` and `scope` come from the registered service, not from the browser.
 - `redirect_uri` is the broker's own callback for this service.
-- `code_challenge` with the method `S256` starts PKCE. The broker keeps the verifier.
+- `code_challenge` with the method
+  [`S256`](assert:third-party-sessions.connect.reconnect "response.headers.location.contains('code_challenge_method=S256') where request.path.endsWith('/oauth2/authorize')")
+  starts PKCE. The broker keeps the verifier.
 - `state` is an encrypted token. It carries who started the login, for which service, the PKCE
   verifier, and where Alice wants to return to.
 
@@ -85,18 +95,23 @@ selections are still there when she comes back from the provider. `example:third
 
 ### When the login does not complete
 
-If Alice refuses at GitHub, GitHub calls the callback with an error such as `access_denied`. The
-broker redirects her to `/sessions` with that error code and with its own fixed description,
-"Authorization failed - please try again". Text that the provider sent does not reach the
-redirect. `example:third-party-sessions.connect.provider-denies`
+If Alice refuses at GitHub, GitHub calls the callback with an error such as
+[`access_denied`](assert:third-party-sessions.connect.provider-denies "facts.access_denied_location.contains('error=access_denied')").
+The broker redirects her to
+[`/sessions`](assert:third-party-sessions.connect.provider-denies "facts.access_denied_location.startsWith('/sessions?')")
+with that error code and with its own fixed description,
+"[Authorization failed - please try again](assert:third-party-sessions.connect.provider-denies "facts.error_description")".
+Text that the provider sent does not reach the redirect. `example:third-party-sessions.connect.provider-denies`
 
 A callback whose `state` the broker cannot decrypt is answered the same way, with
 [`error=invalid_state`](assert:third-party-sessions.connect.invalid-state "facts.location.contains('error=invalid_state')"). `example:third-party-sessions.connect.invalid-state`
 
 A `state` is valid only for the user who started the login and for one service. When another user
-completes the callback with Alice's `state`, the broker answers `403 Forbidden`. When the callback
-of another service receives it, the answer is `400 Bad Request`. In both cases the broker stores
-no session. `example:third-party-sessions.connect.state-other-user`
+completes the callback with Alice's `state`, the broker answers
+[`403`](assert:third-party-sessions.connect.state-other-user "facts.status_another_principal") Forbidden.
+When the callback of another service receives it, the answer is
+[`400`](assert:third-party-sessions.connect.state-other-user "facts.status_another_service") Bad Request.
+In both cases the broker stores no session. `example:third-party-sessions.connect.state-other-user`
 The broker also refuses a callback whose `state` has expired, and it creates no session. `example:third-party-sessions.connect.state-expired`
 
 ### One session per user and service
@@ -182,7 +197,8 @@ HTTP/1.1 200 OK
 }
 ```
 
-A user who asks for a session of a service that only someone else connected gets `404 Not Found`,
+A user who asks for a session of a service that only someone else connected gets
+[`404`](assert:third-party-sessions.sessions.other-user "facts.status") Not Found,
 the same answer as for no session at all. `example:third-party-sessions.sessions.other-user`
 The session store lists sessions by Principal, so one user's list never contains another user's
 session. `example:third-party-sessions.sessions.per-user`
@@ -202,7 +218,8 @@ once, and the page confirms with "Session token refreshed successfully." `exampl
 ### The page of one service
 
 Each service also has a page of its own, at `/sessions/` and the canonical ID of the service or
-its UUID. Here GitHub has the display name *GitHub Production* and the canonical ID `github`. The
+its UUID. Here GitHub has the display name *GitHub Production* and the canonical ID
+[`github`](assert:third-party-sessions.service-page.connect "response.body.data.service.canonical_id"). The
 API behind the page answers for a known service also when Alice has no session:
 
 ```http example="third-party-sessions.service-page.connect"
@@ -229,7 +246,10 @@ HTTP/1.1 200 OK
 see the page "Token exchange". `dependent_agents` names the agents that Alice allowed to use the
 service, and no agent of another user. The UUID in place of `github` gets the same answer. Alice
 starts the login with this page as the return address, and the callback sends her back to
-`/sessions/github` with `success=true`. The answer then contains her session, until she
+[`/sessions/github`](assert:third-party-sessions.service-page.connect "response.headers.location.startsWith('http://localhost:8000/sessions/github?service_id=') where request.path.endsWith('/oauth2/callback') && response.headers.location.contains('/sessions/github')")
+with
+[`success=true`](assert:third-party-sessions.service-page.connect "response.headers.location.endsWith('success=true') where request.path.endsWith('/oauth2/callback')").
+The answer then contains her session, until she
 terminates it. `example:third-party-sessions.service-page.connect`
 A request without a Principal gets [`401`](assert:third-party-sessions.service-page.unknown "response.status where response.body.error == 'missing or empty principal'") Unauthorized.
 For a service that does not exist, Alice gets [`404`](assert:third-party-sessions.service-page.unknown "response.status where response.body.error == 'not_found'") Not Found
@@ -255,7 +275,8 @@ describes only what happens to the session.
   The setting `token_refresh.background_workers` limits how many background refreshes run at the
   same time. Here it is one. While that refresh waits for the provider, an exchange for a second
   due session also returns its current token at once. The broker does not refresh that session
-  and logs the event `session.oauth2.proactive_refresh_dropped`. `example:third-party-sessions.refresh.background-limit`
+  and logs the event
+  [`session.oauth2.proactive_refresh_dropped`](assert:third-party-sessions.refresh.background-limit "facts.dropped_event.event"). `example:third-party-sessions.refresh.background-limit`
 - **The access token has expired.** The broker refreshes the session during the exchange, stores
   the new tokens, and returns the new access token. `example:third-party-sessions.refresh.expired`
 - **Alice asks for it.** The Refresh button calls
@@ -265,7 +286,8 @@ describes only what happens to the session.
   [`409`](assert:third-party-sessions.refresh.manual-unavailable "facts.status") Conflict with the error
   [`refresh_unavailable`](assert:third-party-sessions.refresh.manual-unavailable "facts.body.contains('refresh_unavailable')"). `example:third-party-sessions.refresh.manual-unavailable`
 
-The broker logs each successful refresh as the event `session.oauth2.token_refreshed`, with the
+The broker logs each successful refresh as the event
+[`session.oauth2.token_refreshed`](assert:third-party-sessions.refresh.expired "facts.refresh_event.event"), with the
 session, its user, and the trigger: `on-demand`, `background`, or `sweep`. The scenario for the
 expired token shows the event with
 [`on-demand`](assert:third-party-sessions.refresh.expired "facts.refresh_event.triggered_by"). `example:third-party-sessions.refresh.expired`
@@ -285,7 +307,9 @@ that caused the refresh is answered with
 [an `error_uri`](assert:third-party-sessions.rejection.observed "'error_uri' in response.body"). `example:third-party-sessions.rejection.observed`
 
 The `error_uri` is the login address from the start of this page, for this service. The place to
-return to is the page of that service: `/sessions/` and the canonical ID of the service, or its
+return to is the page of that service:
+[`/sessions/`](assert:third-party-sessions.rejection.observed "response.body.error_uri.contains('redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fsessions%2F')")
+and the canonical ID of the service, or its
 UUID when it has none, as here. A gateway can show this link to the user of the agent.
 
 From then on the session requires reauthentication:
@@ -382,12 +406,15 @@ HTTP/1.1 200 OK
 
 ### Requests that the broker refuses
 
-The broker answers `400 Bad Request` with the error `invalid request body` and starts no sweep
+The broker answers
+[`400`](assert:third-party-sessions.sweep.invalid-request "facts.status") Bad Request with the error
+[`invalid request body`](assert:third-party-sessions.sweep.invalid-request "facts.error") and starts no sweep
 when the request has an unknown property, a `page_size` of zero, or a `lookahead_duration` that is
 not a positive ISO 8601 duration of fixed length. `PT10M` and `P1D` are valid; `5m`, `P1M`, and
 `PT0S` are not. `example:third-party-sessions.sweep.invalid-request`
 A `page_size` above 1000 is refused before the broker reads any session. Without a `page_size`,
-the sweep reads pages of the configured size, which is 100 by default. `example:third-party-sessions.sweep.request-bounds`
+the sweep reads pages of the configured size, which is
+[100](assert:third-party-sessions.sweep.request-bounds "facts.default_page_size") by default. `example:third-party-sessions.sweep.request-bounds`
 
 A sweep needs an operator identity. A request that reaches the sweep without a Principal gets
 [`500`](assert:third-party-sessions.sweep.no-operator "facts.status") Internal Server Error with the error
@@ -399,7 +426,7 @@ A sweep needs an operator identity. A request that reaches the sweep without a P
   [`failed`](assert:third-party-sessions.sweep.no-refresh-token "response.body.failed == 1 where request.path == '/api/sessions/sweep'"), and the
   sweep continues with the next session. The session stays as it is, so every later sweep counts
   it again until its user logs in or terminates it. Each time, the broker logs the event
-  `session.oauth2.refresh_failed` with the user of the session and the operator as the actor. `example:third-party-sessions.sweep.no-refresh-token`
+  [`session.oauth2.refresh_failed`](assert:third-party-sessions.sweep.no-refresh-token "facts.refresh_failed_events[0].event") with the user of the session and the operator as the actor. `example:third-party-sessions.sweep.no-refresh-token`
 - **Refresh Rejection.** A session whose refresh token the provider rejected is not a candidate.
   It appears in [no count](assert:third-party-sessions.sweep.rejected-skipped "response.body.total_evaluated == 1 && response.body.failed == 0 && response.body.skipped == 0"),
   and the provider is not asked. `example:third-party-sessions.sweep.rejected-skipped`
@@ -433,7 +460,8 @@ are valid, expiring, or expired, and whether they can be refreshed. `example:thi
 
 - Each sweep adds one run to the histogram `oauth2session.sweep.duration`, with its outcome and
   whether it was a dry run. `example:third-party-sessions.metrics.sweep-runs`
-  The outcome is `completed`, `rejected`, `canceled`, or `aborted`. `example:third-party-sessions.metrics.sweep-outcomes`
+  The outcome is
+  [`completed`](assert:third-party-sessions.metrics.sweep-runs "'completed/false' in facts.sweep_runs && 'completed/true' in facts.sweep_runs"), `rejected`, `canceled`, or `aborted`. `example:third-party-sessions.metrics.sweep-outcomes`
 - `oauth2session.sweep.refreshed` and `oauth2session.sweep.failed` count the sessions of a sweep
   for each service. A failure carries its reason as `failure_detail`. `example:third-party-sessions.metrics.refresh-outcomes`
   `oauth2session.sweep.skipped` counts
@@ -474,7 +502,7 @@ Location: /sessions?error=callback_failed&error_description=Authorization+failed
 
 Agents that depended on the session can no longer get Alice's GitHub token. The next token
 exchange is answered with
-`400` [`invalid_grant`](assert:third-party-sessions.terminate.pending-login "facts.final_exchange_error"). `example:third-party-sessions.terminate.pending-login`
+[`400`](assert:third-party-sessions.terminate.pending-login "response.status where last") [`invalid_grant`](assert:third-party-sessions.terminate.pending-login "facts.final_exchange_error"). `example:third-party-sessions.terminate.pending-login`
 
 ## Not yet on this page
 

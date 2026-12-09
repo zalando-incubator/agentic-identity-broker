@@ -78,8 +78,9 @@ The broker verifies both credentials and takes Alice and the agent from the subj
 caller policy that guards token exchange also guards this call, with the same grant type value.
 A gateway that may exchange a token for a resource may also ask about it. `example:delegation-lookup.permit.context`
 
-Alice's grant covers the resource, so the answer is `200 OK` with a permit and a **Grant
-Context**:
+Alice's grant covers the resource, so the answer is
+[`200`](assert:delegation-lookup.permit.context "facts.permit_status") OK with
+[a permit](assert:delegation-lookup.permit.context "facts.permit_decision == true") and a **Grant Context**:
 
 ```json
 {
@@ -155,8 +156,10 @@ X-Remote-User: alice@example.com
 HTTP/1.1 204 No Content
 ```
 
-The gateway asks again. The answer is still `200 OK`, because the broker did answer the question.
-The decision is now `false`: `example:delegation-lookup.denial.revoked`
+The gateway asks again. The answer is still
+[`200`](assert:delegation-lookup.denial.revoked "facts.denial_status") OK, because the broker did answer the question.
+The decision is now
+[`false`](assert:delegation-lookup.denial.revoked "string(facts.denial.decision)"): `example:delegation-lookup.denial.revoked`
 
 ```json
 {
@@ -170,39 +173,44 @@ The decision is now `false`: `example:delegation-lookup.denial.revoked`
 
 `reason_admin.code` says why, for an operator. `reason_user.consent_url` is the agent's consent
 page at the broker's public URL, where Alice can repair the delegation. A denial has no Grant
-Context, and its `Cache-Control: no-store` forbids reuse.
+Context, and its
+[`Cache-Control: no-store`](assert:delegation-lookup.denial.revoked "'Cache-Control: ' + facts.denial_cache_control") forbids reuse.
 
-A user who never granted anything gets the same code, `grant_missing`. `example:delegation-lookup.denial.no-grant`
+A user who never granted anything gets the same code,
+[`grant_missing`](assert:delegation-lookup.denial.no-grant "facts.denial.context.reason_admin.code"). `example:delegation-lookup.denial.no-grant`
 The code names the first thing that is wrong with the grant. A grant that includes the wiki
-service but not the Repository API gives `grant_service_omitted`. `example:delegation-lookup.denial.service-omitted`
-An expired grant gives `grant_expired`. `example:delegation-lookup.permit.freshness`
+service but not the Repository API gives
+[`grant_service_omitted`](assert:delegation-lookup.denial.service-omitted "facts.denial.context.reason_admin.code"). `example:delegation-lookup.denial.service-omitted`
+An expired grant gives
+[`grant_expired`](assert:delegation-lookup.permit.freshness "facts.denial.context.reason_admin.code"). `example:delegation-lookup.permit.freshness`
 
 ## A denial is not a failure
 
 A denial is an answer about Alice's grant. When the broker cannot answer, it does not send a
 decision at all. The status is not `200`, the body has an `error` member and no `decision`, and
-`Cache-Control` is `no-store`.
+`Cache-Control` is
+[`no-store`](assert:delegation-lookup.failure.subject-token "facts.cache_control").
 
 | The request | Status | `error` |
 |---|---|---|
-| The subject token has a bad signature `example:delegation-lookup.failure.subject-token` | 400 | `invalid_request` |
-| The subject is a plain identity, not a signed token `example:delegation-lookup.failure.asserted-identity` | 400 | `invalid_request` |
-| `context.agent` names another agent than the token `example:delegation-lookup.failure.agent-mismatch` | 400 | `invalid_request` |
-| The resource is not registered `example:delegation-lookup.failure.unregistered-resource` | 400 | `invalid_request` |
-| No ClientAssertion `example:delegation-lookup.failure.missing-assertion` | 401 | `unauthorized` |
-| The ClientAssertion is expired or signed with an untrusted key `example:delegation-lookup.failure.untrusted-assertion` | 401 | `unauthorized` |
-| The caller policy rejects this gateway `example:delegation-lookup.failure.caller-policy` | 403 | `forbidden` |
+| The subject token has a bad signature `example:delegation-lookup.failure.subject-token` | [400](assert:delegation-lookup.failure.subject-token "facts.status") | [`invalid_request`](assert:delegation-lookup.failure.subject-token "facts.error") |
+| The subject is a plain identity, not a signed token `example:delegation-lookup.failure.asserted-identity` | [400](assert:delegation-lookup.failure.asserted-identity "facts.status") | [`invalid_request`](assert:delegation-lookup.failure.asserted-identity "facts.error") |
+| `context.agent` names another agent than the token `example:delegation-lookup.failure.agent-mismatch` | [400](assert:delegation-lookup.failure.agent-mismatch "facts.status") | [`invalid_request`](assert:delegation-lookup.failure.agent-mismatch "facts.error") |
+| The resource is not registered `example:delegation-lookup.failure.unregistered-resource` | [400](assert:delegation-lookup.failure.unregistered-resource "facts.status") | [`invalid_request`](assert:delegation-lookup.failure.unregistered-resource "facts.error") |
+| No ClientAssertion `example:delegation-lookup.failure.missing-assertion` | [401](assert:delegation-lookup.failure.missing-assertion "facts.status") | [`unauthorized`](assert:delegation-lookup.failure.missing-assertion "facts.error") |
+| The ClientAssertion is expired or signed with an untrusted key `example:delegation-lookup.failure.untrusted-assertion` | [401](assert:delegation-lookup.failure.untrusted-assertion "facts.status") | [`unauthorized`](assert:delegation-lookup.failure.untrusted-assertion "facts.error") |
+| The caller policy rejects this gateway `example:delegation-lookup.failure.caller-policy` | [403](assert:delegation-lookup.failure.caller-policy "facts.status") | [`forbidden`](assert:delegation-lookup.failure.caller-policy "facts.error") |
 | The broker cannot read grants `example:delegation-lookup.failure.repository-outage` | 500 | `server_error` |
 
 Two rules follow from this table. A gateway cannot name a user without proof: only a verified
 subject token identifies Alice. And `context.agent` is a check, not a selector: when another
 agent also holds a grant from Alice, the gateway cannot read that grant by naming the other
 agent. `example:delegation-lookup.failure.agent-mismatch`
-A `401` carries a
+A [`401`](assert:delegation-lookup.failure.missing-assertion "facts.status") carries a
 [`WWW-Authenticate: Bearer`](assert:delegation-lookup.failure.missing-assertion "'WWW-Authenticate: ' + facts.challenge")
 challenge and reveals nothing about the grant. `example:delegation-lookup.failure.missing-assertion`
 
-The `403` comes from the caller policy that the two operations share. The same gateway gets
+The [`403`](assert:delegation-lookup.failure.caller-policy "facts.status") comes from the caller policy that the two operations share. The same gateway gets
 [`403`](assert:delegation-lookup.failure.caller-policy "response.status where request.path == '/oauth2/token'") with
 [`access_denied`](assert:delegation-lookup.failure.caller-policy "response.body.error where request.path == '/oauth2/token'")
 from a token exchange for the same resource. `example:delegation-lookup.failure.caller-policy`
@@ -253,8 +261,9 @@ canonical ID, the rule does not match and
 
 A permit only informs the policy. Each of three checks can stop a request:
 
-- **The delegation.** When the broker denies, ExtProc answers `403` with `access_denied` and the
-  consent URL as `error_uri`. The policy does not run, and nothing reaches the tool server. `example:delegation-lookup.resolver.denial`
+- **The delegation.** When the broker denies, ExtProc answers
+  [`403`](assert:delegation-lookup.resolver.denial "facts.denied_status") with
+  [`access_denied`](assert:delegation-lookup.resolver.denial "facts.denied_error") and the consent URL as `error_uri`. The policy does not run, and nothing reaches the tool server. `example:delegation-lookup.resolver.denial`
 - **The policy.** The delegation covers the resource, but the policy denies the request. ExtProc
   answers [`403`](assert:delegation-lookup.resolver.policy-denies "facts.status") and
   [does not exchange a token](assert:delegation-lookup.resolver.policy-denies "facts.exchange_count == 0"). `example:delegation-lookup.resolver.policy-denies`
@@ -275,7 +284,8 @@ token or another resource always causes a new evaluation. `example:delegation-lo
 
 This limit is independent of the exchanged token. Alice revokes her grant while ExtProc still
 holds a valid token for her. When the permit's time is over, ExtProc asks the broker again, gets
-the denial, and answers `403` with the consent URL. `example:delegation-lookup.resolver.revocation`
+the denial, and answers
+[`403`](assert:delegation-lookup.resolver.revocation "facts.denied_status") with the consent URL. `example:delegation-lookup.resolver.revocation`
 
 Three more rules keep the input honest:
 
@@ -283,8 +293,10 @@ Three more rules keep the input honest:
   passes at once. A request with a body can stay blocked for a few seconds more, because the
   token exchange has its own short wait after a refusal. `example:delegation-lookup.resolver.denial-not-cached`
 - ExtProc never falls back to an old permit. When the permit's time is over and the broker does
-  not answer, ExtProc returns `503` with `service_unavailable` and the description
-  `grant context unavailable`. The policy does not run. `example:delegation-lookup.resolver.broker-unavailable`
+  not answer, ExtProc returns
+  [`503`](assert:delegation-lookup.resolver.broker-unavailable "facts.unavailable_status") with
+  [`service_unavailable`](assert:delegation-lookup.resolver.broker-unavailable "facts.unavailable_body.error") and the description
+  [`grant context unavailable`](assert:delegation-lookup.resolver.broker-unavailable "facts.unavailable_body.error_description"). The policy does not run. `example:delegation-lookup.resolver.broker-unavailable`
 - A changed grant ends the reuse of an exchanged token. Alice narrows her grant and connects the
   Repository API again with `read:repo` only. On the first request after the permit's time is
   over, ExtProc exchanges once more and forwards the new token. When that exchange fails, it
@@ -312,7 +324,7 @@ The values shown are the defaults, except `enabled`, which defaults to
 The settings are checked only when the resolver is on. Both durations must be positive. The PDP
 identifier must be an absolute `https` URL without user information, query, or fragment; plain
 `http` needs `oauth2.tls.allow_http`. An identifier with a path, such as
-`https://example.com/broker`, is kept as written. `example:delegation-lookup.rollout.validation`
+[`https://example.com/broker`](assert:delegation-lookup.rollout.validation "facts.path_prefixed_pdp"), is kept as written. `example:delegation-lookup.rollout.validation`
 
 At startup ExtProc must find the broker it expects, before it accepts a single request:
 
