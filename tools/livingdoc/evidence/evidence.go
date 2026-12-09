@@ -141,7 +141,7 @@ func ForTest(t testing.TB, id string) {
 	})
 }
 
-// Fact records value under name for the examples that ForTest bound to the test,
+// Fact records value under name for the examples that ForTest bound to the test or to a parent test,
 // and returns value. In a test that binds no example it only returns value, so
 // that a table test can bind one of its cases. Pass the result straight to the assertion that checks it,
 // so that a page can only state a value that the test asserts:
@@ -152,10 +152,8 @@ func Fact[T any](t testing.TB, name string, value T) T {
 	if os.Getenv(EvidenceDirEnv) == "" {
 		return value
 	}
-	recorded.mu.Lock()
-	facts, bound := recorded.byTest[t.Name()]
-	recorded.mu.Unlock()
-	if !bound {
+	facts := boundFacts(t.Name())
+	if facts == nil {
 		return value
 	}
 	if err := facts.Add(name, value); err != nil {
@@ -168,6 +166,21 @@ var recorded = struct {
 	mu     sync.Mutex
 	byTest map[string]*Facts
 }{byTest: map[string]*Facts{}}
+
+func boundFacts(test string) *Facts {
+	recorded.mu.Lock()
+	defer recorded.mu.Unlock()
+	for {
+		if facts, bound := recorded.byTest[test]; bound {
+			return facts
+		}
+		parent := strings.LastIndex(test, "/")
+		if parent < 0 {
+			return nil
+		}
+		test = test[:parent]
+	}
+}
 
 func factsOf(test string) *Facts {
 	recorded.mu.Lock()

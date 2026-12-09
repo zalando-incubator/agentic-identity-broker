@@ -149,3 +149,20 @@ func TestFact_DoesNothingWithoutEvidenceDirectory(t *testing.T) {
 		t.Errorf("value %v, errors %v", got, spy.errors)
 	}
 }
+
+func TestFact_InASubtestBelongsToTheExamplesOfTheParentTest(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(EvidenceDirEnv, dir)
+	t.Run("parent", func(t *testing.T) {
+		ForTest(t, "tokens.refresh")
+		t.Run("case", func(t *testing.T) {
+			t.Run("nested", func(t *testing.T) {
+				Fact(t, "status", 400)
+			})
+		})
+	})
+	records, err := ReadDir(dir)
+	if err != nil || len(records) != 1 || records[0].Facts["status"] != float64(400) {
+		t.Fatalf("records: %+v %v", records, err)
+	}
+}
