@@ -161,6 +161,13 @@ func ServiceView(effective []EffectiveCapability, defs Definitions) []ServiceReq
 	return view
 }
 
+// SetServiceView derives the services a permission set's capabilities need, as ServiceView does
+// for every set entry with the set's requirement types. The Admin API renders it as the
+// deprecated permission-set service_scopes.
+func SetServiceView(set *storage.PermissionSet, defs Definitions) []ServiceRequirement {
+	return ServiceView(Effective(set, storage.AgentPermissionSetEntry{}), defs)
+}
+
 // IncludedServices returns the union of the services of the granted capabilities, in
 // first-seen order (FR-015). Capabilities without a definition contribute nothing.
 func IncludedServices(grantedIDs []id.CapabilityID, defs Definitions) []id.ServiceID {

@@ -205,7 +205,20 @@ func newPermissionSetsHandlerWithAgents(mockRepo *MockPermissionSetRepository, g
 	svc := permissionset.NewPermissionSetService(mockRepo, grantRepo, logger).WithCapabilities(permissionSetCapabilities.service, agents)
 	return NewPermissionSetsHandler(svc, providerScopeValidatorFunc(func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 		return &model.ThirdpartyOAuth2ProviderEntity{Scopes: []model.OAuthScope{{ScopeValue: "read"}}}, nil
-	}), logger).WithCapabilities(permissionSetCapabilities.service)
+	}), logger).WithCapabilities(permissionSetCapabilities.service).WithServices(permissionSetServiceReferences{})
+}
+
+// permissionSetServiceReferences gives serviceA the canonical ID "repositories"; serviceB has none.
+type permissionSetServiceReferences struct{ canonicalServiceReferences }
+
+func (permissionSetServiceReferences) CanonicalIDs(_ context.Context, ids []id.ServiceID) (map[id.ServiceID]string, error) {
+	canonical := map[id.ServiceID]string{}
+	for _, serviceID := range ids {
+		if serviceID == permissionSetCapabilities.serviceA {
+			canonical[serviceID] = "repositories"
+		}
+	}
+	return canonical, nil
 }
 
 func withURLParam(req *http.Request, key, value string) *http.Request {
@@ -301,8 +314,7 @@ func TestPermissionSetsHandler_Create(t *testing.T) {
 	}{
 		{name: "empty capabilities", body: `{"name":"Set","description":"Set","capabilities":[]}`, message: "capabilities"},
 		{name: "missing capabilities", body: `{"name":"Set","description":"Set"}`, message: "capabilities"},
-		{name: "service_scopes member", body: `{"name":"Set","description":"Set","capabilities":[{"capability_id":"repo-read","requirement_type":"optional"}],"service_scopes":[]}`, message: "service_scopes"},
-		{name: "service_scopes member without capabilities", body: `{"name":"Set","description":"Set","service_scopes":[{"service_id":"` + permissionSetCapabilities.serviceA.String() + `","scopes":["read"],"requirement_type":"optional"}]}`, message: "service_scopes"},
+		{name: "service_scopes without capabilities", body: `{"name":"Set","description":"Set","service_scopes":[{"service_id":"` + permissionSetCapabilities.serviceA.String() + `","scopes":["read"],"requirement_type":"optional"}]}`, message: "capabilities"},
 		{name: "unknown canonical capability", body: `{"name":"Set","description":"Set","capabilities":[{"capability_id":"missing-capability","requirement_type":"optional"}]}`, message: "missing-capability"},
 		{name: "unknown capability UUID", body: `{"name":"Set","description":"Set","capabilities":[{"capability_id":"` + id.NewCapabilityID().String() + `","requirement_type":"optional"}]}`, message: "does not exist"},
 		{name: "missing capability_id", body: `{"name":"Set","description":"Set","capabilities":[{"requirement_type":"optional"}]}`, message: "capability_id"},
@@ -380,7 +392,7 @@ func TestPermissionSetsHandler_Get(t *testing.T) {
 		assert.Contains(t, w.Header().Values("Vary"), "Prefer")
 	})
 
-	t.Run("response carries no service_scopes member", func(t *testing.T) {
+	t.Run("response carries the deprecated service_scopes derived from the capabilities", func(t *testing.T) {
 		mockRepo := new(MockPermissionSetRepository)
 		handler := newPermissionSetsHandlerForTest(mockRepo, logger)
 		mockRepo.On("Get", mock.Anything, psID).Return(ps, nil)
@@ -389,10 +401,30 @@ func TestPermissionSetsHandler_Get(t *testing.T) {
 		handler.Get(w, withURLParam(httptest.NewRequest(http.MethodGet, "/api/permission-sets/"+psID.String(), nil), "id", psID.String()))
 
 		require.Equal(t, http.StatusOK, w.Code)
-		var raw map[string]json.RawMessage
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
-		assert.NotContains(t, raw, "service_scopes")
-		assert.Contains(t, raw, "capabilities")
+		var resp PermissionSetResponse
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		assert.Equal(t, []ServiceScopeResponse{
+			{ServiceID: permissionSetCapabilities.serviceA.String(), Scopes: []string{"repo:read", "repo:write"}, RequirementType: "mandatory"},
+			{ServiceID: permissionSetCapabilities.serviceB.String(), Scopes: []string{"deploy"}, RequirementType: "optional"},
+		}, resp.ServiceScopes)
+	})
+
+	t.Run("Prefer reference-id=canonical renders service_scopes service canonical IDs", func(t *testing.T) {
+		mockRepo := new(MockPermissionSetRepository)
+		handler := newPermissionSetsHandlerForTest(mockRepo, logger)
+		mockRepo.On("Get", mock.Anything, psID).Return(ps, nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/permission-sets/"+psID.String(), nil)
+		req.Header.Set("Prefer", "reference-id=canonical")
+
+		w := httptest.NewRecorder()
+		handler.Get(w, withURLParam(req, "id", psID.String()))
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp PermissionSetResponse
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		require.Len(t, resp.ServiceScopes, 2)
+		assert.Equal(t, "repositories", resp.ServiceScopes[0].ServiceID)
+		assert.Equal(t, permissionSetCapabilities.serviceB.String(), resp.ServiceScopes[1].ServiceID, "a service without a canonical ID keeps its UUID")
 	})
 
 	t.Run("not found returns 404", func(t *testing.T) {
@@ -514,6 +546,24 @@ func TestPermissionSetsHandler_Update(t *testing.T) {
 		mockRepo.AssertExpectations(t)
 	})
 
+	t.Run("service_scopes in the body is ignored", func(t *testing.T) {
+		mockRepo := new(MockPermissionSetRepository)
+		handler := newPermissionSetsHandlerForTest(mockRepo, logger)
+		mockRepo.On("Get", mock.Anything, psID).Return(existing(), nil)
+		mockRepo.On("Update", mock.Anything, mock.MatchedBy(func(ps *storage.PermissionSet) bool {
+			return assert.ObjectsAreEqual([]storage.CapabilityEntry{capabilityEntry(read, storage.RequirementTypeOptional)}, ps.Capabilities)
+		}), mock.Anything).Return(nil)
+
+		w := httptest.NewRecorder()
+		handler.Update(w, updateRequest(`{"name":"Set","description":"Set","capabilities":[{"capability_id":"repo-read","requirement_type":"optional"}],"service_scopes":[{"service_id":"`+permissionSetCapabilities.serviceB.String()+`","scopes":["deploy"],"requirement_type":"mandatory"}]}`))
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp PermissionSetResponse
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		assert.Equal(t, []ServiceScopeResponse{{ServiceID: permissionSetCapabilities.serviceA.String(), Scopes: []string{"repo:read"}, RequirementType: "optional"}}, resp.ServiceScopes)
+		mockRepo.AssertExpectations(t)
+	})
+
 	t.Run("name conflict returns 409", func(t *testing.T) {
 		mockRepo := new(MockPermissionSetRepository)
 		handler := newPermissionSetsHandlerForTest(mockRepo, logger)
@@ -602,7 +652,6 @@ func TestPermissionSetsHandler_Update(t *testing.T) {
 		name string
 		body string
 	}{
-		{name: "service_scopes member", body: `{"name":"Set","description":"Set","capabilities":[{"capability_id":"repo-read","requirement_type":"optional"}],"service_scopes":[]}`},
 		{name: "empty capabilities", body: `{"name":"Set","description":"Set","capabilities":[]}`},
 		{name: "unknown capability", body: `{"name":"Set","description":"Set","capabilities":[{"capability_id":"missing-capability","requirement_type":"optional"}]}`},
 	} {

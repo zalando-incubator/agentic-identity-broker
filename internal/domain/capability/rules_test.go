@@ -140,6 +140,16 @@ func TestServiceView(t *testing.T) {
 	})
 }
 
+func TestSetServiceView(t *testing.T) {
+	f := newFixture()
+	ps := set(entry(f.post, optional), entry(f.edit, mandatory))
+	assert.Equal(t, []ServiceRequirement{
+		{ServiceID: f.google, Scopes: []string{"calendar.readonly", "calendar.events"}, RequirementType: mandatory},
+		{ServiceID: f.slack, Scopes: []string{"chat:write"}, RequirementType: optional},
+	}, SetServiceView(ps, f.defs), "every set entry counts, with the set's own requirement types")
+	assert.Empty(t, SetServiceView(set(entry(f.view, mandatory)), Definitions{}), "a capability without a definition contributes nothing")
+}
+
 func TestIncludedServices(t *testing.T) {
 	f := newFixture()
 	assert.Equal(t, []id.ServiceID{f.google, f.slack}, IncludedServices([]id.CapabilityID{f.view.ID, f.post.ID, f.edit.ID}, f.defs))

@@ -999,8 +999,9 @@ Update administrative consumers:
 
 1. Create capability groups with `/api/capability-groups` before the permission sets that use
    them.
-2. Send `capabilities` instead of `service_scopes` in permission-set requests, and read
-   `capabilities` in responses. A request that still sends `service_scopes` returns **400**.
+2. Send `capabilities` in permission-set requests; a request without it returns **400**. Read
+   `capabilities` in responses. Responses still carry `service_scopes`, derived from the
+   capabilities, but it is deprecated and read-only: the broker ignores it in requests.
 3. Expect **409** when a permission-set update would make a declaring agent invalid, and when a
    capability that a set includes would be removed.
 
