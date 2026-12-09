@@ -16,6 +16,6 @@ func TestFacts(t *testing.T) {
 	require.Equal(t, 400, evidence.Fact(t, name, status)) // want livingdoclint `fact-name: the name of a fact must be a string literal`
 	require.Equal(t, 400, recorded)
 	t.Run("unbound", func(t *testing.T) {
-		require.Equal(t, 400, evidence.Fact(t, "status", status)) // want livingdoclint `fact-bound: call evidence\.ForTest in the function that records a fact`
+		require.Equal(t, 400, evidence.Fact(t, "status", status)) // want livingdoclint `fact-bound: call evidence\.ForTest in the test that records a fact`
 	})
 }

@@ -58,7 +58,7 @@ func run(pass *analysis.Pass) (any, error) {
 			pass.Reportf(call.Pos(), "fact-asserted: pass the result of Fact straight to an assertion, so that a page states only a value that the test checks")
 		}
 		if kind == goFact && !boundInFunction(pass, stack) {
-			pass.Reportf(call.Pos(), "fact-bound: call evidence.ForTest in the function that records a fact")
+			pass.Reportf(call.Pos(), "fact-bound: call evidence.ForTest in the test that records a fact, or t.Helper in a helper that a bound test calls")
 		}
 		return true
 	})
@@ -144,27 +144,32 @@ func asserted(pass *analysis.Pass, call *ast.CallExpr, stack []ast.Node) bool {
 }
 
 func boundInFunction(pass *analysis.Pass, stack []ast.Node) bool {
-	var body *ast.BlockStmt
-	for i := len(stack) - 1; i >= 0 && body == nil; i-- {
+	for i := len(stack) - 1; i >= 0; i-- {
+		var body *ast.BlockStmt
 		switch function := stack[i].(type) {
 		case *ast.FuncLit:
 			body = function.Body
 		case *ast.FuncDecl:
 			body = function.Body
 		}
+		if body != nil && callsForTest(pass, body) {
+			return true
+		}
 	}
-	if body == nil {
-		return false
-	}
+	return false
+}
+
+func callsForTest(pass *analysis.Pass, body *ast.BlockStmt) bool {
 	bound := false
 	ast.Inspect(body, func(node ast.Node) bool {
 		if _, nested := node.(*ast.FuncLit); nested {
 			return false
 		}
 		if call, ok := node.(*ast.CallExpr); ok {
-			if callee, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Func); ok && callee.Pkg() != nil &&
-				callee.Name() == "ForTest" && callee.Pkg().Path() == evidencePath {
-				bound = true
+			if callee, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Func); ok && callee.Pkg() != nil {
+				forTest := callee.Name() == "ForTest" && callee.Pkg().Path() == evidencePath
+				helper := callee.Name() == "Helper" && callee.Pkg().Path() == "testing"
+				bound = forTest || helper
 			}
 		}
 		return !bound

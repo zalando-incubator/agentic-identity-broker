@@ -35,10 +35,18 @@ func bad(t *testing.T, status int, name string) {
 	require.Equal(t, 400, evidence.Fact(t, statusName, status))    // want `fact-name: the name of a fact must be a string literal`
 	require.Equal(t, 400, evidence.Fact(t, "Status Code", status)) // want `fact-name: a fact name must be an identifier such as error_code`
 	t.Run("sub", func(t *testing.T) {
-		require.Equal(t, 400, evidence.Fact(t, "status", status)) // want `fact-bound: call evidence.ForTest in the function that records a fact`
+		require.Equal(t, 400, evidence.Fact(t, "status", status))
 	})
 }
 
 func unbound(t *testing.T, status int) {
-	require.Equal(t, 400, evidence.Fact(t, "status", status)) // want `fact-bound: call evidence.ForTest in the function that records a fact`
+	require.Equal(t, 400, evidence.Fact(t, "status", status)) // want `fact-bound: call evidence.ForTest in the test that records a fact`
+	t.Run("sub", func(t *testing.T) {
+		require.Equal(t, 400, evidence.Fact(t, "status", status)) // want `fact-bound: call evidence.ForTest in the test that records a fact`
+	})
+}
+
+func helper(t *testing.T, status int) {
+	t.Helper()
+	require.Equal(t, 400, evidence.Fact(t, "status", status))
 }
