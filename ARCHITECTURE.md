@@ -1256,7 +1256,7 @@ Capability model (migrations `055`–`057`, [20261127-190555-capability-model](a
 - `capability_groups` owns `capabilities` (`ON DELETE CASCADE`). A capability's `canonical_id` is required and globally unique. `capability_service_scopes` holds one row per service of a capability, with its scopes as JSONB, `ON DELETE CASCADE` to the capability and `ON DELETE RESTRICT` to the service.
 - `permission_set_capabilities` replaces `permission_set_service_scopes`. It holds a set's ordered capability entries with their requirement type, `ON DELETE CASCADE` to the set and `ON DELETE RESTRICT` to the capability.
 - `agents.permission_sets[]` JSONB elements may carry `capabilities[]` (`{capability_id, requirement_type}`). `user_grants.granted_permission_sets[]` elements carry `granted_capability_ids[]` in place of `included_service_ids`.
-- The `user_grant_included_services` view derives each grant entry's included services from its granted capabilities. It is the only SQL form of that rule and stores nothing.
+- The `user_grant_included_services` view derives each grant entry's included services from its granted capabilities. It is the only SQL form of that rule and stores nothing. It has no `DISTINCT`, so PostgreSQL can apply a reader's principal filter inside it; readers deduplicate the rows themselves.
 
 Capability aggregate invariants:
 
@@ -1300,7 +1300,7 @@ Non-functional requirements remain in the [success criteria](specs/20261118-1259
 
 **End-User API 2.0.0 (issue #367)** replaces the published `1.2.0` contract on the existing `/oauth2/token` route. Human-category local impersonation now denies an active grant when browser consent prerequisites are not ready. Every human consent denial, including a missing or expired delegation that 1.x answered with `403 access_denied`, returns RFC 6749 `400 invalid_grant` with the consent `error_uri` and no `WWW-Authenticate` header. This changes a formerly successful issuance and an existing error code, so it is a breaking contract change, not an additive error. Existing 1.x clients must handle `invalid_grant` with `error_uri`, open the consent URI, and retry only after user action. Third-party token exchange and agent-subject issuance keep their established behavior. [20261120-145501-human-impersonation-consent-status](adrs/20261120-145501-human-impersonation-consent-status.md) records the approval and protocol boundary.
 
-**End-User API 2.2.0 (issue #579)** is additive. The AuthZEN permit's `GrantContext` gains the required member `granted_capabilities`, one `{id, canonical_id}` reference per granted capability, de-duplicated and sorted by `canonical_id`. Every other member, the denial codes and the token-exchange response are unchanged ([20261127-190555-capability-model](adrs/20261127-190555-capability-model.md)).
+**End-User API 2.3.0 (issue #579)** is additive. The AuthZEN permit's `GrantContext` gains the required member `granted_capabilities`, one `{id, canonical_id}` reference per granted capability, de-duplicated and sorted by `canonical_id`. Every other member, the denial codes and the token-exchange response are unchanged ([20261127-190555-capability-model](adrs/20261127-190555-capability-model.md)).
 
 **End-User API 2.1.0 (Feature 055)** adds the approved Feature 055 contract on top of `2.0.0`: virtual scopes, protected consent continuation, requested-service coverage and the additive service-session detail read. Changing the recovery `error_uri` target to the service page stays within its documented recovery purpose. [20261106-141214-service-session-recovery-return](adrs/20261106-141214-service-session-recovery-return.md) and [20261106-141214-virtual-service-scopes](adrs/20261106-141214-virtual-service-scopes.md) record those decisions.
 
@@ -1343,8 +1343,8 @@ the contract in the review of the PR that introduces it
 
 **Admin API 4.0.0 (issue #579)** replaces `3.3.0` on the existing routes without a compatibility
 route. It adds `/api/capability-groups` with nested capabilities, replaces permission-set
-`service_scopes` with required `capabilities[]` (a request that sends `service_scopes` returns
-`400`), and adds the optional `capabilities[]` to agent permission-set entries. Permission-set
+`service_scopes` with required `capabilities[]` (responses keep `service_scopes` as a deprecated,
+read-only field derived from the capabilities; writes ignore it), and adds the optional `capabilities[]` to agent permission-set entries. Permission-set
 `metadata` is unchanged; capability groups carry none. Migrations `055`–`057` convert stored sets and
 grants without broadening any grant
 ([20261127-190555-capability-model](adrs/20261127-190555-capability-model.md)).
@@ -1469,7 +1469,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261127-130441-object-labels-annotations.md](adrs/20261127-130441-object-labels-annotations.md) | Accepted | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts: strict decoding, reserved prefix, write semantics, migrations `051` and `052`, and no runtime effect. Extends ADR `047-unique-agent-external-id-reconcile` |
 | [20261202-083036-service-put-keeps-stored-client-secret.md](adrs/20261202-083036-service-put-keeps-stored-client-secret.md) | Accepted | Admin API `3.2.0` keeps an eligible stored client secret on PUT when the client ID, issuer, and resolved token endpoint stay the same. Partly supersedes `036-public-client-token-endpoint-auth` and `041-oauth2-client-secret-file-overrides` |
 | [20261204-153127-agent-label-token-claims.md](adrs/20261204-153127-agent-label-token-claims.md) | Accepted | Agent labels in local token-claims CEL, including impersonation targets; current-request snapshot, unchanged Admin write controls and value-free audits; partially supersedes `20261127-130441-object-labels-annotations` |
-| [20261127-190555-capability-model.md](adrs/20261127-190555-capability-model.md) | Accepted | Capability groups and capabilities composing permission sets, agent-entry tightening, explicit granted capability IDs, fail-closed exchange, required permit and OPA member `granted_capabilities` (partly supersedes `048-authzen-delegation-pip` §§ 4–5), migration `055`, Admin API `4.0.0`, End-User API `2.2.0`, gateway-only enforcement controls |
+| [20261127-190555-capability-model.md](adrs/20261127-190555-capability-model.md) | Accepted | Capability groups and capabilities composing permission sets, agent-entry tightening, explicit granted capability IDs, fail-closed exchange, required permit and OPA member `granted_capabilities` (partly supersedes `048-authzen-delegation-pip` §§ 4–5), migration `055`, Admin API `4.0.0`, End-User API `2.3.0`, gateway-only enforcement controls |
 | [20261118-125900-domain-events-as-typed-log-records.md](adrs/20261118-125900-domain-events-as-typed-log-records.md) | Accepted | Typed audit log records; policy-rendered post-commit ledger projection; append and retention only |
 | [20261202-115313-domain-event-references.md](adrs/20261202-115313-domain-event-references.md) | Accepted | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records` |
 | [20261121-061324-opa-impersonation-authorization.md](adrs/20261121-061324-opa-impersonation-authorization.md) | Accepted | OPA selectable per impersonation rule in one shared engine with broker-admitted revisions. Partly supersedes ADRs 009, 031, 034, and 045 for OPA rules only |

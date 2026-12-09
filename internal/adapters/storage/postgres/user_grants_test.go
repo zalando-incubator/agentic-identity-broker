@@ -777,6 +777,29 @@ func TestUserGrantRepositoryCapabilityReferences(t *testing.T) {
 		assert.Equal(t, []storage.GrantedPermissionSetEntry{entry}, stored.GrantedPermissionSets)
 	})
 
+	t.Run("service queries count an agent once when granted capabilities share a service", func(t *testing.T) {
+		principal := id.Principal("capability-shared-service@example.com")
+		serviceID := id.NewServiceID()
+		ensureTestService(t, adapter, serviceID)
+		psID := id.NewPermissionSetID()
+		seedPermissionSet(t, adapter, psID)
+		group := &storage.CapabilityGroup{Name: "Shared " + psID.String(), Description: "Two capabilities on one service", Capabilities: []storage.Capability{
+			{CanonicalID: "shared-read-" + psID.String(), Name: "Read", Description: "Read", ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: serviceID, Scopes: []string{"read"}}}},
+			{CanonicalID: "shared-write-" + psID.String(), Name: "Write", Description: "Write", ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: serviceID, Scopes: []string{"write"}}}},
+		}}
+		require.NoError(t, NewCapabilityRepository(adapter).Create(ctx, group))
+		entry := storage.GrantedPermissionSetEntry{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{group.Capabilities[0].ID, group.Capabilities[1].ID}}
+		agent := createUserGrantTestAgent(t, agentRepo, "capability-shared-service")
+		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principal, agent.ID, entry)))
+
+		agentIDs, err := grantRepo.ListByPrincipalAndServiceID(ctx, principal, serviceID)
+		require.NoError(t, err)
+		assert.Equal(t, []id.AgentID{agent.ID}, agentIDs)
+		count, err := grantRepo.CountAgentsByPrincipalAndServiceID(ctx, principal, serviceID)
+		require.NoError(t, err)
+		assert.Equal(t, 1, count)
+	})
+
 	t.Run("service queries include only services of granted capabilities", func(t *testing.T) {
 		principal := id.Principal("capability-services@example.com")
 		includedServiceID, excludedServiceID := id.NewServiceID(), id.NewServiceID()

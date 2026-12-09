@@ -176,7 +176,7 @@ The grant read model's `granted_permission_sets` map is derived as the union of 
 
 ## R12. End-user API version
 
-**Decision**: End-user API `2.1.0` → `2.2.0`. The only change is the additive required member `GrantContext.granted_capabilities`.
+**Decision**: End-user API `2.2.0` → `2.3.0`. The only change is the additive required member `GrantContext.granted_capabilities`.
 
 **Rationale**: A new response member is additive under ARCHITECTURE.md § 5, and ADR `048-authzen-delegation-pip` consumers ignore unknown members. Feature 054's `1.2.0` → `1.3.0` bump is the precedent.
 

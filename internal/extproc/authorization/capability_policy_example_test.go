@@ -21,5 +21,5 @@ func TestCapabilityToolMapExamplePolicy(t *testing.T) {
 		require.False(t, result.Fail, "%s failed", result.Name)
 		passed++
 	}
-	require.Equal(t, 6, passed)
+	require.Equal(t, 9, passed)
 }

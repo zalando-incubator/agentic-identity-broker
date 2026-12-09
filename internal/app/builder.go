@@ -1142,7 +1142,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		ServiceAccounts: admin.NewServiceAccountsHandler(
 			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, b.logger),
 			app.ProviderService, b.logger),
-		PermissionSets:   admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger).WithCapabilities(app.CapabilityService),
+		PermissionSets:   admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger).WithCapabilities(app.CapabilityService).WithServices(app.ProviderService),
 		CapabilityGroups: admin.NewCapabilityGroupsHandler(app.CapabilityService, app.ProviderService, b.logger),
 		CIMDClientKeys:   admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
 	}

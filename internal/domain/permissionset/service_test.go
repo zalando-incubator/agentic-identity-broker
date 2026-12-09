@@ -857,6 +857,12 @@ func (f fr021Fixture) withMandatory(capabilityID id.CapabilityID) *storage.Permi
 	return updated
 }
 
+func (f fr021Fixture) describedAs(description string) *storage.PermissionSet {
+	updated := f.set.Copy()
+	updated.Description = description
+	return updated
+}
+
 func (f fr021Fixture) repo(writes *int, gotExpected *[]storage.AgentReference) *mockPermissionSetRepository {
 	sets := map[id.PermissionSetID]*storage.PermissionSet{f.set.ID: f.set, f.other.ID: f.other, f.alsoA.ID: f.alsoA}
 	return &mockPermissionSetRepository{
@@ -934,6 +940,13 @@ func TestUpdateRejectsChangesThatInvalidateDeclaringAgents(t *testing.T) {
 			), f.serviceA),
 			updated: f.without(f.capA),
 		},
+		{
+			name:   "uncovers a requirement while another one was already uncovered",
+			reason: "service requirements no capability covers: [" + f.serviceB.String() + "]",
+			agent: requires(agentDeclaring(storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional}),
+				f.serviceB, id.MustParseServiceID("0e000000-0000-4000-8000-00000000000d")),
+			updated: f.without(f.capB),
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writes := 0
@@ -983,6 +996,20 @@ func TestUpdateAllowsChangesThatKeepDeclaringAgentsValid(t *testing.T) {
 			name:    "drops a capability whose service another capability still covers",
 			agent:   requires(agentDeclaring(storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional}), f.serviceA),
 			updated: f.without(f.capB),
+		},
+		{
+			name: "keeps an agent whose mandatory set consent could already not grant",
+			agent: requires(agentDeclaring(
+				storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeMandatory},
+				storage.AgentPermissionSetEntry{PermissionSetID: f.other.ID, RequirementType: storage.RequirementTypeOptional},
+			), f.serviceC),
+			updated: f.describedAs("Only the description changes"),
+		},
+		{
+			name: "keeps an agent whose service requirement no capability already covered",
+			agent: requires(agentDeclaring(storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional}),
+				f.serviceA, id.MustParseServiceID("0e000000-0000-4000-8000-00000000000d")),
+			updated: f.describedAs("Only the description changes"),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

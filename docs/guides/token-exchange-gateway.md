@@ -311,8 +311,10 @@ allow contains {"action": "allow", "reason": "grant holds the tool's capability"
 ```
 
 A tool that is not in the map, or whose capability the grant does not hold, is denied before it
-reaches the MCP server. Requests that are not tool calls, such as `initialize` and `tools/list`,
-are allowed. With grant-context mode disabled, the input has no `granted_capabilities`, so the
+reaches the MCP server. Without a capability, the policy allows only the MCP lifecycle and
+discovery methods (`initialize`, `notifications/initialized`, `ping` and `tools/list`) and the
+`GET` session stream. Every other MCP method, such as `resources/read` or `prompts/get`, is
+denied. With grant-context mode disabled, the input has no `granted_capabilities`, so the
 sample policy denies every mapped tool. Upgrade the broker before ExtProc: ExtProc rejects a
 permit without `granted_capabilities` with `503`.
 

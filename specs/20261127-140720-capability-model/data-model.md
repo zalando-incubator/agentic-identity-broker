@@ -204,7 +204,7 @@ CREATE INDEX idx_permission_set_capabilities_capability ON permission_set_capabi
 CREATE INDEX idx_capability_service_scopes_service ON capability_service_scopes (service_id);
 
 CREATE VIEW user_grant_included_services (grant_id, permission_set_id, service_id) AS
-    SELECT DISTINCT ug.id, (entry ->> 'permission_set_id')::uuid, css.service_id
+    SELECT ug.id, (entry ->> 'permission_set_id')::uuid, css.service_id
     FROM user_grants ug
     CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
     CROSS JOIN LATERAL jsonb_array_elements_text(entry -> 'granted_capability_ids') AS cap(capability_id)
@@ -212,6 +212,8 @@ CREATE VIEW user_grant_included_services (grant_id, permission_set_id, service_i
 
 DROP TABLE permission_set_service_scopes;
 ```
+
+The view repeats a row when two granted capabilities of one entry need the same service. It has no `DISTINCT`, so PostgreSQL inlines it and applies a reader's principal filter first; its readers deduplicate with `COUNT(DISTINCT …)`, `SELECT DISTINCT` or `EXISTS`.
 
 The view is the only SQL form of the derived-included-services rule (FR-015). It holds no data of its own.
 
