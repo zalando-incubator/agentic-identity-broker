@@ -14,6 +14,7 @@ func TestImpersonationPolicyInputRendersOnlyARedactedConstant(t *testing.T) {
 	populated := ImpersonationPolicyInput{
 		"context": map[string]any{
 			"subject_token": map[string]any{"sub": marker, "email": marker + "@example.com"},
+			"agent":         map[string]any{"labels": map[string]any{marker: marker}},
 		},
 		"attributes": map[string]any{"request": map[string]any{"http": map[string]any{"headers": map[string]any{"x-tenant": marker}}}},
 	}

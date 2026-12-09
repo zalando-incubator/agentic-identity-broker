@@ -1006,7 +1006,7 @@ func TestImpersonateWithAnOPARule(t *testing.T) {
 		assert.Equal(t, "broker.example.com", http["host"])
 		assert.Equal(t, "https", http["scheme"])
 		context := input["context"].(map[string]any)
-		assert.Equal(t, map[string]any{"id": h.target.Agent.ID.String(), "canonical_id": "inventory-assistant", "external_id": "inventory-agent"}, context["agent"])
+		assert.Equal(t, map[string]any{"id": h.target.Agent.ID.String(), "canonical_id": "inventory-assistant", "external_id": "inventory-agent", "labels": map[string]any{}}, context["agent"])
 		assert.Equal(t, "read", context["request"].(map[string]any)["scope"])
 		assert.NotContains(t, input["parsed_body"], "subject_token")
 	})
