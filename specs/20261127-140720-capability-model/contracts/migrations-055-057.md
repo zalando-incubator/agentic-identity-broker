@@ -14,6 +14,8 @@ The upgrade is split into three migrations so that it lands with the stacked pul
 
 Because `056` checks the grant guard first, an upgrade that would abort stops at `055` with no permission set converted.
 
+`056` and `057` set `lock_timeout` to five seconds in both directions. A pod of the previous version that still reads `permission_set_service_scopes` or holds a grant row then makes the migration give up instead of queueing every later reader of those tables behind it. The migration changes nothing, and a retry after the pod's transaction ends succeeds.
+
 ## Up
 
 1. **Create tables**: Create the four tables and indexes from data-model.md. `permission_set_service_scopes` stays in place until step 6.
@@ -88,6 +90,7 @@ These tests follow the pattern of `TestMigration040CredentialSourceLegacyBackfil
 | `TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition` | Seed a grant that includes a service the set lacks. Assert that `up` fails in `056`, the version is `055` and not dirty after `Force`, no set is converted, and the grants are unchanged |
 | `TestCapabilityMigrationsAbortsOnPartlyCoveredGrantService` | Up to `056`, then make the GitHub capability also need Slack. Assert that `up` fails in `057` without naming a principal and leaves the grants unchanged |
 | `TestCapabilityMigrationsDownAllowsCapabilitiesTheAgentEntryExcludes` | Up to `057`, add a second GitHub capability that the agent entry's capability list omits. Assert that `057` down succeeds |
+| `TestCapabilityMigration056GivesUpOnOldPodLock` | Up to `055`, hold a read of `permission_set_service_scopes` in another transaction, then run `up` to `056`. Assert a lock-timeout error instead of a wait, no `permission_set_capabilities` table, and a successful retry after `Force` to `055` |
 | `TestCapabilityMigrationsDownRestoresPreUpgradeShape` (DB-005) | Run up to `057`, then down to `053`, then compare `permission_set_service_scopes` and the grant JSON to the pre-upgrade snapshot. Then run up again and compare to the first up (same canonical IDs) |
 | `TestCapabilityMigrationsDownRefusesUnrepresentableData` (DB-005) | One sub-test per down guard. The grant guards refuse `057` down; each set guard refuses `056` down after `057` down. A second capability for a service that a grant holds only one of is refused by `057` down, because rolling back would grant it. Assert that the refused migration leaves schema and data unchanged |
 
