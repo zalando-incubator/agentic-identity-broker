@@ -346,7 +346,14 @@ func TestCIMDClientKeysHandler_Remove(t *testing.T) {
 			require.Equal(t, http.StatusConflict, evidence.Fact(t, "delete_guard_status", w.Code))
 			var response ErrorResponse
 			require.NoError(t, json.NewDecoder(w.Body).Decode(&response))
-			assert.Equal(t, tc.wantError, response.Error)
+			switch tc.name {
+			case "last active key":
+				assert.Equal(t, tc.wantError, evidence.Fact(t, "last_key_error", response.Error))
+			case "current key":
+				assert.Equal(t, tc.wantError, evidence.Fact(t, "current_key_error", response.Error))
+			default:
+				assert.Equal(t, tc.wantError, response.Error)
+			}
 			assertCIMDKeyDisclosureFree(t, w.Body.String())
 			assertCIMDKeyLifecycleAudit(t, audit.String(), "operator@example.com", kid.String(), "remove", "rejected", "cimd.admin_client_key.remove_rejected")
 			keys.AssertExpectations(t)

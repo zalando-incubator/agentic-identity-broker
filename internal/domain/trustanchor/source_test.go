@@ -145,8 +145,6 @@ func TestResolveKeySetSourceStructuralRules(t *testing.T) {
 			switch {
 			case tc.name == "rule 4: relative jwks_file":
 				assert.Equal(t, tc.message, evidence.Fact(t, "relative_path_error", anchorErr.Error()))
-			case tc.name == "trust directory must be absolute":
-				assert.Equal(t, tc.message, evidence.Fact(t, "relative_trust_directory_error", anchorErr.Error()))
 			case tc.message != "":
 				assert.Equal(t, tc.message, anchorErr.Error())
 			}

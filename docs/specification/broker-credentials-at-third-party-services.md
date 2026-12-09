@@ -264,7 +264,7 @@ a key that signs client assertions. `example:broker-credentials-at-third-party-s
 Every key is an [ES256](assert:broker-credentials-at-third-party-services.cimd.es256-only "response.body.items.all(k, k.algorithm == 'ES256') where request.method == 'GET' && request.path == '/api/cimd-client-keys'") key. A request for another algorithm, such as [RS256](assert:broker-credentials-at-third-party-services.cimd.es256-only "request.body.algorithm where request.method == 'POST'"), receives
 [`400`](assert:broker-credentials-at-third-party-services.cimd.es256-only "response.status where request.method == 'POST'") Bad Request and adds no key. `example:broker-credentials-at-third-party-services.cimd.es256-only`
 The operator cannot delete the key that signs now, or the last key. The broker answers
-[`409`](assert:broker-credentials-at-third-party-services.cimd.key-delete-guards "facts.delete_guard_status") Conflict with the error `current_key` or `last_key`, and the key stays. `example:broker-credentials-at-third-party-services.cimd.key-delete-guards`
+[`409`](assert:broker-credentials-at-third-party-services.cimd.key-delete-guards "facts.delete_guard_status") Conflict with the error [`current_key`](assert:broker-credentials-at-third-party-services.cimd.key-delete-guards "facts.current_key_error") or [`last_key`](assert:broker-credentials-at-third-party-services.cimd.key-delete-guards "facts.last_key_error"), and the key stays. `example:broker-credentials-at-third-party-services.cimd.key-delete-guards`
 
 Rotation is the operator's decision, and it has two steps so that a provider with a cached key
 set keeps working:

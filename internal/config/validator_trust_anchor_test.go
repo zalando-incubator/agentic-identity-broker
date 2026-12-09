@@ -25,7 +25,7 @@ func requireConfigError(t *testing.T, err error, field, value, expected string) 
 	require.ErrorAs(t, err, &configErr, "expected *ConfigError, got %T: %v", err, err)
 	assert.Equal(t, field, configErr.Field)
 	assert.Equal(t, value, configErr.Value)
-	assert.Equal(t, expected, configErr.Expected)
+	assert.Equal(t, expected, evidence.Fact(t, "config_error_expected", configErr.Expected))
 	assert.NotContains(t, err.Error(), trustAnchorTestKeySet)
 	assert.NotContains(t, err.Error(), "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU")
 }

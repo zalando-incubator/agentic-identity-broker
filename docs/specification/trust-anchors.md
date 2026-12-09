@@ -284,7 +284,7 @@ can read, such as a credential. The broker therefore refuses to start in each of
   [`jwks_file "trust/a.json" must be an absolute path`](assert:trust-anchors.trust-directory.relative-path "facts.relative_path_error.replace('token_exchange.client_assertion: ', '')"). `example:trust-anchors.trust-directory.relative-path`
 - `security.trust_material_dir` is relative or is `/`. A Trust Directory of `/` would allow
   every file again. The error says that the setting must be an
-  [`absolute path to an existing directory other than /`](assert:trust-anchors.trust-directory.relative-path "facts.relative_trust_directory_error.endsWith(' must be an absolute path to an existing directory other than /')"). `example:trust-anchors.trust-directory.root`
+  [`absolute path to an existing directory other than /`](assert:trust-anchors.trust-directory.root "facts.config_error_expected"). `example:trust-anchors.trust-directory.root`
 
 The broker does not open a path outside the Trust Directory to find out what it is. When
 `jwks_file` names a named pipe outside the Trust Directory, startup fails with the same
