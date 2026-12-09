@@ -1070,10 +1070,10 @@ func TestAgentsHandler_ClientURIsValidation(t *testing.T) {
 
 		handler.CreateAgent(w, req)
 
-		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, http.StatusBadRequest, evidence.Fact(t, "status_malformed_client_uri", w.Code))
 		var resp ErrorResponse
 		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
-		assert.Equal(t, "validation failed", resp.Error)
+		assert.Equal(t, "validation failed", evidence.Fact(t, "error_malformed_client_uri", resp.Error))
 		mockRepo.AssertNotCalled(t, "Create")
 	})
 
@@ -1100,10 +1100,10 @@ func TestAgentsHandler_ClientURIsValidation(t *testing.T) {
 
 		handler.CreateAgent(w, req)
 
-		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Equal(t, http.StatusConflict, evidence.Fact(t, "status_held_client_uri", w.Code))
 		var resp ErrorResponse
 		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
-		assert.Equal(t, "conflict", resp.Error)
+		assert.Equal(t, "conflict", evidence.Fact(t, "error_held_client_uri", resp.Error))
 		mockRepo.AssertExpectations(t)
 	})
 
@@ -1132,10 +1132,10 @@ func TestAgentsHandler_ClientURIsValidation(t *testing.T) {
 
 		handler.UpdateAgent(w, req)
 
-		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, http.StatusBadRequest, evidence.Fact(t, "status_malformed_client_uri", w.Code))
 		var resp ErrorResponse
 		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
-		assert.Equal(t, "validation failed", resp.Error)
+		assert.Equal(t, "validation failed", evidence.Fact(t, "error_malformed_client_uri", resp.Error))
 		mockRepo.AssertNotCalled(t, "Get")
 	})
 
@@ -1172,10 +1172,10 @@ func TestAgentsHandler_ClientURIsValidation(t *testing.T) {
 
 		handler.UpdateAgent(w, req)
 
-		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Equal(t, http.StatusConflict, evidence.Fact(t, "status_held_client_uri", w.Code))
 		var resp ErrorResponse
 		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
-		assert.Equal(t, "conflict", resp.Error)
+		assert.Equal(t, "conflict", evidence.Fact(t, "error_held_client_uri", resp.Error))
 		mockRepo.AssertExpectations(t)
 	})
 }

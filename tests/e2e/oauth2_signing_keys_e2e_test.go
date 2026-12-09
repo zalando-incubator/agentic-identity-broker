@@ -370,14 +370,14 @@ var _ = Describe("US5: Signing Key Management (local mode)", func() {
 		Expect(ok).To(BeTrue())
 
 		overlapToken := issueAccessToken(agent.ID.String(), clientSecret)
-		Expect(tokenKID(overlapToken)).To(Equal(firstKid))
+		Expect(fact("overlap_token_kid", tokenKID(overlapToken))).To(Equal(firstKid))
 		validateTokenWithJWKS(firstToken, overlapKeySet)
 		validateTokenWithJWKS(overlapToken, overlapKeySet)
 
 		promoteSigningKey(secondKid)
 
 		secondToken := issueAccessToken(agent.ID.String(), clientSecret)
-		Expect(tokenKID(secondToken)).To(Equal(secondKid))
+		Expect(fact("promoted_token_kid", tokenKID(secondToken))).To(Equal(secondKid))
 
 		keySet := fetchJWKS()
 		Expect(keySet.Len()).To(Equal(2))

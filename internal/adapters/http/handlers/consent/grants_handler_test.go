@@ -172,9 +172,7 @@ func TestCreateGrant_ValidUntilInPast(t *testing.T) {
 	handler.CreateGrant(rr, req)
 
 	// Verify response
-	if rr.Code != http.StatusBadRequest {
-		t.Errorf("expected status %d, got %d", http.StatusBadRequest, rr.Code)
-	}
+	assert.Equal(t, http.StatusBadRequest, evidence.Fact(t, "status", rr.Code))
 
 	var errResp ErrorResponse
 	if err := json.NewDecoder(rr.Body).Decode(&errResp); err != nil {
@@ -184,9 +182,7 @@ func TestCreateGrant_ValidUntilInPast(t *testing.T) {
 	if errResp.Error != "invalid request" {
 		t.Errorf("expected error 'invalid request', got '%s'", errResp.Error)
 	}
-	if errResp.Message != "valid_until must be in the future" {
-		t.Errorf("expected message about valid_until, got '%s'", errResp.Message)
-	}
+	assert.Equal(t, "valid_until must be in the future", evidence.Fact(t, "message", errResp.Message))
 }
 
 func TestToGrantResponse(t *testing.T) {

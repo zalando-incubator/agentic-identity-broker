@@ -360,10 +360,21 @@ func expectGrantContextDenied(resp *extprocv3.ProcessingResponse, consentURL str
 	Expect(body["error_uri"]).To(Equal(consentURL))
 }
 
+// expectGrantContextDeniedExample is expectGrantContextDenied for a scenario that carries an
+// example. It records the status and the error code as facts.
+func expectGrantContextDeniedExample(resp *extprocv3.ProcessingResponse, consentURL string) {
+	status, body := immediateJSON(resp)
+	Expect(fact("denied_status", status)).To(Equal(uint32(http.StatusForbidden)))
+	Expect(fact("denied_error", body["error"])).To(Equal("access_denied"))
+	Expect(body["error_description"]).To(HavePrefix("delegation denied: "))
+	Expect(body["error_uri"]).To(Equal(consentURL))
+}
+
+// Only a scenario that carries an example calls expectGrantContextUnavailable: it records facts.
 func expectGrantContextUnavailable(resp *extprocv3.ProcessingResponse) {
 	status, body := immediateJSON(resp)
-	Expect(status).To(Equal(uint32(http.StatusServiceUnavailable)))
-	Expect(body).To(Equal(map[string]string{"error": "service_unavailable", "error_description": "grant context unavailable"}))
+	Expect(fact("unavailable_status", status)).To(Equal(uint32(http.StatusServiceUnavailable)))
+	Expect(fact("unavailable_body", body)).To(Equal(map[string]string{"error": "service_unavailable", "error_description": "grant context unavailable"}))
 }
 
 var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func() {
@@ -479,8 +490,8 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 			Expect(j.broker.Storage.UserGrants().Delete(context.Background(), j.broker.Grant.ID)).To(Succeed())
 			headersResp, bodyResp := j.BodyCall(authzenRepoResource)
 			Expect(bodyResp).To(BeNil())
-			expectGrantContextDenied(headersResp, j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
-			expectGrantContextDenied(j.HeaderOnly(authzenRepoResource, nil), j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
+			expectGrantContextDeniedExample(headersResp, j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
+			expectGrantContextDeniedExample(j.HeaderOnly(authzenRepoResource, nil), j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
 		})
 
 		// Scenario US4 S6 from specs/055-incremental-service-authorization/spec.md
@@ -576,7 +587,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 				return extprochelpers.ExtractImmediateResponseStatus(headersResp)
 			}, 5*time.Second, 200*time.Millisecond).Should(Equal(uint32(http.StatusForbidden)))
 			Expect(bodyResp).To(BeNil())
-			expectGrantContextDenied(headersResp, j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
+			expectGrantContextDeniedExample(headersResp, j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
 			Expect(j.broker.EvaluationCount()).To(BeNumerically(">", evaluationsBeforeRevocation), "the denial comes from a new broker evaluation after the revocation")
 		})
 

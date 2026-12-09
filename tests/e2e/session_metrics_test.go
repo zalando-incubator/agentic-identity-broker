@@ -315,7 +315,7 @@ var _ = Describe("Session Metrics", func() {
 					for _, kv := range set.ToSlice() {
 						keys = append(keys, string(kv.Key))
 					}
-					Expect(keys).To(ConsistOf("service_id", "expiry", "refreshable"))
+					Expect(fact("attribute_keys", keys)).To(ConsistOf("service_id", "expiry", "refreshable"))
 				}
 			})
 		})
@@ -330,7 +330,7 @@ var _ = Describe("Session Metrics", func() {
 				boot()
 				Expect(sweepStatus(admin, fixtures.AdminPrincipal().String(), `{"lookahead_duration":"PT10M"}`)).To(Equal(http.StatusOK))
 				Expect(sweepStatus(admin, fixtures.AdminPrincipal().String(), `{"lookahead_duration":"PT10M","dry_run":true}`)).To(Equal(http.StatusOK))
-				Expect(sweepDurationCounts(reader)).To(Equal(map[string]uint64{"completed/false": 1, "completed/true": 1}))
+				Expect(fact("sweep_runs", sweepDurationCounts(reader))).To(Equal(map[string]uint64{"completed/false": 1, "completed/true": 1}))
 			})
 
 			// US3-S3 from specs/053-session-auto-refresh/spec.md
@@ -394,8 +394,8 @@ var _ = Describe("Session Metrics", func() {
 				seed(due, fixtures.ExpiredWithoutRefreshSession("norefresh@example.com", tickets, now))
 				boot()
 				Expect(sweepStatus(admin, fixtures.AdminPrincipal().String(), `{"lookahead_duration":"PT10M"}`)).To(Equal(http.StatusOK))
-				Expect(refreshCounts(reader, "oauth2session.sweep.refreshed")).To(Equal(map[string]int64{calendar.String() + "/": 1}))
-				Expect(refreshCounts(reader, "oauth2session.sweep.failed")).To(Equal(map[string]int64{tickets.String() + "/access_token_expired": 1}))
+				Expect(fact("sweep_refreshed", refreshCounts(reader, "oauth2session.sweep.refreshed"))).To(Equal(map[string]int64{calendar.String() + "/": 1}))
+				Expect(fact("sweep_failed", refreshCounts(reader, "oauth2session.sweep.failed"))).To(Equal(map[string]int64{tickets.String() + "/access_token_expired": 1}))
 			})
 
 			// US4-S3 from specs/053-session-auto-refresh/spec.md

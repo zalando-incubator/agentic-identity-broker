@@ -33,7 +33,8 @@ The operator chooses one of two methods for each server:
   Principal from its claims.
 
 The broker has no default for either method. A configuration that names neither a principal
-header nor a JWT block does not load. `example:end-user-authentication.configuration.method-required`
+header nor a JWT block
+[does not load](assert:end-user-authentication.configuration.method-required "facts.load_error.contains('at least one authentication method')"). `example:end-user-authentication.configuration.method-required`
 
 ## The Principal from a plain header
 
@@ -48,8 +49,8 @@ server:
         principal_header_name: X-Remote-User
 ```
 
-The proxy authenticates Alice and sends `X-Remote-User: alice@example.com`. The broker takes the
-value as the Principal of the request. `example:end-user-authentication.header.principal`
+The proxy authenticates Alice and sends `X-Remote-User: alice@example.com`. The broker
+[takes the value as the Principal](assert:end-user-authentication.header.principal "facts.principal_protected_route == 'alice@example.com'") of the request. `example:end-user-authentication.header.principal`
 
 The user's profile endpoint shows the result. With a plain header, the broker knows only the
 Principal, so [the display name is the Principal](assert:end-user-authentication.profile.plain-header "response.body.data.displayName == response.body.data.principal")
@@ -73,13 +74,14 @@ Content-Type: application/json
 The broker applies a few rules to the header value:
 
 - It removes leading and trailing spaces and tabs. Spaces inside the value stay. `example:end-user-authentication.header.trimmed`
-- A protected route answers `401 Unauthorized` when the header is missing, empty, or only
+- A protected route answers [`401`](assert:end-user-authentication.header.rejected "facts.status_no_principal") Unauthorized when the header is missing, empty, or only
   white space. `example:end-user-authentication.header.rejected`
-- A protected route answers `400 Bad Request` when the value is longer than 200 characters. `example:end-user-authentication.header.rejected`
+- A protected route answers [`400`](assert:end-user-authentication.header.rejected "facts.status_too_long") Bad Request when the value is longer than 200 characters. `example:end-user-authentication.header.rejected`
 - Only the configured header counts. When the operator names `X-Custom-User`, a request that
-  carries `X-Remote-User` or `Authorization` has no Principal. `example:end-user-authentication.header.configured-name`
+  carries `X-Remote-User` or `Authorization`
+  [has no Principal](assert:end-user-authentication.header.configured-name "facts.status_other_header == 401"). `example:end-user-authentication.header.configured-name`
 
-A route that does not require a user answers with or without a Principal. `example:end-user-authentication.header.principal`
+A route that does not require a user [answers](assert:end-user-authentication.header.principal "facts.status_public_route == 200") with or without a Principal. `example:end-user-authentication.header.principal`
 
 The broker trusts the header completely. The deployment must make sure that only the proxy can
 reach the broker and that the proxy removes any copy of the header that a client sends.
@@ -113,8 +115,11 @@ picture URL. The broker compiles each expression before it uses it. An expressio
 valid CEL gives an error that names its setting. `example:end-user-authentication.configuration.invalid-expression`
 
 The proxy sends `Authorization: Bearer …` with a JWT that it signed. The JWT has the subject
-`user@example.com`, the name `Jane Doe`, the email `jane@example.com`, and a picture. The broker
-verifies the signature and returns all four values: `example:end-user-authentication.profile.from-claims`
+[`user@example.com`](assert:end-user-authentication.profile.from-claims "response.body.data.principal"),
+the name [`Jane Doe`](assert:end-user-authentication.profile.from-claims "response.body.data.displayName"),
+the email [`jane@example.com`](assert:end-user-authentication.profile.from-claims "response.body.data.email"), and a picture.
+The broker verifies the signature and
+[returns all four values](assert:end-user-authentication.profile.from-claims "response.status == 200 && response.body.data.pictureUrl == 'https://example.com/jane.jpg'"): `example:end-user-authentication.profile.from-claims`
 
 ```http example="end-user-authentication.profile.from-claims"
 GET /api/me HTTP/1.1
@@ -183,8 +188,9 @@ The other checks give these answers:
 A signed JWT must also have an `exp` claim. The broker does not accept a correctly signed JWT
 without one. `example:end-user-authentication.jwt.no-expiry`
 
-A JWT that passes every check authenticates the request as the Principal that the expression
-yields. `example:end-user-authentication.jwt.signed`
+A JWT that passes every check
+[authenticates the request](assert:end-user-authentication.jwt.signed "response.status == 200 && response.body.data.principal == 'user@example.com'")
+as the Principal that the expression yields. `example:end-user-authentication.jwt.signed`
 
 ### No fallback to the plain header
 
@@ -193,7 +199,7 @@ a request carries a valid JWT for `jwt-user@example.com` and also `X-Remote-User
 plain-header-user@example.com`, the Principal is
 [`jwt-user@example.com`](assert:end-user-authentication.jwt.precedence "response.body.data.principal"). `example:end-user-authentication.jwt.precedence`
 
-When the JWT is absent, the broker does not read the plain header. It refuses the request: `example:end-user-authentication.jwt.no-fallback-absent`
+When the JWT is absent, the broker does not read the plain header. [It refuses the request](assert:end-user-authentication.jwt.no-fallback-absent "response.status == 401"): `example:end-user-authentication.jwt.no-fallback-absent`
 
 ```http example="end-user-authentication.jwt.no-fallback-absent"
 GET /api/me HTTP/1.1
@@ -234,8 +240,9 @@ server:
           email_expression: claims.email
 ```
 
-The mesh sends an unsigned JWT with the subject `user@example.com`, the preferred user name
-`testuser`, and an email claim. The broker reads the claims without a signature check: `example:end-user-authentication.jwt.unverified`
+The mesh sends an unsigned JWT with the subject
+[`user@example.com`](assert:end-user-authentication.jwt.unverified "response.body.data.principal"), the preferred user name
+[`testuser`](assert:end-user-authentication.jwt.unverified "response.body.data.displayName"), and an email claim. The broker reads the claims without a signature check: `example:end-user-authentication.jwt.unverified`
 
 ```http example="end-user-authentication.jwt.unverified"
 GET /api/me HTTP/1.1
@@ -272,17 +279,21 @@ header. The same deployment duty applies.
 ## Two servers, two configurations
 
 The end-user server and the admin server each have their own `authentication` block. They can
-name different principal headers, for example `X-User-Header` for users and `X-Admin-Header` for
-administrators. `example:end-user-authentication.configuration.per-server`
+name different principal headers, for example
+[`X-User-Header`](assert:end-user-authentication.configuration.per-server "facts.enduser_principal_header") for users and
+[`X-Admin-Header`](assert:end-user-authentication.configuration.per-server "facts.admin_principal_header") for administrators. `example:end-user-authentication.configuration.per-server`
 
 The same is true for JWTs. When the admin server trusts the keys of an operator proxy and the
-end-user server trusts the keys of the mesh, the admin server accepts a JWT that the operator
-proxy signed and does not accept one that the mesh signed. `example:end-user-authentication.servers.separate-key-sets`
+end-user server trusts the keys of the mesh, the admin server
+[accepts](assert:end-user-authentication.servers.separate-key-sets "response.status == 200 where !last") a JWT that the operator proxy signed and
+[does not accept](assert:end-user-authentication.servers.separate-key-sets "response.status != 200 where last") one that the mesh signed. `example:end-user-authentication.servers.separate-key-sets`
 
 ## The actor of a request
 
 The Principal is also the **Actor** that the broker records for the request. The access log entry
-of an authenticated `GET /api/me` carries the user's Principal as `actor`. `example:end-user-authentication.actor.recorded`
+of an authenticated
+[`GET /api/me`](assert:end-user-authentication.actor.recorded "facts.access_log.method + ' ' + facts.access_log.path")
+[carries the user's Principal as `actor`](assert:end-user-authentication.actor.recorded "facts.access_log.actor == 'user@example.com'"). `example:end-user-authentication.actor.recorded`
 The page "Observability and audit" describes the record.
 
 ## Not yet on this page

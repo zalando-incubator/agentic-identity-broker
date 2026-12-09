@@ -172,7 +172,7 @@ func TestMigration045RejectsMalformedLegacyCIMDIdentity(t *testing.T) {
 	registration, err := f.QuerySQL(t, `SELECT client_registration FROM thirdparty_oauth2_services
 		WHERE id = '62000000-0000-0000-0000-000000000099'`)
 	require.NoError(t, err)
-	assert.Equal(t, "static", registration, "failed backfill must not partially classify a malformed legacy row")
+	assert.Equal(t, "static", evidence.Fact(t, "client_registration", registration), "failed backfill must not partially classify a malformed legacy row")
 }
 
 func TestMigration044GuardedRollbackPreservesCIMDPublicIdentity(t *testing.T) {

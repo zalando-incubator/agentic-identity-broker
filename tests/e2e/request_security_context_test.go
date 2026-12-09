@@ -279,7 +279,7 @@ var _ = Describe("Request Security Context", func() {
 			authorizeTraceID := requestSecurityTraceID(authorizeResp)
 			auditLog := requestSecurityOAuth2AuditLog(capturedRecordsForTraceID(authorizeTraceID), "/oauth2/authorize")
 			Expect(auditLog).To(HaveKeyWithValue("trace_id", authorizeTraceID))
-			Expect(auditLog).To(HaveKeyWithValue("actor", principal))
+			Expect(fact("authorize_audit_log", auditLog)).To(HaveKeyWithValue("actor", principal))
 		})
 
 		// Scenario 1.2 from specs/033-request-security-context/spec.md

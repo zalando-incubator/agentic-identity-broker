@@ -644,7 +644,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 				}
 				b.expectNoSentinelLeaks()
 			}
-			Expect(broker.adminMetadata()).To(BeEmpty(), "end-user input wrote no metadata")
+			Expect(fact("end_user_metadata_written", broker.adminMetadata())).To(BeEmpty(), "end-user input wrote no metadata")
 			Expect(annotated.adminMetadata()).To(HaveLen(3))
 			for _, metadata := range annotated.adminMetadata() {
 				Expect(metadata).To(Equal(map[string]any{"labels": stringMap(fixtures.SentinelLabels()), "annotations": stringMap(fixtures.SentinelAnnotations())}))

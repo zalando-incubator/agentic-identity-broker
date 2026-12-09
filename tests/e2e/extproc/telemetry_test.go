@@ -139,7 +139,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 			Expect(exchangeSpan).NotTo(BeNil(), "expected extproc.token_exchange span")
 
 			// Verify the span is linked to the incoming trace (same trace ID)
-			Expect(exchangeSpan.SpanContext().TraceID().String()).To(Equal(traceID),
+			Expect(fact("span_trace_id", exchangeSpan.SpanContext().TraceID().String())).To(Equal(traceID),
 				"span must inherit the incoming trace ID from traceparent header")
 		})
 
@@ -187,7 +187,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 			traceparentHeader := lastHeaders.Get("Traceparent")
 			Expect(traceparentHeader).NotTo(BeEmpty(),
 				"safe HTTP transport must inject W3C trace context into outbound requests")
-			Expect(traceparentHeader).To(HavePrefix("00-"+traceID),
+			Expect(fact("outbound_traceparent", traceparentHeader)).To(HavePrefix("00-"+traceID),
 				"injected traceparent must carry the incoming trace ID")
 
 			// Verify parent-child linkage: the outbound traceparent's parent-id must differ
@@ -963,7 +963,7 @@ func assertSuccessfulExchangeMetricLabels(attributes attribute.Set) {
 	for _, attr := range attributes.ToSlice() {
 		fields[string(attr.Key)] = attr.Value.AsString()
 	}
-	Expect(fields).To(Equal(map[string]string{
+	Expect(fact("metric_labels", fields)).To(Equal(map[string]string{
 		"token_exchange.outcome":         "success",
 		"token_exchange.failure_stage":   "none",
 		"token_exchange.failure_detail":  "none",

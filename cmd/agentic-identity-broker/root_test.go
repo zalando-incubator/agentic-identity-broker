@@ -303,9 +303,9 @@ func TestRunRejectsMalformedConfiguration(t *testing.T) {
 	setBrokerConfigPath(t, path)
 
 	err := run(rootCmd, nil)
-	if err == nil || !strings.Contains(err.Error(), "failed to load configuration") || !strings.Contains(err.Error(), "valid YAML syntax") {
-		t.Fatalf("expected malformed YAML to prevent startup, got %v", err)
-	}
+	require.Error(t, err, "expected malformed YAML to prevent startup")
+	require.Contains(t, evidence.Fact(t, "error_message", err.Error()), "failed to load configuration")
+	require.Contains(t, err.Error(), "valid YAML syntax")
 }
 
 func TestRunRejectsInvalidServerPort(t *testing.T) {
@@ -314,9 +314,9 @@ func TestRunRejectsInvalidServerPort(t *testing.T) {
 	setBrokerConfigPath(t, writeBrokerConfig(t, -1, adminPort))
 
 	err := run(rootCmd, nil)
-	if err == nil || !strings.Contains(err.Error(), "failed to load configuration") || !strings.Contains(err.Error(), "server.enduser.port") {
-		t.Fatalf("expected invalid end-user port validation error, got %v", err)
-	}
+	require.Error(t, err, "expected invalid end-user port validation error")
+	require.Contains(t, evidence.Fact(t, "error_message", err.Error()), "failed to load configuration")
+	require.Contains(t, err.Error(), "server.enduser.port")
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", adminPort))
 	if err != nil {
 		t.Fatalf("invalid configuration bound the admin port: %v", err)
@@ -475,8 +475,11 @@ func TestRunAtomicBindFailure(t *testing.T) {
 			}
 			setBrokerConfigPath(t, writeBrokerConfig(t, enduserPort, adminPort))
 			err = run(rootCmd, nil)
-			if err == nil || !strings.Contains(err.Error(), occupiedServer+" server bind failed") {
-				t.Fatalf("expected %s bind error, got %v", occupiedServer, err)
+			require.Error(t, err)
+			if occupiedServer == "admin" {
+				require.Contains(t, evidence.Fact(t, "admin_bind_error", err.Error()), "admin server bind failed")
+			} else {
+				require.Contains(t, evidence.Fact(t, "enduser_bind_error", err.Error()), "enduser server bind failed")
 			}
 			listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", peerPort))
 			if err != nil {

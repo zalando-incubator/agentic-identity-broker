@@ -127,11 +127,11 @@ Cache-Control: no-store
 
 The same scenario decodes the access token and checks these claims:
 
-- `sub` is `user-1`, the identity from the subject token. The token represents Alice.
-- `agent_id` is the UUID of the Research Assistant, taken from `audience`.
-- `act` holds `sub`: `actor-1` and `iss`: the issuer that signed the actor token. A receiver can
+- `sub` is [`user-1`](assert:impersonation.issue.signed-subject "jwt(response.body.access_token).sub"), the identity from the subject token. The token represents Alice.
+- `agent_id` is [the UUID of the Research Assistant](assert:impersonation.issue.signed-subject "request.body.audience.endsWith('/' + jwt(response.body.access_token).agent_id)"), taken from `audience`.
+- `act` holds `sub`: [`actor-1`](assert:impersonation.issue.signed-subject "jwt(response.body.access_token).act.sub") and `iss`: the issuer that signed the actor token. A receiver can
   see who acted for Alice.
-- `scope` is empty, and the response has no `scope` member, because the request asked for none.
+- `scope` is [empty](assert:impersonation.issue.signed-subject "jwt(response.body.access_token).scope == ''"), and the response has [no `scope` member](assert:impersonation.issue.signed-subject "!('scope' in response.body)"), because the request asked for none.
 
 The token also has the usual `iss`, `iat`, `exp`, and `jti` claims of a broker token, and the
 `email` claim [`user@example.com`](assert:impersonation.issue.claims "facts.email") from the subject token. It contains none of the submitted
@@ -150,10 +150,10 @@ apart from the members about the authorization that the section about OPA polici
 ### The audience names the agent
 
 The gateway can name the agent by its canonical ID instead of its UUID. The issued token is
-equivalent, and `agent_id` is still the UUID. `example:impersonation.audience.canonical-id`
+equivalent, and `agent_id` is [still the UUID](assert:impersonation.audience.canonical-id "request.body.audience.endsWith('/impersonation-target') && jwt(response.body.access_token).agent_id.size() == 36"). `example:impersonation.audience.canonical-id`
 
-An audience under the prefix that names no registered agent gets `invalid_target`. The prefix
-alone, or a suffix that is neither a UUID nor a valid canonical ID, gets `invalid_request`: `example:impersonation.audience.unknown-target`
+An audience under the prefix that names no registered agent gets [`invalid_target`](assert:impersonation.audience.unknown-target "response.body.error"). The prefix
+alone, or a suffix that is neither a UUID nor a valid canonical ID, gets [`invalid_request`](assert:impersonation.audience.unknown-target "response.body.error where request.body.audience in ['https://broker.example.com/impersonation', 'https://broker.example.com/impersonation/not a canonical id']"): `example:impersonation.audience.unknown-target`
 
 ```http example="impersonation.audience.unknown-target"
 POST /oauth2/token HTTP/1.1
@@ -176,14 +176,14 @@ HTTP/1.1 400 Bad Request
 }
 ```
 
-An audience outside the prefix does not select impersonation, and the broker issues no
-impersonated token. `example:impersonation.audience.other` The broker then treats the request as
+An audience outside the prefix does not select impersonation, and the broker issues
+[no impersonated token](assert:impersonation.audience.other "!('access_token' in response.body)"). `example:impersonation.audience.other` The broker then treats the request as
 an ordinary token exchange, which the page "Token exchange" describes.
 
 ### Scopes stay inside the agent's allowed scopes
 
 The gateway can ask for a scope. The Research Assistant allows `read`, so the request with
-`scope=read` succeeds. The response and the token both carry the scope: `example:impersonation.scope.allowed`
+`scope=read` succeeds. [The response](assert:impersonation.scope.allowed "response.body.scope == 'read'") and [the token](assert:impersonation.scope.allowed "jwt(response.body.access_token).scope == 'read'") both carry the scope: `example:impersonation.scope.allowed`
 
 ```http example="impersonation.scope.allowed"
 POST /oauth2/token HTTP/1.1
@@ -210,7 +210,7 @@ HTTP/1.1 200 OK
 ```
 
 The same request with `scope=admin` gets [`400`](assert:impersonation.scope.outside-allow-list "response.status") Bad Request with the error [`invalid_scope`](assert:impersonation.scope.outside-allow-list "response.body.error"), and
-no token. `example:impersonation.scope.outside-allow-list`
+[no token](assert:impersonation.scope.outside-allow-list "!('access_token' in response.body)"). `example:impersonation.scope.outside-allow-list`
 
 ### Request problems and their answers
 
@@ -224,7 +224,7 @@ The broker issues no token for a request with one of these problems:
 | `requested_token_type` is not the access-token type | [`400`](assert:impersonation.request.requested-token-type "response.status") Bad Request, [`invalid_request`](assert:impersonation.request.requested-token-type "response.body.error") `example:impersonation.request.requested-token-type` |
 | The actor token is expired | [`invalid_request`](assert:impersonation.credential.expired "response.body.error") `example:impersonation.credential.expired` |
 | The client assertion has another audience than the rule expects | [`401`](assert:impersonation.credential.wrong-audience "response.status") Unauthorized, [`invalid_client`](assert:impersonation.credential.wrong-audience "response.body.error") `example:impersonation.credential.wrong-audience` |
-| The subject token has no `sub` claim, so the rule finds no identity | An error `example:impersonation.credential.no-subject-identity` |
+| The subject token has no `sub` claim, so the rule finds no identity | [An error](assert:impersonation.credential.no-subject-identity "'error' in response.body") and [no token](assert:impersonation.credential.no-subject-identity "!('access_token' in response.body)") `example:impersonation.credential.no-subject-identity` |
 
 ## Rules decide who can impersonate
 
@@ -250,7 +250,7 @@ token does not have, is not a denial. The answer is [`500`](assert:impersonation
 The broker cannot validate a credential when it cannot fetch the key set of the issuer. Such a
 rule does not match. If a later rule trusts the same issuer through a key set that the broker
 can fetch, that rule decides the request. `example:impersonation.rules.key-set-fall-through`
-If no rule is left, the broker answers with an error and issues no token. `example:impersonation.rules.key-set-unreachable`
+If no rule is left, the broker answers with [an error](assert:impersonation.rules.key-set-unreachable "'error' in response.body") and issues [no token](assert:impersonation.rules.key-set-unreachable "!('access_token' in response.body)"). `example:impersonation.rules.key-set-unreachable`
 
 ## The user must have delegated to the agent
 
@@ -287,13 +287,12 @@ The error is [`invalid_grant`](assert:impersonation.delegation.missing "response
 [`400`](assert:impersonation.delegation.missing "response.status"), not `access_denied`. Nothing is forbidden for the
 gateway: the user's grant to the agent is missing, and the user can repair that. This is how the
 token endpoint reports an unusable grant under RFC 6749, and a gateway recognizes the case by
-`error_uri`. The answer has [no `WWW-Authenticate` header](assert:impersonation.delegation.missing "!('www-authenticate' in response.headers)"). `error_uri` is the broker's consent page
-for the agent. The gateway can show the link to the user and repeat the request after the user
-consented. A user whose UserGrant has expired gets the identical answer, so the response does not
+`error_uri`. The answer has [no `WWW-Authenticate` header](assert:impersonation.delegation.missing "!('www-authenticate' in response.headers)"). `error_uri` is [the broker's consent page for the agent](assert:impersonation.delegation.missing "response.body.error_uri.endsWith('/agents/' + request.body.audience.substring(request.body.audience.lastIndexOf('/') + 1))"). The gateway can show the link to the user and repeat the request after the user
+consented. A user whose UserGrant has expired gets the identical answer, status [`400`](assert:impersonation.delegation.expired "response.status") with [`invalid_grant`](assert:impersonation.delegation.expired "response.body.error") and [the same `error_uri`](assert:impersonation.delegation.expired "response.body.error_uri.endsWith('/agents/' + request.body.audience.substring(request.body.audience.lastIndexOf('/') + 1))"), so the response does not
 reveal that a grant once existed. `example:impersonation.delegation.expired`
 
-A request that no rule permits is different. It keeps `403 Forbidden` with `access_denied` and has
-no `error_uri`, as the section about rules shows.
+A request that no rule permits is different. It keeps [`403`](assert:impersonation.rules.predicate-denies "response.status") Forbidden with [`access_denied`](assert:impersonation.rules.predicate-denies "response.body.error") and has
+[no `error_uri`](assert:impersonation.rules.predicate-denies "!('error_uri' in response.body)"), as the section about rules shows.
 
 When the broker cannot read the stored UserGrants, it does not guess. The answer is
 `500 Internal Server Error` with the error `server_error` and no `error_uri`. `example:impersonation.delegation.storage-unavailable`
@@ -303,7 +302,7 @@ When the broker cannot read the stored UserGrants, it does not guess. The answer
 A chat bridge often has no identity provider that can sign a token for the chat user. For this
 case a rule can set `verification: none` on its subject role. The gateway then sends the subject
 as an unsigned JWT (`alg: none`). The client assertion and the actor token are still signed and
-verified. The broker issues a token with the asserted `sub`, the email, and the same `act` claim. `example:impersonation.unsigned-subject.issue`
+verified. The broker issues a token with the asserted `sub`, here [`chat-user-1`](assert:impersonation.unsigned-subject.issue "jwt(response.body.access_token).sub"), the email, here [`chat-user-1@example.com`](assert:impersonation.unsigned-subject.issue "jwt(response.body.access_token).email"), and [the same `act` claim](assert:impersonation.unsigned-subject.issue "jwt(response.body.access_token).act.sub == 'actor-1'"). `example:impersonation.unsigned-subject.issue`
 
 The exception has firm bounds:
 
@@ -314,7 +313,7 @@ The exception has firm bounds:
   control over which subjects the gateway can assert, so it cannot be left open. A rule with an
   OPA decision has no such check, as the section about OPA policies says.
 - The user delegation is still required. An asserted user without a UserGrant gets the same
-  `400 invalid_grant` answer with the consent link. `example:impersonation.unsigned-subject.delegation-missing`
+  [`400`](assert:impersonation.unsigned-subject.delegation-missing "response.status") [`invalid_grant`](assert:impersonation.unsigned-subject.delegation-missing "response.body.error") answer with [the consent link](assert:impersonation.unsigned-subject.delegation-missing "response.body.error_uri.endsWith('/agents/' + request.body.audience.substring(request.body.audience.lastIndexOf('/') + 1))"). `example:impersonation.unsigned-subject.delegation-missing`
 
 ## A token for the agent itself
 
@@ -329,10 +328,10 @@ can allow this with its **Allowed Subject Categories**:
 The broker gives each request a **Subject Category**. The category is `agent` only when the
 subject token's `sub` is exactly the UUID of the Target Agent. The
 gateway sends the same request as in the first example, with a signed subject token whose `sub`
-is the agent's UUID, and gets the same kind of `200 OK` answer.
+is the agent's UUID, and gets the same kind of [`200`](assert:impersonation.agent-subject.issue "response.status where request.path == '/oauth2/token'") OK answer.
 
-The result is an **Agent-Subject Token**. Its `sub` and its `agent_id` are both the agent's UUID.
-It has no `email` claim and no claim that names the category. No UserGrant is needed, and the
+The result is an **Agent-Subject Token**. Its `sub` and its `agent_id` are [both the agent's UUID](assert:impersonation.agent-subject.issue "request.body.audience.endsWith('/' + jwt(response.body.access_token).sub) && jwt(response.body.access_token).sub == jwt(response.body.access_token).agent_id where request.path == '/oauth2/token'").
+It has [no `email` claim](assert:impersonation.agent-subject.issue "!('email' in jwt(response.body.access_token)) where request.path == '/oauth2/token'") and [no claim that names the category](assert:impersonation.agent-subject.issue "!('subject_category' in jwt(response.body.access_token)) where request.path == '/oauth2/token'"). No UserGrant is needed, and the
 broker creates no UserGrant and no UserSession for the agent. `example:impersonation.agent-subject.issue`
 
 ### Each rule says which subjects it accepts
@@ -343,21 +342,21 @@ tries both subjects against each kind of rule: `example:impersonation.agent-subj
 
 | Rule accepts | Subject `alice@example.com` | Subject is the Target Agent's UUID |
 |---|---|---|
-| `[human]` | Token for Alice | `access_denied` |
-| `[agent]` | `access_denied` | Agent-Subject Token |
+| `[human]` | Token for Alice | [`access_denied`](assert:impersonation.agent-subject.categories "response.body.error where request.path == '/oauth2/token' && response.status != 200") |
+| `[agent]` | [`access_denied`](assert:impersonation.agent-subject.categories "response.body.error where request.path == '/oauth2/token' && response.status != 200") | Agent-Subject Token |
 | `[human, agent]` | Token for Alice | Agent-Subject Token |
 
-A denied request in this table gets `403 Forbidden` with the description
-`impersonation not permitted` and no `error_uri`. Consent cannot repair it.
+A denied request in this table gets [`403`](assert:impersonation.agent-subject.categories "response.status where request.path == '/oauth2/token' && 'error' in response.body") Forbidden with the description
+[`impersonation not permitted`](assert:impersonation.agent-subject.categories "response.body.error_description where request.path == '/oauth2/token' && 'error' in response.body") and [no `error_uri`](assert:impersonation.agent-subject.categories "!('error_uri' in response.body) where request.path == '/oauth2/token'"). Consent cannot repair it.
 
 The list must have one or two entries from `human` and `agent`, each at most once and in lower
 case. With an empty list, another value, or another YAML shape, the broker does not start. `example:impersonation.config.subject-categories`
 
 Two cases close the gaps between the categories:
 
-- On a human-only rule, a signed `sub` equal to the Target Agent's UUID is denied. The broker
+- On a human-only rule, a signed `sub` equal to the Target Agent's UUID is [denied](assert:impersonation.agent-subject.human-only-rule "response.status == 403 && response.body.error == 'access_denied' where last"). The broker
   does not treat it as a user, even when a UserGrant exists for a Principal with that same text. `example:impersonation.agent-subject.human-only-rule`
-- A signed `sub` equal to the UUID of a different registered agent is denied, on a human-only
+- A signed `sub` equal to the UUID of a different registered agent is [denied](assert:impersonation.agent-subject.other-agent "response.status == 403 && response.body.error == 'access_denied' where request.path == '/oauth2/token'"), on a human-only
   rule and on a rule that accepts both categories. One agent cannot be represented in a token for another, and the broker does not fall
   back to treating that UUID as a user. `example:impersonation.agent-subject.other-agent`
 
@@ -397,7 +396,7 @@ HTTP/1.1 403 Forbidden
 }
 ```
 
-The same request with a token that represents a user creates the approval.
+The same request with a token that represents a user [creates the approval](assert:impersonation.agent-subject.no-approvals "response.status == 201 && response.body.data.status == 'pending' where last").
 
 ### The detector can be replaced
 
@@ -405,12 +404,12 @@ The broker recognizes an Agent-Subject Token with a CEL expression, the detector
 matches a token whose `sub` equals its `agent_id`. An operator can set another expression in
 `token_exchange.claim_extraction.agent_subject_expression`:
 
-- A replacement that also matches the token gives the same `access_denied` answer. `example:impersonation.agent-subject.detector-replacement`
+- A replacement that also matches the token gives the same [`access_denied`](assert:impersonation.agent-subject.detector-replacement "response.body.error where last") answer, with [the same description](assert:impersonation.agent-subject.detector-replacement "response.body.error_description == 'agent-subject tokens cannot be exchanged for third-party service tokens' where last"). `example:impersonation.agent-subject.detector-replacement`
 - A replacement that does not match the token lets the request go on to the checks for a user.
-  Here the answer is the `403 access_denied` of an ordinary token exchange with the consent
-  link, because no UserGrant exists. `example:impersonation.agent-subject.detector-non-matching`
+  Here the answer is the [`403`](assert:impersonation.agent-subject.detector-non-matching "response.status where last") [`access_denied`](assert:impersonation.agent-subject.detector-non-matching "response.body.error where last") of an ordinary token exchange with [the consent link](assert:impersonation.agent-subject.detector-non-matching "response.body.error_uri.contains('/agents/') where last"),
+  because no UserGrant exists. `example:impersonation.agent-subject.detector-non-matching`
 - A replacement that does not return a boolean fails closed. The answer is
-  `500 Internal Server Error` with `server_error`, and the broker reads no UserGrant and no
+  [`500`](assert:impersonation.agent-subject.detector-failure "response.status where last") Internal Server Error with [`server_error`](assert:impersonation.agent-subject.detector-failure "response.body.error where last"), and the broker reads no UserGrant and no
   UserSession. `example:impersonation.agent-subject.detector-failure`
 - A replacement must reference `subject_token.sub`. Otherwise the broker does not start. `example:impersonation.agent-subject.detector-must-bind`
 
@@ -558,10 +557,10 @@ An allow from the policy replaces none of the other checks:
 
 - Alice's colleague `bob@example.com` has no UserGrant for the agent. The policy allows the
   request, and the answer is still [`400`](assert:impersonation.opa.delegation-missing "response.status where request.path == '/oauth2/token'") Bad Request with [`invalid_grant`](assert:impersonation.opa.delegation-missing "response.body.error where request.path == '/oauth2/token'") and the
-  consent link in `error_uri`. `example:impersonation.opa.delegation-missing`
+  [consent link in `error_uri`](assert:impersonation.opa.delegation-missing "response.body.error_uri.endsWith('/agents/' + request.body.audience.substring(request.body.audience.lastIndexOf('/') + 1)) where request.path == '/oauth2/token'"). `example:impersonation.opa.delegation-missing`
 - A credential with a bad signature, a wrong issuer, an expired lifetime, or an `aud` claim on a
   role with `audience_requirement: absent` gets no token. `example:impersonation.opa.credentials-still-checked`
-- A rule that accepts `agent` issues an Agent-Subject Token for a signed subject whose `sub` is
+- A rule that accepts `agent` issues [an Agent-Subject Token](assert:impersonation.opa.agent-subject "jwt(response.body.access_token).sub == jwt(response.body.access_token).agent_id where request.path == '/oauth2/token'") for a signed subject whose `sub` is
   the Target Agent's UUID. The token has [no `email` claim](assert:impersonation.opa.agent-subject "!('email' in jwt(response.body.access_token)) where request.path == '/oauth2/token'"), and the broker creates no UserGrant
   and no UserSession. `example:impersonation.opa.agent-subject`
 
@@ -641,7 +640,7 @@ unreachable, when the bundle does not define the decision of a rule, and when a 
 A rule with an OPA decision can also set `verification: none` on its subject role. For a CEL
 rule, the broker checks at startup that the predicate reads `subject_token`, and it puts an
 unverified email in the token only when the predicate reads `subject_token.email`. The broker
-makes no such check on an OPA rule. It does not inspect the policy. The operator's policy alone
+makes no such check on an OPA rule. `example:impersonation.opa.no-static-binding-checks` It does not inspect the policy. The operator's policy alone
 decides which subjects, emails, and agents the gateway can assert, so it must constrain
 `input.context.subject_token`.
 
@@ -651,9 +650,9 @@ The gateway asserts her with `alice@example.com`, and the token carries the `ema
 [`403`](assert:impersonation.opa.unsigned-subject "response.status where last") Forbidden with [`access_denied`](assert:impersonation.opa.unsigned-subject "response.body.error where last"). `example:impersonation.opa.unsigned-subject`
 
 An unsigned subject whose `sub` is the Target Agent's UUID is an agent subject on an OPA rule
-that accepts `agent`. The policy allows it and the broker issues an Agent-Subject Token. The
+that accepts `agent`. The policy allows it and the broker issues [an Agent-Subject Token](assert:impersonation.opa.unsigned-agent-subject "jwt(response.body.access_token).sub == jwt(response.body.access_token).agent_id where response.status == 200 && request.path == '/oauth2/token'"). The
 broker itself still refuses the UUID of another registered agent, even though the policy would
-allow it. The answer is [`403`](assert:impersonation.opa.unsigned-agent-subject "response.status where last") Forbidden with the description
+allow it. The answer is [`403`](assert:impersonation.opa.unsigned-agent-subject "response.status where last") Forbidden with [`access_denied`](assert:impersonation.opa.unsigned-agent-subject "response.body.error where last"), the description
 [`impersonation not permitted`](assert:impersonation.opa.unsigned-agent-subject "response.body.error_description where last") and [no `error_uri`](assert:impersonation.opa.unsigned-agent-subject "!('error_uri' in response.body) where last"). `example:impersonation.opa.unsigned-agent-subject`
 
 ## Not yet on this page

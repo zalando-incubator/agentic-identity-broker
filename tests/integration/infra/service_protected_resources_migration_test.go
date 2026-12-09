@@ -51,14 +51,14 @@ func TestServiceProtectedResourcesMigrationRejectsNonCanonicalLegacyValue(t *tes
 	err := migrateOneProtectedResourcesStep(postgres.ConnectionString(dbName), 1)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "non-canonical protected resource")
-	assert.Equal(t, "1", postgres.QuerySQL(t, dbName, `
+	assert.Equal(t, "1", evidence.Fact(t, "old_column_count", postgres.QuerySQL(t, dbName, `
 		SELECT COUNT(*) FROM information_schema.columns
 		WHERE table_name = 'thirdparty_oauth2_services' AND column_name = 'protected_resources';
-	`))
-	assert.Equal(t, "0", postgres.QuerySQL(t, dbName, `
+	`)))
+	assert.Equal(t, "0", evidence.Fact(t, "new_table_count", postgres.QuerySQL(t, dbName, `
 		SELECT COUNT(*) FROM information_schema.tables
 		WHERE table_name = 'service_protected_resources';
-	`))
+	`)))
 }
 
 func TestServiceProtectedResourcesMigrationRejectsLegacyCollisions(t *testing.T) {
@@ -71,14 +71,14 @@ func TestServiceProtectedResourcesMigrationRejectsLegacyCollisions(t *testing.T)
 	err := migrateOneProtectedResourcesStep(postgres.ConnectionString(dbName), 1)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "protected resource collision")
-	assert.Equal(t, "1", postgres.QuerySQL(t, dbName, `
+	assert.Equal(t, "1", evidence.Fact(t, "old_column_count", postgres.QuerySQL(t, dbName, `
 		SELECT COUNT(*) FROM information_schema.columns
 		WHERE table_name = 'thirdparty_oauth2_services' AND column_name = 'protected_resources';
-	`))
-	assert.Equal(t, "0", postgres.QuerySQL(t, dbName, `
+	`)))
+	assert.Equal(t, "0", evidence.Fact(t, "new_table_count", postgres.QuerySQL(t, dbName, `
 		SELECT COUNT(*) FROM information_schema.tables
 		WHERE table_name = 'service_protected_resources';
-	`))
+	`)))
 }
 
 func TestServiceProtectedResourcesMigrationRollbackAndReapplyPreservesResources(t *testing.T) {

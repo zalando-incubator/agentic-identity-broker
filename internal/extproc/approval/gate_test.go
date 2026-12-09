@@ -299,9 +299,9 @@ func TestGateMapsRateLimitToRetryReason(t *testing.T) {
 
 	outcome := NewGate(NewCache(time.Minute, time.Minute, slog.New(slog.DiscardHandler)), broker, slog.New(slog.DiscardHandler)).Evaluate(context.Background(), testInvocation())
 
-	require.False(t, outcome.Proceed)
+	require.False(t, evidence.Fact(t, "proceed", outcome.Proceed))
 	require.Empty(t, outcome.URL)
-	require.Equal(t, "approval could not be initiated — broker rate limit; retry shortly", outcome.Reason)
+	require.Equal(t, "approval could not be initiated — broker rate limit; retry shortly", evidence.Fact(t, "reason", outcome.Reason))
 }
 
 func TestGateCreatesOnlyAfterConfirmedMiss(t *testing.T) {

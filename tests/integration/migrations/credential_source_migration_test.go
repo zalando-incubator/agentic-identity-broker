@@ -360,6 +360,6 @@ func TestMigration041CredentialSourceInvalidLegacyRowRollsBackValidation(t *test
 	require.NoError(t, f.Up(t, 41))
 	version, dirty, err = f.Version(t)
 	require.NoError(t, err)
-	assert.Equal(t, uint(41), version)
-	assert.False(t, dirty)
+	assert.Equal(t, uint(41), evidence.Fact(t, "schema_version_after_repair", version))
+	assert.False(t, evidence.Fact(t, "schema_dirty_after_repair", dirty))
 }

@@ -217,7 +217,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, healthy, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
 				Eventually(func() []map[string]any { return proactiveEvents(logs, "session.oauth2.proactive_refresh_dropped") }).Should(HaveLen(1))
 				event := proactiveEvents(logs, "session.oauth2.proactive_refresh_dropped")[0]
-				Expect(event).To(HaveKeyWithValue("level", "WARN"))
+				Expect(fact("dropped_event", event)).To(HaveKeyWithValue("level", "WARN"))
 				Expect(event).To(HaveKeyWithValue("session_id", storedSession(second).ID.String()))
 				Expect(event).To(HaveKeyWithValue("service_id", serviceID.String()))
 				Eventually(func() int { return len(upstream.GetTokenRequests()) }).Should(Equal(1))
@@ -500,7 +500,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 				Expect(*storedSession(failed).AccessTokenExpiresAt).To(Equal(oldFailedExpiry))
 				Expect(storedSession(failed).EncryptedAccessToken).To(Equal(oldFailed))
 				failures := proactiveEvents(logs, "session.oauth2.refresh_failed")
-				Expect(failures).To(HaveLen(2))
+				Expect(fact("refresh_failed_events", failures)).To(HaveLen(2))
 				for _, event := range failures {
 					Expect(event).To(HaveKeyWithValue("principal", failed))
 					Expect(event).To(HaveKeyWithValue("actor", fixtures.AdminPrincipal().String()))

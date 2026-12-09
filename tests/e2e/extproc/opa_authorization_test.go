@@ -303,7 +303,7 @@ var _ = Describe("OPA Authorization", func() {
 					toolCallBody("list_repositories"))
 
 				Expect(headersResp).NotTo(BeNil())
-				Expect(headersResp).To(helpers.HaveImmediateResponseWithStatus(403),
+				Expect(fact("status", helpers.ExtractImmediateResponseStatus(headersResp))).To(Equal(uint32(403)),
 					"absent target_server_name metadata must be rejected at the headers phase (FR-004), mirroring absent protocol metadata")
 				Expect(bodyResp).To(BeNil(), "no body phase should occur once the headers phase rejects the request")
 			})
@@ -368,7 +368,7 @@ var _ = Describe("OPA Authorization", func() {
 					toolCallBody("list_repositories"))
 
 				Expect(bodyResp).NotTo(BeNil())
-				Expect(bodyResp).To(helpers.HaveImmediateResponseWithStatus(403),
+				Expect(fact("status", helpers.ExtractImmediateResponseStatus(bodyResp))).To(Equal(uint32(403)),
 					"tool call targeting an unauthorized MCP server should be denied")
 			})
 
@@ -451,9 +451,9 @@ var _ = Describe("OPA Authorization", func() {
 				toolCallBody("delete_repository"))
 
 			Expect(deniedBodyResp).NotTo(BeNil())
-			Expect(deniedBodyResp).To(helpers.HaveImmediateResponseWithStatus(403),
+			Expect(fact("status", helpers.ExtractImmediateResponseStatus(deniedBodyResp))).To(Equal(uint32(403)),
 				"delete_repository should be denied by allow_readonly policy")
-			Expect(deniedBodyResp).To(helpers.HaveImmediateResponseWithBody("tool is destructive"),
+			Expect(fact("body", helpers.ExtractImmediateResponseBody(deniedBodyResp))).To(ContainSubstring("tool is destructive"),
 				"denial response should include the reason from the Rego deny rule")
 		})
 
@@ -674,7 +674,7 @@ bundles:
 			_, bodyResp := helpers.SendHeadersAndBody(context.Background(), client, headersReq,
 				toolCallBody("list_repositories"))
 			Expect(bodyResp).NotTo(BeNil())
-			Expect(bodyResp).To(helpers.HaveImmediateResponseWithStatus(403),
+			Expect(fact("status", helpers.ExtractImmediateResponseStatus(bodyResp))).To(Equal(uint32(403)),
 				"OPA should deny while bundle is unavailable (undefined result → fail-closed)")
 
 			// Phase 2: make the bundle server available and observe the request path until OPA allows.
@@ -832,9 +832,9 @@ bundles:
 
 			Expect(headersResp).To(helpers.HaveReplacedAuthorizationHeader("Bearer " + fixtures.FreshExchangedToken))
 			Expect(bodyResp).NotTo(BeNil())
-			Expect(bodyResp).To(helpers.HaveImmediateResponseWithStatus(403),
+			Expect(fact("status", helpers.ExtractImmediateResponseStatus(bodyResp))).To(Equal(uint32(403)),
 				"a timed-out policy evaluation must deny the request")
-			Expect(bodyResp).To(helpers.HaveImmediateResponseWithBody("evaluation timeout"),
+			Expect(fact("body", helpers.ExtractImmediateResponseBody(bodyResp))).To(ContainSubstring("evaluation timeout"),
 				"the 403 must come from the evaluation timeout, not another denial")
 		})
 	})

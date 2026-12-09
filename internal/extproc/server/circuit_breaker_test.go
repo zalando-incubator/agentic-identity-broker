@@ -125,7 +125,7 @@ func TestCircuitBreaker_OpenCircuit_RejectsImmediately(t *testing.T) {
 		require.ErrorIs(t, err, server.ErrCircuitOpen)
 	}
 
-	assert.Equal(t, callsAfterTrip, atomic.LoadInt64(&backendCalls),
+	assert.Equal(t, evidence.Fact(t, "broker_calls_when_opened", callsAfterTrip), evidence.Fact(t, "broker_calls_after_open", atomic.LoadInt64(&backendCalls)),
 		"no backend calls should be made while circuit is open")
 }
 
@@ -412,7 +412,7 @@ func TestServer_Process_CircuitOpen_Returns503(t *testing.T) {
 	assert.Equal(t, int32(httpv3.StatusCode_ServiceUnavailable),
 		evidence.Fact(t, "status", int32(immResp.ImmediateResponse.Status.Code)),
 		"circuit open must return HTTP 503")
-	assert.Equal(t, `{"error":"service_unavailable","error_description":"circuit breaker is open"}`, string(immResp.ImmediateResponse.Body))
+	assert.Equal(t, `{"error":"service_unavailable","error_description":"circuit breaker is open"}`, evidence.Fact(t, "body", string(immResp.ImmediateResponse.Body)))
 	assert.Equal(t, "application/json", headerMutationValue(immResp.ImmediateResponse.Headers, "content-type"))
 	assert.Empty(t, evidence.Fact(t, "authorization_header", headerMutationValue(immResp.ImmediateResponse.Headers, "authorization")), "open circuit must not mutate authorization")
 	assert.Empty(t, headerMutationValue(immResp.ImmediateResponse.Headers, "www-authenticate"))

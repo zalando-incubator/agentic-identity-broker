@@ -94,7 +94,11 @@ func TestHandleCallback_RejectsStateFromOtherPrincipalOrService(t *testing.T) {
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, request)
 
-			require.Equal(t, test.status, response.Code, response.Body.String())
+			if test.name == "another principal" {
+				require.Equal(t, test.status, evidence.Fact(t, "status_another_principal", response.Code), response.Body.String())
+			} else {
+				require.Equal(t, test.status, evidence.Fact(t, "status_another_service", response.Code), response.Body.String())
+			}
 			var body struct {
 				Error string `json:"error"`
 			}

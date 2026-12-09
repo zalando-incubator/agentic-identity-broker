@@ -110,7 +110,7 @@ var _ = Describe("CIMD Response Caching", func() {
 			resp2, err := server.AuthenticatedGET(authorizeURL, fixtures.DefaultPrincipal().String())
 			Expect(err).ToNot(HaveOccurred())
 			_ = resp2.Body.Close()
-			Expect(atomic.LoadInt64(&fetchCount)).To(Equal(int64(1)), "second request within TTL must not trigger a second CIMD fetch")
+			Expect(fact("fetches_after_second_request", atomic.LoadInt64(&fetchCount))).To(Equal(int64(1)), "second request within TTL must not trigger a second CIMD fetch")
 		})
 	})
 
@@ -173,7 +173,7 @@ var _ = Describe("CIMD Response Caching", func() {
 			Expect(err).ToNot(HaveOccurred())
 			_ = resp2.Body.Close()
 			Expect(resp2.StatusCode).To(Equal(http.StatusInternalServerError))
-			Expect(atomic.LoadInt64(&fetchCount)).To(Equal(int64(2)), "failed fetch must not be cached — second request must retry")
+			Expect(fact("fetches_after_second_request", atomic.LoadInt64(&fetchCount))).To(Equal(int64(2)), "failed fetch must not be cached — second request must retry")
 		})
 	})
 
@@ -240,7 +240,7 @@ var _ = Describe("CIMD Response Caching", func() {
 			resp2, err := server.AuthenticatedGET(authorizeURL, fixtures.DefaultPrincipal().String())
 			Expect(err).ToNot(HaveOccurred())
 			_ = resp2.Body.Close()
-			Expect(atomic.LoadInt64(&fetchCount)).To(Equal(int64(1)),
+			Expect(fact("fetches_after_second_request", atomic.LoadInt64(&fetchCount))).To(Equal(int64(1)),
 				"document should be served from cache with TTL clamped to operator maxTTL (1h)")
 		})
 	})

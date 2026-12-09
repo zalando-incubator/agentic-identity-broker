@@ -73,7 +73,7 @@ func TestValidateGrantContext(t *testing.T) {
 		cfg := validGrantContextConfig(t)
 		cfg.GrantContext.PolicyDecisionPoint = "https://example.com/broker"
 		require.NoError(t, config.Validate(cfg))
-		assert.Equal(t, "https://example.com/broker", cfg.GrantContext.PolicyDecisionPoint)
+		assert.Equal(t, "https://example.com/broker", evidence.Fact(t, "path_prefixed_pdp", cfg.GrantContext.PolicyDecisionPoint))
 	})
 
 	t.Run("keeps an IPv6 PDP with an explicit port", func(t *testing.T) {

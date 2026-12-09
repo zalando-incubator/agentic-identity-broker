@@ -148,9 +148,9 @@ var _ = Describe("Local key sets for JWT pre-authentication", Label(trustAnchorL
 				return config
 			}
 
-			env.expectStartupFailure(unsigned(func(jwt *ports.JWTConfig) {
+			Expect(fact("inline_source_error", env.startupFailure(unsigned(func(jwt *ports.JWTConfig) {
 				jwt.JWKS = helpers.PublicKeySet(mesh)
-			}), jwtAnchorPath+": verification 'none' and jwks are mutually exclusive")
+			})).Error())).To(ContainSubstring(jwtAnchorPath + ": verification 'none' and jwks are mutually exclusive"))
 
 			path := env.trust.WriteFile("mesh-jwks.json", helpers.PublicKeySet(mesh))
 			env.expectStartupFailure(unsigned(func(jwt *ports.JWTConfig) {
@@ -160,8 +160,8 @@ var _ = Describe("Local key sets for JWT pre-authentication", Label(trustAnchorL
 
 		// US5-S3 from specs/052-inline-jwks-trust-anchors/spec.md
 		It("fails startup when verification jwks has no key source, as it does today", example("trust-anchors.jwt.no-key-source"), func() {
-			env.expectStartupFailure(signedConfig(func(*ports.JWTConfig) {}),
-				jwtAnchorPath+": failed to create JWT authenticator")
+			Expect(fact("startup_error", env.startupFailure(signedConfig(func(*ports.JWTConfig) {})).Error())).To(ContainSubstring(
+				jwtAnchorPath + ": failed to create JWT authenticator"))
 		})
 	})
 })

@@ -242,6 +242,6 @@ var _ = Describe("CIMD private_key_jwt key retrieval", func() {
 			Expect(err).To(Succeed())
 			_ = response.Body.Close()
 		}
-		Expect(fixture.JWKSRequestCount()).To(BeNumerically("<=", 2))
+		Expect(fact("key_set_reads", fixture.JWKSRequestCount())).To(BeNumerically("<=", 2))
 	})
 })

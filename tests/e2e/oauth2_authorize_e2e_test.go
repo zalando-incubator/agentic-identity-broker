@@ -362,7 +362,7 @@ var _ = Describe("US4: Authorization Code Flow with PKCE (local mode)", func() {
 		defer func() { _ = resp.Body.Close() }()
 
 		// Should redirect to the root-mounted agent view.
-		Expect(resp.StatusCode).To(Equal(http.StatusFound))
+		Expect(fact("authorize_status", resp.StatusCode)).To(Equal(http.StatusFound))
 		location := resp.Header.Get("Location")
 		Expect(location).To(ContainSubstring("/agents/"))
 	})

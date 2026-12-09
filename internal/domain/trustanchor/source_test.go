@@ -142,7 +142,12 @@ func TestResolveKeySetSourceStructuralRules(t *testing.T) {
 			}
 			_, err := ResolveKeySetSource(anchor, tc.input)
 			anchorErr := requireCategory(t, err, tc.want)
-			if tc.message != "" {
+			switch {
+			case tc.name == "rule 4: relative jwks_file":
+				assert.Equal(t, tc.message, evidence.Fact(t, "relative_path_error", anchorErr.Error()))
+			case tc.name == "trust directory must be absolute":
+				assert.Equal(t, tc.message, evidence.Fact(t, "relative_trust_directory_error", anchorErr.Error()))
+			case tc.message != "":
 				assert.Equal(t, tc.message, anchorErr.Error())
 			}
 		})
@@ -220,7 +225,18 @@ func TestResolveKeySetSourceRefreshBounds(t *testing.T) {
 				JWKSFile: testTrustDir + "/a.json", TrustDirectory: testTrustDir, MinRefresh: tc.min, MaxRefresh: tc.max,
 			})
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, source.Refresh)
+			switch tc.name {
+			case "client assertion defaults":
+				assert.Equal(t, tc.want, evidence.Fact(t, "client_assertion_defaults", source.Refresh))
+			case "impersonation defaults":
+				assert.Equal(t, tc.want, evidence.Fact(t, "impersonation_defaults", source.Refresh))
+			case "minimum above one hour lifts the default maximum":
+				assert.Equal(t, tc.want, evidence.Fact(t, "two_hour_minimum_bounds", source.Refresh))
+			case "JWT pre-authentication is fixed":
+				assert.Equal(t, tc.want, evidence.Fact(t, "jwt_preauth_bounds", source.Refresh))
+			default:
+				assert.Equal(t, tc.want, source.Refresh)
+			}
 			assert.Positive(t, source.Refresh.Min)
 			assert.LessOrEqual(t, source.Refresh.Min, source.Refresh.Max)
 		})

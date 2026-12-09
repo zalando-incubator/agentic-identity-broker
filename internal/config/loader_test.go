@@ -32,7 +32,7 @@ func TestConfigurationDefaults(t *testing.T) {
 		_, err := loader.GetConfig(context.Background())
 
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "authentication")
+		assert.Contains(t, evidence.Fact(t, "load_error", err.Error()), "authentication")
 	})
 
 	t.Run("custom principal header name from environment variable", func(t *testing.T) {
@@ -109,8 +109,8 @@ func TestConfigurationPrecedence(t *testing.T) {
 		cfg, err := loader.GetConfig(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, "X-User-Header", cfg.Server.EndUser.Authentication.Preauth.PrincipalHeaderName)
-		assert.Equal(t, "X-Admin-Header", cfg.Server.Admin.Authentication.Preauth.PrincipalHeaderName)
+		assert.Equal(t, "X-User-Header", evidence.Fact(t, "enduser_principal_header", cfg.Server.EndUser.Authentication.Preauth.PrincipalHeaderName))
+		assert.Equal(t, "X-Admin-Header", evidence.Fact(t, "admin_principal_header", cfg.Server.Admin.Authentication.Preauth.PrincipalHeaderName))
 	})
 }
 
@@ -475,7 +475,7 @@ func TestConfigLoader_UpstreamTimeout(t *testing.T) {
 		_, err := loader.GetConfig(context.Background())
 
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "upstream_timeout")
+		assert.Contains(t, evidence.Fact(t, "error_message", err.Error()), "upstream_timeout")
 		assert.Contains(t, err.Error(), "duration")
 		assert.NotContains(t, err.Error(), `field "config"`)
 	}
@@ -785,9 +785,14 @@ func TestConfigLoaderTelemetryMapInterpolation(t *testing.T) {
 			cfg, err := NewLoader().GetConfig(context.Background())
 
 			require.NoError(t, err)
-			assert.Equal(t, map[string]string{
+			wantAttributes := map[string]string{
 				"service": "broker", "service.namespace": tt.namespace, "service.namespace.region": "eu",
-			}, cfg.Telemetry.ResourceAttributes)
+			}
+			if tt.namespace == "production" {
+				assert.Equal(t, wantAttributes, evidence.Fact(t, "resource_attributes", cfg.Telemetry.ResourceAttributes))
+			} else {
+				assert.Equal(t, wantAttributes, cfg.Telemetry.ResourceAttributes)
+			}
 			assert.Equal(t, map[string]string{
 				"x.vendor.token": "Bearer " + tt.token, "x.vendor.region": "eu",
 			}, cfg.Telemetry.Exporter.Headers)
@@ -938,7 +943,7 @@ func TestConfigLoaderCLIFlagsPreservePublicNames(t *testing.T) {
 		assert.ElementsMatch(t, []string{
 			"log.level", "log.format", "server.enduser.port", "server.enduser.bind",
 			"server.admin.port", "server.admin.bind", "server.shutdown.timeout",
-		}, source.Keys)
+		}, evidence.Fact(t, "cli_source_keys", source.Keys))
 		return
 	}
 	t.Fatal("CLI source not found")
@@ -986,8 +991,8 @@ func TestConfigLoaderFalseAndZeroOverrides(t *testing.T) {
 			cfg, err := loader.GetConfig(context.Background())
 
 			require.NoError(t, err)
-			assert.False(t, cfg.RequestContext.Trace.ResponseEnabled)
-			assert.Zero(t, cfg.Telemetry.Traces.SamplingRate)
+			assert.False(t, evidence.Fact(t, "response_enabled", cfg.RequestContext.Trace.ResponseEnabled))
+			assert.Zero(t, evidence.Fact(t, "sampling_rate", cfg.Telemetry.Traces.SamplingRate))
 		})
 	}
 }
@@ -1046,7 +1051,7 @@ telemetry:
 			if source.Type != ports.SourceTypeEnvFile {
 				continue
 			}
-			assert.ElementsMatch(t, []string{"log.level", "server.enduser.port", "custom.value"}, source.Keys)
+			assert.ElementsMatch(t, []string{"log.level", "server.enduser.port", "custom.value"}, evidence.Fact(t, "env_file_source_keys", source.Keys))
 			return
 		}
 		t.Fatal("env file source not found")

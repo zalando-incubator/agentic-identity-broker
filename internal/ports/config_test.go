@@ -312,7 +312,7 @@ func TestOAuth2AuthServerConfig_Validate_HybridMode(t *testing.T) {
 		cfg.Local.TokenTTL = 0
 		err := cfg.Validate()
 		require.NoError(t, err)
-		assert.Equal(t, time.Hour, cfg.Local.TokenTTL)
+		assert.Equal(t, time.Hour, evidence.Fact(t, "default_token_ttl", cfg.Local.TokenTTL))
 	})
 
 	t.Run("hybrid mode rejects negative refresh token TTL", func(t *testing.T) {
@@ -333,7 +333,7 @@ func TestOAuth2AuthServerConfig_Validate_IssueTokenDeprecation(t *testing.T) {
 		cfg := OAuth2AuthServerConfig{Mode: "issue_token"}
 		err := cfg.Validate()
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "issue_token")
+		assert.Contains(t, evidence.Fact(t, "error_message", err.Error()), "issue_token")
 		assert.Contains(t, err.Error(), "local")
 	})
 }
@@ -352,7 +352,7 @@ func TestOAuth2AuthServerConfig_Validate_EmptyModeDefaultsToProxy(t *testing.T) 
 		}
 		err := cfg.Validate()
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "mode is required")
+		assert.Contains(t, evidence.Fact(t, "error_message", err.Error()), "mode is required")
 	})
 }
 

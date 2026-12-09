@@ -862,7 +862,7 @@ func TestTokenExchanger_ReAuthCooldown_PreventsRepeatedBrokerCalls(t *testing.T)
 		assert.Equal(t, "https://idp.example.com/reauth", brokerErr.ErrorURI)
 	}
 
-	assert.Equal(t, callsAfterFirst, mocks.exchangeCalls,
+	assert.Equal(t, evidence.Fact(t, "broker_calls_after_first", callsAfterFirst), evidence.Fact(t, "broker_calls_after_cooldown", mocks.exchangeCalls),
 		"broker must not be called during the re-auth cooldown window")
 }
 

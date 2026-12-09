@@ -401,12 +401,43 @@ func (f *authzenFixture) ExpectDenial(resp *helpers.AuthZENResponse, code string
 	}))
 }
 
+// ExpectDenialExample is ExpectDenial for a scenario that carries an example. It records the
+// answer as facts for the living specification.
+func (f *authzenFixture) ExpectDenialExample(resp *helpers.AuthZENResponse, code string) {
+	Expect(fact("denial_status", resp.StatusCode)).To(Equal(http.StatusOK))
+	Expect(fact("denial_cache_control", resp.Header.Get("Cache-Control"))).To(Equal("no-store"))
+	Expect(fact("denial", resp.Body)).To(Equal(map[string]any{
+		"decision": false,
+		"context": map[string]any{
+			"reason_admin": map[string]any{"code": code},
+			"reason_user":  map[string]any{"consent_url": f.ConsentURL()},
+		},
+	}))
+}
+
 // ExpectError asserts a non-decision error response.
 func expectAuthZENError(resp *helpers.AuthZENResponse, status int, code string) {
 	Expect(resp.StatusCode).To(Equal(status))
 	Expect(resp.Header.Get("Cache-Control")).To(Equal("no-store"))
 	Expect(resp.Body).To(HaveKeyWithValue("error", code))
 	Expect(resp.Body).NotTo(HaveKey("decision"))
+}
+
+// expectAuthZENErrorExample is expectAuthZENError for a scenario that carries an example. It
+// records the status, the error code, and the cache directive as facts.
+func expectAuthZENErrorExample(resp *helpers.AuthZENResponse, status int, code string) {
+	Expect(fact("status", resp.StatusCode)).To(Equal(status))
+	Expect(fact("cache_control", resp.Header.Get("Cache-Control"))).To(Equal("no-store"))
+	Expect(fact("error", resp.Body["error"])).To(Equal(code))
+	Expect(resp.Body).NotTo(HaveKey("decision"))
+}
+
+// permitContextExample is permitContext for a scenario that carries an example. It records the
+// status and the decision as facts.
+func permitContextExample(resp *helpers.AuthZENResponse) map[string]any {
+	Expect(fact("permit_status", resp.StatusCode)).To(Equal(http.StatusOK), resp.Raw)
+	Expect(fact("permit_decision", resp.Body["decision"])).To(Equal(true), resp.Raw)
+	return resp.Body["context"].(map[string]any)
 }
 
 func permitContext(resp *helpers.AuthZENResponse) map[string]any {

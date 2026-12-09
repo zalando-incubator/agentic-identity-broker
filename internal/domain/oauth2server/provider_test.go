@@ -908,7 +908,7 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 				require.ErrorIs(t, err, ErrInvalidGrant)
 				var oauthErr *RFC6749Error
 				require.ErrorAs(t, err, &oauthErr)
-				assert.Equal(t, "invalid_grant", oauthErr.Code())
+				assert.Equal(t, "invalid_grant", evidence.Fact(t, "expired_code_error", oauthErr.Code()))
 				assert.Equal(t, 400, oauthErr.HTTPStatus())
 				assert.Nil(t, resp)
 			}

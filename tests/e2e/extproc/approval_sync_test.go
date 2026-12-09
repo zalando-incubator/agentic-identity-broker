@@ -408,7 +408,7 @@ var _ = Describe("ExtProc Approval Cache Sync", func() {
 		_, response := helpers.SendHeadersAndBody(context.Background(), client, approvalRequest().BuildWithMetadata(), body)
 
 		Expect(fact("status", helpers.ExtractImmediateResponseStatus(response))).To(Equal(uint32(http.StatusForbidden)))
-		Expect(helpers.ExtractImmediateResponseBody(response)).To(ContainSubstring("standalone"))
+		Expect(fact("body", helpers.ExtractImmediateResponseBody(response))).To(ContainSubstring("standalone"))
 		Expect(fact("approvals_created", broker.CreateCount())).To(Equal(0))
 	})
 

@@ -323,7 +323,7 @@ var _ = Describe("CIMD third-party client authentication", func() {
 			Expect(request.ClientIDValidated).To(BeTrue())
 			Expect(request.ClientAssertionTypeCount).To(Equal(1))
 			Expect(fact("client_assertion_count", request.ClientAssertionCount)).To(Equal(1))
-			Expect(request.JWTBearerAssertionType).To(BeTrue())
+			Expect(fact("jwt_bearer_assertion_type", request.JWTBearerAssertionType)).To(BeTrue())
 			Expect(request.AssertionKeyID).NotTo(BeEmpty())
 			Expect(request.AssertionValidated).To(BeTrue())
 			Expect(request.SecretAuthenticationReject).To(BeFalse())

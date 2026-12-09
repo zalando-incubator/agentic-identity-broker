@@ -63,6 +63,15 @@ func expectMetadataRejection(resp *extprocv3.ProcessingResponse, expectedBody st
 	Expect(helpers.ExtractMutatedAuthorizationHeader(resp)).To(BeEmpty())
 }
 
+// expectRecordedMetadataRejection is expectMetadataRejection for scenarios that carry an example.
+func expectRecordedMetadataRejection(resp *extprocv3.ProcessingResponse, expectedBody string) {
+	GinkgoHelper()
+	Expect(livingdoc.Fact("status", helpers.ExtractImmediateResponseStatus(resp))).To(Equal(uint32(http.StatusServiceUnavailable)))
+	Expect(livingdoc.Fact("body", helpers.ExtractImmediateResponseBody(resp))).To(Equal(expectedBody))
+	Expect(livingdoc.Fact("content_type", immediateResponseContentType(resp))).To(Equal("application/json"))
+	Expect(livingdoc.Fact("authorization_header", helpers.ExtractMutatedAuthorizationHeader(resp))).To(BeEmpty())
+}
+
 func expectExchangeInputs(env *bootstrap.TestEnvironment, subjectToken, resourceURI string) {
 	form, err := url.ParseQuery(env.MockTokenExchange.LastBody())
 	Expect(err).NotTo(HaveOccurred())
@@ -119,8 +128,8 @@ var _ = Describe("ExtProc Metadata Input", func() {
 			resp := helpers.SendRequestHeaders(context.Background(), client, req)
 
 			Expect(env.MockTokenExchange.CallCount()).To(Equal(1))
-			Expect(resp).To(helpers.HaveImmediateResponseWithStatus(http.StatusInternalServerError))
-			Expect(helpers.ExtractImmediateResponseBody(resp)).To(Equal(`{"error":"token_exchange_failed","error_description":"token exchange request failed"}`))
+			Expect(livingdoc.Fact("status", helpers.ExtractImmediateResponseStatus(resp))).To(Equal(uint32(http.StatusInternalServerError)))
+			Expect(livingdoc.Fact("body", helpers.ExtractImmediateResponseBody(resp))).To(Equal(`{"error":"token_exchange_failed","error_description":"token exchange request failed"}`))
 			Expect(immediateResponseContentType(resp)).To(Equal("application/json"))
 			Expect(livingdoc.Fact("authorization_header", helpers.ExtractMutatedAuthorizationHeader(resp))).To(BeEmpty())
 		})
@@ -204,7 +213,7 @@ var _ = Describe("ExtProc Metadata Input", func() {
 			for _, testCase := range testCases {
 				By(testCase.name)
 				resp := helpers.SendRequestHeaders(context.Background(), client, testCase.request)
-				expectMetadataRejection(resp, invalidResourceResponse)
+				expectRecordedMetadataRejection(resp, invalidResourceResponse)
 				Expect(env.MockTokenExchange.CallCount()).To(Equal(0))
 			}
 		})
@@ -247,7 +256,7 @@ var _ = Describe("ExtProc Metadata Input", func() {
 			for _, testCase := range testCases {
 				By(testCase.name)
 				resp := helpers.SendRequestHeaders(context.Background(), client, testCase.request)
-				expectMetadataRejection(resp, invalidSubjectTokenResponse)
+				expectRecordedMetadataRejection(resp, invalidSubjectTokenResponse)
 				Expect(env.MockTokenExchange.CallCount()).To(Equal(0))
 			}
 		})
@@ -256,7 +265,7 @@ var _ = Describe("ExtProc Metadata Input", func() {
 		It("returns invalid_subject_token for a raw-attribute-only request", example("gateway-token-exchange.input.raw-request-rejected"), func() {
 			resp := helpers.SendRequestHeaders(context.Background(), client, rawAttributeRequest().Build())
 
-			expectMetadataRejection(resp, invalidSubjectTokenResponse)
+			expectRecordedMetadataRejection(resp, invalidSubjectTokenResponse)
 			Expect(livingdoc.Fact("broker_calls", env.MockTokenExchange.CallCount())).To(Equal(0))
 		})
 	})
@@ -338,7 +347,7 @@ var _ = Describe("ExtProc Metadata Input", func() {
 						WithTokenExchangeMetadata(fixtures.ValidBearerToken, resourceURI).
 						BuildWithMetadata(),
 				)
-				expectMetadataRejection(resp, invalidResourceResponse)
+				expectRecordedMetadataRejection(resp, invalidResourceResponse)
 				Expect(env.MockTokenExchange.CallCount()).To(Equal(0))
 			}
 		})
@@ -351,7 +360,7 @@ var _ = Describe("ExtProc Metadata Input", func() {
 
 			resp := helpers.SendRequestHeaders(context.Background(), client, req)
 
-			expectMetadataRejection(resp, invalidSubjectTokenResponse)
+			expectRecordedMetadataRejection(resp, invalidSubjectTokenResponse)
 			Expect(env.MockTokenExchange.CallCount()).To(Equal(0))
 		})
 

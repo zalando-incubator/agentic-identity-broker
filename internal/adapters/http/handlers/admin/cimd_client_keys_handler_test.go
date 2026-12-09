@@ -343,7 +343,7 @@ func TestCIMDClientKeysHandler_Remove(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.Remove(w, withCIMDKeyPrincipal(newCIMDClientKeyRequest(http.MethodDelete, "/api/cimd-client-keys/"+kid.String(), kid.String(), ``), "operator@example.com"))
 
-			require.Equal(t, http.StatusConflict, w.Code)
+			require.Equal(t, http.StatusConflict, evidence.Fact(t, "delete_guard_status", w.Code))
 			var response ErrorResponse
 			require.NoError(t, json.NewDecoder(w.Body).Decode(&response))
 			assert.Equal(t, tc.wantError, response.Error)

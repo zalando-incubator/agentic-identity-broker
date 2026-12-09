@@ -64,19 +64,20 @@ The test loads these settings four times and adds one layer each time:
 
 | Layers present | End-user port | Bind address | Log level |
 |---|---|---|---|
-| Defaults only | `8000` | `::` | `info` |
-| + YAML file | `9000` | `127.0.0.1` | `debug` |
-| + environment variables | `9500` | `127.0.0.1` | `warn` |
-| + flags | `10000` | `127.0.0.1` | `error` |
+| Defaults only | [`8000`](assert:configuration.precedence.layers "facts.defaults_port") | [`::`](assert:configuration.precedence.layers "facts.defaults_bind") | [`info`](assert:configuration.precedence.layers "facts.defaults_log_level") |
+| + YAML file | [`9000`](assert:configuration.precedence.layers "facts.yaml_port") | [`127.0.0.1`](assert:configuration.precedence.layers "facts.yaml_bind") | [`debug`](assert:configuration.precedence.layers "facts.yaml_log_level") |
+| + environment variables | [`9500`](assert:configuration.precedence.layers "facts.env_port") | [`127.0.0.1`](assert:configuration.precedence.layers "facts.env_bind") | [`warn`](assert:configuration.precedence.layers "facts.env_log_level") |
+| + flags | [`10000`](assert:configuration.precedence.layers "facts.flags_port") | [`127.0.0.1`](assert:configuration.precedence.layers "facts.flags_bind") | [`error`](assert:configuration.precedence.layers "facts.flags_log_level") |
 
-The bind address stays `127.0.0.1` in the last two rows. No environment variable and no flag
+The bind address stays [`127.0.0.1`](assert:configuration.precedence.layers "facts.env_bind == facts.flags_bind ? facts.flags_bind : 'differs'") in the last two rows. No environment variable and no flag
 sets it, so the YAML value remains. A layer overrides only the settings that it names.
 
 ### "Off" and zero are values, not gaps
 
 An override does not have to be a "larger" value. A YAML file can set a default-on switch to
-`false` and a rate to `0`. An environment variable can set `false` and `0` over a YAML file that
-says `true` and `0.5`. A flag can set `false` over an environment variable that says `true`. `example:configuration.precedence.false-and-zero`
+[`false`](assert:configuration.precedence.false-and-zero "facts.response_enabled") and a rate to [`0`](assert:configuration.precedence.false-and-zero "facts.sampling_rate").
+An environment variable can set [`false`](assert:configuration.precedence.false-and-zero "facts.response_enabled") and [`0`](assert:configuration.precedence.false-and-zero "facts.sampling_rate") over a YAML file that
+says `true` and `0.5`. A flag can set [`false`](assert:configuration.precedence.false-and-zero "facts.response_enabled") over an environment variable that says `true`. `example:configuration.precedence.false-and-zero`
 The broker never treats `false` or `0` from a higher layer as "not set".
 
 ## The YAML file
@@ -84,7 +85,7 @@ The broker never treats `false` or `0` from a higher layer as "not set".
 The environment variable `IDENTITY_BROKER_CONFIG_PATH` selects the YAML file. The complete
 example files `examples/config/config.development.yaml`, `examples/config/config.staging.yaml`,
 and `examples/config/trust-anchor-local-jwks.yaml` load this way, and the broker records each as
-a YAML source. `example:configuration.yaml.selected-by-environment`
+[a YAML source](assert:configuration.yaml.selected-by-environment "facts.yaml_source_recorded"). `example:configuration.yaml.selected-by-environment`
 
 The file is optional. When the selected path names no file, the broker loads its settings from
 the other layers and starts. `example:configuration.yaml.optional`
@@ -104,9 +105,9 @@ telemetry:
       x.vendor.token: Bearer ${BROKER_EXPORTER_TOKEN}
 ```
 
-With `BROKER_RESOURCE_NAMESPACE=production`, the namespace attribute becomes `production`, and
+With `BROKER_RESOURCE_NAMESPACE=production`, the namespace attribute becomes [`production`](assert:configuration.substitution.resolved "facts.resource_attributes['service.namespace']"), and
 the header becomes `Bearer ` followed by the value of `BROKER_EXPORTER_TOKEN`. The values next to
-them stay as written. `example:configuration.substitution.resolved`
+them [stay as written](assert:configuration.substitution.resolved "facts.resource_attributes['service'] == 'broker' && facts.resource_attributes['service.namespace.region'] == 'eu'"). `example:configuration.substitution.resolved`
 This keeps a secret out of the file: the file names the variable, and the environment holds the
 value.
 
@@ -118,31 +119,37 @@ When the setting holds key material, the error does not repeat the value of the 
 ## Files of environment variables
 
 The broker also reads `.env` files from its working directory. A line such as
-[`IDENTITY_BROKER_LOG_LEVEL=debug`](assert:configuration.env-file.loaded "'IDENTITY_BROKER_LOG_LEVEL=' + facts.log_level") sets `log.level`, and
-[`IDENTITY_BROKER_SERVER_ENDUSER_PORT=8200`](assert:configuration.env-file.loaded "'IDENTITY_BROKER_SERVER_ENDUSER_PORT=' + string(int(facts.enduser_port))") sets `server.enduser.port`. The broker records the
+[`IDENTITY_BROKER_LOG_LEVEL=debug`](assert:configuration.env-file.loaded "'IDENTITY_BROKER_LOG_LEVEL=' + facts.log_level") sets [`log.level`](assert:configuration.env-file.loaded "'log.level' in facts.env_file_source_keys"), and
+[`IDENTITY_BROKER_SERVER_ENDUSER_PORT=8200`](assert:configuration.env-file.loaded "'IDENTITY_BROKER_SERVER_ENDUSER_PORT=' + string(int(facts.enduser_port))") sets [`server.enduser.port`](assert:configuration.env-file.loaded "'server.enduser.port' in facts.env_file_source_keys"). The broker records the
 file as a source with the settings that it supplied. `example:configuration.env-file.loaded`
 
 ## Flags
 
 The broker has flags for the settings that an operator changes most often at the command line,
-for example `--log-level`, `--log-format`, `--server.enduser.port`, `--server.enduser.bind`,
-`--server.admin.port`, `--server.admin.bind`, and `--server.shutdown.timeout`. The broker
-records the flags as their own source and lists exactly the settings that the command line set. `example:configuration.flags.recorded-as-source`
+for example
+[`--log-level`](assert:configuration.flags.recorded-as-source "'log.level' in facts.cli_source_keys"),
+[`--log-format`](assert:configuration.flags.recorded-as-source "'log.format' in facts.cli_source_keys"),
+[`--server.enduser.port`](assert:configuration.flags.recorded-as-source "'server.enduser.port' in facts.cli_source_keys"),
+[`--server.enduser.bind`](assert:configuration.flags.recorded-as-source "'server.enduser.bind' in facts.cli_source_keys"),
+[`--server.admin.port`](assert:configuration.flags.recorded-as-source "'server.admin.port' in facts.cli_source_keys"),
+[`--server.admin.bind`](assert:configuration.flags.recorded-as-source "'server.admin.bind' in facts.cli_source_keys"), and
+[`--server.shutdown.timeout`](assert:configuration.flags.recorded-as-source "'server.shutdown.timeout' in facts.cli_source_keys").
+The broker records the flags as their own source and lists [exactly the settings](assert:configuration.flags.recorded-as-source "facts.cli_source_keys.size() == 7") that the command line set. `example:configuration.flags.recorded-as-source`
 
 ## A wrong setting stops the broker at startup
 
 The broker checks the complete configuration before it opens a port. An operator learns of a
 mistake from the start command, not from the first failed request.
 
-A YAML file that is not valid YAML stops the start. The error says that the configuration did
-not load and that the file needs valid YAML syntax. `example:configuration.startup.malformed-yaml`
+A YAML file that is not valid YAML stops the start. The error says that [the configuration did not load](assert:configuration.startup.malformed-yaml "facts.error_message.contains('failed to load configuration')")
+and that the file needs [valid YAML syntax](assert:configuration.startup.malformed-yaml "facts.error_message.contains('valid YAML syntax')"). `example:configuration.startup.malformed-yaml`
 
 A value that is out of range also stops the start. With the end-user port set to `-1`, the error
-names `server.enduser.port`. The admin port is still free afterwards: the broker did not start
+names [`server.enduser.port`](assert:configuration.startup.invalid-value "facts.error_message.contains('failed to load configuration') && facts.error_message.contains('server.enduser.port')"). The admin port is still free afterwards: the broker did not start
 one server and leave the other out. `example:configuration.startup.invalid-value`
 
 The check also covers the form of a value. A duration needs a unit, such as `30s` or `500ms`. A
-bare number is rejected, and the error names the setting and says that it expects a duration: `example:configuration.validation.duration-string`
+bare number is rejected, and the error [names the setting](assert:configuration.validation.duration-string "facts.error_message.contains('upstream_timeout')") and says that it expects [a duration](assert:configuration.validation.duration-string "facts.error_message.contains('duration')"): `example:configuration.validation.duration-string`
 
 ```yaml
 oauth2_authorization_server:
@@ -159,10 +166,18 @@ configuration.
 
 ## Log level and format
 
-Two settings control the broker's own log. `log.level` accepts `debug`, `info`, `warn`, and
-`error`. Other values, such as `verbose`, `trace`, or an empty value, are rejected. `example:configuration.log.level`
-`log.format` accepts `text` and `json`, and rejects other values, such as `xml`. `example:configuration.log.format`
-Without a value from any layer, the level is `info`. `example:configuration.precedence.layers`
+Two settings control the broker's own log. `log.level` accepts
+[`debug`](assert:configuration.log.level "facts.debug_rejected ? 'rejected' : 'debug'"),
+[`info`](assert:configuration.log.level "facts.info_rejected ? 'rejected' : 'info'"),
+[`warn`](assert:configuration.log.level "facts.warn_rejected ? 'rejected' : 'warn'"), and
+[`error`](assert:configuration.log.level "facts.error_rejected ? 'rejected' : 'error'").
+Other values, such as [`verbose`](assert:configuration.log.level "facts.verbose_rejected ? 'verbose' : 'accepted'"),
+[`trace`](assert:configuration.log.level "facts.trace_rejected ? 'trace' : 'accepted'"), or
+[an empty value](assert:configuration.log.level "facts.empty_rejected"), are rejected. `example:configuration.log.level`
+`log.format` accepts [`text`](assert:configuration.log.format "facts.text_rejected ? 'rejected' : 'text'") and
+[`json`](assert:configuration.log.format "facts.json_rejected ? 'rejected' : 'json'"), and rejects other values, such as
+[`xml`](assert:configuration.log.format "facts.xml_rejected ? 'xml' : 'accepted'"). `example:configuration.log.format`
+Without a value from any layer, the level is [`info`](assert:configuration.precedence.layers "facts.defaults_log_level"). `example:configuration.precedence.layers`
 
 ## What the broker reports about its configuration
 
@@ -174,7 +189,7 @@ own, such as the resource attribute [`service.namespace`](assert:configuration.s
 At startup the broker prints a summary from this record, so the operator can see which source
 supplied a value.
 
-The summary must not leak a secret. The broker replaces a value with `***REDACTED***` when the
+The summary must not leak a secret. The broker replaces a value with [`***REDACTED***`](assert:configuration.summary.redaction "facts.redacted_value") when the
 name of its setting starts with `IDENTITY_BROKER_` or contains `PASSWORD`, `SECRET`, `TOKEN`,
 `KEY`, `CREDENTIAL`, or `AUTH`, in upper or lower case. It shows other values, such as a log
 level or a port, as they are. `example:configuration.summary.redaction`

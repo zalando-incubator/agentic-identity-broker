@@ -49,7 +49,7 @@ func TestMigrationLifecycle(t *testing.T) {
 	version, dirty, err := f.Version(t)
 	require.NoError(t, err)
 	t.Logf("After Up: version=%d, dirty=%v", version, dirty)
-	assert.False(t, dirty, "Migration should not be dirty")
+	assert.False(t, evidence.Fact(t, "schema_dirty", dirty), "Migration should not be dirty")
 	assert.Greater(t, version, uint(0), "Should have applied at least one migration")
 
 	// Step 2: Verify representative tables from across the migration history exist.
@@ -68,8 +68,8 @@ func TestMigrationLifecycle(t *testing.T) {
 	version, dirty, err = f.Version(t)
 	require.NoError(t, err)
 	t.Logf("After Down: version=%d, dirty=%v", version, dirty)
-	assert.Equal(t, uint(0), version, "Should be at version 0 after rollback")
-	assert.False(t, dirty, "Migration should not be dirty")
+	assert.Equal(t, uint(0), evidence.Fact(t, "version_after_rollback", version), "Should be at version 0 after rollback")
+	assert.False(t, evidence.Fact(t, "schema_dirty", dirty), "Migration should not be dirty")
 
 	// Note: We skip table deletion verification as go-migrate marks versions as rolled back
 	// but actual SQL execution may be deferred/cached. The important part is version is 0.
@@ -82,7 +82,7 @@ func TestMigrationLifecycle(t *testing.T) {
 	version, dirty, err = f.Version(t)
 	require.NoError(t, err)
 	t.Logf("After Up again: version=%d, dirty=%v", version, dirty)
-	assert.False(t, dirty, "Migration should not be dirty")
+	assert.False(t, evidence.Fact(t, "schema_dirty", dirty), "Migration should not be dirty")
 	assert.Greater(t, version, uint(0), "Should have applied migrations again")
 
 	// Step 6: Reapply successful

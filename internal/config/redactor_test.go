@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestRedact(t *testing.T) {
@@ -29,9 +30,11 @@ func TestRedact(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := Redact(tt.key, tt.value)
-			if got != tt.want {
-				t.Errorf("Redact(%q, %v) = %v, want %v", tt.key, tt.value, got, tt.want)
+			if tt.want == RedactedValue {
+				assert.Equal(t, tt.want, evidence.Fact(t, "redacted_value", got))
+				return
 			}
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

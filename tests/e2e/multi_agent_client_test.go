@@ -211,7 +211,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// alpha.ClientID == fixtures.SharedUpstreamClientID, not alpha.ID (broker UUID).
 				lastReq := mockUpstream.GetLastRequest()
 				Expect(lastReq).NotTo(BeNil())
-				Expect(lastReq.FormValue("client_id")).To(Equal(fixtures.SharedUpstreamClientID))
+				Expect(fact("upstream_client_id", lastReq.FormValue("client_id"))).To(Equal(fixtures.SharedUpstreamClientID))
 				Expect(lastReq.FormValue("client_id")).NotTo(Equal(alpha.ID.String()))
 			})
 

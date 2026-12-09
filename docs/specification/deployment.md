@@ -71,9 +71,9 @@ The broker never runs with only one server. It binds both ports first and serves
 when both binds succeed.
 
 Suppose another process already holds the admin port. The broker exits with the error
-`admin server bind failed`, and the end-user port is free again afterwards. The same holds the
+[`admin server bind failed`](assert:deployment.startup.all-or-nothing "facts.admin_bind_error.split(':')[0]"), and the end-user port is free again afterwards. The same holds the
 other way round: when the end-user port is taken, the broker reports
-`enduser server bind failed` and leaves the admin port free. `example:deployment.startup.all-or-nothing`
+[`enduser server bind failed`](assert:deployment.startup.all-or-nothing "facts.enduser_bind_error.split(':')[0]") and leaves the admin port free. `example:deployment.startup.all-or-nothing`
 
 A container orchestrator therefore sees a failed start as a failed container. It never sees a
 broker that serves users while administrators cannot reach it.
@@ -92,9 +92,9 @@ completes or that the timeout cuts it off.
 
 Each server has its own `GET /health`. An orchestrator can probe either port, and each answer
 describes only the server that was asked. With both servers running, both endpoints return
-`200 OK` with the status `healthy`. `example:deployment.health.each-server`
+[`200`](assert:deployment.health.each-server "facts.status") OK with the status [`healthy`](assert:deployment.health.each-server "facts.health_status"). `example:deployment.health.each-server`
 
-The response is JSON with the content type `application/json`. It has three members that are
+The response is JSON with the content type [`application/json`](assert:deployment.health.response "facts.content_type"). It has three members that are
 always present: `example:deployment.health.response`
 
 ```json

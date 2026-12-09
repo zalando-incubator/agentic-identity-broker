@@ -217,7 +217,11 @@ func TestSessionSweepRequestBoundsAndConfiguredDefaults(t *testing.T) {
 			assertSweepCounts(t, result, 0, 0, 0, true)
 			require.Len(t, f.expiry.calls, 1, "even an empty sweep must query once")
 			call := f.expiry.calls[0]
-			assert.Equal(t, tc.pageSize, call.limit)
+			if tc.name == "built-in defaults" {
+				assert.Equal(t, tc.pageSize, evidence.Fact(t, "default_page_size", call.limit))
+			} else {
+				assert.Equal(t, tc.pageSize, call.limit)
+			}
 			assert.Equal(t, storage.SessionExpiryCursor{}, call.cursor)
 			assert.False(t, call.threshold.Before(before.Add(tc.lookahead)))
 			assert.False(t, call.threshold.After(after.Add(tc.lookahead)))

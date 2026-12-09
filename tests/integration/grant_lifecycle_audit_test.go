@@ -196,7 +196,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				assert.NotContains(t, record, "trace_id")
 			}
 			assert.Empty(t, expectedByEvent, "each successful write must be observed exactly once")
-			assert.Equal(t, map[string]int{"consent.grant.created": 1, "consent.grant.updated": 1}, events)
+			assert.Equal(t, map[string]int{"consent.grant.created": 1, "consent.grant.updated": 1}, evidence.Fact(t, "events", events))
 			assert.NotContains(t, logs.Raw(), "PRIVATE_AGENT_PROFILE_SENTINEL")
 			assert.NotContains(t, logs.Raw(), "PRIVATE_PS_DESCRIPTION_SENTINEL")
 

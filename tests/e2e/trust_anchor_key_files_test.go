@@ -60,13 +60,13 @@ var _ = Describe("File key sets for the client-assertion trust anchor", Label(tr
 		// US2-S2 from specs/052-inline-jwks-trust-anchors/spec.md
 		It("fails startup for a missing path and for a directory path, naming the setting and the path", example("trust-anchors.file.missing-path"), func() {
 			missing := env.trust.File("missing.json")
-			env.expectStartupFailure(fileConfig(missing),
-				fmt.Sprintf("%s: jwks_file %q does not exist", clientAssertionPath, missing))
+			Expect(fact("missing_file_error", env.startupFailure(fileConfig(missing)).Error())).To(ContainSubstring(
+				fmt.Sprintf("%s: jwks_file %q does not exist", clientAssertionPath, missing)))
 
 			directory := env.trust.File("a-directory")
 			Expect(os.Mkdir(directory, 0o755)).To(Succeed())
-			env.expectStartupFailure(fileConfig(directory),
-				fmt.Sprintf("%s: jwks_file %q is not a regular file", clientAssertionPath, directory))
+			Expect(fact("directory_error", env.startupFailure(fileConfig(directory)).Error())).To(ContainSubstring(
+				fmt.Sprintf("%s: jwks_file %q is not a regular file", clientAssertionPath, directory)))
 		})
 
 		// US2-S8 from specs/052-inline-jwks-trust-anchors/spec.md
@@ -166,11 +166,11 @@ var _ = Describe("File key sets for the client-assertion trust anchor", Label(tr
 			env.expectStartupFailure(fileConfig(dotDot), clientAssertionPath+": jwks_file", "is outside security.trust_material_dir")
 
 			relative := env.trust.LinkRelativeEscape("relative.json", "secret.json")
-			env.expectStartupFailure(fileConfig(relative), outsideMessage(relative))
+			Expect(fact("relative_link_error", env.startupFailure(fileConfig(relative)).Error())).To(ContainSubstring(outsideMessage(relative)))
 
 			real := env.trust.WriteFile("real.json", helpers.PublicKeySet(env.gateway))
 			absolute := env.trust.LinkAbsolute("absolute.json", real)
-			env.expectStartupFailure(fileConfig(absolute), outsideMessage(absolute))
+			Expect(fact("absolute_link_error", env.startupFailure(fileConfig(absolute)).Error())).To(ContainSubstring(outsideMessage(absolute)))
 		})
 
 		// US2-S7 from specs/052-inline-jwks-trust-anchors/spec.md
@@ -179,7 +179,8 @@ var _ = Describe("File key sets for the client-assertion trust anchor", Label(tr
 			cfg := fileConfig(path)
 			cfg.Security.TrustMaterialDir = ""
 
-			env.expectStartupFailure(cfg, clientAssertionPath+": jwks_file requires security.trust_material_dir to be set")
+			Expect(fact("startup_error", env.startupFailure(cfg).Error())).To(ContainSubstring(
+				clientAssertionPath + ": jwks_file requires security.trust_material_dir to be set"))
 		})
 	})
 })

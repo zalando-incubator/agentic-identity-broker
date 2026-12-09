@@ -76,10 +76,14 @@ Content-Type: application/json
 Three details are worth noticing:
 
 - The body does not repeat the External ID. The query selector supplies it.
-- `Location` and `id` carry the same new UUID. That UUID is the agent's identity from now on.
-- The request names the permission set as `github-read`. The response shows its UUID.
+- [`Location` and `id` carry the same new UUID](assert:agent-registration.reconcile.create "response.headers.location == '/api/agents/' + response.body.id where request.method == 'PUT'").
+  That UUID is the agent's identity from now on.
+- The request names the permission set as
+  [`github-read`](assert:agent-registration.reconcile.create "request.body.permission_sets[0].permission_set_id where request.method == 'PUT'").
+  The response shows its UUID.
 
-A lookup by the same identifier now returns exactly this agent:
+A lookup by the same identifier now returns
+[exactly this agent](assert:agent-registration.reconcile.create "response.body.size() == 1 && response.body[0].external_id == 'urn:example:ai-registry:agent:7f3a9c' where request.method == 'GET'"):
 
 ```http example="agent-registration.reconcile.create"
 GET /api/agents?external_id=urn%3Aexample%3Aai-registry%3Aagent%3A7f3a9c HTTP/1.1
@@ -123,7 +127,8 @@ UUID. `example:agent-registration.reconcile.concurrent-first-call`
 ### The definition replaces what the registry manages, not who the agent is
 
 Suppose the Research Assistant has existed for a while. An administrator gave it the canonical ID
-`research-assistant` and the client ID `research-upstream`. It also has a governance URL,
+[`research-assistant`](assert:agent-registration.reconcile.full-replacement "response.body.canonical_id") and the client ID
+[`research-upstream`](assert:agent-registration.reconcile.full-replacement "response.body.client_id"). It also has a governance URL,
 a documentation URL, an interface URL, an allowed scope, and a service requirement. Alice has
 granted it access.
 
@@ -166,13 +171,15 @@ HTTP/1.1 200 OK
 ```
 
 The identities survive: UUID, canonical ID, client ID, and External ID. The metadata URLs, the
-scope, and the service requirement are gone, because the definition no longer lists them. Alice's
-grant is untouched.
+scope, and the service requirement
+[are gone](assert:agent-registration.reconcile.full-replacement "!('governance_url' in response.body) && !('user_documentation_url' in response.body) && !('agent_interface_url' in response.body) && !('allowed_scopes' in response.body) && !('service_requirements' in response.body)"),
+because the definition no longer lists them. Alice's grant is untouched.
 
 ## An External ID belongs to one agent
 
 Two agents cannot hold the same External ID. A second agent that claims the Research Assistant's
-identifier through the ordinary create call is refused, and nothing is stored: `example:agent-registration.external-id.unique`
+identifier through the ordinary create call is refused, and
+[nothing is stored](assert:agent-registration.external-id.unique "response.body.size() == 2 where request.method == 'GET'"): `example:agent-registration.external-id.unique`
 
 ```http example="agent-registration.external-id.unique"
 POST /api/agents HTTP/1.1
@@ -233,7 +240,8 @@ HTTP/1.1 400 Bad Request
 ## External IDs are matched literally
 
 The broker does not interpret an External ID. It compares the exact characters. The same
-identifier in upper case finds nothing, and the answer is an empty list, not an error: `example:agent-registration.external-id.lookup`
+identifier in upper case finds nothing, and the answer is
+[an empty list](assert:agent-registration.external-id.lookup "response.body.size() == 0 where request.path == '/api/agents' && request.query.external_id == 'URN:EXAMPLE:AI-REGISTRY:AGENT:7F3A9C'"), not an error: `example:agent-registration.external-id.lookup`
 
 ```http example="agent-registration.external-id.lookup"
 GET /api/agents?external_id=URN%3AEXAMPLE%3AAI-REGISTRY%3AAGENT%3A7F3A9C HTTP/1.1
@@ -244,7 +252,8 @@ HTTP/1.1 200 OK
 []
 ```
 
-An agent's canonical ID is not an External ID. Looking it up as one also finds nothing:
+An agent's canonical ID is not an External ID. Looking it up as one also
+[finds nothing](assert:agent-registration.external-id.lookup "response.body.size() == 0 where request.query.external_id == 'research-assistant'"):
 
 ```http example="agent-registration.external-id.lookup"
 GET /api/agents?external_id=research-assistant HTTP/1.1
@@ -296,7 +305,8 @@ HTTP/1.1 201 Created
 
 The response has [no `external_id` member](assert:agent-registration.by-uuid.create "!('external_id' in response.body)"), because the agent has none.
 An empty string does not mean "none". The create call and the update call both reject `"external_id": ""` with
-`400 Bad Request` and the error `validation failed`. `example:agent-registration.by-uuid.create`
+[`400`](assert:agent-registration.by-uuid.create "response.status where request.method != 'GET' && 'external_id' in request.body && request.body.external_id == ''") Bad Request
+and the error [`validation failed`](assert:agent-registration.by-uuid.create "response.body.error where response.status == 400"). `example:agent-registration.by-uuid.create`
 
 The administrator reads the agent at `GET /api/agents/…` with its UUID. `example:agent-registration.by-uuid.read`
 `GET /api/agents` without a filter lists every agent. `example:agent-registration.by-uuid.list`
@@ -304,7 +314,8 @@ The administrator reads the agent at `GET /api/agents/…` with its UUID. `examp
 ### Changing an agent by its UUID
 
 A `PUT` to the agent's UUID changes it. Take the Research Assistant from the registry again,
-with the canonical ID `research-assistant`, a governance URL, a redirect URI, a client metadata
+with the canonical ID [`research-assistant`](assert:agent-registration.by-uuid.update "response.body.canonical_id where request.method == 'PUT'"),
+a governance URL, a redirect URI, a client metadata
 document URL, an allowed scope, and a service requirement. An administrator renames it and
 repeats its own External ID: `example:agent-registration.by-uuid.update`
 
@@ -345,14 +356,19 @@ HTTP/1.1 200 OK
 ```
 
 An agent can repeat the External ID that it already holds. That is not a conflict, and a lookup
-by the identifier still returns this one agent. As with reconciliation, the body is the whole
-definition: the response no longer shows the URLs, the scope, or the service requirement.
+by the identifier still returns
+[this one agent](assert:agent-registration.by-uuid.update "response.body.size() == 1 where request.method == 'GET'").
+As with reconciliation, the body is the whole definition: the response
+[no longer shows](assert:agent-registration.by-uuid.update "!('governance_url' in response.body) && !('redirect_uris' in response.body) && !('client_uris' in response.body) && !('allowed_scopes' in response.body) && !('service_requirements' in response.body) where request.method == 'PUT'")
+the URLs, the scope, or the service requirement.
 
 ### Deleting an agent
 
 `DELETE /api/agents/…` with the agent's UUID answers
 [`204`](assert:agent-registration.delete.tokens-end "response.status where request.method == 'DELETE'") No Content.
-A refresh token that the broker issued to the agent then gets an error and no tokens. `example:agent-registration.delete.tokens-end`
+A refresh token that the broker issued to the agent then gets
+[an error](assert:agent-registration.delete.tokens-end "'error' in response.body where last") and
+[no tokens](assert:agent-registration.delete.tokens-end "!('access_token' in response.body) && !('refresh_token' in response.body) where last"). `example:agent-registration.delete.tokens-end`
 The call can be repeated: for an agent that does not exist, the answer is also
 [`204`](assert:agent-registration.delete.idempotent "facts.status") No Content. `example:agent-registration.delete.idempotent`
 
@@ -364,7 +380,8 @@ definition. A **Label** is a short key and value that identifies a category, suc
 that a definition came from.
 
 A second team keeps its agents in Git. Its GitOps controller reconciles the *Review Bot* under
-the External ID `review-bot` and sends both maps with the first call. The blocks in this section
+the External ID [`review-bot`](assert:agent-registration.metadata.reconcile-label-change "response.body.external_id")
+and sends both maps with the first call. The blocks in this section
 show only the members that matter here: `example:agent-registration.metadata.reconcile-label-change`
 
 ```http example="agent-registration.metadata.reconcile-label-change"
@@ -417,15 +434,20 @@ return every key and value exactly as sent, with the keys of each map in ascendi
 A controller does not always write map keys in the same order. A reconciliation call that
 carries the same labels and annotations in another key order changes nothing: the answer is
 `200 OK` with the same `updated_at`, and no audit record is written. `example:agent-registration.metadata.reconcile-reordered`
-When the controller changes one label, here `deployment` from `local` to `production`, and
-nothing else, the call is a real update. `updated_at` advances and the broker writes
+When the controller changes one label, here `deployment` from
+[`local`](assert:agent-registration.metadata.reconcile-label-change "request.body.metadata.labels.deployment where response.status == 201") to
+[`production`](assert:agent-registration.metadata.reconcile-label-change "response.body.metadata.labels.deployment where response.status == 200"),
+and nothing else, the call is a real update. `updated_at` advances and the broker writes
 [one](assert:agent-registration.metadata.reconcile-label-change "facts.updated_audit_records == 1") `agents.agent.updated` audit record. No log record, span, or metric carries a key or value of
 either map. `example:agent-registration.metadata.reconcile-label-change`
 
 Metadata is part of the definition, so each write replaces it whole. This holds for a `PUT` to
 the UUID and for reconciliation. A definition without `metadata`, or with `"metadata": {}`,
-leaves the agent with no labels and no annotations. A definition with only `labels` removes
-every annotation. Keys are never merged. A response omits an empty map, and
+leaves the agent with
+[no labels and no annotations](assert:agent-registration.metadata.full-replacement "!('metadata' in response.body) where 'metadata' in request.body && request.body.metadata.size() == 0").
+A definition with only `labels`
+[removes every annotation](assert:agent-registration.metadata.full-replacement "!('annotations' in response.body.metadata) where 'metadata' in request.body && 'labels' in request.body.metadata && !('annotations' in request.body.metadata)").
+Keys are never merged. A response omits an empty map, and
 [omits `metadata`](assert:agent-registration.metadata.full-replacement "!('metadata' in response.body) where !('metadata' in request.body)")
 when both maps are empty. `example:agent-registration.metadata.full-replacement`
 
@@ -433,27 +455,37 @@ when both maps are empty. `example:agent-registration.metadata.full-replacement`
 reconciliation reject it with
 [`400`](assert:agent-registration.metadata.null "response.status where response.body.message == 'metadata must not be null'") Bad Request
 and the message [`metadata must not be null`](assert:agent-registration.metadata.null "response.body.message where response.status == 400"),
-and the agent stays as it was. A `null` for `labels` or for `annotations` means that this map is
-empty. `example:agent-registration.metadata.null`
+and the agent stays as it was. A `null` for
+[`labels`](assert:agent-registration.metadata.null "!('labels' in response.body.metadata) where response.status == 200") or for
+[`annotations`](assert:agent-registration.metadata.null "!('annotations' in response.body.metadata) where request.method == 'POST' && response.status == 201")
+means that this map is empty. `example:agent-registration.metadata.null`
 
 ### Metadata that the broker refuses
 
 The broker compares keys and values literally. It does not trim them or change their case, so
-an agent can carry the labels `exposure` and `Exposure` side by side. An annotation key may have
-upper-case letters in its prefix, as in `Example.com/Owner`. A label key may not. `example:agent-registration.metadata.literal`
+an agent can carry the labels
+[`exposure`](assert:agent-registration.metadata.literal "'exposure' in response.body.metadata.labels where request.path == '/api/agents' && response.status == 201") and
+[`Exposure`](assert:agent-registration.metadata.literal "'Exposure' in response.body.metadata.labels where request.path == '/api/agents' && response.status == 201")
+side by side. An annotation key may have upper-case letters in its prefix, as in
+[`Example.com/Owner`](assert:agent-registration.metadata.literal "'Example.com/Owner' in response.body.metadata.annotations where request.path == '/api/agents' && response.status == 201").
+A label key [may not](assert:agent-registration.metadata.literal "response.status == 400 where request.path == '/api/agents' && 'Example.com/owner' in request.body.metadata.labels"). `example:agent-registration.metadata.literal`
 
 A write with metadata that breaks a rule is refused whole with
 [`400`](assert:agent-registration.metadata.invalid-label "response.status where request.method == 'POST'") Bad Request and the error
 [`validation failed`](assert:agent-registration.metadata.invalid-label "response.body.error where response.status == 400"), and nothing is stored. Examples are a label key with a leading space, with
-an upper-case prefix, or with two `/` separators; a label value with a trailing space or with 64
+an upper-case prefix, or with two `/` separators; a label value with a trailing space or with
+[64](assert:agent-registration.metadata.invalid-label "request.body.metadata.labels.deployment.size() where request.path == '/api/agents' && 'deployment' in request.body.metadata.labels && request.body.metadata.labels.deployment.startsWith('vv')")
 characters; and a key that appears twice in one map. `example:agent-registration.metadata.invalid-label`
 An agent holds at most
 [64](assert:agent-registration.metadata.limits "request.body.metadata.labels.size() where response.status == 200 && request.body.metadata.labels.size() != 0") labels.
 The keys and values of its annotations together take at most
 [65,536 bytes](assert:agent-registration.metadata.limits "response.body.message.endsWith('exceeds 65536 bytes') where response.status == 400 && response.body.message.startsWith('metadata.annotations')"). One label or one byte more is refused. `example:agent-registration.metadata.limits`
 
-Keys with the prefix `agenticidentitybroker.dev`, or with a prefix that ends in
-`.agenticidentitybroker.dev`, are reserved for the broker in both maps. The message names the map
+Keys with the prefix
+[`agenticidentitybroker.dev`](assert:agent-registration.metadata.reserved-key "response.status == 400 where 'labels' in request.body.metadata && 'agenticidentitybroker.dev/tier' in request.body.metadata.labels"),
+or with a prefix that ends in
+[`.agenticidentitybroker.dev`](assert:agent-registration.metadata.reserved-key "response.status == 400 where 'annotations' in request.body.metadata && 'policy.agenticidentitybroker.dev/note' in request.body.metadata.annotations"),
+are reserved for the broker in both maps. The message names the map
 and the rule. It never repeats the key or the value: `example:agent-registration.metadata.reserved-key`
 
 ```http example="agent-registration.metadata.reserved-key"
@@ -480,7 +512,8 @@ HTTP/1.1 400 Bad Request
 ```
 
 A prefix that only contains the reserved name, such as
-`example.agenticidentitybroker.dev.evil.com`, is an ordinary prefix and is accepted. `example:agent-registration.metadata.reserved-key`
+[`example.agenticidentitybroker.dev.evil.com`](assert:agent-registration.metadata.reserved-key "response.status == 201 where 'labels' in request.body.metadata && 'example.agenticidentitybroker.dev.evil.com/tier' in request.body.metadata.labels"),
+is an ordinary prefix and is accepted. `example:agent-registration.metadata.reserved-key`
 
 Because an omitted `metadata` clears an agent's maps, a misspelled member must not pass as an
 omitted one. The decoder refuses a body that spells the member `Metadata` or repeats it, and a
@@ -489,7 +522,8 @@ omitted one. The decoder refuses a body that spells the member `Metadata` or rep
 ### Who sees metadata, and where else it applies
 
 Only the admin API returns and accepts metadata. Alice's delegation overview and agent detail carry
-[no `metadata`](assert:agent-registration.metadata.admin-only "!('metadata' in response.body.data.agent) where request.method == 'GET' && request.path.startsWith('/api/consent/agents/') && !request.path.endsWith('/grants')"), and a `metadata` member in an end-user request writes nothing. Consent,
+[no `metadata`](assert:agent-registration.metadata.admin-only "!('metadata' in response.body.data.agent) where request.method == 'GET' && request.path.startsWith('/api/consent/agents/') && !request.path.endsWith('/grants')"), and a `metadata` member in an end-user request writes
+[nothing](assert:agent-registration.metadata.admin-only "facts.end_user_metadata_written == null"). Consent,
 token exchange, and tool approval give the same results for resources with and without
 metadata. `example:agent-registration.metadata.admin-only`
 A token claims policy can select Agent labels on purpose; see
@@ -497,8 +531,10 @@ A token claims policy can select Agent labels on purpose; see
 
 Permission sets, third-party services, and service accounts take the same `metadata` member
 under the same rules. `example:agent-registration.metadata.permission-set`
-One difference matters: an update of a service or of a service account that omits `metadata`
-keeps the stored maps. `example:agent-registration.metadata.service` `example:agent-registration.metadata.service-account`
+One difference matters: an update of
+[a service](assert:agent-registration.metadata.service "!('metadata' in request.body) && 'labels' in response.body.metadata && 'annotations' in response.body.metadata where request.method == 'PUT'") or of
+[a service account](assert:agent-registration.metadata.service-account "!('metadata' in request.body) && 'labels' in response.body.metadata && 'annotations' in response.body.metadata where request.method == 'PUT'")
+that omits `metadata` keeps the stored maps. `example:agent-registration.metadata.service` `example:agent-registration.metadata.service-account`
 
 ## Upgrading a broker that holds duplicate External IDs
 

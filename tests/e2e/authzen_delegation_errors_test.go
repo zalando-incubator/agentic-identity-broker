@@ -34,7 +34,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 			parts := strings.Split(f.SubjectToken, ".")
 			tampered := parts[0] + "." + parts[1] + "." + strings.Repeat("A", len(parts[2]))
 			resp := f.EvaluateRaw(f.ClientAssertion, helpers.AuthZENEvaluationBody(tampered, authzenRepoResource, nil))
-			expectAuthZENError(resp, http.StatusBadRequest, "invalid_request")
+			expectAuthZENErrorExample(resp, http.StatusBadRequest, "invalid_request")
 			Expect(resp.Raw).NotTo(ContainSubstring(tampered))
 		})
 
@@ -50,7 +50,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 			body := []byte(`{"subject":{"type":"identity","id":"alice@example.com"},
 				"action":{"name":"urn:ietf:params:oauth:grant-type:token-exchange"},
 				"resource":{"type":"protected_resource","id":"` + authzenRepoResource + `"}}`)
-			expectAuthZENError(f.EvaluateRaw(f.ClientAssertion, body), http.StatusBadRequest, "invalid_request")
+			expectAuthZENErrorExample(f.EvaluateRaw(f.ClientAssertion, body), http.StatusBadRequest, "invalid_request")
 		})
 
 		// Scenario US2.14 from specs/054-authzen-delegation-pip/spec.md
@@ -66,7 +66,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 		// Scenario US2.15 from specs/054-authzen-delegation-pip/spec.md
 		It("returns 401 without a bearer client assertion", example("delegation-lookup.failure.missing-assertion"), func() {
 			resp := f.EvaluateRaw("", helpers.AuthZENEvaluationBody(f.SubjectToken, authzenRepoResource, nil))
-			expectAuthZENError(resp, http.StatusUnauthorized, "unauthorized")
+			expectAuthZENErrorExample(resp, http.StatusUnauthorized, "unauthorized")
 			Expect(fact("challenge", resp.Header.Get("WWW-Authenticate"))).To(Equal("Bearer"))
 			f.ExpectEvaluationIdentity(resp, "anonymous", "", false)
 			Expect(resp.Raw).NotTo(ContainSubstring(f.Grant.ID.String()))
@@ -76,7 +76,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 		It("returns 401 for an expired or untrusted client assertion", example("delegation-lookup.failure.untrusted-assertion"), func() {
 			for _, assertion := range []string{f.SignAssertion(time.Now().Add(-time.Hour)), f.SignUntrustedAssertion(time.Now().Add(time.Hour))} {
 				resp := f.EvaluateRaw(assertion, helpers.AuthZENEvaluationBody(f.SubjectToken, authzenRepoResource, nil))
-				expectAuthZENError(resp, http.StatusUnauthorized, "unauthorized")
+				expectAuthZENErrorExample(resp, http.StatusUnauthorized, "unauthorized")
 				Expect(resp.Header.Get("WWW-Authenticate")).To(Equal(`Bearer error="invalid_token"`))
 				f.ExpectEvaluationIdentity(resp, "anonymous", "", true)
 				Expect(resp.Raw).NotTo(ContainSubstring(f.Grant.ID.String()))
@@ -97,7 +97,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 
 			resp := f.Evaluate(authzenRepoResource, map[string]any{"agent": f.OtherAgent.ID.String()})
 
-			expectAuthZENError(resp, http.StatusBadRequest, "invalid_request")
+			expectAuthZENErrorExample(resp, http.StatusBadRequest, "invalid_request")
 			Expect(resp.Raw).NotTo(ContainSubstring(otherGrant.ID.String()), "the anchored agent's covering grant never becomes a decision")
 			Expect(f.Logs.Raw()).NotTo(ContainSubstring(`"grant_id"`), "neither agent's grant is read")
 			Expect(f.Logs.Raw()).NotTo(ContainSubstring(otherGrant.ID.String()))
@@ -111,7 +111,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 		// Scenario US2.20 from specs/054-authzen-delegation-pip/spec.md
 		It("returns 400 for an unregistered protected resource", example("delegation-lookup.failure.unregistered-resource"), func() {
 			resp := f.Evaluate("https://unregistered.example.com/api", nil)
-			expectAuthZENError(resp, http.StatusBadRequest, "invalid_request")
+			expectAuthZENErrorExample(resp, http.StatusBadRequest, "invalid_request")
 			Expect(f.Logs.Raw()).To(ContainSubstring(`"token_exchange.failure_detail":"resource_unregistered"`))
 		})
 	})
@@ -129,7 +129,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 		// Scenario US2.17 from specs/054-authzen-delegation-pip/spec.md
 		It("returns 403 when the unchanged token-exchange caller policy rejects the gateway", example("delegation-lookup.failure.caller-policy"), func() {
 			resp := f.Evaluate(authzenRepoResource, nil)
-			expectAuthZENError(resp, http.StatusForbidden, "forbidden")
+			expectAuthZENErrorExample(resp, http.StatusForbidden, "forbidden")
 			f.ExpectEvaluationIdentity(resp, f.Principal.String(), "authzen-gateway", true)
 			status, body := f.Exchange(authzenRepoResource)
 			Expect(status).To(Equal(http.StatusForbidden), "exchange is rejected by the same policy")
@@ -175,7 +175,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 			Expect(err).NotTo(HaveOccurred())
 
 			resp := f.Evaluate(authzenRepoResource, nil)
-			expectAuthZENError(resp, http.StatusInternalServerError, "server_error")
+			expectAuthZENErrorExample(resp, http.StatusInternalServerError, "server_error")
 			Expect(resp.Raw).NotTo(ContainSubstring("consent_url"))
 			Expect(f.Logs.Raw()).To(ContainSubstring(`"token_exchange.failure_detail":"grant_repository_unavailable"`))
 		})

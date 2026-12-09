@@ -761,11 +761,15 @@ func TestCallbackEndpoint_OAuth2Error(t *testing.T) {
 
 			location := w.Header().Get("Location")
 			assert.True(t, strings.HasPrefix(location, "/sessions?"), "unexpected callback redirect: %s", location)
-			assert.Contains(t, location, "error="+tt.error)
+			if tt.error == "access_denied" {
+				assert.Contains(t, evidence.Fact(t, "access_denied_location", location), "error="+tt.error)
+			} else {
+				assert.Contains(t, location, "error="+tt.error)
+			}
 			assert.NotContains(t, location, url.QueryEscape(tt.errorDesc), "provider-controlled descriptions must not reach the redirect")
 			parsed, err := url.Parse(location)
 			require.NoError(t, err)
-			assert.Equal(t, "Authorization failed - please try again", parsed.Query().Get("error_description"))
+			assert.Equal(t, "Authorization failed - please try again", evidence.Fact(t, "error_description", parsed.Query().Get("error_description")))
 		})
 	}
 }
@@ -1787,10 +1791,10 @@ func seedOtherPrincipalSessionAndGrants(
 
 func assertSessionError(t *testing.T, w *httptest.ResponseRecorder, status int, expectedError string) {
 	t.Helper()
-	require.Equal(t, status, w.Code)
+	require.Equal(t, status, evidence.Fact(t, "status", w.Code))
 	var resp map[string]string
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, expectedError, resp["error"])
+	assert.Equal(t, expectedError, evidence.Fact(t, "error", resp["error"]))
 }
 
 func createOAuth2SessionService(

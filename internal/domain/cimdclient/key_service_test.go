@@ -423,7 +423,7 @@ func TestKeyService_LifecycleAuditRecordsAreCredentialFree(t *testing.T) {
 	}
 
 	records := cimdLifecycleAuditRecords(t, logs)
-	require.Len(t, records, 7)
+	require.Len(t, evidence.Fact(t, "lifecycle_records", records), 7)
 	assertCIMDKeyLifecycleAuditRecord(t, records, first.KID.String(), "generate", "success", "cimd.client_key.generated")
 	assertCIMDKeyLifecycleAuditRecord(t, records, second.KID.String(), "generate", "success", "cimd.client_key.generated")
 	assertCIMDKeyLifecycleAuditRecord(t, records, first.KID.String(), "promote", "success", "cimd.client_key.promoted")

@@ -175,7 +175,7 @@ func TestBuildOPAInputHeadersOnly_MCPShape_SessionIDOnly(t *testing.T) {
 
 	mcp, ok := input["mcp"].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, map[string]any{"session_id": "sess-abc123", "target_server_name": testTargetServerName}, mcp,
+	assert.Equal(t, map[string]any{"session_id": "sess-abc123", "target_server_name": testTargetServerName}, evidence.Fact(t, "mcp", mcp),
 		"mcp_headers_only mcp object must contain only session_id and target_server_name")
 }
 
@@ -329,7 +329,7 @@ func TestBuildOPAInput_PreservesAgentSessionContext(t *testing.T) {
 	assert.Equal(t, "agent-session", contextInput.AgentSessionID)
 	mcpInput, ok := input["mcp"].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "mcp-session", mcpInput["session_id"])
+	assert.Equal(t, "mcp-session", evidence.Fact(t, "session_id", mcpInput["session_id"]))
 }
 
 func mustMarshal(t *testing.T, v any) []byte {

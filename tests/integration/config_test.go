@@ -67,7 +67,7 @@ func requireYAMLSource(t *testing.T, relativePath string, sources []ports.Config
 		}
 	}
 
-	assert.True(t, hasYAML, "expected %s to record a YAML source", relativePath)
+	assert.True(t, evidence.Fact(t, "yaml_source_recorded", hasYAML), "expected %s to record a YAML source", relativePath)
 }
 
 // TestConfigurationPrecedence tests that configuration sources are applied in correct precedence order.
@@ -289,16 +289,28 @@ encryption:
 			}
 
 			// Verify precedence
-			if cfg.Server.EndUser.Port != tt.expectedPort {
-				t.Errorf("Expected port %d, got %d", tt.expectedPort, cfg.Server.EndUser.Port)
-			}
-
-			if cfg.Server.EndUser.Bind != tt.expectedBind {
-				t.Errorf("Expected bind %q, got %q", tt.expectedBind, cfg.Server.EndUser.Bind)
-			}
-
-			if string(cfg.Log.Level) != tt.expectedLevel {
-				t.Errorf("Expected log level %q, got %q", tt.expectedLevel, cfg.Log.Level)
+			port, bind, level := cfg.Server.EndUser.Port, cfg.Server.EndUser.Bind, string(cfg.Log.Level)
+			switch tt.name {
+			case "defaults only":
+				assert.Equal(t, tt.expectedPort, evidence.Fact(t, "defaults_port", port))
+				assert.Equal(t, tt.expectedBind, evidence.Fact(t, "defaults_bind", bind))
+				assert.Equal(t, tt.expectedLevel, evidence.Fact(t, "defaults_log_level", level))
+			case "yaml overrides defaults":
+				assert.Equal(t, tt.expectedPort, evidence.Fact(t, "yaml_port", port))
+				assert.Equal(t, tt.expectedBind, evidence.Fact(t, "yaml_bind", bind))
+				assert.Equal(t, tt.expectedLevel, evidence.Fact(t, "yaml_log_level", level))
+			case "env overrides yaml":
+				assert.Equal(t, tt.expectedPort, evidence.Fact(t, "env_port", port))
+				assert.Equal(t, tt.expectedBind, evidence.Fact(t, "env_bind", bind))
+				assert.Equal(t, tt.expectedLevel, evidence.Fact(t, "env_log_level", level))
+			case "cli overrides all":
+				assert.Equal(t, tt.expectedPort, evidence.Fact(t, "flags_port", port))
+				assert.Equal(t, tt.expectedBind, evidence.Fact(t, "flags_bind", bind))
+				assert.Equal(t, tt.expectedLevel, evidence.Fact(t, "flags_log_level", level))
+			default:
+				assert.Equal(t, tt.expectedPort, port)
+				assert.Equal(t, tt.expectedBind, bind)
+				assert.Equal(t, tt.expectedLevel, level)
 			}
 		})
 	}

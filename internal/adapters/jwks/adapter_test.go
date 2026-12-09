@@ -348,7 +348,7 @@ func TestGetKeySet_RecordsSpanErrorOnFailure(t *testing.T) {
 	span := findSpanByName(spanRecorder.Ended(), "jwks.fetch")
 	require.NotNil(t, span)
 	assert.Equal(t, codes.Error, evidence.Fact(t, "span_status", span.Status().Code))
-	assert.Empty(t, span.Events(), "raw JWKS errors must not become exception events")
+	assert.Empty(t, evidence.Fact(t, "span_events", span.Events()), "raw JWKS errors must not become exception events")
 	var kind string
 	for _, attr := range span.Attributes() {
 		if attr.Key == "error.type" {

@@ -570,10 +570,10 @@ var _ = Describe("Grant Denial Classification", func() {
 			Expect(fixture.Upstream.GetTokenRequests()).To(BeEmpty())
 
 			for _, observation := range fixture.ExchangeObservationFields() {
-				Expect(observation["token_exchange.failure_detail"]).To(Equal(detail))
+				Expect(fact("failure_detail", observation["token_exchange.failure_detail"])).To(Equal(detail))
 				Expect(observation["token_exchange.outcome"]).To(Equal("authorization_denied"))
-				Expect(observation["token_exchange.failure_stage"]).To(Equal("grant_authorization"))
-				Expect(observation["token_exchange.recovery_action"]).To(Equal("reconsent"))
+				Expect(fact("failure_stage", observation["token_exchange.failure_stage"])).To(Equal("grant_authorization"))
+				Expect(fact("recovery_action", observation["token_exchange.recovery_action"])).To(Equal("reconsent"))
 				Expect(observation["token_exchange.recovery_target"]).To(Equal("consent"))
 				Expect(observation["token_exchange.service.id"]).To(Equal(fixture.S2.ID.String()))
 				fixture.AssertAuthorizationContext(observation, fixture.Agent.ID, fixture.Grant)
@@ -980,7 +980,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{fixture.S1, fixture.S2, fixture.S0} {
 			wantReferences = append(wantReferences, map[string]any{"type": "service", "id": service.ID.String(), "display_name": service.DisplayName})
 		}
-		Expect(record["references"]).To(ConsistOf(wantReferences))
+		Expect(fact("revocation_references", record["references"])).To(ConsistOf(wantReferences))
 		fixture.AssertAuditIdentity(record, fixture.Principal.String(), traceID)
 		revokedAt, ok := record["revoked_at"].(string)
 		Expect(ok).To(BeTrue())

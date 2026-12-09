@@ -148,25 +148,26 @@ var _ = Describe("Invalid or ambiguous key configuration for the client-assertio
 				JWKS:      helpers.PublicKeySet(env.gateway),
 			})
 
-			env.expectStartupFailure(config,
-				clientAssertionPath+": only one of jwks_uri, jwks, jwks_file may be set (found: jwks_uri, jwks)")
+			Expect(fact("startup_error", env.startupFailure(config).Error())).To(ContainSubstring(
+				clientAssertionPath + ": only one of jwks_uri, jwks, jwks_file may be set (found: jwks_uri, jwks)"))
 			Expect(env.issuer.Count()).To(BeZero())
 		})
 
 		// US3-S2 from specs/052-inline-jwks-trust-anchors/spec.md
 		It("fails for a bare JWK, empty or oversized sets, and missing or empty key identifiers", example("trust-anchors.startup.malformed-key-set"), func() {
-			env.expectStartupFailure(inlineConfig(helpers.BareJWK(env.gateway)),
-				clientAssertionPath+".jwks: key set is not a valid JWK Set document")
-			env.expectStartupFailure(inlineConfig(helpers.EmptyKeySet()),
-				clientAssertionPath+".jwks: key set contains no keys")
-			env.expectStartupFailure(inlineConfig(helpers.OversizedKeySet(env.gateway)),
-				clientAssertionPath+".jwks: key set exceeds 1048576 bytes")
+			Expect(fact("bare_jwk_error", env.startupFailure(inlineConfig(helpers.BareJWK(env.gateway))).Error())).To(ContainSubstring(
+				clientAssertionPath + ".jwks: key set is not a valid JWK Set document"))
+			Expect(fact("no_keys_error", env.startupFailure(inlineConfig(helpers.EmptyKeySet())).Error())).To(ContainSubstring(
+				clientAssertionPath + ".jwks: key set contains no keys"))
+			Expect(fact("oversized_error", env.startupFailure(inlineConfig(helpers.OversizedKeySet(env.gateway))).Error())).To(ContainSubstring(
+				clientAssertionPath + ".jwks: key set exceeds 1048576 bytes"))
 			missingKID := env.gateway.PublicMap()
 			delete(missingKID, "kid")
 			missingDoc, err := json.Marshal(map[string]any{"keys": []map[string]any{missingKID}})
 			Expect(err).ToNot(HaveOccurred())
-			missingErr := env.startupFailure(inlineConfig(string(missingDoc)),
-				clientAssertionPath+".jwks: key at index 0 requires a non-empty kid")
+			missingErr := env.startupFailure(inlineConfig(string(missingDoc)))
+			Expect(fact("missing_kid_error", missingErr.Error())).To(ContainSubstring(
+				clientAssertionPath + ".jwks: key at index 0 requires a non-empty kid"))
 			env.expectNoKeyMaterial(missingErr, env.gateway)
 
 			emptyKID := env.gateway.PublicMap()
@@ -185,8 +186,9 @@ var _ = Describe("Invalid or ambiguous key configuration for the client-assertio
 		It("fails for private key material without echoing any key member", example("trust-anchors.startup.private-key"), func() {
 			rsaKey := helpers.NewLocalRS256Key("rsa-private")
 
-			ecErr := env.startupFailure(inlineConfig(helpers.PrivateKeySet(env.gateway)),
-				clientAssertionPath+".jwks: key set contains private key material; only public keys are allowed")
+			ecErr := env.startupFailure(inlineConfig(helpers.PrivateKeySet(env.gateway)))
+			Expect(fact("startup_error", ecErr.Error())).To(ContainSubstring(
+				clientAssertionPath + ".jwks: key set contains private key material; only public keys are allowed"))
 			rsaErr := env.startupFailure(inlineConfig(helpers.PrivateKeySet(rsaKey)),
 				clientAssertionPath+".jwks: key set contains private key material; only public keys are allowed")
 
@@ -196,18 +198,18 @@ var _ = Describe("Invalid or ambiguous key configuration for the client-assertio
 
 		// US3-S4 from specs/052-inline-jwks-trust-anchors/spec.md
 		It("fails for a symmetric key and for an algorithm outside the approved asymmetric set", example("trust-anchors.startup.symmetric-key"), func() {
-			env.expectStartupFailure(inlineConfig(helpers.SymmetricKeySet("shared-1")),
-				clientAssertionPath+".jwks: key set contains a symmetric key; only public asymmetric keys are allowed")
-			env.expectStartupFailure(inlineConfig(helpers.UnapprovedAlgorithmKeySet(env.gateway, "HS256")),
-				clientAssertionPath+".jwks: key \""+gatewayKID+"\" declares an algorithm outside the approved asymmetric set")
+			Expect(fact("symmetric_key_error", env.startupFailure(inlineConfig(helpers.SymmetricKeySet("shared-1"))).Error())).To(ContainSubstring(
+				clientAssertionPath + ".jwks: key set contains a symmetric key; only public asymmetric keys are allowed"))
+			Expect(fact("algorithm_error", env.startupFailure(inlineConfig(helpers.UnapprovedAlgorithmKeySet(env.gateway, "HS256"))).Error())).To(ContainSubstring(
+				clientAssertionPath + ".jwks: key \"" + gatewayKID + "\" declares an algorithm outside the approved asymmetric set"))
 		})
 
 		// US3-S5 from specs/052-inline-jwks-trust-anchors/spec.md
 		It("fails for a duplicate key identifier and names it", example("trust-anchors.startup.duplicate-kid"), func() {
 			other := helpers.NewLocalES256Key("other")
 
-			env.expectStartupFailure(inlineConfig(helpers.DuplicateKIDKeySet(env.gateway, other, "dup-1")),
-				clientAssertionPath+".jwks: key identifier \"dup-1\" appears more than once")
+			Expect(fact("startup_error", env.startupFailure(inlineConfig(helpers.DuplicateKIDKeySet(env.gateway, other, "dup-1"))).Error())).To(ContainSubstring(
+				clientAssertionPath + ".jwks: key identifier \"dup-1\" appears more than once"))
 		})
 
 		// US3-S6 from specs/052-inline-jwks-trust-anchors/spec.md
@@ -227,18 +229,18 @@ var _ = Describe("Invalid or ambiguous key configuration for the client-assertio
 		It("still rejects the broker's own issuer with an inline source and with a file source", example("trust-anchors.startup.own-issuer"), func() {
 			const ownIssuerMessage = "must be an external identity provider, not the broker's own issuer"
 
-			env.expectStartupFailure(
+			Expect(fact("inline_source_error", env.startupFailure(
 				env.localConfig(ports.ClientAssertionTrustConfig{
 					IssuerURI: brokerOwnIssuer,
 					JWKS:      helpers.PublicKeySet(env.gateway),
-				}), ownIssuerMessage)
+				})).Error())).To(ContainSubstring(ownIssuerMessage))
 
 			path := env.trust.WriteFile("gateway-jwks.json", helpers.PublicKeySet(env.gateway))
-			env.expectStartupFailure(
+			Expect(fact("file_source_error", env.startupFailure(
 				env.localConfig(ports.ClientAssertionTrustConfig{
 					IssuerURI: brokerOwnIssuer,
 					JWKSFile:  path,
-				}), ownIssuerMessage)
+				})).Error())).To(ContainSubstring(ownIssuerMessage))
 		})
 	})
 

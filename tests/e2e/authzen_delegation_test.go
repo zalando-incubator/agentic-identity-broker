@@ -65,7 +65,7 @@ var _ = Describe("AuthZEN delegation evaluation", Label("authzen-delegation"), f
 			withoutAgent := f.Evaluate(authzenRepoResource, map[string]any{})
 			withoutContext := f.Evaluate(authzenRepoResource, nil)
 
-			expected := permitContext(withoutContext)
+			expected := permitContextExample(withoutContext)
 			Expect(permitContext(anchored)).To(Equal(expected))
 			Expect(permitContext(withoutAgent)).To(Equal(expected))
 			Expect(expected["agent"]).To(Equal(map[string]any{"id": f.Agent.ID.String(), "canonical_id": "data-assistant"}))
@@ -123,7 +123,7 @@ var _ = Describe("AuthZEN delegation evaluation", Label("authzen-delegation"), f
 			Expect(permitContext(resp)["grant"]).To(HaveKeyWithValue("valid_until", validUntil.UTC().Format(time.RFC3339)))
 
 			Expect(bootstrap.SetGrantValidUntil(context.Background(), f.Storage, f.Grant.ID, time.Now().UTC().Add(-time.Second))).To(Succeed())
-			f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_expired")
+			f.ExpectDenialExample(f.Evaluate(authzenRepoResource, nil), "grant_expired")
 		})
 
 		// Scenario US1.8 from specs/054-authzen-delegation-pip/spec.md

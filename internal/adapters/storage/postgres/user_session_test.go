@@ -457,7 +457,7 @@ func TestUserSessionRefreshReservesConnectionsAcrossRepositories(t *testing.T) {
 			})
 			assert.ErrorIs(t, err, context.DeadlineExceeded)
 			assert.False(t, called, "excess refreshes must wait before acquiring a connection")
-			assert.Equal(t, 20, adapter.db.Stats().InUse)
+			assert.Equal(t, 20, evidence.Fact(t, "connections_in_use", adapter.db.Stats().InUse))
 			connections := make([]*sqlx.Conn, 0, 5)
 			defer func() {
 				for _, conn := range connections {

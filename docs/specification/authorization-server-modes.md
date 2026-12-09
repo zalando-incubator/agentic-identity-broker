@@ -62,11 +62,11 @@ oauth2_authorization_server:
 
 The broker checks this block when it starts and refuses a combination that cannot work:
 
-- The mode has no default. An empty `mode` is an error, even when the upstream endpoints are set. `example:authorization-server-modes.configuration.mode-required`
-- The former mode name `issue_token` is an error. The message names `local` as the replacement. `example:authorization-server-modes.configuration.legacy-mode-name`
+- The mode has no default. An empty `mode` [is an error](assert:authorization-server-modes.configuration.mode-required "facts.error_message.contains('mode is required')"), even when the upstream endpoints are set. `example:authorization-server-modes.configuration.mode-required`
+- The former mode name [`issue_token`](assert:authorization-server-modes.configuration.legacy-mode-name "facts.error_message.contains('issue_token')") is an error. The message names [`local`](assert:authorization-server-modes.configuration.legacy-mode-name "facts.error_message.contains('renamed to') && facts.error_message.contains('local')") as the replacement. `example:authorization-server-modes.configuration.legacy-mode-name`
 - `proxy` mode rejects settings of the `local` section, such as `local.token_ttl`. `local` mode
   rejects settings of the `proxy` section, such as `proxy.upstream_issuer_uri`. `example:authorization-server-modes.configuration.opposite-mode-fields`
-- `hybrid` mode needs the three upstream endpoints. When `local.token_ttl` is absent, it becomes one hour. `example:authorization-server-modes.configuration.hybrid-requires-both`
+- `hybrid` mode needs the three upstream endpoints. When `local.token_ttl` is absent, it becomes [one hour](assert:authorization-server-modes.configuration.hybrid-requires-both "facts.default_token_ttl == 3600 * 1000000000"). `example:authorization-server-modes.configuration.hybrid-requires-both`
 - Client metadata documents can be enabled in `local` and `hybrid` mode, not in `proxy` mode. `example:authorization-server-modes.configuration.cimd-gating`
 
 In `proxy` and `hybrid` mode the broker reads the metadata of the upstream server at startup.
@@ -97,15 +97,17 @@ Location: http://127.0.0.1:…/oauth/authorize?client_id=shared-upstream&redirec
 <a href="…">Found</a>.
 ```
 
-The upstream server never sees the UUID, and the agent never needs to know `shared-upstream`.
+The upstream server [never sees the UUID](assert:authorization-server-modes.proxy.forward-authorize "!response.headers['location'].contains(request.query.client_id)"), and the agent never needs to know
+[`shared-upstream`](assert:authorization-server-modes.proxy.forward-authorize "response.headers['location'].contains('client_id=shared-upstream&')").
 
 ### Several agents behind one upstream client
 
 Registering every agent as its own upstream client can be slow or impossible. The operator can
 therefore let several agents share one upstream client ID. The setting
-`multi_agent_client` names a query parameter and a token claim, here both `x_agent_id`.
+`multi_agent_client` names a query parameter and a token claim, here both
+[`x_agent_id`](assert:authorization-server-modes.proxy.shared-client "response.headers['location'].contains('&x_agent_id=' + request.query.client_id)").
 
-Two agents now hold the client ID `shared-upstream`. When the Research Assistant starts an
+Two agents now hold the client ID [`shared-upstream`](assert:authorization-server-modes.proxy.shared-client "response.headers['location'].contains('client_id=shared-upstream&')"). When the Research Assistant starts an
 authorization request, the broker adds the agent's UUID to the upstream request, so that the
 upstream server can tell the agents apart: `example:authorization-server-modes.proxy.shared-client`
 
@@ -120,7 +122,7 @@ Location: http://127.0.0.1:…/oauth/authorize?client_id=shared-upstream&redirec
 ```
 
 The token request works the same way. The agent sends its UUID, the upstream server receives
-`shared-upstream`, and the agent gets the upstream server's response: `example:authorization-server-modes.proxy.upstream-client-id`
+[`shared-upstream`](assert:authorization-server-modes.proxy.upstream-client-id "facts.upstream_client_id"), and the agent gets the upstream server's response: `example:authorization-server-modes.proxy.upstream-client-id`
 
 ```http example="authorization-server-modes.proxy.upstream-client-id"
 POST /oauth2/token HTTP/1.1
@@ -145,16 +147,16 @@ Content-Type: application/json
 The access token in this response comes from the upstream server.
 
 Before the broker hands that token to the agent, it reads the claim `x_agent_id` from it. The
-claim must name the agent that sent the token request. When it does, [the agent gets the token](assert:authorization-server-modes.proxy.shared-client-claim-verified "response.status == 200 && 'access_token' in response.body"). `example:authorization-server-modes.proxy.shared-client-claim-verified`
+claim must [name the agent that sent the token request](assert:authorization-server-modes.proxy.shared-client-claim-verified "jwt(response.body.access_token).x_agent_id == request.body.client_id"). When it does, [the agent gets the token](assert:authorization-server-modes.proxy.shared-client-claim-verified "response.status == 200 && 'access_token' in response.body"). `example:authorization-server-modes.proxy.shared-client-claim-verified`
 When the claim names the other agent, the broker answers with the error [`server_error`](assert:authorization-server-modes.proxy.shared-client-claim-mismatch "response.body.error") and
 [withholds the token](assert:authorization-server-modes.proxy.shared-client-claim-mismatch "!('access_token' in response.body)"). `example:authorization-server-modes.proxy.shared-client-claim-mismatch`
 When the token carries no such claim, the broker [withholds it too](assert:authorization-server-modes.proxy.shared-client-claim-absent "response.status != 200 && !('access_token' in response.body)"). `example:authorization-server-modes.proxy.shared-client-claim-absent`
 
 Token exchange uses the same claim in the other direction. A shared client ID does not identify
 one agent, so the operator sets `agent_id_expression` to `subject_token.x_agent_id`. The broker
-then takes the agent's UUID from that claim of the subject token, and the exchange succeeds. `example:authorization-server-modes.token-exchange.agent-from-claim`
-The exchange fails when the subject token has no such claim `example:authorization-server-modes.token-exchange.claim-absent`
-or when the claim names a UUID that no agent holds. `example:authorization-server-modes.token-exchange.claim-unknown-agent`
+then takes the agent's UUID from that claim of the subject token, and [the exchange succeeds](assert:authorization-server-modes.token-exchange.agent-from-claim "response.status == 200 && 'access_token' in response.body"). `example:authorization-server-modes.token-exchange.agent-from-claim`
+The exchange [fails](assert:authorization-server-modes.token-exchange.claim-absent "response.status != 200 && !('access_token' in response.body)") when the subject token has no such claim `example:authorization-server-modes.token-exchange.claim-absent`
+or when the claim [names a UUID that no agent holds](assert:authorization-server-modes.token-exchange.claim-unknown-agent "response.status != 200 && !('access_token' in response.body)"). `example:authorization-server-modes.token-exchange.claim-unknown-agent`
 
 ### Proxy mode has no place for an agent without an upstream client
 
@@ -183,7 +185,7 @@ mode. The error is [`invalid_client`](assert:authorization-server-modes.client-i
 
 The broker runs in `local` mode. No upstream server exists. A `LocalClient` starts an
 authorization request with its UUID. The user has not granted it anything yet, so the broker
-sends the browser to its own consent page for that agent: `example:authorization-server-modes.local.authorize`
+sends the browser to [its own consent page for that agent](assert:authorization-server-modes.local.authorize "response.headers['location'].contains('/agents/' + request.query.client_id + '?session_token=')"): `example:authorization-server-modes.local.authorize`
 
 ```http example="authorization-server-modes.local.authorize"
 GET /oauth2/authorize?client_id=660e8400-e29b-41d4-a716-446655440001&redirect_uri=https://example.com/cb&response_type=code&state=xyz HTTP/1.1
@@ -236,12 +238,12 @@ Content-Type: application/json
 A company seldom moves all agents at once. In `hybrid` mode the Research Assistant keeps its
 upstream client, and a new agent without one works next to it. Both use the same endpoints.
 
-The user consents to the Research Assistant, whose upstream client ID is `upstream-client-abc`
-in this example. The consent screen then sends the browser back to the original authorization
+The user consents to the Research Assistant, whose upstream client ID is
+[`upstream-client-abc`](assert:authorization-server-modes.hybrid.proxy-agent "response.headers['location'].contains('client_id=upstream-client-abc&')") in this example. The consent screen then sends the browser back to the original authorization
 request, with the sealed `session_token` of the consent step as an added parameter. The broker
 checks the token and forwards the request to the upstream server, as in `proxy` mode. The token
-stays at the broker: the upstream URL does not carry it. The agent later exchanges the upstream
-code at the broker and receives the upstream server's token unchanged. `example:authorization-server-modes.hybrid.proxy-agent`
+stays at the broker: the upstream URL [does not carry it](assert:authorization-server-modes.hybrid.proxy-agent "!response.headers['location'].contains('session_token')"). The agent later exchanges the upstream
+code at the broker and receives [the upstream server's token unchanged](assert:authorization-server-modes.hybrid.proxy-agent "response.body.access_token == 'mock-access-token' where last"). `example:authorization-server-modes.hybrid.proxy-agent`
 
 ```http example="authorization-server-modes.hybrid.proxy-agent"
 GET /oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&redirect_uri=https%3A%2F%2Fexample.com%2Fcb&response_type=code&state=hybrid-proxy-state&session_token=… HTTP/1.1
@@ -255,8 +257,8 @@ Location: http://127.0.0.1:…/oauth/authorize?client_id=upstream-client-abc&red
 
 The user also consents to a `LocalClient`. The browser returns in the same way, with the
 `session_token`. For that agent the same endpoint of the same broker issues an authorization
-code itself and returns it to the agent's redirect URI, without the token. The agent
-exchanges the code at the broker for an access token. `example:authorization-server-modes.hybrid.local-agent`
+code itself and returns it to the agent's redirect URI, [without the token](assert:authorization-server-modes.hybrid.local-agent "!response.headers['location'].contains('session_token')"). The agent
+exchanges the code at the broker for [an access token](assert:authorization-server-modes.hybrid.local-agent "response.status == 200 && response.body.token_type == 'Bearer' && 'access_token' in response.body where last"). `example:authorization-server-modes.hybrid.local-agent`
 
 ```http example="authorization-server-modes.hybrid.local-agent"
 GET /oauth2/authorize?client_id=660e8400-e29b-41d4-a716-446655440001&code_challenge=…&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A9999%2Fcallback&response_type=code&state=hybrid-local-state&session_token=… HTTP/1.1
@@ -322,9 +324,9 @@ Whoever receives a token must check its signature. The broker publishes the keys
 `/oauth2/jwks.json` in every mode, so a verifier needs to know one URL only. What the endpoint
 returns follows from who can sign a token in that mode:
 
-- `local`: only the broker's own token-signing keys. `example:authorization-server-modes.jwks.local`
-- `proxy`: only the upstream server's keys, republished by the broker. `example:authorization-server-modes.jwks.proxy`
-- `hybrid`: both sets in one document. `example:authorization-server-modes.jwks.hybrid`
+- `local`: [only the broker's own token-signing keys](assert:authorization-server-modes.jwks.local "response.body.keys.size() == 1 && response.body.keys.all(k, k.kid != 'test-key') where request.path == '/oauth2/jwks.json'"). `example:authorization-server-modes.jwks.local`
+- `proxy`: [only the upstream server's keys](assert:authorization-server-modes.jwks.proxy "response.body.keys.size() == 1 && response.body.keys[0].kid == 'test-key' where request.path == '/oauth2/jwks.json'"), republished by the broker. `example:authorization-server-modes.jwks.proxy`
+- `hybrid`: [both sets](assert:authorization-server-modes.jwks.hybrid "response.body.keys.exists(k, k.kid == 'test-key') && response.body.keys.exists(k, k.kid != 'test-key') where request.path == '/oauth2/jwks.json'") in one document. `example:authorization-server-modes.jwks.hybrid`
 
 In `local` mode the broker has one signing key, and the document shows its public half:
 

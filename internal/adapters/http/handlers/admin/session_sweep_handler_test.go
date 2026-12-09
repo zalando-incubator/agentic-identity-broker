@@ -248,11 +248,11 @@ func TestSessionSweepHandlerRejectsInvalidPayloads(t *testing.T) {
 			w := httptest.NewRecorder()
 			NewSessionSweepHandler(fake, sweepTestLogger(&logs)).Sweep(w, sweepRequest(tt.body, "operator@example.test"))
 
-			require.Equal(t, http.StatusBadRequest, w.Code)
+			require.Equal(t, http.StatusBadRequest, evidence.Fact(t, "status", w.Code))
 			assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
 			var body ErrorResponse
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-			assert.Equal(t, "invalid request body", body.Error)
+			assert.Equal(t, "invalid request body", evidence.Fact(t, "error", body.Error))
 			if tt.message != "" {
 				assert.Contains(t, body.Message, tt.message)
 			}

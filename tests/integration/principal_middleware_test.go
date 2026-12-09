@@ -125,14 +125,22 @@ func TestPrincipalMiddlewareExtraction(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = resp.Body.Close() }()
 
-			assert.Equal(t, tt.expectedStatus, resp.StatusCode)
+			if tt.path == "/public" {
+				assert.Equal(t, tt.expectedStatus, evidence.Fact(t, "status_public_route", resp.StatusCode))
+			} else {
+				assert.Equal(t, tt.expectedStatus, resp.StatusCode)
+			}
 
 			if tt.expectedStatus == http.StatusOK {
 				var respBody map[string]interface{}
 				err := json.NewDecoder(resp.Body).Decode(&respBody)
 				require.NoError(t, err)
 
-				if tt.expectedPrincipal != "" {
+				switch {
+				case tt.expectedPrincipal == "":
+				case tt.path == "/protected":
+					assert.Equal(t, tt.expectedPrincipal, evidence.Fact(t, "principal_protected_route", respBody["principal"]))
+				default:
 					assert.Equal(t, tt.expectedPrincipal, respBody["principal"])
 				}
 			}
@@ -221,7 +229,14 @@ func TestPrincipalMiddlewareValidation(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = resp.Body.Close() }()
 
-			assert.Equal(t, tt.expectedStatus, resp.StatusCode, tt.description)
+			switch tt.expectedStatus {
+			case http.StatusUnauthorized:
+				assert.Equal(t, tt.expectedStatus, evidence.Fact(t, "status_no_principal", resp.StatusCode), tt.description)
+			case http.StatusBadRequest:
+				assert.Equal(t, tt.expectedStatus, evidence.Fact(t, "status_too_long", resp.StatusCode), tt.description)
+			default:
+				assert.Equal(t, tt.expectedStatus, resp.StatusCode, tt.description)
+			}
 
 			if tt.expectedStatus != http.StatusOK {
 				// Verify error response format
@@ -473,7 +488,11 @@ func TestPrincipalMiddlewareCustomHeader(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = resp.Body.Close() }()
 
-			assert.Equal(t, tt.expectedStatus, resp.StatusCode)
+			if tt.expectedFound {
+				assert.Equal(t, tt.expectedStatus, resp.StatusCode)
+			} else {
+				assert.Equal(t, tt.expectedStatus, evidence.Fact(t, "status_other_header", resp.StatusCode))
+			}
 		})
 	}
 }

@@ -307,7 +307,7 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 				HaveKeyWithValue("authorize_endpoint", scenario.IssuerURLs[0]+"/authorize"),
 				HaveKeyWithValue("token_endpoint", scenario.IssuerURLs[0]+"/token"),
 			))
-			Expect(callRoutes()).To(Equal([]string{
+			Expect(fact("provider_calls", callRoutes())).To(Equal([]string{
 				"GET " + host(scenario.ResourceURL) + "/mcp",
 				"GET " + host(scenario.ResourceURL) + "/.well-known/oauth-protected-resource/mcp",
 				"GET " + host(scenario.IssuerURLs[0]) + "/.well-known/oauth-authorization-server/tenant",
@@ -377,7 +377,7 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 			read := decodeJSON[map[string]any](response)
 			Expect(read["discovery"]).To(HaveKeyWithValue("resource_url", scenario.ResourceURL))
 			Expect(read["authorization_params"]).To(HaveKeyWithValue("resource", scenario.ResourceURL))
-			Expect(callRoutes()).To(Equal([]string{
+			Expect(fact("provider_calls", callRoutes())).To(Equal([]string{
 				"GET " + host(scenario.ResourceURL) + "/mcp",
 				"GET " + host(scenario.ResourceURL) + "/.well-known/oauth-protected-resource/mcp",
 				"GET " + host(scenario.IssuerURLs[0]) + "/.well-known/oauth-authorization-server/tenant",

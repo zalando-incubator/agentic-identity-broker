@@ -25,7 +25,7 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 	It("denies with grant_missing when no grant exists", example("delegation-lookup.denial.no-grant"), func() {
 		Expect(f.Storage.UserGrants().Delete(context.Background(), f.Grant.ID)).To(Succeed())
 		f.Boot(nil)
-		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_missing")
+		f.ExpectDenialExample(f.Evaluate(authzenRepoResource, nil), "grant_missing")
 	})
 
 	// Scenario US2.2 from specs/054-authzen-delegation-pip/spec.md
@@ -33,7 +33,7 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 		f.Boot(nil)
 		permitContext(f.Evaluate(authzenRepoResource, nil))
 		f.RevokeGrant()
-		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_missing")
+		f.ExpectDenialExample(f.Evaluate(authzenRepoResource, nil), "grant_missing")
 	})
 
 	// Scenario US2.3 from specs/054-authzen-delegation-pip/spec.md
@@ -90,7 +90,7 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 			{PermissionSetID: f.Writer.ID, IncludedServiceIDs: []id.ServiceID{f.Wiki.ID}}}
 		f.SaveGrant()
 		f.Boot(nil)
-		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_service_omitted")
+		f.ExpectDenialExample(f.Evaluate(authzenRepoResource, nil), "grant_service_omitted")
 	})
 
 	// Scenario US2.8 from specs/054-authzen-delegation-pip/spec.md

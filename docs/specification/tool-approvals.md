@@ -26,7 +26,7 @@ policy in the gateway gives one of three answers for a call: allow, deny, or `ap
 How to write that policy is the subject of the page "Gateway policy authorization".
 
 The broker keeps one **ToolApproval** for each decision that Alice is asked to make. A
-ToolApproval is `pending`, `approved`, or `denied`. It belongs to one user and one agent.
+ToolApproval is [`pending`](assert:tool-approvals.create.pending "response.body.data.status"), [`approved`](assert:tool-approvals.approve.once "response.body.data.status"), or [`denied`](assert:tool-approvals.deny.once "response.body.data.status"). It belongs to one user and one agent.
 
 Three kinds of caller use the approval API, and each proves a different thing:
 
@@ -43,7 +43,7 @@ recorder removes its value.
 
 ## The gateway asks for a decision
 
-The Code Assistant calls `create_pull_request` for the repository `acme/app`. The policy answers
+The Code Assistant calls [`create_pull_request`](assert:tool-approvals.create.pending "request.body.tool_name") for the repository [`acme/app`](assert:tool-approvals.create.pending "request.body.arguments.repo"). The policy answers
 `approval_required`, and the gateway knows no approval that covers the call. The gateway asks the
 broker for a pending ToolApproval: `example:tool-approvals.create.pending`
 
@@ -99,9 +99,9 @@ ToolApproval. `example:tool-approvals.gateway.elicitation` The agent shows that 
 
 The gateway never invents a link. If the broker cannot create the ToolApproval, the gateway
 denies the call with [`403`](assert:tool-approvals.gateway.create-fails "facts.status"). `example:tool-approvals.gateway.create-fails` A policy answer of
-`ciba_required` is also denied, and [no ToolApproval is created](assert:tool-approvals.gateway.ciba-denied "facts.approvals_created == 0"). `example:tool-approvals.gateway.ciba-denied`
-When the broker answers `429` because a limit is reached, the gateway denies the call and tells
-the agent to retry shortly. `example:tool-approvals.gateway.rate-limited`
+`ciba_required` is [also denied](assert:tool-approvals.gateway.ciba-denied "facts.status == 403"), and [no ToolApproval is created](assert:tool-approvals.gateway.ciba-denied "facts.approvals_created == 0"). `example:tool-approvals.gateway.ciba-denied`
+When the broker answers `429` because a limit is reached, the gateway [denies the call](assert:tool-approvals.gateway.rate-limited "facts.proceed == false") and tells
+the agent to [retry shortly](assert:tool-approvals.gateway.rate-limited "facts.reason.endsWith('retry shortly')"). `example:tool-approvals.gateway.rate-limited`
 
 A tool call inside a JSON-RPC batch gets no link either. The gateway denies the batch with [`403`](assert:tool-approvals.gateway.batch "facts.status"),
 asks for a standalone call, and [creates no ToolApproval](assert:tool-approvals.gateway.batch "facts.approvals_created == 0"). `example:tool-approvals.gateway.batch`
@@ -150,10 +150,10 @@ HTTP/1.1 200 OK
 
 Three details are worth noticing:
 
-- `agent_display_name` comes from the agent's registration. Alice sees a name, not a UUID.
+- `agent_display_name` comes from the agent's registration. Alice sees [a name](assert:tool-approvals.review.detail "response.body.data.agent_display_name == 'Code Assistant'"), not a UUID.
 - `tool_pattern` and `params_pattern` say which later calls an approval of this request covers.
   A new request covers exactly the reviewed call.
-- In this scenario the gateway sent the risk level `dangerous`. The broker stores it as
+- In this scenario the gateway sent the risk level [`dangerous`](assert:tool-approvals.review.detail "request.body.risk_level where request.method == 'POST'"). The broker stores it as
   [`critical`](assert:tool-approvals.review.detail "response.body.data.risk_level").
 
 The page shows the agent, the description, the tool with each argument, the session identifiers,
@@ -262,9 +262,9 @@ HTTP/1.1 200 OK
 
 An argument that the pattern does not name is not constrained. The rules are:
 
-- Without `params_pattern`, the approval covers exactly the reviewed arguments. `example:tool-approvals.scope.exact-default`
-- The pattern must cover the call that Alice reviewed. The pattern `repo: other/*` for a call to
-  `acme/app` is rejected with [`422`](assert:tool-approvals.scope.non-covering "response.status where request.path.endsWith('/approve')") and [`invalid_pattern`](assert:tool-approvals.scope.non-covering "response.body.error where request.path.endsWith('/approve')"), and the request stays [pending](assert:tool-approvals.scope.non-covering "response.body.data.status where last"). `example:tool-approvals.scope.non-covering`
+- Without `params_pattern`, the approval covers [exactly the reviewed arguments](assert:tool-approvals.scope.exact-default "response.body.data.params_pattern == response.body.data.arguments where last"). `example:tool-approvals.scope.exact-default`
+- The pattern must cover the call that Alice reviewed. The pattern [`repo: other/*`](assert:tool-approvals.scope.non-covering "request.body.params_pattern.repo == 'other/*' where request.path.endsWith('/approve')") for a call to
+  [`acme/app`](assert:tool-approvals.scope.non-covering "request.body.arguments.repo where request.path == '/api/approvals'") is rejected with [`422`](assert:tool-approvals.scope.non-covering "response.status where request.path.endsWith('/approve')") and [`invalid_pattern`](assert:tool-approvals.scope.non-covering "response.body.error where request.path.endsWith('/approve')"), and the request stays [pending](assert:tool-approvals.scope.non-covering "response.body.data.status where last"). `example:tool-approvals.scope.non-covering`
 - Alice cannot widen the tool. A request with `tool_pattern` is rejected with [`400`](assert:tool-approvals.scope.tool-pattern-rejected "response.status where request.path.endsWith('/approve')"), and the
   request stays [pending](assert:tool-approvals.scope.tool-pattern-rejected "response.body.data.status where last"). `example:tool-approvals.scope.tool-pattern-rejected`
 - A one-time approval cannot carry a pattern. `example:tool-approvals.scope.once-rejected`
@@ -310,7 +310,7 @@ HTTP/1.1 200 OK
 
 A plain denial answers this one request. If the agent tries the same call again, the gateway
 receives a new [pending](assert:tool-approvals.deny.new-request "response.body.data.status where last") ToolApproval, and Alice is asked again. `example:tool-approvals.deny.new-request`
-Alice can also deny with `"persistence": "permanent"`, and the broker records the denial as
+Alice can also deny with [`"persistence": "permanent"`](assert:tool-approvals.deny.permanent 'request.body.persistence == "permanent" where last'), and the broker records the denial as
 [permanent](assert:tool-approvals.deny.permanent "response.body.data.persistence where last"). `example:tool-approvals.deny.permanent`
 
 At the gateway, a permanent denial blocks the tool for that user and agent: with any arguments,
@@ -321,7 +321,7 @@ another agent, or another tool, and a plain denial blocks nothing. `example:tool
 
 ## A one-time approval is used once
 
-When the gateway lets a call through on a `once` approval, it tells the broker, with Alice's
+When the gateway lets a call through on a [`once`](assert:tool-approvals.consume.once "response.body.data.persistence where request.path.endsWith('/approve')") approval, it tells the broker, with Alice's
 subject token, that the approval is used. The broker marks it [consumed](assert:tool-approvals.consume.once "response.body.data.consumed where last"). `example:tool-approvals.consume.once`
 Only the owner's subject token can do that: with Bob's token the broker answers [`403`](assert:tool-approvals.consume.owner "response.status where request.path.endsWith('/consume') && response.status != 200"). `example:tool-approvals.consume.owner`
 A session or permanent approval cannot be consumed; the broker answers [`422`](assert:tool-approvals.consume.not-once "response.status where last"). `example:tool-approvals.consume.not-once`
@@ -358,7 +358,7 @@ Alice can also deny a pending request directly from this list. `example:tool-app
 ![Tool Authorizations page with one permanent approval and its Revoke action](../../tests/e2e/screenshots/tool_authorizations_permanent_list.png)
 
 The pending requests come from `GET /api/approvals/pending`, with the same fields as the detail
-above. A decided request is not in that list. `example:tool-approvals.pending.list`
+above. A decided request is [not in that list](assert:tool-approvals.pending.list "response.body.data.size() == 1 where last"). `example:tool-approvals.pending.list`
 The list of permanent approvals comes from `GET /api/approvals/permanent`. `example:tool-approvals.permanent.list`
 Alice revokes one with `POST /api/approvals/…/revoke`. The broker answers [`200`](assert:tool-approvals.permanent.revoke "response.status where last") OK, and the
 ToolApproval is now [`denied`](assert:tool-approvals.permanent.revoke "response.body.data.status where last"). `example:tool-approvals.permanent.revoke`
