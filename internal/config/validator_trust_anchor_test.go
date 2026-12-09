@@ -162,9 +162,16 @@ func TestValidateJWTKeySourcesOnBothServers(t *testing.T) {
 			both.JWKSFile = testTrustDir + "/mesh.json"
 			requireConfigError(t, validateJWTConfig(both, prefix, security), prefix, testTrustDir+"/mesh.json",
 				"only one of jwks_uri, jwks, jwks_file may be set (found: jwks_uri, jwks_file)")
+		})
+	}
+}
 
-			none := signedJWT()
-			requireConfigError(t, validateJWTConfig(none, prefix, security), prefix+".jwks_uri", "",
+func TestValidateJWTRequiresAKeySource(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.jwt.no-key-source")
+	security := &ports.SecurityConfig{TrustMaterialDir: testTrustDir}
+	for _, prefix := range []string{"server.enduser.authentication.jwt", "server.admin.authentication.jwt"} {
+		t.Run(prefix, func(t *testing.T) {
+			requireConfigError(t, validateJWTConfig(signedJWT(), prefix, security), prefix+".jwks_uri", "",
 				"one of jwks_uri, jwks, or jwks_file (required when verification is 'jwks')")
 		})
 	}

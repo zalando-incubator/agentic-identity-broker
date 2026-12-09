@@ -426,8 +426,9 @@ give a false sense of safety, so `jwks` or `jwks_file` with `verification: none`
 [`server.enduser.authentication.jwt: verification 'none' and jwks are mutually exclusive`](assert:trust-anchors.jwt.verification-none "facts.inline_source_error"). `example:trust-anchors.jwt.verification-none`
 
 The opposite mistake stops startup too. `verification: jwks` with no `jwks_uri`, `jwks`, or
-`jwks_file` has no keys to verify with. The error starts with
-[`server.enduser.authentication.jwt: failed to create JWT authenticator`](assert:trust-anchors.jwt.no-key-source "facts.startup_error.startsWith('server.enduser.authentication.jwt: failed to create JWT authenticator')"). `example:trust-anchors.jwt.no-key-source`
+`jwks_file` has no keys to verify with. The broker refuses the configuration on both servers. The
+error names the `jwks_uri` setting of the server and says what it expects:
+[`one of jwks_uri, jwks, or jwks_file (required when verification is 'jwks')`](assert:trust-anchors.jwt.no-key-source "facts.config_error_expected"). `example:trust-anchors.jwt.no-key-source`
 
 ## Not yet on this page
 
