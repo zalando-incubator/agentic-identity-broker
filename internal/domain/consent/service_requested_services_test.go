@@ -177,3 +177,78 @@ func (m *mockGrantRepo) firstGrant() *storage.UserGrant {
 	}
 	return nil
 }
+
+// trackingLock runs its caller and records whether it is running, so a test can tell which
+// work happens under the capability-model write lock. beforeFirst runs at the first acquisition.
+type trackingLock struct {
+	held        bool
+	acquired    int
+	beforeFirst func()
+}
+
+func (l *trackingLock) WithLock(ctx context.Context, fn func(context.Context) error) error {
+	l.acquired++
+	if l.acquired == 1 && l.beforeFirst != nil {
+		l.beforeFirst()
+	}
+	l.held = true
+	defer func() { l.held = false }()
+	return fn(ctx)
+}
+
+type lockObservingSnapshots struct {
+	requestedSnapshotReader
+	lock        *trackingLock
+	reads       int
+	readsLocked int
+}
+
+func (r *lockObservingSnapshots) ServiceSessionSnapshot(ctx context.Context, principal id.Principal, serviceID id.ServiceID) servicescope.SessionSnapshot {
+	r.reads++
+	if r.lock.held {
+		r.readsLocked++
+	}
+	return r.requestedSnapshotReader.ServiceSessionSnapshot(ctx, principal, serviceID)
+}
+
+func newLockObservingConsentFixture(t *testing.T) (*requestedConsentFixture, *trackingLock, *lockObservingSnapshots) {
+	t.Helper()
+	f := newRequestedConsentFixture(t)
+	f.snapshots[f.github] = servicescope.SessionSnapshot{Usability: servicescope.UsabilityUsable, Scopes: []string{"repo", "user:email"}}
+	lock := &trackingLock{}
+	snapshots := &lockObservingSnapshots{requestedSnapshotReader: f.snapshots, lock: lock}
+	sets := f.svc.psService.(*mockPermissionSetService)
+	f.svc.WithRequestedServices(servicescope.NewResolver(f.services, sets, testCapabilities, "https://broker.example.com"),
+		servicescope.NewEvaluator(sets, testCapabilities, snapshots)).WithWriteLock(lock, nil)
+	return f, lock, snapshots
+}
+
+// Session checks can refresh provider tokens, so GrantConsent evaluates requested services
+// before it takes the capability-model write lock and holds the lock only for the capability
+// checks and the write.
+func TestGrantConsentEvaluatesSessionsOutsideTheWriteLock(t *testing.T) {
+	f, lock, snapshots := newLockObservingConsentFixture(t)
+
+	_, _, err := f.svc.GrantConsent(context.Background(), f.request(f.readSet))
+	require.NoError(t, err)
+	assert.Equal(t, 1, lock.acquired)
+	assert.Positive(t, snapshots.reads)
+	assert.Zero(t, snapshots.readsLocked, "no session is read under the lock")
+	assert.Equal(t, 1, f.grants.updateCalls)
+}
+
+// A capability that changes between the session checks and the lock invalidates those checks:
+// the grant is evaluated again against the changed capability instead of being written.
+func TestGrantConsentReevaluatesWhenCapabilitiesChangeBeforeTheLock(t *testing.T) {
+	f, lock, snapshots := newLockObservingConsentFixture(t)
+	lock.beforeFirst = func() {
+		testCapabilities.Entries(f.readSet, capabilitytest.ServiceScope{ServiceID: f.github, Scopes: []string{"repo"}})
+	}
+
+	_, _, err := f.svc.GrantConsent(context.Background(), f.request(f.readSet))
+	require.ErrorIs(t, err, ErrRequestedServiceNotSatisfied, "the capability no longer covers the requested scopes")
+	assert.Equal(t, 1, lock.acquired)
+	assert.Equal(t, 2, snapshots.reads, "the sessions are checked again after the change")
+	assert.Zero(t, snapshots.readsLocked)
+	assert.Zero(t, f.grants.updateCalls+f.grants.createCalls)
+}
