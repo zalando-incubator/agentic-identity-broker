@@ -398,6 +398,49 @@ func TestCapabilityMigration056GivesUpOnOldPodLock(t *testing.T) {
 	assert.False(t, exists)
 }
 
+func TestCapabilityMigration057GivesUpOnOldPodLock(t *testing.T) {
+	f := NewMigrationTestFramework(t)
+	defer f.Cleanup(t)
+	seedJourney2(t, f)
+	require.NoError(t, f.Up(t, 56))
+	before, err := f.QuerySQL(t, grantSnapshot)
+	require.NoError(t, err)
+
+	err = upHeldByOldPod(t, f, 57, `SELECT id FROM user_grants WHERE id = '55000000-0000-0000-0000-000000000030' FOR UPDATE`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "lock timeout")
+
+	require.NoError(t, f.Force(t, 56))
+	after, err := f.QuerySQL(t, grantSnapshot)
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "migration 057 changes nothing when it gives up")
+	require.NoError(t, f.Up(t, 57))
+}
+
+// TestCapabilityMigration057ViewLetsPrincipalFilterPushDown checks that the planner inlines
+// user_grant_included_services, so a lookup by principal reads only that principal's grants.
+// A view that PostgreSQL must materialise shows up as a Subquery Scan over every grant.
+func TestCapabilityMigration057ViewLetsPrincipalFilterPushDown(t *testing.T) {
+	f := NewMigrationTestFramework(t)
+	defer f.Cleanup(t)
+	seedJourney2(t, f)
+	require.NoError(t, f.Up(t, 57))
+
+	plan, err := f.QuerySQL(t, `EXPLAIN (FORMAT JSON)
+		SELECT ugis.service_id FROM user_grants ug
+		JOIN user_grant_included_services ugis ON ugis.grant_id = ug.id
+		WHERE ug.principal = 'alice@example.com'`)
+	require.NoError(t, err)
+	assert.NotContains(t, plan, `"Subquery Scan"`, plan)
+	assert.NotContains(t, plan, `"Unique"`, plan)
+	assert.NotContains(t, plan, `"Aggregate"`, plan)
+
+	rows := queryRows(t, f, `SELECT DISTINCT ugis.service_id::text FROM user_grants ug
+		JOIN user_grant_included_services ugis ON ugis.grant_id = ug.id
+		WHERE ug.principal = 'bob@example.com' ORDER BY 1`)
+	assert.Equal(t, [][]string{{"55000000-0000-0000-0000-000000000001"}, {"55000000-0000-0000-0000-000000000002"}, {"55000000-0000-0000-0000-000000000003"}}, rows)
+}
+
 func TestCapabilityMigrationsDownRestoresPreUpgradeShape(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
