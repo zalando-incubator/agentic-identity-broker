@@ -14,7 +14,7 @@ Operators define **capability groups** that own **capabilities**. Each capabilit
 
 Permission sets include capability entries instead of service scopes, and agent entries may tighten them. A capability's set of services and its canonical ID are fixed at creation (FR-022). The capability rules are pure functions in `internal/domain/capability/rules.go` with one cached resolver for definitions. Grants store explicit granted capability IDs. Token exchange unions the granted capabilities' scopes per service under today's service-requirement ceiling, and fails closed on stale or undeclared capabilities with the existing responses. The ADR `048-authzen-delegation-pip` permit gains a required `granted_capabilities` member, which enabled-mode ExtProc passes to OPA as `input.context.granted_capabilities`. Disabled mode and the token-exchange response do not change.
 
-Migrations `055`–`057` convert each legacy set into a group with one capability per former service scope and rewrite grants to the matching capability IDs, so no grant is broadened. Its down migration refuses unrepresentable data. Admin API moves to `4.0.0`, and end-user API moves to `2.2.0` (additive). The consent screen and end-user grant request keep their current shape.
+Migrations `055`–`057` convert each legacy set into a group with one capability per former service scope and rewrite grants to the matching capability IDs, so no grant is broadened. Its down migration refuses unrepresentable data. Admin API moves to `4.0.0`, and end-user API moves to `2.3.0` (additive). The consent screen and end-user grant request keep their current shape.
 
 ## Technical Context
 
@@ -43,7 +43,7 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 - [x] **Config Examples**: Only the header comment of `examples/config/extproc-grant-context.yaml` changes, to list the new member. The new sample policy goes in `examples/policies/`.
 - [x] **Helm Deployment Contract**: No chart-managed parameter changes. ExtProc stays outside the chart under ADR `011-extproc-standalone-binary`.
 - [x] **API Design First**: [contracts/admin-api.md](contracts/admin-api.md) and [contracts/policy-input.md](contracts/policy-input.md) go into the OpenAPI files in Phase 2c, before handlers.
-- [x] **API Documentation**: Changes go to `api/admin/openapi.yaml` (4.0.0) and `api/enduser/openapi.yaml` (2.2.0). The end-user rendering goes to `docs/api/authzen-evaluation.md`.
+- [x] **API Documentation**: Changes go to `api/admin/openapi.yaml` (4.0.0) and `api/enduser/openapi.yaml` (2.3.0). The end-user rendering goes to `docs/api/authzen-evaluation.md`.
 - [x] **API Changes**: The user confirmed both contracts and decisions D1–D6 in the implementation session on 2026-12-02 and D7 (ADR acceptance) on 2026-12-03 (see Stakeholder decisions).
 - [x] **Database Design**: Migration pair `055_capability_catalogue`, `056_permission_set_capabilities` and `057_user_grant_capabilities` uses go-migrate naming ([contracts/migrations-055-057.md](contracts/migrations-055-057.md)).
 - [x] **E2E Acceptance Tests**: Every scenario US1.1–US3.6 is written before implementation (Phase 2f).
@@ -79,7 +79,7 @@ No technical unknowns remain. Phase 0 recorded all design choices in [research.m
 | # | Decision for approval | Where |
 |---|---|---|
 | D1 | Admin API 4.0.0 contract: capability-group resources, `capabilities[]` on sets and agent entries, `service_scopes` rejected | [contracts/admin-api.md](contracts/admin-api.md) |
-| D2 | End-user API 2.2.0: required permit member `granted_capabilities`; broker-before-ExtProc upgrade order | [contracts/policy-input.md](contracts/policy-input.md) |
+| D2 | End-user API 2.3.0: required permit member `granted_capabilities`; broker-before-ExtProc upgrade order | [contracts/policy-input.md](contracts/policy-input.md) |
 | D3 | Set update rejected with `409` when it would invalidate an agent entry or leave a service requirement uncovered; allowed when only grants depend on the dropped capability (FR-021, US1.6). A capability's services are fixed at creation (FR-022) | research R3 |
 | D4 | Granted capability no longer declared by the agent fails closed with the existing undeclared-set response | research R7 |
 | D5 | Consent rejects an included service that yields no capability (`400`) | research R5 |
@@ -112,7 +112,7 @@ specs/20261127-140720-capability-model/
 adrs/20261127-190555-capability-model.md                 # new ADR
 ARCHITECTURE.md                                          # glossary, storage, Grant Context, ExtProc input, API versions
 api/admin/openapi.yaml                                   # 4.0.0
-api/enduser/openapi.yaml                                 # 2.2.0 (GrantContext.granted_capabilities)
+api/enduser/openapi.yaml                                 # 2.3.0 (GrantContext.granted_capabilities)
 migrations/055_capability_catalogue, 056_permission_set_capabilities and 057_user_grant_capabilities ({up,down}.sql)
 
 internal/domain/id/gen_ids.go, uuid_ids_gen.go, AGENTS.md    # CapabilityGroupID, CapabilityID

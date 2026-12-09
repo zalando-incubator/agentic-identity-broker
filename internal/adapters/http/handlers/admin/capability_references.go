@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
@@ -13,6 +14,7 @@ import (
 type CapabilityReferences interface {
 	ResolveCapabilityID(ctx context.Context, value string) (id.CapabilityID, error)
 	CanonicalIDs(ctx context.Context, ids []id.CapabilityID) (map[id.CapabilityID]string, error)
+	Definitions(ctx context.Context, ids []id.CapabilityID) (capability.Definitions, error)
 }
 
 // CapabilityEntryRequest is one capability entry of a permission set or agent entry.

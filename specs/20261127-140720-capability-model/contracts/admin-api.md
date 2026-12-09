@@ -123,13 +123,12 @@ PermissionSetResponse:
         requirement_type: { type: string, enum: [mandatory, optional] }
 ```
 
-- `service_scopes` is removed from requests and responses, and `ServiceScope` is deleted from the Admin schemas. `metadata` keeps its 3.1.0 schema and write semantics (ADR `20261127-130441-object-labels-annotations`).
+- `service_scopes` is removed from requests, and the request `ServiceScope` schema is deleted. Responses keep `service_scopes` as a deprecated, read-only `PermissionSetServiceScope` list derived by `capability.SetServiceView`: per service, the union of the capabilities' scopes, `mandatory` when a mandatory entry needs the service, rendered with service canonical IDs under `Prefer: reference-id=canonical`. Requests that send it are processed with it ignored. `metadata` keeps its 3.1.0 schema and write semantics (ADR `20261127-130441-object-labels-annotations`).
 - **Request rules (`400`)**:
-  - The request still sends `service_scopes`. The handler checks the raw member map, as `Update` already does for `canonical_id`.
   - `capabilities` is empty.
   - An entry is duplicated.
   - An entry references an unknown capability.
-- **Update rule (`409`)**: An update returns `409` when it drops a capability that an agent entry lists, makes mandatory a capability that an agent entry marks optional, or leaves an agent's service requirement without a covering capability (FR-021, US1.6; research R3). It also returns `409` when the agents that reference the set change while the update runs.
+- **Update rule (`409`)**: An update returns `409` when it drops a capability that an agent entry lists, makes mandatory a capability that an agent entry marks optional, newly leaves an agent's service requirement without a covering capability, or newly leaves a mandatory set ungrantable for the agent (FR-021, US1.6; research R3). The service computes both for the stored set and for the update and rejects only what the update adds. It also returns `409` when the agents that reference the set change while the update runs.
 - **Filter**: `GET /api/permission-sets?service_id=` keeps working. It matches sets that include any capability that needs the service.
 
 ## Changed: Agent permission-set entries

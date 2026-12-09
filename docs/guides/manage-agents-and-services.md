@@ -1005,8 +1005,9 @@ Update administrative consumers:
 
 1. Create capability groups with `/api/capability-groups` before the permission sets that use
    them.
-2. Send `capabilities` instead of `service_scopes` in permission-set requests, and read
-   `capabilities` in responses. A request that still sends `service_scopes` returns **400**.
+2. Send `capabilities` in permission-set requests; a request without it returns **400**. Read
+   `capabilities` in responses. Responses still carry `service_scopes`, derived from the
+   capabilities, but it is deprecated and read-only: the broker ignores it in requests.
 3. Optionally send `capabilities` in an agent's permission-set entry to narrow or tighten it
    (see [Register an agent](#register-an-agent)). Responses echo the list only when one is
    stored.
@@ -1049,6 +1050,10 @@ pods of the previous version read. Until the rollout replaces every old pod, old
 with a server error on requests that read permission sets or grants: permission-set calls,
 consent, authorization, and token exchange. Upgrade in a low-traffic window, or scale the broker
 to zero replicas before the upgrade and back up after the migration job completes.
+
+The permission-set and grant migrations wait at most five seconds for a lock that an old pod's
+request holds. If they give up, the migration job fails without changing data; run the upgrade
+again.
 
 Upgrade the broker before ExtProc. A gateway that uses grant context then receives the new
 `granted_capabilities` permit member (see
