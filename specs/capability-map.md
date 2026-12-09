@@ -53,7 +53,7 @@ Use this map to find the specs to read before you write or change a capability p
 | **Client registration and authentication** | Register how an agent identifies itself: issued credentials, a metadata document URL, redirect URIs, or a signed assertion | `025-oauth2-server` (credentials, redirect URIs), `028-cimd-support`, `028b-portless-registration`, `028c-cimd-wildcard-client-uris`, `051-private-key-jwt-auth`, `021-multi-agent-clientid`, `055-wildcard-redirect-uri` | `adrs/042-agent-allowlisted-private-use-redirect-uris.md`, `adrs/044-client-registration-independent-of-authentication.md` | `028` FR-000 (`issue_token` only) is replaced by `030`. `028` exact-port matching is replaced by `028b`. `028` FR-022 (public clients only) is replaced by `051-private-key-jwt-auth`. | `docs/specification/client-registration-and-authentication.md`: 72 passed, 2 not run (68 e2e, 1 integration, 5 unit) |
 | **Token exchange** | A gateway swaps a user's token for that user's token at a third-party service | `013-token-exchange` | `019-permission-sets` (effective scopes), `023-extproc-mcp-elicitation` (`error_uri`), `029-proactive-token-refresh`, `026-extproc-approval-sync` (response fields), `052-inline-jwks-trust-anchors`, `054-authzen-delegation-pip`, `055-incremental-service-authorization` | The session recovery target in `013` User Story 5 is replaced by `023` FR-001. | `docs/specification/token-exchange.md`: 48 passed (41 e2e, 7 unit) |
 | **Delegation lookup** | A gateway asks what a user delegated to an agent, without receiving the user's provider token | `054-authzen-delegation-pip` | `adrs/048-authzen-delegation-pip.md`, `adrs/20261125-155107-compose-local-oauth-issuer.md`, `019-permission-sets` | The spec's statement that the AuthZEN metadata uses the issuer's base address is replaced by `adrs/20261125-155107-compose-local-oauth-issuer.md`. | `docs/specification/delegation-lookup.md`: 50 passed, 1 not run (46 e2e, 5 unit) |
-| **Impersonation** | A privileged client obtains a broker token that represents a user or an agent | `037-oauth2-user-impersonation`, `054-agent-subject-impersonation` | `052-inline-jwks-trust-anchors`, `036-canonical-resource-ids`, `20261204-153127-agent-label-token-claims` | `054-agent-subject-impersonation` tightens `037`: a signed `sub` equal to the target agent UUID is rejected on a human-only rule. | `docs/specification/impersonation.md`: 57 passed, 1 not run (52 e2e, 6 unit) |
+| **Impersonation** | A privileged client obtains a broker token that represents a user or an agent | `037-oauth2-user-impersonation`, `054-agent-subject-impersonation`, `20261120-153502-opa-impersonation-authorization` | `052-inline-jwks-trust-anchors`, `036-canonical-resource-ids`, `20261204-153127-agent-label-token-claims` | `054-agent-subject-impersonation` tightens `037`: a signed `sub` equal to the target agent UUID is rejected on a human-only rule. `20261120-153502-opa-impersonation-authorization` lets a rule select an OPA decision in place of the CEL predicate of `037`; the predicate reference and binding checks of `037` and `054-agent-subject-impersonation` for unsigned subjects do not apply to such a rule. | `docs/specification/impersonation.md`: 79 passed, 1 not run (74 e2e, 6 unit) on 2026-12-09 |
 | **Trust anchors** | Supply the public keys that the broker trusts, from a URL, inline, or a file | `052-inline-jwks-trust-anchors` | `013-token-exchange`, `016-jwt-preauth`, `037-oauth2-user-impersonation`, `adrs/040-trust-anchor-local-key-sets.md` | None found | `docs/specification/trust-anchors.md`: 50 passed (44 e2e, 6 unit) |
 
 ### For platform operators
@@ -136,6 +136,7 @@ Use this map to find the specs to read before you write or change a capability p
 | `055-wildcard-redirect-uri` | Client registration and authentication |  |
 | `20261118-125900-domain-event-ledger` | Observability and audit | Storage and encryption at rest |
 | `20261118-224349-configure-service-icons` | Third-party service registration | Consent and delegation, Third-party sessions |
+| `20261120-153502-opa-impersonation-authorization` | Impersonation | |
 | `20261125-152113-service-accounts-stored-jwt` | Service accounts | Storage and encryption at rest |
 | `20261127-093439-object-labels-annotations` | Agent registration | Third-party service registration, Permission sets, Broker credentials at a third-party service |
 | `20261204-153127-agent-label-token-claims` | Token issuance and refresh | Impersonation, Agent registration |
@@ -296,3 +297,21 @@ On 2026-12-07 `main` was merged and eight specs were added to the pages.
 - `specs/055-incremental-service-authorization/spec.md` still says that no implementation approval
   is recorded, and it links an ADR file name that does not exist.
 
+### Found when `20261120-153502-opa-impersonation-authorization` was added
+
+- `specs/20261120-153502-opa-impersonation-authorization/spec.md` has the status Draft and calls
+  many of its decisions Proposed or pending approval. The ADR
+  `adrs/20261121-061324-opa-impersonation-authorization.md` is accepted and the behavior is on
+  `main`.
+- The sentence on the impersonation page that lists the members of the audit event rests on a
+  unit test that builds a record without an authorization engine. A request that a rule decided
+  also has `authorization_engine`, and for an OPA decision `policy_label` and
+  `policy_admission_id`. The page now says so; the unit test does not cover these members.
+- No scenario starts a broker with an OPA rule, an unsigned subject role, and a policy that does
+  not read `subject_token`. Only the unit test `TestCompileRuleSkipsCELBindingChecksForOPARules`
+  proves that the broker makes no reference or binding check on an OPA rule.
+- The cancellation variant of Scenario 3.2 gives no HTTP answer. The page states it without a
+  shown exchange.
+- Behavior with no scenario: a local bundle directory that changes while the broker runs, the
+  defaults and limits of `startup_timeout` and `evaluation_timeout`, and an impersonation request
+  to a broker in `proxy` or `hybrid` mode with an OPA rule.

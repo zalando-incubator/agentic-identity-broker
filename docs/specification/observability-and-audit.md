@@ -103,10 +103,11 @@ An expected result is not an error: a missing row, a conflict, rejected input, o
 caller canceled leaves the status unset and sets `storage.outcome`. No span holds the connection
 string. `example:observability-and-audit.spans.storage-result`
 
-A key-set fetch that fails ends `jwks.fetch` with the status `Error` and
-`error.type=jwks_unavailable`, and with no exception event. `example:observability-and-audit.spans.key-fetch`
+A key-set fetch that fails ends `jwks.fetch` with the status [`Error`](assert:observability-and-audit.spans.key-fetch "facts.span_status == 1") and
+[`error.type=jwks_unavailable`](assert:observability-and-audit.spans.key-fetch "'error.type=' + facts.error_type"), and with no exception event. `example:observability-and-audit.spans.key-fetch`
 An outbound call is a client span below the span that made it, and the receiver gets its
-`traceparent`. The span has two attributes, the method and the response status. The URL, the
+`traceparent`. The span has the method and the response status as attributes, and the error type when the call
+fails. The URL, the
 headers, and the bodies are not recorded. `example:observability-and-audit.spans.outbound-http`
 The background refresh has no parent, has another Trace ID than the request, and links to the
 request's span. `example:observability-and-audit.spans.background-refresh`
@@ -154,7 +155,7 @@ Traceresponse: 00-…-01
 }
 ```
 
-The value has four fields: version, Trace ID, span ID, and flags. The second field is the Trace ID.
+The value has [four fields](assert:observability-and-audit.trace-id.traceresponse "response.headers.traceresponse.split('-').size() == 4"): version, Trace ID, span ID, and flags. The second field is the Trace ID.
 
 When the caller sends a valid `traceparent`, the broker reuses its Trace ID: `example:observability-and-audit.trace-id.reused`
 
@@ -171,7 +172,7 @@ Traceresponse: 00-1234567890abcdef1234567890abcdef-…-01
 }
 ```
 
-When the caller sends none, the broker generates one: 32 lowercase hexadecimal characters. `example:observability-and-audit.trace-id.generated`
+When the caller sends none, the broker generates one: [32 lowercase hexadecimal characters](assert:observability-and-audit.trace-id.generated "response.headers.traceresponse.split('-')[1].matches('^[0-9a-f]+$') && response.headers.traceresponse.split('-')[1].size() == 32"). `example:observability-and-audit.trace-id.generated`
 
 A rejected request has a Trace ID too. The operator can find the refusal in the logs from the
 header alone: `example:observability-and-audit.trace-id.rejected-request`
@@ -204,13 +205,13 @@ So one search for a Trace ID returns the filter's records and the broker's recor
 The broker builds a **request security context** when a request arrives and completes it when
 authentication finishes. Code does not add these fields to a log call; they come from the
 context. When `user@example.com` calls `GET /api/me`, the access log record carries the Trace
-ID, the actor, and the client address, and no calling peer. `example:observability-and-audit.context.actor`
+ID, [the actor](assert:observability-and-audit.context.actor "facts.access_log.actor == 'user@example.com'"), and the client address, and [no calling peer](assert:observability-and-audit.context.actor "!('calling_peer' in facts.access_log)"). `example:observability-and-audit.context.actor`
 The record looks like this (illustration):
 
 ```json
 {
   "level": "INFO",
-  "msg": "HTTP request",
+  "msg": "http request",
   "method": "GET",
   "path": "/api/me",
   "status": 200,
@@ -233,14 +234,14 @@ The same scenario shows that the audit record of an OAuth2 authorization request
 ### Anonymous is a value, not a gap
 
 A public endpoint needs no authentication. Its records still have an actor, and the value is the
-literal `anonymous`. There is no `calling_peer`. `example:observability-and-audit.context.anonymous`
-The filter authenticates nobody itself, so its records also say `actor=anonymous` and have no
-`calling_peer`. `example:observability-and-audit.extproc.anonymous-actor`
+literal [`anonymous`](assert:observability-and-audit.context.anonymous "facts.access_log.actor"). There is [no `calling_peer`](assert:observability-and-audit.context.anonymous "!('calling_peer' in facts.access_log)"). `example:observability-and-audit.context.anonymous`
+The filter authenticates nobody itself, so its records also say [`actor=anonymous`](assert:observability-and-audit.extproc.anonymous-actor "'actor=' + facts.actor") and have
+[no `calling_peer`](assert:observability-and-audit.extproc.anonymous-actor "!facts.has_calling_peer"). `example:observability-and-audit.extproc.anonymous-actor`
 
 ### The actor and the calling peer are two identities
 
 In a token exchange, the gateway sends the request and the user is the subject. The broker keeps
-them apart: `actor` is `user@example.com` and `calling_peer` is `privileged-gateway-client`. `example:observability-and-audit.context.calling-peer`
+them apart: `actor` is [`user@example.com`](assert:observability-and-audit.context.calling-peer "facts.actor") and `calling_peer` is [`privileged-gateway-client`](assert:observability-and-audit.context.calling-peer "facts.calling_peer"). `example:observability-and-audit.context.calling-peer`
 An investigator can therefore tell "the user did this" from "this client did it for the user".
 
 The context does not change on the way down. The domain service and the storage repository see
@@ -250,17 +251,17 @@ HTTP layer. `example:observability-and-audit.context.every-layer`
 ### The client address comes from the connection unless a proxy is trusted
 
 By default the broker ignores forwarding headers. A caller that sends `X-Forwarded-For: 1.2.3.4`
-does not get `1.2.3.4` into the record; the broker records the address of the connection. `example:observability-and-audit.client-address.forged-header`
+[does not get `1.2.3.4` into the record](assert:observability-and-audit.client-address.forged-header "facts.access_log.client_ip != '1.2.3.4'"); the broker records the address of the connection. `example:observability-and-audit.client-address.forged-header`
 
 Behind a load balancer the operator sets `request_context.trusted_proxy.enabled` to `true` and
 names the header in `request_context.trusted_proxy.forwarded_header`. The broker then takes the right-most entry of the header, which is the one the proxy added. For
-`X-Forwarded-For: 9.9.9.9, 10.0.0.5` the record says `client_ip=10.0.0.5`. `example:observability-and-audit.client-address.trusted-proxy`
+`X-Forwarded-For: 9.9.9.9, 10.0.0.5` the record says [`client_ip=10.0.0.5`](assert:observability-and-audit.client-address.trusted-proxy "'client_ip=' + facts.access_log.client_ip"). `example:observability-and-audit.client-address.trusted-proxy`
 
 ## What is never recorded
 
 Logs and the request security context hold no credentials. A token exchange sent with an
 authorization code in the query string, an `Authorization` header, and a cookie leaves none of
-the three values in any log record or in the context. The recorded target is `/oauth2/token`,
+the three values in any log record or in the context. The recorded target is [`/oauth2/token`](assert:observability-and-audit.secrets.not-recorded "facts.request_target"),
 without the query. `example:observability-and-audit.secrets.not-recorded`
 
 The binding logging standard forbids more than this scenario checks: tokens, client secrets, key
@@ -285,15 +286,15 @@ A record written inside a request also gets `trace_id` and `actor` from the requ
 context, as described above for the authorization audit record.
 
 Changes by an administrator are recorded the same way. Creating or updating an agent or a
-permission set writes one record: `agents.agent.created`, `agents.agent.updated`,
-`permissionset.permission_set.created`, or `permissionset.permission_set.updated`. The record has
+permission set writes one record: [`agents.agent.created`](assert:observability-and-audit.audit.definition-changes "facts.agent_created_events[0]"), [`agents.agent.updated`](assert:observability-and-audit.audit.definition-changes "facts.update_events[0]"),
+[`permissionset.permission_set.created`](assert:observability-and-audit.audit.definition-changes "facts.permission_set_created_events[0]"), or [`permissionset.permission_set.updated`](assert:observability-and-audit.audit.definition-changes "facts.update_events[2]"). The record has
 the ID, the new permission sets and service requirements or service scopes, and for an update the
 values and `updated_at` that the broker saw before. Its `actor` is the administrator, or
 `anonymous` when the request names nobody, and its `trace_id` is that of the request. A rejected
-edit writes no record. `example:observability-and-audit.audit.definition-changes`
+edit writes [no record](assert:observability-and-audit.audit.definition-changes "facts.records_after_rejected_edit == null"). `example:observability-and-audit.audit.definition-changes`
 
-A deletion writes `consent.grant.revoked`, `agents.agent.deleted`, or
-`permissionset.permission_set.deleted` once, with the `actor` and the `trace_id` of the request. A
+A deletion writes [`consent.grant.revoked`](assert:observability-and-audit.audit.deletions "facts.deletion_events[0]"), [`agents.agent.deleted`](assert:observability-and-audit.audit.deletions "facts.deletion_events[1]"), or
+[`permissionset.permission_set.deleted`](assert:observability-and-audit.audit.deletions "facts.deletion_events[2]") [once](assert:observability-and-audit.audit.deletions "facts.deletion_events.size() == 3"), with the `actor` and the `trace_id` of the request. A
 second delete of the same thing finds nothing and writes no record. `example:observability-and-audit.audit.deletions`
 
 The revocation record describes the grant that is now gone: the `principal`, the `agent_id`, the
@@ -352,8 +353,8 @@ domain_events:
 
 The broker refuses a value outside these ranges, also while the ledger is off. `example:observability-and-audit.ledger.configuration-bounds`
 
-Alice revokes her grant for the *Research Assistant*, and the broker answers `204`. The ledger
-then has exactly one row. The row has an ID, the event `consent.grant.revoked`, the time of the
+Alice revokes her grant for the *Research Assistant*, and the broker answers [`204`](assert:observability-and-audit.ledger.revocation-stored "response.status"). The ledger
+then has [exactly one row](assert:observability-and-audit.ledger.revocation-stored "facts.stored_events.size() == 1"). The row has an ID, the event [`consent.grant.revoked`](assert:observability-and-audit.ledger.revocation-stored "facts.stored_events[0].Event"), the time of the
 record, and the time of storage. Alice is its `principal` and its `actor`, and its `trace_id` is
 the Trace ID of her request. Its `attributes` hold the `agent_id`, the `grant_id`, and the
 `references` to the agent, the permission set, and the service. Creating the grant stored no row.
@@ -369,22 +370,22 @@ The ledger does not depend on the level of the log output. A broker whose log sh
 still stores a selected event that it logs at `Info`. `example:observability-and-audit.ledger.log-level`
 
 Only a committed change gets a row. When Alice revokes the same grant again, the broker answers
-`404`, writes no audit record, and the ledger keeps its one row. `example:observability-and-audit.ledger.second-revocation`
+[`404`](assert:observability-and-audit.ledger.second-revocation "response.status where last"), writes no audit record, and the ledger keeps its one row. `example:observability-and-audit.ledger.second-revocation`
 With the ledger off, the revocation succeeds and the audit record is logged as before, and the
 table gets no row. `example:observability-and-audit.ledger.disabled`
 
 The broker writes the row after the change commits, in a separate write. A failure of that write
-does not fail the request. When PostgreSQL rejects the insert, Alice still gets `204` and the
-audit record is still logged. No row is stored. The broker writes one `ERROR` record with the
-event `domain_event.ledger.write_failed`, the `failed_event`, the `error_kind`, and the Trace ID
-of the request. It adds one to the counter `domain_events.write_failures` and records one
-measurement with `outcome=failed` in the histogram `domain_events.write.duration`. `example:observability-and-audit.ledger.write-failure`
+does not fail the request. When PostgreSQL rejects the insert, Alice still gets [`204`](assert:observability-and-audit.ledger.write-failure "response.status") and the
+audit record is still logged. No row is stored. The broker writes one [`ERROR`](assert:observability-and-audit.ledger.write-failure "facts.failure_record.level") record with the
+event [`domain_event.ledger.write_failed`](assert:observability-and-audit.ledger.write-failure "facts.failure_record.event"), the `failed_event`, the `error_kind`, and the Trace ID
+of the request. It [adds one](assert:observability-and-audit.ledger.write-failure "facts.write_failures_added == 1") to the counter `domain_events.write_failures` and records
+[one measurement](assert:observability-and-audit.ledger.write-failure "facts.failed_duration_measurements == 1") with `outcome=failed` in the histogram `domain_events.write.duration`. `example:observability-and-audit.ledger.write-failure`
 
 A revocation can commit and still end in an error. The broker deletes the grant and then cannot
-clean up the refresh sessions that belong to it. It answers `500`, and the grant stays deleted.
-The ledger has one row for the deletion, with `refresh_cleanup` set to `failed` and the full
+clean up the refresh sessions that belong to it. It answers [`500`](assert:observability-and-audit.ledger.cleanup-failure "response.status where !last"), and the grant stays deleted.
+The ledger has [one row](assert:observability-and-audit.ledger.cleanup-failure "facts.stored_events.size() == 1") for the deletion, with `refresh_cleanup` set to [`failed`](assert:observability-and-audit.ledger.cleanup-failure "facts.stored_events[0].Attributes.refresh_cleanup") and the full
 snapshot of the deleted grant: `valid_until`, `updated_at`, `granted_permission_sets`, and
-`revoked_at`. A repeated request gets `404` and adds no row. `example:observability-and-audit.ledger.cleanup-failure`
+`revoked_at`. A repeated request gets [`404`](assert:observability-and-audit.ledger.cleanup-failure "response.status where last") and adds no row. `example:observability-and-audit.ledger.cleanup-failure`
 
 The ledger holds principals, so no row stays for ever. The broker deletes each row whose time of
 storage is older than `domain_events.retention.period`. With a period of 24 hours, a row that was
@@ -433,8 +434,8 @@ The filter can answer the gateway with an error for two different reasons, and t
 not page anyone for the first.
 
 The user must reconnect an account. The broker refuses the exchange and names a recovery URL. The
-filter answers `403` with a challenge. Its span has the outcome `reauth_required`, and the span
-status stays unset: `example:observability-and-audit.extproc.reauth-challenge`
+filter answers [`403`](assert:observability-and-audit.extproc.reauth-challenge "facts.status") with a challenge. Its span has the outcome [`reauth_required`](assert:observability-and-audit.extproc.reauth-challenge "facts.outcome"), and the span
+status [stays unset](assert:observability-and-audit.extproc.reauth-challenge "facts.span_status == 0"): `example:observability-and-audit.extproc.reauth-challenge`
 
 ```text
 extproc.token_exchange     status=Unset
@@ -442,8 +443,8 @@ extproc.token_exchange     status=Unset
   token_exchange.failure_stage=exchange_routing
 ```
 
-The broker refuses the exchange and names no recovery URL. The filter answers `500`. The span
-status is `Error`, and the attributes say what the broker answered: `example:observability-and-audit.extproc.broker-failure`
+The broker refuses the exchange and names no recovery URL. The filter answers [`500`](assert:observability-and-audit.extproc.broker-failure "facts.status"). The span
+status is [`Error`](assert:observability-and-audit.extproc.broker-failure "facts.span_status == 1"), and the attributes say what the broker answered: `example:observability-and-audit.extproc.broker-failure`
 
 ```text
 extproc.token_exchange     status=Error
@@ -488,7 +489,7 @@ part of `specs/053-session-auto-refresh/spec.md`, and
 `adrs/011-opentelemetry-provider-pattern.md`, `adrs/027-extproc-telemetry-shared-dependency.md`,
 `adrs/20261118-125900-domain-events-as-typed-log-records.md`,
 `adrs/20261202-115313-domain-event-references.md`,
-and `adrs/033-request-security-context-propagation.md`, which still has the status Proposed. The
+and `adrs/033-request-security-context-propagation.md`. The
 binding standards are `coding-standards/OPENTELEMETRY.md` and `coding-standards/LOGGING.md`. The
 options are in `docs/configuration.md`. The scenarios are in `tests/e2e/telemetry_test.go`,
 `tests/e2e/request_security_context_test.go`, `tests/e2e/session_metrics_test.go`,

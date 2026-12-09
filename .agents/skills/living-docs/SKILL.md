@@ -78,7 +78,7 @@ HTTP/1.1 200 OK
 }
 ```
 
-### Values in prose (pilot)
+### Values in prose
 
 A sentence can state one value and have it checked. Write the value as a link:
 
@@ -132,7 +132,11 @@ Which exchange an expression reads:
 - For a scenario with several requests, add a condition: `<expression> where <condition>`. Every
   exchange that satisfies the condition must yield the value. `last` is true for the last
   exchange of a scenario: `response.body.error where last`,
-  `response.status where request.path == '/oauth2/token'`.
+  `response.status where request.path == '/oauth2/token'`. A condition selects among all
+  exchanges of the example, also when the page has a block for it.
+
+Write a value link on one line and without `]` in its text. The check fails on a link that it
+cannot read.
 
 Keep the example marker in the sentence. Use a value link for a value that a reader acts on:
 a status, an error code, a claim, a header. Do not link every word. Link a value only to a test

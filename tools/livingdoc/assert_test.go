@@ -212,3 +212,24 @@ func TestUnreadFacts_ListsFactsNoPageReads(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestCheck_WhereReachesExchangesOutsideTheBlockOfItsExample(t *testing.T) {
+	page := "```http example=\"tokens.refresh\"\nPOST /oauth2/token?trace=1 HTTP/1.1\n\ngrant_type=refresh_token&scope=a+b\n\nHTTP/1.1 400 Bad Request\n\n{\"error\": \"invalid_grant\"}\n```\n\n" +
+		"A later request gets [200](assert:tokens.refresh \"response.status where last\").\n"
+	results := checkSentence(t, page, tokenExchange(400, `{"error":"invalid_grant"}`), tokenExchange(200, `{}`))
+	if len(results) != 2 || results[1].Verdict != verdictPassed {
+		t.Errorf("got %+v", results)
+	}
+}
+
+func TestParsePage_RejectsAValueLinkItCannotRead(t *testing.T) {
+	for _, line := range []string{
+		"The first entry [`uris[0]`](assert:tokens.refresh \"response.status\") is shown.",
+		"The status [400](assert:tokens.refresh response.status) is shown.",
+	} {
+		_, err := parsePage("tokens.md", "Intro.\n"+line+"\n")
+		if err == nil || !strings.Contains(err.Error(), "tokens.md:2") {
+			t.Errorf("%s: expected an error for line 2, got %v", line, err)
+		}
+	}
+}

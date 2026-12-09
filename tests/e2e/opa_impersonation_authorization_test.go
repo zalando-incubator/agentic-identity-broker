@@ -35,7 +35,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 
 	Context("User Story 1: governance is enforced before a token is issued", func() {
 		// Scenario 1.1 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 1)
-		It("issues the normal token when governance policy allows a delegated human", func() {
+		It("issues the normal token when governance policy allows a delegated human", example("impersonation.opa.allow"), func() {
 			By("loading Journey 1's policy and governance data from a managed bundle")
 			j.publish(opaBundleName, "r1", j.governanceData(), "governance.rego")
 			j.boot(j.managed(j.config(governed()), 10*time.Second))
@@ -65,7 +65,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 1.2 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 1)
-		It("denies with 403 access_denied when governance marks the agent unregistered", func() {
+		It("denies with 403 access_denied when governance marks the agent unregistered", example("impersonation.opa.deny"), func() {
 			j.publish(opaBundleName, "r1", opaFixtureData("data_revoked.json"), "governance.rego")
 			j.boot(j.managed(j.config(governed()), 10*time.Second))
 
@@ -78,7 +78,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 1.3 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 1)
-		It("keeps the delegation recovery response when the policy allows", func() {
+		It("keeps the delegation recovery response when the policy allows", example("impersonation.opa.delegation-missing"), func() {
 			j.publish(opaBundleName, "r1", j.governanceData(), "governance.rego")
 			j.boot(j.managed(j.config(governed()), 10*time.Second))
 
@@ -90,7 +90,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 1.4 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 1)
-		It("issues a signed self-agent token without human state", func() {
+		It("issues a signed self-agent token without human state", example("impersonation.opa.agent-subject"), func() {
 			j.publish(opaBundleName, "r1", j.governanceData(), "governance.rego")
 			j.boot(j.managed(j.config(governed("agent")), 10*time.Second))
 			before := j.agentHumanState()
@@ -108,7 +108,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 
 	Context("User Story 2: policy input keeps the verified identity context", func() {
 		// Scenario 2.1 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 2)
-		It("exposes Envoy-compatible HTTP fields and CEL-equivalent context", func() {
+		It("exposes Envoy-compatible HTTP fields and CEL-equivalent context", example("impersonation.opa.policy-input"), func() {
 			request := func() url.Values {
 				form := j.request(j.agent)
 				form.Set("client_assertion", j.signed(opaClient, map[string]any{"tenant_level": 3}))
@@ -147,7 +147,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 2.2 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 2)
-		It("ignores identity-looking headers when the policy requires another client", func() {
+		It("ignores identity-looking headers when the policy requires another client", example("impersonation.opa.headers-not-identity"), func() {
 			j.publish(opaBundleName, "r1", map[string]any{"required_client": "gateway-2"}, "header_spoof.rego")
 			j.boot(j.managed(j.config(j.rule("spoof").OPA(opaPackage, "result", 0)), 10*time.Second))
 
@@ -158,7 +158,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 2.3 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 2)
-		It("issues an unsigned human token with the subject's email when the policy allows", func() {
+		It("issues an unsigned human token with the subject's email when the policy allows", example("impersonation.opa.unsigned-subject"), func() {
 			rule := j.rule("chat-bridge")
 			rule.UnverifiedSubject = true
 			j.publish(opaBundleName, "r1", map[string]any{}, "exceptional.rego")
@@ -178,7 +178,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 2.4 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 2)
-		It("issues an unsigned self-agent token for the exact target and rejects cross-agent subjects", func() {
+		It("issues an unsigned self-agent token for the exact target and rejects cross-agent subjects", example("impersonation.opa.unsigned-agent-subject"), func() {
 			other := j.registerAgent("other-assistant", nil)
 			rule := j.rule("chat-bridge", "human", "agent")
 			rule.UnverifiedSubject = true
@@ -203,7 +203,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 2.5 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 2)
-		It("accepts audience-absent signed roles and rejects aud, bad signatures, and expiry", func() {
+		It("accepts audience-absent signed roles and rejects aud, bad signatures, and expiry", example("impersonation.opa.credentials-still-checked"), func() {
 			type variant struct {
 				roles []string
 			}
@@ -266,7 +266,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 
 	Context("User Story 3: managed policy and data changes apply safely", func() {
 		// Scenario 3.1 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 3)
-		It("denies the next request after a revoking revision activates", func() {
+		It("denies the next request after a revoking revision activates", example("impersonation.opa.revision-update"), func() {
 			By("revoking the agent through a bundle update")
 			j.publish(opaBundleName, "r1", j.governanceData(), "governance.rego")
 			j.boot(j.managed(j.config(governed()), 10*time.Second))
@@ -312,7 +312,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 3.2 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 3)
-		It("fails closed without fallthrough on runtime failures and observes caller cancellation through correlated telemetry", func() {
+		It("fails closed without fallthrough on runtime failures and observes caller cancellation through correlated telemetry", example("impersonation.opa.evaluation-failure"), func() {
 			permissive := j.rule("permissive").CEL("true")
 			By("cancelling the client while the policy evaluates")
 			tp, recorder, started := bootstrap.NewSignalingTracerProvider(opaEvaluateSpan)
@@ -394,7 +394,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 3.3 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 3)
-		It("fails startup for a missing or invalid bootstrap or no ready policy within the bound", func() {
+		It("fails startup for a missing or invalid bootstrap or no ready policy within the bound", example("impersonation.opa.no-admitted-revision"), func() {
 			const secret = "SYNTHETIC-BUNDLE-SECRET"
 			engine := func(policy ports.ImpersonationOPAPolicyLocation, timeout time.Duration) *ports.Config {
 				config := j.config(governed())
@@ -459,14 +459,14 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 				Expect(j.logs.Raw()).NotTo(ContainSubstring(secret))
 				if j.enduser != nil {
 					By("serving liveness but not readiness until the bound ends startup")
-					Expect(j.probe("/health")).To(Equal(http.StatusOK))
-					Expect(j.probe("/ready")).To(Equal(http.StatusServiceUnavailable))
+					Expect(fact("health_status", j.probe("/health"))).To(Equal(http.StatusOK))
+					Expect(fact("ready_status", j.probe("/ready"))).To(Equal(http.StatusServiceUnavailable))
 				}
 			}
 		})
 
 		// Scenario 3.4 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 3)
-		It("keeps the last complete revision after a failed fetch or invalid update", func() {
+		It("keeps the last complete revision after a failed fetch or invalid update", example("impersonation.opa.failed-update"), func() {
 			unapproved := j.registerAgent("reporting-assistant", ptrExternalID("reporting-agent"))
 			j.publish(opaBundleName, "r1", j.governanceData(), "governance.rego")
 			j.boot(j.managed(j.config(governed()), 10*time.Second))
@@ -510,7 +510,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 3.5 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 3)
-		It("rejects revisions that use http.send without contacting the destination", func() {
+		It("rejects revisions that use http.send without contacting the destination", example("impersonation.opa.no-policy-network"), func() {
 			recorder := helpers.NewRequestRecorder()
 			DeferCleanup(recorder.Close)
 			lookup := map[string]any{"lookup": map[string]any{"url": recorder.URL()}}
@@ -534,13 +534,13 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 			Expect(rejected[len(rejected)-1]).To(HaveKeyWithValue("policy_label", "impersonation=r2"))
 			j.expectHumanToken(j.exchange(j.request(j.agent)))
 			Expect(j.lastAudit()).To(HaveKeyWithValue("policy_label", "impersonation=r1"))
-			Expect(recorder.Count()).To(BeZero())
+			Expect(fact("policy_network_requests", recorder.Count())).To(BeZero())
 		})
 	})
 
 	Context("User Story 4: OPA is adopted one rule at a time", func() {
 		// Scenario 4.1 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 4)
-		It("lets a later CEL rule authorize after an explicit OPA deny", func() {
+		It("lets a later CEL rule authorize after an explicit OPA deny", example("impersonation.opa.deny-falls-through"), func() {
 			j.publish(opaBundleName, "r1", opaFixtureData("data_revoked.json"), "governance.rego")
 			later := j.rule("cel-fallback").CEL(`client_assertion.sub == "gateway-1" && actor_token.sub == "automation-worker"`)
 			j.boot(j.managed(j.config(governed(), later), 10*time.Second))
@@ -577,11 +577,11 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 4.4 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 4)
-		It("runs the shared engine before any rule selects OPA", func() {
+		It("runs the shared engine before any rule selects OPA", example("impersonation.opa.engine-without-rule"), func() {
 			By("a CEL-only deployment that already configures the engine")
 			j.publish(opaBundleName, "r1", j.governanceData(), "governance.rego")
 			j.boot(j.managed(j.config(j.rule("cel-only").CEL(`client_assertion.sub == "gateway-1"`)), 10*time.Second))
-			Expect(j.probe("/ready")).To(Equal(http.StatusOK))
+			Expect(fact("ready_status", j.probe("/ready"))).To(Equal(http.StatusOK))
 			Expect(j.events(revisionAdmittedEvent)).NotTo(BeEmpty())
 
 			By("CEL authorizing without an OPA decision")
@@ -592,7 +592,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 4.3 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 4)
-		It("fails startup for unknown, conflicting, or missing engine configuration", func() {
+		It("fails startup for unknown, conflicting, or missing engine configuration", example("impersonation.opa.config"), func() {
 			const rulePrefix = "oauth2_authorization_server.impersonation.rules[0] (governed-inventory): "
 			engineBlock := ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{ConfigFile: j.writeBootstrap("")}}
 			for _, variant := range []struct {

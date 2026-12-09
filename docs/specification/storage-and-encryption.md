@@ -154,7 +154,7 @@ The broker encrypts these values before it stores them:
 - the access token and the refresh token of a **UserSession**;
 - the client secret of a **ThirdpartyOAuth2Service**.
 
-Encryption happens in the broker, not in the database. Both storage backends receive ciphertext
+Encryption happens in the broker, not in the database. The storage backend receives ciphertext
 only. A token that goes through encryption comes out as different bytes. `example:storage-and-encryption.encryption.ciphertext`
 
 With the matching key and context, decryption returns the original token. `example:storage-and-encryption.encryption.round-trip`

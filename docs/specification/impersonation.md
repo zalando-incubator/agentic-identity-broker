@@ -75,8 +75,9 @@ oauth2_authorization_server:
 ```
 
 A rule names the issuers that can sign each credential, says how to read an identity from each
-credential, and ends with one CEL predicate. The page "Trust anchors" describes where an issuer's
-keys come from.
+credential, and ends with exactly one authorization: a CEL predicate, as here, or an OPA decision.
+The section "A rule can ask an OPA policy" describes the second kind. The page "Trust anchors"
+describes where an issuer's keys come from.
 
 The broker checks the rules before it accepts traffic. It does not start when a trusted issuer
 has no `allowed_algorithms`, `example:impersonation.config.allowed-algorithms-required` when
@@ -140,7 +141,8 @@ The broker records an `impersonation.decision.recorded` audit event for the requ
 none of the three submitted tokens and not the issued token. `example:impersonation.audit.no-credentials`
 For an issued token, the event names the rule that matched, the gateway, and the Target Agent. `example:impersonation.audit.success`
 For a refused request, it has the OAuth error code, for example `access_denied`. `example:impersonation.audit.failure`
-The event has only these members, apart from the time, level, and message of the log record: `event`, `outcome`,
+The event has only these members, apart from the time, level, and message of the log record, and
+apart from the members about the authorization that the section about OPA policies names: `event`, `outcome`,
 `target_agent_id`, `rule`, `issuer_roles`, `privileged_client_identity`, `actor_identity`,
 `subject_identity`, `subject_category`, `oauth_error_code`, and `request_id`. `example:impersonation.audit.fields`
 `request_id` is the ID of the HTTP request. `example:impersonation.audit.request-id`
@@ -307,9 +309,10 @@ The exception has firm bounds:
 
 - It exists only where a rule declares it. A rule with a signed subject role rejects an unsigned
   subject token with [`invalid_request`](assert:impersonation.unsigned-subject.signed-rule-rejects "response.body.error"). `example:impersonation.unsigned-subject.signed-rule-rejects`
-- The predicate of such a rule must reference `subject_token`. Otherwise the broker does not
+- The CEL predicate of such a rule must reference `subject_token`. Otherwise the broker does not
   start. `example:impersonation.unsigned-subject.predicate-must-bind` The predicate is the only
-  control over which subjects the gateway can assert, so it cannot be left open.
+  control over which subjects the gateway can assert, so it cannot be left open. A rule with an
+  OPA decision has no such check, as the section about OPA policies says.
 - The user delegation is still required. An asserted user without a UserGrant gets the same
   `400 invalid_grant` answer with the consent link. `example:impersonation.unsigned-subject.delegation-missing`
 
@@ -411,6 +414,248 @@ matches a token whose `sub` equals its `agent_id`. An operator can set another e
   UserSession. `example:impersonation.agent-subject.detector-failure`
 - A replacement must reference `subject_token.sub`. Otherwise the broker does not start. `example:impersonation.agent-subject.detector-must-bind`
 
+## A rule can ask an OPA policy
+
+A CEL predicate sees only the three credentials and the request. Some organizations keep a
+register of approved agents in a governance system and write their policies in Rego, the language
+of Open Policy Agent (OPA). For this case a rule sets `authorization.type` to `opa` in place of
+`cel`. An OPA policy then decides what the CEL predicate decides in the other rules. Everything
+else on this page stays as it is: the credential checks, the Subject Categories, the scopes, and
+the UserGrant.
+
+The examples in this section use another cast. The agent is the *Inventory Assistant*, with the
+canonical ID `inventory-assistant`, the **External ID** `inventory-agent`, and the allowed scope
+`read`. The gateway is `gateway-1`, the actor is `automation-worker`, and Alice's Principal is
+`alice@example.com`. Alice gave the agent a UserGrant. Each request asks for `scope=read`.
+
+### One engine for all OPA rules
+
+The broker runs one **Impersonation OPA Engine**. Every rule with an OPA decision uses it. The
+operator configures the engine once, next to the rules. A rule names only its decision. The
+block is an illustration; the check does not compare it.
+
+```yaml
+oauth2_authorization_server:
+  mode: local
+  impersonation:
+    audience_prefix: https://broker.example.com/impersonation
+    opa:
+      policy:
+        config_file: /etc/broker/opa/bootstrap.yaml   # or path: /etc/broker/opa/bundle
+      startup_timeout: 30s
+    rules:
+      - name: governed-inventory
+        # roles and trusted_issuers as in the first example
+        authorization:
+          type: opa
+          opa:
+            package: company.impersonation
+            decision: result
+```
+
+The engine gets its policies and data from one of two places:
+
+- `policy.config_file` names a **Policy Bootstrap** file. It tells OPA where to download bundles
+  of policies and data. The engine polls for new bundles while the broker runs.
+- `policy.path` names a local bundle directory. The broker reads it when it starts.
+
+The same policy gives the same answer from both places. `example:impersonation.opa.allow`
+
+A rule must select exactly one authorization. The broker does not start with an unknown
+`authorization.type`, with both a `cel` and an `opa` block on one rule, with an unsupported key
+in the `opa` block of a rule, or with an OPA rule and no `impersonation.opa` block. OPA exists
+only for Impersonation Rules: the broker also does not start when
+`token_exchange.authorization.type` is `opa`. `example:impersonation.opa.config`
+
+An operator can configure the engine before any rule uses it. The broker then loads the
+policies, reports [`200`](assert:impersonation.opa.engine-without-rule "facts.ready_status") OK on `/ready`, and the CEL rules decide as before. `example:impersonation.opa.engine-without-rule`
+
+### What the policy receives and decides
+
+The broker evaluates the decision that the rule names, here `data.company.impersonation.result`.
+A policy of this kind permits a request only when the governance data lists the agent as
+approved. The block is an illustration; the check does not compare it.
+
+```rego
+package company.impersonation
+
+import rego.v1
+
+default result := {"action": "deny"}
+
+result := {"action": "allow"} if {
+	input.context.client_assertion.sub == "gateway-1"
+	input.context.actor_token.sub == "automation-worker"
+	registration := data.governance.agents[input.context.agent.external_id]
+	registration.status == "approved"
+}
+```
+
+The policy input has two parts: `example:impersonation.opa.policy-input`
+
+- The HTTP request in the layout of the OPA Envoy plugin: `input.attributes.request.http` with
+  the method, path, host, scheme, and headers, and `input.parsed_path`, `input.parsed_query`, and
+  `input.parsed_body`. The input has no `authorization` or `cookie` header, and `parsed_body` has
+  none of the three submitted tokens.
+- `input.context`, which the broker builds from the validated credentials. `client_assertion`,
+  `actor_token`, and `subject_token` hold the claims of each credential with their JSON types.
+  `subject_unverified` and `subject_category` say how the broker classified the subject.
+  `request` holds `grant_type`, `scope`, `resource`, and `agent_id`. `agent` holds the UUID, the
+  canonical ID, and the External ID of the Target Agent.
+
+A CEL predicate reads the same claim values. A claim with another JSON type than the policy
+expects, for example the string `"3"` instead of the number `3`, does not match, and the answer is
+[`access_denied`](assert:impersonation.opa.policy-input "response.body.error where response.status == 403").
+
+A header cannot stand in for a credential. Suppose the policy requires the client `gateway-2`,
+and `gateway-1` sends the headers `X-Client-Assertion-Sub: gateway-2` and
+`X-Forwarded-User: gateway-2`. The policy still sees `gateway-1` in `input.context`, and the answer
+is [`403`](assert:impersonation.opa.headers-not-identity "response.status where request.path == '/oauth2/token'") Forbidden with [`access_denied`](assert:impersonation.opa.headers-not-identity "response.body.error where request.path == '/oauth2/token'"). `example:impersonation.opa.headers-not-identity`
+
+The policy answers with an object. `{"action": "allow"}` permits the request. The broker then
+issues the same token as for a CEL rule: the answer is [`200`](assert:impersonation.opa.allow "response.status where request.path == '/oauth2/token'") OK, `sub` is
+[`alice@example.com`](assert:impersonation.opa.allow "jwt(response.body.access_token).sub where request.path == '/oauth2/token'"), and `scope` is [`read`](assert:impersonation.opa.allow "jwt(response.body.access_token).scope where request.path == '/oauth2/token'"). `example:impersonation.opa.allow`
+
+The audit event for the request names the rule and has `authorization_engine`: `opa`. It also
+names the revision that decided: `policy_label` holds the name and the revision label of the
+bundle, here `impersonation=r1`, and `policy_admission_id` holds an identifier that the broker
+gave the revision. `example:impersonation.opa.allow` When a CEL rule decides, the event has
+`authorization_engine`: `cel` and no `policy_label`. `example:impersonation.opa.deny-falls-through`
+
+`{"action": "deny"}` means that the rule does not match. If no later rule matches, the gateway
+gets the same answer as for a CEL predicate that returns false: `example:impersonation.opa.deny`
+
+```http example="impersonation.opa.deny"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
+&audience=https%3A%2F%2Fbroker.example.com%2Fimpersonation%2F7c9e6679-7425-40de-944b-e07fc1f90ae7
+&scope=read
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=…
+&actor_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
+&actor_token=…
+&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
+&subject_token=…
+
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+
+{
+  "error": "access_denied",
+  "error_description": "token exchange is not authorized"
+}
+```
+
+Here the governance data lists the Inventory Assistant as `unregistered`. The answer has
+[no `error_uri`](assert:impersonation.opa.deny "!('error_uri' in response.body)"), because consent cannot repair it. After a deny the broker goes on to
+the next rule, as for CEL. A later CEL rule that permits the gateway then issues the token with
+[`200`](assert:impersonation.opa.deny-falls-through "response.status where request.path == '/oauth2/token'") OK. `example:impersonation.opa.deny-falls-through`
+
+An allow from the policy replaces none of the other checks:
+
+- Alice's colleague `bob@example.com` has no UserGrant for the agent. The policy allows the
+  request, and the answer is still [`400`](assert:impersonation.opa.delegation-missing "response.status where request.path == '/oauth2/token'") Bad Request with [`invalid_grant`](assert:impersonation.opa.delegation-missing "response.body.error where request.path == '/oauth2/token'") and the
+  consent link in `error_uri`. `example:impersonation.opa.delegation-missing`
+- A credential with a bad signature, a wrong issuer, an expired lifetime, or an `aud` claim on a
+  role with `audience_requirement: absent` gets no token. `example:impersonation.opa.credentials-still-checked`
+- A rule that accepts `agent` issues an Agent-Subject Token for a signed subject whose `sub` is
+  the Target Agent's UUID. The token has [no `email` claim](assert:impersonation.opa.agent-subject "!('email' in jwt(response.body.access_token)) where request.path == '/oauth2/token'"), and the broker creates no UserGrant
+  and no UserSession. `example:impersonation.opa.agent-subject`
+
+### A decision that fails is not a deny
+
+A deny is an answer. A failure is not: the policy raises an error, runs longer than the
+`evaluation_timeout` of the rule, gives no decision for the request, or returns something other
+than an object with `action`. The broker then stops. It does not try the next rule, even when
+that rule would permit every request: `example:impersonation.opa.evaluation-failure`
+
+```http example="impersonation.opa.evaluation-failure"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
+&audience=https%3A%2F%2Fbroker.example.com%2Fimpersonation%2F7c9e6679-7425-40de-944b-e07fc1f90ae7
+&scope=read
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=…
+&actor_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
+&actor_token=…
+&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
+&subject_token=…
+
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/json
+Cache-Control: no-store
+
+{
+  "error": "server_error",
+  "error_description": "internal server error during token exchange"
+}
+```
+
+The answer is [`500`](assert:impersonation.opa.evaluation-failure "response.status") Internal Server Error with [`server_error`](assert:impersonation.opa.evaluation-failure "response.body.error") in each of the four cases.
+For this reason a policy needs a `default` decision, as in the example above. Without it, every
+request that the policy does not allow gets this answer instead of a deny. When the gateway
+closes the connection while the policy runs, the broker also issues no token and tries no later
+rule.
+
+### Policies change while the broker runs
+
+With a Policy Bootstrap, the operator publishes a new bundle and the broker starts to use it
+without a restart. The broker admits a bundle as a **Policy/Data Revision** only when it is
+complete and usable. A request uses the revision that is active when it arrives.
+
+The operator publishes governance data that lists the Inventory Assistant as `unregistered`.
+After the broker admits that revision, the same request that got a token before gets [`403`](assert:impersonation.opa.revision-update "response.status where last") Forbidden.
+The bundle server can require a bearer token that the broker reads from a file. The broker reads
+the file again for each download, so the operator can replace the token without a restart. When
+the file is empty, the broker keeps the active revision. `example:impersonation.opa.revision-update`
+
+A new bundle that the broker cannot use changes nothing. When a download fails, when a bundle
+does not compile, or when it does not define the decision of an OPA rule, the last admitted
+revision stays active. Requests that it allows still get a token, and an agent that it does not
+list still gets [`access_denied`](assert:impersonation.opa.failed-update "response.body.error where response.status == 403"). `example:impersonation.opa.failed-update`
+
+A policy cannot call other systems while it decides. The broker does not admit a revision that
+uses `http.send`, at startup or later, and the policy [makes no request](assert:impersonation.opa.no-policy-network "facts.policy_network_requests == 0"). External data reaches a
+policy only through bundles. `example:impersonation.opa.no-policy-network`
+
+### No policy, no token
+
+The broker fails closed when it has no admitted revision. It does not start when the bootstrap
+file or the local bundle directory is missing, when the bootstrap file has a key that the broker
+does not support, such as `decision_logs`, or a credential that OPA would read from a file, or
+when the local bundle directory has a file that is not part of a bundle.
+
+With a Policy Bootstrap, the broker waits for the first revision for at most `startup_timeout`.
+During that time `/health` answers [`200`](assert:impersonation.opa.no-admitted-revision "facts.health_status") OK and `/ready` answers [`503`](assert:impersonation.opa.no-admitted-revision "facts.ready_status") Service Unavailable. Then
+the broker stops with an error that names the setting. This happens when the bundle server is
+unreachable, when the bundle does not define the decision of a rule, and when a policy uses
+`http.send`. The error contains no credential from the bootstrap file. `example:impersonation.opa.no-admitted-revision`
+
+### Unsigned subjects: the policy is the only control
+
+A rule with an OPA decision can also set `verification: none` on its subject role. For a CEL
+rule, the broker checks at startup that the predicate reads `subject_token`, and it puts an
+unverified email in the token only when the predicate reads `subject_token.email`. The broker
+makes no such check on an OPA rule. It does not inspect the policy. The operator's policy alone
+decides which subjects, emails, and agents the gateway can assert, so it must constrain
+`input.context.subject_token`.
+
+The policy in the acceptance suite allows Alice only with an email that ends in `@example.com`.
+The gateway asserts her with `alice@example.com`, and the token carries the `email` claim
+[`alice@example.com`](assert:impersonation.opa.unsigned-subject "jwt(response.body.access_token).email where response.status == 200 && request.path == '/oauth2/token'"). The same request with `alice@attacker.example` gets
+[`403`](assert:impersonation.opa.unsigned-subject "response.status where last") Forbidden with [`access_denied`](assert:impersonation.opa.unsigned-subject "response.body.error where last"). `example:impersonation.opa.unsigned-subject`
+
+An unsigned subject whose `sub` is the Target Agent's UUID is an agent subject on an OPA rule
+that accepts `agent`. The policy allows it and the broker issues an Agent-Subject Token. The
+broker itself still refuses the UUID of another registered agent, even though the policy would
+allow it. The answer is [`403`](assert:impersonation.opa.unsigned-agent-subject "response.status where last") Forbidden with the description
+[`impersonation not permitted`](assert:impersonation.opa.unsigned-agent-subject "response.body.error_description where last") and [no `error_uri`](assert:impersonation.opa.unsigned-agent-subject "!('error_uri' in response.body) where last"). `example:impersonation.opa.unsigned-agent-subject`
+
 ## Not yet on this page
 
 These parts of the capability have no test that this page can cite:
@@ -430,6 +675,14 @@ These parts of the capability have no test that this page can cite:
   mandatory service has no usable UserSession. `adrs/20261120-145501-human-impersonation-consent-status.md`
   decides that the broker then applies the checks of the browser sign-in and gives the same
   `400 invalid_grant` answer with the consent link. No example on this page shows it.
+- For OPA rules: a broker that starts with an unsigned subject role and a policy that does not
+  read `subject_token`. A unit test proves that the broker makes no such check, but no scenario
+  starts a broker this way.
+- For OPA rules: a local bundle directory that changes after the broker started, the default
+  values and the limits of `startup_timeout` and `evaluation_timeout`, and several broker
+  instances that admit a new revision at different times.
+- For OPA rules: the answer to a gateway that closes the connection while the policy runs. The
+  scenario checks a trace span and the audit events, not an HTTP answer.
 
 ## Sources
 
@@ -438,9 +691,13 @@ The behavior on this page was decided in `specs/037-oauth2-user-impersonation/sp
 `adrs/031-unverified-subject-unsigned-jwt.md`,
 `adrs/032-impersonation-requires-user-delegation.md`,
 `adrs/034-audience-absent-impersonation-credentials.md`,
-`adrs/045-agent-subject-impersonation.md`, and
-`adrs/20261120-145501-human-impersonation-consent-status.md`. The contract is `api/enduser/openapi.yaml`. An example
-configuration is `examples/config/impersonation-agent-subject.yaml`. The scenarios are in
-`tests/e2e/impersonation_test.go` and `tests/e2e/agent_subject_impersonation_test.go`. Unit tests
+`adrs/045-agent-subject-impersonation.md`,
+`adrs/20261120-145501-human-impersonation-consent-status.md`,
+`specs/20261120-153502-opa-impersonation-authorization/spec.md`, and
+`adrs/20261121-061324-opa-impersonation-authorization.md`. The contract is `api/enduser/openapi.yaml`. An example
+configuration is `examples/config/impersonation-agent-subject.yaml`, and
+`examples/config/impersonation-opa.yaml` shows a rule with an OPA decision. The scenarios are in
+`tests/e2e/impersonation_test.go`, `tests/e2e/agent_subject_impersonation_test.go`, and
+`tests/e2e/opa_impersonation_authorization_test.go`. Unit tests
 in `internal/config/`, `internal/domain/impersonation/`, and `internal/adapters/http/enduser/`
 prove the remaining configuration and audit claims.

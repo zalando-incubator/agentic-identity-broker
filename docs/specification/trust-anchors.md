@@ -435,7 +435,7 @@ The behavior on this page was decided in `specs/052-inline-jwks-trust-anchors/sp
 `adrs/040-trust-anchor-local-key-sets.md`. The places that use a trust anchor come from
 `specs/013-token-exchange/spec.md`, `specs/016-jwt-preauth/spec.md`,
 `specs/037-oauth2-user-impersonation/spec.md`, and
-`adrs/029-token-exchange-client-assertion-trust-anchor.md`, which has the status Proposed. The
+`adrs/029-token-exchange-client-assertion-trust-anchor.md`. The
 settings are documented in `docs/configuration.md` and
 `examples/config/trust-anchor-local-jwks.yaml`. The health component is part of
 `api/enduser/openapi.yaml`. The scenarios are in `tests/e2e/trust_anchor_inline_jwks_test.go`,

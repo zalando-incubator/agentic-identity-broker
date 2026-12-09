@@ -91,7 +91,7 @@ func checkAssert(claim Claim, records []evidence.Record) Result {
 		return stale("invalid expression: %v", err)
 	}
 	candidates := observations(records)
-	if context := claim.Assert.Context; context != nil {
+	if context := claim.Assert.Context; context != nil && !selective {
 		var shown []observation
 		for _, candidate := range candidates {
 			if candidate.exchange != nil && matches(context, *candidate.exchange) {

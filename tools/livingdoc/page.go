@@ -62,6 +62,9 @@ func parsePage(name, content string) ([]Claim, error) {
 				text := strings.TrimSpace(strings.ReplaceAll(link[1], "`", ""))
 				claims = append(claims, Claim{Page: name, Line: i + 1, Example: link[2], Assert: &DocAssert{Text: text, Expr: link[3] + link[4]}})
 			}
+			if strings.Count(lines[i], "](assert:") != len(assertLink.FindAllStringIndex(lines[i], -1)) {
+				return nil, fmt.Errorf("%s:%d: a value link is not readable: write [text](assert:<example> \"<expression>\") on one line, without ] in the text", name, i+1)
+			}
 			continue
 		}
 		start := i
