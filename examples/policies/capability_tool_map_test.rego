@@ -25,8 +25,24 @@ test_denies_mapped_tools_without_grant_context if {
 	authz.result.action == "deny" with input as {"type": "mcp_tool_call", "mcp": {"tool_name": "calendar_list_events"}, "context": {"granted_permission_sets_available": true}}
 }
 
-test_allows_requests_that_are_not_tool_calls if {
-	authz.result.action == "allow" with input as {"type": "mcp_initialize", "context": {}}
+test_allows_mcp_lifecycle_and_discovery if {
+	every method in ["initialize", "notifications/initialized", "ping", "tools/list"] {
+		authz.result.action == "allow" with input as {"type": "mcp_method", "mcp": {"method": method}, "context": {}}
+	}
+}
+
+test_allows_the_mcp_session_stream if {
+	authz.result.action == "allow" with input as {"type": "mcp_headers_only", "attributes": {"request": {"http": {"method": "GET"}}}, "context": {}}
+}
+
+test_denies_other_mcp_methods if {
+	every method in ["resources/read", "prompts/get"] {
+		authz.result.action == "deny" with input as {"type": "mcp_method", "mcp": {"method": method}, "context": granted}
+	}
+}
+
+test_denies_a_headers_only_delete if {
+	authz.result.action == "deny" with input as {"type": "mcp_headers_only", "attributes": {"request": {"http": {"method": "DELETE"}}}, "context": granted}
 }
 
 test_denies_non_mcp_traffic if {
