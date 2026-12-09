@@ -76,9 +76,9 @@ Skipped (plan.md, Implementation Phase Overview). The feature replaces fields in
 
 **Constitution Reference**: Principles IV, X
 
-- [x] T011 Design the end-user change in `api/enduser/openapi.yaml`: add the required `granted_capabilities` to `GrantContext` per `contracts/policy-input.md` § 1, add an example, and bump `info.version` to `2.2.0`. `TokenExchangeResponse` stays unchanged (FR-016, API-002, API-003; research R12)
+- [x] T011 Design the end-user change in `api/enduser/openapi.yaml`: add the required `granted_capabilities` to `GrantContext` per `contracts/policy-input.md` § 1, add an example, and bump `info.version` to `2.3.0`. `TokenExchangeResponse` stays unchanged (FR-016, API-002, API-003; research R12)
 - [x] T012 Design the Admin change in `api/admin/openapi.yaml` per `contracts/admin-api.md`. Add the `/api/capability-groups` paths and schemas. Replace permission-set `service_scopes` with `capabilities[]` and forbid `service_scopes`. Keep permission-set `metadata` unchanged, and give capability groups none. Document the fixed-services `400` for capabilities (FR-022) and the `read_only` description. Add the optional `capabilities[]` to `AgentPermissionSetEntry` and remove `ServiceScope`. Bump `info.version` to `4.0.0` with a change summary in `info.description` (API-001, FR-021, FR-022, US1.1–US1.6; research R11)
-- [X] T013 [P] Obtain user/stakeholder confirmation of the end-user API 2.2.0 design (decision D2), including the broker-before-ExtProc upgrade order. Record the reference in the PR description (Principle X)
+- [X] T013 [P] Obtain user/stakeholder confirmation of the end-user API 2.3.0 design (decision D2), including the broker-before-ExtProc upgrade order. Record the reference in the PR description (Principle X)
 - [X] T014 [P] Run `just check` and fix any OpenAPI lint or validation finding in both files (Principle IV)
 - [X] T015 [P] Obtain user/stakeholder confirmation of the Admin API 4.0.0 design (decision D1) and decisions D3–D6. Record the reference in the PR description (Principles IV, X)
 
@@ -291,7 +291,7 @@ Not applicable: the React UI is unchanged (FR-013, plan.md Constitution Check).
 - [X] T098 Verify the domain model is documented in the `ARCHITECTURE.md` Glossary (Principle V)
 - [X] T099 Verify no configuration example is required beyond the T008 header update, and that `examples/config/` stays consistent (Principle VII)
 - [X] T100 Verify `examples/config/README.md` needs no new reference (Principle VII)
-- [X] T101 Verify API designs are documented in `api/enduser/openapi.yaml` (2.2.0) and `api/admin/openapi.yaml` (4.0.0) (Principles IV, X)
+- [X] T101 Verify API designs are documented in `api/enduser/openapi.yaml` (2.3.0) and `api/admin/openapi.yaml` (4.0.0) (Principles IV, X)
 - [X] T102 Verify the user or stakeholder confirmed both API designs and decisions D1–D6, with references in the PR (Principle X)
 - [X] T103 Verify the database schema design is documented and migrations `055`–`057` exist (Principle IX)
 - [X] T104 Verify spec.md Journeys 1 and 2 are linked to their scenarios and match the contracts. Render the Journey 2 Wireloom wireframes with `just render-wireframes specs/20261127-140720-capability-model/spec.md` and confirm the SVGs match. No JWT example applies, because the token shape does not change (Principle XIV)
