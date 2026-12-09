@@ -275,7 +275,9 @@ var _ = Describe("Permission Sets (019)", func() {
 			Expect(result["id"]).To(Equal(psID))
 			Expect(result["name"]).To(Equal("PS for GET test"))
 			Expect(result["description"]).To(Equal("Test permission set for GET"))
-			Expect(result).NotTo(HaveKey("service_scopes"))
+			Expect(result["service_scopes"]).To(Equal([]interface{}{
+				map[string]interface{}{"service_id": githubServiceID, "scopes": []interface{}{"repo:read"}, "requirement_type": "optional"},
+			}), "the deprecated service_scopes is derived from the set's capabilities")
 			capabilities := result["capabilities"].([]interface{})
 			Expect(capabilities).To(HaveLen(1))
 			Expect(capabilities[0]).To(HaveKeyWithValue("requirement_type", "optional"))
@@ -1702,6 +1704,17 @@ var _ = Describe("Permission Sets (019)", func() {
 	})
 })
 
+// permissionSetServiceScopes decodes the deprecated, read-only service_scopes of a permission set.
+type permissionSetServiceScopes struct {
+	ServiceScopes []permissionSetServiceScope `json:"service_scopes"`
+}
+
+type permissionSetServiceScope struct {
+	ServiceID       string   `json:"service_id"`
+	Scopes          []string `json:"scopes"`
+	RequirementType string   `json:"requirement_type"`
+}
+
 var _ = Describe("Permission Sets composed of capabilities", func() {
 	var env *capabilityEnv
 
@@ -1717,14 +1730,16 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 		})
 
 		// Spec: US1.3 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.3)
-		It("stores a permission set composed of capability entries and rejects empty, duplicate or service_scopes requests", func() {
+		It("stores a permission set composed of capability entries, derives the deprecated service_scopes and rejects empty or duplicate requests", func() {
 			viewID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarView)
 			editID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarEdit)
 			body := fixtures.CalendarSetBody()
 			body.Capabilities = []fixtures.CapabilityEntryBody{fixtures.Optional(viewID), fixtures.Optional(fixtures.CapabilityGoogleCalendarEdit)}
 			resp := env.adminRequest(http.MethodPost, "/api/permission-sets", body)
 			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
-			Expect(resp.Body).NotTo(ContainSubstring("service_scopes"))
+			Expect(capabilityDecode[permissionSetServiceScopes](resp).ServiceScopes).To(Equal([]permissionSetServiceScope{
+				{ServiceID: env.google.ID.String(), Scopes: []string{fixtures.GoogleCalendarReadonlyScope, fixtures.GoogleCalendarEventsScope}, RequirementType: "optional"},
+			}), "service_scopes is derived from the set's capabilities")
 			created := capabilityDecode[fixtures.PermissionSetResponseBody](resp)
 			Expect(created.Capabilities).To(Equal([]fixtures.PermissionSetCapabilityBody{
 				{CapabilityID: viewID, CanonicalID: fixtures.CapabilityGoogleCalendarView, RequirementType: "optional"},
@@ -1732,11 +1747,18 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 			}))
 			Expect(env.set(created.ID)).To(Equal(created))
 
-			withServiceScopes := map[string]any{
-				"name": "Legacy calendar", "description": "Pre-4.0.0 body",
+			By("ignoring service_scopes sent back with the capabilities")
+			roundTrip := env.adminRequest(http.MethodPost, "/api/permission-sets", map[string]any{
+				"name": "Calendar viewer", "description": "Read back from a GET",
 				"capabilities":   []fixtures.CapabilityEntryBody{fixtures.Optional(viewID)},
-				"service_scopes": []map[string]any{{"service_id": env.google.ID.String(), "scopes": []string{fixtures.GoogleCalendarReadonlyScope}}},
-			}
+				"service_scopes": []map[string]any{{"service_id": env.slack.ID.String(), "scopes": []string{"chat:write"}, "requirement_type": "mandatory"}},
+			})
+			Expect(roundTrip.Status).To(Equal(http.StatusCreated), string(roundTrip.Body))
+			Expect(capabilityDecode[permissionSetServiceScopes](roundTrip).ServiceScopes).To(Equal([]permissionSetServiceScope{
+				{ServiceID: env.google.ID.String(), Scopes: []string{fixtures.GoogleCalendarReadonlyScope}, RequirementType: "optional"},
+			}))
+			viewer := capabilityDecode[fixtures.PermissionSetResponseBody](roundTrip)
+
 			for _, invalid := range []struct {
 				name string
 				body any
@@ -1744,7 +1766,10 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 				{"an empty capability list", fixtures.PermissionSetBody{Name: "Empty", Description: "No capabilities", Capabilities: []fixtures.CapabilityEntryBody{}}},
 				{"a duplicate entry", fixtures.PermissionSetBody{Name: "Duplicate", Description: "Twice", Capabilities: []fixtures.CapabilityEntryBody{
 					fixtures.Optional(viewID), fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView)}}},
-				{"the pre-4.0.0 service_scopes member", withServiceScopes},
+				{"a pre-4.0.0 body with service_scopes and no capabilities", map[string]any{
+					"name": "Legacy calendar", "description": "Pre-4.0.0 body",
+					"service_scopes": []map[string]any{{"service_id": env.google.ID.String(), "scopes": []string{fixtures.GoogleCalendarReadonlyScope}}},
+				}},
 				{"an unknown capability", fixtures.PermissionSetBody{Name: "Unknown", Description: "No such capability", Capabilities: []fixtures.CapabilityEntryBody{
 					fixtures.Optional("google-calendar-delete")}}},
 			} {
@@ -1756,7 +1781,7 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 			Expect(list.Status).To(Equal(http.StatusOK))
 			Expect(capabilityDecode[struct {
 				Items []fixtures.PermissionSetResponseBody `json:"items"`
-			}](list).Items).To(Equal([]fixtures.PermissionSetResponseBody{created}), "no rejected set was stored")
+			}](list).Items).To(ConsistOf(created, viewer), "no rejected set was stored")
 
 			By("accepting a set with many entries")
 			many := fixtures.CapabilityGroupBody{Name: "Many calendars", Description: "One capability per calendar"}

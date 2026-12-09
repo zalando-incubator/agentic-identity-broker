@@ -14,6 +14,8 @@ The upgrade is split into three migrations so that it lands with the stacked pul
 
 Because `056` checks the grant guard first, an upgrade that would abort stops at `055` with no permission set converted.
 
+`056` and `057` set `lock_timeout` to five seconds in both directions. A pod of the previous version that still reads `permission_set_service_scopes` or holds a grant row then makes the migration give up instead of queueing every later reader of those tables behind it. The migration changes nothing, and a retry after the pod's transaction ends succeeds.
+
 ## Up
 
 1. **Create tables**: Create the four tables and indexes from data-model.md. `permission_set_service_scopes` stays in place until step 6.
@@ -84,6 +86,7 @@ These tests follow the pattern of `TestMigration040CredentialSourceLegacyBackfil
 | `TestCapabilityMigrationsConvertsSetsAndGrantsWithoutBroadening` (US2.1, US2.2, SC-001) | Up to `053`, seed Journey 2 (set with mandatory GitHub and optional Slack, one grant with GitHub only, one with both) plus a set without a canonical ID, then up to `057`. Assert one group per set, one capability per former scope row with that row's scopes and requirement type, `read_only = false`, the generated canonical IDs, the grant entries' capability IDs, unchanged `updated_at`, and unchanged `servicescope.Cover` results for every included service (FR-020, research R18) |
 | `TestCapabilityMigrationsGeneratedCanonicalIDsAreValidAndUnique` (FR-019) | Seed a long canonical ID, a collision pair (`a-b` + `c` and `a` + `b-c`) and services without canonical IDs. Assert the fallback form and that every value passes `storage.ValidateCanonicalID` |
 | `TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition` | Seed a grant that includes a service the set lacks. Assert that `up` fails in `056`, the version is `055` and not dirty after `Force`, no set is converted, and the grants are unchanged |
+| `TestCapabilityMigration056GivesUpOnOldPodLock` | Up to `055`, hold a read of `permission_set_service_scopes` in another transaction, then run `up` to `056`. Assert a lock-timeout error instead of a wait, no `permission_set_capabilities` table, and a successful retry after `Force` to `055` |
 | `TestCapabilityMigrationsDownRestoresPreUpgradeShape` (DB-005) | Run up to `057`, then down to `053`, then compare `permission_set_service_scopes` and the grant JSON to the pre-upgrade snapshot. Then run up again and compare to the first up (same canonical IDs) |
 | `TestCapabilityMigrationsDownRefusesUnrepresentableData` (DB-005) | One sub-test per down guard. The grant guard refuses `057` down; each set guard refuses `056` down after `057` down. Assert that the refused migration leaves schema and data unchanged |
 

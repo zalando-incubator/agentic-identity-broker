@@ -52,7 +52,7 @@ ADR `048-authzen-delegation-pip` makes the AuthZEN permit the source of enabled-
    - Migrations `056` and `057` abort, changing nothing, when a grant includes a service that its permission set no longer defines; operators revoke such grants before upgrading. `056` checks before converting any permission set, so the upgrade stops at `055`.
    - The down migration refuses data whose rollback would change what a grant allows.
 9. **APIs.**
-   - Admin API `4.0.0` adds `/api/capability-groups`, replaces permission-set `service_scopes` with `capabilities[]` (old requests return `400`) and adds agent-entry `capabilities[]`. Permission sets keep their Object Metadata unchanged (ADR `20261127-130441-object-labels-annotations`); capability groups carry none.
+   - Admin API `4.0.0` adds `/api/capability-groups`, replaces permission-set `service_scopes` with `capabilities[]` (a request without `capabilities[]` returns `400`; responses keep `service_scopes` as a deprecated, read-only field derived from the capabilities, which writes ignore) and adds agent-entry `capabilities[]`. Permission sets keep their Object Metadata unchanged (ADR `20261127-130441-object-labels-annotations`); capability groups carry none.
    - A capability reference on a write accepts a UUID or a capability canonical ID. Permission-set responses always carry each capability's canonical ID; `Prefer: reference-id=canonical` also renders `capability_id` and nested service references canonically.
    - End-user API `2.2.0` adds the permit member.
 10. **Enforcement boundary.**
