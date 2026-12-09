@@ -21,7 +21,8 @@ them are equal.
 
 The ExtProc suite records outcomes, not HTTP exchanges. This page therefore has badges and no
 compared exchanges. The code blocks are illustrations, copied from test fixtures and assertions.
-The check does not compare them.
+The check does not compare them. An underlined value in the text is compared with a value that
+its test asserted.
 
 ## The cast
 

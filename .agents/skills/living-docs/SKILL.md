@@ -100,7 +100,7 @@ quotes for strings in the expression, or write the title in single quotes.
 An expression reads one of two sources.
 
 **A recorded exchange** (backend scenarios in `tests/e2e/` only): `request.method`,
-`request.path`, `request.query`, `request.headers`, `request.body`, `response.status`,
+`request.target`, `request.path`, `request.query`, `request.headers`, `request.body`, `response.status`,
 `response.headers`, `response.body`. Header names are lower case. A JSON or form body is an
 object; any other body is a string.
 
@@ -118,10 +118,21 @@ Expect(fact("email", claims["email"])).To(Equal("user@example.com"))
 
 Lint (`livingdoclint`) requires that the result of a fact goes straight into an assertion
 (`Expect`, `Eventually`, or a testify `assert`/`require` call), that the name is a string literal
-in the form `error_code`, and that a plain Go test calls `evidence.ForTest` in the same function.
+in the form `error_code`, and that a plain Go test that records a fact is bound. A fact in a
+`t.Run` subtest belongs to the examples of the nearest parent test that calls
+`evidence.ForTest`. A fact in a helper needs `t.Helper()` in that helper; it is recorded when a
+bound test calls the helper and ignored otherwise.
 A fact name has one value per test: two different values fail the test in a living-docs run. In
-a table test, bind one case with `evidence.ForTest`; facts of the other cases are ignored. The
-check report lists facts that no page reads.
+a table test, bind one case with `evidence.ForTest` or record the fact only for the case that the
+page states; facts of unbound cases are ignored. The check report lists facts that no page reads.
+
+To reach an asserted value, you can change the form of an assertion but not what it asserts.
+Replace a matcher that hides the value with an equality on the value, and replace
+`if got != want { t.Errorf(...) }` with `assert.Equal(t, want, evidence.Fact(t, "name", got))`.
+Do not add an assertion only to record a fact, and never record a secret, token, or credential.
+
+A link whose expression yields `true` passes with any text, so the text is not compared. Prefer
+an expression that yields the stated value.
 
 Which exchange an expression reads:
 

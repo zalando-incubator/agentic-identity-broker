@@ -12,8 +12,9 @@ that it is alive, and what the Helm chart puts into a cluster.
 :::note How to read this page
 This is a living specification. A badge after a sentence links to the test that proves it and names its type:
 "e2e test" for an acceptance scenario, "integration test", or "unit test". `just living-docs` runs the tests and fails when the page and the broker disagree. The
-tests behind this page are plain Go tests. They record no HTTP exchanges, so the configuration,
-values, and commands shown here are illustrations, not compared output. The Helm tests need the
+tests behind this page are plain Go tests. They record no HTTP exchanges, so the configuration
+and commands shown here are illustrations, not compared output. An underlined value is compared
+with a value that its test asserted. The Helm tests need the
 `helm` program and report "not run" where it is missing.
 :::
 
