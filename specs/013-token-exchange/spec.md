@@ -22,6 +22,10 @@
 - Q: Should rate limiting be implemented? → A: Deferred to future iteration
 - Q: How should resource URIs be stored and compared? → A: Normalize URIs (remove trailing slashes) before storing and comparison
 
+### Session 2026-12-09
+
+- Q: What `expires_in` does the exchange report? → A: The access token's remaining lifetime, minus the refresh lookahead when the session has a usable refresh token, and `0` for a token already within the lookahead ([spec 029](../029-proactive-token-refresh/spec.md) FR-016). A caller that keeps the token no longer than `expires_in` stops using it before the broker can refresh it. This matters for providers that invalidate the previous access token on refresh.
+
 ## User Scenarios & Testing *(mandatory)*
 
 <!--
@@ -438,9 +442,12 @@ Cache-Control: no-store
   "access_token": "ghu_new",
   "token_type": "Bearer",
   "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
-  "expires_in": 3600
+  "expires_in": 3000
 }
 ```
+
+GitHub issued `ghu_new` at 09:40:00 for one hour. The broker reports its remaining 55 minutes minus
+the 5-minute refresh lookahead ([spec 029](../029-proactive-token-refresh/spec.md) FR-016).
 
 **Observable result**: After one rejected refresh, the agent receives `400 invalid_grant` with the
 service-specific `error_uri` until Alice reconnects GitHub. GitHub receives no further refresh
@@ -464,7 +471,7 @@ requests with `ghr_old`. After she reconnects, the exchange returns a GitHub acc
 - **FR-009**: System MUST normalize resource URIs by removing trailing slashes, then look up ThirdpartyOAuth2Service by matching normalized resource URI against normalized protected_resources field
 - **FR-010**: System MUST verify user has an active UserGrant for the agent (agent_client_id extracted from subject_token) and target service before retrieving tokens
 - **FR-011**: System MUST retrieve stored third-party OAuth2 tokens from token vault using principal and service ID
-- **FR-012**: System MUST return RFC 8693 compliant response with access_token, token_type (pass-through from stored third-party token response), issued_token_type, and optional expires_in
+- **FR-012**: System MUST return RFC 8693 compliant response with access_token, token_type (pass-through from stored third-party token response), issued_token_type, and optional expires_in. `expires_in` follows [spec 029](../029-proactive-token-refresh/spec.md) FR-016.
 - **FR-013**: System MUST set issued_token_type to the original token type from the third-party service (typically urn:ietf:params:oauth:token-type:access_token)
 - **FR-014**: System MUST automatically refresh expired access_tokens if refresh_token is available and valid
 - **FR-014a**: When token refresh fails with invalid_grant from third-party service, system MUST return error=invalid_grant with error_description indicating re-authentication required

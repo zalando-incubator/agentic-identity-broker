@@ -21,23 +21,34 @@
 - Q: Should the cutoff be a separate lifetime setting? → A: No. The lookahead already marks the tokens that every run would refresh again. With an hourly schedule and a two-hour lookahead, providers with one-hour tokens also move to the keep-alive interval; the first exchange after an idle period waits for one refresh.
 - Q: Should the keep-alive interval be set per service or in the request? → A: Neither. One broker setting covers the known refresh-token idle limits and needs no Admin API change.
 
+### Session 2026-12-09
+
+- Q: Should an exchange that finds the access token within the lookahead return it and refresh in the background? → A: No ([#681](https://github.com/zalando-incubator/agentic-identity-broker/issues/681)). Some providers invalidate the previous access token when they issue a new one. A caller such as ExtProc caches the token it received, so the background refresh broke the token the exchange had just returned. The exchange now waits for the refresh, for at most `token_refresh.exchange_wait` (default `3s`), and returns the new token. It returns the current token when the wait runs out, when no refresh slot is free, or after a transient failure. See [20261209-155215-exchange-waits-for-near-expiry-refresh](../../adrs/20261209-155215-exchange-waits-for-near-expiry-refresh.md).
+- Q: Should the broker learn which providers invalidate the previous access token? → A: No. The broker cannot detect it, and a per-service setting needs an Admin API change. It waits for every provider, and `exchange_wait` bounds the cost.
+- Q: How does a caller with several caches, such as ExtProc with several replicas, avoid holding a token when an exchange refreshes it? → A: For a session with a usable refresh token, `expires_in` is the remaining lifetime minus the lookahead, and `0` for a token already within it (FR-016). A cache that honours `expires_in` then stops using a token before any exchange can refresh it.
+- Q: Does this cover the forced refresh and the sweep? → A: No. A forced refresh, and a sweep refresh of a token that lived longer than the sweep lookahead, can still invalidate a token that a cache holds. Covering them needs a way to tell each cache, which this feature does not add.
+
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Zero-Latency Token Exchange for Active Users (Priority: P1)
+### User Story 1 - Fresh Token Exchange for Active Users (Priority: P1)
 
-An AI agent performs a token exchange during an active user session. The user's third-party access token was recently issued and is well within its validity window, so the exchange completes immediately without any upstream OAuth2 refresh round-trip.
+An AI agent performs a token exchange during an active user session. While the user's third-party access token is well within its validity window, the exchange completes without any upstream OAuth2 refresh round-trip.
 
-When a valid token approaches expiry, the exchange returns it without waiting for background work. If a refresh slot is available and the provider succeeds, the broker stores new tokens. A later exchange then uses the fresh token. Dropped or failed work does not change the current response.
+When the token is within the lookahead window, the exchange refreshes it and returns the new token. Some providers invalidate the previous access token when they issue a new one, so a token returned just before its refresh can stop working while a caller still holds it. The exchange waits for the refresh for at most `token_refresh.exchange_wait`. If the refresh does not finish in time, no refresh slot is free, or the provider fails transiently, the exchange returns the current valid token and tells the caller not to keep it.
 
-**Why this priority**: This is the primary latency-sensitive hot path. An AI agent token exchange must complete quickly. Any synchronous upstream OAuth2 call on the critical path causes user-visible delay. Solving this first delivers the core value of the feature.
+**Why this priority**: This is the primary latency-sensitive hot path. Most exchanges complete without an upstream call. One exchange per session and token lifetime waits for a refresh, for a bounded time, so that the token a caller receives stays valid for as long as the caller keeps it.
 
-**Independent Test**: Exchange a valid token inside the lookahead window while the provider response is gated. The exchange returns the current token before the refresh completes. After releasing the gate, a successful refresh stores new tokens without another exchange.
+**Independent Test**: Exchange a valid token inside the lookahead window. The exchange returns the renewed token after one provider call. With the provider response gated beyond the wait, the exchange returns the current token with `expires_in` `0`, and the refresh commits after the gate opens.
 
 **Acceptance Scenarios**:
 
-1. **Given** one near-expiry session occupies the only background refresh slot, another session is near expiry, and a third is healthy, **When** agents exchange tokens for the latter two sessions, **Then** both receive their current valid tokens without waiting. The due session's refresh is dropped with a WARN event. The healthy session causes no upstream refresh.
-2. **Given** a refreshable session whose access token is near expiry but still valid, **When** an agent requests a token exchange, **Then** the exchange returns the current valid token without waiting for the background refresh. If the provider completes the admitted refresh successfully, the stored session receives the new tokens. A failed or dropped refresh does not change the current response.
-3. **Given** a background refresh is already in progress for a session, **When** a second token exchange request arrives for the same session, **Then** the second request returns without waiting for that refresh to finish and without triggering a duplicate upstream refresh call.
+1. **Given** one near-expiry session occupies the only refresh slot, another session is near expiry, and a third is healthy, **When** agents exchange tokens for the latter two sessions, **Then** both receive their current valid tokens without waiting. The due session's refresh is dropped with a WARN event, and its response reports `expires_in` `0`. The healthy session causes no upstream refresh.
+2. **Given** a refreshable session whose access token is near expiry but still valid, **When** an agent requests a token exchange, **Then** the exchange waits for one refresh and returns the new access token. Its `expires_in` is the new token's remaining lifetime minus the lookahead.
+3. **Given** a refresh started by an exchange is in progress for a session, **When** a second token exchange request arrives for the same session, **Then** the second request waits for the same refresh without triggering a duplicate upstream refresh call, and both receive the new access token.
+4. **Given** a near-expiry session whose provider answers the refresh only after `token_refresh.exchange_wait`, **When** an agent exchanges a token, **Then** the exchange returns the current valid token when the wait runs out, with `expires_in` `0`. The refresh commits when the provider answers, and the next exchange returns the new token.
+5. **Given** a near-expiry session whose provider fails the refresh with a transient error, **When** an agent exchanges a token, **Then** the exchange returns the current valid token with `expires_in` `0`, the stored tokens are unchanged, and one `session.oauth2.refresh_failed` event contains `session_id` and `triggered_by=background`.
+6. **Given** a near-expiry session whose provider rejects its refresh token, **When** an agent exchanges a token, **Then** the system returns a re-authentication error without changing stored tokens and records the rejection ([046-observed-refresh-token-rejection](../../adrs/046-observed-refresh-token-rejection.md)).
+7. **Given** a provider that invalidates the previous access token when it issues a new one, and two ExtProc cache entries for the same session created at different token ages, **When** requests continue through both entries until an exchange refreshes the session, **Then** neither entry forwards an invalidated token.
 
 ---
 
@@ -83,13 +94,15 @@ A session whose access token lived shorter than the lookahead expires inside eve
 
 ### Edge Cases
 
-- What happens when the upstream OAuth2 provider is unavailable during a background proactive refresh? The background refresh MUST fail silently (log the error), leave the existing token in place, and not affect the current exchange response which already returned a valid token.
+- What happens when the upstream OAuth2 provider is unavailable during a refresh started by an exchange? The refresh MUST log the error and leave the existing token in place. The exchange returns the current valid token with `expires_in` `0` (FR-002, FR-016).
 - What happens when a provider rejects every refresh token for a given third-party service (e.g., the service revoked all tokens)? Each rejection is a recoverable per-session failure that is recorded and does not abort the sweep. Recorded rejections leave the sessions intact and exclude them from later sweeps until the user reauthenticates (ADR 046).
 - What happens when a session is deleted (user revoked consent) while a background refresh is in progress? The locked, update-only refresh MUST discard the result without re-creating the session.
 - What happens if the sweep lookahead window is set to a very large value covering all sessions? The sweep MUST paginate its database queries to avoid loading the entire `user_sessions` table into memory at once.
 - What happens if an access token has no expiry set (`access_token_expires_at IS NULL`)? The system treats it as perpetually valid — neither background refresh nor sweep will act on it.
-- What happens when a provider issues access tokens shorter than the sweep lookahead? The sweep refreshes each of its sessions once per keep-alive interval instead of on every run (FR-015). An exchange that finds the access token expiring within the refresh lookahead returns it and starts a background refresh (FR-002). One that finds it expired refreshes it on demand (FR-004).
+- What happens when a provider issues access tokens shorter than the sweep lookahead? The sweep refreshes each of its sessions once per keep-alive interval instead of on every run (FR-015). An exchange that finds the access token expiring within the refresh lookahead waits for its refresh (FR-002). One that finds it expired refreshes it on demand (FR-004).
 - What happens when another refresh renews a short-lived session after the sweep listed it? The locked re-check applies the same selection, finds the fresh write, and counts the candidate as skipped without a provider call.
+- What happens when a provider invalidates the previous access token when it issues a new one? A caller that keeps a token no longer than `expires_in` stops using it before any exchange can refresh it (FR-016), so a refresh started by an exchange invalidates no token that the caller still uses. A forced refresh through `POST /api/third-party/{serviceId}/session/refresh`, and a sweep refresh of a token that lived longer than the sweep lookahead, can still invalidate a token that a caller holds until its `expires_in` ends.
+- What happens when `token_refresh.exchange_wait` is longer than a caller's timeout? The caller gives up before the broker answers, and the refresh still commits. Keep the wait below the timeout of every exchange client, such as ExtProc's `oauth2.exchange_timeout` (default `5s`).
 
 ## Concrete Example Journeys
 
@@ -142,13 +155,87 @@ Content-Type: application/json
 
 **Step 3 — An agent uses `u-7f3a` at 10:12Z**: Its access token expired at 08:20Z, so the exchange refreshes it on demand (FR-004) and stores the new write time. If no agent used it, the 2026-12-08T09:00Z run would be the first whose `Now` minus 24 hours is at or after its 08:05Z write, and that run would refresh it.
 
+### Journey 2 — An exchange near expiry waits for the refresh (User Story 1, Scenarios 2, 4 and 7)
+
+**Cast**: ExtProc exchanges tokens for agent requests at `https://broker.example.test/oauth2/token`. Its replicas `extproc-a` and `extproc-b` each keep their own cache. Service `svc-tickets` issues one-hour access tokens and invalidates the previous access token whenever it issues a new one. The broker runs with the default settings:
+
+```yaml
+token_refresh:
+  lookahead_duration: 5m   # refresh tokens that expire within 5 minutes
+  exchange_wait: 3s        # wait at most 3 seconds for that refresh
+```
+
+**Initial state on 2026-12-09 at 10:00Z**: Session `u-51c2` for `svc-tickets` holds access token `tk_1`, which expires at 11:00:00Z, and a refresh token. Neither replica has cached it.
+
+**Step 1 — 10:10:00Z: `extproc-a` exchanges a token**
+
+```http
+POST /oauth2/token HTTP/1.1
+Host: broker.example.test
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
+&subject_token=eyJ...&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=eyJ...&resource=https%3A%2F%2Ftickets.example.test%2Fmcp
+```
+
+Line breaks in the body are for display only. The subject token and client assertion are validated as before and not shown.
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+
+{"access_token":"tk_1","token_type":"Bearer","issued_token_type":"urn:ietf:params:oauth:token-type:access_token","expires_in":2700}
+```
+
+`tk_1` has 50 minutes left. The broker reports 45 minutes, the remaining lifetime minus the lookahead (FR-016). `extproc-a` keeps the token until 10:50:30Z, 90% of that.
+
+**Step 2 — 10:40:00Z: `extproc-b` exchanges for the same session**
+
+The same request returns `tk_1` with `"expires_in":900`, 20 minutes minus the lookahead. `extproc-b` keeps it until 10:53:30Z.
+
+**Step 3 — 10:56:00Z: `extproc-a` exchanges again, and the broker waits for the refresh**
+
+Both cache entries have ended. `tk_1` expires within the lookahead, so the broker refreshes it before it answers. The client authentication is configured per service and omitted here:
+
+```http
+POST /oauth/token HTTP/1.1
+Host: tickets.example.test
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=refresh_token&refresh_token=tkr_1
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"access_token":"tk_2","token_type":"Bearer","expires_in":3600,"refresh_token":"tkr_2"}
+```
+
+`svc-tickets` invalidates `tk_1`. The broker stores `tk_2` and answers 0.4 seconds after the request:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+
+{"access_token":"tk_2","token_type":"Bearer","issued_token_type":"urn:ietf:params:oauth:token-type:access_token","expires_in":3299}
+```
+
+`expires_in` is one hour minus the lookahead, rounded down. No cache held `tk_1` when `svc-tickets` invalidated it, so no later request carries it.
+
+**Step 4 — the same exchange when `svc-tickets` takes 5 seconds**
+
+The broker stops waiting at 10:56:03Z and returns `tk_1` with `"expires_in":0`. `extproc-a` forwards `tk_1` with that one request and doesn't cache it. The `oauth2session.proactive_refresh.wait_expired` counter grows by one. The refresh commits at 10:56:05Z. The next exchange, at 10:56:10Z, returns `tk_2` with `"expires_in":3295`.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
 - **FR-001**: When a token exchange is requested, the system MUST return the current valid access token without blocking if the token is not within the proactive refresh lookahead window.
-- **FR-002**: When a token exchange is requested and a valid access token is within the configurable lookahead window, the system MUST return that token immediately. If the session has a usable refresh token, the system MUST submit it for background refresh without making the caller wait. If the bounded pool is full, the system drops the refresh and still returns the valid token.
-- **FR-003**: Background refresh MUST use per-replica deduplication (`singleflight` within each broker process). If a refresh is already in progress for a session within the same process, subsequent requests for that session MUST NOT trigger another upstream refresh call. Across replicas, the locked refresh MUST re-check the latest session before an upstream call and update only an existing row.
+- **FR-002**: When a token exchange is requested and a valid access token is within the configurable lookahead window, the system MUST refresh it if the session has a usable refresh token, and return the new access token. The exchange MUST wait for the refresh for at most `token_refresh.exchange_wait`. It MUST return the current valid access token when the wait runs out, when the bounded pool has no free slot, or when the refresh fails transiently. A refresh that outlasts the wait MUST continue and store its result. When the provider rejects the refresh token, the exchange MUST return the re-authentication error (FR-005). When `token_refresh.exchange_wait` is `0`, the exchange MUST return the current valid access token without waiting and refresh in the background.
+- **FR-003**: A refresh started by an exchange MUST use per-replica deduplication (`singleflight` within each broker process). If a refresh is already in progress for a session within the same process, subsequent requests for that session MUST NOT trigger another upstream refresh call; they wait for that refresh as FR-002 describes. Across replicas, the locked refresh MUST re-check the latest session before an upstream call and update only an existing row.
 - **FR-004**: When a token exchange is requested and the access token has already expired, the system MUST attempt an on-demand synchronous refresh using the stored refresh token before returning a result.
 - **FR-005**: When a refresh token is absent, or the provider has already rejected it, the system MUST return an error indicating re-authentication is required rather than attempting a refresh. A recorded rejection returns `refresh_rejected` on demand and excludes the session from the sweep (ADR 046).
 - **FR-006**: The admin server MUST expose an endpoint to trigger a sweep of sessions with access tokens expiring within a caller-specified lookahead duration.
@@ -161,6 +248,7 @@ Content-Type: application/json
 - **FR-013**: Sessions with no expiry set (`access_token_expires_at IS NULL`) MUST be excluded from both background proactive refresh and admin sweep processing.
 - **FR-014**: The database MUST have the named B-tree index `idx_user_sessions_access_token_expires_at` on `(access_token_expires_at, id)` to support the expiry-then-UUID sweep query.
 - **FR-015**: The sweep MUST fix one selection at its start: `Now`, the threshold `Now + lookahead`, the lookahead, and `token_refresh.sweep.keep_alive_interval`. A due session whose current access token lived shorter than the lookahead, from its last token write (`updated_at`) to its expiry, MUST be a candidate only when that write is at or before `Now` minus the session's keep-alive interval. The interval is `K - K*b/512` in whole microseconds, where `K` is the configured interval and `b` is the last byte of the session ID. The repository query, the dry run, and the locked re-check MUST apply the same rule.
+- **FR-016**: A token exchange response MUST report `expires_in` as the access token's remaining lifetime in whole seconds, minus `token_refresh.lookahead_duration` when the session has a usable refresh token. When it returns an access token that is already within the lookahead window, it MUST report `0`. A caller that keeps a token no longer than `expires_in` then stops using it before any exchange can refresh it.
 
 ### Domain Model
 
@@ -182,13 +270,12 @@ sequenceDiagram
     alt Token valid, outside lookahead window
         OAuth2SessionService-->>TokenExchangeService: plaintext access token
     else Token valid, within lookahead window
-        OAuth2SessionService-->>TokenExchangeService: plaintext access token (immediate)
-        OAuth2SessionService--)OAuth2SessionService: background refresh (non-blocking)
         OAuth2SessionService->>SessionRepository: WithLockedSession (lock and re-check)
         SessionRepository-->>OAuth2SessionService: latest session under lock
-        OAuth2SessionService->>ThirdPartyOAuth2Provider: POST refresh_token grant
+        OAuth2SessionService->>ThirdPartyOAuth2Provider: POST refresh_token grant (waits up to exchange_wait)
         ThirdPartyOAuth2Provider-->>OAuth2SessionService: new access + refresh tokens
         OAuth2SessionService->>SessionRepository: UPDATE existing locked row only
+        OAuth2SessionService-->>TokenExchangeService: new access token, or the current one with expires_in 0 when the wait runs out
     else Token expired, refresh token valid
         OAuth2SessionService->>SessionRepository: WithLockedSession (lock and re-check)
         SessionRepository-->>OAuth2SessionService: latest session under lock
@@ -245,8 +332,9 @@ sequenceDiagram
 ### Configuration Requirements
 
 **Configuration Parameters**:
-- **`token_refresh.lookahead_duration`**: Duration, the time before access token expiry at which proactive background refresh is triggered. Default: `5m`.
-- **`token_refresh.background_workers`**: Integer, maximum number of concurrent background refresh goroutines per broker replica. Excess proactive refresh requests are dropped silently. Default: `10`.
+- **`token_refresh.lookahead_duration`**: Duration, the time before access token expiry at which an exchange refreshes the token. Exchange responses report `expires_in` minus this value (FR-016). Default: `5m`.
+- **`token_refresh.exchange_wait`**: Duration, the longest an exchange waits for the refresh of an access token within the lookahead window before it returns the current token (FR-002). `0` returns the current token at once and refreshes in the background. Must not be negative, and should stay below the timeout of every exchange client. Default: `3s`.
+- **`token_refresh.background_workers`**: Integer, maximum number of concurrent refreshes per broker replica that exchanges start within the lookahead window. When every slot is busy, the exchange returns the current token without a refresh. Default: `10`.
 - **`token_refresh.sweep.default_page_size`**: Integer, number of sessions processed per page during an admin sweep. Default: `100`.
 - **`token_refresh.sweep.keep_alive_interval`**: Duration, the keep-alive interval for sessions whose access token lived shorter than the lookahead (FR-015). Such a session comes due half to the full interval after its last token write, and the next run refreshes it. Must be positive. Default: `24h`.
 
@@ -254,6 +342,7 @@ sequenceDiagram
 ```yaml
 token_refresh:
   lookahead_duration: 5m
+  exchange_wait: 3s
   background_workers: 10
   sweep:
     default_page_size: 100
@@ -281,9 +370,9 @@ token_refresh:
 ### Non-Functional Requirements
 
 - **NFR-001**: The system MUST emit a structured log line at `INFO` level after each committed session refresh. It MUST include the session owner's `principal`, `session_id`, `service_id`, and `triggered_by` (background, on-demand, sweep). It MUST NOT include token material.
-- **NFR-002**: The system MUST emit a structured log line at `WARN` level when a proactive background refresh is dropped because the worker pool is at capacity, including `service_id` and session ID.
+- **NFR-002**: The system MUST emit a structured log line at `WARN` level when a refresh started by an exchange is dropped because the worker pool is at capacity, including `service_id` and session ID.
 - **NFR-003**: The system MUST emit a structured log line at `WARN` level for each per-session failure during a sweep (no refresh token, upstream error), and at `ERROR` level for infrastructure failures (database unreachable).
-- **NFR-004**: The system MUST emit OpenTelemetry `Int64` counters through the existing telemetry pipeline (no Prometheus registry, no `/metrics` endpoint, and no `/health` counter surface): `oauth2session.proactive_refresh.triggered`, `oauth2session.proactive_refresh.dropped`, `oauth2session.proactive_refresh.failed`, `oauth2session.sweep.refreshed`, `oauth2session.sweep.failed`. Counters MUST be labeled with `triggered_by` where applicable.
+- **NFR-004**: The system MUST emit OpenTelemetry `Int64` counters through the existing telemetry pipeline (no Prometheus registry, no `/metrics` endpoint, and no `/health` counter surface): `oauth2session.proactive_refresh.triggered`, `oauth2session.proactive_refresh.dropped`, `oauth2session.proactive_refresh.failed`, `oauth2session.proactive_refresh.wait_expired`, `oauth2session.sweep.refreshed`, `oauth2session.sweep.failed`. `oauth2session.proactive_refresh.wait_expired` counts exchanges that returned the current token because `token_refresh.exchange_wait` ran out. Counters MUST be labeled with `triggered_by` where applicable.
 
 ### Security Requirements
 
@@ -304,16 +393,18 @@ token_refresh:
 ### Measurable Outcomes
 
 - **SC-001**: Token exchange requests for sessions with valid, non-expiring access tokens complete with no upstream OAuth2 calls — measurable by observing zero upstream refresh calls in traces for healthy sessions.
-- **SC-002**: Token exchange requests for sessions whose access token is near expiry (within the lookahead window) return the current token on the non-blocking fast path — measurable by asserting that the response is returned before the mocked background refresh completes, and that the request path makes zero blocking upstream OAuth2 calls.
+- **SC-002**: Token exchange requests for sessions whose access token is near expiry (within the lookahead window) return the renewed token after one upstream refresh, and never wait longer than `token_refresh.exchange_wait` for it — measurable by gating the mocked provider beyond the wait and asserting that the exchange returns the current token with `expires_in` `0` within the wait plus a small margin.
 - **SC-003**: Concurrent token exchanges MUST trigger at most one upstream refresh per session while that refresh is in flight. Across replicas, a locked re-check MUST prevent a second upstream refresh of a session that another replica already renewed. A failed attempt can be retried on a later exchange.
 - **SC-004**: The admin sweep processes each unique session ID at most once, even if a refreshed expiry moves forward within the window. Its summary satisfies `refreshed + skipped + failed = total_evaluated`; healthy sessions excluded by the repository query do not contribute.
 - **SC-005**: The admin sweep can be invoked concurrently from multiple broker replicas without producing corrupted session state — the final stored tokens are always consistent.
 - **SC-006**: With sparse due rows and normal PostgreSQL planner settings, first, middle, and late `ListExpiringSessions(...)` pages use the valid named two-key B-tree index `idx_user_sessions_access_token_expires_at` for `(access_token_expires_at, id)` keyset order. `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` must show that later pages do not rescan the full due set.
 - **SC-007**: A sweep refreshes a session whose access token lived shorter than the lookahead at most once per keep-alive interval of that session, measured from its last token write.
+- **SC-008**: With a provider that invalidates the previous access token when it issues a new one, requests through ExtProc that cross the start of the lookahead window never forward an invalidated token from any of several cache entries for the same session.
 
 ## Assumptions
 
 - The upstream OAuth2 provider supports the `refresh_token` grant type (RFC 6749 §6). Sessions for providers that do not issue refresh tokens will not benefit from this feature and will continue to require re-authentication on expiry.
 - The Kubernetes CronJob is responsible for scheduling and coordinating the admin sweep. The broker provides the endpoint but does not manage scheduling internally.
 - The default lookahead window of 5 minutes is sufficient for typical access token lifetimes (usually 1 hour). Operators can adjust via configuration if upstream providers issue short-lived tokens.
+- Every exchange client waits longer than `token_refresh.exchange_wait` for the broker. ExtProc waits 5 seconds by default (`oauth2.exchange_timeout`).
 - The `page_size` default of 100 sessions per sweep page is conservative. Operators can increase it via the request body if their session volume warrants it.
