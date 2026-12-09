@@ -84,11 +84,11 @@ Two details are worth noticing:
 - `Location` and `id` carry [the same new UUID](assert:permission-sets.define.create "response.headers.location.endsWith('/' + response.body.id)"). Agents refer to the permission set by this UUID.
 - The request gave no `requirement_type` for the service scope. The broker stored [`optional`](assert:permission-sets.define.create "response.body.service_scopes[0].requirement_type").
 
-A read by UUID returns the same representation. `example:permission-sets.define.read`
+A read by UUID returns [the same representation](assert:permission-sets.define.read "response.status == 200 && request.path.endsWith('/' + response.body.id) && response.body.name == 'PS for GET test' && response.body.description == 'Test permission set for GET' where request.method == 'GET'"). `example:permission-sets.define.read`
 
 ### A service scope must name a known service
 
-A permission set that names a service the broker does not know is refused, and nothing is stored: `example:permission-sets.references.unresolved`
+A permission set that names a service the broker does not know is refused, and [nothing is stored](assert:permission-sets.references.unresolved "response.body.items.size() == 1 && response.body.items[0].name != 'Unresolved Service Scope' where request.method == 'GET' && request.path == '/api/permission-sets/'"): `example:permission-sets.references.unresolved`
 
 ```http example="permission-sets.references.unresolved"
 POST /api/permission-sets/ HTTP/1.1
@@ -127,21 +127,23 @@ complete definition: name, description, and service scopes. The response shows
 
 Before the administrator changes the scopes of a service, the administrator wants to know which
 permission sets use that service. Suppose two sets exist: "GitHub PS" covers GitHub and "Google PS"
-covers Google. A list with the query `service_id=880e8400-e29b-41d4-a716-446655440010` returns
+covers Google. A list with the query
+[`service_id=880e8400-e29b-41d4-a716-446655440010`](assert:permission-sets.define.filter-by-service "request.query.service_id == response.body.items[0].service_scopes[0].service_id where request.method == 'GET'") returns
 [only](assert:permission-sets.define.filter-by-service "response.body.items.size() == 1 where request.method == 'GET'")
 "[GitHub PS](assert:permission-sets.define.filter-by-service "response.body.items[0].name where request.method == 'GET'")". `example:permission-sets.define.filter-by-service`
 
 ## An agent declares the permission sets it needs
 
-An agent carries a `permission_sets` list. Each entry names one permission set and says whether it
-is `mandatory` or `optional` for this agent. The same permission set can be mandatory for one agent
+An agent carries a `permission_sets` list. Each entry names one permission set and says whether it is
+[`mandatory`](assert:permission-sets.agent.declaration-order "response.body.permission_sets[0].requirement_type") or
+[`optional`](assert:permission-sets.agent.declaration-order "response.body.permission_sets[1].requirement_type") for this agent. The same permission set can be mandatory for one agent
 and optional for another, because the requirement type belongs to the agent's entry.
 
 Suppose two permission sets exist: one that covers GitHub
 (`770e8400-e29b-41d4-a716-446655440001`) and one that covers Google
 (`770e8400-e29b-41d4-a716-446655440002`). The administrator registers an agent that needs the
-first and can use the second. The broker stores the list and returns it in the order of the
-declaration: `example:permission-sets.agent.declaration-order`
+first and can use the second. The broker stores the list and returns it
+[in the order of the declaration](assert:permission-sets.agent.declaration-order "response.status == 201 && response.body.permission_sets == request.body.permission_sets"): `example:permission-sets.agent.declaration-order`
 
 ```http example="permission-sets.agent.declaration-order"
 POST /api/agents HTTP/1.1
@@ -212,8 +214,8 @@ HTTP/1.1 400 Bad Request
 
 ### A declared permission set must exist
 
-An agent cannot refer to a permission set that the broker does not know. The answer names the
-missing identifier: `example:permission-sets.agent.unknown-permission-set`
+An agent cannot refer to a permission set that the broker does not know. The answer
+[names the missing identifier](assert:permission-sets.agent.unknown-permission-set "response.body.message.contains(request.body.permission_sets[0].permission_set_id)"): `example:permission-sets.agent.unknown-permission-set`
 
 ```http example="permission-sets.agent.unknown-permission-set"
 POST /api/agents HTTP/1.1
@@ -240,12 +242,15 @@ HTTP/1.1 400 Bad Request
 ## Permission sets and service requirements
 
 An agent has a second list: its **ServiceRequirement** entries. A service requirement names one
-third-party service, says whether the agent needs it (`mandatory`) or can use it (`optional`), and
+third-party service, says whether the agent needs it
+([`mandatory`](assert:permission-sets.service-requirements.read "response.body.service_requirements[0].requirement_type")) or can use it
+([`optional`](assert:permission-sets.agent.independent-fields "response.body.service_requirements[0].requirement_type")), and
 lists the scopes of that service that this agent may use.
 
 The two lists answer different questions. Permission sets are shared by all agents and say what a
 user can grant. Service requirements belong to one agent and say which services that agent works
-with. Neither list refers to the other, and the agent representation returns both: `example:permission-sets.agent.independent-fields`
+with. Neither list refers to the other, and the agent representation
+[returns both](assert:permission-sets.agent.independent-fields "response.body.service_requirements.size() == 1 && response.body.permission_sets.size() == 1"): `example:permission-sets.agent.independent-fields`
 
 ```http example="permission-sets.agent.independent-fields"
 POST /api/agents HTTP/1.1
@@ -288,7 +293,8 @@ Content-Type: application/json
 }
 ```
 
-The request named the service by UUID only. The response adds `service_name`, which the broker
+The request named the service by UUID only. The response adds
+[`service_name`](assert:permission-sets.agent.independent-fields "'service_name' in response.body.service_requirements[0] && !('service_name' in request.body.service_requirements[0])"), which the broker
 takes from the display name of the service. A later read of the agent shows [the same name](assert:permission-sets.service-requirements.read "response.body.service_requirements[0].service_name == 'GitHub'"). `example:permission-sets.service-requirements.read`
 
 An update of the agent replaces the whole list of service requirements with
@@ -305,7 +311,8 @@ refuses such an agent.
 
 In this example the agent's only permission set covers GitHub
 (`880e8400-e29b-41d4-a716-446655440010`), but the agent requires Google
-(`880e8400-e29b-41d4-a716-446655440020`). The answer lists the uncovered service: `example:permission-sets.coverage.uncovered-service`
+(`880e8400-e29b-41d4-a716-446655440020`). The answer
+[lists the uncovered service](assert:permission-sets.coverage.uncovered-service "response.body.message.contains(request.body.service_requirements[0].service_id)"): `example:permission-sets.coverage.uncovered-service`
 
 ```http example="permission-sets.coverage.uncovered-service"
 POST /api/agents HTTP/1.1
@@ -337,7 +344,8 @@ HTTP/1.1 400 Bad Request
 ```
 
 The rule works in one direction only. The first agent on this page declares permission sets and
-no service requirement at all, and the broker accepts it.
+no service requirement at all, and the broker
+[accepts it](assert:permission-sets.agent.declaration-order "response.status == 201 && !('service_requirements' in request.body)").
 
 ## Deleting a permission set
 
@@ -347,7 +355,7 @@ A permission set that no agent declares can be deleted. The broker answers
 
 A permission set that an agent declares cannot be deleted. Otherwise the agent would point to a
 permission set that no longer exists. Here one agent declares the set as mandatory, and the broker
-says how many agents stand in the way: `example:permission-sets.delete.referenced-by-agent`
+[says how many agents stand in the way](assert:permission-sets.delete.referenced-by-agent "response.body.message.contains('1 agent(s) reference it')"): `example:permission-sets.delete.referenced-by-agent`
 
 ```http example="permission-sets.delete.referenced-by-agent"
 DELETE /api/permission-sets/770e8400-e29b-41d4-a716-446655440001 HTTP/1.1

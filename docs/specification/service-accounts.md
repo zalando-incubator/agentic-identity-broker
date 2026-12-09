@@ -24,18 +24,23 @@ them are equal.
 A company runs an internal service, the *Company Platform*. The broker knows it as a third-party
 service with the canonical ID `company-platform`. Users already hold sessions with it.
 
-The company also runs a triage agent. The company's identity provider, `https://idp.example.com`,
-signed a JWT for that agent with the subject `triage-bot` and the key ID `2026-11`. The JWT is
+The company also runs a triage agent. The company's identity provider,
+[`https://idp.example.com`](assert:service-accounts.register.create "response.body.credential_summary.iss"),
+signed a JWT for that agent with the subject
+[`triage-bot`](assert:service-accounts.register.create "response.body.credential_summary.sub") and the key ID
+[`2026-11`](assert:service-accounts.register.create "response.body.credential_summary.kid"). The JWT is
 valid for 30 days. The broker took no part in signing it and holds no key for it.
 
-The platform administrator, `admin@example.com`, wants the broker to keep this JWT for the
+The platform administrator,
+[`admin@example.com`](assert:service-accounts.register.create "request.headers['x-remote-user']"), wants the broker to keep this JWT for the
 Company Platform, under a name, and with a limit on the scopes it may ever stand for. That limit
 is the account's **Ceiling**.
 
 ## Registering a ready-signed JWT
 
-The administrator sends the JWT to the service's account collection. The **Kind** `jwt_bearer`
-and the **Credential Format** `signed_jwt` say what the credential is. The broker creates the
+The administrator sends the JWT to the service's account collection. The **Kind**
+[`jwt_bearer`](assert:service-accounts.register.create "response.body.kind") and the **Credential Format**
+[`signed_jwt`](assert:service-accounts.register.create "response.body.credential_summary.format") say what the credential is. The broker creates the
 account and says where it lives: `example:service-accounts.register.create`
 
 ```http example="service-accounts.register.create"
@@ -81,13 +86,14 @@ ETag: "1"
 
 Four details are worth noticing:
 
-- The request names the service as `company-platform`. `Location` and `service_id` show the
+- The request names the service as
+  [`company-platform`](assert:service-accounts.register.create "request.path.split('/')[3]"). `Location` and `service_id` show the
   service's UUID. The account has a UUID of its own, and its name is unique within the service.
 - The response does not contain the JWT, and neither does any later response. The broker shows a
   **Credential Summary** in its place.
-- `narrowing` is `none`: the broker can only keep this JWT as it is. It cannot ask for less than
+- `narrowing` is [`none`](assert:service-accounts.register.create "response.body.narrowing"): the broker can only keep this JWT as it is. It cannot ask for less than
   the Ceiling. The administrator does not set this value.
-- The response has no status. The status is a separate resource, described below.
+- The response has [no status](assert:service-accounts.register.create "!('status' in response.body)"). The status is a separate resource, described below.
 
 ### What the summary shows
 
@@ -168,10 +174,13 @@ HTTP/1.1 400 Bad Request
 }
 ```
 
-Nothing is stored: the service still has no accounts. A JWT whose header has no `alg` gets the
+Nothing is stored: the service still has
+[no accounts](assert:service-accounts.refuse.unsigned "response.body.size() == 0 where last"). A JWT whose header has no `alg` gets the
 same answer. `example:service-accounts.refuse.unsigned`
 
-Every refusal is `400 Bad Request` with the error `validation failed`. The message names the rule:
+Every refusal is
+[`400`](assert:service-accounts.refuse.unsigned "response.status where request.method == 'POST'") Bad Request with the error
+[`validation failed`](assert:service-accounts.refuse.unsigned "response.body.error where request.method == 'POST'"). The message names the rule:
 
 | The credential | Message |
 |---|---|
@@ -225,7 +234,8 @@ An account whose JWT states no `exp` is
 
 ## Replacing the JWT
 
-The identity provider issues a new JWT for the agent, signed with the key `2026-12`. The
+The identity provider issues a new JWT for the agent, signed with the key
+[`2026-12`](assert:service-accounts.change.rotate "response.body.credential_summary.kid"). The
 administrator sends it to the same account. This works in the same way for an account that is
 still `ready` and for one that has already failed: `example:service-accounts.change.rotate`
 
@@ -298,8 +308,9 @@ ETag: "2"
 ```
 
 The summary is the one from the registration. The broker returns the Ceiling in sorted order.
-The JWT in this example carries a claim `scope` with the value `read`, and the broker still
-accepts `write` in the Ceiling: the administrator declares the Ceiling, and the broker does not
+The JWT in this example carries a claim `scope` with the value
+[`read`](assert:service-accounts.change.ceiling "jwt(request.body.credential.jwt).scope where request.method == 'POST'"), and the broker still accepts
+[`write`](assert:service-accounts.change.ceiling "'write' in response.body.scopes") in the Ceiling: the administrator declares the Ceiling, and the broker does not
 compare it with the JWT. `example:service-accounts.change.ceiling`
 
 An update that states another `canonical_id` renames the account. The account keeps its UUID,
@@ -309,13 +320,16 @@ same service holds is refused with `409 Conflict`, and neither account changes. 
 
 ### The ETag counts the changes
 
-The ETag of an account starts at `"1"`, and each change in the examples above raised it to
-`"2"`. An update that repeats the stored JWT and the stored Ceiling changes nothing: the answer
+The ETag of an account starts at
+[`"1"`](assert:service-accounts.change.ceiling "response.headers.etag where request.method == 'POST'"), and each change in the examples above raised it to
+[`"2"`](assert:service-accounts.change.ceiling "response.headers.etag where request.method == 'PUT'"). An update that repeats the stored JWT and the stored Ceiling changes nothing: the answer
 is [`200`](assert:service-accounts.change.no-change "response.status where request.method == 'PUT'") OK with the same representation and
 the same ETag. `example:service-accounts.change.no-change`
 
-Two administrators can work on the same account. One of them read the account at `"1"`. The
-other has changed the Ceiling since then, so the account is at `"2"`. The first now tries to
+Two administrators can work on the same account. One of them read the account at
+[`"1"`](assert:service-accounts.remove.stale-if-match "response.headers.etag where request.method == 'POST'"). The
+other has changed the Ceiling since then, so the account is at
+[`"2"`](assert:service-accounts.remove.stale-if-match "response.headers.etag where request.method == 'PUT'"). The first now tries to
 delete it and sends
 [`If-Match: "1"`](assert:service-accounts.remove.stale-if-match "'If-Match: ' + request.headers['if-match'] where request.method == 'DELETE'"), the ETag that they read. The broker answers
 [`412`](assert:service-accounts.remove.stale-if-match "response.status where request.method == 'DELETE'") Precondition Failed with the message
@@ -337,8 +351,9 @@ X-Remote-User: admin@example.com
 HTTP/1.1 204 No Content
 ```
 
-The service's list is empty afterwards, and a read of the account by its UUID answers
-`404 Not Found`. `example:service-accounts.remove.delete` A second delete of the same account
+The service's list is
+[empty](assert:service-accounts.remove.delete "response.body.size() == 0 where request.method == 'GET' && request.path.endsWith('/service-accounts')") afterwards, and a read of the account by its UUID answers
+[`404`](assert:service-accounts.remove.delete "response.status where last") Not Found. `example:service-accounts.remove.delete` A second delete of the same account
 also answers
 [`404`](assert:service-accounts.remove.unknown "response.status where request.method == 'DELETE' && !request.path.endsWith('-bot')") Not Found. `example:service-accounts.remove.unknown`
 
