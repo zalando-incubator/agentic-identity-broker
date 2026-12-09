@@ -92,7 +92,7 @@ body. For the protocol `mcp`, the kind of request decides the shape of `input.mc
 |---|---|---|
 | `tools/call` | `mcp_tool_call` | `tool_name`, `arguments`, `target_server_name`, and `session_id` when the request has one |
 | Another method, such as `initialize` | `mcp_method` | `method`, `params`, `target_server_name` |
-| No body, such as the `GET` that opens a stream | `mcp_headers_only` | `target_server_name`, and `session_id` when the request has one |
+| No body, such as the `GET` that opens a stream | [`mcp_headers_only`](assert:gateway-policy-authorization.input.session-id-headers-only "facts.type") | `target_server_name`, and `session_id` when the request has one |
 
 A policy can match on the tool name and on single arguments of a tool call. `example:gateway-policy-authorization.input.tool-call`
 It can match on the method and its parameters for other MCP methods. `example:gateway-policy-authorization.input.method`
@@ -212,38 +212,38 @@ ExtProc reads one document from the policy, by default `result` in the package
 | `action` | What the gateway does |
 |---|---|
 | `allow` | Forwards the request with the exchanged token. |
-| `deny` | Answers `403`. The body carries the policy's `reasons`. |
+| `deny` | Answers [`403`](assert:gateway-policy-authorization.decisions.deny-body "facts.status"). The body carries the policy's `reasons`. |
 | `approval_required` | Asks the user to approve this tool call. |
-| `ciba_required` | Answers `403`. This action is not supported yet. |
+| `ciba_required` | Answers [`403`](assert:gateway-policy-authorization.decisions.ciba-required "facts.status"). This action is not supported yet. |
 
 Allow and deny are shown above. `example:gateway-policy-authorization.policy.allow-and-deny`
-The body of a denial is JSON with the error code `access_denied` and the reasons of the policy. `example:gateway-policy-authorization.decisions.deny-body`
+The body of a denial is JSON with the error code [`access_denied`](assert:gateway-policy-authorization.decisions.deny-body "facts.body.contains('access_denied')") and the reasons of the policy. `example:gateway-policy-authorization.decisions.deny-body`
 
 For `approval_required`, the gateway does not forward the call. It creates a pending
-**ToolApproval** at the broker and answers the agent itself. `example:gateway-policy-authorization.decisions.approval-required`
+[**ToolApproval**](assert:gateway-policy-authorization.decisions.approval-required "facts.approvals_created == 1") at the broker and answers the agent itself. `example:gateway-policy-authorization.decisions.approval-required`
 The page "Tool approvals" describes that answer and the rest of the flow. It needs the tool approval settings of ExtProc.
-Without them, `approval_required` is denied with `403` and the reason "approval_required is not
-yet supported". `example:gateway-policy-authorization.decisions.approval-without-gate`
+Without them, `approval_required` is denied with [`403`](assert:gateway-policy-authorization.decisions.approval-without-gate "facts.status") and the reason
+"[approval_required is not yet supported](assert:gateway-policy-authorization.decisions.approval-without-gate "facts.body.contains('approval_required is not yet supported')")". `example:gateway-policy-authorization.decisions.approval-without-gate`
 
-A policy can already return `ciba_required`, but the gateway denies it with `403` and creates no
-approval. `example:gateway-policy-authorization.decisions.ciba-required` The reason is
-"ciba_required is not yet supported", and ExtProc logs a warning that names the action. `example:gateway-policy-authorization.decisions.ciba-reason`
+A policy can already return `ciba_required`, but the gateway denies it with [`403`](assert:gateway-policy-authorization.decisions.ciba-required "facts.status") and
+[creates no approval](assert:gateway-policy-authorization.decisions.ciba-required "facts.approvals_created == 0"). `example:gateway-policy-authorization.decisions.ciba-required` The reason is
+"[ciba_required is not yet supported](assert:gateway-policy-authorization.decisions.ciba-reason "facts.reasons[0]")", and ExtProc logs a warning that names the action. `example:gateway-policy-authorization.decisions.ciba-reason`
 
 ## When in doubt, the answer is no
 
 The policy check never lets a request through because something went wrong.
 
-- **No decision.** A policy that defines no `result` for a request denies it. `example:gateway-policy-authorization.fail-closed.undefined-result`
+- **No decision.** A policy that defines no `result` for a request [denies it](assert:gateway-policy-authorization.fail-closed.undefined-result "facts.action == 'deny'"). `example:gateway-policy-authorization.fail-closed.undefined-result`
   Through a real gateway, a tool that no rule of the policy mentions gets `403`. `example:gateway-policy-authorization.policy.default-deny`
 - **Timeout.** An evaluation that takes longer than `evaluation_timeout` denies the request with
   `403`, and the body says "evaluation timeout". `example:gateway-policy-authorization.fail-closed.timeout`
 - **No protocol.** When the gateway does not say which protocol the route carries, ExtProc
-  answers `403`. It neither evaluates the policy nor exchanges the token. `example:gateway-policy-authorization.fail-closed.missing-protocol`
+  answers [`403`](assert:gateway-policy-authorization.fail-closed.missing-protocol "facts.status"). It neither evaluates the policy nor exchanges the token. `example:gateway-policy-authorization.fail-closed.missing-protocol`
 - **No server name.** An MCP request without the gateway's server name gets `403` in the headers
   phase, before the body is read. `example:gateway-policy-authorization.fail-closed.missing-server-name`
 
-- **Body too large.** A body longer than `max_body_size` bytes gets `403` with the error code
-  `request_too_large`. The policy is not evaluated. `example:gateway-policy-authorization.fail-closed.body-too-large`
+- **Body too large.** A body longer than `max_body_size` bytes gets [`403`](assert:gateway-policy-authorization.fail-closed.body-too-large "facts.status") with the error code
+  [`request_too_large`](assert:gateway-policy-authorization.fail-closed.body-too-large "facts.body.contains('request_too_large')"). The policy is not evaluated. `example:gateway-policy-authorization.fail-closed.body-too-large`
 - **Ambiguous message.** JSON lets a message repeat a member, or add one that differs only in
   upper and lower case, such as `arguments` and `Arguments`. The policy and the MCP server could
   then read different tool calls. Such a message gets `403`, alone or in a batch, and the policy
@@ -254,16 +254,15 @@ configure fails visibly. It cannot slip past a rule that is written for one serv
 
 ## Batch requests
 
-An MCP body can be a JSON array of several JSON-RPC messages. ExtProc evaluates the policy once
-for each message, with that message's own tool name and body. When every message is allowed, the
+An MCP body can be a JSON array of several JSON-RPC messages. ExtProc evaluates the policy [once for each message](assert:gateway-policy-authorization.batch.all-allowed "facts.evaluated_tool_names.size() == 2"), with that message's own tool name and body. When every message is allowed, the
 whole batch is forwarded unchanged. `example:gateway-policy-authorization.batch.all-allowed`
 
-When the policy denies any message, the whole batch gets one `403`. Its body lists the reasons of
-every denied message. `example:gateway-policy-authorization.batch.any-denied`
+When the policy denies any message, the whole batch gets one [`403`](assert:gateway-policy-authorization.batch.any-denied "facts.status"). Its body lists
+[the reasons of every denied message](assert:gateway-policy-authorization.batch.any-denied "facts.body.contains('denied tool: delete_repo') && facts.body.contains('denied tool: drop_db')"). `example:gateway-policy-authorization.batch.any-denied`
 
 A batch cannot ask the user for approval. When a message in a batch evaluates to
-`approval_required`, the batch gets `403` with a reason that tells the agent to send that tool
-call as a standalone request. No approval is created. `example:gateway-policy-authorization.batch.approval-required`
+`approval_required`, the batch gets [`403`](assert:gateway-policy-authorization.batch.approval-required "facts.status") with a reason that tells the agent to send that tool
+call as a standalone request. [No approval is created](assert:gateway-policy-authorization.batch.approval-required "facts.approvals_created == 0"). `example:gateway-policy-authorization.batch.approval-required`
 
 ## The audit log
 

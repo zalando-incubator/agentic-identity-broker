@@ -38,6 +38,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/helpers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/livingdoc"
 )
 
 // testLogger provides consistent logging for test setup and teardown.
@@ -231,13 +232,13 @@ var _ = Describe("ExtProc Telemetry", func() {
 
 			response := sendExchangeRequest(client, standardRequestHeaders())
 			Expect(response.GetImmediateResponse()).NotTo(BeNil())
-			Expect(int32(response.GetImmediateResponse().GetStatus().GetCode())).To(Equal(int32(500)),
+			Expect(livingdoc.Fact("status", int32(response.GetImmediateResponse().GetStatus().GetCode()))).To(Equal(int32(500)),
 				"broker errors without a recovery URI keep the generic HTTP 500 mapping")
 
 			exchangeSpan := findSpan(spanRecorder, "extproc.token_exchange")
 			Expect(exchangeSpan).NotTo(BeNil(), "expected extproc.token_exchange span even on failure")
 			Expect(exchangeSpan.SpanKind().String()).To(Equal("server"))
-			Expect(exchangeSpan.Status().Code).To(Equal(otelcodes.Error))
+			Expect(livingdoc.Fact("span_status", exchangeSpan.Status().Code)).To(Equal(otelcodes.Error))
 			Expect(exchangeSpan.Status().Description).To(Equal("token exchange failed"))
 
 			attrs := map[string]attribute.Value{}
@@ -265,19 +266,19 @@ var _ = Describe("ExtProc Telemetry", func() {
 
 			response := sendExchangeRequest(client, standardRequestHeaders())
 			Expect(response.GetImmediateResponse()).NotTo(BeNil())
-			Expect(int32(response.GetImmediateResponse().GetStatus().GetCode())).To(Equal(int32(403)),
+			Expect(livingdoc.Fact("status", int32(response.GetImmediateResponse().GetStatus().GetCode()))).To(Equal(int32(403)),
 				"a broker error with a recovery URI becomes a re-authentication challenge")
 
 			exchangeSpan := findSpan(spanRecorder, "extproc.token_exchange")
 			Expect(exchangeSpan).NotTo(BeNil(), "expected extproc.token_exchange span on a 4xx response")
 			Expect(exchangeSpan.SpanKind().String()).To(Equal("server"))
-			Expect(exchangeSpan.Status().Code).To(Equal(otelcodes.Unset))
+			Expect(livingdoc.Fact("span_status", exchangeSpan.Status().Code)).To(Equal(otelcodes.Unset))
 
 			attrs := map[string]attribute.Value{}
 			for _, attr := range exchangeSpan.Attributes() {
 				attrs[string(attr.Key)] = attr.Value
 			}
-			Expect(attrs["token_exchange.outcome"].AsString()).To(Equal("reauth_required"))
+			Expect(livingdoc.Fact("outcome", attrs["token_exchange.outcome"].AsString())).To(Equal("reauth_required"))
 			Expect(attrs["token_exchange.failure_stage"].AsString()).To(Equal("exchange_routing"))
 		})
 

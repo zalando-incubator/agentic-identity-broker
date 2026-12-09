@@ -65,7 +65,7 @@ The reason is trust. The gateway has validated the token that it writes into met
 header is whatever the caller sent.
 
 A request that has a bearer token and a path but no metadata is rejected. It is not passed
-through, and the broker is not called. `example:gateway-token-exchange.input.raw-request-rejected`
+through, and [the broker is not called](assert:gateway-token-exchange.input.raw-request-rejected "facts.broker_calls == 0"). `example:gateway-token-exchange.input.raw-request-rejected`
 
 ### Missing or invalid metadata has two fixed answers
 
@@ -146,7 +146,7 @@ the exchanged token. The request then continues to the MCP server. `example:gate
 
 Suppose the broker refuses the exchange with `403 access_denied`, for example because Alice has
 no grant for the agent. The ExtProc service stops the request with HTTP 500 and a fixed body. It
-sets no `Authorization` header, so the caller's token never reaches the MCP server. `example:gateway-token-exchange.exchange.failure-rejected`
+[sets no `Authorization` header](assert:gateway-token-exchange.exchange.failure-rejected "facts.authorization_header == ''"), so the caller's token never reaches the MCP server. `example:gateway-token-exchange.exchange.failure-rejected`
 
 ```text
 HTTP/1.1 500 Internal Server Error
@@ -167,9 +167,9 @@ The ExtProc service keeps exchanged tokens in memory. The cache key is the pair 
 and resource.
 
 A second request with the same subject token and resource gets the cached token. The broker is
-not called again. `example:gateway-token-exchange.cache.repeat-request`
+[not called again](assert:gateway-token-exchange.cache.repeat-request "facts.broker_calls == 1"). `example:gateway-token-exchange.cache.repeat-request`
 
-Ten requests that arrive together for a pair that is not in the cache cause one exchange. All ten
+Ten requests that arrive together for a pair that is not in the cache cause [one exchange](assert:gateway-token-exchange.cache.concurrent-requests "facts.broker_calls_after - facts.broker_calls_before == 1"). All ten
 continue with the same token. `example:gateway-token-exchange.cache.concurrent-requests`
 
 ### Tokens leave the cache before they expire
@@ -198,7 +198,7 @@ cache:
 - `cache.max_ttl` is the maximum lifetime of any entry. A token that the broker reports as valid
   for a week is exchanged again after `max_ttl`. `example:gateway-token-exchange.cache.max-lifetime`
 - `cache.default_ttl` applies when the broker's response has no `expires_in`. Such a token is
-  still cached. `example:gateway-token-exchange.cache.unknown-expiry`
+  [still cached](assert:gateway-token-exchange.cache.unknown-expiry "facts.broker_calls == 1"). `example:gateway-token-exchange.cache.unknown-expiry`
 
 ### A short broker outage does not stop traffic
 
@@ -226,7 +226,7 @@ circuit_breaker:
 After `max_failures` consecutive failures, the circuit opens. Further requests fail at once, and
 the broker receives no call. `example:gateway-token-exchange.circuit-breaker.opens`
 
-While the circuit is open, the caller gets HTTP 503 with this body and no `Authorization` header: `example:gateway-token-exchange.circuit-breaker.response`
+While the circuit is open, the caller gets HTTP [503](assert:gateway-token-exchange.circuit-breaker.response "facts.status") with this body and [no `Authorization` header](assert:gateway-token-exchange.circuit-breaker.response "facts.authorization_header == ''"): `example:gateway-token-exchange.circuit-breaker.response`
 
 ```text
 HTTP/1.1 503 Service Unavailable
@@ -246,8 +246,8 @@ Three more rules complete the picture:
 - With `circuit_breaker.enabled: false`, the circuit never opens. Twenty failures in a row still
   give the ordinary failure, not the open-circuit answer. `example:gateway-token-exchange.circuit-breaker.disabled`
 
-One more 503 exists. If the ExtProc service's own client assertion has expired and cannot be
-renewed, the body says `client assertion expired`. `example:gateway-token-exchange.errors.assertion-expired`
+One more [503](assert:gateway-token-exchange.errors.assertion-expired "facts.status") exists. If the ExtProc service's own client assertion has expired and cannot be
+renewed, the body says [`client assertion expired`](assert:gateway-token-exchange.errors.assertion-expired "facts.body.contains('client assertion expired')"). `example:gateway-token-exchange.errors.assertion-expired`
 
 ## When the user must sign in to the provider again
 
@@ -258,9 +258,9 @@ the broker's page for that service. The `scope` is the **Virtual Service Scope**
 which is the address of that page.
 
 The ExtProc service turns this refusal into a challenge that an agent can act on. The response
-is HTTP 403. Its `WWW-Authenticate` header carries `insufficient_scope`, the broker's description,
+is HTTP 403. Its `WWW-Authenticate` header carries [`insufficient_scope`](assert:gateway-token-exchange.reauth.challenge "facts.www_authenticate.contains('insufficient_scope')"), the broker's description,
 and the recovery link. Its body is a JSON-RPC URL-elicitation error with the code `-32042`, the
-same link, a null `id`, and a fresh elicitation ID. No `Authorization` header is set. `example:gateway-token-exchange.reauth.challenge`
+same link, a null `id`, and a fresh elicitation ID. [No `Authorization` header](assert:gateway-token-exchange.reauth.challenge "facts.authorization_header == ''") is set. `example:gateway-token-exchange.reauth.challenge`
 
 After the link, the header carries the broker's `scope`. With a real broker behind the ExtProc
 service, it is the Virtual Service Scope of GitHub, and the description is the broker's text. `example:gateway-token-exchange.reauth.service-scope`
@@ -314,11 +314,11 @@ The ExtProc service does not repeat a refused exchange at once. For a short time
 with the same subject token and resource get the same refusal and the same recovery link, and
 the broker is not called. `example:gateway-token-exchange.reauth.cooldown`
 
-Alice follows the link, signs in at GitHub, and lands on `/sessions/github`. When the agent then
+Alice follows the link, signs in at GitHub, and lands on [`/sessions/github`](assert:gateway-token-exchange.reauth.service-scope "facts.return_path"). When the agent then
 repeats the tool call, the request continues with her new GitHub token. `example:gateway-token-exchange.reauth.service-scope`
 
 A server error is not a reason to send Alice to GitHub. When the broker answers 500, the caller
-gets the ordinary HTTP 500 failure without a challenge, even if the error has an `error_uri`. `example:gateway-token-exchange.reauth.server-error-no-challenge`
+gets the ordinary HTTP [500](assert:gateway-token-exchange.reauth.server-error-no-challenge "facts.status") failure [without a challenge](assert:gateway-token-exchange.reauth.server-error-no-challenge "facts.www_authenticate == ''"), even if the error has an `error_uri`. `example:gateway-token-exchange.reauth.server-error-no-challenge`
 
 Two scenarios prove the challenge through a real agentgateway. Both need Docker. The gateway
 passes the 403, the header, and the body to the client unchanged. `example:gateway-token-exchange.reauth.through-gateway`
@@ -330,10 +330,10 @@ its retried call succeeds. `example:gateway-token-exchange.reauth.step-up-retry`
 Each setting can come from an environment variable with the prefix `EXTPROC_` or from a
 command-line flag. The flag `--grpc.port` wins over `EXTPROC_GRPC_PORT`. `example:gateway-token-exchange.startup.flag-over-environment`
 With only the token endpoint, the issuer, the client ID, and the client secret set, the service
-uses the defaults that the illustrations on this page show, and it listens on `0.0.0.0:50051`. `example:gateway-token-exchange.startup.defaults`
+uses the defaults that the illustrations on this page show, and it listens on [`0.0.0.0`](assert:gateway-token-exchange.startup.defaults "facts.grpc_bind"):[`50051`](assert:gateway-token-exchange.startup.defaults "facts.grpc_port"). `example:gateway-token-exchange.startup.defaults`
 
 The service checks its configuration first. An invalid value, such as port 0, stops the start
-with an error that names the setting, and the issuer receives no request. `example:gateway-token-exchange.startup.invalid-configuration`
+with an error that names the setting, and [the issuer receives no request](assert:gateway-token-exchange.startup.invalid-configuration "facts.issuer_requests == 0"). `example:gateway-token-exchange.startup.invalid-configuration`
 Each rule names its setting in the error. One rule protects the credentials in transit: the token
 endpoint and the issuer must be HTTPS URLs unless `oauth2.tls.allow_http` is true. `example:gateway-token-exchange.startup.validation-rules`
 

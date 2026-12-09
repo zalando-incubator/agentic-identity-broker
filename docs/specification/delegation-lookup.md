@@ -52,7 +52,8 @@ values come from the broker's public URL, `server.enduser.public_url`. `example:
 ```
 
 The broker has no switch for this capability. A broker without token exchange answers
-`404 Not Found` on both paths. A broker with token exchange serves both. `example:delegation-lookup.discovery.requires-token-exchange`
+[`404`](assert:delegation-lookup.discovery.requires-token-exchange "facts.discovery_status == facts.evaluation_status ? facts.discovery_status : 0") Not Found
+on both paths. A broker with token exchange serves both. `example:delegation-lookup.discovery.requires-token-exchange`
 
 The PDP identifier follows the public URL, not the OAuth2 issuer. A deployment can set
 `oauth2_authorization_server.local.issuer_uri` to another address, as the local Docker Compose
@@ -108,11 +109,15 @@ Five details are worth noticing:
   request can also carry `context.agent` with the agent's UUID. The answer is the same with a
   matching `context.agent`, without it, and without any `context`. `example:delegation-lookup.permit.context`
 - `resource.scopes` is what the delegation is worth at this resource. The permission sets give
-  `read:repo` and `write:repo`, but the agent's ServiceRequirement allows only `read:repo`. A
-  token exchange for the same resource applies the same limit. `example:delegation-lookup.permit.effective-scopes`
-- `canonical_id` appears where an administrator set one. Where none is set, the member is absent.
-  It is never `null`, and the UUID never stands in for it. A grant without an expiry has no
-  `valid_until`. `example:delegation-lookup.permit.canonical-ids`
+  `read:repo` and `write:repo`, but the agent's ServiceRequirement allows only
+  [`read:repo`](assert:delegation-lookup.permit.effective-scopes "facts.resource_scopes.size() == 1 ? facts.resource_scopes[0] : ''").
+  A token exchange for the same resource applies
+  [the same limit](assert:delegation-lookup.permit.effective-scopes "response.body.scope == 'read:repo' where request.path == '/oauth2/token'"). `example:delegation-lookup.permit.effective-scopes`
+- `canonical_id` appears where an administrator set one. Where none is set,
+  [the member is absent](assert:delegation-lookup.permit.canonical-ids "!('canonical_id' in facts.set_without_canonical_id)").
+  It is [never `null`](assert:delegation-lookup.permit.canonical-ids "!('canonical_id' in facts.service_without_canonical_id)"),
+  and the UUID never stands in for it. A grant without an expiry has
+  [no `valid_until`](assert:delegation-lookup.permit.canonical-ids "!('valid_until' in facts.grant)"). `example:delegation-lookup.permit.canonical-ids`
 - When the gateway sends `X-Request-ID`, the broker echoes it on every answer on this page. No
   answer contains the subject token or the ClientAssertion. `example:delegation-lookup.permit.context`
 - The request can carry members that the broker does not know, such as the `properties` objects
@@ -125,14 +130,17 @@ trailing slash gives the same Grant Context, with `resource_uri` in its register
 
 The lookup reads the grant and nothing else. Suppose Alice never connected her account at the
 Repository API. The evaluation still permits, and the broker sends no request to the provider.
-A token exchange for the same resource fails with `invalid_grant`, because there is no
-UserSession. `example:delegation-lookup.permit.no-provider-session`
+A token exchange for the same resource fails with
+[`invalid_grant`](assert:delegation-lookup.permit.no-provider-session "response.body.error where request.path == '/oauth2/token'"),
+because there is no UserSession. `example:delegation-lookup.permit.no-provider-session`
 [Token exchange](token-exchange.md) describes how the gateway obtains Alice's provider token.
 
 ### How long a permit may be reused
 
 `Cache-Control` on a permit tells the gateway how long it may reuse the answer. A grant without
-an expiry gets `private, max-age=60`, which is the longest time. `example:delegation-lookup.permit.context`
+an expiry gets
+[`private, max-age=60`](assert:delegation-lookup.permit.context "'private, max-age=' + string(facts.max_age)"),
+which is the longest time. `example:delegation-lookup.permit.context`
 A grant that expires in 15 seconds gets a `max-age` of at most 15, and the permit shows the
 moment in `grant.valid_until`. After that moment the answer is a denial. `example:delegation-lookup.permit.freshness`
 
@@ -190,10 +198,14 @@ Two rules follow from this table. A gateway cannot name a user without proof: on
 subject token identifies Alice. And `context.agent` is a check, not a selector: when another
 agent also holds a grant from Alice, the gateway cannot read that grant by naming the other
 agent. `example:delegation-lookup.failure.agent-mismatch`
-A `401` carries a `WWW-Authenticate: Bearer` challenge and reveals nothing about the grant. `example:delegation-lookup.failure.missing-assertion`
+A `401` carries a
+[`WWW-Authenticate: Bearer`](assert:delegation-lookup.failure.missing-assertion "'WWW-Authenticate: ' + facts.challenge")
+challenge and reveals nothing about the grant. `example:delegation-lookup.failure.missing-assertion`
 
 The `403` comes from the caller policy that the two operations share. The same gateway gets
-`403` with `access_denied` from a token exchange for the same resource. `example:delegation-lookup.failure.caller-policy`
+[`403`](assert:delegation-lookup.failure.caller-policy "response.status where request.path == '/oauth2/token'") with
+[`access_denied`](assert:delegation-lookup.failure.caller-policy "response.body.error where request.path == '/oauth2/token'")
+from a token exchange for the same resource. `example:delegation-lookup.failure.caller-policy`
 
 ## ExtProc asks before every policy decision
 
@@ -234,7 +246,8 @@ result := {"action": "allow"} if {
 
 Two deployments with different UUIDs for the agent, the service, and the permission set get the
 same decision from it, on both kinds of request. In a deployment where `repo-reader` has no
-canonical ID, the rule does not match and the policy denies. `example:delegation-lookup.resolver.canonical-policy`
+canonical ID, the rule does not match and
+[the policy denies](assert:delegation-lookup.resolver.canonical-policy "facts.status_without_canonical_id == 403"). `example:delegation-lookup.resolver.canonical-policy`
 
 ### The delegation, the policy, and the token each have a say
 
@@ -243,12 +256,14 @@ A permit only informs the policy. Each of three checks can stop a request:
 - **The delegation.** When the broker denies, ExtProc answers `403` with `access_denied` and the
   consent URL as `error_uri`. The policy does not run, and nothing reaches the tool server. `example:delegation-lookup.resolver.denial`
 - **The policy.** The delegation covers the resource, but the policy denies the request. ExtProc
-  answers `403` and does not exchange a token. `example:delegation-lookup.resolver.policy-denies`
+  answers [`403`](assert:delegation-lookup.resolver.policy-denies "facts.status") and
+  [does not exchange a token](assert:delegation-lookup.resolver.policy-denies "facts.exchange_count == 0"). `example:delegation-lookup.resolver.policy-denies`
 - **The token.** The delegation covers the resource, but Alice has no usable UserSession. The
   exchange fails, ExtProc forwards nothing, and it answers as it does for any failed exchange. `example:delegation-lookup.resolver.exchange-fails`
 
 ExtProc also compares the two answers on a request with a body. The exchange names a principal
-and an agent. When they differ from those of the permit, ExtProc answers `503` and forwards
+and an agent. When they differ from those of the permit, ExtProc answers
+[`503`](assert:delegation-lookup.resolver.body-path "facts.mismatch_status") and forwards
 nothing. `example:delegation-lookup.resolver.body-path`
 
 ### How fresh the policy input is
@@ -278,7 +293,8 @@ Three more rules keep the input honest:
 ## Rolling out the resolver
 
 The resolver is off unless the operator turns it on. An ExtProc without a `grant_context` block
-makes no discovery request and no evaluation request. Its policy input has none of the five
+makes [no discovery request and no evaluation request](assert:delegation-lookup.rollout.off-by-default "facts.authzen_requests == 0").
+Its policy input has none of the five
 Grant Context members and keeps the permission sets from the token exchange. `example:delegation-lookup.rollout.off-by-default`
 
 ```yaml
@@ -291,7 +307,8 @@ grant_context:
   max_staleness: 60s
 ```
 
-The values shown are the defaults, except `enabled`, which defaults to `false`. `example:delegation-lookup.rollout.defaults`
+The values shown are the defaults, except `enabled`, which defaults to
+[`false`](assert:delegation-lookup.rollout.defaults "facts.grant_context.Enabled"). `example:delegation-lookup.rollout.defaults`
 The settings are checked only when the resolver is on. Both durations must be positive. The PDP
 identifier must be an absolute `https` URL without user information, query, or fragment; plain
 `http` needs `oauth2.tls.allow_http`. An identifier with a path, such as
@@ -300,20 +317,28 @@ identifier must be an absolute `https` URL without user information, query, or f
 At startup ExtProc must find the broker it expects, before it accepts a single request:
 
 - The resolver needs the policy check. With `authorization.enabled: false`, ExtProc refuses to
-  start, with the error `grant_context.enabled requires authorization.enabled`. It does not
-  listen and sends nothing to the broker. `example:delegation-lookup.rollout.requires-authorization`
+  start, with the error
+  [`grant_context.enabled requires authorization.enabled`](assert:delegation-lookup.rollout.requires-authorization "facts.startup_error.contains('grant_context.enabled requires authorization.enabled')").
+  It does not listen and
+  [sends nothing to the broker](assert:delegation-lookup.rollout.requires-authorization "facts.broker_requests == 0"). `example:delegation-lookup.rollout.requires-authorization`
 - ExtProc reads the discovery document of the PDP identifier. Without a setting, that is the
   origin of its token endpoint. It then sends evaluations to the endpoint that the document
-  names, never to a guessed path. `example:delegation-lookup.rollout.default-target`
+  names, [never to a guessed path](assert:delegation-lookup.rollout.default-target "facts.default_path_evaluations == 0"). `example:delegation-lookup.rollout.default-target`
 - When the document is unavailable or invalid, ExtProc tries again and does not listen until
-  discovery succeeds. The attempts carry no credential. `example:delegation-lookup.rollout.discovery-retry`
+  discovery succeeds. The attempts carry
+  [no credential](assert:delegation-lookup.rollout.discovery-retry "facts.credential_calls == 0"). `example:delegation-lookup.rollout.discovery-retry`
 - When the document names another PDP than the expected one, ExtProc refuses to start. The error
-  shows both values, and no credential reaches that service. `example:delegation-lookup.rollout.identifier-mismatch`
+  shows both values, and
+  [no credential](assert:delegation-lookup.rollout.identifier-mismatch "facts.credential_calls == 0") reaches that service. `example:delegation-lookup.rollout.identifier-mismatch`
 
 ### Policies written for the exchange response keep working
 
-The token exchange still returns `principal`, `agent_id`, and `granted_permission_sets`. The
-contract marks only `granted_permission_sets` as deprecated. `example:delegation-lookup.rollout.exchange-fields`
+The token exchange still returns
+[`principal`](assert:delegation-lookup.rollout.exchange-fields "'principal' in response.body"),
+[`agent_id`](assert:delegation-lookup.rollout.exchange-fields "'agent_id' in response.body"), and
+[`granted_permission_sets`](assert:delegation-lookup.rollout.exchange-fields "'granted_permission_sets' in response.body").
+The contract marks only `granted_permission_sets` as
+[deprecated](assert:delegation-lookup.rollout.exchange-fields "facts.granted_permission_sets_schema.deprecated"). `example:delegation-lookup.rollout.exchange-fields`
 A policy author who turns the resolver on can move a policy from `granted_permission_sets` to
 `permission_sets` at any time, because the policy input has both.
 

@@ -267,7 +267,7 @@ var _ = Describe("Request Security Context", func() {
 			records := capturedRecordsForTraceID(traceID)
 			accessLog := requestSecurityAccessLog(records, "/api/me")
 			Expect(accessLog).To(HaveKeyWithValue("trace_id", traceID))
-			Expect(accessLog).To(HaveKeyWithValue("actor", principal))
+			Expect(fact("access_log", accessLog)).To(HaveKeyWithValue("actor", principal))
 			Expect(accessLog).NotTo(HaveKey("calling_peer"))
 			Expect(requestSecurityString(accessLog, "client_ip")).NotTo(BeEmpty())
 
@@ -337,7 +337,7 @@ var _ = Describe("Request Security Context", func() {
 			records := capturedRecordsForTraceID(traceID)
 			accessLog := requestSecurityAccessLog(records, "/.well-known/oauth-authorization-server")
 			Expect(accessLog).To(HaveKeyWithValue("trace_id", traceID))
-			Expect(accessLog).To(HaveKeyWithValue("actor", "anonymous"))
+			Expect(fact("access_log", accessLog)).To(HaveKeyWithValue("actor", "anonymous"))
 			Expect(accessLog).NotTo(HaveKey("calling_peer"))
 			Expect(requestSecurityString(accessLog, "client_ip")).NotTo(BeEmpty())
 		})
@@ -358,8 +358,8 @@ var _ = Describe("Request Security Context", func() {
 			repositoryObservation, repositoryOK := requestSecurityObservationByLayer(observations, "repository")
 			Expect(serviceOK).To(BeTrue())
 			Expect(repositoryOK).To(BeTrue())
-			Expect(serviceObservation.Actor).To(Equal(principal))
-			Expect(serviceObservation.CallingPeer).To(Equal("privileged-gateway-client"))
+			Expect(fact("actor", serviceObservation.Actor)).To(Equal(principal))
+			Expect(fact("calling_peer", serviceObservation.CallingPeer)).To(Equal("privileged-gateway-client"))
 			Expect(repositoryObservation.Actor).To(Equal(principal))
 			Expect(repositoryObservation.CallingPeer).To(Equal("privileged-gateway-client"))
 		})
@@ -625,7 +625,7 @@ var _ = Describe("Request Security Context", func() {
 			traceID := requestSecurityTraceID(resp)
 			accessLog := requestSecurityAccessLog(capturedRecordsForTraceID(traceID), "/api/me")
 			Expect(requestSecurityString(accessLog, "client_ip")).NotTo(BeEmpty())
-			Expect(accessLog).NotTo(HaveKeyWithValue("client_ip", "1.2.3.4"))
+			Expect(fact("access_log", accessLog)).NotTo(HaveKeyWithValue("client_ip", "1.2.3.4"))
 		})
 
 		Context("and trusted proxy support is enabled", func() {
@@ -642,7 +642,7 @@ var _ = Describe("Request Security Context", func() {
 				Expect(resp.StatusCode).To(Equal(http.StatusOK))
 				traceID := requestSecurityTraceID(resp)
 				accessLog := requestSecurityAccessLog(capturedRecordsForTraceID(traceID), "/api/me")
-				Expect(accessLog).To(HaveKeyWithValue("client_ip", "10.0.0.5"))
+				Expect(fact("access_log", accessLog)).To(HaveKeyWithValue("client_ip", "10.0.0.5"))
 			})
 		})
 
@@ -666,7 +666,7 @@ var _ = Describe("Request Security Context", func() {
 			records := capturedRecordsForTraceID(traceID)
 			serviceObservation, ok := requestSecurityObservationByLayer(requestObserver.Snapshot(), "service")
 			Expect(ok).To(BeTrue())
-			Expect(serviceObservation.RequestTarget).To(Equal("/oauth2/token"))
+			Expect(fact("request_target", serviceObservation.RequestTarget)).To(Equal("/oauth2/token"))
 
 			combinedObservedFields := strings.Join([]string{
 				serviceObservation.TraceID,

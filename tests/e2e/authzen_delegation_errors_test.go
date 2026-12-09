@@ -67,7 +67,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 		It("returns 401 without a bearer client assertion", example("delegation-lookup.failure.missing-assertion"), func() {
 			resp := f.EvaluateRaw("", helpers.AuthZENEvaluationBody(f.SubjectToken, authzenRepoResource, nil))
 			expectAuthZENError(resp, http.StatusUnauthorized, "unauthorized")
-			Expect(resp.Header.Get("WWW-Authenticate")).To(Equal("Bearer"))
+			Expect(fact("challenge", resp.Header.Get("WWW-Authenticate"))).To(Equal("Bearer"))
 			f.ExpectEvaluationIdentity(resp, "anonymous", "", false)
 			Expect(resp.Raw).NotTo(ContainSubstring(f.Grant.ID.String()))
 		})

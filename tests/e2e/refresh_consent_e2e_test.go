@@ -99,7 +99,7 @@ var _ = Describe("Continuing consent for local refresh", func() {
 				Expect(body["error"]).To(Equal("invalid_grant"))
 				Expect(body).NotTo(HaveKey("access_token"))
 				Expect(body).NotTo(HaveKey("refresh_token"))
-				Expect(body).To(Equal(baseline))
+				Expect(fact("refused_refresh_answer", body)).To(Equal(baseline))
 			}
 			startChain := func() {
 				old := issue()

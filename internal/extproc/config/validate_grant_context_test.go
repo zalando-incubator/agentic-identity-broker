@@ -119,7 +119,7 @@ func TestLoadFromViper_GrantContextDefaults(t *testing.T) {
 
 	cfg, err := config.LoadFromViper(v)
 	require.NoError(t, err)
-	assert.Equal(t, config.GrantContextConfig{RequestTimeout: 5 * time.Second, MaxStaleness: 60 * time.Second}, cfg.GrantContext)
+	assert.Equal(t, config.GrantContextConfig{RequestTimeout: 5 * time.Second, MaxStaleness: 60 * time.Second}, evidence.Fact(t, "grant_context", cfg.GrantContext))
 }
 
 func TestLoadWithCommand_GrantContextPrecedence(t *testing.T) {

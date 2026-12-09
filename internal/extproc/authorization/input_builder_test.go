@@ -171,7 +171,7 @@ func TestBuildOPAInputHeadersOnly_MCPShape_SessionIDOnly(t *testing.T) {
 
 	input, err := authorization.BuildOPAInputHeadersOnly("mcp", headers, testTargetServerName)
 	require.NoError(t, err)
-	assert.Equal(t, "mcp_headers_only", input["type"])
+	assert.Equal(t, "mcp_headers_only", evidence.Fact(t, "type", input["type"]))
 
 	mcp, ok := input["mcp"].(map[string]any)
 	require.True(t, ok)

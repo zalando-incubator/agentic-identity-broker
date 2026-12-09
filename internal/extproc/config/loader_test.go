@@ -471,8 +471,8 @@ func TestLoadFromViper_Defaults(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify defaults are applied
-	assert.Equal(t, "0.0.0.0", cfg.GRPC.Bind)
-	assert.Equal(t, 50051, cfg.GRPC.Port)
+	assert.Equal(t, "0.0.0.0", evidence.Fact(t, "grpc_bind", cfg.GRPC.Bind))
+	assert.Equal(t, 50051, evidence.Fact(t, "grpc_port", cfg.GRPC.Port))
 	assert.Equal(t, 100, cfg.GRPC.MaxConcurrentStreams)
 	assert.Equal(t, 5*time.Second, cfg.OAuth2.ExchangeTimeout)
 	assert.Equal(t, 5*time.Minute, cfg.Cache.DefaultTTL)

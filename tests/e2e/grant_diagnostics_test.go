@@ -842,7 +842,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		}, http.StatusCreated)
 		createdPSID, err := id.ParsePermissionSetID(createdPSBody["id"].(string))
 		Expect(err).NotTo(HaveOccurred())
-		Expect(fixture.LifecycleEvents()).To(Equal([]string{"permissionset.permission_set.created"}))
+		Expect(fact("permission_set_created_events", fixture.LifecycleEvents())).To(Equal([]string{"permissionset.permission_set.created"}))
 		createdRecord := fixture.LifecycleRecords()[0]
 		fixture.AssertAuditIdentity(createdRecord, operator, createPSTrace)
 		Expect(createdRecord["permission_set_id"]).To(Equal(createdPSID.String()))
@@ -857,7 +857,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		}, http.StatusCreated)
 		createdAgentID, err := id.ParseAgentID(createdAgentBody["id"].(string))
 		Expect(err).NotTo(HaveOccurred())
-		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.created"}))
+		Expect(fact("agent_created_events", fixture.LifecycleEvents())).To(Equal([]string{"agents.agent.created"}))
 		createdRecord = fixture.LifecycleRecords()[0]
 		fixture.AssertAuditIdentity(createdRecord, operator, createAgentTrace)
 		Expect(createdRecord["agent_id"]).To(Equal(createdAgentID.String()))
@@ -878,7 +878,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		invalidRequirements[0].RequirementType = storagedomain.RequirementType("invalid")
 		body, _ := fixture.RequestJSON(fixture.Admin, http.MethodPut, agentPath, "", agentRequest(invalidRequirements), http.StatusBadRequest)
 		Expect(body["error"]).To(Equal("invalid service requirements"))
-		Expect(fixture.LifecycleRecords()).To(BeEmpty(), "rejected definition edits must not claim success")
+		Expect(fact("records_after_rejected_edit", fixture.LifecycleRecords())).To(BeEmpty(), "rejected definition edits must not claim success")
 
 		excluded := []storagedomain.ServiceRequirement{beforeAgent.ServiceRequirements[0], beforeAgent.ServiceRequirements[2]}
 		_, excludeTrace := fixture.RequestJSON(fixture.Admin, http.MethodPut, agentPath, "", agentRequest(excluded), http.StatusOK)
@@ -949,7 +949,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		storedGrant, err := fixture.Storage.UserGrants().Get(context.Background(), grant.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(storedGrant).To(Equal(grant), "definition changes must not mutate the grant ID, inclusions, or metadata")
-		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "permissionset.permission_set.updated", "permissionset.permission_set.updated"}))
+		Expect(fact("update_events", fixture.LifecycleEvents())).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "permissionset.permission_set.updated", "permissionset.permission_set.updated"}))
 	})
 
 	// GD-S4 from specs/013-token-exchange/spec.md.
@@ -1000,7 +1000,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		psPath := "/api/permission-sets/" + fixture.PermissionSet.ID.String()
 		psTrace := fixture.Delete(fixture.Admin, psPath, http.StatusNoContent)
 		fixture.Delete(fixture.Admin, psPath, http.StatusNoContent)
-		Expect(fixture.LifecycleEvents()).To(Equal([]string{"consent.grant.revoked", "agents.agent.deleted", "permissionset.permission_set.deleted"}))
+		Expect(fact("deletion_events", fixture.LifecycleEvents())).To(Equal([]string{"consent.grant.revoked", "agents.agent.deleted", "permissionset.permission_set.deleted"}))
 		records := fixture.LifecycleRecords()
 		Expect(records[1]["agent_id"]).To(Equal(fixture.Agent.ID.String()))
 		fixture.AssertAuditIdentity(records[1], fixture.Principal.String(), agentTrace)

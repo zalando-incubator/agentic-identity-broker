@@ -72,7 +72,7 @@ func TestRun_InvalidConfigFailsBeforeTokenGrant(t *testing.T) {
 	err := run(rootCmd, nil)
 	require.ErrorContains(t, err, "configuration error")
 	require.ErrorContains(t, err, "grpc.port")
-	assert.Zero(t, requests.Load(), "invalid configuration must fail before contacting the issuer")
+	assert.Zero(t, evidence.Fact(t, "issuer_requests", requests.Load()), "invalid configuration must fail before contacting the issuer")
 }
 
 func TestRun_TokenGrantFailureStopsStartup(t *testing.T) {

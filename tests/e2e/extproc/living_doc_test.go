@@ -9,3 +9,5 @@ import (
 var _ = livingdoc.Record()
 
 func example(id string) Labels { return livingdoc.Example(id) }
+
+func fact[T any](name string, value T) T { return livingdoc.Fact(name, value) }

@@ -61,20 +61,22 @@ Content-Type: application/json
 ```
 
 The access token is a signed JWT. Its lifetime is the configured `token_ttl`, here one hour. This
-response has no refresh token. The agent can ask again with its secret at any time.
+response has [no refresh token](assert:token-issuance-and-refresh.client-credentials.issue "!('refresh_token' in response.body)").
+The agent can ask again with its secret at any time.
 
 The operator did nothing to prepare a signing key for this exchange. A broker that starts in
 `local` mode without a signing key creates one, marks it as current, and publishes its public
 half. `example:token-issuance-and-refresh.signing-keys.first-key`
 
-A wrong client secret gets `401 Unauthorized` and no token. `example:token-issuance-and-refresh.client-credentials.wrong-secret`
+A wrong client secret gets [`401`](assert:token-issuance-and-refresh.client-credentials.wrong-secret "response.status where request.path == '/oauth2/token'") Unauthorized and
+[no token](assert:token-issuance-and-refresh.client-credentials.wrong-secret "!('access_token' in response.body) where request.path == '/oauth2/token'"). `example:token-issuance-and-refresh.client-credentials.wrong-secret`
 
 ### Allowed scopes limit what the agent can ask for
 
 An agent can carry a list of allowed scopes. Suppose the administrator limits the Research
 Assistant to the scope `read`. A token request for the scope `admin` is then rejected with
-`400 Bad Request`. `example:token-issuance-and-refresh.client-credentials.scope-limit` An agent
-without such a list can request any scope, as in the examples that follow.
+[`400`](assert:token-issuance-and-refresh.client-credentials.scope-limit "response.status where request.path == '/oauth2/token'") Bad Request. `example:token-issuance-and-refresh.client-credentials.scope-limit`
+An agent without such a list can request any scope, as in the examples that follow.
 
 The same list limits an authorization request. Inside the broker, a scope outside the list is
 the error `invalid_scope`, and the request yields no code. `example:token-issuance-and-refresh.authorization-code.scope-limit`
@@ -127,7 +129,8 @@ Content-Type: application/json
 }
 ```
 
-The same flow with only the scope `read` also ends with an access token of type `Bearer`. `example:token-issuance-and-refresh.authorization-code.pkce-flow`
+The same flow with only the scope `read` also ends with an access token of type
+[`Bearer`](assert:token-issuance-and-refresh.authorization-code.pkce-flow "response.body.token_type where request.path == '/oauth2/token'"). `example:token-issuance-and-refresh.authorization-code.pkce-flow`
 
 ### The code challenge is not optional
 
@@ -140,9 +143,9 @@ also started the flow.
 Two rules at the token endpoint follow from the same reason:
 
 - A code presented with a verifier that does not fit the challenge is rejected with
-  `400 Bad Request`. `example:token-issuance-and-refresh.authorization-code.wrong-verifier`
-- A code works once. A second exchange of the same code is rejected with `400 Bad Request`, even
-  with the right verifier. `example:token-issuance-and-refresh.authorization-code.code-replay`
+  [`400`](assert:token-issuance-and-refresh.authorization-code.wrong-verifier "response.status where request.path == '/oauth2/token'") Bad Request. `example:token-issuance-and-refresh.authorization-code.wrong-verifier`
+- A code works once. A second exchange of the same code is rejected with
+  [`400`](assert:token-issuance-and-refresh.authorization-code.code-replay "response.status where last") Bad Request, even with the right verifier. `example:token-issuance-and-refresh.authorization-code.code-replay`
 
 Inside the broker, a missing code challenge is the error `invalid_request`. `example:token-issuance-and-refresh.authorization-code.pkce-required-error`
 A wrong verifier and a replayed code are both the error `invalid_grant`. `example:token-issuance-and-refresh.authorization-code.wrong-verifier-error` `example:token-issuance-and-refresh.authorization-code.code-replay-error`
@@ -176,8 +179,9 @@ oauth2_authorization_server:
 ```
 
 the access token from Alice's authorization-code flow carries the claims `pname` and `pemail`.
-Because `X-Remote-User` gives the broker only an identifier, `pname` equals her Principal and
-`pemail` is an empty string. A token that the agent later obtains with a
+Because `X-Remote-User` gives the broker only an identifier,
+[`pname` equals her Principal](assert:token-issuance-and-refresh.claims.custom "jwt(response.body.access_token).pname == jwt(response.body.access_token).sub where request.path == '/oauth2/token'") and `pemail` is
+[an empty string](assert:token-issuance-and-refresh.claims.custom "jwt(response.body.access_token).pemail == '' where request.path == '/oauth2/token'"). A token that the agent later obtains with a
 refresh token carries the same two claims. `example:token-issuance-and-refresh.claims.custom`
 
 The broker compiles the expression before it issues any token, and rejects an expression that is
@@ -193,11 +197,14 @@ token_claims_expression: '{"team": "team" in agent.labels ? agent.labels["team"]
 ```
 
 The administrator gives the Research Assistant the label `team` with the value `platform`. The
-next token from the client-credentials grant carries the claim `team` with the value `platform`.
-The administrator changes the label to `research`, and the next token says `research`. The
-administrator removes all labels, and the next token says `unassigned`. The broker reads the
-labels at each token request. The first token does not change: it still says `platform` until it
-expires. `example:token-issuance-and-refresh.claims.agent-labels`
+next token from the client-credentials grant carries the claim `team` with the value
+[`platform`](assert:token-issuance-and-refresh.claims.agent-labels "jwt(response.body.access_token).team").
+The administrator changes the label to `research`, and the next token says
+[`research`](assert:token-issuance-and-refresh.claims.agent-labels "jwt(response.body.access_token).team").
+The administrator removes all labels, and the next token says
+[`unassigned`](assert:token-issuance-and-refresh.claims.agent-labels "jwt(response.body.access_token).team").
+The broker reads the labels at each token request. The first token does not change: it still says
+[`platform`](assert:token-issuance-and-refresh.claims.agent-labels "facts.first_token_team") until it expires. `example:token-issuance-and-refresh.claims.agent-labels`
 
 `agent.labels` is always a map of strings. It is empty for an agent without labels. Keys and
 values arrive unchanged, an empty value included. The expression can return the whole map as one
@@ -227,7 +234,7 @@ Content-Type: application/json
 When the broker issues a token through [impersonation](impersonation.md), `agent.labels` holds
 the labels of the target Agent. A `labels` claim in the subject token has no effect: with the
 label `team` set to `platform` on the target and `caller-controlled` in the subject token, the
-issued token says `platform`. `example:token-issuance-and-refresh.claims.target-labels` The same is true when the subject
+issued token says [`platform`](assert:token-issuance-and-refresh.claims.target-labels "jwt(response.body.access_token).team where request.path == '/oauth2/token'"). `example:token-issuance-and-refresh.claims.target-labels` The same is true when the subject
 is the target Agent itself, `example:token-issuance-and-refresh.claims.target-labels-agent-subject` and when the rule
 accepts an unverified subject. `example:token-issuance-and-refresh.claims.target-labels-unverified`
 
@@ -237,18 +244,20 @@ Every access token carries `iss`, `sub`, `iat`, `exp`, `jti`, `scope`, and `agen
 `agent_id` is the agent's UUID. In a token from the authorization-code flow, `sub` is the user's
 Principal. `example:token-issuance-and-refresh.claims.standard-authorization-code` In a token from the client-credentials
 grant, `sub` is the agent's UUID. An expression cannot replace these claims: with `"sub"` and
-`"agent_id"` in the expression, the token still carries the agent's UUID in both. `example:token-issuance-and-refresh.claims.agent-labels`
+`"agent_id"` in the expression, the token still carries
+[the agent's UUID in both](assert:token-issuance-and-refresh.claims.agent-labels "jwt(response.body.access_token).sub == request.body.client_id && jwt(response.body.access_token).agent_id == request.body.client_id where request.path == '/oauth2/token'"). `example:token-issuance-and-refresh.claims.agent-labels`
 
 ## Staying authorized after the access token expires
 
 An access token lasts an hour. An agent that works longer needs a refresh token, and it has to
 ask for one: the broker returns a refresh token only when the authorization request includes the
 scope `offline_access`. `example:token-issuance-and-refresh.refresh.offline-access` Without that
-scope the token response has no `refresh_token` member. `example:token-issuance-and-refresh.refresh.no-offline-access`
+scope the token response has
+[no `refresh_token` member](assert:token-issuance-and-refresh.refresh.no-offline-access "!('refresh_token' in response.body) where request.path == '/oauth2/token'"). `example:token-issuance-and-refresh.refresh.no-offline-access`
 An agent that identifies itself with a client metadata document must also declare the grant type
 `refresh_token` in that document. Without it, the agent gets no refresh token, even with
 `offline_access`. `example:token-issuance-and-refresh.refresh.grant-type-not-declared` The setting `refresh_token_ttl` has
-a default of 30 days. `example:token-issuance-and-refresh.refresh.default-lifetime`
+a default of [30 days](assert:token-issuance-and-refresh.refresh.default-lifetime "facts.refresh_token_ttl == 30 * 24 * 3600 * 1000000000"). `example:token-issuance-and-refresh.refresh.default-lifetime`
 
 When the access token is about to expire, the agent trades the refresh token for a new pair.
 Alice is not involved: `example:token-issuance-and-refresh.refresh.rotation`
@@ -319,7 +328,8 @@ HTTP/1.1 204 No Content
 ```
 
 The agent still holds a refresh token that it has never used. Its next refresh fails with the same
-`invalid_grant` answer as a reused token, and the response contains no tokens. `example:token-issuance-and-refresh.consent.grant-deleted`
+[`invalid_grant`](assert:token-issuance-and-refresh.consent.grant-deleted "facts.refused_refresh_answer.error") answer as a reused token, and the response contains
+[no tokens](assert:token-issuance-and-refresh.consent.grant-deleted "!('access_token' in facts.refused_refresh_answer) && !('refresh_token' in facts.refused_refresh_answer)"). `example:token-issuance-and-refresh.consent.grant-deleted`
 The answer does not say why. An agent that receives `invalid_grant` has one way forward: start a
 new authorization-code flow, which leads Alice to the consent view.
 
@@ -327,9 +337,9 @@ The other ways in which consent can end have the same effect:
 
 | What happens | Next refresh with the old token |
 |---|---|
-| Alice's grant passes its expiry time | `invalid_grant` `example:token-issuance-and-refresh.consent.grant-expired` |
-| The administrator deletes the agent's client credentials, and the agent tries to continue without a secret | `invalid_grant` `example:token-issuance-and-refresh.consent.credentials-deleted` |
-| The administrator deletes the agent | An error and no tokens `example:token-issuance-and-refresh.consent.agent-deleted` |
+| Alice's grant passes its expiry time | [`invalid_grant`](assert:token-issuance-and-refresh.consent.grant-expired "response.body.error where last") `example:token-issuance-and-refresh.consent.grant-expired` |
+| The administrator deletes the agent's client credentials, and the agent tries to continue without a secret | [`invalid_grant`](assert:token-issuance-and-refresh.consent.credentials-deleted "response.body.error where last") `example:token-issuance-and-refresh.consent.credentials-deleted` |
+| The administrator deletes the agent | [An error](assert:token-issuance-and-refresh.consent.agent-deleted "'error' in response.body where last") and [no tokens](assert:token-issuance-and-refresh.consent.agent-deleted "!('access_token' in response.body) && !('refresh_token' in response.body) where last") `example:token-issuance-and-refresh.consent.agent-deleted` |
 
 An agent without a secret is treated the same way: when Alice deletes her grant, its refresh
 token stops working. `example:token-issuance-and-refresh.consent.public-client`
@@ -437,7 +447,7 @@ Content-Type: application/json
 }
 ```
 
-The only key that exists cannot be deleted either. The answer is also `409 Conflict`. `example:token-issuance-and-refresh.signing-keys.last-key`
+The only key that exists cannot be deleted either. The answer is also [`409`](assert:token-issuance-and-refresh.signing-keys.last-key "response.status where request.method == 'DELETE'") Conflict. `example:token-issuance-and-refresh.signing-keys.last-key`
 
 ## Not yet on this page
 

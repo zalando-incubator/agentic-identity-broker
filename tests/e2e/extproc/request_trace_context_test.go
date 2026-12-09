@@ -18,6 +18,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/helpers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/livingdoc"
 )
 
 type traceLogCapture struct {
@@ -224,9 +225,9 @@ var _ = Describe("Request Trace Context", func() {
 				return findTraceRecord(directLogs.records(), directSuccessMessage)
 			}).ShouldNot(BeNil())
 			directRecord := findTraceRecord(directLogs.records(), directSuccessMessage)
-			Expect(fieldString(directRecord, "actor")).To(Equal("anonymous"))
+			Expect(livingdoc.Fact("actor", fieldString(directRecord, "actor"))).To(Equal("anonymous"))
 			_, directHasCallingPeer := directRecord["calling_peer"]
-			Expect(directHasCallingPeer).To(BeFalse())
+			Expect(livingdoc.Fact("has_calling_peer", directHasCallingPeer)).To(BeFalse())
 
 			opaEnv, opaClient, opaConn, opaLogs := startOPATraceEnvironment()
 			defer opaConn.Close() //nolint:errcheck // test cleanup
@@ -237,9 +238,9 @@ var _ = Describe("Request Trace Context", func() {
 				return findTraceRecord(opaLogs.records(), opaSuccessMessage)
 			}).ShouldNot(BeNil())
 			opaRecord := findTraceRecord(opaLogs.records(), opaSuccessMessage)
-			Expect(fieldString(opaRecord, "actor")).To(Equal("anonymous"))
+			Expect(livingdoc.Fact("actor", fieldString(opaRecord, "actor"))).To(Equal("anonymous"))
 			_, opaHasCallingPeer := opaRecord["calling_peer"]
-			Expect(opaHasCallingPeer).To(BeFalse())
+			Expect(livingdoc.Fact("has_calling_peer", opaHasCallingPeer)).To(BeFalse())
 		})
 	})
 })

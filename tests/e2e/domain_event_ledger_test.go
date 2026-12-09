@@ -133,7 +133,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 		It("stores exactly one consent.grant.revoked event with request and resource identities", example("observability-and-audit.ledger.revocation-stored"), func(ctx SpecContext) {
 			traceID := revoke(http.StatusNoContent)
 			events := helpers.CommittedDomainEvents(db)
-			Expect(events).To(HaveLen(1))
+			Expect(fact("stored_events", events)).To(HaveLen(1))
 			Expect(events).To(matchers.HaveDomainEvent("consent.grant.revoked", fixtures.DefaultPrincipal().String()))
 			Expect(events[0].ID).NotTo(BeZero())
 			Expect(events[0].OccurredAt).NotTo(BeZero())
@@ -204,7 +204,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 			traceID := revoke(http.StatusInternalServerError)
 			finished := time.Now()
 			events := helpers.CommittedDomainEvents(db)
-			Expect(events).To(HaveLen(1))
+			Expect(fact("stored_events", events)).To(HaveLen(1))
 			Expect(events).To(matchers.HaveDomainEvent("consent.grant.revoked", fixtures.DefaultPrincipal().String()))
 			Expect(events[0].Actor).To(HaveValue(Equal(fixtures.DefaultPrincipal().String())))
 			Expect(events[0].TraceID).To(Equal(traceID))
@@ -283,7 +283,7 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 			before := helpers.DomainEventCounterValues(reader)["domain_events/domain_events.write_failures"]
 			traceID := revoke(http.StatusNoContent)
 			Expect(helpers.CommittedDomainEvents(db)).To(BeEmpty())
-			Expect(helpers.DomainEventCounterValues(reader)["domain_events/domain_events.write_failures"] - before).To(Equal(float64(1)))
+			Expect(fact("write_failures_added", helpers.DomainEventCounterValues(reader)["domain_events/domain_events.write_failures"]-before)).To(Equal(float64(1)))
 			var metrics metricdata.ResourceMetrics
 			Expect(reader.Collect(context.Background(), &metrics)).To(Succeed())
 			var unknownFailures int64
@@ -316,14 +316,14 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 				}
 			}
 			Expect(unknownFailures).To(Equal(int64(1)), "the rejected insert must use the unknown failure series")
-			Expect(failedDurations).To(Equal(uint64(1)), "the rejected insert must record one failed duration")
+			Expect(fact("failed_duration_measurements", failedDurations)).To(Equal(uint64(1)), "the rejected insert must record one failed duration")
 			audit := proactiveEvents(logs, "consent.grant.revoked")
 			failed := proactiveEvents(logs, "domain_event.ledger.write_failed")
 			Expect(audit).To(HaveLen(1))
 			Expect(failed).To(HaveLen(1))
 			Expect(audit[0]).To(HaveKeyWithValue("trace_id", traceID))
 			Expect(failed[0]).To(HaveKeyWithValue("trace_id", traceID))
-			Expect(failed[0]).To(HaveKeyWithValue("level", "ERROR"))
+			Expect(fact("failure_record", failed[0])).To(HaveKeyWithValue("level", "ERROR"))
 			Expect(failed[0]).To(HaveKeyWithValue("failed_event", "consent.grant.revoked"))
 			Expect(failed[0]).To(HaveKeyWithValue("error_kind", "unknown"))
 		})

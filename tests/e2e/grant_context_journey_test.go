@@ -449,7 +449,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 				headersResp, bodyResp = extprochelpers.SendHeadersAndBody(context.Background(), mismatch.journey.client,
 					mismatch.journey.request(http.MethodPost, false, authzenRepoResource, nil), toolBody)
 				status, responseBody := immediateJSON(headersResp)
-				Expect(status).To(Equal(uint32(http.StatusServiceUnavailable)), mismatch.field)
+				Expect(fact("mismatch_status", status)).To(Equal(uint32(http.StatusServiceUnavailable)), mismatch.field)
 				Expect(responseBody).To(Equal(map[string]string{"error": "service_unavailable", "error_description": "exchange result binding unavailable"}), mismatch.field)
 				Expect(extprochelpers.ExtractMutatedAuthorizationHeader(headersResp)).To(BeEmpty(), mismatch.field)
 				Expect(bodyResp).To(BeNil(), "an exchange %s mismatch must fail before body policy or approval", mismatch.field)
@@ -542,7 +542,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 
 				_, bodyResp := withoutReaderCanonicalID.BodyCall(authzenRepoResource)
 				status, body := immediateJSON(bodyResp)
-				Expect(status).To(Equal(uint32(http.StatusForbidden)), "the policy keys on canonical IDs, not UUIDs")
+				Expect(fact("status_without_canonical_id", status)).To(Equal(uint32(http.StatusForbidden)), "the policy keys on canonical IDs, not UUIDs")
 				Expect(body["error_description"]).To(ContainSubstring("delegation does not cover repo-api"))
 			})
 		})
@@ -551,10 +551,10 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 		It("denies a header-only request by policy without calling exchange", example("delegation-lookup.resolver.policy-denies"), func() {
 			resp := j.HeaderOnly(authzenRepoResource, map[string]string{"x-policy-deny": "true"})
 			status, body := immediateJSON(resp)
-			Expect(status).To(Equal(uint32(http.StatusForbidden)))
+			Expect(fact("status", status)).To(Equal(uint32(http.StatusForbidden)))
 			Expect(body["error_description"]).To(ContainSubstring("header requested a policy denial"))
 			Expect(j.broker.EvaluationCount()).To(Equal(1))
-			Expect(j.broker.ExchangeCount()).To(BeZero(), "no exchange after a policy denial")
+			Expect(fact("exchange_count", j.broker.ExchangeCount())).To(BeZero(), "no exchange after a policy denial")
 		})
 	})
 
@@ -920,7 +920,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 			Expect(forwarded(j.BodyCall(authzenRepoResource))).To(BeTrue())
 			Expect(j.broker.EvaluationCount()).To(Equal(1))
 			Expect(pdp.advertised.Load()).To(Equal(int32(1)), "evaluation uses the advertised endpoint")
-			Expect(pdp.defaultPath.Load()).To(BeZero(), "evaluation never falls back to the default path")
+			Expect(fact("default_path_evaluations", pdp.defaultPath.Load())).To(BeZero(), "evaluation never falls back to the default path")
 		})
 	})
 })

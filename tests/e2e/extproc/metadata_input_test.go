@@ -15,6 +15,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/helpers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/livingdoc"
 )
 
 const (
@@ -121,7 +122,7 @@ var _ = Describe("ExtProc Metadata Input", func() {
 			Expect(resp).To(helpers.HaveImmediateResponseWithStatus(http.StatusInternalServerError))
 			Expect(helpers.ExtractImmediateResponseBody(resp)).To(Equal(`{"error":"token_exchange_failed","error_description":"token exchange request failed"}`))
 			Expect(immediateResponseContentType(resp)).To(Equal("application/json"))
-			Expect(helpers.ExtractMutatedAuthorizationHeader(resp)).To(BeEmpty())
+			Expect(livingdoc.Fact("authorization_header", helpers.ExtractMutatedAuthorizationHeader(resp))).To(BeEmpty())
 		})
 
 		// 043-extproc-metadata-input: US1-S4 — specs/043-extproc-metadata-input/spec.md
@@ -256,7 +257,7 @@ var _ = Describe("ExtProc Metadata Input", func() {
 			resp := helpers.SendRequestHeaders(context.Background(), client, rawAttributeRequest().Build())
 
 			expectMetadataRejection(resp, invalidSubjectTokenResponse)
-			Expect(env.MockTokenExchange.CallCount()).To(Equal(0))
+			Expect(livingdoc.Fact("broker_calls", env.MockTokenExchange.CallCount())).To(Equal(0))
 		})
 	})
 

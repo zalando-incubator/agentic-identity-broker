@@ -110,7 +110,7 @@ var _ = Describe("Agent label token claims", func() {
 					firstToken = token
 				}
 			}
-			Expect(decodeJWTClaims(firstToken)["team"]).To(Equal("platform"))
+			Expect(fact("first_token_team", decodeJWTClaims(firstToken)["team"])).To(Equal("platform"))
 		})
 	})
 	Context("when team is required", func() {

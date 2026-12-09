@@ -30,6 +30,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/helpers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/livingdoc"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"google.golang.org/grpc"
 )
@@ -191,7 +192,7 @@ var _ = Describe("ExtProc Token Exchange", func() {
 
 			// Then: Token exchange endpoint is NOT called again (cache hit)
 			secondCallCount := env.MockTokenExchange.CallCount()
-			Expect(secondCallCount).To(Equal(1),
+			Expect(livingdoc.Fact("broker_calls", secondCallCount)).To(Equal(1),
 				"cache hit should not trigger a new token exchange call")
 
 			// The cached token is returned
@@ -374,7 +375,7 @@ var _ = Describe("ExtProc Token Exchange", func() {
 			// Second request should use cache (proving default TTL was applied, not zero TTL)
 			resp2 := helpers.SendRequestHeaders(context.Background(), client, req)
 			Expect(resp2).NotTo(BeNil())
-			Expect(env.MockTokenExchange.CallCount()).To(Equal(1),
+			Expect(livingdoc.Fact("broker_calls", env.MockTokenExchange.CallCount())).To(Equal(1),
 				"token without expiry should use default_ttl and be cached for subsequent requests")
 		})
 	})
@@ -486,7 +487,7 @@ var _ = Describe("ExtProc Token Exchange", func() {
 
 				resp0 := helpers.SendRequestHeaders(context.Background(), client, req)
 				Expect(resp0).NotTo(BeNil())
-				Expect(env.MockTokenExchange.CallCount()).To(Equal(1))
+				Expect(livingdoc.Fact("broker_calls_before", env.MockTokenExchange.CallCount())).To(Equal(1))
 
 				// Wait for cache expiry
 				time.Sleep(fixtures.ShortTTL + 50*time.Millisecond)
@@ -528,7 +529,7 @@ var _ = Describe("ExtProc Token Exchange", func() {
 				}
 
 				// Only ONE additional token exchange call should have been made.
-				Expect(env.MockTokenExchange.CallCount()).To(Equal(2),
+				Expect(livingdoc.Fact("broker_calls_after", env.MockTokenExchange.CallCount())).To(Equal(2),
 					"singleflight should deduplicate concurrent token exchange refreshes to exactly one call")
 			})
 		})

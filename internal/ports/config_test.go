@@ -553,7 +553,7 @@ func TestOAuth2AuthServerConfig_Resolve(t *testing.T) {
 		require.NoError(t, err)
 		l := result.(*LocalOAuth2Config)
 		assert.Equal(t, time.Hour, l.TokenTTL, "default local token TTL must be 1h")
-		assert.Equal(t, 30*24*time.Hour, l.RefreshTokenTTL, "default local refresh token TTL must be 30d")
+		assert.Equal(t, 30*24*time.Hour, evidence.Fact(t, "refresh_token_ttl", l.RefreshTokenTTL), "default local refresh token TTL must be 30d")
 		assert.Equal(t, DefaultSigningKeyBootstrapTimeout, l.SigningKeys.BootstrapTimeout)
 		assert.Equal(t, []string{"code"}, l.SupportedResponseTypes)
 		assert.Equal(t, []string{"authorization_code", "client_credentials", "refresh_token"}, l.SupportedGrantTypes)

@@ -512,7 +512,7 @@ func TestOPAAuthorizer_UndefinedResult_Deny(t *testing.T) {
 
 	decision, err := auth.Evaluate(context.Background(), testInput("unknown"))
 	require.NoError(t, err)
-	assert.Equal(t, "deny", decision.Action)
+	assert.Equal(t, "deny", evidence.Fact(t, "action", decision.Action))
 }
 
 func TestOPAAuthorizer_UndefinedResult_DeniesEvenWhenConfiguredAllowDefaultInPathMode(t *testing.T) {
@@ -592,7 +592,7 @@ func TestOPAAuthorizer_CIBARequiredIsDeniedAndWarned(t *testing.T) {
 	decision, err := auth.Evaluate(context.Background(), testInput("unknown"))
 	require.NoError(t, err)
 	assert.Equal(t, authorization.ActionDeny, decision.Action)
-	assert.Equal(t, []string{"ciba_required is not yet supported"}, decision.Reasons)
+	assert.Equal(t, []string{"ciba_required is not yet supported"}, evidence.Fact(t, "reasons", decision.Reasons))
 	assert.Contains(t, logBuf.String(), "unsupported opa action")
 	assert.Contains(t, logBuf.String(), authorization.ActionCIBARequired)
 }

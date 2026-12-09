@@ -203,7 +203,7 @@ var _ = Describe("ExtProc Approval Cache Sync", func() {
 
 		_, response := sendApprovalToolCall(env, "create_issue", "agent-session")
 		Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusOK)))
-		Expect(broker.CreateCount()).To(Equal(1))
+		Expect(fact("approvals_created", broker.CreateCount())).To(Equal(1))
 	})
 
 	// US3-S1 and SC-005 from specs/026-extproc-approval-sync/spec.md.
@@ -370,7 +370,7 @@ var _ = Describe("ExtProc Approval Cache Sync", func() {
 		defer stop()
 
 		_, response := sendApprovalToolCall(env, "create_issue", "agent-session")
-		Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusForbidden)))
+		Expect(fact("status", helpers.ExtractImmediateResponseStatus(response))).To(Equal(uint32(http.StatusForbidden)))
 		Expect(helpers.ExtractImmediateResponseBody(response)).To(ContainSubstring("approval could not be initiated"))
 	})
 
@@ -407,9 +407,9 @@ var _ = Describe("ExtProc Approval Cache Sync", func() {
 		defer conn.Close() //nolint:errcheck // test cleanup
 		_, response := helpers.SendHeadersAndBody(context.Background(), client, approvalRequest().BuildWithMetadata(), body)
 
-		Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusForbidden)))
+		Expect(fact("status", helpers.ExtractImmediateResponseStatus(response))).To(Equal(uint32(http.StatusForbidden)))
 		Expect(helpers.ExtractImmediateResponseBody(response)).To(ContainSubstring("standalone"))
-		Expect(broker.CreateCount()).To(Equal(0))
+		Expect(fact("approvals_created", broker.CreateCount())).To(Equal(0))
 	})
 
 	// Edge case from specs/026-extproc-approval-sync/spec.md.
@@ -418,8 +418,8 @@ var _ = Describe("ExtProc Approval Cache Sync", func() {
 		defer stop()
 
 		_, response := sendApprovalToolCall(env, "elevated_action", "agent-session")
-		Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusForbidden)))
-		Expect(broker.CreateCount()).To(Equal(0))
+		Expect(fact("status", helpers.ExtractImmediateResponseStatus(response))).To(Equal(uint32(http.StatusForbidden)))
+		Expect(fact("approvals_created", broker.CreateCount())).To(Equal(0))
 	})
 
 	// Edge case from specs/026-extproc-approval-sync/spec.md.

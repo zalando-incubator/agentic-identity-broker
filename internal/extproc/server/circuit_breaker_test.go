@@ -410,11 +410,11 @@ func TestServer_Process_CircuitOpen_Returns503(t *testing.T) {
 	immResp, ok := resp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	require.True(t, ok, "circuit open must produce an ImmediateResponse")
 	assert.Equal(t, int32(httpv3.StatusCode_ServiceUnavailable),
-		int32(immResp.ImmediateResponse.Status.Code),
+		evidence.Fact(t, "status", int32(immResp.ImmediateResponse.Status.Code)),
 		"circuit open must return HTTP 503")
 	assert.Equal(t, `{"error":"service_unavailable","error_description":"circuit breaker is open"}`, string(immResp.ImmediateResponse.Body))
 	assert.Equal(t, "application/json", headerMutationValue(immResp.ImmediateResponse.Headers, "content-type"))
-	assert.Empty(t, headerMutationValue(immResp.ImmediateResponse.Headers, "authorization"), "open circuit must not mutate authorization")
+	assert.Empty(t, evidence.Fact(t, "authorization_header", headerMutationValue(immResp.ImmediateResponse.Headers, "authorization")), "open circuit must not mutate authorization")
 	assert.Empty(t, headerMutationValue(immResp.ImmediateResponse.Headers, "www-authenticate"))
 }
 

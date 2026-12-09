@@ -577,7 +577,7 @@ var _ = Describe("Tool Approval API", func() {
 			client := &http.Client{Timeout: 5 * time.Second}
 			resp, err = client.Do(req)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(resp.StatusCode).To(Equal(http.StatusNotModified))
+			Expect(fact("status", resp.StatusCode)).To(Equal(http.StatusNotModified))
 		})
 
 		// Scenario US4-S3: Wake on approval state change

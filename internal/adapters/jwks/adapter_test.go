@@ -347,7 +347,7 @@ func TestGetKeySet_RecordsSpanErrorOnFailure(t *testing.T) {
 
 	span := findSpanByName(spanRecorder.Ended(), "jwks.fetch")
 	require.NotNil(t, span)
-	assert.Equal(t, codes.Error, span.Status().Code)
+	assert.Equal(t, codes.Error, evidence.Fact(t, "span_status", span.Status().Code))
 	assert.Empty(t, span.Events(), "raw JWKS errors must not become exception events")
 	var kind string
 	for _, attr := range span.Attributes() {
@@ -355,7 +355,7 @@ func TestGetKeySet_RecordsSpanErrorOnFailure(t *testing.T) {
 			kind = attr.Value.AsString()
 		}
 	}
-	assert.Equal(t, "jwks_unavailable", kind)
+	assert.Equal(t, "jwks_unavailable", evidence.Fact(t, "error_type", kind))
 }
 
 // TestGetKeySet_ContextCancelled tests cancellation handling

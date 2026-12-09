@@ -110,7 +110,7 @@ var _ = Describe("Incremental Service Authorization Gateway Challenge", func() {
 			Expect(err).NotTo(HaveOccurred())
 			returned := journey.follow(recoveryURL.RequestURI())
 			returned = journey.followCallback(returned)
-			Expect(returned.Path).To(Equal("/sessions/github"))
+			Expect(fact("return_path", returned.Path)).To(Equal("/sessions/github"))
 			// ExtProc's existing re-authentication cooldown (ADR 012) bounds how soon a retry reaches the broker.
 			var bodyResponse *extprocv3.ProcessingResponse
 			Eventually(func() string {
