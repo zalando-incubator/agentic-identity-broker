@@ -436,7 +436,7 @@ func expectAuthZENErrorExample(resp *helpers.AuthZENResponse, status int, code s
 // status and the decision as facts.
 func permitContextExample(resp *helpers.AuthZENResponse) map[string]any {
 	Expect(fact("permit_status", resp.StatusCode)).To(Equal(http.StatusOK), resp.Raw)
-	Expect(fact("permit_decision", resp.Body["decision"])).To(Equal(true), resp.Raw)
+	Expect(fact("permit_decision", resp.Body["decision"])).To(BeTrue(), resp.Raw)
 	return resp.Body["context"].(map[string]any)
 }
 
