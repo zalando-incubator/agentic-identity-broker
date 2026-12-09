@@ -8,7 +8,7 @@ If the access token has expired, the exchange waits for an on-demand refresh bef
 
 A sweep selects all sessions due within the lookahead window, including sessions with active exchanges. It also reaches inactive sessions that do not trigger background refresh. Sessions without a recorded access-token expiry are not included.
 
-A session whose access token lived shorter than the lookahead, from its last refresh to its expiry, would be due again on every run, and a refresh would not keep it valid until the next one. The sweep refreshes such a session only when its last refresh is older than its share of `token_refresh.sweep.keep_alive_interval` (default `24h`). Each session's share lies between half and the full interval and is fixed by its ID, so sessions refreshed in one run come due in different runs. This keeps the refresh token in use; exchanges refresh the access token when they need it. The broker itself does not schedule sweeps. Run them on demand, enable the [chart-managed schedule](#use-the-chart-managed-schedule), or schedule them with another external job.
+A session whose access token lived shorter than the lookahead, from its last refresh to its expiry, would be due again on every run, whether or not a refresh keeps it valid until the next one. The sweep refreshes such a session only when its last refresh is older than its share of `token_refresh.sweep.keep_alive_interval` (default `24h`). Each session's share lies between half and the full interval and is fixed by its ID, so sessions refreshed in one run come due in different runs. This keeps the refresh token in use; exchanges refresh the access token when they need it. The broker itself does not schedule sweeps. Run them on demand, enable the [chart-managed schedule](#use-the-chart-managed-schedule), or schedule them with another external job.
 
 ## Before you run a sweep
 
@@ -69,7 +69,7 @@ If you get `403`, check the proxy URL, Host header, and browser origin. If you g
 Choose the schedule and lookahead together:
 
 - The lookahead must cover the schedule interval plus a margin for one missed or late run. Otherwise, inactive sessions can expire between runs and wait for an on-demand refresh.
-- Access tokens that live shorter than the lookahead are refreshed once per keep-alive interval instead of on every run. Set `token_refresh.sweep.keep_alive_interval`, plus one schedule interval, below the shortest time after which your providers expire an unused refresh token.
+- Access tokens that live shorter than the lookahead are refreshed once per keep-alive interval instead of on every run. Set `token_refresh.sweep.keep_alive_interval`, plus one schedule interval and a margin for missed or late runs, below the shortest time after which your providers expire an unused refresh token.
 
 For example, an hourly schedule with a two-hour lookahead (`PT2H`) keeps access tokens valid for more than two hours fresh between runs. Sessions with tokens shorter than two hours, such as one-hour tokens, are refreshed by the exchanges that use them and otherwise about every 12 to 24 hours. Allow for provider latency and the number of sessions due when you set timeouts, and keep the Job deadline above the request timeout.
 
@@ -197,8 +197,9 @@ max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"}
 max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"})
   - max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"} offset 1d) > 0
 
-# No completed real sweep in three hours (hourly schedule)
-sum(increase(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) == 0
+# No completed real sweep in three hours (hourly schedule). `or vector(0)` also fires
+# when no completed run was ever recorded.
+(sum(increase(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) or vector(0)) == 0
 
 # Health gauge missing for fifteen minutes although it reported sessions before
 absent_over_time(oauth2session_sessions[15m])

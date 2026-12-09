@@ -20,8 +20,8 @@ type SessionExpiryCursor struct {
 //
 // A session is selected when its access token expires at or before Threshold. A session whose
 // stored access token lived shorter than Lookahead (from UpdatedAt, the time of its last token
-// write, to its expiry) expires inside every run's window, so refreshing it on every run does
-// not keep it valid. Such a session is selected only when its last token write is at least its
+// write, to its expiry) expires inside every run's window, so every run would refresh it again.
+// Such a session is selected only when its last token write is at least its
 // keep-alive interval before Now. That interval lies between half of KeepAlive and KeepAlive,
 // fixed by the last byte of the session ID, so sessions refreshed in the same run come due in
 // different runs.

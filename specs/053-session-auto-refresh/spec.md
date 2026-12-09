@@ -32,13 +32,13 @@
 
 ### Session 2026-12-07
 
-- Q: Should every run keep refreshing sessions whose access tokens live shorter than the lookahead? → A: No. Such a token expires long before the next run, so the refresh keeps it valid for only part of the interval. With many such sessions and a slow provider, these refreshes take up whole runs, which then exceed the request timeout. The sweep refreshes such a session only once per keep-alive interval, `token_refresh.sweep.keep_alive_interval` (default `24h`), to keep its refresh token in use. Each session's interval lies between half and the full value, fixed by its ID, so sessions refreshed in one run come due in different runs. Exchanges refresh these access tokens on demand. The selection rule is in [029-proactive-token-refresh](../029-proactive-token-refresh/spec.md) (User Story 3, FR-015) and [20261207-224043-session-sweep-keep-alive](../../adrs/20261207-224043-session-sweep-keep-alive.md).
+- Q: Should every run keep refreshing sessions whose access tokens live shorter than the lookahead? → A: No. Such a token is due again on every run, and when it lives shorter than the schedule interval, the refresh keeps it valid for only part of that interval. With many such sessions and a slow provider, these refreshes take up whole runs, which then exceed the request timeout. The sweep refreshes such a session only once per keep-alive interval, `token_refresh.sweep.keep_alive_interval` (default `24h`), to keep its refresh token in use. Each session's interval lies between half and the full value, fixed by its ID, so sessions refreshed in one run come due in different runs. Exchanges refresh these access tokens on demand. The selection rule is in [029-proactive-token-refresh](../029-proactive-token-refresh/spec.md) (User Story 3, FR-015) and [20261207-224043-session-sweep-keep-alive](../../adrs/20261207-224043-session-sweep-keep-alive.md).
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Scheduled Session Sweep From the Chart (Priority: P1)
 
-An operator deploying the broker with the Helm chart enables the scheduled session sweep. Every hour the chart-managed CronJob calls the existing administrative sweep. Each run refreshes every stored third-party session whose access token expires before the next run plus a margin, including sessions of users who have not been active. A session whose access tokens live shorter than that margin is refreshed only once per keep-alive interval, because a refresh would not keep it valid until the next run. The operator chooses where the request goes and which credentials it carries, and the chart supplies the schedule, request, and hardened pod. An operator who does not run Helm can render the same manifest with `helm template` and apply it.
+An operator deploying the broker with the Helm chart enables the scheduled session sweep. Every hour the chart-managed CronJob calls the existing administrative sweep. Each run refreshes every stored third-party session whose access token expires before the next run plus a margin, including sessions of users who have not been active. A session whose access tokens live shorter than that margin is refreshed only once per keep-alive interval, because it would be due again on every run. The operator chooses where the request goes and which credentials it carries, and the chart supplies the schedule, request, and hardened pod. An operator who does not run Helm can render the same manifest with `helm template` and apply it.
 
 **Why this priority**: This is the acceptance criterion the feature exists for. Without a schedule, sessions of inactive users expire silently and their next agent call fails until the user reconnects.
 
@@ -330,8 +330,9 @@ max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"}
 max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"})
   - max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"} offset 1d) > 0
 
-# No completed real sweep in three hours (hourly schedule)
-sum(increase(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) == 0
+# No completed real sweep in three hours (hourly schedule). `or vector(0)` also fires
+# when no completed run was ever recorded.
+(sum(increase(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) or vector(0)) == 0
 
 # Health gauge missing for fifteen minutes although it reported sessions before
 absent_over_time(oauth2session_sessions[15m])

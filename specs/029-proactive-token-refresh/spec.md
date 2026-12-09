@@ -17,7 +17,7 @@
 
 ### Session 2026-12-07
 
-- Q: Should the sweep refresh a session whose access tokens live shorter than the lookahead on every run? → A: No ([#626](https://github.com/zalando-incubator/agentic-identity-broker/issues/626)). Such a token is due again on every run, and the refresh does not keep it valid until the next run. The sweep refreshes such a session only when its last token write is older than its keep-alive interval. The interval lies between half and the full `token_refresh.sweep.keep_alive_interval` (default `24h`), fixed by the last byte of the session ID, so sessions refreshed in one run come due in different runs. This keeps the refresh token in use; exchanges refresh the access token on demand (FR-004). The lifetime is measured from the session's `updated_at`, so no migration is needed. See [20261207-224043-session-sweep-keep-alive](../../adrs/20261207-224043-session-sweep-keep-alive.md).
+- Q: Should the sweep refresh a session whose access tokens live shorter than the lookahead on every run? → A: No ([#626](https://github.com/zalando-incubator/agentic-identity-broker/issues/626)). Such a token is due again on every run, and unless it outlives the schedule interval, the refresh does not keep it valid until the next run. The sweep refreshes such a session only when its last token write is older than its keep-alive interval. The interval lies between half and the full `token_refresh.sweep.keep_alive_interval` (default `24h`), fixed by the last byte of the session ID, so sessions refreshed in one run come due in different runs. This keeps the refresh token in use; exchanges refresh the access token on demand (FR-004). The lifetime is measured from the session's `updated_at`, so no migration is needed. See [20261207-224043-session-sweep-keep-alive](../../adrs/20261207-224043-session-sweep-keep-alive.md).
 - Q: Should the cutoff be a separate lifetime setting? → A: No. The lookahead already marks the tokens that every run would refresh again. With an hourly schedule and a two-hour lookahead, providers with one-hour tokens also move to the keep-alive interval; the first exchange after an idle period waits for one refresh.
 - Q: Should the keep-alive interval be set per service or in the request? → A: Neither. One broker setting covers the known refresh-token idle limits and needs no Admin API change.
 
@@ -63,7 +63,7 @@ An operator (or a Kubernetes CronJob acting on behalf of operations) calls an ad
 
 The broker does not schedule sweeps or use a distributed lock. An operator schedules the endpoint. A row lock and a re-check of the latest session serialize concurrent refreshes across replicas. Refresh paths update existing rows only.
 
-A session whose access token lived shorter than the lookahead expires inside every run's window, so refreshing it on every run would not keep it valid. The sweep refreshes such a session once per keep-alive interval, which keeps its refresh token in use.
+A session whose access token lived shorter than the lookahead expires inside every run's window, so every run would refresh it again. The sweep refreshes such a session once per keep-alive interval, which keeps its refresh token in use.
 
 **Why this priority**: This covers the inactive session population that Story 1 and 2 cannot reach (no agent is actively requesting tokens for those users). It requires an admin API addition, which has higher coordination cost (API-first requirement) and more operational setup.
 

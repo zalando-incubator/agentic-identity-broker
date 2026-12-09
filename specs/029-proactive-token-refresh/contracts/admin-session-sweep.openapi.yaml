@@ -37,8 +37,8 @@ paths:
         count. A session whose access token lived shorter than `lookahead_duration`, from its last
         refresh to its expiry, is a candidate only when that refresh is older than its keep-alive
         interval: between half and the full `token_refresh.sweep.keep_alive_interval` (default 24
-        hours), fixed by the session ID. Refreshing it on every sweep would not keep it valid
-        until the next one.
+        hours), fixed by the session ID. Such a session would otherwise be due again on every
+        sweep.
 
         **Processing**: Candidates are read in pages of `page_size` and refreshed one at a time
         using each session's stored refresh token. Newly issued tokens are encrypted before they

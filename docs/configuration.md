@@ -864,7 +864,7 @@ The source order is CLI flags > environment variables > YAML file > defaults. Th
 
 Set `lookahead_duration` to less than the shortest access-token lifetime that your providers issue. Otherwise, every token exchange can submit a refresh while the token remains valid.
 
-A session whose access token lived shorter than the sweep's lookahead, from its last refresh to its expiry, expires inside every sweep window. The sweep refreshes such a session only when its last refresh is older than its share of `sweep.keep_alive_interval`: between half and the full interval, fixed by the session ID, so sessions refreshed together come due in different runs. This keeps its refresh token in use. Exchanges refresh its access token when they need it. Set the interval, plus one sweep schedule period, below the shortest time after which your providers expire an unused refresh token.
+A session whose access token lived shorter than the sweep's lookahead, from its last refresh to its expiry, expires inside every sweep window. The sweep refreshes such a session only when its last refresh is older than its share of `sweep.keep_alive_interval`: between half and the full interval, fixed by the session ID, so sessions refreshed together come due in different runs. This keeps its refresh token in use. Exchanges refresh its access token when they need it. Set the interval, plus one sweep schedule period and a margin for missed or late runs, below the shortest time after which your providers expire an unused refresh token.
 
 Keep `background_workers` between 1 and 20 per replica. If all background slots are busy, the broker drops new submissions for other sessions and still returns the valid token.
 
