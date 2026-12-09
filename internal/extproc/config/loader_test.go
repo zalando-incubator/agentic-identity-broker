@@ -442,7 +442,10 @@ func TestValidate(t *testing.T) {
 
 			if tt.wantErr {
 				require.Error(t, err, "expected validation error")
-				if tt.errContains != "" {
+				if tt.name == "rule8: http token_endpoint rejected when allow_http is false" {
+					assert.Contains(t, evidence.Fact(t, "http_token_endpoint_error", err.Error()), tt.errContains,
+						"error message should reference the invalid field")
+				} else if tt.errContains != "" {
 					assert.Contains(t, err.Error(), tt.errContains,
 						"error message should reference the invalid field")
 				}

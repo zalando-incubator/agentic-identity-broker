@@ -206,10 +206,10 @@ cache:
 Suppose a token with a 60-second lifetime is in the cache and the broker starts to answer 503.
 After the 50 seconds of normal cache use, each request asks the broker again. While the broker
 keeps failing, the request continues with the old token. Five seconds after the reported expiry,
-the fallback ends and the failure reaches the caller. `example:gateway-token-exchange.cache.outage-fallback`
+the fallback ends and [the failure reaches the caller](assert:gateway-token-exchange.cache.outage-fallback "facts.failure_status == 503"). `example:gateway-token-exchange.cache.outage-fallback`
 
 The fallback is for outages only. When the broker answers the renewal with a clear refusal such
-as `403 access_denied`, the old token is not used and the request fails. `example:gateway-token-exchange.cache.rejection-not-masked`
+as [`403`](assert:gateway-token-exchange.cache.rejection-not-masked "facts.propagated_status") `access_denied`, the old token is not used and the request fails. `example:gateway-token-exchange.cache.rejection-not-masked`
 
 ## The circuit breaker
 
@@ -302,14 +302,14 @@ nothing else: the status, the other attributes, and the body stay the same. `exa
 
 The order of the attributes is fixed. The header has a `scope` only when the broker's value is
 exactly one absolute HTTP or HTTPS URL without a quote. Two scopes, a relative path, or a URN
-give the challenge without `scope`. `example:gateway-token-exchange.reauth.challenge-attributes`
+give [the challenge without `scope`](assert:gateway-token-exchange.reauth.challenge-attributes "!facts.challenge_two_scopes.contains(', scope=')"). `example:gateway-token-exchange.reauth.challenge-attributes`
 
 The first scenario sends an A2A call and the scenarios with a real broker send an MCP tool call.
 The challenge does not depend on the protocol of the request.
 
 The header carries only text that is safe in a quoted header value. A description that is empty
-or that has a quote, a backslash, a line break, or a non-ASCII character is left out of the
-header. A link with a space or a quote is left out too. The other attribute stays. `example:gateway-token-exchange.reauth.header-safe-attributes`
+or that has a quote, a backslash, a line break, or a non-ASCII character is
+[left out of the header](assert:gateway-token-exchange.reauth.header-safe-attributes "!facts.challenge_quote_in_description.contains('error_description')"). A link with a space or a quote is [left out too](assert:gateway-token-exchange.reauth.header-safe-attributes "!facts.challenge_space_in_uri.contains('error_uri')"). The other attribute stays. `example:gateway-token-exchange.reauth.header-safe-attributes`
 
 The ExtProc service does not repeat a refused exchange at once. For a short time, more requests
 with the same subject token and resource get the same refusal and the same recovery link, and
@@ -336,7 +336,7 @@ uses the defaults that the illustrations on this page show, and it listens on [`
 The service checks its configuration first. An invalid value, such as port 0, stops the start
 with an error that names the setting, and [the issuer receives no request](assert:gateway-token-exchange.startup.invalid-configuration "facts.issuer_requests == 0"). `example:gateway-token-exchange.startup.invalid-configuration`
 Each rule names its setting in the error. One rule protects the credentials in transit: the token
-endpoint and the issuer must be HTTPS URLs unless `oauth2.tls.allow_http` is true. `example:gateway-token-exchange.startup.validation-rules`
+endpoint and the issuer [must be HTTPS URLs](assert:gateway-token-exchange.startup.validation-rules "facts.http_token_endpoint_error.contains('oauth2.token_endpoint')") unless `oauth2.tls.allow_http` is true. `example:gateway-token-exchange.startup.validation-rules`
 
 The service then obtains its client assertion. When the issuer answers with an error, the service
 does not start and does not open its gRPC port. `example:gateway-token-exchange.startup.token-grant-failure`

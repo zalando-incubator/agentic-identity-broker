@@ -69,7 +69,14 @@ func TestInsufficientScopeChallenge(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, insufficientScopeChallenge(tt.description, tt.errorURI))
+			switch tt.name {
+			case "quote in description":
+				assert.Equal(t, tt.want, evidence.Fact(t, "challenge_quote_in_description", insufficientScopeChallenge(tt.description, tt.errorURI)))
+			case "space in URI":
+				assert.Equal(t, tt.want, evidence.Fact(t, "challenge_space_in_uri", insufficientScopeChallenge(tt.description, tt.errorURI)))
+			default:
+				assert.Equal(t, tt.want, insufficientScopeChallenge(tt.description, tt.errorURI))
+			}
 		})
 	}
 }
@@ -100,7 +107,11 @@ func TestServiceScopeChallengeAttributes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, serviceScopeChallenge(description, errorURI, tt.scope, tt.metadata))
+			if tt.name == "two scope tokens" {
+				assert.Equal(t, tt.want, evidence.Fact(t, "challenge_two_scopes", serviceScopeChallenge(description, errorURI, tt.scope, tt.metadata)))
+			} else {
+				assert.Equal(t, tt.want, serviceScopeChallenge(description, errorURI, tt.scope, tt.metadata))
+			}
 		})
 	}
 }

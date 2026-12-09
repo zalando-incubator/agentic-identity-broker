@@ -121,7 +121,12 @@ func TestIsRegisteredRedirectURI(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, IsRegisteredRedirectURI(tt.kind, tt.client, tt.agent, tt.incoming))
+			got := IsRegisteredRedirectURI(tt.kind, tt.client, tt.agent, tt.incoming)
+			if tt.name == "client-list wildcard stays exact" {
+				assert.Equal(t, tt.want, evidence.Fact(t, "document_wildcard_matches", got))
+				return
+			}
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
@@ -185,8 +190,14 @@ func TestMatchesAgentRedirectURI(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := MatchesAgentRedirectURI(test.registered, test.incoming); got != test.want {
-				t.Errorf("MatchesAgentRedirectURI(%q, %q) = %v, want %v", test.registered, test.incoming, got, test.want)
+			got := MatchesAgentRedirectURI(test.registered, test.incoming)
+			switch test.name {
+			case "does not cross hostname labels":
+				assert.Equal(t, test.want, evidence.Fact(t, "extra_label_matches", got), "MatchesAgentRedirectURI(%q, %q)", test.registered, test.incoming)
+			case "port remains exact", "query remains exact":
+				assert.Equal(t, test.want, evidence.Fact(t, "other_port_or_query_matches", got), "MatchesAgentRedirectURI(%q, %q)", test.registered, test.incoming)
+			default:
+				assert.Equal(t, test.want, got, "MatchesAgentRedirectURI(%q, %q)", test.registered, test.incoming)
 			}
 		})
 	}

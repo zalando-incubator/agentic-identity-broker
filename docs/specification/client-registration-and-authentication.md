@@ -132,11 +132,11 @@ A pattern is a narrow exception to exact matching. These rules bound it:
 
 - **A `*` stands for characters inside one host label.** It can stand for no character:
   [`preview.app-test.example.com`](assert:client-registration-and-authentication.wildcard-redirect.empty-match "response.headers.location.startsWith('https://preview.app-test.example.com/api/oidc/callback?code=') where request.path == '/oauth2/authorize' && 'session_token' in request.query") also matches the pattern. `example:client-registration-and-authentication.wildcard-redirect.empty-match`
-  It never stands for a dot, so `preview-pr-123.extra.app-test.example.com` does not match. `example:client-registration-and-authentication.wildcard-redirect.one-label`
+  It never stands for a dot, so `preview-pr-123.extra.app-test.example.com` [does not match](assert:client-registration-and-authentication.wildcard-redirect.one-label "facts.extra_label_matches == false"). `example:client-registration-and-authentication.wildcard-redirect.one-label`
 - **Everything outside the host stays exact.** The broker answers [`400`](assert:client-registration-and-authentication.wildcard-redirect.scheme-and-path "response.status where request.query.state == 'out-of-scope'") with
   [`invalid_redirect_uri`](assert:client-registration-and-authentication.wildcard-redirect.scheme-and-path "response.body.error where request.query.state == 'out-of-scope'") and does not redirect when a request for a matching host uses `http` or
   the path `/other/callback`. `example:client-registration-and-authentication.wildcard-redirect.scheme-and-path`
-  A port or a query that differs from the entry also prevents a match. `example:client-registration-and-authentication.wildcard-redirect.one-label`
+  A port or a query that differs from the entry also [prevents a match](assert:client-registration-and-authentication.wildcard-redirect.one-label "facts.other_port_or_query_matches == false"). `example:client-registration-and-authentication.wildcard-redirect.one-label`
 - **The registrable domain and the public suffix are literal.** A request for
   `preview-pr-123.app-test.example.net` is [refused in the same way](assert:client-registration-and-authentication.wildcard-redirect.other-domain "response.status == 400 && response.body.error == 'invalid_redirect_uri' where last"). `example:client-registration-and-authentication.wildcard-redirect.other-domain`
   The admin API does not accept a pattern that could reach another domain. It answers [`400`](assert:client-registration-and-authentication.wildcard-redirect.unsafe-pattern "response.status where request.path == '/api/agents' && request.body.redirect_uris[0] != 'https://preview*.app-*.example.com/api/oidc/callback'") with
@@ -230,16 +230,16 @@ segment (`codex-*`), in the host, and in the query. `example:client-registration
 
 The broker refuses the client with [`invalid_client`](assert:client-registration-and-authentication.cimd.document-id-mismatch "response.body.error") when the `client_id` inside the document
 differs from the URL that served it. `example:client-registration-and-authentication.cimd.document-id-mismatch`
-It also refuses a document that asks for a shared-secret method such as `client_secret_post`: a
+It [also refuses](assert:client-registration-and-authentication.cimd.shared-secret-method "response.status == 400 && response.body.error == 'invalid_client'") a document that asks for a shared-secret method such as `client_secret_post`: a
 client that anyone can install cannot keep a shared secret. `example:client-registration-and-authentication.cimd.shared-secret-method`
 
 Four more faults make the broker reject the whole document with [`invalid_client`](assert:client-registration-and-authentication.cimd.empty-redirect-uris "response.body.error"):
 
 - its `redirect_uris` list is empty; `example:client-registration-and-authentication.cimd.empty-redirect-uris`
-- it has a `client_secret` member; `example:client-registration-and-authentication.cimd.client-secret-member`
-- it lists a redirect URI on another origin than the client URL, such as
+- it [has a `client_secret` member](assert:client-registration-and-authentication.cimd.client-secret-member "response.status == 400 && response.body.error == 'invalid_client'"); `example:client-registration-and-authentication.cimd.client-secret-member`
+- it [lists a redirect URI on another origin](assert:client-registration-and-authentication.cimd.cross-origin-redirect "response.status == 400 && response.body.error == 'invalid_client'") than the client URL, such as
   `https://other-domain.example.com/callback`; `example:client-registration-and-authentication.cimd.cross-origin-redirect`
-- its `client_name` is a reserved term, such as `admin`. `example:client-registration-and-authentication.cimd.blocked-client-name`
+- its `client_name` [is a reserved term](assert:client-registration-and-authentication.cimd.blocked-client-name "response.status == 400 && response.body.error == 'invalid_client'"), such as `admin`. `example:client-registration-and-authentication.cimd.blocked-client-name`
 
 For a client with a metadata document, the redirect URIs come from the document. A requested
 `redirect_uri` that the document does not list is refused with [`400`](assert:client-registration-and-authentication.cimd.redirect-not-in-document "response.status") and [`invalid_request`](assert:client-registration-and-authentication.cimd.redirect-not-in-document "response.body.error"), and
@@ -250,13 +250,13 @@ The loopback rule and the exact rule of the previous section apply here as well.
 
 - A document that lists `http://localhost:3000/callback` lets the client use
   [`http://localhost:9999/callback`](assert:client-registration-and-authentication.redirect.loopback-any-port "response.headers.location.startsWith('http://localhost:9999/callback?code=') where last"). `example:client-registration-and-authentication.redirect.loopback-any-port`
-- Only the port is free. With `http://localhost/callback` in the document, the broker refuses
+- Only the port is free. With `http://localhost/callback` in the document, the broker [refuses](assert:client-registration-and-authentication.redirect.loopback-path "response.status == 400 && response.body.error == 'invalid_request'")
   `http://localhost:52341/other`. `example:client-registration-and-authentication.redirect.loopback-path`
 - A URI that is not loopback keeps its port. With `https://…:443/callback` in the document, the
-  broker refuses the same host and path on port 9000. `example:client-registration-and-authentication.redirect.https-exact-port`
+  broker [refuses](assert:client-registration-and-authentication.redirect.https-exact-port "response.status == 400 && response.body.error == 'invalid_request'") the same host and path on port 9000. `example:client-registration-and-authentication.redirect.https-exact-port`
 - A host pattern in the agent's `redirect_uris` does not widen the document. The broker refuses
   a preview callback that only the agent's pattern covers with [`invalid_request`](assert:client-registration-and-authentication.wildcard-redirect.cimd-stays-exact "response.body.error"). `example:client-registration-and-authentication.wildcard-redirect.cimd-stays-exact`
-  A `*` in the host of a document entry is not a pattern either. `example:client-registration-and-authentication.wildcard-redirect.client-kind`
+  A `*` in the host of a document entry [is not a pattern either](assert:client-registration-and-authentication.wildcard-redirect.client-kind "facts.document_wildcard_matches == false"). `example:client-registration-and-authentication.wildcard-redirect.client-kind`
 
 ### A private-use redirect URI needs two approvals
 
@@ -295,7 +295,7 @@ HTTP/1.1 400 Bad Request
 [The answer is the same](assert:client-registration-and-authentication.fetch.loopback-address "response.status == 400 && response.body.error == 'invalid_client' && response.body.error_description == 'CIMD document validation failed'") for a loopback address such as `127.0.0.1` `example:client-registration-and-authentication.fetch.loopback-address`
 [and for a link-local address](assert:client-registration-and-authentication.fetch.link-local-address "response.status == 400 && response.body.error == 'invalid_client' && response.body.error_description == 'CIMD document validation failed'") such as `169.254.169.254`, where cloud providers serve instance
 metadata. `example:client-registration-and-authentication.fetch.link-local-address`
-A `client_id` URL with the scheme `http` `example:client-registration-and-authentication.fetch.plain-http`
+A `client_id` URL [with the scheme `http`](assert:client-registration-and-authentication.fetch.plain-http "response.status == 400 && response.body.error == 'invalid_client'") `example:client-registration-and-authentication.fetch.plain-http`
 or with a dot segment, such as `https://example.com/./client`, is refused with [`invalid_client`](assert:client-registration-and-authentication.fetch.dot-segments "response.body.error"). `example:client-registration-and-authentication.fetch.dot-segments`
 
 The fetch is also bounded in size and time:
@@ -402,7 +402,7 @@ The declared method is a promise that the broker enforces:
   missing `kid` or `jti`, an algorithm other than the declared one, and an unsigned JWT. The
   attempt does not use up the code: the client can repeat the request with a valid assertion. `example:client-registration-and-authentication.assertion.invalid`
 - **The method cannot be downgraded.** When the document later changes to `none`, a refresh
-  token that was issued to the authenticated client still needs an assertion. `example:client-registration-and-authentication.assertion.document-downgrade`
+  token that was issued to the authenticated client [still needs an assertion](assert:client-registration-and-authentication.assertion.document-downgrade "response.status == 401 && response.body.error == 'invalid_client' where last"). `example:client-registration-and-authentication.assertion.document-downgrade`
 - **An assertion works once.** A second token request with the same assertion fails with [`401`](assert:client-registration-and-authentication.assertion.replay "response.status where last"). `example:client-registration-and-authentication.assertion.replay`
   This holds across broker replicas that share a PostgreSQL database: of two simultaneous uses,
   one succeeds. `example:client-registration-and-authentication.assertion.replay-two-brokers`

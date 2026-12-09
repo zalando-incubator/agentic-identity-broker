@@ -896,7 +896,7 @@ func TestTokenExchanger_ExpiredCache_TransientError_ServesStaleToken(t *testing.
 		_, err = exchanger.Exchange(context.Background(), subject, resource)
 		var brokerErr *server.BrokerExchangeError
 		require.ErrorAs(t, err, &brokerErr)
-		assert.Equal(t, http.StatusServiceUnavailable, brokerErr.StatusCode)
+		assert.Equal(t, http.StatusServiceUnavailable, evidence.Fact(t, "failure_status", brokerErr.StatusCode))
 		assert.Equal(t, calls+3, mocks.exchangeCalls, "stale fallback must end after the fixed 65-second deadline")
 	})
 }
@@ -965,7 +965,7 @@ func TestTokenExchanger_ExpiredCache_AuthoritativeError_PropagatesError(t *testi
 		require.Error(t, err, "authoritative 4xx at expiry must propagate — not serve stale")
 		var brokerErr *server.BrokerExchangeError
 		require.ErrorAs(t, err, &brokerErr)
-		assert.Equal(t, http.StatusForbidden, brokerErr.StatusCode)
+		assert.Equal(t, http.StatusForbidden, evidence.Fact(t, "propagated_status", brokerErr.StatusCode))
 	})
 }
 
