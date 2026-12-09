@@ -681,7 +681,7 @@ func TestCallbackEndpoint_InvalidStateToken(t *testing.T) {
 
 	location := w.Header().Get("Location")
 	assert.True(t, strings.HasPrefix(location, "/sessions?"), "unexpected callback redirect: %s", location)
-	assert.Contains(t, location, "error=invalid_state")
+	assert.Contains(t, evidence.Fact(t, "location", location), "error=invalid_state")
 }
 
 func TestCallbackEndpoint_ExpiredStateToken(t *testing.T) {
@@ -1361,8 +1361,8 @@ func TestRefreshSession_ReturnsConflictWhenRefreshTokenUnavailable(t *testing.T)
 
 	router.ServeHTTP(w, req)
 
-	require.Equal(t, http.StatusConflict, w.Code)
-	assert.Contains(t, w.Body.String(), "refresh_unavailable")
+	require.Equal(t, http.StatusConflict, evidence.Fact(t, "status", w.Code))
+	assert.Contains(t, evidence.Fact(t, "body", w.Body.String()), "refresh_unavailable")
 }
 
 func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testing.T) {
@@ -1423,10 +1423,10 @@ func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testi
 
 	router.ServeHTTP(w, req)
 
-	require.Equal(t, http.StatusConflict, w.Code)
+	require.Equal(t, http.StatusConflict, evidence.Fact(t, "status", w.Code))
 	var body map[string]string
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.Equal(t, "refresh_rejected", body["error"])
+	assert.Equal(t, "refresh_rejected", evidence.Fact(t, "error", body["error"]))
 	assert.Equal(t, "refresh token rejected by provider; reauthentication required", body["message"])
 
 	listReq := httptest.NewRequest(http.MethodGet, "/api/third-party/sessions", nil)
@@ -1441,7 +1441,7 @@ func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testi
 	}
 	require.NoError(t, json.Unmarshal(listW.Body.Bytes(), &listed))
 	require.Len(t, listed.Data.Sessions, 1)
-	assert.Equal(t, true, listed.Data.Sessions[0]["requires_reauthentication"])
+	assert.Equal(t, true, evidence.Fact(t, "requires_reauthentication", listed.Data.Sessions[0]["requires_reauthentication"]))
 	assert.Equal(t, true, listed.Data.Sessions[0]["is_expired"], "the deprecated alias mirrors requires_reauthentication")
 	assert.Equal(t, false, listed.Data.Sessions[0]["access_token_expired"])
 	assert.Equal(t, true, listed.Data.Sessions[0]["has_refresh_token"])

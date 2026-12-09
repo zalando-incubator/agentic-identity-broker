@@ -56,8 +56,9 @@ storage:
 Against a database whose schema is up to date, the PostgreSQL backend initializes without an
 error. `example:storage-and-encryption.backend.postgres`
 
-When the configuration gives no timeouts, the PostgreSQL backend uses 5 seconds for a read and
-10 seconds for a write. `example:storage-and-encryption.backend.timeout-defaults`
+When the configuration gives no timeouts, the PostgreSQL backend uses
+[5](assert:storage-and-encryption.backend.timeout-defaults "facts.read_timeout / 1000000000.0") seconds for a read and
+[10](assert:storage-and-encryption.backend.timeout-defaults "facts.write_timeout / 1000000000.0") seconds for a write. `example:storage-and-encryption.backend.timeout-defaults`
 
 The backend keeps part of its connection pool free. At most 20 token refreshes hold a database
 connection at the same time. One more refresh waits without a connection, and it fails when the
@@ -132,12 +133,16 @@ Other migrations refuse old data in the same way:
   It also stops when two services claim the same resource. `example:storage-and-encryption.migrations.protected-resource-collision`
   In both cases the old column is still there and the new table does not exist.
 - The migration that validates the credential source stops on a service whose stored client
-  secret is empty. The schema version is recorded as 41 and dirty, and schema and data are
+  secret is empty. The schema version is recorded as
+  [41](assert:storage-and-encryption.migrations.credential-source-blocked "facts.schema_version") and
+  [dirty](assert:storage-and-encryption.migrations.credential-source-blocked "facts.schema_dirty"), and schema and data are
   unchanged. After the operator removes that row and resets the version to 40, the migration
   succeeds. `example:storage-and-encryption.migrations.credential-source-blocked`
 - The migration that classifies client registrations stops on a service that authenticates
   with `private_key_jwt` but whose client ID is not the client metadata document URL that the
-  broker hosts for it. The schema version is recorded as 45 and dirty, and the row keeps its
+  broker hosts for it. The schema version is recorded as
+  [45](assert:storage-and-encryption.migrations.client-registration-blocked "facts.schema_version") and
+  [dirty](assert:storage-and-encryption.migrations.client-registration-blocked "facts.schema_dirty"), and the row keeps its
   old classification. `example:storage-and-encryption.migrations.client-registration-blocked`
 
 ## Encryption at rest
@@ -185,7 +190,8 @@ names the service that the value belongs to: `{"service_id": "…"}`. The contex
 It is authenticated: decryption must present the same context.
 
 A token that was encrypted for the context `{"service_id": "oauth2"}` does not decrypt with
-`{"service_id": "invalid"}`. Decryption returns an error that names the context, and it returns
+`{"service_id": "invalid"}`. Decryption returns an error that
+[names the context](assert:storage-and-encryption.encryption.context-mismatch "facts.error_message.contains('context')"), and it returns
 no bytes. `example:storage-and-encryption.encryption.context-mismatch`
 
 This stops an attacker who can write to the database from moving a ciphertext to another service.

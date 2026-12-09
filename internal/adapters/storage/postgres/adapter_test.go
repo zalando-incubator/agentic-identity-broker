@@ -100,8 +100,8 @@ func TestNewAdapter_DefaultTimeouts(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, adapter)
 	// Verify defaults were set
-	assert.Equal(t, 5*time.Second, adapter.timeouts.Read)
-	assert.Equal(t, 10*time.Second, adapter.timeouts.Write)
+	assert.Equal(t, 5*time.Second, evidence.Fact(t, "read_timeout", adapter.timeouts.Read))
+	assert.Equal(t, 10*time.Second, evidence.Fact(t, "write_timeout", adapter.timeouts.Write))
 }
 
 // Note: Full integration tests with real database would be in test/integration/storage/postgres_test.go

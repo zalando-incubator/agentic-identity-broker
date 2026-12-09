@@ -137,7 +137,7 @@ var _ = Describe("Encryption Vault for OAuth Tokens - Environment Variable KEK M
 			// THEN application fails securely without plaintext fallback
 			Expect(err).To(HaveOccurred(), "decryption should fail securely")
 			Expect(decrypted).To(BeNil(), "no plaintext fallback should occur")
-			Expect(err.Error()).To(ContainSubstring("context"), "error should indicate context issue")
+			Expect(fact("error_message", err.Error())).To(ContainSubstring("context"), "error should indicate context issue")
 		})
 	})
 

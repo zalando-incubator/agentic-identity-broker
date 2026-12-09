@@ -379,8 +379,8 @@ var _ = Describe("Session Metrics", func() {
 				Expect(result.err).NotTo(HaveOccurred())
 				Expect(result.status).To(Equal(http.StatusOK))
 				Expect(result.body).To(HaveKeyWithValue("refreshed", BeNumerically("==", 1)))
-				Expect(result.body).To(HaveKeyWithValue("skipped", BeNumerically("==", 2)))
-				Expect(sweepSkippedTotal(reader)).To(Equal(int64(2)))
+				Expect(fact("sweep_answer", result.body)).To(HaveKeyWithValue("skipped", BeNumerically("==", 2)))
+				Expect(fact("skipped_counter", sweepSkippedTotal(reader))).To(Equal(int64(2)))
 			})
 		})
 

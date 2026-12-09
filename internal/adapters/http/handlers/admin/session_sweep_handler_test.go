@@ -210,9 +210,9 @@ func TestSessionSweepHandlerRequiresOperator(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.Sweep(w, sweepRequest(`{"lookahead_duration":"PT5M"}`, ""))
 
-	require.Equal(t, http.StatusInternalServerError, w.Code)
+	require.Equal(t, http.StatusInternalServerError, evidence.Fact(t, "status", w.Code))
 	assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
-	assert.JSONEq(t, `{"error":"server_misconfiguration","message":"operator principal required for session sweep"}`, w.Body.String())
+	assert.JSONEq(t, `{"error":"server_misconfiguration","message":"operator principal required for session sweep"}`, evidence.Fact(t, "body", w.Body.String()))
 	assert.Empty(t, fake.calls)
 }
 

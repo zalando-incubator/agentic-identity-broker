@@ -91,7 +91,7 @@ broker redirects her to `/sessions` with that error code and with its own fixed 
 redirect. `example:third-party-sessions.connect.provider-denies`
 
 A callback whose `state` the broker cannot decrypt is answered the same way, with
-`error=invalid_state`. `example:third-party-sessions.connect.invalid-state`
+[`error=invalid_state`](assert:third-party-sessions.connect.invalid-state "facts.location.contains('error=invalid_state')"). `example:third-party-sessions.connect.invalid-state`
 
 A `state` is valid only for the user who started the login and for one service. When another user
 completes the callback with Alice's `state`, the broker answers `403 Forbidden`. When the callback
@@ -105,8 +105,8 @@ Alice has at most one session with GitHub. When she logs in again, the broker re
 in the same session; the session keeps its ID. `example:third-party-sessions.connect.reconnect`
 
 A browser can have two logins for the same service in flight, for example in two tabs. The tokens
-of the callback that completes first stay. The later callback also ends with `success=true`, but
-it does not replace them. A login that Alice starts after that replaces them as usual. `example:third-party-sessions.connect.concurrent-logins`
+of the callback that completes first stay. The later callback also ends with
+[`success=true`](assert:third-party-sessions.connect.concurrent-logins "facts.later_callback_success == 'true'"), but it does not replace them. A login that Alice starts after that replaces them as usual. `example:third-party-sessions.connect.concurrent-logins`
 
 ## What Alice sees
 
@@ -231,8 +231,9 @@ service, and no agent of another user. The UUID in place of `github` gets the sa
 starts the login with this page as the return address, and the callback sends her back to
 `/sessions/github` with `success=true`. The answer then contains her session, until she
 terminates it. `example:third-party-sessions.service-page.connect`
-A request without a Principal gets `401 Unauthorized`. For a service that does not exist, Alice
-gets `404 Not Found` with the error `not_found`. `example:third-party-sessions.service-page.unknown`
+A request without a Principal gets [`401`](assert:third-party-sessions.service-page.unknown "response.status where response.body.error == 'missing or empty principal'") Unauthorized.
+For a service that does not exist, Alice gets [`404`](assert:third-party-sessions.service-page.unknown "response.status where response.body.error == 'not_found'") Not Found
+with the error [`not_found`](assert:third-party-sessions.service-page.unknown "response.body.error where response.status == 404"). `example:third-party-sessions.service-page.unknown`
 
 In the browser, the page shows the service name, its own address, the status, the scopes, the
 expiry of the access token, and the agents that use the service. It offers Refresh and Terminate
@@ -260,12 +261,14 @@ describes only what happens to the session.
 - **Alice asks for it.** The Refresh button calls
   `POST /api/third-party/660e8400-e29b-41d4-a716-446655440010/session/refresh`. The broker sends
   the stored refresh token to the provider and answers with the updated session summary. `example:third-party-sessions.refresh.manual`
-  For a session without a refresh token the answer is `409 Conflict` with the error
-  `refresh_unavailable`. `example:third-party-sessions.refresh.manual-unavailable`
+  For a session without a refresh token the answer is
+  [`409`](assert:third-party-sessions.refresh.manual-unavailable "facts.status") Conflict with the error
+  [`refresh_unavailable`](assert:third-party-sessions.refresh.manual-unavailable "facts.body.contains('refresh_unavailable')"). `example:third-party-sessions.refresh.manual-unavailable`
 
 The broker logs each successful refresh as the event `session.oauth2.token_refreshed`, with the
 session, its user, and the trigger: `on-demand`, `background`, or `sweep`. The scenario for the
-expired token shows the event with `on-demand`. `example:third-party-sessions.refresh.expired`
+expired token shows the event with
+[`on-demand`](assert:third-party-sessions.refresh.expired "facts.refresh_event.triggered_by"). `example:third-party-sessions.refresh.expired`
 
 At shutdown the broker accepts no new background refresh. It waits for a refresh that is storing
 new tokens, so that a rotated refresh token is not lost. `example:third-party-sessions.refresh.shutdown`
@@ -277,7 +280,9 @@ and the stored tokens stay as they were. `example:third-party-sessions.refresh.s
 GitHub can answer a refresh with `invalid_grant`, for example after Alice revoked the broker's
 access at GitHub. The broker cannot repair that. It records a **Refresh Rejection** on the
 session and leaves the stored tokens and the access-token expiry unchanged. The token exchange
-that caused the refresh is answered with `400 invalid_grant` and an `error_uri`. `example:third-party-sessions.rejection.observed`
+that caused the refresh is answered with
+[`400`](assert:third-party-sessions.rejection.observed "response.status") [`invalid_grant`](assert:third-party-sessions.rejection.observed "response.body.error") and
+[an `error_uri`](assert:third-party-sessions.rejection.observed "'error_uri' in response.body"). `example:third-party-sessions.rejection.observed`
 
 The `error_uri` is the login address from the start of this page, for this service. The place to
 return to is the page of that service: `/sessions/` and the canonical ID of the service, or its
@@ -286,8 +291,10 @@ UUID when it has none, as here. A gateway can show this link to the user of the 
 From then on the session requires reauthentication:
 
 - The next token exchange gets the same answer, and the broker does not ask GitHub again. `example:third-party-sessions.rejection.remembered`
-- A manual refresh is answered with `409 Conflict` and the error `refresh_rejected`. In Alice's
-  list the session has `requires_reauthentication: true`, while `access_token_expired` and
+- A manual refresh is answered with
+  [`409`](assert:third-party-sessions.rejection.api-state "facts.status") Conflict and the error
+  [`refresh_rejected`](assert:third-party-sessions.rejection.api-state "facts.error"). In Alice's list the session has
+  [`requires_reauthentication: true`](assert:third-party-sessions.rejection.api-state "facts.requires_reauthentication"), while `access_token_expired` and
   `has_refresh_token` still describe the stored tokens. `example:third-party-sessions.rejection.api-state`
 
 The broker reports only a rejection that it observed. It does not know how long a refresh token
@@ -383,22 +390,26 @@ A `page_size` above 1000 is refused before the broker reads any session. Without
 the sweep reads pages of the configured size, which is 100 by default. `example:third-party-sessions.sweep.request-bounds`
 
 A sweep needs an operator identity. A request that reaches the sweep without a Principal gets
-`500 Internal Server Error` with the error `server_misconfiguration`, and no sweep starts. `example:third-party-sessions.sweep.no-operator`
+[`500`](assert:third-party-sessions.sweep.no-operator "facts.status") Internal Server Error with the error
+[`server_misconfiguration`](assert:third-party-sessions.sweep.no-operator "facts.body.contains('server_misconfiguration')"), and no sweep starts. `example:third-party-sessions.sweep.no-operator`
 
 ### What the sweep cannot refresh
 
-- **No refresh token.** An expired session without a refresh token counts under `failed`, and the
+- **No refresh token.** An expired session without a refresh token counts under
+  [`failed`](assert:third-party-sessions.sweep.no-refresh-token "response.body.failed == 1 where request.path == '/api/sessions/sweep'"), and the
   sweep continues with the next session. The session stays as it is, so every later sweep counts
   it again until its user logs in or terminates it. Each time, the broker logs the event
   `session.oauth2.refresh_failed` with the user of the session and the operator as the actor. `example:third-party-sessions.sweep.no-refresh-token`
 - **Refresh Rejection.** A session whose refresh token the provider rejected is not a candidate.
-  It appears in no count, and the provider is not asked. `example:third-party-sessions.sweep.rejected-skipped`
+  It appears in [no count](assert:third-party-sessions.sweep.rejected-skipped "response.body.total_evaluated == 1 && response.body.failed == 0 && response.body.skipped == 0"),
+  and the provider is not asked. `example:third-party-sessions.sweep.rejected-skipped`
 - **Changed during the sweep.** A session can change after the sweep listed it. When it was
-  refreshed elsewhere or terminated in the meantime, the sweep counts it under `skipped` and does
+  refreshed elsewhere or terminated in the meantime, the sweep counts it under
+  [`skipped`](assert:third-party-sessions.sweep.skipped "facts.sweep_answer.skipped == 2") and does
   not ask the provider for it. `example:third-party-sessions.sweep.skipped`
 
 Two broker replicas can receive a sweep at the same moment. A session that both find is refreshed
-once, and the provider sees one request. `example:third-party-sessions.sweep.two-replicas`
+[once](assert:third-party-sessions.sweep.two-replicas "facts.refreshed_by_both_replicas == 1"), and the provider sees one request. `example:third-party-sessions.sweep.two-replicas`
 
 ### The scheduled run
 
@@ -425,7 +436,8 @@ are valid, expiring, or expired, and whether they can be refreshed. `example:thi
   The outcome is `completed`, `rejected`, `canceled`, or `aborted`. `example:third-party-sessions.metrics.sweep-outcomes`
 - `oauth2session.sweep.refreshed` and `oauth2session.sweep.failed` count the sessions of a sweep
   for each service. A failure carries its reason as `failure_detail`. `example:third-party-sessions.metrics.refresh-outcomes`
-  `oauth2session.sweep.skipped` counts the skipped sessions. `example:third-party-sessions.sweep.skipped`
+  `oauth2session.sweep.skipped` counts
+  [the skipped sessions](assert:third-party-sessions.sweep.skipped "facts.skipped_counter == facts.sweep_answer.skipped"). `example:third-party-sessions.sweep.skipped`
 - `oauth2session.proactive_refresh.triggered` and `oauth2session.proactive_refresh.failed` count the background
   refreshes in the same way. `example:third-party-sessions.metrics.background-refresh`
 
@@ -461,7 +473,8 @@ Location: /sessions?error=callback_failed&error_description=Authorization+failed
 ```
 
 Agents that depended on the session can no longer get Alice's GitHub token. The next token
-exchange is answered with `400 invalid_grant`. `example:third-party-sessions.terminate.pending-login`
+exchange is answered with
+`400` [`invalid_grant`](assert:third-party-sessions.terminate.pending-login "facts.final_exchange_error"). `example:third-party-sessions.terminate.pending-login`
 
 ## Not yet on this page
 

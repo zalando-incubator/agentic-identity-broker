@@ -196,7 +196,7 @@ var _ = Describe("Third-Party Session Reliability", func() {
 		mockUpstream.WithAccessToken("initial-winner")
 		Expect(finishConnect(second).Query().Get("success")).To(Equal("true"))
 		mockUpstream.WithAccessToken("initial-loser")
-		Expect(finishConnect(first).Query().Get("success")).To(Equal("true"))
+		Expect(fact("later_callback_success", finishConnect(first).Query().Get("success"))).To(Equal("true"))
 		resp, body := exchange()
 		Expect(resp).To(matchers.HaveStatusCode(http.StatusOK))
 		Expect(body["access_token"]).To(Equal("initial-winner"))
@@ -223,7 +223,7 @@ var _ = Describe("Third-Party Session Reliability", func() {
 		Expect(finishConnect(pending).Query().Get("success")).NotTo(Equal("true"))
 		resp, body = exchange()
 		Expect(resp).To(matchers.HaveStatusCode(http.StatusBadRequest))
-		Expect(body["error"]).To(Equal("invalid_grant"))
+		Expect(fact("final_exchange_error", body["error"])).To(Equal("invalid_grant"))
 	})
 
 	// US1-S8 from specs/013-token-exchange/spec.md

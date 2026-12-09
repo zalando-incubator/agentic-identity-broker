@@ -167,8 +167,8 @@ func TestMigration045RejectsMalformedLegacyCIMDIdentity(t *testing.T) {
 	require.Error(t, f.Up(t, 45))
 	version, dirty, err := f.Version(t)
 	require.NoError(t, err)
-	assert.Equal(t, uint(45), version)
-	assert.True(t, dirty)
+	assert.Equal(t, uint(45), evidence.Fact(t, "schema_version", version))
+	assert.True(t, evidence.Fact(t, "schema_dirty", dirty))
 	registration, err := f.QuerySQL(t, `SELECT client_registration FROM thirdparty_oauth2_services
 		WHERE id = '62000000-0000-0000-0000-000000000099'`)
 	require.NoError(t, err)
