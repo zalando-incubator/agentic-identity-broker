@@ -337,8 +337,8 @@ helm upgrade broker ./charts/agentic-identity-broker -f values-production.yaml
 3. Broker pods update one at a time.
 4. Health checks keep the service available during the upgrade, unless a migration changes data
    that pods of the previous version read. Those pods then fail closed until the rollout replaces
-   them. The capability-model upgrade does this; see
-   [its upgrade guidance](../guides/manage-agents-and-services.md#migrate-administrative-consumers-to-admin-api-400).
+   them. The capability-model upgrade does this; see the
+   [capability-model upgrade runbook](../operations/capability-model-upgrade.md).
 
 ### Rollback
 
