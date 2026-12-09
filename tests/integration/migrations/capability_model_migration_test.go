@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -287,6 +288,49 @@ func TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition(t *testing.T)
 	exists, err = f.TableExists(t, "permission_set_service_scopes")
 	require.NoError(t, err)
 	assert.True(t, exists)
+}
+
+// upHeldByOldPod runs f.Up to version while another transaction, standing in for an old broker
+// pod, holds the locks that hold takes. It returns the migration error, or fails the test when
+// the migration still waits after 15 seconds instead of giving up on the lock.
+func upHeldByOldPod(t *testing.T, f *MigrationTestFramework, version uint, hold string) error {
+	t.Helper()
+	oldPod, err := f.db.Begin()
+	require.NoError(t, err)
+	defer func() { _ = oldPod.Rollback() }()
+	_, err = oldPod.Exec(hold)
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() { done <- f.Up(t, version) }()
+	select {
+	case err = <-done:
+		return err
+	case <-time.After(15 * time.Second):
+		require.NoError(t, oldPod.Rollback())
+		t.Fatalf("migration %03d waited for the old pod's lock instead of giving up (result after release: %v)", version, <-done)
+		return nil
+	}
+}
+
+func TestCapabilityMigration056GivesUpOnOldPodLock(t *testing.T) {
+	f := NewMigrationTestFramework(t)
+	defer f.Cleanup(t)
+	seedJourney2(t, f)
+	require.NoError(t, f.Up(t, 55))
+
+	err := upHeldByOldPod(t, f, 56, `SELECT 1 FROM permission_set_service_scopes LIMIT 1`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "lock timeout")
+
+	require.NoError(t, f.Force(t, 55))
+	exists, err := f.TableExists(t, "permission_set_capabilities")
+	require.NoError(t, err)
+	assert.False(t, exists, "migration 056 changes nothing when it gives up")
+	require.NoError(t, f.Up(t, 56))
+	exists, err = f.TableExists(t, "permission_set_service_scopes")
+	require.NoError(t, err)
+	assert.False(t, exists)
 }
 
 func TestCapabilityMigrationsDownRestoresPreUpgradeShape(t *testing.T) {
