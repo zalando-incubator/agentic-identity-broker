@@ -312,7 +312,7 @@ func TestAgentClientResolver_Disabled_NonUUID_Rejected(t *testing.T) {
 
 	var clientErr *ports.ClientIDError
 	require.ErrorAs(t, err, &clientErr)
-	assert.Equal(t, "invalid_client", clientErr.Code)
+	assert.Equal(t, "invalid_client", evidence.Fact(t, "error", clientErr.Code))
 }
 
 func TestAgentClientResolver_Disabled_OpaqueUUID_Success(t *testing.T) {
@@ -343,7 +343,7 @@ func TestAgentClientResolver_Disabled_AgentNotFound(t *testing.T) {
 
 	var clientErr *ports.ClientIDError
 	require.ErrorAs(t, err, &clientErr)
-	assert.Equal(t, "invalid_client", clientErr.Code)
+	assert.Equal(t, "invalid_client", evidence.Fact(t, "error", clientErr.Code))
 }
 
 func TestOpaqueClientResolver_Success(t *testing.T) {

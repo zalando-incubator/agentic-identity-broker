@@ -342,8 +342,8 @@ var _ = Describe("Canonical Resource IDs", func() {
 		Expect(resp.Header.Get("Vary")).To(ContainSubstring("Prefer"))
 		result := canonicalResponse(resp)
 		Expect(result["id"]).To(Equal(created["id"]))
-		Expect(result["service_requirements"].([]any)[0].(map[string]any)["service_id"]).To(Equal("github-service"))
-		Expect(result["permission_sets"].([]any)[0].(map[string]any)["permission_set_id"]).To(Equal("github-read"))
+		Expect(fact("agent_service_reference", result["service_requirements"].([]any)[0].(map[string]any)["service_id"])).To(Equal("github-service"))
+		Expect(fact("agent_permission_set_reference", result["permission_sets"].([]any)[0].(map[string]any)["permission_set_id"])).To(Equal("github-read"))
 
 		resp, err = request(http.MethodGet, "/api/permission-sets/"+permissionID.String(), nil, map[string]string{"Prefer": "reference-id=canonical"})
 		Expect(err).NotTo(HaveOccurred())

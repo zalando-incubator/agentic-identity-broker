@@ -78,8 +78,8 @@ An agent never sends its upstream client ID to the broker. The `client_id` of a 
 agent's UUID or, for a `CIMDClient`, the URL of its client metadata document. The broker finds
 the agent first and only then decides, by `ClientType` and mode, what to do with the request.
 
-A `client_id` that is neither a UUID nor a URL is refused with `invalid_client`. `example:authorization-server-modes.client-id.not-uuid-or-url`
-A UUID that no agent holds gets the same error. `example:authorization-server-modes.client-id.unknown-uuid`
+A `client_id` that is neither a UUID nor a URL is refused with [`invalid_client`](assert:authorization-server-modes.client-id.not-uuid-or-url "facts.error"). `example:authorization-server-modes.client-id.not-uuid-or-url`
+A UUID that no agent holds gets [the same error](assert:authorization-server-modes.client-id.unknown-uuid "facts.error == 'invalid_client'"). `example:authorization-server-modes.client-id.unknown-uuid`
 
 ## Proxy mode: the broker forwards to the upstream server
 
@@ -145,10 +145,10 @@ Content-Type: application/json
 The access token in this response comes from the upstream server.
 
 Before the broker hands that token to the agent, it reads the claim `x_agent_id` from it. The
-claim must name the agent that sent the token request. When it does, the agent gets the token. `example:authorization-server-modes.proxy.shared-client-claim-verified`
-When the claim names the other agent, the broker answers with the error `server_error` and
-withholds the token. `example:authorization-server-modes.proxy.shared-client-claim-mismatch`
-When the token carries no such claim, the broker withholds it too. `example:authorization-server-modes.proxy.shared-client-claim-absent`
+claim must name the agent that sent the token request. When it does, [the agent gets the token](assert:authorization-server-modes.proxy.shared-client-claim-verified "response.status == 200 && 'access_token' in response.body"). `example:authorization-server-modes.proxy.shared-client-claim-verified`
+When the claim names the other agent, the broker answers with the error [`server_error`](assert:authorization-server-modes.proxy.shared-client-claim-mismatch "response.body.error") and
+[withholds the token](assert:authorization-server-modes.proxy.shared-client-claim-mismatch "!('access_token' in response.body)"). `example:authorization-server-modes.proxy.shared-client-claim-mismatch`
+When the token carries no such claim, the broker [withholds it too](assert:authorization-server-modes.proxy.shared-client-claim-absent "response.status != 200 && !('access_token' in response.body)"). `example:authorization-server-modes.proxy.shared-client-claim-absent`
 
 Token exchange uses the same claim in the other direction. A shared client ID does not identify
 one agent, so the operator sets `agent_id_expression` to `subject_token.x_agent_id`. The broker
@@ -176,8 +176,8 @@ Content-Type: application/json
 ```
 
 A `client_id` in URL form fails too, because client metadata documents do not exist in `proxy`
-mode. The error is `invalid_client` with the description
-`URL-format client_id requires CIMD support (disabled)`. `example:authorization-server-modes.client-id.url-without-cimd`
+mode. The error is [`invalid_client`](assert:authorization-server-modes.client-id.url-without-cimd "response.body.error") with the description
+[`URL-format client_id requires CIMD support (disabled)`](assert:authorization-server-modes.client-id.url-without-cimd "response.body.error_description"). `example:authorization-server-modes.client-id.url-without-cimd`
 
 ## Local mode: the broker is the authorization server
 
@@ -211,7 +211,7 @@ Content-Type: application/json
 }
 ```
 
-The token endpoint gives the same answer for the same agent. `example:authorization-server-modes.local.rejects-proxy-agent-token`
+The token endpoint gives [the same answer](assert:authorization-server-modes.local.rejects-proxy-agent-token "response.status == 400 && response.body.error == 'unauthorized_client' && response.body.error_description == 'client mode not supported in local mode'") for the same agent. `example:authorization-server-modes.local.rejects-proxy-agent-token`
 
 ### A CIMD client is addressed by its URL only
 
@@ -313,8 +313,8 @@ Cache-Control: max-age=3600
 }
 ```
 
-`jwks_uri` points to the broker in `proxy` mode, not to the upstream server. `example:authorization-server-modes.discovery.jwks-uri-proxy`
-The `hybrid` document carries `jwks_uri` as well. `example:authorization-server-modes.discovery.jwks-uri-hybrid`
+`jwks_uri` [points to the broker](assert:authorization-server-modes.discovery.jwks-uri-proxy "response.body.jwks_uri == response.body.issuer + '/oauth2/jwks.json'") in `proxy` mode, not to the upstream server. `example:authorization-server-modes.discovery.jwks-uri-proxy`
+The `hybrid` document [carries `jwks_uri`](assert:authorization-server-modes.discovery.jwks-uri-hybrid "'jwks_uri' in response.body") as well. `example:authorization-server-modes.discovery.jwks-uri-hybrid`
 
 ## One JWKS endpoint for every token the agent can receive
 
@@ -350,21 +350,21 @@ Cache-Control: public, max-age=300
 }
 ```
 
-A key in this document never carries private members such as `d`. `example:authorization-server-modes.jwks.no-private-key-material`
+A key in this document [never carries private members](assert:authorization-server-modes.jwks.no-private-key-material "response.body.keys.all(k, !('d' in k) && !('p' in k) && !('q' in k)) where request.path == '/oauth2/jwks.json'") such as `d`. `example:authorization-server-modes.jwks.no-private-key-material`
 In every mode the response allows any cache to keep the document for five minutes
-(`Cache-Control: public, max-age=300`). `example:authorization-server-modes.jwks.cache-control`
+(`Cache-Control:` [`public, max-age=300`](assert:authorization-server-modes.jwks.cache-control "response.headers['cache-control'] where request.path == '/oauth2/jwks.json'")). `example:authorization-server-modes.jwks.cache-control`
 
 A partial key set is worse than none: a verifier would reject valid tokens without knowing why.
 So in `hybrid` mode, when the broker cannot get the upstream keys, the endpoint answers
-`503 Service Unavailable` and does not fall back to the broker's own keys alone. `example:authorization-server-modes.jwks.upstream-unavailable`
+[`503`](assert:authorization-server-modes.jwks.upstream-unavailable "response.status where request.path == '/oauth2/jwks.json'") Service Unavailable and does not fall back to the broker's own keys alone. `example:authorization-server-modes.jwks.upstream-unavailable`
 
 A key ID must mean one key. When a key of the broker and a key of the upstream server carry the
-same `kid`, the endpoint also answers `503 Service Unavailable`. `example:authorization-server-modes.jwks.kid-conflict`
+same `kid`, the endpoint also answers [`503`](assert:authorization-server-modes.jwks.kid-conflict "response.status where last") Service Unavailable. `example:authorization-server-modes.jwks.kid-conflict`
 The broker repeats this check each time it reads the upstream keys again. A conflict that
-appears after startup, when the upstream server rotates its keys, has the same result. `example:authorization-server-modes.jwks.kid-conflict-after-startup`
+appears after startup, when the upstream server rotates its keys, has [the same result](assert:authorization-server-modes.jwks.kid-conflict-after-startup "response.status == 503 where last"). `example:authorization-server-modes.jwks.kid-conflict-after-startup`
 
 The health endpoint `/health` reports the upstream keys as the component `upstream_jwks`. It is
-`healthy` while the broker can read them, and `degraded` after the upstream server stops
+[`healthy`](assert:authorization-server-modes.jwks.health-component "response.body.components.upstream_jwks where request.path == '/health' && !last") while the broker can read them, and [`degraded`](assert:authorization-server-modes.jwks.health-component "response.body.components.upstream_jwks where last") after the upstream server stops
 answering. `example:authorization-server-modes.jwks.health-component`
 
 ## Not yet on this page

@@ -92,11 +92,11 @@ The agent now has two identifiers. `id` is the UUID that the broker generated. `
 the name that the administrator chose. The response shows the two references as UUIDs, although
 the request named them by canonical ID.
 
-A canonical ID is never required. An agent that is created without one has `canonical_id` `null`,
-receives no generated name, and is managed by UUID as before. `example:resource-identifiers.assign.uuid-only`
+A canonical ID is never required. An agent that is created without one has `canonical_id`
+[`null`](assert:resource-identifiers.assign.uuid-only "response.body.canonical_id == null where request.method == 'POST'"), receives no generated name, and is managed by UUID as before. `example:resource-identifiers.assign.uuid-only`
 
 Two agents cannot hold the same canonical ID. A write that gives an agent the canonical ID of
-another agent is refused with `409 Conflict`, and both agents stay as they were. `example:resource-identifiers.assign.unique`
+another agent is refused with [`409`](assert:resource-identifiers.assign.unique "response.status where request.method == 'PUT' && 'canonical_id' in request.body") Conflict, and both agents stay as they were. `example:resource-identifiers.assign.unique`
 
 ### Keep, change, or remove the name
 
@@ -205,7 +205,7 @@ The same rule holds for a permission set whose service scope names an unknown se
 By default, every identifier in a response is a UUID. A resource's `id` is its UUID, and so is
 each reference to another resource. The canonical ID appears only in the resource's own
 `canonical_id`. `example:resource-identifiers.read.default` A resource without a canonical ID
-shows `canonical_id` as `null`. `example:resource-identifiers.read.uuid-only` Scripts that store
+shows `canonical_id` as [`null`](assert:resource-identifiers.read.uuid-only "response.body.canonical_id == null where request.method == 'GET'"). `example:resource-identifiers.read.uuid-only` Scripts that store
 and compare identifiers therefore always see the same form.
 
 ```http example="resource-identifiers.read.default"
@@ -233,7 +233,7 @@ HTTP/1.1 200 OK
 
 A person who reads the response prefers names. A client asks for them with the request header
 `Prefer: reference-id=canonical`. The broker then shows each reference as the canonical ID of its
-target and confirms this with `Preference-Applied`: `example:resource-identifiers.read.prefer-canonical`
+target and confirms this with [`Preference-Applied`](assert:resource-identifiers.read.prefer-canonical "response.headers['preference-applied'] == 'reference-id=canonical' where request.method == 'GET'"): `example:resource-identifiers.read.prefer-canonical`
 
 ```http example="resource-identifiers.read.prefer-canonical"
 GET /api/permission-sets/770e8400-e29b-41d4-a716-446655440001 HTTP/1.1
@@ -262,7 +262,7 @@ Vary: Prefer
 ```
 
 Only the reference changed. The permission set's own `id` is still its UUID. The same request
-for an agent shows `github-service` and `github-read` in its service requirement and its
+for an agent shows [`github-service`](assert:resource-identifiers.read.prefer-canonical "facts.agent_service_reference") and [`github-read`](assert:resource-identifiers.read.prefer-canonical "facts.agent_permission_set_reference") in its service requirement and its
 permission set. The preference also applies to a list of agents. `example:resource-identifiers.read.prefer-canonical-list`
 A name that the broker shows this way is valid input for the next write.
 

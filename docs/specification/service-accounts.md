@@ -93,16 +93,20 @@ Four details are worth noticing:
 
 The summary lets an administrator recognise a credential without access to it. It repeats the
 issuer (`iss`), the subject (`sub`), and the key ID (`kid`) that the JWT states. It also carries
-`exp`, the expiry as the JWT states it, in seconds since 1970. The `fingerprint` is `SHA256:`
+`exp`, the expiry as the JWT states it, in seconds since 1970. The `fingerprint` is
+[`SHA256:`](assert:service-accounts.register.create "response.body.credential_summary.fingerprint.substring(0, 7)")
 followed by the base64 SHA-256 digest of the exact JWT. `example:service-accounts.register.create`
 Two different JWTs have two different fingerprints, so an administrator who lists the accounts of
 a service can tell which token each account holds. The list contains no credential. `example:service-accounts.register.list`
 
 A member that the JWT does not state is absent from the summary. A JWT without `exp` is accepted,
-and its summary has no `exp` member. `example:service-accounts.register.no-expiry`
+and its summary
+[has no `exp` member](assert:service-accounts.register.no-expiry "!('exp' in response.body.credential_summary) where request.method == 'POST'").
+`example:service-accounts.register.no-expiry`
 
 The administrator reads one account by its UUID or by its name. Both reads return the
-representation that the list shows, with the header `ETag: "1"`. `example:service-accounts.register.read`
+representation that the list shows, with the header
+[`ETag: "1"`](assert:service-accounts.register.read "'ETag: ' + response.headers.etag where request.path != '/api/services/company-platform/service-accounts'"). `example:service-accounts.register.read`
 
 A service account can also carry labels and annotations in a `metadata` member. `example:service-accounts.metadata.labels`
 
@@ -126,7 +130,9 @@ When encryption fails, the broker stores nothing. There is no plaintext fallback
 ### An account belongs to one service
 
 The account collection exists only under a service that the broker knows. For an unknown service
-UUID or name, create and list both answer `404 Not Found` with the error `service not found`. `example:service-accounts.register.unknown-service`
+UUID or name, create and list both answer
+[`404`](assert:service-accounts.register.unknown-service "response.status where request.path != '/api/services/company-platform/service-accounts'") Not Found with the error
+[`service not found`](assert:service-accounts.register.unknown-service "response.body.error where request.path != '/api/services/company-platform/service-accounts'"). `example:service-accounts.register.unknown-service`
 
 A name is taken per service. A second account named `platform-triage-bot` on the Company
 Platform gets `409 Conflict` with the message
@@ -134,7 +140,8 @@ Platform gets `409 Conflict` with the message
 is accepted. `example:service-accounts.register.name-taken`
 
 An account can only be addressed through its own service. An update that addresses the UUID of
-an account of another service gets `404 Not Found`, and both accounts stay as they were. `example:service-accounts.change.other-service`
+an account of another service gets
+[`404`](assert:service-accounts.change.other-service "response.status where request.method == 'PUT'") Not Found, and both accounts stay as they were. `example:service-accounts.change.other-service`
 
 ## Credentials that cannot work are refused
 
@@ -168,14 +175,16 @@ Every refusal is `400 Bad Request` with the error `validation failed`. The messa
 
 | The credential | Message |
 |---|---|
-| Is not a compact JWS with a JSON header and JSON claims. A leading space or a trailing line break is enough. `example:service-accounts.refuse.malformed` | `credential.jwt must be a compact JWS with valid JWT claims` |
-| States an `exp` that is at or before the time of the request `example:service-accounts.refuse.expired` | `credential.jwt is expired` |
-| Is longer than 16384 bytes `example:service-accounts.refuse.too-large` | `credential.jwt must be at most 16384 bytes` |
-| States a `use` other than `access_token` `example:service-accounts.refuse.unsupported` | `credential.use must be access_token` |
-| States a `format` other than `signed_jwt` `example:service-accounts.refuse.unsupported` | `credential.format must be signed_jwt` |
+| Is not a compact JWS with a JSON header and JSON claims. A leading space or a trailing line break is enough. `example:service-accounts.refuse.malformed` | [`credential.jwt must be a compact JWS with valid JWT claims`](assert:service-accounts.refuse.malformed "response.body.message where request.method == 'POST'") |
+| States an `exp` that is at or before the time of the request `example:service-accounts.refuse.expired` | [`credential.jwt is expired`](assert:service-accounts.refuse.expired "response.body.message where request.method == 'POST'") |
+| Is longer than 16384 bytes `example:service-accounts.refuse.too-large` | [`credential.jwt must be at most 16384 bytes`](assert:service-accounts.refuse.too-large "response.body.message where request.method == 'POST'") |
+| States a `use` other than `access_token` `example:service-accounts.refuse.unsupported` | [`credential.use must be access_token`](assert:service-accounts.refuse.unsupported "response.body.message where request.method == 'POST' && request.body.credential.use != 'access_token'") |
+| States a `format` other than `signed_jwt` `example:service-accounts.refuse.unsupported` | [`credential.format must be signed_jwt`](assert:service-accounts.refuse.unsupported "response.body.message where request.method == 'POST' && request.body.credential.format != 'signed_jwt'") |
 
 The rest of the request follows the same pattern. A `kind` other than `jwt_bearer` is refused
-with `kind must be jwt_bearer`. `example:service-accounts.refuse.unsupported` A request without a
+with
+[`kind must be jwt_bearer`](assert:service-accounts.refuse.unsupported "response.body.message where request.method == 'POST' && request.body.kind != 'jwt_bearer'").
+`example:service-accounts.refuse.unsupported` A request without a
 credential, with an empty or missing Ceiling, or with a name that contains a space is refused
 too. `example:service-accounts.refuse.incomplete`
 
@@ -185,8 +194,11 @@ the credential does not travel back in an error message. `example:service-accoun
 ## Is the account usable?
 
 The status resource of an account answers this question. For the account from the first
-example it says `ready`, with no failure reason, and with the expiry that the JWT states as
-`credential_expires_at`. The status response has no `ETag` header. `example:service-accounts.status.ready`
+example it says
+[`ready`](assert:service-accounts.status.ready "response.body.status where request.path.endsWith('/status')"), with
+[no failure reason](assert:service-accounts.status.ready "response.body.failure_reason == null where request.path.endsWith('/status')"), and with the expiry that the JWT states as
+`credential_expires_at`. The status response has
+[no `ETag` header](assert:service-accounts.status.ready "!('etag' in response.headers) where request.path.endsWith('/status')"). `example:service-accounts.status.ready`
 
 The broker does not renew the JWT. When nobody replaces it in time, the status changes at the
 stated expiry: `example:service-accounts.status.expired`
@@ -207,8 +219,9 @@ HTTP/1.1 200 OK
 The account is still listed, with the same summary. Expiry changes what the status resource
 says and nothing else. `example:service-accounts.status.expired`
 
-An account whose JWT states no `exp` is `ready`, and its `credential_expires_at` is
-`null`. `example:service-accounts.status.no-expiry`
+An account whose JWT states no `exp` is
+[`ready`](assert:service-accounts.status.no-expiry "response.body.status where last"), and its `credential_expires_at` is
+[`null`](assert:service-accounts.status.no-expiry "response.body.credential_expires_at == null where last"). `example:service-accounts.status.no-expiry`
 
 ## Replacing the JWT
 
@@ -248,7 +261,8 @@ ETag: "2"
 
 The account keeps its UUID and its name. The summary now shows the new key ID, the new expiry,
 and the fingerprint of the new JWT. The request left out `use`, and the summary shows the
-default, `access_token`. An account that had failed because its JWT expired is `ready` again
+default, [`access_token`](assert:service-accounts.change.rotate "response.body.credential_summary.use"). An account that had failed because its JWT expired is
+[`ready`](assert:service-accounts.status.recovers "response.body.status where last") again
 after the replacement. `example:service-accounts.status.recovers`
 
 A replacement goes through the same checks as a first registration. When it is refused, the
@@ -290,20 +304,24 @@ compare it with the JWT. `example:service-accounts.change.ceiling`
 
 An update that states another `canonical_id` renames the account. The account keeps its UUID,
 its summary, and its Ceiling. It answers under the new name, and the old name gets
-`404 Not Found`. `example:service-accounts.change.rename` A name that another account of the
+[`404`](assert:service-accounts.change.rename "response.status where last") Not Found. `example:service-accounts.change.rename` A name that another account of the
 same service holds is refused with `409 Conflict`, and neither account changes. `example:service-accounts.change.rename-taken`
 
 ### The ETag counts the changes
 
 The ETag of an account starts at `"1"`, and each change in the examples above raised it to
 `"2"`. An update that repeats the stored JWT and the stored Ceiling changes nothing: the answer
-is `200 OK` with the same representation and the same ETag. `example:service-accounts.change.no-change`
+is [`200`](assert:service-accounts.change.no-change "response.status where request.method == 'PUT'") OK with the same representation and
+the same ETag. `example:service-accounts.change.no-change`
 
 Two administrators can work on the same account. One of them read the account at `"1"`. The
 other has changed the Ceiling since then, so the account is at `"2"`. The first now tries to
-delete it and sends `If-Match: "1"`, the ETag that they read. The broker answers
-`412 Precondition Failed` with the message `service account was changed; read it again and retry`,
-and the account still exists at `"2"`. `example:service-accounts.remove.stale-if-match`
+delete it and sends
+[`If-Match: "1"`](assert:service-accounts.remove.stale-if-match "'If-Match: ' + request.headers['if-match'] where request.method == 'DELETE'"), the ETag that they read. The broker answers
+[`412`](assert:service-accounts.remove.stale-if-match "response.status where request.method == 'DELETE'") Precondition Failed with the message
+[`service account was changed; read it again and retry`](assert:service-accounts.remove.stale-if-match "response.body.message where request.method == 'DELETE'"),
+and the account still exists at
+[`"2"`](assert:service-accounts.remove.stale-if-match "response.headers.etag where last"). `example:service-accounts.remove.stale-if-match`
 
 An update with a stale `If-Match` gets the same answer. `If-Match` is optional: with the current
 ETag, or without the header, the broker carries out the update. `example:service-accounts.change.if-match`
@@ -321,7 +339,8 @@ HTTP/1.1 204 No Content
 
 The service's list is empty afterwards, and a read of the account by its UUID answers
 `404 Not Found`. `example:service-accounts.remove.delete` A second delete of the same account
-also answers `404 Not Found`. `example:service-accounts.remove.unknown`
+also answers
+[`404`](assert:service-accounts.remove.unknown "response.status where request.method == 'DELETE' && !request.path.endsWith('-bot')") Not Found. `example:service-accounts.remove.unknown`
 
 The broker never erases a machine credential as a side effect. A service that holds an account
 cannot be deleted. The answer is `409 Conflict` with the message
