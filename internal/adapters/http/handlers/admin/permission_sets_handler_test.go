@@ -627,12 +627,15 @@ func TestPermissionSetsHandler_Update(t *testing.T) {
 		})
 	}
 
-	t.Run("leaving an agent service requirement uncovered returns 409", func(t *testing.T) {
+	t.Run("newly leaving an agent service requirement uncovered returns 409", func(t *testing.T) {
 		mockRepo := new(MockPermissionSetRepository)
 		agent := &storage.Agent{
-			ID:                  id.NewAgentID(),
-			ServiceRequirements: []storage.ServiceRequirement{{ServiceID: permissionSetCapabilities.serviceB, RequirementType: storage.RequirementTypeOptional}},
-			PermissionSets:      []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeOptional}},
+			ID: id.NewAgentID(),
+			ServiceRequirements: []storage.ServiceRequirement{
+				{ServiceID: permissionSetCapabilities.serviceA, RequirementType: storage.RequirementTypeOptional},
+				{ServiceID: permissionSetCapabilities.serviceB, RequirementType: storage.RequirementTypeOptional},
+			},
+			PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeOptional}},
 		}
 		handler := newPermissionSetsHandlerWithAgents(mockRepo, &nopGrantRepo{}, func(context.Context, id.PermissionSetID) ([]*storage.Agent, error) {
 			return []*storage.Agent{agent}, nil
