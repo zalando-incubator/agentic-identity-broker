@@ -41,7 +41,7 @@ and maintain the prose. You never decide that an example is correct: only record
 | Verdict | Meaning | What to do |
 |---|---|---|
 | passed | A test with this example passed. A shown exchange equals a recorded one. | Nothing |
-| stale | The shown exchange equals no recorded one. The report has a diff. | Decide which side is right. See "Repair". |
+| stale | The shown exchange equals no recorded one, or a value link yields another value. The report has a diff or the value that the test recorded. | Decide which side is right. See "Repair". |
 | failed | A test with this example failed. | Fix the product or the test. Do not edit the page to hide it. |
 | unbound | No test carries this example. | Bind an existing test, or remove the claim. |
 | not run | The test was filtered out or skipped, usually because it needs Docker, Helm, or a browser. | Run `just living-docs -strict -browser` where those are available. |
@@ -96,6 +96,13 @@ quotes for strings in the expression, or write the title in single quotes.
   such as "has no `error_uri`".
 - `jwt(token)` returns the claims of a compact JWT, for example
   `jwt(response.body.access_token).sub`.
+- The CEL string functions are available: `contains`, `startsWith`, `endsWith`, `split`,
+  `replace`, `lowerAscii`, and the others of the CEL strings extension. Use them to cut the
+  stated value out of a longer one, for example
+  `response.headers.location.split('error=')[1].split('&')[0]`.
+- Do not use `|`, `<`, `>`, `{`, or `}` in an expression. The site build or a table cell reads
+  them as markup. Write `!(a == b)` or compare with `==`; a comparison such as "at most 15"
+  cannot be a value link.
 
 An expression reads one of two sources.
 
@@ -122,7 +129,12 @@ in the form `error_code`, and that a plain Go test that records a fact is bound.
 `t.Run` subtest belongs to the examples of the nearest parent test that calls
 `evidence.ForTest`. A fact in a helper needs `t.Helper()` in that helper; it is recorded when a
 bound test calls the helper and ignored otherwise.
-A fact name has one value per test: two different values fail the test in a living-docs run. In
+In a Ginkgo suite, `fact(...)` fails a scenario that has no `example(...)`. Put a fact in a
+shared helper only when every scenario that calls the helper carries an example.
+A fact can be a string, a number, a boolean, a list, or an object; read a member with
+`facts.<name>.<member>` or `facts.<name>[0]`.
+A fact name has one value per test: two different values fail the test in a living-docs run. Do
+not put a fact inside `Eventually` or another poll whose value changes between attempts. In
 a table test, bind one case with `evidence.ForTest` or record the fact only for the case that the
 page states; facts of unbound cases are ignored. The check report lists facts that no page reads.
 
@@ -150,8 +162,18 @@ Write a value link on one line and without `]` in its text. The check fails on a
 cannot read.
 
 Keep the example marker in the sentence. Use a value link for a value that a reader acts on:
-a status, an error code, a claim, a header. Do not link every word. Link a value only to a test
-that checks that value: a response status does not prove what an audit record contains.
+a status, an error code, a claim, a header. Link a value only to a test that checks that value:
+a response status does not prove what an audit record contains.
+
+A reader takes a value in code font as checked. Link every code-font value that states an
+outcome of an example. Leave these plain, because no test asserts them as an outcome:
+
+- names: configuration keys, field, claim and header names, paths, file names;
+- inputs: the cast, seeded data, and values that the test sends;
+- generated values: UUIDs, timestamps, tokens, and messages that contain them.
+
+When the test asserts less than the sentence states, for example only "not 200", do not link
+the value. Soften the sentence, or report the gap. Do not strengthen a test to feed a page.
 
 ### Screens
 
@@ -175,8 +197,17 @@ go run ./tools/livingdoc -evidence $EV docs/specification/<page-slug>.md
 ```
 
 Use `./tests/e2e/extproc/` for the ExtProc suite. For plain Go tests, run
-`LIVING_DOCS_EVIDENCE_DIR=$EV go test <package> -run '<TestName>'`. The recorded exchanges are the
-JSON files in `$EV`.
+`LIVING_DOCS_EVIDENCE_DIR=$EV go test <package> -run '<TestName>'`. The recorded exchanges and
+facts are the JSON files in `$EV`.
+
+- Start with an empty directory after you edit a plain Go test. The file name of a record
+  contains the line of `evidence.ForTest`, so an old record stays beside the new one.
+- Two `ginkgo` runs on the same package at the same time overwrite each other's test binary.
+  Run them one after the other.
+- Change one linked value on a copy of the page and check the copy. The check must report it
+  as stale. A link that still passes compares nothing.
+- Run `just lint` after you add a fact. It builds the `livingdoclint` rules `fact-asserted`,
+  `fact-name`, and `fact-bound` into the linter.
 
 ## Authority of sources
 
@@ -227,6 +258,13 @@ For a stale exchange, read the diff and find the change that caused it.
 - Only the scenario changed and no longer performs the exchange: bind the example to the scenario
   that does, or restore the exchange.
 
+For a stale value, the report shows the value that the test recorded. Apply the same three
+cases. A message that an expression is invalid, or that nothing satisfies a condition, means the
+link is wrong, not the product.
+
+The report lists "Facts no page reads". Link the value in a sentence, or remove the fact from
+the test.
+
 When a pull request changes behavior that a page describes, update the page in the same pull
 request. CI runs the check with Docker, Helm, and a browser as the job "Living
 specification"; its job summary shows the report with the diff of each stale exchange.
@@ -234,5 +272,6 @@ specification"; its job summary shows the report with the diff of each stale exc
 ## Review a page
 
 List each factual sentence that has neither a marker nor an exchange block and that a reader
-would take as a guarantee. Offer to bind it or to soften it. This review is advice; it does not
-replace the check.
+would take as a guarantee. Offer to bind it or to soften it. List also each code-font value that
+states an outcome and has no value link, and each link whose expression yields only `true`. This
+review is advice; it does not replace the check.
