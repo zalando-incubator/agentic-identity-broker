@@ -81,8 +81,8 @@ Content-Type: application/json
 
 Two details are worth noticing:
 
-- `Location` and `id` carry the same new UUID. Agents refer to the permission set by this UUID.
-- The request gave no `requirement_type` for the service scope. The broker stored `optional`.
+- `Location` and `id` carry [the same new UUID](assert:permission-sets.define.create "response.headers.location.endsWith('/' + response.body.id)"). Agents refer to the permission set by this UUID.
+- The request gave no `requirement_type` for the service scope. The broker stored [`optional`](assert:permission-sets.define.create "response.body.service_scopes[0].requirement_type").
 
 A read by UUID returns the same representation. `example:permission-sets.define.read`
 
@@ -118,15 +118,18 @@ HTTP/1.1 400 Bad Request
 ### An update replaces the definition
 
 The administrator changes a permission set with a `PUT` to its address. The request carries the
-complete definition: name, description, and service scopes. The response shows the new description
-and the new scope list under the same UUID. `example:permission-sets.define.update`
+complete definition: name, description, and service scopes. The response shows
+[the new description](assert:permission-sets.define.update "response.body.description == request.body.description && response.body.description != 'Original description' where request.method == 'PUT'") and
+[the new scope list](assert:permission-sets.define.update "response.body.service_scopes[0].scopes == request.body.service_scopes[0].scopes && response.body.service_scopes[0].scopes.size() == 2 where request.method == 'PUT'") under
+[the same UUID](assert:permission-sets.define.update "request.path.endsWith('/' + response.body.id) where request.method == 'PUT'"). `example:permission-sets.define.update`
 
 ### Finding the permission sets of one service
 
 Before the administrator changes the scopes of a service, the administrator wants to know which
 permission sets use that service. Suppose two sets exist: "GitHub PS" covers GitHub and "Google PS"
 covers Google. A list with the query `service_id=880e8400-e29b-41d4-a716-446655440010` returns
-only "GitHub PS". `example:permission-sets.define.filter-by-service`
+[only](assert:permission-sets.define.filter-by-service "response.body.items.size() == 1 where request.method == 'GET'")
+"[GitHub PS](assert:permission-sets.define.filter-by-service "response.body.items[0].name where request.method == 'GET'")". `example:permission-sets.define.filter-by-service`
 
 ## An agent declares the permission sets it needs
 
@@ -286,10 +289,10 @@ Content-Type: application/json
 ```
 
 The request named the service by UUID only. The response adds `service_name`, which the broker
-takes from the display name of the service. A later read of the agent shows the same name. `example:permission-sets.service-requirements.read`
+takes from the display name of the service. A later read of the agent shows [the same name](assert:permission-sets.service-requirements.read "response.body.service_requirements[0].service_name == 'GitHub'"). `example:permission-sets.service-requirements.read`
 
-An update of the agent replaces the whole list of service requirements with the list in the
-request. `example:permission-sets.service-requirements.replace`
+An update of the agent replaces the whole list of service requirements with
+[the list in the request](assert:permission-sets.service-requirements.replace "response.body.service_requirements.size() == 1 && response.body.service_requirements[0].requirement_type == request.body.service_requirements[0].requirement_type && response.body.service_requirements[0].required_scopes == request.body.service_requirements[0].required_scopes"). `example:permission-sets.service-requirements.replace`
 
 How the scopes of a service requirement limit the scopes of an issued token is described on the
 "Token exchange" page.
@@ -338,8 +341,9 @@ no service requirement at all, and the broker accepts it.
 
 ## Deleting a permission set
 
-A permission set that no agent declares can be deleted. The broker answers `204 No Content`, and a
-later read by its UUID answers `404 Not Found`. `example:permission-sets.delete.unused`
+A permission set that no agent declares can be deleted. The broker answers
+[`204`](assert:permission-sets.delete.unused "response.status where request.method == 'DELETE'") No Content, and a later read by its UUID answers
+[`404`](assert:permission-sets.delete.unused "response.status where last") Not Found. `example:permission-sets.delete.unused`
 
 A permission set that an agent declares cannot be deleted. Otherwise the agent would point to a
 permission set that no longer exists. Here one agent declares the set as mandatory, and the broker

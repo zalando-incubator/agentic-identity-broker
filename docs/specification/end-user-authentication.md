@@ -52,7 +52,8 @@ The proxy authenticates Alice and sends `X-Remote-User: alice@example.com`. The 
 value as the Principal of the request. `example:end-user-authentication.header.principal`
 
 The user's profile endpoint shows the result. With a plain header, the broker knows only the
-Principal, so the display name is the Principal and there is no email or picture: `example:end-user-authentication.profile.plain-header`
+Principal, so [the display name is the Principal](assert:end-user-authentication.profile.plain-header "response.body.data.displayName == response.body.data.principal")
+and there is [no email or picture](assert:end-user-authentication.profile.plain-header "!('email' in response.body.data) && !('pictureUrl' in response.body.data)"): `example:end-user-authentication.profile.plain-header`
 
 ```http example="end-user-authentication.profile.plain-header"
 GET /api/me HTTP/1.1
@@ -134,10 +135,12 @@ Content-Type: application/json
 The evidence does not record the `Authorization` header, so the exchanges in this section do not
 show it.
 
-When the JWT has no name, email, or picture claim, the request still succeeds. The display name
-falls back to the Principal, and the response leaves out `email` and `pictureUrl`. `example:end-user-authentication.profile.missing-claims`
+When the JWT has no name, email, or picture claim, the request still [succeeds](assert:end-user-authentication.profile.missing-claims "response.status == 200").
+[The display name falls back to the Principal](assert:end-user-authentication.profile.missing-claims "response.body.data.displayName == response.body.data.principal"), and the response
+[leaves out `email` and `pictureUrl`](assert:end-user-authentication.profile.missing-claims "!('email' in response.body.data) && !('pictureUrl' in response.body.data)"). `example:end-user-authentication.profile.missing-claims`
 
-The same happens when the operator configures only the principal expression. The broker then
+[The same happens](assert:end-user-authentication.profile.no-expressions "response.body.data.displayName == response.body.data.principal && !('email' in response.body.data) && !('pictureUrl' in response.body.data)")
+when the operator configures only the principal expression. The broker then
 ignores a `name` claim in the JWT. `example:end-user-authentication.profile.no-expressions`
 
 An expression must yield text. When the display name or the email expression yields a number or
@@ -149,7 +152,9 @@ The page "Trust anchors" describes the key sources.
 
 ### What the broker checks
 
-The broker rejects a JWT with `401 Unauthorized` and a short reason when a check fails. The first
+The broker rejects a JWT with
+[`401`](assert:end-user-authentication.jwt.bad-signature "response.status") Unauthorized
+and a short reason when a check fails. The first
 check is the signature. A JWT signed with a key that is not in the key set is refused: `example:end-user-authentication.jwt.bad-signature`
 
 ```http example="end-user-authentication.jwt.bad-signature"
@@ -163,16 +168,17 @@ Content-Type: application/json
 }
 ```
 
-A JWT with no signature at all gets the same answer. `example:end-user-authentication.jwt.unsigned-rejected`
+A JWT with no signature at all gets
+[the same answer](assert:end-user-authentication.jwt.unsigned-rejected "response.status == 401 && response.body.error == 'invalid JWT signature'"). `example:end-user-authentication.jwt.unsigned-rejected`
 
 The other checks give these answers:
 
 | The JWT | Answer | Proof |
 |---|---|---|
-| has an `exp` in the past | `401`, `JWT token expired` | `example:end-user-authentication.jwt.expired` |
-| has an `aud` without the expected audience | `401`, `JWT audience mismatch` | `example:end-user-authentication.jwt.wrong-audience` |
-| has an `iss` other than the expected issuer | `401`, `JWT issuer mismatch` | `example:end-user-authentication.jwt.wrong-issuer` |
-| is missing from the request | `401`, `missing or empty principal` | `example:end-user-authentication.jwt.missing` |
+| has an `exp` in the past | [`401`](assert:end-user-authentication.jwt.expired "response.status"), [`JWT token expired`](assert:end-user-authentication.jwt.expired "response.body.error") | `example:end-user-authentication.jwt.expired` |
+| has an `aud` without the expected audience | [`401`](assert:end-user-authentication.jwt.wrong-audience "response.status"), [`JWT audience mismatch`](assert:end-user-authentication.jwt.wrong-audience "response.body.error") | `example:end-user-authentication.jwt.wrong-audience` |
+| has an `iss` other than the expected issuer | [`401`](assert:end-user-authentication.jwt.wrong-issuer "response.status"), [`JWT issuer mismatch`](assert:end-user-authentication.jwt.wrong-issuer "response.body.error") | `example:end-user-authentication.jwt.wrong-issuer` |
+| is missing from the request | [`401`](assert:end-user-authentication.jwt.missing "response.status"), [`missing or empty principal`](assert:end-user-authentication.jwt.missing "response.body.error") | `example:end-user-authentication.jwt.missing` |
 
 A signed JWT must also have an `exp` claim. The broker does not accept a correctly signed JWT
 without one. `example:end-user-authentication.jwt.no-expiry`
@@ -184,7 +190,8 @@ yields. `example:end-user-authentication.jwt.signed`
 
 A server can have both a JWT block and a principal header name. The JWT then decides alone. When
 a request carries a valid JWT for `jwt-user@example.com` and also `X-Remote-User:
-plain-header-user@example.com`, the Principal is `jwt-user@example.com`. `example:end-user-authentication.jwt.precedence`
+plain-header-user@example.com`, the Principal is
+[`jwt-user@example.com`](assert:end-user-authentication.jwt.precedence "response.body.data.principal"). `example:end-user-authentication.jwt.precedence`
 
 When the JWT is absent, the broker does not read the plain header. It refuses the request: `example:end-user-authentication.jwt.no-fallback-absent`
 
@@ -201,7 +208,9 @@ Content-Type: application/json
 ```
 
 The same holds when the JWT is present but not valid. A request with an expired JWT and a plain
-header that names a user is refused with `401` and `JWT token expired`. `example:end-user-authentication.jwt.no-fallback-invalid`
+header that names a user is refused with
+[`401`](assert:end-user-authentication.jwt.no-fallback-invalid "response.status") and
+[`JWT token expired`](assert:end-user-authentication.jwt.no-fallback-invalid "response.body.error"). `example:end-user-authentication.jwt.no-fallback-invalid`
 
 The reason is that the broker must fail closed. If a weaker method took over whenever the
 stronger one failed, an attacker would only have to drop or break the JWT.
@@ -244,11 +253,14 @@ Content-Type: application/json
 }
 ```
 
-Expiry still counts. An unsigned JWT with an `exp` in the past is refused with `401` and
-`JWT token expired`. `example:end-user-authentication.jwt.unverified-expired`
-The `exp` claim itself is optional here: a JWT without it is accepted. `example:end-user-authentication.jwt.unverified-no-expiry`
+Expiry still counts. An unsigned JWT with an `exp` in the past is refused with
+[`401`](assert:end-user-authentication.jwt.unverified-expired "response.status") and
+[`JWT token expired`](assert:end-user-authentication.jwt.unverified-expired "response.body.error"). `example:end-user-authentication.jwt.unverified-expired`
+The `exp` claim itself is optional here: a JWT without it is
+[accepted](assert:end-user-authentication.jwt.unverified-no-expiry "response.status == 200"). `example:end-user-authentication.jwt.unverified-no-expiry`
 
-A JWT that carries a signature is accepted too. The broker does not check the signature, so the
+A JWT that carries a signature is
+[accepted](assert:end-user-authentication.jwt.unverified-signed "response.status == 200") too. The broker does not check the signature, so the
 signing key does not matter. `example:end-user-authentication.jwt.unverified-signed`
 
 `verification: none` and a key source contradict each other. The broker does not start when a
