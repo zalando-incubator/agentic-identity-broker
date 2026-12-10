@@ -978,8 +978,9 @@ The response contains the permission-set `id` (a UUID), `created_at`, and `updat
 `capabilities` entry also carries the capability's `canonical_id`. An agent references the set's
 `id` or canonical ID. On each service, the set's scopes are the union of its capabilities'
 scopes. A change to `capabilities` applies to token exchanges for grants that reference the
-set. Each broker replica caches permission sets for up to 60 seconds, so a replica other than the
-one that served the update can use the previous entries for that long.
+set. Each broker replica caches permission sets, so any replica, including the one that served the
+update, can use the previous entries for up to 60 seconds. Tokens that ExtProc has already cached
+keep the previous scopes until their cache window ends.
 
 `PUT /api/permission-sets/{permission-set-id}` returns **409 `conflict`** when the change would
 make an agent that declares the set invalid:
