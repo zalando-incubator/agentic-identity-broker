@@ -13,7 +13,7 @@
 
 ## Agent Icon (value object)
 
-Absent, or one accepted SVG document stored exactly as received.
+An SVG icon is absent, or one accepted SVG document stored exactly as received. Agent Icon and Service Icon name the owner-specific uses of this same value policy; neither is an independent asset. The existing public `ServiceIconSvg` base schema remains the shared contract reference (research R1).
 
 **Invariants** (enforced by `model.ValidateIconSVG` in `storage.Agent.validateFields`):
 
@@ -53,7 +53,7 @@ ALTER TABLE agents
     DROP COLUMN icon_svg;
 ```
 
-Existing rows read as absent. The migration does no backfill, sets no default, and rewrites no timestamps. The rollback loses only icons. The application validator stays the authority for content. The check constraint only guards the stored shape.
+Existing rows read as absent. The migration does no backfill, sets no default, and rewrites no timestamps. The rollback loses only icons. The application validator stays the authority for content. The check constraint only guards the stored shape. Durability tests persist a replacement, reopen against the same migrated database, and verify exact current source; they then persist NULL removal and reopen again to verify absence. Each stage also checks an untouched peer's source and identity.
 
 ## Read models (current values, no snapshots)
 
@@ -79,4 +79,8 @@ erDiagram
 
 ## Glossary entry (for `ARCHITECTURE.md` and the root `AGENTS.md` glossary)
 
-**Agent Icon**: Optional visual value owned by an Agent: absent, or the exact permitted SVG source, never an empty string. It has no identity or lifecycle of its own and carries no authority. Delegation, Agent detail, and approval detail responses use the current Agent value, never a grant or approval snapshot. It renders only as a URI-encoded `<img>` data image.
+**SVG Icon**: Optional exact permitted SVG source with one shared acceptance policy and an image-only rendering boundary; Agent Icon and Service Icon are owner-specific uses, with no independent asset identity.
+
+**Service Icon**: SVG Icon owned by a ThirdpartyOAuth2Service; current service artwork for consent and session summaries, independent of user sessions and connection state. Retain the existing architecture glossary definition and add the missing root `AGENTS.md` glossary entry.
+
+**Agent Icon**: Optional SVG Icon owned by an Agent: absent, or the exact permitted SVG source, never an empty string. It has no identity or lifecycle of its own and carries no authority. Delegation, Agent detail, and approval detail responses use the current Agent value, never a grant or approval snapshot. It renders only as a URI-encoded `<img>` data image.

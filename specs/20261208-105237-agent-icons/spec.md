@@ -30,6 +30,11 @@
 - The Agent `PUT` body cap rises from 512 KiB to 1 MiB (approval item AP-05), so a definition with maximum metadata and a maximum escaped icon is accepted.
   - Reason: FR-001 requires every valid definition to be accepted on each write path. The earlier cap could not hold both maxima.
 
+### Session 2026-12-10 (review reconciliation)
+
+- The concrete write journeys retain one existing mandatory Permission Set (`a1b2c3d4-e5f6-7890-abcd-ef1234567890`) in every request and response. Reason: the unchanged Admin contract requires at least one entry; the invalid-icon journey must fail only for its artwork.
+- The three in-scope identity blocks use operator SVG or their initial, never legacy `logoUrl` or client-asserted `cimd_metadata.logo_uri`. The existing CIMD information section is unchanged and does not display either new SVG or `logo_uri`. Reason: one authoritative artwork source avoids client metadata overriding operator artwork; the legacy members remain in the API but are proposed for deprecation under AP-02.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Give an agent a recognizable icon (Priority: P1)
@@ -96,7 +101,7 @@ Operators receive clear refusals for invalid artwork, and users can view accepte
 
 ## Concrete Example Journeys *(mandatory)*
 
-All values are synthetic. **Mira** operates the Admin API behind its existing administrative access boundary. **Alice** (`alice@example.com`) uses the broker through the existing authenticated user boundary. Their Agent is **Research Assistant**, UUID `550e8400-e29b-41d4-a716-446655440000`. It already has the definition shown below, no icon, and no unrelated optional configuration or Object Metadata to preserve. Alice has an existing delegation and a pending tool approval for it.
+All values are synthetic. **Mira** operates the Admin API behind its existing administrative access boundary. **Alice** (`alice@example.com`) uses the broker through the existing authenticated user boundary. Their Agent is **Research Assistant**, UUID `550e8400-e29b-41d4-a716-446655440000`. It already has the definition shown below, including one mandatory Permission Set, no icon, and no unrelated optional configuration or Object Metadata to preserve. The existing synthetic Permission Set `a1b2c3d4-e5f6-7890-abcd-ef1234567890` covers the Agent's required service scopes. Every write and corresponding Agent response below retains that same entry, satisfying the unchanged minimum-one-entry rule. Alice has an existing delegation and a pending tool approval for it.
 
 The HTTP examples retain the existing Agent routes and required definition fields. `icon_svg` is an additive contract drafted in `contracts/agent-icons.md`. It is not an already-supported Agent field. The Admin and end-user contracts need maintainer approval (approval items AP-01 and AP-02 in `plan.md`) before implementation. JSON examples below are complete minimal representations for this example Agent; they do not prescribe how end-user projections are named. This feature adds no deployment configuration and does not issue tokens.
 
@@ -132,7 +137,7 @@ Content-Type: application/json
 {
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
-  "permission_sets": [],
+  "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}],
   "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M4 4h16v16H4z\"/></svg>"
 }
 
@@ -143,7 +148,7 @@ Content-Type: application/json
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
-  "permission_sets": [],
+  "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}],
   "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M4 4h16v16H4z\"/></svg>",
   "created_at": "2026-12-01T10:00:00Z",
   "updated_at": "2026-12-08T11:00:00Z"
@@ -209,7 +214,7 @@ Content-Type: application/json
 {
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
-  "permission_sets": []
+  "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}]
 }
 
 HTTP/1.1 200 OK
@@ -219,7 +224,7 @@ Content-Type: application/json
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
-  "permission_sets": [],
+  "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}],
   "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
   "created_at": "2026-12-01T10:00:00Z",
   "updated_at": "2026-12-08T11:05:00Z"
@@ -236,7 +241,7 @@ Content-Type: application/json
 {
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
-  "permission_sets": []
+  "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}]
 }
 
 HTTP/1.1 200 OK
@@ -247,7 +252,7 @@ Content-Type: application/json
   "external_id": "registry:research-assistant",
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
-  "permission_sets": [],
+  "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}],
   "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
   "created_at": "2026-12-01T10:00:00Z",
   "updated_at": "2026-12-08T11:05:00Z"
@@ -294,7 +299,7 @@ Content-Type: application/json
 {
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
-  "permission_sets": [],
+  "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}],
   "icon_svg": null
 }
 
@@ -305,7 +310,7 @@ Content-Type: application/json
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
-  "permission_sets": [],
+  "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}],
   "created_at": "2026-12-01T10:00:00Z",
   "updated_at": "2026-12-08T11:10:00Z"
 }
@@ -329,7 +334,7 @@ Content-Type: application/json
 {
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
-  "permission_sets": [],
+  "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}],
   "icon_svg": "https://artwork.example.net/research.svg"
 }
 
@@ -433,7 +438,7 @@ erDiagram
 
 - SVG document means source content submitted through the Admin API, not a URL, filesystem path, or client metadata document reference. Other image formats and an administrative upload UI are out of scope.
 - The in-scope UI is the existing broker SPA. Existing initial-based identity blocks on delegation overview, Agent detail, and tool-approval detail are included; unrelated textual references, service icons, and user avatars are not redesigned.
-- A configured SVG takes precedence over any legacy optional Agent logo URL. When no SVG is configured, existing logo/fallback behavior remains; when a configured SVG fails, the existing initial fallback is shown, not a new remote-image lookup. No new dependency on third-party image origins is introduced.
+- On the three in-scope identity blocks, operator `icon_svg` is the only artwork source: show the SVG when loaded, otherwise the existing initial. Legacy `logoUrl` remains API-compatible but is proposed for deprecation (AP-02), and neither it nor client-asserted `cimd_metadata.logo_uri` replaces operator artwork, including on absence or failure. The separate CIMD information section keeps its existing behavior: it does not render `logo_uri`, and this feature adds no SVG there. No new dependency on third-party image origins is introduced.
 - No new deployment settings, feature flag, cache lifetime, image hosting service, or client-side artwork editor is needed.
 - Artwork is not a verification badge or proof of Agent authenticity. Existing trusted names, identity resolution, delegation checks, and approval security remain authoritative.
 - Binding references are `047-unique-agent-external-id-reconcile`, `20261127-130441-object-labels-annotations` (icons are not labels/annotations), and `20261119-211813-service-icons-image-mode` (existing artwork boundary). This specification grants no API or architecture approval.

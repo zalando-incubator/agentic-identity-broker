@@ -5,20 +5,21 @@ All Technical Context unknowns are resolved. Each entry gives the decision, the 
 ## R1 — Acceptance policy
 
 - **Decision**: Reuse the service-icon document policy of `20261119-211813-service-icons-image-mode` unchanged. A behavior-preserving refactoring renames `model.ValidateServiceIcon` (`internal/domain/model/service_icon.go`) to `model.ValidateIconSVG` in `internal/domain/model/icon_svg.go`. Services and Agents call the same function. The fixed messages already name `icon_svg`, which is also the Agent member name.
-- **Rationale**: SR-001 and SR-002 require the established policy. One validator prevents the policies from drifting apart. The Agent and service packages already import `internal/domain/model`.
-- **Alternatives**: Copy the validator for Agents (two policies that can drift apart). Add a sanitizer or rewrite source (SR-002 forbids rewriting, and the ADR rejects a sanitizer).
+- **Rationale**: SR-001 and SR-002 require the established policy. One validator prevents the policies from drifting apart. The Agent and service packages already import `internal/domain/model`. Service Icon and Agent Icon remain owner-specific terms for the same SVG icon value policy, not separate validation concepts. `AgentIconSvg` references the existing `ServiceIconSvg` schema without changing its public name or constraints.
+- **Alternatives**: Copy the validator for Agents (two policies that can drift apart). Add a sanitizer or rewrite source (SR-002 forbids rewriting, and the ADR rejects a sanitizer). Introduce a neutral `IconSvg` OpenAPI base now: unnecessary schema churn for service consumers; the shared domain validator and direct schema reference already keep one policy. Retain the parallel owner names and existing base schema for compatibility.
 
 ## R2 — Where validation runs
 
-- **Decision**: `storage.Agent.validateFields` (`internal/domain/storage/agent.go`) calls the validator. `Create` runs `ValidateForCreate`, and `updateCandidate` runs `Validate`. Both run before any repository call. Reconciliation uses the same two paths for its branches.
-- **Rationale**: FR-009 requires refusal before any creation or mutation. The existing validation already runs first on every Agent write path. The error becomes a `StorageError` of kind validation with the fixed message. `handleDomainError` returns it as `400 validation failed` and does not log the message.
+- **Decision**: `storage.Agent.validateFields` (`internal/domain/storage/agent.go`) calls the validator. `Create` runs `ValidateForCreate`, and `updateCandidate` runs `Validate`. Validation precedes every repository mutation (`Create`/`Update`), not every repository call: ID updates first read the stored Agent, and reconciliation first calls `GetByExternalID` to select its branch. Reconciliation uses the same two validation paths for its branches.
+- **Rationale**: FR-009 requires refusal before any creation or mutation, while permitting reads needed to build the effective candidate. No second validation path is added. The error becomes a `StorageError` of kind validation with the fixed message. `handleDomainError` returns it as `400 validation failed` and does not log the message.
 - **Alternatives**: Validate in the handler. That would let a later domain caller bypass the check (Principle VI, anemic domain).
 
 ## R3 — Omission, null, and value
 
 - **Decision**: `AgentRequest` decodes `icon_svg` through a `**string` field, as `ServiceRequest.UnmarshalJSON` does. Presence then follows `encoding/json` key matching, including case-insensitive and last-wins duplicate keys. The handler passes `IconSVGPresent` in `agents.UpdateInput` and `agents.ReconcileInput`. `updateCandidate` copies `existing.IconSVG` when the member is absent. Explicit null clears it. On creation, nil means no icon. `sameDefinition` compares the icon with `samePointer`.
 - **Rationale**: This follows the accepted clarification (spec.md:19). A presence check through `map[string]json.RawMessage` is case-sensitive, but struct decoding is not. With that check, `{"ICON_SVG": "..."}` would set a value while it counted as omitted. The service handler test `service_icons_test.go` covers this case. Comparing the icon in `sameDefinition` keeps replays and repeated removals as no-ops (FR-003, FR-008).
-- **Alternatives**: Clear on omission, or preserve only on ID-addressed updates. The clarification rejected both.
+- **Alternatives**: Clear on omission, or preserve only on ID-addressed updates. The clarification rejected both. Consolidate every Agent presence flag into one decoder: that would change existing identity-member handling beyond the additive icon policy, so keep the `**string` decoder limited to `icon_svg` and record the legacy gap below.
+- **Duplicate-key policy**: Only `icon_svg` gains value and presence decoding together in `AgentRequest.UnmarshalJSON`. Case-insensitive `encoding/json` matching and document-order last-wins duplicates apply to it, including a final null. Strict `metadata` scanning remains separate and unchanged: duplicate or case-variant metadata keys are refused under `20261127-130441-object-labels-annotations`. Other identity-member presence checks remain unchanged.
 
 ## R4 — Persistence
 
@@ -34,15 +35,16 @@ All Technical Context unknowns are resolved. Each entry gives the decision, the 
 
 ## R6 — End-user projections and names
 
-- **Decision**: `consent.AgentDelegation` gains `IconSVG *string` with JSON name `iconSvg`. `consent.AgentMetadata` gains `icon_svg`. `approval.ApprovalDetail` gains `agent_icon_svg`. Only `enrichApproval`, which serves `GET /api/approvals/{id}`, fills `agent_icon_svg`. `enrichApprovals`, which serves the pending and permanent lists, leaves it empty. Every member is omitted when absent.
+- **Decision**: `consent.AgentDelegation` gains `IconSVG *string` with JSON name `iconSvg`. `consent.AgentMetadata` gains `icon_svg`. `approval.ApprovalDetail` gains `agent_icon_svg`. Only `enrichApproval`, which serves `GET /api/approvals/{id}`, fills `agent_icon_svg`. `enrichApprovals`, which serves the pending and permanent lists, leaves it empty. Every member is omitted when absent. In OpenAPI, only a new `ToolApprovalSingleDetail` schema (`allOf ToolApprovalDetail` plus `agent_icon_svg`) exposes the icon, and only the single-detail response references that schema. Pending and permanent lists keep the unchanged `ToolApprovalDetail` base.
 - **Rationale**: Each name follows the casing of its object on the wire. `AgentDelegation` uses camelCase (`displayName`, `logoUrl`). The `data.agent` object of Agent detail uses snake_case (`display_name`, `governance_url`), and so does `ToolApprovalDetail`, which also prefixes Agent data (`agent_display_name`). `GetAgentDelegations` already batch-loads Agents (`agentRepo.GetByIDs`), and `enrichApproval` already loads the Agent, so no query is added. Values come from the current Agent, so replacement and removal show after fresh data (FR-007).
 - **Alternatives**: A shared `agent_icon_svg` name everywhere (breaks object casing). Icon on approval lists (64 KiB per entry for surfaces outside FR-005). A standalone icon endpoint (API-004 forbids it).
 
 ## R7 — Legacy `logoUrl`
 
-- **Decision**: Leave `logoUrl` on `AgentDelegation` and `AgentDetail` unchanged. The broker never fills it (`internal/domain/consent/service.go` sets it to nil, and `AgentMetadata` has no such member). In the SPA, a configured icon takes precedence. Without an icon, the existing `Avatar src={logoUrl}` or initial behavior stays. An icon load failure shows the initial, not `logoUrl`.
-- **Rationale**: This matches the spec Assumptions (spec.md:427). Removing the member is an API removal that the feature does not need.
-- **Alternatives**: Remove `logoUrl`, as the service-icon feature removed the service `logoUrl`. That would be a separate API removal, so it is not done.
+- **Decision (Proposed, AP-02)**: Retain `logoUrl` on `AgentDelegation` and `AgentDetail` for compatibility, but mark it deprecated in favor of `iconSvg` and `icon_svg`, respectively. The broker never fills it (`internal/domain/consent/service.go` sets it to nil, and `AgentMetadata` has no such member). Each in-scope SPA identity block uses only operator SVG or its existing initial, including while loading and after failure; it never consults `logoUrl`.
+- **Rationale**: One artwork authority avoids competing fallback branches without removing an existing API member. Deprecation makes the supported replacement explicit.
+- **Alternatives**: Keep the unused member undeprecated and preserve its remote-image fallback (leaves two artwork authorities). Remove `logoUrl`, as the service-icon feature removed the service member (unnecessary API removal).
+- **CIMD authority**: `cimd_metadata.logo_uri` is client-asserted data and never replaces or supplies the Agent header icon, whether operator artwork is present, absent, loading, or failed. The CIMD information section remains outside the three changed identity blocks and keeps its existing behavior: `CIMDSection` does not read `logo_uri`; no operator SVG is added there. Its legacy `agentLogoUrl` input is not newly populated or mapped from CIMD data. Test conflicting operator SVG and client `logo_uri`, and absent/failed operator artwork, without adding a remote fetch or a fourth icon surface.
 
 ## R8 — SPA composition
 
@@ -64,7 +66,7 @@ All Technical Context unknowns are resolved. Each entry gives the decision, the 
 
 ## R11 — Acceptance harness
 
-- **Decision**: Backend Ginkgo cases go in `tests/e2e/agent_icons_test.go`, and browser cases go in `tests/e2e/frontend/agent_icons_test.go` (`built-frontend` label) with a new `tests/e2e/pages/agent_icons_page.go`. Scenario 1.1 restart durability uses the existing Docker-labelled restart pattern of `tests/e2e/service_icons_test.go`. A PostgreSQL migration integration test goes in `tests/integration/migrations/agent_icons_migration_test.go`.
+- **Decision**: Backend Ginkgo cases go in `tests/e2e/agent_icons_test.go`, and browser cases go in `tests/e2e/frontend/agent_icons_test.go` (`built-frontend` label) with a new `tests/e2e/pages/agent_icons_page.go`. Scenario 1.1 restart durability uses the existing Docker-labelled restart pattern of `tests/e2e/service_icons_test.go`. Repository integration coverage also closes and reopens the adapter against the same migrated database after replacement and again after NULL removal, checking the exact current source or NULL and an untouched peer after each reopen (SC-005), without adding a canonical scenario. A PostgreSQL migration integration test goes in `tests/integration/migrations/agent_icons_migration_test.go`.
 - **Rationale**: Principle XIII requires one `It` per scenario, and the existing service-icon suites provide tested patterns for isolation, network observation, and screenshots.
 - **Alternatives**: Add restart support to the browser harness (the service-icon feature also chose not to).
 
@@ -73,4 +75,5 @@ All Technical Context unknowns are resolved. Each entry gives the decision, the 
 These were observed during planning. They are not tasks for this feature.
 
 1. The End-User `AgentDetail` schema in `api/enduser/openapi.yaml` documents camelCase members (`displayName`, `governanceUrl`). The handler sends `display_name` and `governance_url`, and the SPA reads those names (`web/src/services/api/consent.ts:127`). The new `icon_svg` member follows the wire format. The maintainer decides whether to open an issue for the existing drift.
-2. `AgentDelegation.logoUrl` and `AgentDetail.logoUrl` are documented but never filled (R7).
+2. `AgentDelegation.logoUrl` and `AgentDetail.logoUrl` are documented but never filled. R7 proposes deprecation for this feature, not removal.
+3. Existing `canonical_id`, `client_id`, and `external_id` presence checks use case-sensitive `map[string]json.RawMessage` lookups beside case-insensitive struct decoding. Case-variant identity keys can therefore disagree with presence detection. This pre-existing gap is not needed to deliver additive `icon_svg`; changing identity semantics is outside API-003. The icon uses consistent value/presence decoding. A later identity-contract change requires its own approval.

@@ -23,20 +23,20 @@ just telemetry-doc            # expect no telemetry change
 
 ## Manual journey (local broker)
 
-1. Start the broker with the development configuration (`just run` or the Compose setup in `CONTRIBUTING.md`). Create a permission set and an Agent, grant it as a user, and create a pending tool approval for that user.
+1. Start the broker with the development configuration (`just run` or the Compose setup in `CONTRIBUTING.md`). Create a permission set (`PS_ID`) and an Agent (`AGENT_ID`) with External ID `registry:research-assistant`, the display name/description and mandatory Permission Set shown below, and no other optional fields, collections, or metadata. Retain its full effective definition for all writes. Grant it as a user and create a pending tool approval for that user.
 2. Set the icon:
 
    ```bash
    curl -sS -X PUT "http://localhost:14000/api/agents/$AGENT_ID" -H 'Content-Type: application/json' \
-     -d '{"display_name":"Research Assistant","description":"Helps with academic research","permission_sets":[{"permission_set_id":"'"$PS_ID"'","requirement_type":"mandatory"}],"icon_svg":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M4 4h16v16H4z\"/></svg>"}'
+     -d '{"external_id":"registry:research-assistant","display_name":"Research Assistant","description":"Helps with academic research","permission_sets":[{"permission_set_id":"'"$PS_ID"'","requirement_type":"mandatory"}],"icon_svg":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M4 4h16v16H4z\"/></svg>"}'
    ```
 
    Expected: `200` with the same `icon_svg`.
-3. Repeat without `icon_svg`. Expected: the icon is still in the response and in `GET /api/agents/$AGENT_ID`.
+3. Repeat the full definition, retaining `external_id`, without `icon_svg`. Expected: the icon is still in the response and in `GET /api/agents/$AGENT_ID`, with UUID `AGENT_ID` and External ID `registry:research-assistant` unchanged.
 4. Open `/delegations`, `/agents/$AGENT_ID`, and `/approvals/$APPROVAL_ID` in the browser. Expected: the square appears beside the unchanged name on all three surfaces. The `/approvals` list cards keep their initial.
 5. Send `"icon_svg":"https://artwork.example.net/research.svg"`. Expected: `400` with `{"error":"validation failed","message":"icon_svg must be a well-formed SVG document"}`, and the stored Agent is unchanged.
 6. Send `"icon_svg":null` and reload. Expected: the response has no `icon_svg`, and all three surfaces show the initial again.
-7. Reconcile through `PUT /api/agents?external_id=…` with the same definition twice. Expected: both return `200` with the same `updated_at`, and the broker logs no `agents.agent.updated` record.
+7. Read and retain the original Agent's full effective definition and `updated_at` after removal. Reconcile through `PUT /api/agents?external_id=registry%3Aresearch-assistant` twice without intervening changes, using that identical definition with `icon_svg` omitted and the matching `external_id` retained (no optional field or collection may be dropped). Expected: both return `200`, UUID `AGENT_ID`, External ID `registry:research-assistant`, no icon, and the same `created_at`/`updated_at` as the stored baseline; neither call logs an `agents.agent.updated` mutation. Neither call may create a second Agent or return `201`.
 
 ## Expected acceptance evidence
 

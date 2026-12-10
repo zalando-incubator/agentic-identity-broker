@@ -6,7 +6,7 @@
 
 ## Summary
 
-Store optional SVG source on the existing Agent aggregate. Accept it through the three existing Admin Agent write operations. Omission preserves it on updates, and `null` removes it. Return it from the Admin `Agent` representation. Project the current value into three existing authenticated end-user responses: the delegation overview, Agent detail, and the single-approval detail. The SPA renders it only as a URI-encoded `<img>` data image, through the source-keyed image component of the service-icon feature. Each surface keeps its existing fallback.
+Store optional SVG source on the existing Agent aggregate. Accept it through the three existing Admin Agent write operations. Omission preserves it on updates, and `null` removes it. Return it from the Admin `Agent` representation. Project the current value into three existing authenticated end-user responses: the delegation overview, Agent detail, and the single-approval detail. The SPA renders it only as a URI-encoded `<img>` data image, through the source-keyed image component of the service-icon feature. Each surface uses its existing initial as the sole fallback, never a legacy remote logo. The separate CIMD information section remains unchanged.
 
 The feature reuses the accepted service-icon document policy and rendering boundary. It adds no endpoint, dependency, configuration, or asset service. The design is in [contracts/agent-icons.md](contracts/agent-icons.md), and the rationale is in [research.md](research.md). The decision record is the ADR draft [20261210-150016-agent-icons-image-mode.md](20261210-150016-agent-icons-image-mode.md).
 
@@ -29,7 +29,7 @@ The feature reuses the accepted service-icon document policy and rendering bound
 **Design Preconditions (BLOCKING)**:
 
 - [x] **Domain Model**: The Agent aggregate owns the Agent Icon value object (see [data-model.md](data-model.md)). There is no new entity or event.
-- [x] **Domain Concepts**: The implementation adds the "Agent Icon" term from data-model.md to the `ARCHITECTURE.md` glossary and to the root `AGENTS.md` glossary.
+- [x] **Domain Concepts**: The implementation adds the owner-neutral "SVG Icon" and owner-specific "Agent Icon" terms from data-model.md to both glossaries. Preserve the existing `ARCHITECTURE.md` Service Icon definition and add the missing Service Icon entry to root `AGENTS.md`. Owner-specific schema names share one policy via the existing `ServiceIconSvg` base (research R1).
 - [x] **Entity IDs**: Not applicable. There is no new entity and no new UUID key.
 - [x] **Configuration Design**: Not applicable. The feature has no runtime configuration. Icons are Admin API data.
 - [x] **Config Examples**: Not applicable. `examples/config/` does not change.
@@ -62,11 +62,11 @@ The feature reuses the accepted service-icon document policy and rendering bound
 
 | ID | Type | Decision | Details |
 |----|------|----------|---------|
-| AP-01 | API | Admin `icon_svg` on Agent create, ID-addressed update, reconcile, detail, and list. Omission preserves the icon on updates, `null` removes it, the no-op comparison includes it, and the Admin API becomes 3.3.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:5-58 |
-| AP-02 | API | End-user `AgentDelegation.iconSvg`, Agent detail `data.agent.icon_svg`, and `agent_icon_svg` only on `GET /api/approvals/{id}` (approval lists omit it). The End-User API becomes 2.3.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:60-86 |
-| AP-03 | ADR | `20261210-150016-agent-icons-image-mode`: reuse the service-icon policy and image-only boundary for Agents. Partly supersedes `20261127-130441-object-labels-annotations` on the Agent body cap | specs/20261208-105237-agent-icons/20261210-150016-agent-icons-image-mode.md:1-84 |
-| AP-04 | Decision | Persisted schema change: migration `054_agent_icon_svg` adds a nullable `agents.icon_svg` with a 1–65,536 octet check. A rollback drops the icons | specs/20261208-105237-agent-icons/data-model.md:40-56 |
-| AP-05 | Decision | Raise the Agent ID-addressed and collection `PUT` body caps from 512 KiB to 1 MiB | specs/20261208-105237-agent-icons/research.md:29-33 |
+| AP-01 | API | Proposed: Admin `icon_svg` on Agent create, ID-addressed update, reconcile, detail, and list. Omission preserves the icon on updates, `null` removes it, the no-op comparison includes it, and the Admin API becomes 3.3.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:5-58 |
+| AP-02 | API | Proposed: end-user `AgentDelegation.iconSvg`, Agent detail `data.agent.icon_svg`, and `agent_icon_svg` only on `GET /api/approvals/{id}` through `ToolApprovalSingleDetail` (lists retain the base). Deprecate both legacy `logoUrl` members without removal; SVG-or-initial on the three identity blocks. The End-User API becomes 2.3.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:60-98 |
+| AP-03 | ADR | `20261210-150016-agent-icons-image-mode`: reuse the service-icon policy and image-only boundary for Agents. Partly supersedes `20261127-130441-object-labels-annotations` on the Agent body cap | specs/20261208-105237-agent-icons/20261210-150016-agent-icons-image-mode.md:1-88 |
+| AP-04 | Decision | Proposed persisted schema change: migration `054_agent_icon_svg` adds a nullable `agents.icon_svg` with a 1–65,536 octet check. A rollback drops the icons | specs/20261208-105237-agent-icons/data-model.md:40-56 |
+| AP-05 | Decision | Proposed: raise the Agent ID-addressed and collection `PUT` body caps from 512 KiB to 1 MiB | specs/20261208-105237-agent-icons/research.md:30-34 |
 
 ## Project Structure
 
@@ -109,7 +109,7 @@ web/src/components/icons/AgentIcon.tsx(+test)
 web/src/components/consent/DelegationCard.tsx(+test)
 web/src/pages/AgentGrantDetailPage.tsx(+test)
 web/src/components/approvals/ApprovalRequestSummary.tsx(+test)
-web/src/types/consent.ts, web/src/types/approval.ts, web/src/services/api/consent.ts
+web/src/types/consent.ts, web/src/types/approval.ts, web/src/services/api/{consent,approvals}.ts
 tests/e2e/agent_icons_test.go
 tests/e2e/frontend/agent_icons_test.go
 tests/e2e/pages/agent_icons_page.go
@@ -121,10 +121,10 @@ tests/integration/migrations/agent_icons_migration_test.go
 ### Design notes per layer
 
 - **Domain** (`internal/domain/storage`, `internal/domain/agents`): `validateFields` calls `model.ValidateIconSVG(a.IconSVG)`. `UpdateInput` and `ReconcileInput` gain `IconSVGPresent`. `updateCandidate` copies `existing.IconSVG` when the member is absent. `reconcileExisting` passes the flag through. `sameDefinition` adds `samePointer(a.IconSVG, b.IconSVG)`. The `agents.agent.created` and `agents.agent.updated` log calls stay unchanged.
-- **Admin adapter**: `AgentRequest` gets `IconSVG *string` and an unexported `iconSVGProvided`, decoded through the `**string` pattern of `ServiceRequest.UnmarshalJSON`. Reconcile then uses the same decoding for presence that it uses for the value. `toAgent` copies the value. `AgentResponse` gets `IconSVG *string json:"icon_svg,omitempty"`. `maxAgentWriteBody` becomes `1 << 20`, and its comment cites both maxima.
-- **Storage adapter**: `icon_svg` is added to the explicit column lists of create, get, get-by-IDs, list, external-ID, client-ID and canonical lookups, and update. A repository test checks round-trip, `NULL`, and the check constraint.
+- **Admin adapter**: `AgentRequest` gets `IconSVG *string` and an unexported `iconSVGProvided`, decoded in `AgentRequest.UnmarshalJSON` through the `**string` pattern of `ServiceRequest.UnmarshalJSON`. Only icon value and presence move to that decoder; existing `canonical_id`, `client_id`, and `external_id` raw-map presence checks stay unchanged (research R3 and Out-of-scope findings). Icon duplicates are case-insensitive, document-order last-wins, including final null; strict metadata scanning is unchanged. Reconcile uses the same decoding for icon presence that it uses for the value. `toAgent` copies the value. `AgentResponse` gets `IconSVG *string json:"icon_svg,omitempty"`. `maxAgentWriteBody` becomes `1 << 20`, and its comment cites both maxima.
+- **Storage adapter**: `icon_svg` is added to the explicit column lists of create, get, get-by-IDs, list, external-ID, client-ID and canonical lookups, and update. Repository tests check round-trip, `NULL`, and the check constraint; after persisting a replacement and again after NULL removal, close/reopen the adapter on the same migrated database and verify the exact current value and an untouched peer's source and identity (SC-005).
 - **End-user read models**: `GetAgentDelegations` sets `IconSVG` from the batch-loaded Agent. The Agent detail handler sets `AgentMetadata.IconSVG`. `enrichApproval` sets `AgentIconSVG`. `enrichApprovals` leaves it nil.
-- **SPA**: Extract `SvgIcon` (source-keyed load/error state, `alt=""`, `aria-hidden`, `object-contain`). `ServiceIcon` and `AgentIcon` wrap it. The three surfaces pass their existing placeholder as the fallback, with the size of that placeholder. `DelegationCard`'s memo comparison adds `iconSvg`. The consent API mapping adds `iconSvg: responseData.agent.icon_svg`. The types add `iconSvg?: string | null` to `AgentDelegation` and `AgentDetail`, and `agent_icon_svg?: string | null` to `ToolApprovalDetail`.
+- **SPA**: Extract `SvgIcon` (source-keyed load/error state, `alt=""`, `aria-hidden`, `object-contain`). `ServiceIcon` and `AgentIcon` wrap it. The three surfaces pass their existing placeholder as the fallback, with the size of that placeholder. `DelegationCard`'s memo comparison adds `iconSvg`. The consent API mapping adds `iconSvg: responseData.agent.icon_svg`. The types add `iconSvg?: string | null` to `AgentDelegation` and `AgentDetail`, and `agent_icon_svg?: string | null` to a new `ToolApprovalSingleDetail` extending `ToolApprovalDetail`; only the detail API uses the subtype. Mark the legacy logo members deprecated, keep their wire compatibility, and do not pass them as fallbacks. Operator SVG or initial is the rule even when CIMD `logo_uri` is present; keep the separate CIMD section unchanged and add no artwork there.
 
 ## Implementation Phase Overview
 
@@ -201,8 +201,8 @@ tests/integration/migrations/agent_icons_migration_test.go
 
 ### Unit & Integration Tests
 
-- **Go unit**: `model` validator rename (existing cases unchanged). `storage.Agent` validation and `Copy` independence. `agents` service: omit, null, and value on update and on both reconcile branches, `sameDefinition` with the icon, rejected icons before repository calls (fake repository records no call). Admin handler: case-variant and duplicate keys, 1 MiB boundary, response omission, log sentinel absence. Consent and approval read models: member present, absent, and detail-only.
-- **PostgreSQL integration**: migration `054` up, down, and up again with an existing Agent row, the constraint at 0, 1, 65,536, and 65,537 octets, and repository round-trip of exact source including non-ASCII bytes.
+- **Go unit**: `model` validator rename (existing cases unchanged). `storage.Agent` validation and `Copy` independence. `agents` service: omit, null, and value on update and on both reconcile branches, `sameDefinition` with the icon, rejected icons before repository mutations (fake permits required reads and records no `Create`/`Update`). Admin handler: case-variant and duplicate keys, 1 MiB boundary, response omission, log sentinel absence. Consent and approval read models: member present, absent, and detail-only.
+- **PostgreSQL integration**: migration `054` up, down, and up again with an existing Agent row, the constraint at 0, 1, 65,536, and 65,537 octets, and repository round-trip of exact source including non-ASCII bytes. Reopen the adapter against the same database after replacement and again after NULL removal, verifying the current value and an untouched peer's source/identity after each reopen; this supplements, rather than duplicates, the 13 canonical scenarios.
 - **Vitest**: `SvgIcon` (moved `ServiceIcon` cases), `AgentIcon`, `DelegationCard` memo re-render on an `iconSvg` change, `AgentGrantDetailPage` header, `ApprovalRequestSummary` with and without `agent_icon_svg`, and consent API mapping of `icon_svg`.
 - **Coverage goals**: All 13 scenarios in E2E. Domain merge and validation paths fully covered.
 
@@ -217,10 +217,10 @@ No constitutional violation. The only deviation from an accepted ADR, the Agent 
 | Active SVG gains page privileges | Image-only `<img>` data URI through the shared component, plus the named upload rejections | Chromium network and execution observation (Scenario 3.2) |
 | Server fetches a DTD or reference | Same standard-library strict decoder, no resolver | Existing validator tests and shared-function rename |
 | Icon erased by an older writer or an inconsistent presence check | Presence through the `**string` decode, and a domain merge from the stored Agent | Unit cases for case-variant and duplicate keys, Scenario 1.6 |
-| Rejected icon leaves partial state | Domain validation before repository calls on every path | Unit tests with a fake repository, Scenario 3.1 |
+| Rejected icon leaves partial state | Domain validation before repository mutations on every path; required reads allowed | Unit tests with a fake repository permitting reads but recording no Create/Update, Scenario 3.1 |
 | Source disclosure | Existing principal and ownership checks. Approval lists omit the icon. No public route | Scenario 3.3 |
 | Source in signals | No new signals. Existing logs exclude definitions beyond permission sets and service requirements. `json:"-"` on the storage field | Log sentinel tests |
 | Payload growth | Approval lists unchanged. Delegations carry one icon per listed Agent | Accepted cost recorded in the ADR |
 | Valid definitions exceed the body cap | Cap raised to 1 MiB | Handler boundary test |
 
-Out-of-scope findings (the AgentDetail OpenAPI casing drift and the unused `logoUrl`) are recorded in [research.md](research.md#out-of-scope-findings). They are not tasks for this feature.
+Out-of-scope findings (the AgentDetail OpenAPI casing drift and legacy identity-member presence-detection gap) are recorded in [research.md](research.md#out-of-scope-findings). They are not tasks for this feature. The unused `logoUrl` members are proposed for deprecation under AP-02, not removal.

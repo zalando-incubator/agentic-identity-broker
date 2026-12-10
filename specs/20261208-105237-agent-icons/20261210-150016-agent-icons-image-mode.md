@@ -2,6 +2,8 @@
 
 **Status**: Accepted
 **Date**: 2026-12-10
+**Supersedes (in part)**: 20261127-130441-object-labels-annotations (512 KiB Agent PUT body cap)
+**Extends**: 047-unique-agent-external-id-reconcile decision 2 (preserved omitted members)
 
 ## Context
 
@@ -23,7 +25,7 @@ The existing Agent aggregate owns an optional Agent Icon. Its value is absent or
 
 Agent icons use the document policy of `20261119-211813-service-icons-image-mode` without change: 1–65,536 decoded UTF-8 bytes, one SVG-namespace `svg` root, strict standard-library XML parsing, the named rejections, the DOCTYPE rules, and no resolver or fetch. Both aggregates call one domain validator. The validator returns the same fixed messages, and the messages never contain source.
 
-Validation runs in the Agent domain validation before any repository call. A rejected icon on creation, ID-addressed update, or either reconciliation branch changes no Agent and creates none.
+Validation runs in the Agent domain validation before any repository mutation (`Create`/`Update`). Required reads, including loading the stored Agent and `GetByExternalID` branch selection, may precede validation. A rejected icon on creation, ID-addressed update, or either reconciliation branch changes no Agent and creates none.
 
 ### Admin write semantics
 
@@ -46,11 +48,11 @@ The Agent ID-addressed `PUT` and collection `PUT` body caps rise from 512 KiB to
 | Agent detail header | `GET /api/consent/agents/{agent-id}`, `data.agent` | `icon_svg` |
 | Tool-approval detail | `GET /api/approvals/{id}`, `data` | `agent_icon_svg` |
 
-Each name follows the casing of its object. The value is the Agent's current source when the response is built. It is not a copy kept with a grant or approval. The approval list endpoints `GET /api/approvals/pending` and `GET /api/approvals/permanent` share the `ToolApprovalDetail` schema, but they omit `agent_icon_svg`. This avoids repeating up to 64 KiB per listed approval for surfaces that the feature does not change. Existing principal authentication, approval ownership checks, and Agent lookup failure behavior apply unchanged. An Agent lookup failure on the approval detail gives no icon and keeps the existing name fallback.
+Each name follows the casing of its object. The value is the Agent's current source when the response is built. It is not a copy kept with a grant or approval. The approval list endpoints `GET /api/approvals/pending` and `GET /api/approvals/permanent` retain the unchanged `ToolApprovalDetail` schema. Only the single-detail response uses `ToolApprovalSingleDetail`, which extends that base with optional `agent_icon_svg`. This avoids repeating up to 64 KiB per listed approval for surfaces that the feature does not change. Existing principal authentication, approval ownership checks, and Agent lookup failure behavior apply unchanged. An Agent lookup failure on the approval detail gives no icon and keeps the existing name fallback.
 
 ### Rendering boundary
 
-The SPA renders Agent artwork only as `<img alt="" src="data:image/svg+xml;charset=utf-8,...">` with URI-encoded exact source. It uses the same image-state composition as service icons. It never inserts source as markup and never uses `object`, `embed`, `iframe`, or a document route. The image state is keyed by source, so a changed source gets a new load attempt after a failure. When no icon is configured, each surface shows its existing fallback. When the image fails, the surface shows its initial placeholder, not the unused `logoUrl` remote image. The visible Agent name stays the accessible identity, and the image adds no focus target. The built SPA security headers of `20261119-211813-service-icons-image-mode` stay unchanged.
+The SPA renders Agent artwork only as `<img alt="" src="data:image/svg+xml;charset=utf-8,...">` with URI-encoded exact source. It uses the same image-state composition as service icons. It never inserts source as markup and never uses `object`, `embed`, `iframe`, or a document route. The image state is keyed by source, so a changed source gets a new load attempt after a failure. Each in-scope surface uses one rule: operator SVG or its existing initial placeholder while absent, loading, or failed. The legacy `logoUrl` members remain for compatibility but are deprecated in favor of `iconSvg`/`icon_svg`; they never supply the fallback. Client-asserted `cimd_metadata.logo_uri` never overrides or replaces operator artwork. The separate CIMD information section is unchanged: it does not display `logo_uri`, and no SVG is added there. The visible Agent name stays the accessible identity, and the image adds no focus target. The built SPA security headers of `20261119-211813-service-icons-image-mode` stay unchanged.
 
 ## Security analysis
 
@@ -73,6 +75,8 @@ A rollback migration drops the column and loses only Agent artwork.
 - **Clear on omission**: Most optional Agent members clear when omitted. Older writers would then erase artwork. The maintainer accepted preservation in the specification's clarification.
 - **Icon on approval lists**: All approval surfaces would show artwork, but each list entry could carry 64 KiB. The specification limits the approval surface to the detail.
 - **Repurpose `logoUrl`**: A remote URL would need external fetches and would not meet the SVG-document requirement.
+- **Retain a `logoUrl` fallback branch**: It is never filled by the broker; deprecation and a single SVG-or-initial rule avoid competing artwork authorities without removing the wire member.
+- **Strict decoding for `icon_svg` like `metadata`**: `20261127-130441-object-labels-annotations` explicitly keeps non-metadata members on existing `encoding/json` decoding. Consistent value/presence matching for the icon follows the service-icon pattern, including case-insensitive, last-wins duplicates. Expanding strict decoding or moving all legacy identity presence flags would change unrelated field behavior; those checks remain unchanged (research R3).
 - **Keep the 512 KiB cap**: Valid definitions with large annotations and a large escaped icon would fail with a body-size error.
 
 ## References

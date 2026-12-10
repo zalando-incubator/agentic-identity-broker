@@ -63,15 +63,15 @@ Content-Type: application/json
 | --- | --- | --- | --- |
 | `GET /api/consent/agents` → `data[]` | `AgentDelegation` | `iconSvg` | Current icon of each listed Agent |
 | `GET /api/consent/agents/{agent-id}` → `data.agent` | `AgentDetail` | `icon_svg` | Current icon of the Agent |
-| `GET /api/approvals/{id}` → `data` | `ToolApprovalDetail` | `agent_icon_svg` | Current icon of the requesting Agent |
+| `GET /api/approvals/{id}` → `data` | `ToolApprovalSingleDetail` | `agent_icon_svg` | Current icon of the requesting Agent |
 
 Each value is the exact accepted source from the current Agent, not a snapshot. The server omits the member when the icon is absent. Clients accept an omitted or `null` member and replace earlier state instead of merging it.
 
-`GET /api/approvals/pending` and `GET /api/approvals/permanent` use the same `ToolApprovalDetail` schema but never include `agent_icon_svg`. If the Agent lookup fails on `GET /api/approvals/{id}`, the response keeps its existing behavior: it has no display name and no icon.
+`ToolApprovalSingleDetail` uses `allOf` to extend the unchanged `ToolApprovalDetail` base with optional `agent_icon_svg`; only `GET /api/approvals/{id}` references it. `GET /api/approvals/pending` and `GET /api/approvals/permanent` keep the base schema and never include `agent_icon_svg`. If the Agent lookup fails on `GET /api/approvals/{id}`, the response keeps its existing behavior: it has no display name and no icon.
 
 Authentication and authorization are unchanged. Unauthenticated requests receive the existing `401` and no icon bytes. A principal who does not own an approval receives the existing `403`. No standalone image endpoint, SVG document route, fetch proxy, or public asset exists.
 
-`logoUrl` on `AgentDelegation` and `AgentDetail` is unchanged. The broker does not fill it, and it is not an alias for SVG source.
+**Proposed (AP-02)**: Retain `logoUrl` on `AgentDelegation` and `AgentDetail` for compatibility, but mark it deprecated in favor of `iconSvg` and `icon_svg`, respectively. The broker does not fill it, and it is not an alias or fallback for SVG source.
 
 ### Example (delegation overview)
 
@@ -91,14 +91,14 @@ The rules of `20261119-211813-service-icons-image-mode` apply. The SPA renders o
 
 | Surface | Fallback while loading, when absent, or after an error | Size |
 | --- | --- | --- |
-| `DelegationCard` (`/delegations`) | existing `Avatar` (`logoUrl` or initial when absent; initial after an error) | `lg`, rounded |
-| Agent header (`/agents/:agentId`) | existing initial tile (`logoUrl` image when absent and set) | 80 px |
+| `DelegationCard` (`/delegations`) | existing initial `Avatar` | `lg`, rounded |
+| Agent header (`/agents/:agentId`) | existing initial tile | 80 px |
 | `ApprovalRequestSummary` on `/approvals/:id` | existing initial `Avatar` | `sm`, rounded |
 
-The name stays visible text and the accessible identity. The image has empty alt text, is hidden from assistive technology, and has no focus target. The image state is keyed by source, so a changed source loads again after an earlier failure. Approval list cards on `/approvals` keep their initial, because list data has no icon.
+Each changed identity block uses only operator SVG or its initial; neither legacy `logoUrl` nor client-asserted `cimd_metadata.logo_uri` supplies a fallback. The separate CIMD information section keeps its existing behavior: it does not display `logo_uri`, and this feature adds no SVG there. The name stays visible text and the accessible identity. The image has empty alt text, is hidden from assistive technology, and has no focus target. The image state is keyed by source, so a changed source loads again after an earlier failure. Approval list cards on `/approvals` keep their initial, because list data has no icon.
 
 ## Required contract cases
 
 - Admin: create, get, list, ID-addressed update, and reconcile round-trip the exact source. Cover omit, `null`, and value on every write path and branch. Include case-variant and duplicate keys. Cover replay no-ops with unchanged `updated_at` and no mutation log. Every rejected write class leaves the stored Agent unchanged and creates none. A body of exactly 1 MiB is decoded, and one byte more is refused.
-- End-user: each of the three members is present after configuration, replaced after replacement, and omitted after removal. Approval lists never contain `agent_icon_svg`. A `401` without a principal and a `403` for another principal's approval contain no icon bytes.
+- End-user: each of the three members is present after configuration, replaced after replacement, and omitted after removal. The OpenAPI single-detail response references `ToolApprovalSingleDetail`; lists retain `ToolApprovalDetail`. Both legacy `logoUrl` members are deprecated with their replacement named. Browser tests with conflicting CIMD `logo_uri` and legacy `logoUrl` verify SVG-or-initial on the three identity blocks, no new remote fetch, and unchanged CIMD section. Approval lists never contain `agent_icon_svg`. A `401` without a principal and a `403` for another principal's approval contain no icon bytes.
 - Logs captured during accepted and rejected writes never contain an icon sentinel.

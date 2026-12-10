@@ -69,6 +69,9 @@ enduser:
     schemas:
       AgentDelegation:
         properties:
+          logoUrl:
+            deprecated: true
+            description: Legacy unpopulated URL; use iconSvg. Not an SVG-source alias or a browser fallback.
           iconSvg:
             type: string
             nullable: true
@@ -77,18 +80,36 @@ enduser:
               Render only as an image (`<img>` data URI). Not a snapshot; not a URL.
       AgentDetail:
         properties:
+          logoUrl:
+            deprecated: true
+            description: Legacy unpopulated URL; use icon_svg. Not an SVG-source alias or a browser fallback.
           icon_svg:
             type: string
             nullable: true
             description: |
               Optional exact SVG source of the Agent's current icon, in `data.agent`. The server omits
               absent source. Render only as an image.
-      ToolApprovalDetail:
-        properties:
-          agent_icon_svg:
-            type: string
-            nullable: true
-            description: |
-              Optional exact SVG source of the requesting Agent's current icon. Present only on
-              `GET /api/approvals/{id}` when the Agent has an icon. The pending and permanent list
-              responses never include it. Render only as an image.
+      ToolApprovalSingleDetail:
+        allOf:
+          - $ref: '#/components/schemas/ToolApprovalDetail'
+          - type: object
+            properties:
+              agent_icon_svg:
+                type: string
+                nullable: true
+                description: |
+                  Optional exact SVG source of the requesting Agent's current icon. The server
+                  omits absent source. Render only as an image. Pending and permanent lists
+                  retain the unchanged ToolApprovalDetail base schema without this member.
+  paths:
+    /api/approvals/{id}:
+      get:
+        responses:
+          '200':
+            content:
+              application/json:
+                schema:
+                  type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/ToolApprovalSingleDetail'
