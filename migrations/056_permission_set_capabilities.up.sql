@@ -73,6 +73,10 @@ JOIN permission_sets ps ON ps.id = psss.permission_set_id
 JOIN thirdparty_oauth2_services svc ON svc.id = psss.service_id
 JOIN capability_group_migration_map gm ON gm.permission_set_id = psss.permission_set_id;
 
+-- The canonical-ID choice below looks up candidates once per row; without this index each
+-- lookup scans the whole map.
+CREATE INDEX ON capability_migration_map (candidate);
+
 INSERT INTO capabilities (id, group_id, position, canonical_id, name, description, read_only, created_at, updated_at)
 SELECT cm.capability_id,
        cm.group_id,
