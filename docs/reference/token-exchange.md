@@ -791,10 +791,10 @@ curl -X POST http://localhost:14000/api/capability-groups \
     "description": "Repository access on GitHub",
     "capabilities": [
       {
-        "canonical_id": "github-repo-read",
-        "name": "Read repositories",
-        "description": "Read repository contents",
-        "read_only": true,
+        "canonical_id": "github-repo-access",
+        "name": "Access repositories",
+        "description": "Read and write repository contents",
+        "read_only": false,
         "service_scopes": [
           { "service_id": "aa0e8400-e29b-41d4-a716-446655440000", "scopes": ["repo"] }
         ]
@@ -805,10 +805,10 @@ curl -X POST http://localhost:14000/api/permission-sets \
   -H "X-Remote-User: admin@example.com" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "Read repositories",
-    "description": "Read access to GitHub repositories",
+    "name": "GitHub repositories",
+    "description": "Access to GitHub repositories",
     "capabilities": [
-      { "capability_id": "github-repo-read", "requirement_type": "mandatory" }
+      { "capability_id": "github-repo-access", "requirement_type": "mandatory" }
     ]
   }'
 # → {"id": "770e8400-e29b-41d4-a716-446655440001", ...}
