@@ -62,6 +62,7 @@ changes to how events are written or retained, and any change to the ledger's st
 - Q: Should an activity entry carry an explicit outcome member in this first API version? → A: No. The meaning of `consent.grant.revoked` comes from its identifier. Issue #538 adds an optional outcome member when events with different outcomes exist.
 - Q: What should the broker do when a request carries a query parameter that this operation does not define? → A: Reject it with `400` and return no event data, so that a filter of a later version is never silently dropped.
 - Q: How should the future activity page learn whether an agent or service named in an entry still exists, so that it never shows a broken link? → A: The client checks on demand. An entry is enough to show the timeline. The page asks the consent or session operation of the object for its current state only when the user opens or follows an entry. The activity API does not change.
+- Q: Should an activity entry carry what the page needs to show an agent logo or a service icon next to the name? → A: No. The timeline shows the client's own icon for each reference type. An agent logo or a service icon is current state and appears only where the user opens or follows an entry. The activity API does not change.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -817,6 +818,9 @@ that the ledger has no read.*
     current state of a related object from that object's own end-user operation, for example
     `GET /api/consent/agents/{agent-id}`, which answers `404` when the agent is gone. It does so
     only for an entry that the user opens or follows, not for each entry of a page.
+  - An entry has no logo and no icon. A client shows its own icon for the `type` of a reference.
+    The logo of an agent and the icon of a service are current state, and a client reads them in
+    the same way.
   - The operation can gain query parameters. A version that does not define a parameter rejects it
     (FR-021).
   - The cursor is opaque. A client MUST discard it when it changes any parameter other than
@@ -832,7 +836,7 @@ that the ledger has no read.*
   | Issue | Needs from the API | Provided by this version | Added by the issue, additively |
   |---|---|---|---|
   | #527 timeline, states, long histories | A bounded page, a continuation, a stable entry ID, and distinct loading results | `data`, `next_cursor`, `id`; `200` with an empty list, `404` when not offered, `401`, `500`; at most 100 entries | Nothing |
-  | #528 summaries, details, links | An identifier to key the wording, IDs of related objects for details and links, and a way to show no broken link | `event`; `agent_id`, `grant_id`, permission set and service IDs; `references` with the names at the time of the event; no member for current state, which the client reads on demand from the object's own operation (API-004) | Allowed attributes and reference types of later events |
+  | #528 summaries, details, links | An identifier to key the wording, IDs of related objects for details and links, and a way to show no broken link | `event`; `agent_id`, `grant_id`, permission set and service IDs; `references` with the names at the time of the event; no member for current state, including a logo or an icon, which the client reads on demand from the object's own operation (API-004) | Allowed attributes and reference types of later events |
   | #529 grouping by day | Exact instants, a total order, and entry IDs to merge a day across pages | `occurred_at` as a UTC instant; the order of FR-013; `id` | Nothing; the client sets the day boundary |
   | #537 attention state | Entry and related-object IDs to connect an event with current state | `id` and the allowed attributes | An optional attention member; the session events of #531 and #532 |
   | #538 filters | Filters applied before paging, with ownership and eligibility kept | Eligibility before paging (FR-009, FR-015); undefined parameters rejected (FR-021); opaque cursor | Filter parameters; an optional outcome member; cursors bound to filter values |
@@ -925,9 +929,13 @@ that the ledger has no read.*
   `20261202-115313-domain-event-references` for `consent.grant.revoked`: `agent`,
   `permission_set`, and `service`. A type that a later ADR adds is not returned until the
   activity API supports it.
-- An entry reports no current state. Whether a related object still exists is a question for the
-  consent and session operations, which already answer `404` for an object that is gone. The
-  activity page asks them for one entry at a time, when the user opens or follows it.
+- An entry reports no current state. Whether a related object still exists, and its logo or icon,
+  are questions for the consent and session operations, which already answer `404` for an object
+  that is gone. The activity page asks them for one entry at a time, when the user opens or
+  follows it.
+- The ledger records no logo and no icon. A reference keeps exactly the three members of ADR
+  `20261202-115313-domain-event-references`, Decision 1. The timeline needs a name and a type
+  only.
 - The read returns what is stored. An entry can be missing after a failed ledger write and
   disappears when retention deletes it. Activity is a history, not the source of current state.
 - The rejection of undefined query parameters (FR-021) applies to this operation only. Other

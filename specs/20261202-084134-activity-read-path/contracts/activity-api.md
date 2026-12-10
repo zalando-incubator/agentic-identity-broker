@@ -31,6 +31,10 @@ follows it exactly. `info.version` rises from `2.1.0` to `2.2.0`.
       - The operation can return event identifiers that you do not know. Show a generic entry
         or skip it. Do not fail.
       - A reference can have a `type` that you do not know. Ignore that reference.
+      - An entry describes the past. It does not state whether a related object still exists,
+        and it has no logo and no icon. A page is enough to show a timeline. Read the current
+        state of a related object from that object's own operation, and only for an entry that
+        the user opens or follows.
       - `next_cursor` is opaque. Do not read or build it. Discard it when you change any
         parameter other than `limit`.
       - The operation rejects query parameters that it does not define.
