@@ -357,6 +357,25 @@ Tests first (semantic red) → implementation → focused journey green → exis
 | US3 | T045 + T046 + T047 | `internal/adapters/policy/opa/{source,revision}_test.go` vs `internal/domain/impersonation/opa_failure_test.go`, `internal/adapters/policy/opa/telemetry_test.go` vs `internal/adapters/policy/opa/tokenplugin_test.go` |
 | US4 | T054 + T055 | `internal/config/{validator,loader}_test.go`, `internal/domain/impersonation/rule_test.go` vs `internal/domain/impersonation/opa_mixed_rules_test.go` |
 
+## Extension #685 — Target Agent labels (Scenario 2.6)
+
+### Design and tests first
+
+- [X] L001 Extend FR-006/SR-003, Scenario 2.6, Journey 5, input contract and plan; add accepted superseding ADR `20261208-173703-agent-label-opa-impersonation` (Principles II, X, XIV).
+- [X] L002 Write input and domain tests for literal/empty/reserved labels, excluded annotations, defensive-copy isolation and a shared in-flight target snapshot across OPA rules in signed/unverified human/agent modes (FR-006).
+- [X] L003 Add one production-bootstrap E2E scenario with Admin label changes, claim/header/form spoof attempts, default-deny Rego, unchanged token claims and label-free logs/spans (Scenario 2.6, SR-003). Extend input redaction and adapter telemetry tests with synthetic label keys/values.
+
+### Implementation and documentation
+
+- [X] L004 Project labels from the existing loaded target via `ObjectMetadata.Labels()`; create an independent object per evaluation without extra fetches or caching (FR-006).
+- [X] L005 Update architecture/glossary, ADR index and operator input/configuration documentation; preserve annotations and authorization/extraction CEL exclusions (Principles II, V, VII).
+
+### Constitution compliance and validation
+
+- [X] L006 Run focused race tests (including the real Rego acceptance fixture), `just test`, build, format/lint checks, telemetry generation and E2E compilation (Principles VIII, XIII, XV). Telemetry output is unchanged.
+- [X] L007 Review no API shape, schema, dependency, port, wiring, credential-control, audit-value or automatic token-claim change; confirm 1:1 Scenario 2.6 mapping and explicit Admin-writer trust (Principles I–XV, applicable scope).
+- [X] L008 Complete the full verification gate in CI. PR CI passed on the final head: unit, integration and infrastructure-backed integration tests, backend (including Scenario 2.6), ExtProc, frontend and Docker E2E suites, CodeQL and the docs build; `just check` passes. gosec, govulncheck and osv-scanner run only on `main` by design (`.github/workflows/security.yml`), not on pull requests (Principles VIII, XIII).
+
 ## Implementation Strategy
 
 ### MVP First (User Story 1)
