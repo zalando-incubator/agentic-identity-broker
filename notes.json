@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 648
+    "investigation_after": 657
   },
   "issues": [
     {
@@ -412,6 +412,30 @@
       "state": "commented",
       "updated_at": "2026-12-09",
       "note": "Recommended DELETE-only revocation contract per FR-014/spec022. Remove all POST empty-object/array revoke claims and 204; test rejected POST preserves grant, retain cleanup/audit semantics. SPA POST204 branch not server evidence. Maintenance-only candidate."
+    },
+    {
+      "number": 652,
+      "state": "deferred",
+      "updated_at": "2026-12-10",
+      "note": "Read current project and maintainer analyzer-doc convention proposal. #676 already supplies plugin and errortext; no duplicate implementation or reply to policy discussion. Continue remaining subissues."
+    },
+    {
+      "number": 655,
+      "state": "deferred",
+      "updated_at": "2026-12-10",
+      "note": "Live #676 implements repolint and plugin tooling; read body/diff. Leave issue open until merge; no duplicate fix or independent PR validation claim."
+    },
+    {
+      "number": 656,
+      "state": "commented",
+      "updated_at": "2026-12-10",
+      "note": "Posted #676 overlap, pgconn constraint-specific mapping, shared engine operation markers preserving causes, AWS alias predicates/#702 coordination and moved fscontain exception. Baseline keylifecycle/oauth2server race tests pass; no fix."
+    },
+    {
+      "number": 657,
+      "state": "commented",
+      "updated_at": "2026-12-10",
+      "note": "Verified seven placeholders plus two interface checks. Posted #709 cleanup coordination, package-level conformance and callback/helper-fact reachability fixtures; distinguish #707/#708 assertion quality. No analyzer implementation."
     }
   ],
   "fixes": [
@@ -470,14 +494,6 @@
       "status": "open",
       "updated_at": "2026-12-09",
       "note": "Verified live draft #682 head ff05bf6c. Both check/status channels show external pipeline/unit/integration/E2E pass; required classification and approvals pending. No complete Security pass claimed. No new push."
-    },
-    {
-      "issue": 685,
-      "pr": 689,
-      "branch": "repo-assist/fix-issue-685-opa-agent-labels-36bc1321404d905b",
-      "status": "open",
-      "updated_at": "2026-12-09",
-      "note": "Verified live draft #689 head 95441807. Both channels show external pipeline/unit/integration/E2E pass; classification and approvals pending. Submitted enhancement label cannot satisfy COMPR classification. No fresh full Security or local acceptance pass."
     }
   ],
   "checks": [
@@ -525,32 +541,32 @@
     },
     {
       "area": "repo_assist_prs",
-      "checked_at": "2026-12-09",
-      "result": "Nine live PRs; read both check/status channels, comments/reviews/threads. No code-check failures; #424/#432/#448/#456 dirty. #420/#448/#682/#689 need classification labels outside allowlist; approvals pending.",
-      "follow_up": "Conflict integration remains blocked: head-to-main binary diffs 22.4–23.5 MB exceed prior 4 MiB publication budget. No oversized push/history rewrite or redundant comment."
+      "checked_at": "2026-12-10",
+      "result": "Eight live PRs; both check/status channels, comments/reviews/threads read. No code-check failures; #424/#432/#448/#456 dirty. #420/#448/#682 need restricted classification labels; approvals pending. #689 merged and released.",
+      "follow_up": "Existing publication/integration blockers retained; #448 head-to-main binary delta 22.5 MB. No oversized push, history rewrite, repeated failure or redundant comment."
     },
     {
       "area": "code",
-      "checked_at": "2026-12-09",
-      "result": "Investigated #646 consent wire/schema/SPA and #648 POST-revoke contract/domain/DELETE lifecycle. Submitted compatibility recommendation and concrete raw-JSON/no-mutation coverage plans. No source changes in maintenance-only mode.",
-      "follow_up": "Resume oldest-first after #648. #646 awaits wire/version policy; #648 contract correction candidate after capacity. Existing #643/#687 candidates retained."
+      "checked_at": "2026-12-10",
+      "result": "Investigated #652/#655-657 and live #676. Submitted #656 production error-mapping plan and #657 callback/fact fixtures with #709 overlap. No source changes in maintenance-only mode.",
+      "follow_up": "Resume oldest-first after #657 at #658; preserve existing fix candidates until capacity permits."
     },
     {
       "area": "tests",
-      "checked_at": "2026-12-09",
-      "result": "Maintained just test package override passes consent-domain and consent-handler suites uncached with race detector on main. No new regression, browser, build/static/full-gate, or Docker result claimed.",
+      "checked_at": "2026-12-10",
+      "result": "Maintained just test package override passes keylifecycle and OAuth2-server packages uncached with race detector on main. No new regression/analyzer, build/static/full-gate, Docker or security-scan result claimed.",
       "follow_up": null
     },
     {
       "area": "hygiene",
-      "checked_at": "2026-12-09",
-      "result": "All 138 open issues and all open PRs labelled; Task 1 falls back to Task 2. Rechecked 70 monthly action targets/comments and #668; #497 closed, no new checkbox completions. Monthly update removes closed target and adds #646/#648.",
+      "checked_at": "2026-12-10",
+      "result": "Read all 149 open issues and all open PR labels; submitted bug for #700-710, documentation #711, enhancement #712. Rechecked 71 monthly targets/comments; removed merged #689 and closed #685. No new maintainer checkbox completions.",
       "follow_up": null
     },
     {
       "area": "release",
-      "checked_at": "2026-12-09",
-      "result": "Latest published release remains v0.2.21 (Dec8), including OPA stack #637-639. No additional release proposal; existing drafts need normal review.",
+      "checked_at": "2026-12-10",
+      "result": "Latest release v0.2.22 (Dec9) includes merged #689. Removed its open fix record; no additional release proposal warranted.",
       "follow_up": null
     }
   ],
@@ -591,8 +607,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #648",
-      "note": "#646 awaits current-wire vs versioned casing policy; #648 DELETE-only contract correction candidate. Continue #652 lint project/backlog and skip existing #676 work; recheck source and live activity first."
+      "item": "Resume oldest-first investigation after #657",
+      "note": "Continue #658 driven-port versus service-contract selection and routing constructors. #655 already has #676; #656 production corrections and #657/#709 cleanup are coordinated candidates. Maintenance-only; no duplicate plugin PR."
     }
   ]
 }
