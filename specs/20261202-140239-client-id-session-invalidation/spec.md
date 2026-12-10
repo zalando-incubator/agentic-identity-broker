@@ -466,7 +466,7 @@ The API reports both `RequiresReauthentication` and `Invalidated` as `requires_r
 
 - **Established Client ID**: The client ID that obtained a session's tokens. It is non-secret and immutable for the life of the session.
 
-New glossary terms for `ARCHITECTURE.md`: **Established Client ID** and **Client-ID Invalidation**.
+New glossary terms for `ARCHITECTURE.md`: **Established Client ID** and **Client-ID Invalidation** (the persistence design in `data-model.md` §4 also adds **Client Identity Epoch**).
 
 ### Configuration Requirements
 

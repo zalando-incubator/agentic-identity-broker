@@ -127,9 +127,11 @@ internal/domain/model/thirdparty_oauth2_provider.go  # ClientIdentityEpoch, Clie
 internal/domain/storage/user_session.go          # ClientIdentityEpoch, ClientIDInvalidatedAt, computed fields, ClientIdentitySuperseded, RequiresReauthentication, CanRefresh
 internal/domain/thirdparty/service.go            # Update: basis-version check, recording repository call
 internal/domain/oauth2session/
+├── background_refresh.go                        # skip invalidated sessions; failure_detail="client_id_invalidated"
 ├── credentials.go                               # identity comparison for every kind; token_release operation
 ├── errors.go                                    # ErrClientIDInvalidated, DetailClientIDInvalidated (kind session)
-└── service.go                                   # identity and epoch at callback; GetValidAccessTokenForService; usabilityFromError; stale-flight re-read; refresh, sweep, ForceRefreshSession, reconnect rules
+├── service.go                                   # identity and epoch at callback; GetValidAccessTokenForService; usabilityFromError; stale-flight re-read; refresh, ForceRefreshSession, reconnect rules
+└── sweep.go                                     # skip invalidated sessions without counting a failure
 internal/domain/tokenexchange/
 ├── service.go                                   # pass the resolved service entity
 ├── session_diagnostic.go                        # client_id_invalidated → credential_identity_changed
@@ -139,6 +141,7 @@ internal/ports/
 └── storage.go                                   # session read, WithLockedSession, and Create contract text
 internal/adapters/storage/postgres/
 ├── thirdparty_provider.go                       # epoch column; shared update implementation plus epoch increment and history insert
+├── thirdparty_provider_record.go                # client_identity_epoch scan field
 └── user_session.go                              # columns, computed values, superseded expression, predicates, FOR UPDATE OF, locked write
 migrations/054_client_identity_epoch.{up,down}.sql
 api/enduser/openapi.yaml, api/admin/openapi.yaml # descriptions and patch versions after confirmation
@@ -239,9 +242,10 @@ absence of the stored token. `XIt`, `PIt`, `Skip()`, and red-phase comments are 
 **Test data**: Use the existing agent, grant, principal, service, and session fixtures, and the mock
 OAuth2 provider. Reuse the credential-file helpers of `tests/e2e/oauth2_secret_file_rotation_test.go`
 for the client-ID and secret files. Reuse the CIMD fixtures of the `cimd_*` suites for US1.3. Add a
-fixture that seeds a session without an Established Client ID (US1.4, US2.5) and a session on B
-before an A→B change (US1.7) through the production repository, not through a test-only production
-API.
+fixture that seeds a session without an Established Client ID (US1.4, US2.5) and the reachable US1.7
+setup (two sessions on A and one session on B established under a `filesystem` credential source
+before an Admin `filesystem` → `stored` update to B) through the production repository, not through
+a test-only production API.
 
 **Existing tests to re-check**: `oauth2_secret_file_rotation_test.go` US2-S5 expects refusal at
 refresh. It must still pass, now with a persisted invalidation. State-token and callback tests for
