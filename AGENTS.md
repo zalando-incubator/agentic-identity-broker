@@ -34,6 +34,7 @@ Read the source that governs the change. The summaries here do not replace the c
 `coding-standards/LOGGING.md` | Structured logging: plumbing, record shape, levels, principals, permitted data. Read before you add or change a log call.
 `coding-standards/OPENTELEMETRY.md` | Traces and metrics: plumbing, span names and status, attribute keys, instruments, permitted data. Read before you add or change a span or metric.
 `.golangci.yml`, `tools/telemetrylint/` | Lint enforcement of both standards. Each standard's Lint Enforcement section lists which checklist items lint covers. The configuration also enables code-quality linters for production and test code, and `depguard` rules for the import boundaries in `internal/AGENTS.md`.
+`tools/repolint/` | Analyzers for repository rules that are not part of a coding standard. `just check` runs them. Each message starts with the analyzer name, gives the correction, and ends with the source of the rule.
 
 ### Section-Specific Agent Context
 

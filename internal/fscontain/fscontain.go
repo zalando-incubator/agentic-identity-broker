@@ -182,7 +182,7 @@ func (d *Dir) Close() error {
 // ClassifyOpenError maps an os.Root open error to a reason. os.Root reports a path that leaves
 // the root with an unexported error, so its stable message is matched.
 func ClassifyOpenError(err error) Reason {
-	if strings.Contains(err.Error(), "path escapes from parent") {
+	if strings.Contains(err.Error(), "path escapes from parent") { //nolint:repolint // os.Root exports no error for this case.
 		return ReasonEscapingLink
 	}
 	return ReasonUnreadable
