@@ -54,7 +54,7 @@ Out of scope, each tracked separately:
 | Events from ExtProc and agentgateway | #541 |
 | SSF delivery | #542 |
 
-Also out of scope: a lookup of names when activity is read, an operator or Admin API read of the ledger, a read of another user's activity,
+Also out of scope: a lookup of names or of current state when activity is read, an operator or Admin API read of the ledger, a read of another user's activity,
 changes to how events are written or retained, and any change to the ledger's stored shape.
 
 ## Clarifications
@@ -69,6 +69,10 @@ changes to how events are written or retained, and any change to the ledger's st
 ### Session 2026-12-07
 
 - Q: Issue #612 is implemented (PR #615, ADR `20261202-115313-domain-event-references`). Should this feature now serve the recorded display names? → A: Yes. `references` becomes an allowed attribute of `consent.grant.revoked`. The feature still does not look up a name when activity is read.
+
+### Session 2026-12-10
+
+- Q: How should the future activity page learn whether an agent or service named in an entry still exists, so that it never shows a broken link? → A: The client checks on demand. An entry is enough to show the timeline. The page asks the consent or session operation of the object for its current state only when the user opens or follows an entry. The activity API does not change.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -228,6 +232,9 @@ again. It still must be defined, because the default deployment reaches it.
   needs no such distinction.
 - An object was renamed after the event: the entry keeps the recorded name. The broker does not
   replace it with the current name.
+- A related object was deleted after the event: the entry does not change and does not say so. A
+  client learns it from the `404` of that object's own operation when the user opens or follows
+  the entry (API-004).
 - A stored attribute does not have the expected form, for example because another build wrote it:
   that attribute is omitted. The entry is still returned.
 - A later build no longer declares an event, or no longer marks it owner-visible: its stored
@@ -800,6 +807,11 @@ that the ledger has no read.*
   - A `display_name` is plain text from an operator. A client MUST show it as text, never as
     markup, and MUST select a reference by `type` and `id`, never by position. An ID can have no
     reference.
+  - An entry describes the past. It does not state whether a related object still exists. A page
+    of entries MUST be enough to show a timeline without a further request. A client gets the
+    current state of a related object from that object's own end-user operation, for example
+    `GET /api/consent/agents/{agent-id}`, which answers `404` when the agent is gone. It does so
+    only for an entry that the user opens or follows, not for each entry of a page.
   - The operation can gain query parameters. A version that does not define a parameter rejects it
     (FR-021).
   - The cursor is opaque. A client MUST discard it when it changes any parameter other than
@@ -815,7 +827,7 @@ that the ledger has no read.*
   | Issue | Needs from the API | Provided by this version | Added by the issue, additively |
   |---|---|---|---|
   | #527 timeline, states, long histories | A bounded page, a continuation, a stable entry ID, and distinct loading results | `data`, `next_cursor`, `id`; `200` with an empty list, `404` when not offered, `401`, `500`; at most 100 entries | Nothing |
-  | #528 summaries, details, links | An identifier to key the wording, and IDs of related objects for details and links | `event`; `agent_id`, `grant_id`, permission set and service IDs; `references` with the names at the time of the event | Allowed attributes and reference types of later events |
+  | #528 summaries, details, links | An identifier to key the wording, IDs of related objects for details and links, and a way to show no broken link | `event`; `agent_id`, `grant_id`, permission set and service IDs; `references` with the names at the time of the event; no member for current state, which the client reads on demand from the object's own operation (API-004) | Allowed attributes and reference types of later events |
   | #529 grouping by day | Exact instants, a total order, and entry IDs to merge a day across pages | `occurred_at` as a UTC instant; the order of FR-013; `id` | Nothing; the client sets the day boundary |
   | #537 attention state | Entry and related-object IDs to connect an event with current state | `id` and the allowed attributes | An optional attention member; the session events of #531 and #532 |
   | #538 filters | Filters applied before paging, with ownership and eligibility kept | Eligibility before paging (FR-009, FR-015); undefined parameters rejected (FR-021); opaque cursor | Filter parameters; an optional outcome member; cursors bound to filter values |
@@ -908,6 +920,9 @@ that the ledger has no read.*
   `20261202-115313-domain-event-references` for `consent.grant.revoked`: `agent`,
   `permission_set`, and `service`. A type that a later ADR adds is not returned until the
   activity API supports it.
+- An entry reports no current state. Whether a related object still exists is a question for the
+  consent and session operations, which already answer `404` for an object that is gone. The
+  activity page asks them for one entry at a time, when the user opens or follows it.
 - The read returns what is stored. An entry can be missing after a failed ledger write and
   disappears when retention deletes it. Activity is a history, not the source of current state.
 - The rejection of undefined query parameters (FR-021) applies to this operation only. Other
