@@ -33,7 +33,7 @@
 
 ## Notes
 
-- FR-003 remains unresolved: “When the icon member is omitted on an existing-Agent ID-addressed PUT or External-ID reconciliation, should the stored icon be preserved ... [or] cleared ...?” This affects the unambiguous-requirement, complete-scenario, and full-acceptance-criteria items above. The separate clarification phase must settle both operations and add the corresponding acceptance scenario before planning finalizes the contract.
+- FR-003 is resolved by the clarification that jbspeakr accepted on 2026-12-08. Omission preserves the icon on both existing-Agent write paths, and Scenario 1.6 covers it.
 - The primary explicit set, replace, remove, display, fallback, persistence, rejection, and access-boundary flows have concrete acceptance scenarios and linked example journeys.
-- HTTP examples are expressly proposed additive contracts, not claims that Agent icon fields already exist or have stakeholder approval. SVG safety is bounded by the existing service-icon decision; artwork does not change Agent trust or permissions.
+- The HTTP examples follow the contract drafted in `contracts/agent-icons.md`, which waits for sign-off as approval items AP-01 and AP-02 in `plan.md`. SVG safety is bounded by the existing service-icon decision; artwork does not change Agent trust or permissions.
 - Items marked incomplete require clarification and specification updates before `$speckit-plan`. They do not prevent publishing the feature's draft pull request or handing it to `$speckit-clarify`.

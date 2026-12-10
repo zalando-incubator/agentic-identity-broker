@@ -1,0 +1,94 @@
+# Proposed additive OpenAPI fragments for Agent icons (approval items AP-01 and AP-02 in plan.md).
+# Implementation merges these into api/admin/openapi.yaml and api/enduser/openapi.yaml.
+
+admin:
+  info:
+    version: 3.3.0
+  components:
+    schemas:
+      AgentIconSvg:
+        allOf:
+          - $ref: '#/components/schemas/ServiceIconSvg'
+        description: |
+          Optional exact SVG document for an Agent. The document policy is the same as ServiceIconSvg.
+          Rendering is supported only as an image (`<img>` data URI), never as inline markup or a document.
+      AgentCreateRequest:
+        properties:
+          icon_svg:
+            allOf:
+              - $ref: '#/components/schemas/AgentIconSvg'
+            description: |
+              Optional SVG source. On creation, including the creation branch of reconciliation,
+              omission or null creates no icon. On the update branch of reconciliation, omission
+              preserves the stored icon, null removes it, and a string replaces it exactly.
+      AgentUpdateRequest:
+        properties:
+          icon_svg:
+            allOf:
+              - $ref: '#/components/schemas/AgentIconSvg'
+            description: Omission preserves the stored icon. Null removes it. A permitted string replaces it exactly.
+      Agent:
+        properties:
+          icon_svg:
+            allOf:
+              - $ref: '#/components/schemas/AgentIconSvg'
+            readOnly: true
+            description: Exact accepted source in create, update, reconcile, detail, and list responses. The server omits absent source.
+  paths:
+    /api/agents:
+      post:
+        responses:
+          '400':
+            examples:
+              invalid_icon:
+                summary: Invalid SVG fails before any write without echoing source
+                value:
+                  error: validation failed
+                  message: icon_svg must be a well-formed SVG document
+      put:
+        description-additions: |
+          Add the row `| icon_svg | preserved | removed | replaced |` to the update-branch field policy.
+          The no-op comparison includes icon_svg. The request body is at most 1 MiB.
+        responses:
+          '400':
+            examples:
+              invalid_icon:
+                value:
+                  error: validation failed
+                  message: icon_svg contains prohibited content
+    /api/agents/{agent-id}:
+      put:
+        description-additions: |
+          `icon_svg` is the third exception to full replacement: omission preserves the stored icon,
+          and explicit null removes it. The request body is at most 1 MiB.
+
+enduser:
+  info:
+    version: 2.3.0
+  components:
+    schemas:
+      AgentDelegation:
+        properties:
+          iconSvg:
+            type: string
+            nullable: true
+            description: |
+              Optional exact SVG source of the Agent's current icon. The server omits absent source.
+              Render only as an image (`<img>` data URI). Not a snapshot; not a URL.
+      AgentDetail:
+        properties:
+          icon_svg:
+            type: string
+            nullable: true
+            description: |
+              Optional exact SVG source of the Agent's current icon, in `data.agent`. The server omits
+              absent source. Render only as an image.
+      ToolApprovalDetail:
+        properties:
+          agent_icon_svg:
+            type: string
+            nullable: true
+            description: |
+              Optional exact SVG source of the requesting Agent's current icon. Present only on
+              `GET /api/approvals/{id}` when the Agent has an icon. The pending and permanent list
+              responses never include it. Render only as an image.

@@ -16,10 +16,19 @@
 
 ### Session 2026-12-08
 
-- Q: When an existing Agent definition omits the icon, should ID-addressed updates and External-ID reconciliation preserve or clear the stored artwork? → A: (Proposed) Preserve the stored icon in both operations; omission on creation creates no icon, explicit null removes it, and an otherwise unchanged reconciliation remains a no-op, including on replay.
+- Q: When an existing Agent definition omits the icon, should ID-addressed updates and External-ID reconciliation preserve or clear the stored artwork? → A: (Accepted by jbspeakr on 2026-12-08: https://github.com/zalando-incubator/agentic-identity-broker/pull/684#issuecomment-7515032750) Preserve the stored icon in both operations; omission on creation creates no icon, explicit null removes it, and an otherwise unchanged reconciliation remains a no-op, including on replay.
   - Rationale: Aligns with existing service-icon semantics in `20261119-211813-service-icons-image-mode`, avoids accidental artwork loss from older writers, and gives both Agent update paths one consistent policy. FR-003, Scenario 1.6, and Journey 1 now define omission and replay behavior; no unrelated Agent field policy changes.
   - Alternative: Clear the stored icon on omission in both operations, treating it like most optional Agent full-definition fields; older writers would remove configured artwork.
   - Alternative: Preserve on ID-addressed updates but clear on reconciliation, allowing reconciliation to own the full artwork state at the cost of different omission rules between write paths.
+
+### Session 2026-12-10 (planning reconciliation)
+
+- The journeys and API requirements now use the contract drafted in `contracts/agent-icons.md`. That contract waits for maintainer sign-off as approval items AP-01 and AP-02 in `plan.md`. The Admin member is `icon_svg`. The end-user members are `iconSvg` on delegation entries, `icon_svg` on the Agent detail `data.agent` object, and `agent_icon_svg` on the single-approval response. Each name follows the casing of its existing object.
+  - Reason: API-001 required planning to fix the names and fixed errors. FR-005 limits the approval surface to the detail, so the approval list responses do not carry the icon.
+- Journey 3 now shows the existing validator message `icon_svg must be a well-formed SVG document` instead of illustrative wording.
+  - Reason: SR-002 requires the service-icon policy, and its fixed messages already name `icon_svg`.
+- The Agent `PUT` body cap rises from 512 KiB to 1 MiB (approval item AP-05), so a definition with maximum metadata and a maximum escaped icon is accepted.
+  - Reason: FR-001 requires every valid definition to be accepted on each write path. The earlier cap could not hold both maxima.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -89,7 +98,7 @@ Operators receive clear refusals for invalid artwork, and users can view accepte
 
 All values are synthetic. **Mira** operates the Admin API behind its existing administrative access boundary. **Alice** (`alice@example.com`) uses the broker through the existing authenticated user boundary. Their Agent is **Research Assistant**, UUID `550e8400-e29b-41d4-a716-446655440000`. It already has the definition shown below, no icon, and no unrelated optional configuration or Object Metadata to preserve. Alice has an existing delegation and a pending tool approval for it.
 
-The HTTP examples retain the existing Agent routes and required definition fields. `icon_svg` is a **proposed additive contract**, not an already-supported Agent field or an approved API decision. Planning must document and obtain approval for the final Admin and end-user contracts before implementation. JSON examples below are complete minimal representations for this example Agent; they do not prescribe how end-user projections are named. This feature adds no deployment configuration and does not issue tokens.
+The HTTP examples retain the existing Agent routes and required definition fields. `icon_svg` is an additive contract drafted in `contracts/agent-icons.md`. It is not an already-supported Agent field. The Admin and end-user contracts need maintainer approval (approval items AP-01 and AP-02 in `plan.md`) before implementation. JSON examples below are complete minimal representations for this example Agent; they do not prescribe how end-user projections are named. This feature adds no deployment configuration and does not issue tokens.
 
 ### Journey 1 — Mira sets artwork and Alice recognizes the Agent (User Story 1, Scenarios 1.1–1.6)
 
@@ -329,11 +338,11 @@ Content-Type: application/json
 
 {
   "error": "validation failed",
-  "message": "icon_svg must be a valid SVG document"
+  "message": "icon_svg must be a well-formed SVG document"
 }
 ```
 
-The fixed error wording is illustrative pending API design. The submitted URL is not fetched or echoed. Invalid input similarly fails creation and reconciliation without partial writes.
+The message is the existing fixed validator message, which never contains source. The submitted URL is not fetched or echoed. Invalid input similarly fails creation and reconciliation without partial writes.
 
 **Step 3 — Mira retrieves the Agent and Alice reloads:** The square and every other stored property remain unchanged; Alice still sees State B.
 
@@ -379,7 +388,7 @@ erDiagram
 
 ### API Requirements
 
-- **API-001**: Planning MUST define the additive Admin write/read member and necessary end-user projections in `api/admin/openapi.yaml` and `api/enduser/openapi.yaml` before implementation. The examples propose `icon_svg` for Admin Agents by analogy to service icons; naming, omission semantics, and fixed errors require stakeholder approval, not approval inferred from this document.
+- **API-001**: Planning MUST define the additive Admin write/read member and necessary end-user projections in `api/admin/openapi.yaml` and `api/enduser/openapi.yaml` before implementation. `contracts/agent-icons.md` defines Admin `icon_svg`, the end-user members, omission semantics, and fixed errors. These need stakeholder approval (approval items AP-01 and AP-02 in `plan.md`) and are not approved by this document.
 - **API-002**: API designs MUST document methods, paths, request/response examples, decoded size limits, validation failures, absence/removal rules, and the unchanged administrative and user access boundaries. End-user API documentation must include the supported use in `docs/api/`.
 - **API-003**: Existing Agent full-definition rules, canonical-ID resolution, External-ID uniqueness/reconciliation, timestamps, and unrelated field semantics MUST remain unchanged. The resolved icon omission policy is an additive field policy only.
 - **API-004**: Artwork MUST be delivered only with appropriately authorized existing Agent data. No standalone image endpoint, SVG document navigation route, external fetch proxy, or public asset catalogue is introduced. APIs MUST follow the repository's existing Zalando RESTful API conventions.
@@ -428,4 +437,4 @@ erDiagram
 - No new deployment settings, feature flag, cache lifetime, image hosting service, or client-side artwork editor is needed.
 - Artwork is not a verification badge or proof of Agent authenticity. Existing trusted names, identity resolution, delegation checks, and approval security remain authoritative.
 - Binding references are `047-unique-agent-external-id-reconcile`, `20261127-130441-object-labels-annotations` (icons are not labels/annotations), and `20261119-211813-service-icons-image-mode` (existing artwork boundary). This specification grants no API or architecture approval.
-- The omitted-member policy in FR-003 follows the proposed clarification above: preserve on both existing-Agent write paths, and no icon on either creation path. It requires the maintainer's acceptance of that clarification; this document does not record an approval.
+- The omitted-member policy in FR-003 follows the accepted clarification above: preserve on both existing-Agent write paths, and no icon on either creation path.
