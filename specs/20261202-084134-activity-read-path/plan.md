@@ -39,11 +39,11 @@ No item is marked NEEDS CLARIFICATION. [research.md](./research.md) resolves eve
 
 | ID | Item | Where | Status |
 |---|---|---|---|
-| NO-ADR | The feature adds no ADR. The rule for a principal policy change and the end-user pagination convention go into `ARCHITECTURE.md`. | [research R16](./research.md#r16--no-new-adr) | Decided by the maintainer on 2026-12-07 ("drop it") |
-| API-ACTIVITY | Confirm the operation, the schemas, the error bodies, and version `2.2.0` (API-005). The contract today is `2.1.0` (Feature 055). Four points need an explicit answer: the list form of `granted_permission_sets`, the open `attributes` object, the tag `User`, and the messages for a repeated or an empty `limit` or `cursor`. | [contracts/activity-api.md](./contracts/activity-api.md#points-for-the-maintainers-confirmation) | Open |
-| SPEC-US3.6 | US3.6 and Journey 2, Step 3 now say "a cursor value that the broker cannot read". The earlier text, "a cursor that the broker did not issue", cannot be checked with an unsigned cursor ([research R6](./research.md#r6--cursor-format)). FR-017 already had the new wording. | [spec.md](./spec.md) | Applied with this plan. Open for confirmation. |
-| DOC-ENABLED | The description of `domain_events.enabled` in the configuration reference, the example, and the chart also names the activity API. No key, default, or template changes. | [research R15](./research.md#r15--documents-that-change) | Open |
-| SPEC-ANALYSIS | Three spec changes from the cross-artifact analysis of 2026-12-07. FR-021, the edge cases, and Journey 2, Step 3 define a repeated or an empty `limit` or `cursor`: `400` with the message of that parameter. FR-007 and the Domain Model name the Owner-Matchable Principal Policy. Journey 2 has a cursor example in the wire form of [data-model.md](./data-model.md#activity-cursor). | [spec.md](./spec.md) | Applied with the analysis. Open for confirmation. |
+| NO-ADR | The feature adds no ADR. The rule for a principal policy change and the end-user pagination convention go into `ARCHITECTURE.md`. | [research R16](./research.md#r16--no-new-adr) | Decided by the maintainer on 2026-12-07 |
+| API-ACTIVITY | Confirm the operation, the schemas, the error bodies, and version `2.2.0` (API-005). The contract today is `2.1.0` (Feature 055). Five points need an explicit answer: the list form of `granted_permission_sets`, the open `attributes` object, the tag `User`, the messages for a repeated or an empty `limit` or `cursor`, and the availability-before-validation precedence, undecodable-query rejection, and inline middleware error responses (`401`, `400`, `503`). | [contracts/activity-api.md](./contracts/activity-api.md#points-for-the-maintainers-confirmation) | Open |
+| SPEC-US3.6 | US3.6 and Journey 2, Step 3 reject any cursor value that the broker cannot read, any limit outside `1..100` or not written in canonical decimal, any repeated or empty `limit` or `cursor`, and any query string that cannot be decoded (FR-014, FR-017, FR-021, [research R6](./research.md#r6--cursor-format), [research R10](./research.md#r10--http-handler)). | [spec.md](./spec.md) | Open |
+| DOC-ENABLED | The description of `domain_events.enabled` in `docs/configuration.md`, `examples/config/domain-events.yaml`, `cmd/agentic-identity-broker/root.go`, and the Helm chart (`values.yaml`, `values.schema.json` description only, and `README.md`) also names the activity API. No key, default, schema constraint, or template changes. | [research R15](./research.md#r15--documents-that-change) | Open |
+| SPEC-RULES | Confirm the spec precision rules: Owner-Matchable Principal Policy naming and rollback requirement (FR-007), canonical lowercase UUID spelling (FR-012, FR-022), canonical decimal `limit` spelling (FR-014), availability (`404`) preceding query validation (`400`) on authenticated requests (FR-019, FR-021), and Journey 2 wire-form cursor example. | [spec.md](./spec.md) | Open |
 
 No approval is inferred. Phase 2 starts only after each open item has an answer.
 
@@ -61,21 +61,21 @@ confirmed non-applicable requirement.
 - [x] **Entity IDs**: Not applicable. No new entity. `id.DomainEventID` identifies an entry.
 - [x] **Configuration Design**: No new key. `domain_events.enabled` is the only switch ([research R9](./research.md#r9--availability)). Only its description changes.
 - [x] **Config Examples**: `examples/config/domain-events.yaml` gets the extended description. No new example file.
-- [x] **Helm Deployment Contract**: No value, template, or schema change. The description of `domainEvents.enabled` in the chart `values.yaml` and `README.md` gets the same sentence.
+- [x] **Helm Deployment Contract**: No value, template, or schema-constraint change. The description of `domainEvents.enabled` in the chart `values.yaml`, `values.schema.json` (description only), and `README.md` (including replacing the sentence that says there is no ledger-read API) reflects the activity API.
 - [x] **API Design First**: [contracts/activity-api.md](./contracts/activity-api.md) is the proposed contract. Phase 2 writes it into `api/enduser/openapi.yaml` before any handler code.
 - [x] **API Documentation**: `api/enduser/openapi.yaml`, version `2.2.0`.
-- [x] **API Changes**: Approval item API-ACTIVITY. The confirmation is recorded in [PR 675](https://github.com/zalando-incubator/agentic-identity-broker/pull/675).
+- [ ] **API Changes**: Approval item API-ACTIVITY (Open; pending T001 confirmation in [PR 675](https://github.com/zalando-incubator/agentic-identity-broker/pull/675)).
 - [x] **Database Design**: Not applicable. No migration (DB-001).
 - [x] **E2E Acceptance Tests**: Phase 2 writes all 18 scenarios before the implementation.
 - [x] **E2E Test Mapping**: One `It()` for each scenario (table in Testing Strategy).
-- [x] **E2E Red Phase**: Before the implementation 17 scenarios fail on a real assertion: the route does not exist, so the response is the router's `404` where the scenario expects `200`, `400`, or the contract's `404` body. US1.4 is the exception: the principal middleware of the authenticated router answers `401` for every path below it, so this scenario can pass from the start. It guards that the new route stays behind that middleware. No run output is recorded (Principle VIII).
+- [x] **E2E Red Phase**: Before the implementation all 18 scenarios fail on a real assertion: the route does not exist, so the response is the router's `404` where each scenario expects `200`, `400`, or the contract's `404` body. US1.4 sends both an anonymous request (asserting the middleware's `401` body and no event data) and an authenticated request on the same path (asserting `200` with `data`), so it also fails red before the route is registered behind the middleware. No run output is recorded (Principle VIII).
 - [x] **Frontend Playwright E2E**: Not applicable. No UI change.
 - [x] **Frontend Screenshots**: Not applicable.
 
 **Implementation Considerations**:
 
 - [x] **Security-First**: The reader fails closed. It serves nothing when the ledger is off or the principal policy is not declared owner-matchable. It has no switch that widens ownership, eligibility, or attributes. Authentication runs before every other check.
-- [x] **Architecture Docs**: `ARCHITECTURE.md` section 4.3 with the rule for a principal policy change, glossary, package map, the pagination convention, and the End-User API `2.2.0` paragraph in section 5 (research R15). The texts that say today that the ledger has no reader change: the Domain Event Ledger glossary entry, section 4.3, `internal/ports/AGENTS.md`, and `internal/adapters/AGENTS.md`.
+- [x] **Architecture Docs**: `ARCHITECTURE.md` section 4.3 naming the new packages with the rule for a principal policy change (forward and rollback), glossary, the pagination convention, and the End-User API `2.2.0` paragraph in section 5 (research R15). The texts that say today that the ledger has no reader change: the Domain Event Ledger glossary entry, section 4.3, `charts/agentic-identity-broker/README.md`, `internal/ports/AGENTS.md`, and `internal/adapters/AGENTS.md`.
 - [x] **ADRs**: None. The feature follows `20261118-125900-domain-events-as-typed-log-records` (Decisions 7 and 10) and `20261202-115313-domain-event-references` (Decision 9) and deviates from neither ([research R16](./research.md#r16--no-new-adr)).
 - [x] **Library-First Security**: No cryptography. The cursor is validated input, not a credential ([research R6](./research.md#r6--cursor-format)). `encoding/base64` and `encoding/binary` only.
 - [x] **Zalando Guidelines**: Cursor-based pagination, `snake_case` members, the existing `data` envelope and `ErrorResponse` of the end-user API.
@@ -148,11 +148,12 @@ internal/adapters/http/routing/enduser_test.go          # route behind the princ
 internal/app/{builder.go,handlers.go}
 internal/app/activity_test.go                           # new: builder wiring, start-time warning
 .github/workflows/fuzz.yml                              # matrix entry for FuzzParseCursor
+cmd/agentic-identity-broker/root.go                     # domain_events.enabled flag help text
 docs/api/enduser-api.md
 docs/configuration.md
 docs/reference/{telemetry-descriptions.yaml,telemetry.md}
 examples/config/domain-events.yaml
-charts/agentic-identity-broker/{values.yaml,README.md}
+charts/agentic-identity-broker/{values.yaml,values.schema.json,README.md}
 ARCHITECTURE.md
 AGENTS.md, internal/AGENTS.md, internal/ports/AGENTS.md, internal/adapters/AGENTS.md
 tests/e2e/activity_read_path_test.go
@@ -181,7 +182,7 @@ they exercise.
 | Phase | Purpose | Required? | Content for this feature |
 |-------|---------|-----------|--------------------------|
 | **Phase 0** | Pre-implementation refactoring | Skipped | none |
-| **Phase 1** | Setup: approvals | Customizable | Approval items API-ACTIVITY, SPEC-US3.6, DOC-ENABLED, SPEC-ANALYSIS |
+| **Phase 1** | Setup: approvals | Customizable | Approval items API-ACTIVITY, SPEC-US3.6, DOC-ENABLED, SPEC-RULES |
 | **Phase 2** | Design Preconditions | **MANDATORY** | OpenAPI change, glossary and architecture text, configuration descriptions, E2E tests for all 18 scenarios |
 | **Phase 2.7** | Entity Boilerplate | Skipped | none |
 | **Phase 2.5** | Foundational Infrastructure | Customizable | Read port in both adapters, storage contract tests, principal policy port and guard, cursor. Each group starts with a compiling scaffold |
@@ -210,11 +211,12 @@ Each phase writes its tests before the behavior. Names follow [contracts/ports.m
    the ledger has no reader. Add the End-User API `2.2.0` paragraph to section 5.
    Add the terms to the `AGENTS.md` glossary.
 3. Extend the description of `domain_events.enabled` in `docs/configuration.md`,
-   `examples/config/domain-events.yaml`, and the chart.
+   `examples/config/domain-events.yaml`, `cmd/agentic-identity-broker/root.go`, and the chart
+   (`values.yaml`, `values.schema.json` description only, and `README.md`).
 4. Write `tests/e2e/activity_read_path_test.go` with all 18 scenarios, the memory-storage ledger
    configuration fixture, and the seeding helper.
 
-**Exit**: The E2E file compiles. Every scenario except US1.4 fails on a real assertion (see the
+**Exit**: The E2E file compiles. All 18 scenarios fail on a real assertion (see the
 E2E Red Phase item). No production code of the feature exists.
 
 ### Phase 2.5a: read port and adapters
@@ -229,11 +231,13 @@ contradicts the new port. Write the shared contract
 
 The contract covers: literal principal comparison (case, `%`, `_`, surrounding spaces), rows
 without a principal, the event filter, an empty event list, descending order with equal instants,
-the exclusive position (also below the oldest row and at a deleted row), the limit, input
-validation, and isolation of returned attributes.
+the exclusive position (also below the oldest row, at a deleted row, and with a sub-microsecond
+cursor bound), the limit, input validation, and isolation of returned attributes.
 The PostgreSQL test also covers the read timeout, a transaction in the context, and the query plan
-of [research R7](./research.md#r7--postgresql-query-and-index): the plan uses
-`idx_domain_events_principal` and has no sort node. A same-package test in
+of [research R7](./research.md#r7--postgresql-query-and-index): `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`
+uses `idx_domain_events_principal`, has no `Sort` node, and for a cursor page seeks past the cursor
+bound in the scan's `Index Cond` (`ROW(occurred_at, id) < ROW(` for whole-microsecond cursors,
+`occurred_at <` for sub-microsecond cursors). A same-package test in
 `internal/adapters/storage/postgres/span_test.go` covers the storage span.
 
 **Exit**: The contract passes for memory in `just test-integration` and for PostgreSQL in
@@ -281,10 +285,12 @@ so Phase 4 reverses no assertion.
 Service tests use local doubles of the two ports. They cover every row of the projection table,
 each reference rule of FR-022, the not-owner-visible and the not-declared branch of FR-009, and that
 only eligible identifiers and the rendered principal reach the port. Handler tests cover each row
-of the status table, the strict query parsing, and the log record of a failed read. A builder test
-covers construction with in-memory storage, the failure when the accessor is nil, and the `404` of
-a disabled ledger with the route still registered. The storage contract covers the PostgreSQL
-adapter through the same accessor.
+of the status table, availability (`404`) preceding query validation (`400`), strict `RawQuery`
+parsing (`url.ParseQuery`), `FinalizeRequestSecurityContext` and `actor` on `activity.read.failed`,
+and a capturing `slog.Handler` asserting no log record carries a `domainevent.Definition` (FR-005).
+A builder test covers construction with in-memory storage, the failure when the accessor is nil,
+and the `404` of a disabled ledger (including for invalid queries) with the route still registered.
+The storage contract covers the PostgreSQL adapter through the same accessor.
 
 **Exit**: US1.1 to US1.6 and US2.1 to US2.5 pass. A service test covers the policy case, which no
 E2E scenario can reach with the production policy. The two stories ship together: no commit serves
@@ -311,10 +317,10 @@ scenario of the story.
 ### Phase N: compliance
 
 Complete the documents of [research R15](./research.md#r15--documents-that-change), including
-`docs/api/enduser-api.md`, the package maps, and the port catalogue. Add the span description and
-run `just telemetry-doc`. Run `just check`, the matching test recipes, the
-[quickstart](./quickstart.md), and the full gate of `CONTRIBUTING.md`. Check that `ARCHITECTURE.md`
-and the code agree. Report every container-backed check that did not run.
+`docs/api/enduser-api.md`, `ARCHITECTURE.md` section 4.3, `internal/AGENTS.md`, and the port
+catalogue. Add the span description and run `just telemetry-doc`. Run `just check`, the matching
+test recipes, the [quickstart](./quickstart.md), and the full gate of `CONTRIBUTING.md`. Check
+that `ARCHITECTURE.md` and the code agree. Report every container-backed check that did not run.
 
 **Exit**: All 18 scenarios pass, the storage contract passes on both adapters, and the compliance
 checks are complete. The feature includes no second event, no filter, no UI, and no
@@ -340,10 +346,10 @@ precondition (ledger enabled, ledger disabled) → one `It` for each scenario.
 
 | Spec Scenario | Test Description | Data |
 |---|---|---|
-| US1.1 | `It("returns the revocation with IDs and recorded names after the grant is gone")` | Real revocation through the consent API. Two reads give the same single entry (FR-005) |
+| US1.1 | `It("returns the revocation with IDs and recorded names after the grant is gone")` | Real revocation through the consent API. Two reads give the same single entry, and querying `DomainEventOwners().ListByPrincipal` across all `domainevent.Definitions()` before and after confirms the row count is unchanged (FR-005) |
 | US1.2 | `It("returns only the documented members of the entry")` | Real revocation; the raw body is searched for every excluded value |
 | US1.3 | `It("returns an empty list without a cursor when the user has no events")` | None |
-| US1.4 | `It("returns 401 without event data when no user is authenticated")` | Real revocation, request without principal |
+| US1.4 | `It("returns 401 without event data when no user is authenticated")` | Real revocation; asserts anonymous request gets middleware `401` body without event data and authenticated request to the same path gets `200` with `data` |
 | US1.5 | `It("keeps the recorded agent name after the agent is renamed and deleted")` | Real revocation, then Admin API rename and delete |
 | US1.6 | `It("returns an entry without references when none were recorded")` | Seeded occurrence without `references` |
 | US2.1 | `It("returns only the reader's own revocation")` | Real revocations of two users |
@@ -356,7 +362,7 @@ precondition (ledger enabled, ledger disabled) → one `It` for each scenario.
 | US3.3 | `It("fills the page with eligible events only")` | Seeded eligible and hidden occurrences |
 | US3.4 | `It("keeps isolation on every page and for a cursor of another user")` | Seeded occurrences of two users |
 | US3.5 | `It("returns the same second page after a new revocation")` | Seeded occurrences, then a real revocation |
-| US3.6 | `It("rejects a cursor that cannot be read and a limit outside 1 to 100")` | Seeded occurrence; a table of values inside the one `It`, with an empty and a repeated value of each parameter |
+| US3.6 | `It("rejects a cursor that cannot be read and a limit outside 1 to 100")` | Seeded occurrence; a table of values inside the one `It`, with `050`, `+5`, an empty and a repeated value of each parameter, and undecodable query strings (`?limit=5&x=%`, `?limit=5;x=1`, `?limit=%ZZ`) |
 | US4.1 | `It("returns 404 without event data when the ledger is disabled")` | Seeded occurrence, ledger disabled |
 
 Line numbers are added when the file exists (Phase 2).
@@ -380,7 +386,7 @@ target the status, the decoded body, the raw body for values that must be absent
 **Test Execution Flow**:
 
 1. **Phase 2**: Write the 18 scenarios with detailed expectations.
-2. **Verify Red Phase**: `ginkgo -v --focus "Activity read path" ./tests/e2e/`. The scenarios fail on their assertions, except US1.4 as stated above.
+2. **Verify Red Phase**: `ginkgo -v --focus "Activity read path" ./tests/e2e/`. All 18 scenarios fail on their assertions.
 3. **Implementation**: Phases 2.5 to 5.
 4. **Verify Green Phase**: The scenarios turn green by story, with unchanged assertions.
 
@@ -421,7 +427,7 @@ target the status, the decoded body, the raw body for values that must be absent
 
 | Requirement | Test |
 |---|---|
-| FR-005: a read adds no ledger row | US1.1 reads two times, and the existing guard test for typed definitions keeps passing |
+| FR-005: a read adds no ledger row | US1.1 queries `DomainEventOwners().ListByPrincipal` with every identifier of `domainevent.Definitions()` before and after two reads and asserts the count does not change; handler test asserts with a capturing `slog.Handler` that no record carries a `domainevent.Definition`; static guard test passes as a supplementary check |
 | FR-007, SR-006: policy not owner-matchable | Service test and the telemetry guard test |
 | FR-009: declared but not owner-visible | Service test with supplied definitions |
 | FR-012: form checks of each attribute | Projection table tests |

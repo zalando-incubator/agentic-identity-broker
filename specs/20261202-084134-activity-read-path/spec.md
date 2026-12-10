@@ -8,8 +8,6 @@
 
 **Status**: Draft
 
-**Amended**: 2026-12-07, after PR #615 merged (issue #612), to serve the display names that the ledger now records
-
 **Input**: User description: "for the new domain event ledger capability, we need an activity read path, bundling the requirements from the #525 and #526 issues. keep in narrowly scoped – there are more related feature requirement issues that wait to build on top of this"
 
 Sources: [issue #525 — Activity: Add principal-scoped ledger reads](https://github.com/zalando-incubator/agentic-identity-broker/issues/525)
@@ -59,19 +57,10 @@ changes to how events are written or retained, and any change to the ledger's st
 
 ## Clarifications
 
-### Session 2026-12-02
-
-- Q: Where should the future activity page get the display names of the agent, permission sets, and services that an activity entry refers to? → A: From names captured at event time. That is a follow-up (issue #612, a sub-issue of #188). This feature returns IDs only. (Superseded by the session of 2026-12-07.)
+- Q: Where should the future activity page get the display names of the agent, permission sets, and services that an activity entry refers to? → A: From the Event References recorded at event time (ADR `20261202-115313-domain-event-references`, Decision 9). `references` is an allowed attribute of `consent.grant.revoked`. This feature does not look up names when activity is read.
 - Q: How should the future activity page learn whether activity is offered on a deployment, so that it can show or hide the Activity link? → A: The `404` of `GET /api/me/activity` is the only signal. No other operation reports availability.
 - Q: Should an activity entry carry an explicit outcome member in this first API version? → A: No. The meaning of `consent.grant.revoked` comes from its identifier. Issue #538 adds an optional outcome member when events with different outcomes exist.
 - Q: What should the broker do when a request carries a query parameter that this operation does not define? → A: Reject it with `400` and return no event data, so that a filter of a later version is never silently dropped.
-
-### Session 2026-12-07
-
-- Q: Issue #612 is implemented (PR #615, ADR `20261202-115313-domain-event-references`). Should this feature now serve the recorded display names? → A: Yes. `references` becomes an allowed attribute of `consent.grant.revoked`. The feature still does not look up a name when activity is read.
-
-### Session 2026-12-10
-
 - Q: How should the future activity page learn whether an agent or service named in an entry still exists, so that it never shows a broken link? → A: The client checks on demand. An entry is enough to show the timeline. The page asks the consent or session operation of the object for its current state only when the user opens or follows an entry. The activity API does not change.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -188,8 +177,10 @@ so this story follows the first two.
    of her history, **When** she revokes another grant and then reads with the cursor from the
    first page, **Then** the second page is the same as it would be without the new event.
 6. **US3.6 — Invalid paging input is rejected**: **Given** a signed-in user, **When** the request
-   carries a cursor value that the broker cannot read, or a limit that is not an integer from 1
-   to 100, **Then** the response is `400` and contains no event data.
+   carries a cursor value that the broker cannot read, a limit that is not an integer from 1 to
+   100 written in decimal without a sign or leading zeros, a repeated or empty `limit` or
+   `cursor`, or a query string that cannot be decoded, **Then** the response is `400` and contains
+   no event data.
 
 ---
 
@@ -241,14 +232,19 @@ again. It still must be defined, because the default deployment reaches it.
   occurrences disappear from activity without a data change.
 - A principal contains characters that have a special meaning in a pattern, such as `%` or `_`:
   the comparison is literal.
-- A client sends a parameter that only a later version defines, for example a filter: `400`. The
-  broker never answers with unfiltered history.
+- A client sends a parameter that only a later version defines (for example a filter), or a query
+  string that cannot be decoded (for example invalid percent-encoding or a `;` separator): `400`.
+  The broker never answers with unfiltered history.
 - A request repeats `limit` or `cursor`, or sends one of them without a value, for example
   `cursor=`: `400` with the error of that parameter. An empty cursor is not an absent cursor.
+- Activity is unavailable (ledger disabled or principal policy not owner-matchable) and the
+  request also carries invalid or unsupported query parameters: `404` takes precedence over `400`
+  (FR-007, FR-019); `401` still precedes `404`.
 - The storage read fails or times out: `500` with the generic error body. No partial page is
   returned.
 - The broker's rendering of principals changes in a later build: activity is unavailable until a
-  separate decision defines how history from before the change is matched (FR-007).
+  separate decision defines how history from before the change is matched and how rows written
+  under the new policy are kept from being read on rollback (FR-007).
 
 ## Concrete Example Journeys *(mandatory)*
 
@@ -305,7 +301,7 @@ X-Remote-User: alice@example.com
 HTTP/1.1 200 OK
 Content-Type: application/json
 
-{"data": []}
+{"data": null}
 ```
 
 **Step 4 — 10:16:05: Alice reads her activity**
@@ -460,10 +456,12 @@ Content-Type: application/json
 {"error": "bad request", "message": "cursor is not valid"}
 ```
 
-A limit of `0`, `101`, or `abc` gets the same status with the message
+A limit of `0`, `101`, `abc`, `050`, or `+5` gets the same status with the message
 `limit must be between 1 and 100`. An empty or a repeated `limit` gets that message too. An empty
-or a repeated `cursor` gets `cursor is not valid`. The broker does not fall back to the first page
-or to the default limit.
+or a repeated `cursor` gets `cursor is not valid`. A query string that cannot be decoded (such as
+`?limit=5&x=%`, `?limit=5;x=1`, or `?limit=%ZZ`) gets `400` with
+`query parameter is not supported`. The broker does not fall back to the first page or to the
+default limit.
 
 **Observable result**: two requests return Alice's three entries, newest first, each one time.
 The last page has no cursor. Invalid input returns no event data.
@@ -601,8 +599,8 @@ Assistant*, the name at the time of the revocation, not *Research Assistant* and
   operation. The operation is read-only and changes no stored data.
 - **FR-002**: The operation MUST take the user only from the authenticated request, as the other
   `/api/me` and consent operations do. The request MUST have no input that selects a user. An
-  identity sent in a header or body MUST have no effect, and one sent as a query parameter is
-  rejected by FR-021.
+  identity sent in a header other than the configured authentication input, or in the body, MUST
+  have no effect, and one sent as a query parameter is rejected by FR-021.
 - **FR-003**: An activity entry MUST contain exactly: the ID of the stored occurrence, the event
   identifier, the event time as an RFC 3339 UTC timestamp, and the attributes that FR-011 allows
   for that event.
@@ -621,9 +619,10 @@ Assistant*, the name at the time of the revocation, not *Research Assistant* and
   value, and two different principals never give the same stored value. Such a rendering is an
   Owner-Matchable Principal Policy. The current rendering, which stores the principal unchanged,
   is the only one declared safe. Under any other rendering
-  every activity request MUST get the unavailable response of FR-019 and no event data. A change
-  of rendering MUST NOT restore activity until a separate accepted decision defines how
-  occurrences stored before the change are matched.
+  every authenticated activity request MUST get the unavailable response of FR-019 and no event
+  data. A change of rendering MUST NOT restore activity until a separate accepted decision defines
+  how occurrences stored before the change are matched and how rows written under the new policy
+  are kept from being read by an older build on rollback.
 - **FR-008**: The ownership condition MUST apply to every page. A cursor MUST NOT carry, replace,
   or widen the identity of the reader.
 
@@ -653,14 +652,14 @@ Assistant*, the name at the time of the revocation, not *Research Assistant* and
   | Any other attribute | No | Not on the list |
 
 - **FR-012**: An allowed attribute MUST be included only when its stored value has the expected
-  form. Each ID is a UUID. A value with another form MUST be omitted, and the entry MUST still be
-  returned.
+  form. Each ID is a UUID in canonical lowercase form (36 characters, 8-4-4-4-12, lowercase hex).
+  A value with another form MUST be omitted, and the entry MUST still be returned.
 - **FR-022**: An entry MUST return the stored Event References of its occurrence as `references`,
   under these rules (ADR `20261202-115313-domain-event-references`, Decision 9):
   - A reference is returned only when its `type` is one that the activity API supports for the
-    event, its `id` is a UUID, its `display_name` is text of at most 255 bytes, and it has no
-    other member. A reference that fails a condition MUST be omitted. The other references and
-    the entry MUST still be returned.
+    event, its `id` is a UUID in canonical lowercase form, its `display_name` is text of at most
+    255 bytes, and it has no other member. A reference that fails a condition MUST be omitted. The
+    other references and the entry MUST still be returned.
   - A returned reference has exactly `type`, `id`, and `display_name`.
   - An entry has at most 64 references. When no reference remains, the entry has no `references`
     member.
@@ -673,9 +672,10 @@ Assistant*, the name at the time of the revocation, not *Research Assistant* and
 
 - **FR-013**: Entries MUST be ordered newest first by event time. Entries with the same event time
   MUST be ordered by ID, descending. The order is total and the same on every request.
-- **FR-014**: Every response MUST be bounded. The request can set a limit from 1 to 100. The
-  default is 50. A value outside the range or not an integer MUST be rejected with `400`; it MUST
-  NOT be clamped or replaced by the default.
+- **FR-014**: Every response MUST be bounded. The request can set a limit from 1 to 100, written
+  in decimal digits without a sign or leading zeros. The default is 50. A value outside the range,
+  not an integer, or not in that spelling (for example `050` or `+5`) MUST be rejected with `400`;
+  it MUST NOT be clamped or replaced by the default.
 - **FR-015**: A response MUST contain a continuation cursor exactly when at least one older
   eligible entry exists for the user. A page MUST hold the full limit of entries whenever that
   many eligible entries remain.
@@ -691,20 +691,25 @@ Assistant*, the name at the time of the revocation, not *Research Assistant* and
 
 **Availability**
 
-- **FR-019**: When the ledger is disabled, the operation MUST return `404` and no event data,
-  whether or not occurrences are stored. The existing ledger flag controls this; the feature adds
-  no setting. This response is the only availability signal: a client asks for activity to learn
-  whether it is offered, and no other operation gains an availability member.
+- **FR-019**: When the ledger is disabled, every authenticated request MUST return `404` and no
+  event data, whether or not occurrences are stored. Availability (`404`) takes precedence over
+  query parameter validation (FR-014, FR-017, FR-021); authentication (`401`) still precedes
+  `404`. The existing ledger flag controls this; the feature adds no setting. This response is the
+  only availability signal: a client asks for activity to learn whether it is offered, and no
+  other operation gains an availability member.
 - **FR-020**: When the read fails, the operation MUST return the generic `500` error and no
   partial page.
 
 **Request validation**
 
-- **FR-021**: The operation defines the query parameters `limit` and `cursor` only. A request with
-  any other query parameter MUST be rejected with `400` and no event data. The error for such a
-  parameter MUST NOT repeat the parameter name. A request that repeats `limit` or `cursor`, or
-  sends one of them with an empty value, MUST be rejected with `400` and no event data, with the
-  error of that parameter (FR-014, FR-017). An error MUST NOT repeat a value of the request.
+- **FR-021**: The operation defines the query parameters `limit` and `cursor` only. When activity
+  is available, a request with any other query parameter, or with a query string that cannot be
+  decoded (for example invalid percent-encoding or a `;` separator), MUST be rejected with `400`
+  and no event data. The error for such a request MUST NOT repeat a parameter name or raw query
+  content. A request that repeats `limit` or `cursor`, or sends one of them with an empty value,
+  MUST be rejected with `400` and no event data, with the error of that parameter (FR-014,
+  FR-017). An error MUST NOT repeat a value of the request. When activity is unavailable, FR-019
+  and FR-007 take precedence and the request gets `404`.
 
 ### Domain Model
 

@@ -20,8 +20,9 @@ follows it exactly. `info.version` rises from `2.1.0` to `2.2.0`.
       selects a user.
 
       Activity is offered only while the domain event ledger is enabled
-      (`domain_events.enabled`). Otherwise the operation returns `404`. A client uses this
-      response to learn whether activity is offered.
+      (`domain_events.enabled`) and the principal policy is owner-matchable. Otherwise every
+      authenticated request returns `404` (before query validation; authentication still runs
+      first). A client uses this response to learn whether activity is offered.
 
       **Compatibility**:
 
@@ -39,7 +40,7 @@ follows it exactly. `info.version` rises from `2.1.0` to `2.2.0`.
       - name: limit
         in: query
         required: false
-        description: Maximum number of entries. A value outside the range is rejected.
+        description: Maximum number of entries, written in decimal digits without a sign or leading zeros. Any other value or spelling is rejected.
         schema:
           type: integer
           minimum: 1
@@ -61,23 +62,44 @@ follows it exactly. `info.version` rises from `2.1.0` to `2.2.0`.
               $ref: "#/components/schemas/ActivityPage"
       "400":
         description: |
-          The request is not valid: `limit` is not an integer from 1 to 100, `cursor` is not a
-          cursor of this operation, `limit` or `cursor` is repeated or empty, or the request
-          has a query parameter that this operation does not define.
+          The request is not valid: `limit` is not an integer from 1 to 100 written in decimal
+          without a sign or leading zeros, `cursor` is not a cursor of this operation, `limit` or
+          `cursor` is repeated or empty, the request has a query parameter that this operation
+          does not define, or the query string cannot be decoded. The shared authentication
+          middleware can also return `400` with `{"error": "<reason>"}` (no `message`) before
+          the handler runs (for example for an over-long principal).
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/ErrorResponse"
       "401":
-        $ref: "#/components/responses/Unauthorized"
+        description: |
+          No authenticated user. Produced by the shared authentication middleware with
+          `{"error": "<reason>"}` and no `message` member (for example
+          `{"error": "missing or empty principal"}` in header mode).
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ErrorResponse"
+            example:
+              error: missing or empty principal
       "404":
-        description: Activity is not offered by this deployment.
+        description: Activity is not offered by this deployment. Takes precedence over query validation (`400`) on authenticated requests.
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/ErrorResponse"
       "500":
         $ref: "#/components/responses/InternalServerError"
+      "503":
+        description: |
+          Authentication dependency unavailable (for example the JWT key set cannot be reached).
+          Produced by the shared authentication middleware with `{"error": "<reason>"}` and no
+          `message` member.
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ErrorResponse"
 ```
 
 ## Schemas
@@ -109,7 +131,7 @@ ActivityEntry:
     id:
       type: string
       format: uuid
-      description: Stable identifier of the entry.
+      description: Stable identifier of the entry. Canonical lowercase UUID.
     event:
       type: string
       description: |
@@ -134,11 +156,11 @@ GrantRevokedActivityAttributes:
     agent_id:
       type: string
       format: uuid
-      description: The agent that lost access.
+      description: The agent that lost access. Canonical lowercase UUID.
     grant_id:
       type: string
       format: uuid
-      description: The revoked grant. The grant no longer exists.
+      description: The revoked grant. The grant no longer exists. Canonical lowercase UUID.
     granted_permission_sets:
       type: array
       description: The access that the grant held when it was revoked.
@@ -151,11 +173,13 @@ GrantRevokedActivityAttributes:
           permission_set_id:
             type: string
             format: uuid
+            description: Canonical lowercase UUID.
           included_service_ids:
             type: array
             items:
               type: string
               format: uuid
+              description: Canonical lowercase UUID.
     references:
       type: array
       maxItems: 64
@@ -183,6 +207,7 @@ ActivityReference:
     id:
       type: string
       format: uuid
+      description: Canonical lowercase UUID.
     display_name:
       type: string
       maxLength: 255
@@ -207,17 +232,27 @@ The OpenAPI file carries these examples, with the values of the [spec journeys](
 
 ## Error bodies
 
+Handler-emitted error bodies (`{"error", "message"}`):
+
 | Status | `error` | `message` | When |
 |---|---|---|---|
-| `400` | `bad request` | `limit must be between 1 and 100` | `limit` is not an integer from 1 to 100, is empty, or is repeated |
+| `400` | `bad request` | `limit must be between 1 and 100` | `limit` is not an integer from 1 to 100 in decimal without a sign or leading zeros, is empty, or is repeated |
 | `400` | `bad request` | `cursor is not valid` | `cursor` cannot be read, is empty, or is repeated |
-| `400` | `bad request` | `query parameter is not supported` | The request has a query parameter other than `limit` and `cursor` |
-| `401` | `unauthorized` | `authentication required` | No authenticated user |
-| `404` | `not found` | `activity is not available` | Activity is not offered |
+| `400` | `bad request` | `query parameter is not supported` | The request has a query parameter other than `limit` and `cursor`, or the query string cannot be decoded |
+| `404` | `not found` | `activity is not available` | Activity is not offered (precedes query validation on authenticated requests) |
 | `500` | `internal server error` | `an unexpected error occurred` | The read failed |
 
+Shared authentication middleware error bodies (`RequirePrincipalMiddleware`, `{"error": "<reason>"}`, no `message` member; unchanged by API-003):
+
+| Status | `error` | `message` | When |
+|---|---|---|---|
+| `401` | `<reason>` (e.g. `missing or empty principal`) | _(absent)_ | No authenticated user or invalid credentials |
+| `400` | `<reason>` | _(absent)_ | Principal exceeds authentication middleware bounds |
+| `503` | `<reason>` | _(absent)_ | Authentication dependency (JWT key set) unavailable |
+
 A message does not repeat a value of the request. The message for a parameter that the operation
-does not define does not name that parameter (FR-021).
+does not define, or for a query string that cannot be decoded, does not name that parameter or
+quote the raw query (FR-021).
 
 ## Points for the maintainer's confirmation
 
@@ -230,3 +265,7 @@ does not define does not name that parameter (FR-021).
 3. The operation is tagged `User`, beside `GET /api/me`.
 4. A repeated or an empty `limit` or `cursor` gets the message of that parameter, not
    `query parameter is not supported` (FR-021, research R10).
+5. Availability (`404`) precedes query validation (`400`) on authenticated requests; undecodable
+   query strings get `400` with `query parameter is not supported`; and the shared authentication
+   middleware responses (`401`, `400`, `503`, `{"error": "<reason>"}` with no `message`) are
+   documented inline rather than through the unused `Unauthorized` example.
