@@ -4,6 +4,8 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 )
@@ -305,7 +308,7 @@ func (a *Adapter) CreateUser(ctx context.Context, user *ports.User) error {
 	_, err := a.db.ExecContext(execCtx, query, user.ID, user.Email, user.CreatedAt, user.UpdatedAt)
 	if err != nil {
 		// Map PostgreSQL errors to domain errors
-		if err.Error() == "context deadline exceeded" {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return storage.NewStorageError(
 				"CreateUser",
 				storage.ErrorKindTimeout,
@@ -313,8 +316,7 @@ func (a *Adapter) CreateUser(ctx context.Context, user *ports.User) error {
 				"operation exceeded timeout",
 			)
 		}
-		// Check for duplicate key error (PostgreSQL error code 23505)
-		if err.Error() == "pq: duplicate key value violates unique constraint \"users_pkey\"" {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" && pgErr.ConstraintName == "users_pkey" {
 			return storage.NewStorageError(
 				"CreateUser",
 				storage.ErrorKindConflict,
@@ -365,7 +367,7 @@ func (a *Adapter) GetUser(ctx context.Context, userID id.UserID) (*ports.User, e
 	`
 
 	if err := a.db.GetContext(queryCtx, user, query, userID); err != nil {
-		if err.Error() == "sql: no rows in result set" {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError(
 				"GetUser",
 				storage.ErrorKindNotFound,
@@ -373,7 +375,7 @@ func (a *Adapter) GetUser(ctx context.Context, userID id.UserID) (*ports.User, e
 				fmt.Sprintf("user with ID %q not found", userID),
 			)
 		}
-		if err.Error() == "context deadline exceeded" {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError(
 				"GetUser",
 				storage.ErrorKindTimeout,
@@ -442,7 +444,7 @@ func (a *Adapter) UpdateUser(ctx context.Context, user *ports.User) error {
 
 	result, err := a.db.ExecContext(execCtx, query, user.Email, user.UpdatedAt, user.ID)
 	if err != nil {
-		if err.Error() == "context deadline exceeded" {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return storage.NewStorageError(
 				"UpdateUser",
 				storage.ErrorKindTimeout,
@@ -508,7 +510,7 @@ func (a *Adapter) DeleteUser(ctx context.Context, userID id.UserID) error {
 
 	_, err := a.db.ExecContext(execCtx, query, userID)
 	if err != nil {
-		if err.Error() == "context deadline exceeded" {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return storage.NewStorageError(
 				"DeleteUser",
 				storage.ErrorKindTimeout,
@@ -560,7 +562,7 @@ func (a *Adapter) ListUsers(ctx context.Context, filter *ports.UserFilter) ([]*p
 
 	var users []*ports.User
 	if err := a.db.SelectContext(queryCtx, &users, query, args...); err != nil {
-		if err.Error() == "context deadline exceeded" {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError(
 				"ListUsers",
 				storage.ErrorKindTimeout,
