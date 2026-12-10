@@ -20,3 +20,7 @@ func DrainBound(r io.Reader) {
 func Once(yield func(int) bool) {
 	yield(1)
 }
+
+func InvokeAny(fn any) {
+	fn.(func())()
+}

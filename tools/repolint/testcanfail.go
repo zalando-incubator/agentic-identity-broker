@@ -202,7 +202,11 @@ func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
 						raise(unresolved)
 					}
 				default:
-					for _, arg := range common.Args {
+					args := common.Args
+					if common.StaticCallee().Signature.Recv() != nil && len(args) > 0 {
+						args = args[1:]
+					}
+					for _, arg := range args {
 						if unresolvedFuncArg(arg) {
 							raise(unresolved)
 						}
@@ -227,17 +231,22 @@ func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
 }
 
 func unresolvedFuncArg(v ssa.Value) bool {
-	if _, ok := v.Type().Underlying().(*types.Signature); !ok {
-		return false
-	}
 	for {
 		switch x := v.(type) {
-		case *ssa.Function, *ssa.MakeClosure, *ssa.Const:
-			return false
+		case *ssa.MakeInterface:
+			v = x.X
 		case *ssa.ChangeType:
 			v = x.X
 		default:
-			return true
+			if _, ok := v.Type().Underlying().(*types.Signature); !ok {
+				return false
+			}
+			switch v.(type) {
+			case *ssa.Function, *ssa.MakeClosure, *ssa.Const:
+				return false
+			default:
+				return true
+			}
 		}
 	}
 }

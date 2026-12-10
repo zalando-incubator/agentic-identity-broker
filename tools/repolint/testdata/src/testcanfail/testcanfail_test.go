@@ -258,6 +258,28 @@ func TestNilSubtest(t *testing.T) { // want `TestNilSubtest has no reachable fai
 	t.Run("nil", nil)
 }
 
+func TestLoadedEventually(t *testing.T) {
+	_ = gomega.Eventually(cleanupFn)
+}
+
+func TestEmptyEventually(t *testing.T) { // want `TestEmptyEventually has no reachable failure call`
+	_ = gomega.Eventually(func() {})
+}
+
+func TestLoadedBoxedCallback(t *testing.T) {
+	production.InvokeAny(cleanupFn)
+}
+
+type namedCallback func()
+
+func (namedCallback) Name() string { return "fixed" }
+
+var loadedNamedCallback namedCallback = func() {}
+
+func TestLoadedFuncReceiverMethod(t *testing.T) { // want `TestLoadedFuncReceiverMethod has no reachable failure call`
+	_ = loadedNamedCallback.Name()
+}
+
 func TestRangeOverFuncUnresolved(t *testing.T) {
 	var r io.Reader = strings.NewReader("")
 	for range production.Once {
