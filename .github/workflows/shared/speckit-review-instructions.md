@@ -29,7 +29,9 @@ finding text and file links, then the code it points to.
   embedded PostgreSQL server. Run the matching ones in the sandbox, such as
   `just test-integration-postgres`, `just test-e2e-backend`, and
   `just test-e2e-frontend`. A test that cannot start PostgreSQL fails and
-  never skips.
+  never skips. If the checked-out PR head predates embedded PostgreSQL (no
+  `tests/postgrestest/` directory), defer the PostgreSQL-backed suites to the
+  container tests just like other container suites.
 - The sandbox has no Docker, by design. Do not run or try to enable the suites
   that start other containers, such as `just test-integration-infra` and
   `just test-e2e-docker`, and never report their absence as a blocker. The

@@ -104,10 +104,18 @@ jobs:
       - name: Read the embedded PostgreSQL version
         if: steps.skip-check.outputs.skip != 'true'
         id: embedded-postgres
-        run: echo "version=$(go list -m -f '{{.Version}}' github.com/fergusstrange/embedded-postgres/v2)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          if [ -d tests/postgrestest/prefetch ]; then
+            version="$(go list -m -f '{{.Version}}' github.com/fergusstrange/embedded-postgres/v2)"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Cache embedded PostgreSQL
-        if: steps.skip-check.outputs.skip != 'true'
+        if: steps.skip-check.outputs.skip != 'true' && steps.embedded-postgres.outputs.enabled == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/embedded-postgres
@@ -115,9 +123,8 @@ jobs:
 
       # This workflow does not install just; the command is the body of `just postgres-prefetch`.
       - name: Prefetch embedded PostgreSQL
-        if: steps.skip-check.outputs.skip != 'true'
+        if: steps.skip-check.outputs.skip != 'true' && steps.embedded-postgres.outputs.enabled == 'true'
         run: go run ./tests/postgrestest/prefetch
-
       - name: Run frontend E2E tests
         if: steps.skip-check.outputs.skip != 'true'
         id: tests

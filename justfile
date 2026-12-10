@@ -444,10 +444,13 @@ verify-integration-junit:
 verify-integration-self-contained-junit: (_integration-tier-junit "self-contained" "./tests/integration/...")
 
 # Run the PostgreSQL-backed integration suites and generate a JUnit XML report
-verify-integration-postgres-junit: postgres-prefetch (_integration-tier-junit "postgres" INTEGRATION_POSTGRES_GO_TEST_ARGS)
+verify-integration-postgres-junit: (_clean-integration-tier-junit "postgres") postgres-prefetch (_integration-tier-junit "postgres" INTEGRATION_POSTGRES_GO_TEST_ARGS)
 
 # Run the Docker-backed integration suites and generate a JUnit XML report
-verify-integration-infra-junit: postgres-prefetch (_integration-tier-junit "infra" INTEGRATION_INFRA_GO_TEST_ARGS)
+verify-integration-infra-junit: (_clean-integration-tier-junit "infra") postgres-prefetch (_integration-tier-junit "infra" INTEGRATION_INFRA_GO_TEST_ARGS)
+
+_clean-integration-tier-junit tier:
+    rm -f "test-results/integration-{{tier}}-output.json" "test-results/integration-{{tier}}-stderr.log" "test-results/integration-{{tier}}-junit.xml"
 
 _integration-tier-junit tier args:
     #!/usr/bin/env bash
@@ -481,13 +484,18 @@ _integration-tier-junit tier args:
     fi
 
 # Run the backend E2E acceptance suite and publish its reports
-verify-e2e-backend-junit: verify-e2e-backend-default-junit verify-e2e-docker-junit
+verify-e2e-backend-junit: _clean-e2e-backend-default-junit _clean-e2e-backend-docker-junit verify-e2e-backend-default-junit verify-e2e-docker-junit
+
+_clean-e2e-backend-default-junit:
+    rm -f test-results/e2e-backend-junit.xml test-results/e2e-backend.json test-results/e2e-backend.log
+
+_clean-e2e-backend-docker-junit:
+    rm -f test-results/e2e-backend-docker-junit.xml test-results/e2e-backend-docker.json test-results/e2e-backend-docker.log
 
 # Run the backend E2E suite without Docker-backed scenarios and publish its reports
-verify-e2e-backend-default-junit: _e2e-backend-web-build postgres-prefetch
+verify-e2e-backend-default-junit: _clean-e2e-backend-default-junit _e2e-backend-web-build postgres-prefetch
     #!/usr/bin/env bash
     set -euo pipefail
-    rm -f test-results/{e2e-backend-junit.xml,e2e-backend.json,e2e-backend.log}
     ginkgo run --procs={{GINKGO_BACKEND_PROCS}} --label-filter="!performance && !docker" \
         --timeout=20m --poll-progress-after=30s --show-node-events \
         --junit-report=test-results/e2e-backend-junit.xml --json-report=test-results/e2e-backend.json \
@@ -500,10 +508,9 @@ verify-e2e-backend-default-junit: _e2e-backend-web-build postgres-prefetch
     done
 
 # Run the Docker-backed backend E2E scenarios and publish their reports
-verify-e2e-docker-junit: _e2e-backend-web-build postgres-prefetch
+verify-e2e-docker-junit: _clean-e2e-backend-docker-junit _e2e-backend-web-build postgres-prefetch
     #!/usr/bin/env bash
     set -euo pipefail
-    rm -f test-results/{e2e-backend-docker-junit.xml,e2e-backend-docker.json,e2e-backend-docker.log}
     ginkgo run --procs=1 --label-filter="docker" \
         --timeout=20m --poll-progress-after=30s --show-node-events \
         --junit-report=test-results/e2e-backend-docker-junit.xml --json-report=test-results/e2e-backend-docker.json \
@@ -538,12 +545,14 @@ verify-e2e-extproc-junit:
         fi
     done
 
+_clean-e2e-frontend-junit:
+    rm -f test-results/e2e-frontend-junit.xml test-results/e2e-frontend.json test-results/e2e-frontend.log test-results/e2e-frontend-web-build.log
+
 # Run the frontend E2E acceptance suite and publish its reports
-verify-e2e-frontend-junit: postgres-prefetch
+verify-e2e-frontend-junit: _clean-e2e-frontend-junit postgres-prefetch
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p test-results
-    rm -f test-results/{e2e-frontend-junit.xml,e2e-frontend.json,e2e-frontend.log,e2e-frontend-web-build.log}
     just web-build 2>&1 | tee test-results/e2e-frontend-web-build.log
     test -f web/dist/index.html
     E2E_FRONTEND_MODE=built E2E_CAPTURE_SCREENSHOTS={{E2E_CAPTURE_SCREENSHOTS}} \

@@ -222,7 +222,9 @@ session. Run the matching ones in the sandbox, such as
 `just test-e2e-frontend`, and report them as validated only after they pass.
 A test that cannot start PostgreSQL fails and never skips. If the failure
 names `just postgres-prefetch`, run that recipe once. If it still fails,
-report the failure as a blocker.
+report the failure as a blocker. If the checked-out PR head predates embedded
+PostgreSQL (no `tests/postgrestest/` directory), defer the PostgreSQL-backed
+suites to the container tests just like other container suites.
 
 The sandbox has no Docker, by design. Do not run or try to enable the suites
 that start other containers, such as `just test-integration-infra` and
