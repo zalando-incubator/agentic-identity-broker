@@ -447,7 +447,10 @@ func specBodySeen(arg ssa.Value, at ssa.Instruction, seen map[*ssa.Alloc]bool) *
 			return nil
 		}
 		writes, ok := collectAllocWrites(alloc, low, high)
-		if !ok || wildcardReaches(alloc, writes.wildcard, at) {
+		_, isDefer := at.(*ssa.Defer)
+		_, isGo := at.(*ssa.Go)
+		deferredOrAsync := isDefer || isGo
+		if !ok || (deferredOrAsync && len(writes.wildcard) > 0) || wildcardReaches(alloc, writes.wildcard, at) {
 			return nil
 		}
 		if seen == nil {
@@ -457,11 +460,17 @@ func specBodySeen(arg ssa.Value, at ssa.Instruction, seen map[*ssa.Alloc]bool) *
 		defer delete(seen, alloc)
 		var body *ssa.Function
 		for _, stores := range writes.slots {
+			if deferredOrAsync && len(stores) > 1 {
+				return nil
+			}
 			store, ok := reachingSlotStore(alloc, stores, at)
 			if !ok {
 				return nil
 			}
 			if store == nil {
+				if deferredOrAsync {
+					return nil
+				}
 				continue
 			}
 			if fn := specBodySeen(store.Val, store, seen); fn != nil {

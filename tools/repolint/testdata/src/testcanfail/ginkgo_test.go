@@ -106,6 +106,11 @@ var _ = Describe("specs", func() {
 	}
 	It("has conditional body", conditionalArgs[:]...)
 
+	var deferredOverwritten [1]any
+	deferredOverwritten[0] = func() {}
+	defer It("fails after deferred overwrite", deferredOverwritten[:]...)
+	deferredOverwritten[0] = func() { Fail("failure") }
+
 	var cyclicArgs [1]any
 	cyclicArgs[0] = cyclicArgs[:]
 	It("has cyclic slice args", cyclicArgs[:]...)
