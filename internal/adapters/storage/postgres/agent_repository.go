@@ -222,7 +222,7 @@ func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) (err
 		if mapped := mapAgentExternalIDError("CreateAgent", err); mapped != nil {
 			return mapped
 		}
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return storage.NewStorageError("CreateAgent", storage.ErrorKindTimeout, err, "operation exceeded timeout")
 		}
 		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
@@ -300,7 +300,7 @@ func (r *AgentRepository) Get(ctx context.Context, agentID id.AgentID) (_ *stora
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError("GetAgent", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
 		}
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError("GetAgent", storage.ErrorKindTimeout, err, "operation exceeded timeout")
 		}
 		return nil, storage.NewStorageError("GetAgent", storage.ErrorKindConnection, err, "failed to get agent")
@@ -485,7 +485,7 @@ func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) (err
 		if mapped := mapAgentExternalIDError("UpdateAgent", err); mapped != nil {
 			return mapped
 		}
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return storage.NewStorageError("UpdateAgent", storage.ErrorKindTimeout, err, "operation exceeded timeout")
 		}
 		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
@@ -572,7 +572,7 @@ func (r *AgentRepository) Delete(ctx context.Context, agentID id.AgentID) (_ boo
 
 	result, err := r.adapter.db.ExecContext(execCtx, `DELETE FROM agents WHERE id = $1`, agentID)
 	if err != nil {
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return false, storage.NewStorageError("DeleteAgent", storage.ErrorKindTimeout, err, "operation exceeded timeout")
 		}
 		return false, storage.NewStorageError("DeleteAgent", storage.ErrorKindConnection, err, "failed to delete agent")
@@ -611,7 +611,7 @@ func (r *AgentRepository) List(ctx context.Context) (_ []*storage.Agent, err err
 	 FROM agents ORDER BY created_at DESC`,
 	)
 	if err != nil {
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError("ListAgents", storage.ErrorKindTimeout, err, "operation exceeded timeout")
 		}
 		return nil, storage.NewStorageError("ListAgents", storage.ErrorKindConnection, err, "failed to list agents")
@@ -800,7 +800,7 @@ func (r *AgentRepository) GetByClientID(ctx context.Context, clientID id.ClientI
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError("GetAgentByClientID", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
 		}
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError("GetAgentByClientID", storage.ErrorKindTimeout, err, "operation exceeded timeout")
 		}
 		return nil, storage.NewStorageError("GetAgentByClientID", storage.ErrorKindConnection, err, "failed to get agent by client_id")
@@ -963,7 +963,7 @@ func (r *AgentRepository) GetByClientURI(ctx context.Context, uri string) (_ *st
 			}
 			return r.Get(ctx, patternAgentID)
 		}
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError("GetAgentByClientURI", storage.ErrorKindTimeout, err, "operation exceeded timeout")
 		}
 		return nil, storage.NewStorageError("GetAgentByClientURI", storage.ErrorKindConnection, err, "failed to get agent by client URI")

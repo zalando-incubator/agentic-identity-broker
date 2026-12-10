@@ -25,6 +25,7 @@ import (
 
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/keylifecycle"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -207,6 +208,19 @@ func (e *failingEncryptor) Decrypt(_ context.Context, ciphertext []byte, _ map[s
 		return nil, assert.AnError
 	}
 	return ciphertext[4:], nil
+}
+
+var errDynamoDown = errors.New("dynamo down")
+
+// erroringEncryptor returns err from every Encrypt call.
+type erroringEncryptor struct{ err error }
+
+func (e *erroringEncryptor) Encrypt(context.Context, []byte, map[string]string) ([]byte, error) {
+	return nil, e.err
+}
+
+func (e *erroringEncryptor) Decrypt(context.Context, []byte, map[string]string) ([]byte, error) {
+	return nil, e.err
 }
 
 func newTestSigningKeyService() (*SigningKeyService, *testSigningKeyStore) {
@@ -1577,6 +1591,8 @@ func TestSigningKeyService_EnsureInitialKey(t *testing.T) {
 		require.Error(t, err)
 		require.ErrorContains(t, err, "failed to count active keys")
 		require.ErrorContains(t, err, "count failed")
+		require.ErrorIs(t, err, keylifecycle.ErrCountActiveKeys)
+		require.ErrorIs(t, err, repo.countErr)
 		assert.Nil(t, key)
 		assert.False(t, created)
 
@@ -2147,7 +2163,7 @@ func TestSigningKeyService_BranchKeyProvisioning(t *testing.T) {
 	t.Run("Create failure: error propagates, nothing stored", func(t *testing.T) {
 		bkm := &mockBranchKeyManager{
 			createFn: func(_ context.Context, _ domainencryption.BranchKeySubject) (string, error) {
-				return "", errors.New("dynamo down")
+				return "", errDynamoDown
 			},
 		}
 		svc, repo := newTestSigningKeyServiceWithBranchKeyManager(bkm)
@@ -2155,11 +2171,23 @@ func TestSigningKeyService_BranchKeyProvisioning(t *testing.T) {
 		_, err := svc.GenerateAndStoreKey(context.Background(), "ES256", false)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to provision branch key")
+		require.ErrorIs(t, err, keylifecycle.ErrBranchKeyProvisioning)
+		require.ErrorIs(t, err, errDynamoDown)
 
 		// Nothing should have been stored.
 		count, countErr := repo.CountActiveInDomain(context.Background(), storage.KeyDomainTokenSigning)
 		require.NoError(t, countErr)
 		assert.Equal(t, 0, count)
+	})
+
+	t.Run("encryption failure that names branch key provisioning is not a provisioning failure", func(t *testing.T) {
+		enc := &erroringEncryptor{err: errors.New("provision branch key")}
+		svc, _ := newTestSigningKeyServiceWithBranchKeyManagerAndEncryptor(newNoopBranchKeyManager(), enc, nil)
+
+		_, err := svc.GenerateAndStoreKey(context.Background(), "ES256", false)
+		require.ErrorIs(t, err, enc.err)
+		require.NotErrorIs(t, err, keylifecycle.ErrBranchKeyProvisioning)
+		assert.NotContains(t, err.Error(), "failed to provision branch key")
 	})
 
 	t.Run("ordering regression: branch key Created before Encrypt is called", func(t *testing.T) {

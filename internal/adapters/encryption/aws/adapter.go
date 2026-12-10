@@ -309,12 +309,9 @@ func (a *AWSAdapter) Encrypt(ctx context.Context, plaintext []byte, encryptionCo
 	result, err := a.encryptionClient.Encrypt(ctx, encryptInput)
 
 	if err != nil {
-		// Classify context errors that materialised DURING the SDK call (e.g. KMS
-		// network timeout).  context.DeadlineExceeded → "context deadline exceeded"
-		// and context.Canceled → "context canceled" both contain the substring
-		// "context" and would otherwise be misclassified as ErrorKindContextMismatch
-		// (encryption context AAD mismatch), signalling "do not retry" to callers
-		// instead of the correct "transient, retry after backoff" semantics.
+		// A context that ended DURING the SDK call (e.g. KMS network timeout) takes
+		// precedence over the SDK error: the failure is transient and the caller can
+		// retry after backoff, whatever the SDK reports.
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			if errors.Is(context.Cause(ctx), errDynamoDBTimeout) {
 				a.logger.ErrorContext(ctx, "token encryption failed",
@@ -343,15 +340,9 @@ func (a *AWSAdapter) Encrypt(ctx context.Context, plaintext []byte, encryptionCo
 			)
 		}
 
-		// Map AWS SDK errors to domain error types
-		// Note: AWS Encryption SDK (Smithy-generated) does not expose typed error constants.
-		// Error classification is based on error message content analysis.
-		// This is the recommended approach per AWS Encryption SDK documentation.
-		errMsg := err.Error()
+		sdkKind := classifySDKError(err)
 
-		// Context mismatch errors contain "context" in the error message
-		// This occurs when encryption context AAD verification fails
-		if strings.Contains(errMsg, "context") || strings.Contains(errMsg, "Context") {
+		if sdkKind == encryption.ErrorKindContextMismatch {
 			a.logger.ErrorContext(ctx, "token encryption failed",
 				"event", "encryption.token.encrypt_failed",
 				"operation", "encrypt",
@@ -364,9 +355,7 @@ func (a *AWSAdapter) Encrypt(ctx context.Context, plaintext []byte, encryptionCo
 			)
 		}
 
-		// Integrity/authentication errors indicate AEAD tag verification failure
-		if strings.Contains(errMsg, "integrity") || strings.Contains(errMsg, "authentication") ||
-			strings.Contains(errMsg, "Integrity") || strings.Contains(errMsg, "Authentication") {
+		if sdkKind == encryption.ErrorKindIntegrityViolation {
 			a.logger.ErrorContext(ctx, "token encryption failed",
 				"event", "encryption.token.encrypt_failed",
 				"operation", "encrypt",
@@ -504,12 +493,9 @@ func (a *AWSAdapter) Decrypt(ctx context.Context, ciphertext []byte, encryptionC
 
 	result, err := a.encryptionClient.Decrypt(ctx, decryptInput)
 	if err != nil {
-		// Classify context errors that materialised DURING the SDK call (e.g. KMS
-		// network timeout).  context.DeadlineExceeded → "context deadline exceeded"
-		// and context.Canceled → "context canceled" both contain the substring
-		// "context" and would otherwise be misclassified as ErrorKindContextMismatch
-		// (encryption context AAD mismatch), signalling "do not retry" to callers
-		// instead of the correct "transient, retry after backoff" semantics.
+		// A context that ended DURING the SDK call (e.g. KMS network timeout) takes
+		// precedence over the SDK error: the failure is transient and the caller can
+		// retry after backoff, whatever the SDK reports.
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			if errors.Is(context.Cause(ctx), errDynamoDBTimeout) {
 				a.logger.ErrorContext(ctx, "token decryption failed",
@@ -538,15 +524,9 @@ func (a *AWSAdapter) Decrypt(ctx context.Context, ciphertext []byte, encryptionC
 			)
 		}
 
-		// Map AWS SDK errors to domain error types
-		// Note: AWS Encryption SDK (Smithy-generated) does not expose typed error constants.
-		// Error classification is based on error message content analysis.
-		// This is the recommended approach per AWS Encryption SDK documentation.
-		errMsg := err.Error()
+		sdkKind := classifySDKError(err)
 
-		// Context mismatch errors contain "context" in the error message
-		// This occurs when encryption context AAD verification fails during decryption
-		if strings.Contains(errMsg, "context") || strings.Contains(errMsg, "Context") {
+		if sdkKind == encryption.ErrorKindContextMismatch {
 			a.logger.ErrorContext(ctx, "token decryption failed",
 				"event", "encryption.token.decrypt_failed",
 				"operation", "decrypt",
@@ -559,10 +539,7 @@ func (a *AWSAdapter) Decrypt(ctx context.Context, ciphertext []byte, encryptionC
 			)
 		}
 
-		// Integrity/authentication errors indicate AEAD tag verification failure
-		// This could indicate tampering or corrupted ciphertext
-		if strings.Contains(errMsg, "integrity") || strings.Contains(errMsg, "authentication") ||
-			strings.Contains(errMsg, "Integrity") || strings.Contains(errMsg, "Authentication") {
+		if sdkKind == encryption.ErrorKindIntegrityViolation {
 			a.logger.ErrorContext(ctx, "token decryption failed",
 				"event", "encryption.token.decrypt_failed",
 				"operation", "decrypt",
