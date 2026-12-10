@@ -1,8 +1,8 @@
-# Contract: End-User API 2.3.0 — Capability Selection
+# Contract: End-User API 2.4.0 — Capability Selection
 
-**Target files**: `api/enduser/openapi.yaml` (`2.2.0` → `2.3.0`), `docs/api/enduser-api.md`, `docs/reference/api.md` | **Spec**: FR-001, FR-004, FR-006–FR-010, FR-015, FR-016, API-001–API-003, US1–US6 | **Research**: R5, R6, R9, R16
+**Target files**: `api/enduser/openapi.yaml` (`2.3.0` → `2.4.0`), `docs/api/enduser-api.md`, `docs/reference/api.md` | **Spec**: FR-001, FR-004, FR-006–FR-010, FR-015, FR-016, API-001–API-003, US1–US6 | **Research**: R5, R6, R9, R16
 
-Every change is additive: a new member, or a new alternative for an existing value. A 2.2.0 client keeps working unchanged. Field names are snake_case, as in the existing consent schemas. Stakeholder approval is decision D1 in [plan.md](../plan.md).
+Every change is additive: a new member, or a new alternative for an existing value. A 2.3.0 client keeps working unchanged. Field names are snake_case, as in the existing consent schemas. Stakeholder approval is decision D1 in [plan.md](../plan.md).
 
 ## 1. Agent detail — `GET /api/consent/agents/{agent-id}`
 
@@ -205,5 +205,5 @@ Example after Journey 2 Step 2:
 
 ## 5. Contract tests
 
-- `tests/integration/incremental_authorization_contract_test.go` asserts `info.version` `2.3.0`.
-- A new `internal/adapters/http/handlers/consent/capability_selection_shapes_test.go` replaces the capability model's pin that grant responses never carry capability IDs (`capability_shapes_test.go`), asserting the 2.3.0 key sets of `UserGrant`, `CapabilityOffer`, agent detail `consent_granularity` and `CapabilitySelection` decoding, including every `400` row above.
+- `tests/integration/incremental_authorization_contract_test.go` asserts `info.version` `2.4.0`.
+- A new `internal/adapters/http/handlers/consent/capability_selection_shapes_test.go` replaces the capability model's pin that grant responses never carry capability IDs (`capability_shapes_test.go`), asserting the 2.4.0 key sets of `UserGrant`, `CapabilityOffer`, agent detail `consent_granularity` and `CapabilitySelection` decoding, including every `400` row above.

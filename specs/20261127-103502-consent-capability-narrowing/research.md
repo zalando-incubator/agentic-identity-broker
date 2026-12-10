@@ -6,7 +6,7 @@
 
 - This feature's spec, its clarifications (2026-11-27, 2026-12-04) and the capability model in this tree: `specs/20261127-140720-capability-model/` (spec, plan, research R4–R7 and R18, data-model, migration and observability contracts) and ADR `20261127-190555-capability-model` (Accepted).
 - Backend: `internal/domain/storage/user_grant.go`, `internal/domain/capability/rules.go`, `internal/domain/consent/` (`service.go`, `check.go`, `requested_services.go`), `internal/domain/servicescope/grant_coverage.go`, `internal/domain/tokenexchange/grant_resolver.go`, `evaluation.go`, `service.go`, `internal/domain/oauth2/service.go`, `internal/adapters/storage/{memory,postgres}/user_grants.go`, `migrations/057_user_grant_capabilities.*.sql`, `migrations/005_add_agent_service_requirements.up.sql`.
-- End-user API: `api/enduser/openapi.yaml` (2.2.0), `internal/adapters/http/handlers/consent/`, `docs/api/enduser-api.md`, `docs/reference/api.md`, `docs/concepts/delegation-and-consent.md`.
+- End-user API: `api/enduser/openapi.yaml` (2.3.0), `internal/adapters/http/handlers/consent/`, `docs/api/enduser-api.md`, `docs/reference/api.md`, `docs/concepts/delegation-and-consent.md`.
 - Frontend: `web/src/pages/AgentGrantDetailPage.tsx`, `web/src/components/consent/`, `web/src/types/consent.ts`, `web/src/services/api/consent.ts`, the design-system components and docs (`INDEX.md`, `DECISION_TREES.md`, `COMMON_MISTAKES.md`, `DESIGN_PRINCIPLES.md`), `tests/e2e/frontend/` and `tests/e2e/pages/consent_page.go`.
 - ADRs `20261106-141214-service-session-recovery-return`, `20261106-141214-virtual-service-scopes` and its revisions, `048-authzen-delegation-pip`, `012-extproc-in-memory-token-cache`.
 
@@ -70,7 +70,7 @@ The three readers keep reading only the view: `CountAgentsByPrincipalAndServiceI
 
 ## R5. End-user API version and request shape (FR-008, FR-009, API-001)
 
-**Decision**: End-user API `2.2.0` → `2.3.0`, additive. The full contract is in [contracts/enduser-api.md](contracts/enduser-api.md).
+**Decision**: End-user API `2.3.0` → `2.4.0`, additive. The full contract is in [contracts/enduser-api.md](contracts/enduser-api.md).
 
 - **Grant request**: each value of `granted_permission_sets` is either the existing array of service IDs (kept, not deprecated, because the `services` Consent Granularity sends it; it keeps capability-model FR-010 meaning including both rules, R16) or a new `CapabilitySelection` object, `{"full": true}` or `{"granted_capability_ids": [...]}`. A request that mixes the two forms across sets is rejected with `400`.
 - **Two request forms, permanently**: ADR `20261127-190555-capability-model` § 4 kept the included-service form "until #580". This feature keeps it for good, because the `services` Consent Granularity sends it, and the new ADR records that decision. The capability views are authoritative for both granularities: `capability_selections` in the grant response and `capabilities[]` in the agent detail. `granted_permission_sets`, `service_scopes` and the per-set `supplied_required_scopes` are derived projections of the same stored entries, kept for the per-service screen.
@@ -79,7 +79,7 @@ The three readers keep reading only the view: `CountAgentsByPrincipalAndServiceI
 - **Requested-service coverage**: `CoveringPermissionSet` gains `covering_capabilities[]` of `{capability_id, supplied_required_scopes}`, so the SPA's Save gate can judge a capability selection (R9).
 - **Errors**: a new `error` value `invalid capability selection`, `400`, whose `message` names the permission set and the offending capability ID (US2.4). The envelope is the existing `ErrorResponse`, not RFC 7807, so the spec's US2.4 says "error response".
 
-**Rationale**: Every change is a new member or a new alternative of an existing value, so 2.2.0 clients keep working. ARCHITECTURE.md § 5 and the 2.1.0 and 2.2.0 precedents treat that as a minor bump. Keeping the array form costs one branch in the handler. It is safe because capability-model FR-010 never grants a capability that needs an excluded service. Since the 2026-12-05 clarification it is also the form of the `services` Consent Granularity, so it is not deprecated (spec FR-009, R16).
+**Rationale**: Every change is a new member or a new alternative of an existing value, so 2.3.0 clients keep working. ARCHITECTURE.md § 5 and the 2.1.0 and 2.3.0 precedents treat that as a minor bump. Keeping the array form costs one branch in the handler. It is safe because capability-model FR-010 never grants a capability that needs an excluded service. Since the 2026-12-05 clarification it is also the form of the `services` Consent Granularity, so it is not deprecated (spec FR-009, R16).
 
 **Alternatives considered**:
 
@@ -164,7 +164,7 @@ The included services that later checks need (`ValidateSubmission`, `validateReq
 - the exception to the capability model's "no user gains access they did not grant": two operator changes authorize the widening of a Full intent grant, a change to the agent's entry and, for an entry without a capability list, a capability added to the permission set; each is attributed by its audit record (`agents.agent.updated`, `permissionset.permission_set.updated`), and grant audit events record Full intent (SR-004);
 - that the Grant Context grant version versions the stored grant, not its resolution (R12);
 - the fail-closed rule for a missing mandatory capability (R7);
-- end-user API 2.3.0, the permanently kept service-array form with the capability views as the authoritative ones, and the mixing rule (R5);
+- end-user API 2.4.0, the permanently kept service-array form with the capability views as the authoritative ones, and the mixing rule (R5);
 - the new SPA route `/delegations/:agentId`, added to the canonical routes of ADR `035-root-mounted-spa`, and that My Agent Delegations opens it for `capabilities` agents and `/agents/:agentId` for `services` agents (R10);
 - the per-agent Consent Granularity, its derivation rule, Admin API 4.1.0, migration `059` and FR-015 (R16);
 - the guarded down migration (R4);
@@ -214,7 +214,7 @@ It extends ADR `20261127-190555-capability-model` and supersedes it in part: the
 
 - **Storage**: `storage.Agent` gains `ConsentGranularity` (`services` | `capabilities`), stored in a new required column `agents.consent_granularity` with a `CHECK`. Migration `059_agent_consent_granularity` adds it, sets existing rows with the rule below and adds the constraint, in one transaction. Down drops the column. Both adapters store the field, and the postgres agent queries list the column explicitly.
 - **Derivation rule** (`agents` domain, pure): `capabilities` when any `AgentPermissionSetEntry.Capabilities` is non-empty, otherwise `services`. It is applied when the field is omitted on `POST /api/agents`, `PUT /api/agents/{agent-id}` and the external-ID reconcile `PUT /api/agents`. That matches the replace semantics of other optional members, which are reset when omitted. `null` and unknown values are `400 validation failed`. The reconcile no-op comparison includes the stored value.
-- **Exposure**: Admin API 4.0.0 → 4.1.0, additive: `consent_granularity` is optional on writes and required on `Agent` responses. The end-user agent detail gains the required `consent_granularity` member (2.3.0).
+- **Exposure**: Admin API 4.0.0 → 4.1.0, additive: `consent_granularity` is optional on writes and required on `Agent` responses. The end-user agent detail gains the required `consent_granularity` member (2.4.0).
 - **Grant meaning**: the granularity chooses the screen only. Both grant forms stay accepted for every agent (FR-009). Only the capability form can produce Full intent (FR-015), so an approval on the per-service screen never widens later. The stored `full` flag therefore records whether a capability-granularity Full approval happened, and no per-grant granularity field is needed.
 - **SPA**: `AgentGrantDetailPage` branches on the granularity: `services` renders today's components, and `capabilities` renders this feature's. `DelegationCard` links to `/delegations/:agentId` for `capabilities` and to `/agents/:agentId` for `services`. Switching granularity needs no grant change, because the capability screen rebuilds any grant from `capability_selections` and the per-service screen from `granted_permission_sets`, which both responses carry.
 - **Switching back to `services`**: allowed without a warning or block (clarification 2026-12-05). Approving again on the per-service screen can include capabilities that the user withheld on the capability screen. Choosing the granularity is the operator's responsibility, and the agent audit record attributes the switch.
