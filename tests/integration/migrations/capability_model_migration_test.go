@@ -330,6 +330,8 @@ func TestCapabilityMigrationsAbortsOnPartlyCoveredGrantService(t *testing.T) {
 	assert.Contains(t, err.Error(), "revoke those grants")
 	assert.NotContains(t, err.Error(), "alice@example.com")
 
+	assertDirtyAt(t, f, 57)
+	assertRunbookCheck(t, f, runbook057Unchanged)
 	require.NoError(t, f.Force(t, 56))
 	after, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
@@ -386,7 +388,11 @@ func upHeldByOldPod(t *testing.T, f *MigrationTestFramework, version uint, hold 
 const (
 	runbook056Unchanged     = `SELECT to_regclass('permission_set_service_scopes') IS NOT NULL`
 	runbook056DownUnchanged = `SELECT to_regclass('permission_set_capabilities') IS NOT NULL`
+	runbook057DownUnchanged = `SELECT to_regclass('user_grant_included_services') IS NOT NULL`
 )
+
+// runbookDownUnchanged maps a refused down migration to the runbook's check.
+var runbookDownUnchanged = map[uint]string{56: runbook056DownUnchanged, 57: runbook057DownUnchanged}
 
 // assertDirtyAt checks the version and dirty flag that a failed migration leaves, as the
 // runbook tells the operator to.
@@ -447,14 +453,9 @@ func TestCapabilityMigration057GivesUpOnOldPodLock(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "lock timeout")
 
-	version, dirty, err := f.Version(t)
-	require.NoError(t, err)
-	assert.Equal(t, uint(57), version)
-	assert.True(t, dirty)
+	assertDirtyAt(t, f, 57)
 	require.ErrorContains(t, f.Up(t, 57), "Dirty database version 57")
-	unchanged, err := f.QuerySQL(t, runbook057Unchanged)
-	require.NoError(t, err)
-	assert.Equal(t, "true", unchanged)
+	assertRunbookCheck(t, f, runbook057Unchanged)
 	after, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
 	assert.Equal(t, before, after, "migration 057 changes nothing when it gives up")
@@ -567,6 +568,9 @@ func TestCapabilityMigrationsDownRefusesUnrepresentableData(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.message)
 
+			// The refused down migration leaves the version below it dirty.
+			assertDirtyAt(t, f, refused-1)
+			assertRunbookCheck(t, f, runbookDownUnchanged[refused])
 			require.NoError(t, f.Force(t, refused))
 			after, err := f.QuerySQL(t, grantSnapshot)
 			require.NoError(t, err)

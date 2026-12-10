@@ -55,12 +55,13 @@ Run the upgrade as usual (`helm upgrade`). The migration Job applies the migrati
 new broker pod starts.
 
 Migration `055` creates tables that reference `thirdparty_oauth2_services`, so it waits for
-running writes to services without a time limit. Migration `056` waits at most five seconds for a
-lock that an old pod's request holds. If it gives up, it reports a lock timeout and the Job fails.
-Scaling the broker to zero avoids both waits.
+running writes to services without a time limit. Migrations `056` and `057` wait at most five
+seconds for a lock that an old pod's request holds. If one gives up, it reports a lock timeout and
+the Job fails. Scaling the broker to zero avoids these waits.
 
-A migration that stops for another reason names the cause in the Job log. The guard of `056`
-reports the number of grants to revoke and never names a principal; revoke them as in step 1.2.
+A migration that stops for another reason names the cause in the Job log. The guards of `056` and
+`057` report the number of grants to revoke and never name a principal; revoke them as in step
+1.2.
 
 ### Recover from a failed migration
 
@@ -127,15 +128,24 @@ consumers reference, and update those references after you upgrade again.
 The down migrations refuse, and change nothing, when a grant no longer fits the previous model:
 it holds a capability its permission set no longer includes, or rolling back would grant it a
 capability the user did not consent to. Revoke those grants first. They also refuse when the
-capability data no longer fits the previous model: a capability that needs more or fewer than one service, a capability that is in
-no permission set or in several, a permission set with two capabilities for the same service or
-with none, or an agent entry that lists capabilities. Undo those changes through the Admin API
-first. The error states which condition applies and how many records it affects.
+capability data no longer fits the previous model: a capability that needs more or fewer than one
+service, a capability that is in no permission set or in several, a permission set with two
+capabilities for the same service or with none, or an agent entry that lists capabilities. Undo
+those changes through the Admin API first. The error states which condition applies and how many
+records it affects.
 
-A refused down migration leaves `schema_migrations` at version `55`, marked dirty. After you undo
-the changes, check that this query returns `true`, then run `migrate ... force 56` and roll back
-again:
+A refused down migration leaves `schema_migrations` at the version below it, marked dirty. After
+you undo the changes, check that the migration changed nothing, force its own version, and roll
+back again:
 
-```sql
-SELECT to_regclass('permission_set_capabilities') IS NOT NULL;
-```
+- `057` refused (version `56`, dirty): this query returns `true`; then run `migrate ... force 57`.
+
+  ```sql
+  SELECT to_regclass('user_grant_included_services') IS NOT NULL;
+  ```
+
+- `056` refused (version `55`, dirty): this query returns `true`; then run `migrate ... force 56`.
+
+  ```sql
+  SELECT to_regclass('permission_set_capabilities') IS NOT NULL;
+  ```
