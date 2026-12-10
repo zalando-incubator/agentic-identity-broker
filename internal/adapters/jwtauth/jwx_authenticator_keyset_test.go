@@ -162,14 +162,14 @@ func TestJWXAuthenticator_ClassifiesParseErrorsByType(t *testing.T) {
 		token string
 		want  error
 	}{
-		"wrong key":             {createSignedJWT(t, claims, otherKey), jwtauth.ErrInvalidSignature},
-		"unknown kid":           {createSignedJWT(t, claims, withKID(t, otherKey, "unknown")), jwtauth.ErrInvalidSignature},
-		"no signature":          {createUnsignedJWT(t, claims), jwtauth.ErrInvalidSignature},
+		"wrong key":               {createSignedJWT(t, claims, otherKey), jwtauth.ErrInvalidSignature},
+		"unknown kid":             {createSignedJWT(t, claims, withKID(t, otherKey, "unknown")), jwtauth.ErrInvalidSignature},
+		"no signature":            {createUnsignedJWT(t, claims), jwtauth.ErrInvalidSignature},
 		"altered signature":       {parts[0] + "." + parts[1] + "." + alteredSignature, jwtauth.ErrInvalidSignature},
 		"payload not base64url":   {parts[0] + ".!!!." + parts[2], jwtauth.ErrMalformedToken},
 		"signature not base64url": {parts[0] + "." + parts[1] + ".!!!", jwtauth.ErrMalformedToken},
-		"two segments":          {parts[0] + "." + parts[1], jwtauth.ErrMalformedToken},
-		"empty":                 {"", jwtauth.ErrMalformedToken},
+		"two segments":            {parts[0] + "." + parts[1], jwtauth.ErrMalformedToken},
+		"empty":                   {"", jwtauth.ErrMalformedToken},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
