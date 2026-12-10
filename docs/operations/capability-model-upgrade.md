@@ -68,9 +68,15 @@ request has finished:
    SELECT to_regclass('permission_set_service_scopes') IS NOT NULL;
    ```
 
-3. Force the previous version with the migration image, for example `migrate ... force 55` when
-   `056` timed out, and run the upgrade again. `force` changes only the recorded version and
-   applies no SQL.
+   For `057`, this query returns `true`:
+
+   ```sql
+   SELECT to_regclass('user_grant_included_services') IS NULL;
+   ```
+
+3. Force the previous version with the migration image, `migrate ... force 55` when `056` timed
+   out or `migrate ... force 56` when `057` timed out, and run the upgrade again. `force` changes
+   only the recorded version and applies no SQL.
 
 If a check fails, do not force a version. The database is not in the state a lock timeout leaves
 it in; review the schema, or roll back by restoring the backup from step 1.1.

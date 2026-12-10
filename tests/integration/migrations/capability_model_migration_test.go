@@ -413,6 +413,10 @@ func TestCapabilityMigration056GivesUpOnOldPodLock(t *testing.T) {
 	assert.False(t, exists)
 }
 
+// runbook057Unchanged is the check in docs/operations/capability-model-upgrade.md that 057
+// changed nothing before the operator forces version 56.
+const runbook057Unchanged = `SELECT to_regclass('user_grant_included_services') IS NULL`
+
 func TestCapabilityMigration057GivesUpOnOldPodLock(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
@@ -425,10 +429,19 @@ func TestCapabilityMigration057GivesUpOnOldPodLock(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "lock timeout")
 
-	require.NoError(t, f.Force(t, 56))
+	version, dirty, err := f.Version(t)
+	require.NoError(t, err)
+	assert.Equal(t, uint(57), version)
+	assert.True(t, dirty)
+	require.ErrorContains(t, f.Up(t, 57), "Dirty database version 57")
+	unchanged, err := f.QuerySQL(t, runbook057Unchanged)
+	require.NoError(t, err)
+	assert.Equal(t, "true", unchanged)
 	after, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
 	assert.Equal(t, before, after, "migration 057 changes nothing when it gives up")
+
+	require.NoError(t, f.Force(t, 56))
 	require.NoError(t, f.Up(t, 57))
 }
 
