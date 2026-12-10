@@ -95,7 +95,7 @@ export interface AgentDetail {
 
 export type ConsentGranularity = 'services' | 'capabilities';
 
-/** A capability this agent may request in a permission set (End-User API 2.3.0) */
+/** A capability this agent may request in a permission set (End-User API 2.4.0) */
 export interface CapabilityOffer {
   id: string;
   name: string;
@@ -240,7 +240,7 @@ export interface UserGrant {
   /** Authoritative capability view per granted set */
   capability_selections?: Record<string, CapabilitySelection>;
 
-  /** True when the grant authorizes nothing until the user approves again (End-User API 2.3.0) */
+  /** True when the grant authorizes nothing until the user approves again (End-User API 2.4.0) */
   approval_required?: boolean;
 
   /** Optional expiration timestamp (null = indefinite) */

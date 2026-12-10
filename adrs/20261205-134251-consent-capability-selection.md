@@ -54,7 +54,7 @@ The stakeholder approved decisions D1–D11 of the feature plan on 2026-12-05, a
    - The broker never adds the missing capability to a grant. A Full Intent entry never trips this check, because it resolves to the current Offered Capabilities.
    - An intent entry that resolves to a capability needing a service the user never connected stays valid for token exchange: exchange for that service fails with the existing missing-session `invalid_grant` and the recovery `error_uri` of `20261106-141214-service-session-recovery-return`, and exchange for the other services keeps working. OAuth2 authorize and local impersonation check the sessions of every service the resolved grant includes, so they report `included_session_missing` for the new service and require the user to connect it first: authorize sends the user to the consent page, where the screen offers the login, and local impersonation returns `consent_required`. The stored grant stays unchanged.
 
-5. **End-User API 2.3.0.** The change is additive.
+5. **End-User API 2.4.0.** The change is additive.
    - Agent detail gains the required `consent_granularity` and, per permission set, `capabilities[]` (`CapabilityOffer`: ID, name, description, `read_only`, effective requirement type, group and service IDs), listing the Offered Capabilities in set order.
    - Each value of the grant request's `granted_permission_sets` is either the included-service array or a `CapabilitySelection` object, `{"intent": "full"}`, `{"intent": "read_only"}` or `{"granted_capability_ids": [...]}`. Both forms are accepted for agents of either Consent Granularity. All values of one request use one form; a mixed request returns `400 invalid request`.
    - The included-service array is kept permanently and is not deprecated, because the `services` Consent Granularity sends it. It keeps the derivation of `20261127-190555-capability-model` § 4: a service counts as required when a capability mandatory for the agent needs it, and including a service grants every listed capability whose services are all included.
@@ -102,7 +102,7 @@ The stakeholder approved decisions D1–D11 of the feature plan on 2026-12-05, a
 - A Full Intent grant widened to a service the user never connected keeps working for token exchange, but OAuth2 authorize and local impersonation require the user to connect the service first.
 - Agents upgraded from the capability model derive `services`, because migration `057` adds no capability lists. Nothing changes for their users until an operator lists capabilities or sets the granularity.
 - Downgrading below `058` requires revoking the grants that hold an intent, or having their users approve again with a fixed selection, before the down migration runs. The upgrade notes state this remediation.
-- Clients of End-User API 2.2.0 and Admin API 4.0.0 keep working unchanged.
+- Clients of End-User API 2.3.0 and Admin API 4.0.0 keep working unchanged.
 - No span, span attribute or metric is added.
 
 ## Alternatives considered

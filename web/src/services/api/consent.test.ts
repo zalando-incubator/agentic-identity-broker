@@ -140,7 +140,7 @@ describe('ConsentApiService.getAgentDetail service icon mapping', () => {
   });
 });
 
-describe('End-User API 2.3.0 capability selection', () => {
+describe('End-User API 2.4.0 capability selection', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('maps the consent granularity, capability offers and covering capabilities of the agent detail', async () => {

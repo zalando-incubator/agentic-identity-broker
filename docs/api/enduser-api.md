@@ -198,7 +198,7 @@ API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical
 
 ## Capability Selection
 
-API version 2.3.0 lets users choose individual capabilities of a permission set. Every change is additive, so a 2.2.0 client keeps working. [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.
+API version 2.4.0 lets users choose individual capabilities of a permission set. Every change is additive, so a 2.3.0 client keeps working. [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.
 
 ### Agent detail
 
