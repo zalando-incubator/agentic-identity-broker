@@ -53,9 +53,25 @@ Run the upgrade as usual (`helm upgrade`). The migration Job applies the migrati
 new broker pod starts.
 
 Each capability-model migration waits at most five seconds for a lock that an old pod's request
-holds. If it gives up, it reports a lock timeout, the Job fails, and the database stays at the
-version before that migration. Run the upgrade again once the old pod's request has finished.
-Scaling the broker to zero avoids the wait.
+holds. If it gives up, it reports a lock timeout, the Job fails, and the migration changes nothing.
+`schema_migrations` still marks its version as dirty, so the next upgrade fails with `Dirty
+database version`. Scaling the broker to zero avoids the wait. To recover once the old pod's
+request has finished:
+
+1. Check that `SELECT version, dirty FROM schema_migrations;` returns the version that timed out,
+   marked dirty.
+2. Check that the migration changed nothing. For `056`, this query returns `true`:
+
+   ```sql
+   SELECT to_regclass('permission_set_service_scopes') IS NOT NULL;
+   ```
+
+3. Force the previous version with the migration image, for example `migrate ... force 55` when
+   `056` timed out, and run the upgrade again. `force` changes only the recorded version and
+   applies no SQL.
+
+If a check fails, do not force a version. The database is not in the state a lock timeout leaves
+it in; review the schema, or roll back by restoring the backup from step 1.1.
 
 A migration that stops for another reason names the cause in the Job log. The guard of `056`
 reports the number of grants to revoke and never names a principal; repeat step 1.2.
