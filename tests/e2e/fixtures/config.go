@@ -60,7 +60,7 @@ func DefaultOAuth2Config() *ports.Config {
 		Storage: ports.StorageConfig{
 			Backend: "postgres",
 			Postgres: ports.PostgresConfig{
-				ConnectionURL: "postgres://testuser:testpass@127.0.0.1:5432/testdb?sslmode=disable",
+				ConnectionURL: "postgres://127.0.0.1:5432/testdb?sslmode=disable",
 			},
 			Timeouts: ports.StorageTimeouts{
 				Read:  5 * time.Second,
@@ -584,7 +584,7 @@ func CredentialConfigurationDocument(providerURL string, credentialFiles any, en
 		},
 		"storage": map[string]any{
 			"backend":  "postgres",
-			"postgres": map[string]any{"connection_url": "postgres://testuser:testpass@127.0.0.1:5432/testdb?sslmode=disable"},
+			"postgres": map[string]any{"connection_url": "postgres://127.0.0.1:5432/testdb?sslmode=disable"},
 			"timeouts": map[string]any{"read": "2s", "write": "2s"},
 		},
 		"third_party_oauth2": map[string]any{
