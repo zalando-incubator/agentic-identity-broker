@@ -86,7 +86,7 @@ func StartSharedPostgresSuite(ctx context.Context) (*SharedPostgresSuite, []byte
 		return nil, nil, errors.Join(err, suite.Close())
 	}
 
-	data, err := json.Marshal(suite.Info)
+	data, err := json.Marshal(suite.Info) // #nosec G117 -- disposable local test-container password that Ginkgo worker processes need to connect.
 	if err != nil {
 		return nil, nil, errors.Join(fmt.Errorf("marshal shared postgres info: %w", err), suite.Close())
 	}
