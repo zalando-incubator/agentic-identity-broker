@@ -47,8 +47,8 @@ Do not add browser or screenshot work to non-frontend suites.
 ## Every Test Can Fail
 
 Each `Test*` function and each Ginkgo `It`, `FIt`, `Specify`, or `FSpecify` body needs a reachable failure call (Constitution Principle VIII).
-A failure call is a failure method of `testing.T` or `testing.TB`, a testify `assert`, `require`, or `mock` assertion, a Gomega assertion, Ginkgo `Fail`, or a helper that makes one of these calls.
+A failure call is a failure method of `testing.T` or `testing.TB`, a testify `assert`, `require`, or `mock` assertion, a Gomega assertion, Ginkgo `Fail`, `AbortSuite`, `RunSpecs`, or a failure method of `GinkgoT()`, or a helper that makes one of these calls.
 Do not keep a placeholder test that has only comments. Write the test, or delete it.
 Put a compile-time interface check in a package-level `var _ Interface = Type{}` declaration, not in a test function.
-`just check` enforces this rule with the `testcanfail` analyzer in `tools/repolint/testcanfail.go`.
-The analyzer does not judge whether the assertions of a test are sufficient.
+`just check` runs the `testcanfail` analyzer (`tools/repolint/testcanfail.go`) on the default build; build-tagged test files (such as `//go:build integration`) are outside that pass.
+The analyzer reports only tests it can prove cannot fail (it skips tests with unresolved function-value or non-framework interface calls) and does not judge whether the assertions of a test are sufficient.
