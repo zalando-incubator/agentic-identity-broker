@@ -207,6 +207,12 @@ func TestStartStorageSpan_RecordsResult(t *testing.T) {
 			wantStatus:    codes.Error,
 			wantErrorType: "connection",
 		},
+		{
+			name:          "query canceled with non-standard message containing statement timeout",
+			err:           storage.NewStorageError("Op", storage.ErrorKindConnection, &pgconn.PgError{Code: "57014", Message: "custom cancel mentioning statement timeout"}, "query failed"),
+			wantStatus:    codes.Error,
+			wantErrorType: "connection",
+		},
 	}
 
 	for _, test := range tests {

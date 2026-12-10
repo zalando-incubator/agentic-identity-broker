@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
-	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel"
@@ -90,10 +89,14 @@ func canceledByCaller(ctx context.Context, err error) bool {
 	return errors.Is(ctx.Err(), context.Canceled) && (errors.Is(err, driver.ErrBadConn) || errors.Is(err, sql.ErrTxDone))
 }
 
+// pgStatementTimeoutMessage is the exact PostgreSQL error message for statement_timeout under
+// SQLSTATE 57014 (query_canceled).
+const pgStatementTimeoutMessage = "canceling statement due to statement timeout"
+
 // isStatementTimeout reports whether PostgreSQL ended the query because of statement_timeout. A
 // query canceled by an operator has the same SQLSTATE, so only the message tells them apart. A
 // server that translates its messages keeps reporting the repository's error kind.
 func isStatementTimeout(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "57014" && strings.Contains(pgErr.Message, "statement timeout")
+	return errors.As(err, &pgErr) && pgErr.Code == "57014" && pgErr.Message == pgStatementTimeoutMessage
 }
