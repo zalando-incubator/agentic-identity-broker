@@ -101,6 +101,23 @@ jobs:
         if: steps.skip-check.outputs.skip != 'true'
         run: cd web && npm run build
 
+      - name: Read the embedded PostgreSQL version
+        if: steps.skip-check.outputs.skip != 'true'
+        id: embedded-postgres
+        run: echo "version=$(go list -m -f '{{.Version}}' github.com/fergusstrange/embedded-postgres/v2)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache embedded PostgreSQL
+        if: steps.skip-check.outputs.skip != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/embedded-postgres
+          key: embedded-postgres-${{ runner.os }}-${{ runner.arch }}-${{ steps.embedded-postgres.outputs.version }}
+
+      # This workflow does not install just; the command is the body of `just postgres-prefetch`.
+      - name: Prefetch embedded PostgreSQL
+        if: steps.skip-check.outputs.skip != 'true'
+        run: go run ./tests/postgrestest/prefetch
+
       - name: Run frontend E2E tests
         if: steps.skip-check.outputs.skip != 'true'
         id: tests
