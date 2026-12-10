@@ -357,8 +357,9 @@ func (a *JWXAuthenticator) extractClaimsMap(token jwt.Token) (map[string]interfa
 	return claims, nil
 }
 
-// classifyParseError maps jwx parsing errors to domain sentinel errors. jws.Verify also reports
-// a token that is not a compact JWS, which is a malformed token, not a signature failure.
+// classifyParseError maps jwx parsing errors to domain sentinel errors. jws.Verify wraps
+// jws.ParseError for structurally invalid tokens (including undecodable compact JWS segments
+// such as a non-base64url signature), which are malformed tokens rather than signature failures.
 func (a *JWXAuthenticator) classifyParseError(err error) error {
 	if errors.Is(err, jws.VerifyError()) && !errors.Is(err, jws.ParseError()) {
 		return fmt.Errorf("%w: %v", jwtauth.ErrInvalidSignature, err)

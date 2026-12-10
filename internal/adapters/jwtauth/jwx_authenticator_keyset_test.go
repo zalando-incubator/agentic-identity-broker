@@ -153,6 +153,10 @@ func TestJWXAuthenticator_ClassifiesParseErrorsByType(t *testing.T) {
 	claims := map[string]interface{}{"sub": "alice", "exp": time.Now().Add(time.Hour)}
 	parts := strings.Split(createSignedJWT(t, claims, signingKey), ".")
 	require.Len(t, parts, 3)
+	alteredSignature := "B" + parts[2][1:]
+	if parts[2][0] == 'B' {
+		alteredSignature = "A" + parts[2][1:]
+	}
 
 	tests := map[string]struct {
 		token string
@@ -161,8 +165,9 @@ func TestJWXAuthenticator_ClassifiesParseErrorsByType(t *testing.T) {
 		"wrong key":             {createSignedJWT(t, claims, otherKey), jwtauth.ErrInvalidSignature},
 		"unknown kid":           {createSignedJWT(t, claims, withKID(t, otherKey, "unknown")), jwtauth.ErrInvalidSignature},
 		"no signature":          {createUnsignedJWT(t, claims), jwtauth.ErrInvalidSignature},
-		"altered signature":     {parts[0] + "." + parts[1] + ".AAAA" + parts[2][4:], jwtauth.ErrInvalidSignature},
-		"payload not base64url": {parts[0] + ".!!!." + parts[2], jwtauth.ErrMalformedToken},
+		"altered signature":       {parts[0] + "." + parts[1] + "." + alteredSignature, jwtauth.ErrInvalidSignature},
+		"payload not base64url":   {parts[0] + ".!!!." + parts[2], jwtauth.ErrMalformedToken},
+		"signature not base64url": {parts[0] + "." + parts[1] + ".!!!", jwtauth.ErrMalformedToken},
 		"two segments":          {parts[0] + "." + parts[1], jwtauth.ErrMalformedToken},
 		"empty":                 {"", jwtauth.ErrMalformedToken},
 	}
