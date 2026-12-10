@@ -308,7 +308,7 @@ ensure_capability_group "identity" "Identity" "{
         ]
       }
     ]
-  }" || true
+  }"
 
 echo "Creating 'Weather' capability group..."
 ensure_capability_group "weather" "Weather" "{
@@ -326,7 +326,7 @@ ensure_capability_group "weather" "Weather" "{
         ]
       }
     ]
-  }" || true
+  }"
 
 echo "Creating 'Calendar' capability group..."
 ensure_capability_group "calendar" "Calendar" "{
@@ -344,7 +344,7 @@ ensure_capability_group "calendar" "Calendar" "{
         ]
       }
     ]
-  }" || true
+  }"
 echo ""
 
 # PS1: "Identity Access" (mandatory) — covers profile + email from Mock OAuth2

@@ -54,13 +54,21 @@ records the decision.
 Run the upgrade as usual (`helm upgrade`). The migration Job applies the migrations before any
 new broker pod starts.
 
-Each capability-model migration waits at most five seconds for a lock that an old pod's request
-holds. If it gives up, it reports a lock timeout, the Job fails, and the migration changes nothing.
-`schema_migrations` still marks its version as dirty, so the next upgrade fails with `Dirty
-database version`. Scaling the broker to zero avoids the wait. To recover once the old pod's
-request has finished:
+Migration `055` creates tables that reference `thirdparty_oauth2_services`, so it waits for
+running writes to services without a time limit. Migration `056` waits at most five seconds for a
+lock that an old pod's request holds. If it gives up, it reports a lock timeout and the Job fails.
+Scaling the broker to zero avoids both waits.
 
-1. Check that `SELECT version, dirty FROM schema_migrations;` returns the version that timed out,
+A migration that stops for another reason names the cause in the Job log. The guard of `056`
+reports the number of grants to revoke and never names a principal; revoke them as in step 1.2.
+
+### Recover from a failed migration
+
+A failed capability-model migration changes nothing, but `schema_migrations` still marks its
+version as dirty, so the next upgrade fails with `Dirty database version`. Once the cause is gone,
+for example when the old pod's request has finished or the grants are revoked:
+
+1. Check that `SELECT version, dirty FROM schema_migrations;` returns the version that failed,
    marked dirty.
 2. Check that the migration changed nothing. For `056`, this query returns `true`:
 
@@ -74,15 +82,12 @@ request has finished:
    SELECT to_regclass('user_grant_included_services') IS NULL;
    ```
 
-3. Force the previous version with the migration image, `migrate ... force 55` when `056` timed
-   out or `migrate ... force 56` when `057` timed out, and run the upgrade again. `force` changes
-   only the recorded version and applies no SQL.
+3. Force the previous version with the migration image, `migrate ... force 55` when `056` failed
+   or `migrate ... force 56` when `057` failed, and run the upgrade again. `force` changes only
+   the recorded version and applies no SQL.
 
-If a check fails, do not force a version. The database is not in the state a lock timeout leaves
-it in; review the schema, or roll back by restoring the backup from step 1.1.
-
-A migration that stops for another reason names the cause in the Job log. The guards of `056`
-and `057` report the number of grants to revoke and never name a principal; repeat step 1.2.
+If a check fails, do not force a version. The database is not in the state a failed migration
+leaves it in; review the schema, or roll back by restoring the backup from step 1.1.
 
 ## 3. Verify
 
@@ -113,7 +118,11 @@ Rolling back restores `permission_set_service_scopes` with each set's services, 
 requirement types, and rewrites every grant back to its included services in the original
 order. It deletes the capability groups and capabilities, including their names,
 descriptions, `read_only` flags and canonical IDs; none of these affects what a grant allows.
-Running the upgrade again regenerates the same canonical IDs with new UUIDs.
+Running the upgrade again generates canonical IDs from the set and service canonical IDs, with
+new UUIDs. A capability created after the upgrade does not keep its canonical ID: for
+example, a capability `calendar-read` in set `assistant` for service `google` comes back as
+`assistant-google`. Before you roll back, record the canonical IDs that OPA policies and other
+consumers reference, and update those references after you upgrade again.
 
 The down migrations refuse, and change nothing, when a grant no longer fits the previous model:
 it holds a capability its permission set no longer includes, or rolling back would grant it a
@@ -122,3 +131,11 @@ capability data no longer fits the previous model: a capability that needs more 
 no permission set or in several, a permission set with two capabilities for the same service or
 with none, or an agent entry that lists capabilities. Undo those changes through the Admin API
 first. The error states which condition applies and how many records it affects.
+
+A refused down migration leaves `schema_migrations` at version `55`, marked dirty. After you undo
+the changes, check that this query returns `true`, then run `migrate ... force 56` and roll back
+again:
+
+```sql
+SELECT to_regclass('permission_set_capabilities') IS NOT NULL;
+```
