@@ -14,6 +14,14 @@ func TestSuite(t *testing.T) {
 	RunSpecs(t, "Suite")
 }
 
+func TestRunSpecsOnly(t *testing.T) {
+	RunSpecs(t, "Suite")
+}
+
+func TestAbortSuite(t *testing.T) {
+	AbortSuite("abort")
+}
+
 var _ = Describe("specs", func() {
 	It("asserts", func() {
 		Expect(1).To(Equal(1))
@@ -37,6 +45,10 @@ var _ = Describe("specs", func() {
 
 	It("fails", func() {
 		Fail("failure")
+	})
+
+	It("aborts the suite", func() {
+		AbortSuite("abort")
 	})
 
 	It("asserts eventually", func() {
@@ -64,6 +76,35 @@ var _ = Describe("specs", func() {
 	slicedArgs[1] = func() {}
 	It("checks first slice element", slicedArgs[:1]...)
 	It("is empty second slice element", slicedArgs[1:]...) // want `It body has no reachable failure call`
+	allSliced := slicedArgs[:]
+	It("checks first resliced element", allSliced[:1]...)
+	It("is empty second resliced element", allSliced[1:]...) // want `It body has no reachable failure call`
+
+	var overwritten [1]any
+	overwritten[0] = func() { Fail("failure") }
+	It("fails before overwrite", overwritten[:]...)
+	overwritten[0] = func() {}
+	It("is empty after overwrite", overwritten[:]...) // want `It body has no reachable failure call`
+
+	var overwrittenRev [1]any
+	overwrittenRev[0] = func() {}
+	It("is empty before overwrite", overwrittenRev[:]...) // want `It body has no reachable failure call`
+	overwrittenRev[0] = func() { Fail("failure") }
+	It("fails after overwrite", overwrittenRev[:]...)
+
+	var overwrittenPending [1]any
+	overwrittenPending[0] = func() {}
+	It("is empty before pending overwrite", overwrittenPending[:]...) // want `It body has no reachable failure call`
+	overwrittenPending[0] = Label("slow")
+	It("is pending after overwrite", overwrittenPending[:]...)
+
+	var conditionalArgs [1]any
+	if specCond {
+		conditionalArgs[0] = func() { Fail("failure") }
+	} else {
+		conditionalArgs[0] = func() {}
+	}
+	It("has conditional body", conditionalArgs[:]...)
 
 	var cyclicArgs [1]any
 	cyclicArgs[0] = cyclicArgs[:]
@@ -81,3 +122,5 @@ type noopRunner struct{}
 func (noopRunner) Check() {}
 
 func newSpecRunner() specRunner { return noopRunner{} }
+
+var specCond bool

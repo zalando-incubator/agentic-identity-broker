@@ -237,6 +237,39 @@ func TestFunctionValue(t *testing.T) {
 	}
 }
 
+func TestLoadedSubtest(t *testing.T) {
+	for _, check := range checks {
+		t.Run("sub", check)
+	}
+}
+
+var cleanupFn = func() {}
+
+func TestLoadedCleanup(t *testing.T) {
+	t.Cleanup(cleanupFn)
+}
+
+func TestLoadedTBCleanup(t *testing.T) {
+	var tb testing.TB = t
+	tb.Cleanup(cleanupFn)
+}
+
+func TestNilSubtest(t *testing.T) { // want `TestNilSubtest has no reachable failure call`
+	t.Run("nil", nil)
+}
+
+func TestRangeOverFuncUnresolved(t *testing.T) {
+	var r io.Reader = strings.NewReader("")
+	for range production.Once {
+		_, _ = r.Read(nil)
+	}
+}
+
+func TestRangeOverFuncEmpty(t *testing.T) { // want `TestRangeOverFuncEmpty has no reachable failure call`
+	for range production.Once {
+	}
+}
+
 func TestInterfaceMethod(t *testing.T) {
 	var r io.Reader = strings.NewReader("")
 	_, _ = r.Read(nil)

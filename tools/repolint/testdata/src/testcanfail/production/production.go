@@ -16,3 +16,7 @@ func DrainBound(r io.Reader) {
 	read := r.Read
 	_, _ = read(nil)
 }
+
+func Once(yield func(int) bool) {
+	yield(1)
+}

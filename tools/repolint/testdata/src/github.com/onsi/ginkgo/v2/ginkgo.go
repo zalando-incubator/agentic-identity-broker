@@ -28,4 +28,6 @@ var Specify, FSpecify, PSpecify = It, FIt, PIt
 
 func Fail(message string, callerSkip ...int) {}
 
+func AbortSuite(message string, callerSkip ...int) {}
+
 func GinkgoT(optionalOffset ...int) FullGinkgoTInterface { return nil }
