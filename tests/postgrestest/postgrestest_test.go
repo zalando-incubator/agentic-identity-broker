@@ -5,6 +5,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -103,6 +104,34 @@ func TestResolveRunAs(t *testing.T) {
 		require.ErrorContains(t, err, "must not have user ID 0")
 	})
 
+	t.Run("a root caller cannot select an account with user ID 0", func(t *testing.T) {
+		_, err := resolveRunAsWithLookup(0, "zero-uid", func(string) (*user.User, error) {
+			return &user.User{Uid: "0", Gid: "1000"}, nil
+		})
+		require.ErrorContains(t, err, "must not have user ID 0 or group ID 0")
+	})
+
+	t.Run("a root caller cannot select an account with group ID 0", func(t *testing.T) {
+		_, err := resolveRunAsWithLookup(0, "zero-gid", func(string) (*user.User, error) {
+			return &user.User{Uid: "1000", Gid: "0"}, nil
+		})
+		require.ErrorContains(t, err, "must not have user ID 0 or group ID 0")
+	})
+
+	t.Run("a root caller rejects a non-numeric user ID", func(t *testing.T) {
+		_, err := resolveRunAsWithLookup(0, "bad-uid", func(string) (*user.User, error) {
+			return &user.User{Uid: "not-a-uid", Gid: "1000"}, nil
+		})
+		require.ErrorContains(t, err, "user ID")
+	})
+
+	t.Run("a root caller rejects a non-numeric group ID", func(t *testing.T) {
+		_, err := resolveRunAsWithLookup(0, "bad-gid", func(string) (*user.User, error) {
+			return &user.User{Uid: "1000", Gid: "not-a-gid"}, nil
+		})
+		require.ErrorContains(t, err, "group ID")
+	})
+
 	t.Run("a root caller runs PostgreSQL as the named account", func(t *testing.T) {
 		account, err := user.Current()
 		require.NoError(t, err)
@@ -114,5 +143,44 @@ func TestResolveRunAs(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, account.Uid, strconv.FormatUint(uint64(identity.UID), 10))
 		require.Equal(t, account.Gid, strconv.FormatUint(uint64(identity.GID), 10))
+	})
+}
+
+func TestCheckMajorVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake psql uses a POSIX shell script")
+	}
+
+	writeFakePSQL := func(t *testing.T, script string) *Server {
+		t.Helper()
+		dir := t.TempDir()
+		path := filepath.Join(dir, "psql")
+		require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700))
+		return &Server{port: "5432", toolsDir: dir}
+	}
+
+	t.Run("accepts the required major version", func(t *testing.T) {
+		server := writeFakePSQL(t, "printf '170011\\n'")
+		require.NoError(t, server.checkMajorVersion())
+	})
+
+	t.Run("rejects a mismatched major version", func(t *testing.T) {
+		server := writeFakePSQL(t, "printf '160004\\n'")
+		err := server.checkMajorVersion()
+		require.ErrorContains(t, err, "major version 16")
+		require.ErrorContains(t, err, "require 17")
+	})
+
+	t.Run("rejects unparseable server_version_num output", func(t *testing.T) {
+		server := writeFakePSQL(t, "printf 'not-a-number\\n'")
+		err := server.checkMajorVersion()
+		require.ErrorContains(t, err, "parse server_version_num")
+	})
+
+	t.Run("reports psql command failures", func(t *testing.T) {
+		server := writeFakePSQL(t, "echo 'connection refused' >&2; exit 2")
+		err := server.checkMajorVersion()
+		require.ErrorContains(t, err, "read server_version_num")
+		require.ErrorContains(t, err, "connection refused")
 	})
 }

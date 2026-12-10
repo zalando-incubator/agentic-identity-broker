@@ -59,9 +59,9 @@ func buildSupervisor(ctx context.Context, cache string) error {
 	defer func() { _ = os.RemoveAll(staging) }()
 
 	built := filepath.Join(staging, "supervisor")
-	command := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", built, supervisorPackage) // #nosec G204 -- fixed arguments.
+	command := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath", "-o", built, supervisorPackage) // #nosec G204 -- fixed arguments.
 	command.Dir = root
-	command.Env = append(os.Environ(), "CGO_ENABLED=0")
+	command.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
 	if output, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("build the supervisor from %s: %w: %s", supervisorPackage, err, output)
 	}

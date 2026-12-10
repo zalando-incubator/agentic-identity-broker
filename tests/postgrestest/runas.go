@@ -11,13 +11,17 @@ import (
 // resolveRunAs returns the account that PostgreSQL runs as. PostgreSQL refuses to run as root,
 // so a root caller must name an existing account. Any other caller runs PostgreSQL as itself.
 func resolveRunAs(euid int, account string) (*embeddedpostgres.User, error) {
+	return resolveRunAsWithLookup(euid, account, user.Lookup)
+}
+
+func resolveRunAsWithLookup(euid int, account string, lookup func(string) (*user.User, error)) (*embeddedpostgres.User, error) {
 	if euid != 0 {
 		return nil, nil
 	}
 	if account == "" {
 		return nil, fmt.Errorf("PostgreSQL does not run as root: set %s to the name of an existing account that is not root", RunAsEnv)
 	}
-	found, err := user.Lookup(account)
+	found, err := lookup(account)
 	if err != nil {
 		return nil, fmt.Errorf("%s=%q: %w", RunAsEnv, account, err)
 	}
