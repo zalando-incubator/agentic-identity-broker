@@ -396,11 +396,6 @@ linters:
         linters:
           - telemetrylint
         text: 'span-name: span name "(http\.request|oauth2\.token_proxy)"'
-      # repolint errortext: these files decide on the text of an error (issue #656).
-      - path: ^internal/(adapters/(storage/postgres/(adapter|agent_repository|approval_sync_state_repository|thirdparty_provider|tool_approval_repository)|encryption/aws/adapter|jwtauth/jwx_authenticator)|domain/oauth2server/signing_key_service)\.go$
-        linters:
-          - repolint
-        text: '^errortext:'
 
 issues:
   max-issues-per-linter: 0

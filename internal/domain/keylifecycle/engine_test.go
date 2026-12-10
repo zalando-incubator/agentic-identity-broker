@@ -2,6 +2,7 @@ package keylifecycle
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"testing"
@@ -68,6 +69,69 @@ func TestEngine_GenerateWithInitialActivationSerializesConcurrentFirstGeneration
 	assert.Contains(t, activations, laterActivation)
 }
 
+func lifecycleTestPolicy() Policy {
+	return Policy{
+		Domain: storage.KeyDomainCIMDClientAuthentication,
+		NewKID: func() id.KeyID { return UUIDKID(domainencryption.CIMDClientAuthenticationKeyIDPrefix) },
+		NewSubject: func(kid id.KeyID) (domainencryption.BranchKeySubject, error) {
+			return domainencryption.NewCIMDClientAuthenticationKeyBranchKeySubject(kid), nil
+		},
+	}
+}
+
+func TestEngine_BranchKeyProvisioningFailureIsMarked(t *testing.T) {
+	cause := context.DeadlineExceeded
+	engine := NewEngine(&lifecycleTestRepository{}, &lifecycleTestCoordinator{}, lifecycleTestEncryption{}, lifecycleTestBranchKeys{err: cause}, slog.New(slog.DiscardHandler))
+
+	_, err := engine.GenerateAndStore(context.Background(), lifecycleTestPolicy(), "ES256", true, time.Time{})
+
+	require.ErrorIs(t, err, ErrBranchKeyProvisioning)
+	require.ErrorIs(t, err, cause)
+	require.NotErrorIs(t, err, ErrCountActiveKeys)
+	assert.EqualError(t, err, "provision branch key: context deadline exceeded")
+}
+
+func TestEngine_OtherFailureWithProvisioningTextIsNotMarked(t *testing.T) {
+	cause := errors.New("provision branch key")
+	engine := NewEngine(&lifecycleTestRepository{}, &lifecycleTestCoordinator{}, lifecycleTestEncryption{err: cause}, lifecycleTestBranchKeys{}, slog.New(slog.DiscardHandler))
+
+	_, err := engine.GenerateAndStore(context.Background(), lifecycleTestPolicy(), "ES256", true, time.Time{})
+
+	require.ErrorIs(t, err, cause)
+	assert.NotErrorIs(t, err, ErrBranchKeyProvisioning)
+}
+
+func TestEngine_CountFailureIsMarked(t *testing.T) {
+	cause := context.Canceled
+	key := &storage.SigningKey{KID: id.NewKeyID("previous"), KeyDomain: storage.KeyDomainCIMDClientAuthentication}
+	operations := map[string]func(*Engine) error{
+		"EnsureInitialKey": func(engine *Engine) error {
+			_, _, err := engine.EnsureInitialKey(context.Background(), lifecycleTestPolicy(), time.Now().UTC())
+			return err
+		},
+		"GenerateWithInitialActivation": func(engine *Engine) error {
+			now := time.Now().UTC()
+			_, err := engine.GenerateWithInitialActivation(context.Background(), lifecycleTestPolicy(), now, now)
+			return err
+		},
+		"Delete": func(engine *Engine) error {
+			return engine.Delete(context.Background(), lifecycleTestPolicy(), key.KID, time.Now().UTC())
+		},
+	}
+	for name, operation := range operations {
+		t.Run(name, func(t *testing.T) {
+			repository := &lifecycleTestRepository{countErr: cause, stored: key}
+			engine := NewEngine(repository, &lifecycleTestCoordinator{}, lifecycleTestEncryption{}, lifecycleTestBranchKeys{}, slog.New(slog.DiscardHandler))
+
+			err := operation(engine)
+
+			require.ErrorIs(t, err, ErrCountActiveKeys)
+			require.ErrorIs(t, err, cause)
+			assert.NotErrorIs(t, err, ErrBranchKeyProvisioning)
+		})
+	}
+}
+
 type lifecycleTestCoordinator struct{ mu sync.Mutex }
 
 func (c *lifecycleTestCoordinator) WithBootstrapLock(_ context.Context, fn func(context.Context) error) error {
@@ -77,9 +141,11 @@ func (c *lifecycleTestCoordinator) WithBootstrapLock(_ context.Context, fn func(
 }
 
 type lifecycleTestRepository struct {
-	mu     sync.Mutex
-	keys   []*storage.SigningKey
-	counts []int
+	mu       sync.Mutex
+	keys     []*storage.SigningKey
+	counts   []int
+	countErr error
+	stored   *storage.SigningKey
 }
 
 func (r *lifecycleTestRepository) Create(context.Context, *storage.SigningKey) error { return nil }
@@ -90,6 +156,9 @@ func (r *lifecycleTestRepository) CreateAndSetCurrent(_ context.Context, key *st
 }
 
 func (r *lifecycleTestRepository) GetByKIDInDomain(context.Context, storage.KeyDomain, id.KeyID) (*storage.SigningKey, error) {
+	if r.stored != nil {
+		return r.stored, nil
+	}
 	return nil, ports.ErrNotFound
 }
 
@@ -118,14 +187,20 @@ func (r *lifecycleTestRepository) DeleteInDomain(context.Context, storage.KeyDom
 }
 
 func (r *lifecycleTestRepository) CountActiveInDomain(_ context.Context, _ storage.KeyDomain) (int, error) {
+	if r.countErr != nil {
+		return 0, r.countErr
+	}
 	count := len(r.keys)
 	r.counts = append(r.counts, count)
 	return count, nil
 }
 
-type lifecycleTestEncryption struct{}
+type lifecycleTestEncryption struct{ err error }
 
-func (lifecycleTestEncryption) Encrypt(_ context.Context, plaintext []byte, _ map[string]string) ([]byte, error) {
+func (e lifecycleTestEncryption) Encrypt(_ context.Context, plaintext []byte, _ map[string]string) ([]byte, error) {
+	if e.err != nil {
+		return nil, e.err
+	}
 	return append([]byte(nil), plaintext...), nil
 }
 
@@ -133,10 +208,10 @@ func (lifecycleTestEncryption) Decrypt(_ context.Context, ciphertext []byte, _ m
 	return append([]byte(nil), ciphertext...), nil
 }
 
-type lifecycleTestBranchKeys struct{}
+type lifecycleTestBranchKeys struct{ err error }
 
-func (lifecycleTestBranchKeys) Create(context.Context, domainencryption.BranchKeySubject) (string, error) {
-	return "", nil
+func (b lifecycleTestBranchKeys) Create(context.Context, domainencryption.BranchKeySubject) (string, error) {
+	return "", b.err
 }
 
 var _ ports.SigningKeyRepository = (*lifecycleTestRepository)(nil)

@@ -3,12 +3,16 @@ package jwtauth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/lestrrat-go/jwx/v4/jwk"
+	"github.com/lestrrat-go/jwx/v4/jws"
+	"github.com/lestrrat-go/jwx/v4/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -140,4 +144,45 @@ type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
+}
+
+func TestJWXAuthenticator_ClassifiesParseErrorsByType(t *testing.T) {
+	_, _, signingKey := generateTestKeyPair(t)
+	_, _, otherKey := generateTestKeyPair(t)
+	auth := newKeySetAuthenticator(t, &fakeKeySet{set: publicSet(t, signingKey)}, nil)
+	claims := map[string]interface{}{"sub": "alice", "exp": time.Now().Add(time.Hour)}
+	parts := strings.Split(createSignedJWT(t, claims, signingKey), ".")
+	require.Len(t, parts, 3)
+
+	tests := map[string]struct {
+		token string
+		want  error
+	}{
+		"wrong key":             {createSignedJWT(t, claims, otherKey), jwtauth.ErrInvalidSignature},
+		"unknown kid":           {createSignedJWT(t, claims, withKID(t, otherKey, "unknown")), jwtauth.ErrInvalidSignature},
+		"no signature":          {createUnsignedJWT(t, claims), jwtauth.ErrInvalidSignature},
+		"altered signature":     {parts[0] + "." + parts[1] + ".AAAA" + parts[2][4:], jwtauth.ErrInvalidSignature},
+		"payload not base64url": {parts[0] + ".!!!." + parts[2], jwtauth.ErrMalformedToken},
+		"two segments":          {parts[0] + "." + parts[1], jwtauth.ErrMalformedToken},
+		"empty":                 {"", jwtauth.ErrMalformedToken},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := auth.Authenticate(context.Background(), tt.token)
+			require.ErrorIs(t, err, tt.want)
+		})
+	}
+
+	t.Run("wrapped jws verification error", func(t *testing.T) {
+		_, verifyErr := jwt.Parse([]byte(createSignedJWT(t, claims, otherKey)),
+			jwt.WithKeySet(publicSet(t, signingKey), jws.WithInferAlgorithmFromKey(true)), jwt.WithValidate(false))
+		require.Error(t, verifyErr)
+		assert.ErrorIs(t, auth.classifyParseError(fmt.Errorf("outer: %w", verifyErr)), jwtauth.ErrInvalidSignature)
+	})
+
+	t.Run("signature text without a jws verification error", func(t *testing.T) {
+		err := auth.classifyParseError(errors.New("could not verify signature: key not found"))
+		require.ErrorIs(t, err, jwtauth.ErrMalformedToken)
+		assert.NotErrorIs(t, err, jwtauth.ErrInvalidSignature)
+	})
 }

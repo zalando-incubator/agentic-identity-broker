@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -675,7 +674,7 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) requireDB(operation string)
 	return nil
 }
 func providerStorageError(operation string, err error, message string) error {
-	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "context deadline exceeded") {
+	if errors.Is(err, context.DeadlineExceeded) {
 		return storage.NewStorageError(operation, storage.ErrorKindTimeout, err, "operation exceeded timeout")
 	}
 	var pgErr *pgconn.PgError
