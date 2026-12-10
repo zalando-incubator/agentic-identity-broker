@@ -43,3 +43,12 @@ Infra-backed integration tests use PostgreSQL or an AWS emulator, or both. They 
 Keep self-contained tests free of container dependencies.
 Retain real infrastructure coverage for behavior that depends on PostgreSQL, KMS, or DynamoDB.
 Do not add browser or screenshot work to non-frontend suites.
+
+## Every Test Can Fail
+
+Each `Test*` function and each Ginkgo `It`, `FIt`, `Specify`, or `FSpecify` body needs a reachable failure call (Constitution Principle VIII).
+A failure call is a failure method of `testing.T` or `testing.TB`, a testify `assert`, `require`, or `mock` assertion, a Gomega assertion, Ginkgo `Fail`, or a helper that makes one of these calls.
+Do not keep a placeholder test that has only comments. Write the test, or delete it.
+Put a compile-time interface check in a package-level `var _ Interface = Type{}` declaration, not in a test function.
+`just check` enforces this rule with the `testcanfail` analyzer in `tools/repolint/testcanfail.go`.
+The analyzer does not judge whether the assertions of a test are sufficient.

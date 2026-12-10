@@ -1,0 +1,13 @@
+// Package production imports no test framework. Its interface method calls cannot fail a test.
+package production
+
+import "io"
+
+func Drain(r io.Reader) {
+	buf := make([]byte, 1)
+	for {
+		if _, err := r.Read(buf); err != nil {
+			return
+		}
+	}
+}

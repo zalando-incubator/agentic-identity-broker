@@ -1,0 +1,57 @@
+package testcanfail
+
+import (
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"testcanfail/helper"
+)
+
+func TestSuite(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "Suite")
+}
+
+var _ = Describe("specs", func() {
+	It("asserts", func() {
+		Expect(1).To(Equal(1))
+	})
+
+	It("is empty", func() {}) // want `^It body has no reachable failure call; assert the expected behaviour or delete the spec \(constitution Principle VIII, tools/repolint/testcanfail\.go\)$`
+
+	Specify("is empty too", func() {}) // want `Specify body has no reachable failure call`
+
+	FIt("is focused and empty", func() {}) // want `FIt body has no reachable failure call`
+
+	It("has a decorator", Label("slow"), func() {}) // want `It body has no reachable failure call`
+
+	It("has a named body", emptySpec) // want `It body has no reachable failure call`
+
+	It("is pending")
+
+	PIt("is pending", func() {})
+
+	It("fails", func() {
+		Fail("failure")
+	})
+
+	It("asserts eventually", func() {
+		Eventually(func() int { return 1 }).Should(Equal(1))
+	})
+
+	It("uses GinkgoT", func() {
+		GinkgoT().Fatalf("failure")
+	})
+
+	It("asserts through a helper", func() {
+		helper.ExpectOK(nil)
+	})
+
+	It("only logs", func() { // want `It body has no reachable failure call`
+		GinkgoT().Logf("nothing to check")
+	})
+})
+
+func emptySpec() {}

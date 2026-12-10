@@ -720,15 +720,6 @@ func TestExchange_InvalidRequest(t *testing.T) {
 	}
 }
 
-// TestExchange_RequestValidation documents valid token exchange request structure
-// Full E2E testing of request/JWT validation is in E2E tests
-func TestExchange_RequestValidation(t *testing.T) {
-	t.Parallel()
-	// This test documents that request validation happens before JWT validation
-	// Full integration tests of the complete flow are in E2E tests
-	// Unit tests of JWT validation are in jwt_validator_test.go
-}
-
 // TestExchange_GrantExpiration tests handling of expired user grants
 func TestExchange_GrantExpiration(t *testing.T) {
 	t.Parallel()

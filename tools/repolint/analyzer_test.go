@@ -14,6 +14,10 @@ func TestErrorText(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), repolint.ErrorText, "errortext")
 }
 
+func TestTestCanFail(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), repolint.TestCanFail, "testcanfail", "testcanfail/helper", "testcanfail/production", "testcanfail/wrap")
+}
+
 func TestPlugin(t *testing.T) {
 	newPlugin, err := register.GetPlugin("repolint")
 	if err != nil {
@@ -40,7 +44,7 @@ func TestPlugin(t *testing.T) {
 	for _, analyzer := range analyzers {
 		names[analyzer.Name] = true
 	}
-	if len(names) != len(analyzers) || !names["errortext"] {
+	if len(names) != len(analyzers) || !names["errortext"] || !names["testcanfail"] {
 		t.Fatalf("BuildAnalyzers() returned %d analyzers named %v", len(analyzers), names)
 	}
 }
