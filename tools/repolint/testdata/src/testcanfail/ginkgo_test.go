@@ -63,7 +63,7 @@ var _ = Describe("specs", func() {
 	slicedArgs[0] = func() { Fail("failure") }
 	slicedArgs[1] = func() {}
 	It("checks first slice element", slicedArgs[:1]...)
-	It("is empty second slice element", slicedArgs[1:]...) // want `It body has no reachable failure call`
+	It("has an unresolved second slice element", slicedArgs[1:]...)
 
 	var cyclicArgs [1]any
 	cyclicArgs[0] = cyclicArgs[:]
@@ -81,3 +81,12 @@ type noopRunner struct{}
 func (noopRunner) Check() {}
 
 func newSpecRunner() specRunner { return noopRunner{} }
+
+// The two specs share one declared array, so their bodies are not resolved.
+var _ = Describe("reused arguments", func() {
+	var args [1]any
+	args[0] = func() { Fail("failure") }
+	It("asserts", args[:]...)
+	args[0] = func() {}
+	It("has an unresolved body", args[:]...)
+})

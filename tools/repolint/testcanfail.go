@@ -6,7 +6,6 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -41,9 +40,10 @@ Eventually, counts as called. A literal that is only declared does not count, an
 code after a return.
 
 testcanfail knows the interface methods of these frameworks. It cannot resolve the target of a
-call of a function value or of another interface method. In a file that imports a test framework, such a call makes the result
-unknown, and testcanfail does not report the test. In other files such a call cannot fail the
-test. The rule does not judge if the assertions of a test are sufficient.
+call of a function value or of another interface method: a value that the test passes in can
+fail it. Such a call makes the result unknown, also in a function of another package, and
+testcanfail does not report the test. The rule does not judge if the assertions of a test are
+sufficient.
 
 A test that cannot fail passes for each implementation and gives no evidence (constitution
 Principle VIII). Assert the expected behaviour, or delete the test. Move a compile-time interface
@@ -94,13 +94,10 @@ var (
 )
 
 type testCanFailChecker struct {
-	pass *analysis.Pass
-	// testFiles holds the files that import a test framework. Only there does an unresolved call
-	// make the result unknown.
-	testFiles map[*token.File]bool
-	state     map[*ssa.Function]failState
-	callers   map[*ssa.Function]map[*ssa.Function]struct{}
-	queue     []*ssa.Function
+	pass    *analysis.Pass
+	state   map[*ssa.Function]failState
+	callers map[*ssa.Function]map[*ssa.Function]struct{}
+	queue   []*ssa.Function
 }
 
 func runTestCanFail(pass *analysis.Pass) (any, error) {
@@ -112,15 +109,9 @@ func runTestCanFail(pass *analysis.Pass) (any, error) {
 		return nil, nil
 	}
 	c := &testCanFailChecker{
-		pass:      pass,
-		testFiles: map[*token.File]bool{},
-		state:     map[*ssa.Function]failState{},
-		callers:   map[*ssa.Function]map[*ssa.Function]struct{}{},
-	}
-	for _, file := range pass.Files {
-		if importsFramework(file) {
-			c.testFiles[pass.Fset.File(file.Pos())] = true
-		}
+		pass:    pass,
+		state:   map[*ssa.Function]failState{},
+		callers: map[*ssa.Function]map[*ssa.Function]struct{}{},
 	}
 	for _, fn := range sourceFunctions(result) {
 		c.enqueue(fn)
@@ -137,15 +128,6 @@ func frameworkPackage(path string) bool {
 	return path == testingPath || strings.HasPrefix(path, testifyPrefix) ||
 		path == gomegaPath || strings.HasPrefix(path, gomegaPath+"/") ||
 		path == ginkgoPath || strings.HasPrefix(path, ginkgoPath+"/")
-}
-
-func importsFramework(file *ast.File) bool {
-	for _, spec := range file.Imports {
-		if path, err := strconv.Unquote(spec.Path.Value); err == nil && frameworkPackage(path) {
-			return true
-		}
-	}
-	return false
 }
 
 func (c *testCanFailChecker) enqueue(fn *ssa.Function) {
@@ -172,15 +154,7 @@ func (c *testCanFailChecker) solve() {
 	}
 }
 
-func (c *testCanFailChecker) unresolvedState(fn *ssa.Function) failState {
-	if fn.Synthetic == "" && c.testFiles[c.pass.Fset.File(fn.Pos())] {
-		return unknownFail
-	}
-	return cannotFail
-}
-
 func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
-	unresolved := c.unresolvedState(fn)
 	result := cannotFail
 	raise := func(s failState) { result = max(result, s) }
 	var operands []*ssa.Value
@@ -190,23 +164,23 @@ func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
 				common := call.Common()
 				switch {
 				case common.IsInvoke():
-					raise(methodState(common.Method, unresolved))
+					raise(methodState(common.Method))
 				case common.StaticCallee() == nil:
 					if _, builtin := common.Value.(*ssa.Builtin); !builtin {
-						raise(unresolved)
+						raise(unknownFail)
 					}
 				}
 			}
 			if closure, ok := instr.(*ssa.MakeClosure); ok {
 				// A literal that is only declared is never called.
 				if refs := closure.Referrers(); refs != nil && len(*refs) > 0 {
-					raise(c.functionState(fn, closure.Fn.(*ssa.Function), unresolved))
+					raise(c.functionState(fn, closure.Fn.(*ssa.Function)))
 				}
 				continue
 			}
 			for _, op := range instr.Operands(operands[:0]) {
 				if callee, ok := (*op).(*ssa.Function); ok {
-					raise(c.functionState(fn, callee, unresolved))
+					raise(c.functionState(fn, callee))
 				}
 			}
 		}
@@ -216,10 +190,10 @@ func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
 
 // functionState returns the state of callee, a function that caller calls or uses as a value. It
 // records caller, so that solve evaluates caller again when the state of callee rises.
-func (c *testCanFailChecker) functionState(caller, callee *ssa.Function, unresolved failState) failState {
+func (c *testCanFailChecker) functionState(caller, callee *ssa.Function) failState {
 	obj, _ := callee.Object().(*types.Func)
 	if callee.Synthetic != "" && isInterfaceMethod(obj) {
-		return methodState(obj, unresolved)
+		return methodState(obj)
 	}
 	if obj != nil && obj.Pkg() != nil && frameworkPackage(obj.Pkg().Path()) {
 		if failureFunc(obj) {
@@ -290,9 +264,9 @@ func failureFunc(fn *types.Func) bool {
 
 // methodState returns the state of a call of an interface method. The methods of the framework
 // packages are known. The target of another interface method is unresolved.
-func methodState(method *types.Func, unresolved failState) failState {
+func methodState(method *types.Func) failState {
 	if method.Pkg() == nil || !frameworkPackage(method.Pkg().Path()) {
-		return unresolved
+		return unknownFail
 	}
 	var failures []string
 	switch pkg := method.Pkg().Path(); {
@@ -369,12 +343,8 @@ func (c *testCanFailChecker) reportSpec(call ssa.CallInstruction) {
 	if !ok {
 		return
 	}
-	unresolved := cannotFail
-	if c.testFiles[c.pass.Fset.File(call.Pos())] {
-		unresolved = unknownFail
-	}
 	for _, arg := range common.Args {
-		if body := specBody(arg); body != nil && c.functionState(call.Parent(), body, unresolved) == cannotFail {
+		if body := specBody(arg); body != nil && c.functionState(call.Parent(), body) == cannotFail {
 			c.pass.Reportf(call.Pos(), "%s body has no reachable failure call; assert the expected behaviour or delete the spec (%s)",
 				name, testCanFailSource)
 		}
@@ -414,8 +384,10 @@ func specBodySeen(arg ssa.Value, seen map[*ssa.Alloc]bool) *ssa.Function {
 	case *ssa.MakeInterface:
 		return specBodySeen(v.X, seen)
 	case *ssa.Slice:
+		// Each call gets its own varargs array. An array that the test declares can hold
+		// different bodies for different calls, so it is not resolved.
 		alloc, ok := v.X.(*ssa.Alloc)
-		if !ok || seen[alloc] {
+		if !ok || alloc.Comment != "varargs" || seen[alloc] {
 			return nil
 		}
 		low, high, ok := sliceBounds(v, alloc)

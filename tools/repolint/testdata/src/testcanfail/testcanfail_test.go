@@ -242,7 +242,8 @@ func TestInterfaceMethod(t *testing.T) {
 	_, _ = r.Read(nil)
 }
 
-func TestInterfaceMethodInProductionCode(t *testing.T) { // want `TestInterfaceMethodInProductionCode has no reachable failure call`
+// A reader that the test passes in could fail it, so the result is unknown.
+func TestInterfaceMethodInProductionCode(t *testing.T) {
 	production.Drain(strings.NewReader(""))
 }
 
@@ -258,7 +259,7 @@ func TestInterfaceMethodExpr(t *testing.T) {
 	_, _ = read(r, nil)
 }
 
-func TestBoundInterfaceMethodInProductionCode(t *testing.T) { // want `TestBoundInterfaceMethodInProductionCode has no reachable failure call`
+func TestBoundInterfaceMethodInProductionCode(t *testing.T) {
 	production.DrainBound(strings.NewReader(""))
 }
 
