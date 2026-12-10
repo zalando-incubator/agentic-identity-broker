@@ -378,6 +378,10 @@ func upHeldByOldPod(t *testing.T, f *MigrationTestFramework, version uint, hold 
 	}
 }
 
+// runbook056Unchanged is the check in docs/operations/capability-model-upgrade.md that 056
+// changed nothing before the operator forces version 55.
+const runbook056Unchanged = `SELECT to_regclass('permission_set_service_scopes') IS NOT NULL`
+
 func TestCapabilityMigration056GivesUpOnOldPodLock(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
@@ -388,15 +392,30 @@ func TestCapabilityMigration056GivesUpOnOldPodLock(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "lock timeout")
 
-	require.NoError(t, f.Force(t, 55))
+	// The upgrade runbook's recovery: the version is dirty, a plain retry fails, and the
+	// runbook's check confirms that 056 changed nothing before the operator forces 55.
+	version, dirty, err := f.Version(t)
+	require.NoError(t, err)
+	assert.Equal(t, uint(56), version)
+	assert.True(t, dirty)
+	require.ErrorContains(t, f.Up(t, 56), "Dirty database version 56")
+	unchanged, err := f.QuerySQL(t, runbook056Unchanged)
+	require.NoError(t, err)
+	assert.Equal(t, "true", unchanged)
 	exists, err := f.TableExists(t, "permission_set_capabilities")
 	require.NoError(t, err)
 	assert.False(t, exists, "migration 056 changes nothing when it gives up")
+
+	require.NoError(t, f.Force(t, 55))
 	require.NoError(t, f.Up(t, 56))
 	exists, err = f.TableExists(t, "permission_set_service_scopes")
 	require.NoError(t, err)
 	assert.False(t, exists)
 }
+
+// runbook057Unchanged is the check in docs/operations/capability-model-upgrade.md that 057
+// changed nothing before the operator forces version 56.
+const runbook057Unchanged = `SELECT to_regclass('user_grant_included_services') IS NULL`
 
 func TestCapabilityMigration057GivesUpOnOldPodLock(t *testing.T) {
 	f := NewMigrationTestFramework(t)
@@ -410,10 +429,19 @@ func TestCapabilityMigration057GivesUpOnOldPodLock(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "lock timeout")
 
-	require.NoError(t, f.Force(t, 56))
+	version, dirty, err := f.Version(t)
+	require.NoError(t, err)
+	assert.Equal(t, uint(57), version)
+	assert.True(t, dirty)
+	require.ErrorContains(t, f.Up(t, 57), "Dirty database version 57")
+	unchanged, err := f.QuerySQL(t, runbook057Unchanged)
+	require.NoError(t, err)
+	assert.Equal(t, "true", unchanged)
 	after, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
 	assert.Equal(t, before, after, "migration 057 changes nothing when it gives up")
+
+	require.NoError(t, f.Force(t, 56))
 	require.NoError(t, f.Up(t, 57))
 }
 
