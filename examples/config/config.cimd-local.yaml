@@ -1,7 +1,7 @@
 # Agentic Identity Broker — Local CIMD Development Configuration
 #
 # Enables URL-based client_id (CIMD) for local testing.
-# Uses in-memory storage and memory encryption — no external dependencies needed.
+# Requires a local PostgreSQL database with the broker migrations applied.
 #
 # Run:
 #   IDENTITY_BROKER_CONFIG_PATH=examples/config/config.cimd-local.yaml just dev
@@ -41,7 +41,9 @@ server:
     timeout: 5s
 
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: "postgresql://broker:broker@localhost:5432/broker?sslmode=disable"
   timeouts:
     read: 5s
     write: 10s

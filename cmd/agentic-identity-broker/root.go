@@ -38,6 +38,10 @@ func Execute() error {
 	return rootCmd.Execute()
 }
 
+var newStorageAdapter = func(cfg *ports.StorageConfig, logger *slog.Logger) (app.Storage, error) {
+	return storageAdapter.NewAdapter(cfg, logger)
+}
+
 // run is the main execution function for the application.
 func run(cmd *cobra.Command, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -67,7 +71,7 @@ func run(cmd *cobra.Command, args []string) error {
 		"log_format", cfg.Log.Format)
 
 	// Initialize storage adapter
-	storage, err := storageAdapter.NewAdapter(&cfg.Storage, logger)
+	storage, err := newStorageAdapter(&cfg.Storage, logger)
 	if err != nil {
 		return fmt.Errorf("failed to create storage adapter: %w", err)
 	}
@@ -141,6 +145,7 @@ func run(cmd *cobra.Command, args []string) error {
 			Authentication:   cfg.Server.EndUser.Authentication,
 			JWTAuthenticator: application.EnduserJWTAuthenticator,
 			HealthComponents: application.EnduserHealthComponents,
+			Ready:            application.EnduserReady,
 		},
 		enduserRouteSetup,
 		application.Logger,
@@ -157,7 +162,7 @@ func run(cmd *cobra.Command, args []string) error {
 		"admin_port", cfg.Server.Admin.Port)
 
 	// Use errgroup for concurrent startup with automatic context cancellation
-	g, ctx := errgroup.WithContext(sigCtx)
+	g := new(errgroup.Group)
 
 	// Phase 1: Concurrent Listen (bind to ports)
 	logger.Debug("phase 1: concurrent port binding")
@@ -214,7 +219,7 @@ func run(cmd *cobra.Command, args []string) error {
 	// Phase 2: Concurrent Serve (start accepting connections)
 	logger.Debug("phase 2: starting http servers")
 
-	g, ctx = errgroup.WithContext(ctx)
+	g, ctx = errgroup.WithContext(sigCtx)
 
 	// Serve end-user server
 	g.Go(func() error {
@@ -232,6 +237,17 @@ func run(cmd *cobra.Command, args []string) error {
 		if err := adminServer.Serve(ctx, adminListener); err != nil {
 			logger.Error("admin server failed", "error", err)
 			return fmt.Errorf("admin server failed: %w", err)
+		}
+		return nil
+	})
+
+	// Startup work that must not delay the liveness probe: /ready stays at starting until it is
+	// done, and a failure stops both servers.
+	g.Go(func() error {
+		// A cancelled wait is a shutdown, not a startup failure.
+		if err := application.AwaitStartup(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("startup failed", "error", err)
+			return fmt.Errorf("startup failed: %w", err)
 		}
 		return nil
 	})
@@ -256,11 +272,13 @@ func run(cmd *cobra.Command, args []string) error {
 		startErr = g.Wait()
 	}()
 
-	// Wait for signal
-	<-sigCtx.Done()
-
-	// Signal received, initiate graceful shutdown
-	logger.Info("shutdown signal received, initiating graceful shutdown")
+	// Wait for a signal, or for a startup or server failure that cancels the group context.
+	<-ctx.Done()
+	if sigCtx.Err() != nil {
+		logger.Info("shutdown signal received, initiating graceful shutdown")
+	} else {
+		logger.Info("startup or server failure, initiating graceful shutdown")
+	}
 
 	// Create context with shutdown timeout
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.Server.Shutdown.Timeout)

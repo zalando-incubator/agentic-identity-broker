@@ -2,14 +2,14 @@ package fixtures
 
 import (
 	"context"
-	"slices"
-	"time"
-
+	"errors"
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"slices"
+	"time"
 )
 
 // PlaceholderPermissionSetID is the stable permission set ID used by grant fixtures
@@ -52,6 +52,11 @@ func placeholderEntryForService(serviceID string) storagedomain.GrantedPermissio
 	return placeholderEntry(parsedServiceID)
 }
 
+func isConflictError(err error) bool {
+	var storageErr *storagedomain.StorageError
+	return errors.As(err, &storageErr) && storageErr.Kind == storagedomain.ErrorKindConflict
+}
+
 // SeedPlaceholderGrantData inserts the placeholder service, permission set, and
 // their FK relationship into storage. Covered services must already exist because
 // permission_set_service_scopes.service_id references thirdparty_oauth2_services.
@@ -62,7 +67,7 @@ func SeedPlaceholderGrantData(ctx context.Context, store *storageadapter.Adapter
 	// Override scopes to match what the placeholder permission set declares.
 	svc.Scopes = []model.OAuthScope{{ScopeValue: "read", Description: "Read access"}}
 	svc.ProtectedResources = nil
-	if err := store.Services().Create(ctx, svc); err != nil {
+	if err := store.Services().Create(ctx, svc); err != nil && !isConflictError(err) {
 		return err
 	}
 
@@ -88,14 +93,21 @@ func SeedPlaceholderGrantData(ctx context.Context, store *storageadapter.Adapter
 		ServiceScopes: serviceScopes,
 	}
 	if err := store.PermissionSets().Create(ctx, ps); err != nil {
-		return err
+		if !isConflictError(err) {
+			return err
+		}
+		if len(covered) > 0 {
+			if err := store.PermissionSets().Update(ctx, ps); err != nil {
+				return err
+			}
+		}
 	}
 
 	// Seed secondary service+PS for multi-service fixtures (GrantWithMultipleServices).
 	svc2 := ServiceWithID(SecondaryPlaceholderServiceID.String())
 	svc2.Scopes = []model.OAuthScope{{ScopeValue: "write", Description: "Write access"}}
 	svc2.ProtectedResources = nil
-	if err := store.Services().Create(ctx, svc2); err != nil {
+	if err := store.Services().Create(ctx, svc2); err != nil && !isConflictError(err) {
 		return err
 	}
 
@@ -107,7 +119,10 @@ func SeedPlaceholderGrantData(ctx context.Context, store *storageadapter.Adapter
 			{ServiceID: SecondaryPlaceholderServiceID, Scopes: []string{"write"}, RequirementType: storagedomain.RequirementTypeOptional},
 		},
 	}
-	return store.PermissionSets().Create(ctx, ps2)
+	if err := store.PermissionSets().Create(ctx, ps2); err != nil && !isConflictError(err) {
+		return err
+	}
+	return nil
 }
 
 // SeedDefaultConsentData inserts a manual placeholder service, its permission set,
@@ -116,11 +131,11 @@ func SeedPlaceholderGrantData(ctx context.Context, store *storageadapter.Adapter
 func SeedDefaultConsentData(ctx context.Context, store *storageadapter.Adapter, principal id.Principal) error {
 	svc := ServiceWithID(PlaceholderServiceID.String())
 	svc.ProtectedResources = nil
-	if err := store.Services().Create(ctx, svc); err != nil {
+	if err := store.Services().Create(ctx, svc); err != nil && !isConflictError(err) {
 		return err
 	}
 
-	if err := store.PermissionSets().Create(ctx, &storagedomain.PermissionSet{
+	ps := &storagedomain.PermissionSet{
 		ID:          PlaceholderPermissionSetID,
 		Name:        "Default Test Permission Set",
 		Description: "Permission set for authorization-code test flows",
@@ -128,8 +143,14 @@ func SeedDefaultConsentData(ctx context.Context, store *storageadapter.Adapter, 
 			ServiceID:       PlaceholderServiceID,
 			RequirementType: storagedomain.RequirementTypeMandatory,
 		}},
-	}); err != nil {
-		return err
+	}
+	if err := store.PermissionSets().Create(ctx, ps); err != nil {
+		if !isConflictError(err) {
+			return err
+		}
+		if err := store.PermissionSets().Update(ctx, ps); err != nil {
+			return err
+		}
 	}
 
 	return store.UserSessions().Create(ctx, &storagedomain.UserSession{
@@ -179,7 +200,7 @@ func SeedGrantSessions(ctx context.Context, store *storageadapter.Adapter, grant
 // Call SeedPlaceholderGrantData with the referenced service ID when the grant will
 // be resolved through paths that look up permission set scopes (e.g. token exchange).
 func ActiveGrant(principal, agentID, serviceID string, scopes []string) *storagedomain.UserGrant {
-	now := time.Now()
+	now := time.Now().UTC()
 	validUntil := now.Add(1 * time.Hour)
 
 	return &storagedomain.UserGrant{
@@ -196,7 +217,7 @@ func ActiveGrant(principal, agentID, serviceID string, scopes []string) *storage
 // ExpiredGrant returns a user grant that has already expired.
 // ValidUntil is set to 1 hour in the past.
 func ExpiredGrant(principal, agentID, serviceID string, scopes []string) *storagedomain.UserGrant {
-	now := time.Now()
+	now := time.Now().UTC()
 	validUntil := now.Add(-1 * time.Hour)
 
 	return &storagedomain.UserGrant{
@@ -213,7 +234,7 @@ func ExpiredGrant(principal, agentID, serviceID string, scopes []string) *storag
 // GrantExpiringIn returns a user grant that expires in the specified duration.
 // Useful for testing edge cases like grants expiring soon.
 func GrantExpiringIn(principal, agentID, serviceID string, scopes []string, duration time.Duration) *storagedomain.UserGrant {
-	now := time.Now()
+	now := time.Now().UTC()
 	validUntil := now.Add(duration)
 
 	return &storagedomain.UserGrant{
@@ -230,7 +251,7 @@ func GrantExpiringIn(principal, agentID, serviceID string, scopes []string, dura
 // IndefiniteGrant returns a user grant that never expires (ValidUntil is nil).
 // Indefinite grants remain active until explicitly revoked.
 func IndefiniteGrant(principal, agentID, serviceID string, scopes []string) *storagedomain.UserGrant {
-	now := time.Now()
+	now := time.Now().UTC()
 
 	return &storagedomain.UserGrant{
 		ID:                    id.NewGrantID(),
@@ -247,7 +268,7 @@ func IndefiniteGrant(principal, agentID, serviceID string, scopes []string) *sto
 // each covering a different service. Requires SeedPlaceholderGrantData to be called first
 // to ensure both permission sets and their backing services exist in storage.
 func GrantWithMultipleServices(principal, agentID string) *storagedomain.UserGrant {
-	now := time.Now()
+	now := time.Now().UTC()
 	validUntil := now.Add(24 * time.Hour)
 
 	return &storagedomain.UserGrant{
@@ -269,7 +290,7 @@ func GrantWithMultipleServices(principal, agentID string) *storagedomain.UserGra
 
 // GrantWithService returns a user grant covering the supplied service ID.
 func GrantWithService(principal, agentID, serviceID string, scopes []string) *storagedomain.UserGrant {
-	now := time.Now()
+	now := time.Now().UTC()
 	validUntil := now.Add(30 * 24 * time.Hour) // 30 days
 
 	return &storagedomain.UserGrant{
@@ -327,7 +348,7 @@ func SeedIncrementalCast(ctx context.Context, store *storageadapter.Adapter, pri
 	if err := store.Agents().Create(ctx, cast.Agent); err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	now := time.Now().UTC()
 	validUntil := now.Add(24 * time.Hour).Truncate(time.Second)
 	cast.Grant = &storagedomain.UserGrant{
 		ID:         id.NewGrantID(),

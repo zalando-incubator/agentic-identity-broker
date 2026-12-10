@@ -16,8 +16,39 @@ volumes:
   cimd-certs:
   # OPA policy bundle volume — populated by opa-bundle-build, served by opa-bundle-server.
   opa-bundles:
+  postgres-data:
 
 services:
+  postgres:
+    build:
+      context: build/docker
+      dockerfile: Dockerfile.postgres
+    environment:
+      POSTGRES_USER: broker
+      POSTGRES_PASSWORD: broker
+      POSTGRES_DB: broker
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - aib-network
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "broker", "-d", "broker"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+
+  migrate:
+    build:
+      context: .
+      dockerfile: build/docker/Dockerfile.migrate
+    command: ["-path", "/app/migrations", "-database", "postgres://broker:broker@postgres:5432/broker?sslmode=disable", "up"]
+    restart: "no"
+    networks:
+      - aib-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # Primary application: Identity broker with hot-reload
   identity-broker:
     build:
@@ -52,7 +83,8 @@ services:
       - IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY=${IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY}
       - IDENTITY_BROKER_STATE_TOKEN_TTL=10m
       - IDENTITY_BROKER_PKCE_VERIFIER_LENGTH=32
-      - IDENTITY_BROKER_STORAGE_BACKEND=memory
+      - IDENTITY_BROKER_STORAGE_BACKEND=postgres
+      - IDENTITY_BROKER_STORAGE_POSTGRES_URL=postgres://broker:broker@postgres:5432/broker?sslmode=disable
     networks:
       - aib-network
     healthcheck:
@@ -63,6 +95,8 @@ services:
       retries: 18
       start_period: 4m
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       upstream-oauth2:
         condition: service_started
       third-party-oauth2:

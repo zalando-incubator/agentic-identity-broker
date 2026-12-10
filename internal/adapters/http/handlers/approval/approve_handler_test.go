@@ -10,18 +10,58 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	domainapproval "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/go-chi/chi/v5"
 )
 
-func newApprovePatternHandler(t *testing.T) (*ApproveHandler, *memory.ToolApprovalRepository, *storage.ToolApproval) {
+type patternApprovalRepository struct {
+	ports.ToolApprovalRepository
+	approval storage.ToolApproval
+}
+
+func (r *patternApprovalRepository) Create(ctx context.Context, approval *storage.ToolApproval) (*storage.ToolApproval, error) {
+	r.approval = *approval
+	return r.Get(ctx, approval.ID)
+}
+
+func (r *patternApprovalRepository) Get(_ context.Context, approvalID id.ApprovalID) (*storage.ToolApproval, error) {
+	if r.approval.ID != approvalID {
+		return nil, ports.ErrNotFound
+	}
+	approval := r.approval
+	return &approval, nil
+}
+
+func (r *patternApprovalRepository) Approve(ctx context.Context, approvalID id.ApprovalID, decision storage.ApprovalDecision, approvedAt time.Time) (*storage.ToolApproval, error) {
+	approval, err := r.Get(ctx, approvalID)
+	if err != nil {
+		return nil, err
+	}
+	if err := approval.Approve(approval.Principal, decision, approvedAt); err != nil {
+		return nil, err
+	}
+	return r.Create(ctx, approval)
+}
+
+func (r *patternApprovalRepository) Deny(ctx context.Context, approvalID id.ApprovalID, persistence *storage.ApprovalPersistence, deniedAt time.Time) (*storage.ToolApproval, error) {
+	approval, err := r.Get(ctx, approvalID)
+	if err != nil {
+		return nil, err
+	}
+	if err := approval.Deny(approval.Principal, persistence, deniedAt); err != nil {
+		return nil, err
+	}
+	return r.Create(ctx, approval)
+}
+
+func newApprovePatternHandler(t *testing.T) (*ApproveHandler, *patternApprovalRepository, *storage.ToolApproval) {
 	t.Helper()
-	repo := memory.NewToolApprovalRepository()
-	svc := domainapproval.NewService(repo, repo, repo, memory.NewApprovalSyncStateRepository(), nil, domainapproval.NewApprovalRateLimiter(50, 10), domainapproval.NewApprovalSyncBroadcaster(0), time.Minute, "https://broker.example", slog.New(slog.DiscardHandler))
+	repo := &patternApprovalRepository{}
+	svc := domainapproval.NewService(repo, nil, nil, newTestSyncStateRepo(0), nil, domainapproval.NewApprovalRateLimiter(50, 10), domainapproval.NewApprovalSyncBroadcaster(0), time.Minute, "https://broker.example", slog.New(slog.DiscardHandler))
 	approval := &storage.ToolApproval{ID: id.NewApprovalID(), Principal: id.Principal("user@example.com"), AgentID: id.NewAgentID(), ToolName: "create_pull_request", Arguments: map[string]any{"repo": "acme/app", "title": "Fix bug"}, ArgumentsHash: "hash", Status: storage.ApprovalStatusPending, ApprovalURL: "https://broker.example/approval", ExpiresAt: time.Now().Add(time.Minute)}
 	if err := domainapproval.ApplyExactPatterns(approval); err != nil {
 		t.Fatal(err)

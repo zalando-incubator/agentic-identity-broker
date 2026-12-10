@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	encryptionnoop "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
@@ -46,14 +45,14 @@ func (c countingBranchKeys) Create(ctx context.Context, subject domainencryption
 }
 
 // metadataHarness serves the Admin Agent, Service, and Permission Set routes
-// over in-memory storage, with production domain services.
+// over repository fakes, with production domain services.
 type metadataHarness struct {
 	t           *testing.T
 	router      chi.Router
 	logs        *bytes.Buffer
-	agents      *memory.AgentRepository
-	sets        *memory.PermissionSetRepository
-	services    *memory.InMemoryThirdpartyOAuth2ProviderRepository
+	agents      *metadataAgentRepository
+	sets        *metadataPermissionSetRepository
+	services    *adminProviderRepository
 	providers   *thirdparty.ThirdpartyOAuth2ProviderService
 	sideEffects *atomic.Int64
 }
@@ -63,10 +62,10 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	sideEffects := &atomic.Int64{}
-	agentRepo := memory.NewAgentRepository()
-	setRepo := memory.NewPermissionSetRepository().WithAgentRepository(agentRepo)
-	serviceRepo := memory.NewInMemoryThirdpartyOAuth2ProviderRepository()
-	sets := permissionset.NewPermissionSetService(setRepo, memory.NewUserGrantRepository(), logger)
+	agentRepo := &metadataAgentRepository{}
+	setRepo := &metadataPermissionSetRepository{}
+	serviceRepo := newAdminProviderRepository()
+	sets := permissionset.NewPermissionSetService(setRepo, &nopGrantRepo{}, logger)
 	t.Cleanup(sets.Close)
 	providers := thirdparty.NewThirdpartyOAuth2ProviderService(serviceRepo,
 		countingEncryption{EncryptionPort: newTestEncryption(), calls: sideEffects},

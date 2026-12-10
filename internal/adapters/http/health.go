@@ -112,3 +112,26 @@ func (s *Server) handleHealth() http.HandlerFunc {
 		NewHealthHandler(s.HealthStatus, s.startTime, s.config.HealthComponents, s.logger)(w, r)
 	}
 }
+
+// ReadinessStatus returns the readiness state for /ready: the server's health state, held at
+// starting while ready reports that startup work that finishes after serving is still pending.
+func ReadinessStatus(health func() ports.HealthState, ready func() bool) func() ports.HealthState {
+	return func() ports.HealthState {
+		state := ports.HealthStateHealthy
+		if health != nil {
+			state = health()
+		}
+		if state == ports.HealthStateHealthy && ready != nil && !ready() {
+			return ports.HealthStateStarting
+		}
+		return state
+	}
+}
+
+// handleReady returns the readiness endpoint handler. Unlike /health, it reports starting until
+// the configured readiness gate opens, so a probe keeps traffic away without restarting the process.
+func (s *Server) handleReady() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		NewHealthHandler(ReadinessStatus(s.HealthStatus, s.config.Ready), s.startTime, s.config.HealthComponents, s.logger)(w, r)
+	}
+}

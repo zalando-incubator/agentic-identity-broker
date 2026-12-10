@@ -3,5 +3,5 @@ package fixture
 
 import (
 	_ "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/credentialfile"
-	_ "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory" // want depguard `adapters-credentialfile.*An adapter subsystem must not import another`
+	_ "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/postgres" // want depguard `adapters-credentialfile.*An adapter subsystem must not import another`
 )

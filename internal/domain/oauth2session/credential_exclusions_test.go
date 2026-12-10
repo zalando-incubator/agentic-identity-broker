@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/cimdclient"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -72,7 +71,7 @@ func TestCredentialExclusions_CIMDUsesRealFreshVerifiedAssertionsAndNeverReadsBi
 	binding := ports.CredentialFileBinding{ClientIDFile: filepath.Join(t.TempDir(), "absent-id"), ClientSecretFile: filepath.Join(t.TempDir(), "absent-secret")}
 	h := newCredentialSessionHarness(t, map[string]ports.CredentialFileBinding{"cimd-service": binding})
 	ctx := context.Background()
-	keys := memory.NewSigningKeyStore()
+	keys := &testSigningKeyRepository{}
 	keyService := cimdclient.NewKeyService(keys, keys, newTestEncryption(t), newNoopBranchKeyManager(), slog.New(slog.DiscardHandler))
 	_, err := keyService.GenerateKey(ctx, "ES256")
 	require.NoError(t, err)

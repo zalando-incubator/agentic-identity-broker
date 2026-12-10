@@ -23,6 +23,7 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jwk"
 	"github.com/lestrrat-go/jwx/v4/jwt"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,6 +35,7 @@ func TestRunAdminJWTPreauthCreatesCIMDKey(t *testing.T) {
 			name = "admin unsigned JWT and end-user signed JWT"
 		}
 		t.Run(name, func(t *testing.T) {
+			useFakeCLIStorage(t)
 			enduserPort := freeBrokerPort(t)
 			adminPort := freeBrokerPort(t)
 			for adminPort == enduserPort {
@@ -250,7 +252,9 @@ func writeBrokerConfig(t *testing.T, enduserPort, adminPort int) string {
   shutdown:
     timeout: 2s
 storage:
-  backend: memory
+  backend: postgres
+  postgres:
+    connection_url: postgresql://user:pass@localhost:5432/testdb
 third_party_oauth2:
   jwe_signing_key: %q
 encryption:
@@ -355,14 +359,13 @@ func waitForBrokerHealth(t *testing.T, done <-chan struct{}, runErr *error, clie
 }
 
 func TestRunServesBothPortsAndShutsDownOnSIGTERM(t *testing.T) {
+	useFakeCLIStorage(t)
 	enduserPort := freeBrokerPort(t)
 	adminPort := freeBrokerPort(t)
 	for adminPort == enduserPort {
 		adminPort = freeBrokerPort(t)
 	}
 	setBrokerConfigPath(t, writeBrokerConfig(t, enduserPort, adminPort))
-
-	// Keep SIGTERM handled even if run exits unexpectedly before we send the signal.
 	guard := make(chan os.Signal, 1)
 	signal.Notify(guard, syscall.SIGTERM)
 	done := make(chan struct{})
@@ -448,6 +451,7 @@ func TestRunServesBothPortsAndShutsDownOnSIGTERM(t *testing.T) {
 func TestRunAtomicBindFailure(t *testing.T) {
 	for _, occupiedServer := range []string{"enduser", "admin"} {
 		t.Run(occupiedServer, func(t *testing.T) {
+			useFakeCLIStorage(t)
 			occupied, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
@@ -502,6 +506,7 @@ func TestBrokerClientNameFlagOverridesEnvironment(t *testing.T) {
 }
 
 func TestRunWithWhitespaceOnlyDCRClientNameReachesServerBind(t *testing.T) {
+	useFakeCLIStorage(t)
 	occupied, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -519,5 +524,105 @@ func TestRunWithWhitespaceOnlyDCRClientNameReachesServerBind(t *testing.T) {
 	err = run(rootCmd, nil)
 	if err == nil || !strings.Contains(err.Error(), "admin server bind failed") {
 		t.Fatalf("whitespace-only DCR name should not prevent startup before port binding, got %v", err)
+	}
+}
+
+func TestRunRejectsMemoryStorageBackend(t *testing.T) {
+	path := writeBrokerConfig(t, freeBrokerPort(t), freeBrokerPort(t))
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	updated := strings.Replace(string(raw), "  backend: postgres", "  backend: memory", 1)
+	require.NoError(t, os.WriteFile(path, []byte(updated), 0o600))
+	setBrokerConfigPath(t, path)
+
+	err = run(rootCmd, nil)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "storage.backend")
+	require.Contains(t, err.Error(), "in-memory storage backend has been removed")
+}
+
+func TestRunServesLivenessWhileTheImpersonationPolicyIsPendingAndExitsAtTheBound(t *testing.T) {
+	useFakeCLIStorage(t)
+	enduserPort := freeBrokerPort(t)
+	adminPort := freeBrokerPort(t)
+	for adminPort == enduserPort {
+		adminPort = freeBrokerPort(t)
+	}
+	bundles := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(bundles.Close)
+	dir := t.TempDir()
+	bootstrap := filepath.Join(dir, "bootstrap.yaml")
+	require.NoError(t, os.WriteFile(bootstrap, []byte(fmt.Sprintf(
+		"services:\n  governance:\n    url: %s\nbundles:\n  impersonation:\n    service: governance\n    resource: bundle.tar.gz\n", bundles.URL)), 0o600))
+	configPath := writeBrokerConfig(t, enduserPort, adminPort)
+	configText, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(configPath, append(configText, []byte(fmt.Sprintf(`  impersonation:
+    audience_prefix: http://127.0.0.1:%d/impersonation
+    opa:
+      policy:
+        config_file: %s
+      startup_timeout: 2s
+    rules:
+      - name: cel-only
+        roles:
+          client_assertion: {expected_audience: aud, principal_expression: client_assertion.sub}
+          actor: {expected_audience: aud, principal_expression: actor_token.sub}
+          subject: {expected_audience: aud, principal_expression: subject_token.sub}
+        trusted_issuers:
+          - issuer_uri: %s
+            jwks_uri: %s/jwks.json
+            allowed_algorithms: [ES256]
+            signs_roles: [client_assertion, actor, subject]
+        authorization:
+          type: cel
+          cel: {expression: "true"}
+security:
+  skip_thirdparty_https_validation: true
+`, enduserPort, bootstrap, bundles.URL, bundles.URL))...), 0o600))
+	setBrokerConfigPath(t, configPath)
+
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		runErr = run(rootCmd, nil)
+		close(done)
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("broker did not exit after the startup bound")
+		}
+	})
+
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	waitForBrokerHealth(t, done, &runErr, client, enduserPort)
+	response, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/ready", enduserPort))
+	require.NoError(t, err)
+	var ready struct {
+		Status string `json:"status"`
+	}
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&ready))
+	require.NoError(t, response.Body.Close())
+	assert.Equal(t, http.StatusServiceUnavailable, response.StatusCode)
+	assert.Equal(t, "starting", ready.Status)
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("broker did not exit after the startup bound")
+	}
+	require.Error(t, runErr)
+	assert.Contains(t, runErr.Error(), "oauth2_authorization_server.impersonation.opa.startup_timeout")
+	for name, port := range map[string]int{"end-user": enduserPort, "admin": adminPort} {
+		listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			t.Errorf("%s port %d remained bound after the startup failure: %v", name, port, err)
+			continue
+		}
+		require.NoError(t, listener.Close())
 	}
 }

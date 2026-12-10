@@ -56,6 +56,7 @@ modules=(
     mocks/sample-agent
     mocks/third-party-service
     mocks/upstream-oauth2-server
+    tools/repolint
     tools/telemetrylint
 )
 
@@ -127,6 +128,7 @@ lockfiles=(
     mocks/sample-agent/go.mod
     mocks/third-party-service/go.mod
     mocks/upstream-oauth2-server/go.mod
+    tools/repolint/go.mod
     tools/telemetrylint/go.mod
     web/package-lock.json
     assets/docusaurus/package-lock.json

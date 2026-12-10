@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
@@ -31,6 +32,11 @@ type Service struct {
 	serviceScopes    *servicescope.Resolver
 	serviceEvaluator *servicescope.Evaluator
 	logger           *slog.Logger
+	policies         ports.ImpersonationPolicySource
+	opaRules         bool
+	startupTimeout   time.Duration
+	ruleIndex        map[string]int
+	publicURL        *url.URL
 }
 
 // NewService compiles the impersonation rules at startup and validates direct construction.
@@ -43,6 +49,8 @@ func NewService(
 	logger *slog.Logger,
 	consentChecker ports.ConsentChecker,
 	consentBaseURL string,
+	policySources PolicySourceFactory,
+	publicURL string,
 ) (*Service, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("impersonation config is nil")
@@ -85,7 +93,108 @@ func NewService(
 		}
 		rules = append(rules, rule)
 	}
-	return &Service{audiencePrefix: cfg.AudiencePrefix, rules: rules, agents: agents, canonicalAgents: canonicalAgents, issuer: issuer, consentChecker: consentChecker, consentBaseURL: consentBaseURL, logger: logger}, nil
+	svc := &Service{audiencePrefix: cfg.AudiencePrefix, rules: rules, agents: agents, canonicalAgents: canonicalAgents, issuer: issuer, consentChecker: consentChecker, consentBaseURL: consentBaseURL, logger: logger}
+	if err := svc.startPolicyEngine(cfg, policySources, publicURL); err != nil {
+		return nil, err
+	}
+	return svc, nil
+}
+
+const (
+	opaEngineField        = "oauth2_authorization_server.impersonation.opa"
+	defaultStartupTimeout = 30 * time.Second
+)
+
+// startPolicyEngine starts the shared OPA engine when its block is configured, whether or not a
+// rule selects OPA yet, so the engine can be rolled out before any rule depends on it. It never
+// waits: AwaitPolicyEngine bounds the first admission once the servers serve.
+func (s *Service) startPolicyEngine(cfg *ports.ImpersonationConfig, policySources PolicySourceFactory, publicURL string) error {
+	var decisions []ports.ImpersonationPolicyDecisionRef
+	var names []string
+	index := map[string]int{}
+	for i, rule := range s.rules {
+		index[rule.name] = i
+		if rule.opa != nil {
+			decisions = append(decisions, *rule.opa)
+			names = append(names, rule.name)
+		}
+	}
+	engine := cfg.OPA
+	if err := ValidateOPAEngine(engine, len(decisions) > 0); err != nil {
+		return under(opaEngineField, err)
+	}
+	if engine == (ports.ImpersonationOPAEngineConfig{}) {
+		return nil
+	}
+	if engine.StartupTimeout == 0 {
+		engine.StartupTimeout = defaultStartupTimeout
+	}
+	if policySources == nil {
+		return fmt.Errorf("%s: no policy engine is available", opaEngineField)
+	}
+	parsed, err := url.Parse(publicURL)
+	if err != nil || parsed.Host == "" {
+		return fmt.Errorf("%s: the end-user public URL is required for OPA policy input", opaEngineField)
+	}
+	s.publicURL = parsed
+
+	source, err := policySources(engine, decisions, newOPAAdmission(names))
+	if err != nil {
+		return fmt.Errorf("%s: %w", opaEngineField, err)
+	}
+	s.policies = source
+	s.opaRules = len(decisions) > 0
+	s.startupTimeout = engine.StartupTimeout
+	s.ruleIndex = index
+	return nil
+}
+
+// AwaitPolicyEngine waits up to startup_timeout for the engine's first admitted revision. A
+// failure stops the engine and fails startup; a caller cancellation returns its error.
+func (s *Service) AwaitPolicyEngine(ctx context.Context) error {
+	if s.policies == nil {
+		return nil
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, s.startupTimeout)
+	defer cancel()
+	err := s.policies.AwaitReady(waitCtx)
+	if err == nil && s.policies.Current() == nil {
+		err = errors.New("no admitted policy revision")
+	}
+	if err == nil {
+		return nil
+	}
+	s.policies.Stop(context.Background())
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var notReady *ports.ImpersonationPolicyNotReadyError
+	if errors.As(err, &notReady) {
+		if notReady.Reason == "" {
+			return fmt.Errorf("%s.startup_timeout: no admissible policy revision within %s", opaEngineField, s.startupTimeout)
+		}
+		rule := ""
+		if notReady.Rule != "" {
+			rule = fmt.Sprintf(" for rules[%d] (%s)", s.ruleIndex[notReady.Rule], notReady.Rule)
+		}
+		return fmt.Errorf("%s.startup_timeout: no admissible policy revision within %s (last rejection: %s%s)",
+			opaEngineField, s.startupTimeout, notReady.Reason, rule)
+	}
+	return fmt.Errorf("%s: %w", opaEngineField, err)
+}
+
+// PolicyEngineReady reports whether impersonation can serve: true without an engine, and with
+// one only once a revision has been admitted.
+func (s *Service) PolicyEngineReady() bool {
+	return s.policies == nil || s.policies.Current() != nil
+}
+
+// Close stops the shared OPA engine. It is safe to call when no engine runs and more than once.
+func (s *Service) Close(ctx context.Context) error {
+	if s.policies != nil {
+		s.policies.Stop(ctx)
+	}
+	return nil
 }
 
 // WithServiceScopes enables Virtual Service Scopes (ADR 20261106-141214-virtual-service-scopes) with the resolver and evaluator
@@ -109,6 +218,9 @@ type AuditRecord struct {
 	ActorIdentity            string   // extracted actor identity, when available
 	SubjectIdentity          string   // represented subject: extracted principal for humans, target UUID for agents
 	OAuthErrorCode           string   // OAuth2 error code on failure
+	AuthorizationEngine      string   // "cel" or "opa" once a rule reached authorization
+	PolicyLabel              string   // OPA only: the deciding revision's manifest label
+	PolicyAdmissionID        string   // OPA only: the deciding revision's admission identifier
 }
 
 // Outcome carries the result of an impersonation attempt: a success response (nil on failure)
@@ -132,10 +244,23 @@ func (s *Service) Impersonate(ctx context.Context, req *Request, target *Target)
 		}
 	}
 
+	// Every OPA rule of this request decides on the same revision, read once before the first rule.
+	var revision ports.ImpersonationPolicyRevision
+	if s.opaRules {
+		revision = s.policies.Current()
+		if revision == nil {
+			err := serverError("impersonation policy is unavailable").
+				WithDiagnostic(impersonationDiagnostic(tokenexchange.StageClientAuthorization, tokenexchange.DetailOPAEvaluationFailed))
+			return &Outcome{Audit: failureAudit(target.Agent.ID.String(), nil, err)}, err
+		}
+	}
+	agent := agentContext(target.Agent)
+
 	results := make([]*ruleResult, 0, len(s.rules))
 	validationCache := verifiedCredentialCache{}
 	for _, rule := range s.rules {
-		res := s.evaluateRule(ctx, rule, req, request, target.Agent, &validationCache)
+		authz := rule.authorizationFor(revision, s.publicURL)
+		res := s.evaluateRule(ctx, rule, authz, req, request, agent, target.Agent, &validationCache)
 		if res.matched {
 			return &Outcome{Response: res.response, Audit: successAudit(target.Agent.ID.String(), res)}, nil
 		}
@@ -167,9 +292,34 @@ type ruleResult struct {
 	actor       string
 	subject     string
 	issuerRoles []string
+
+	engine            string
+	policyLabel       string
+	policyAdmissionID string
 }
 
-func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, req *Request, request requestContext, targetAgent *storage.Agent, validationCache *verifiedCredentialCache) *ruleResult {
+// recordAuthorization records which engine, and for OPA which revision, decided this rule.
+func (r *ruleResult) recordAuthorization(authz authorization) {
+	r.engine = authz.engine()
+	if opa, ok := authz.(opaAuthorization); ok {
+		r.policyLabel = opa.revision.Label()
+		r.policyAdmissionID = opa.revision.AdmissionID()
+	}
+}
+
+// authorizationFailureDetail classifies a failed authorization decision.
+func authorizationFailureDetail(err error) tokenexchange.FailureDetail {
+	switch {
+	case errors.Is(err, ports.ErrPolicyDecisionInvalid):
+		return tokenexchange.DetailOPADecisionInvalid
+	case errors.Is(err, ports.ErrPolicyEvaluationFailed):
+		return tokenexchange.DetailOPAEvaluationFailed
+	default:
+		return tokenexchange.DetailCELEvaluationFailed
+	}
+}
+
+func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz authorization, req *Request, request requestContext, agent *policyAgent, targetAgent *storage.Agent, validationCache *verifiedCredentialCache) *ruleResult {
 	res := &ruleResult{ruleName: rule.name}
 
 	clientClaims, _, err := s.validateCredential(ctx, rule, ports.CredentialRoleClientAssertion, req.ClientAssertion, validationCache)
@@ -234,7 +384,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, req *Req
 		return res
 	}
 	res.subject = subjectID
-	subBound := rule.authz.Binds(celSubjectToken, "sub")
+	subBound := authz.bindsSubjectField("sub")
 	res.category = classifySubject(subjectUnverified, subBound, subjectClaims, targetAgent.ID)
 	if res.category == SubjectCategoryAgent {
 		res.subject = targetAgent.ID.String()
@@ -260,9 +410,10 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, req *Req
 	var email *string
 	if extractor := subjectRole.email; res.category == SubjectCategoryHuman && extractor != nil {
 		// FR-006a: a caller-controlled unverified-subject email is mintable only when the rule's
-		// authorization predicate binds subject_token.email; a signed-subject email (from a verified
+		// authorization binds subject_token.email: a CEL predicate that references it, or any OPA
+		// decision, whose policy is then the only control. A signed-subject email (from a verified
 		// issuer) requires no such binding.
-		if !subjectUnverified || rule.authz.Binds(celSubjectToken, "email") {
+		if !subjectUnverified || authz.bindsSubjectField("email") {
 			value, err := extractor.extract(ctx, subjectClaims)
 			if err != nil {
 				res.failure = originError(ctx, invalidRequest("could not extract subject email"), err, tokenexchange.StageIdentityResolution, tokenexchange.DetailCELEvaluationFailed)
@@ -274,9 +425,23 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, req *Req
 		}
 	}
 
-	authorized, err := rule.authz.evaluate(ctx, clientClaims, actorClaims, subjectClaims, subjectUnverified, request)
+	res.recordAuthorization(authz)
+	authorized, err := authz.evaluate(ctx, policyInputs{
+		clientClaims:      clientClaims,
+		actorClaims:       actorClaims,
+		subjectClaims:     subjectClaims,
+		subjectUnverified: subjectUnverified,
+		subjectCategory:   res.category,
+		request:           request.toMap(),
+		http:              req.HTTP,
+		agent:             agent,
+	})
+	if errors.Is(err, errMalformedQuery) {
+		res.abort = invalidRequest("malformed query string")
+		return res
+	}
 	if err != nil {
-		res.abort = originError(ctx, serverError("authorization evaluation failed"), err, tokenexchange.StageClientAuthorization, tokenexchange.DetailCELEvaluationFailed)
+		res.abort = originError(ctx, serverError("authorization evaluation failed"), err, tokenexchange.StageClientAuthorization, authorizationFailureDetail(err))
 		return res
 	}
 	if !authorized {
@@ -481,6 +646,9 @@ func successAudit(targetAgentID string, res *ruleResult) AuditRecord {
 		ActorIdentity:            res.actor,
 		SubjectIdentity:          res.subject,
 		SubjectCategory:          res.category,
+		AuthorizationEngine:      res.engine,
+		PolicyLabel:              res.policyLabel,
+		PolicyAdmissionID:        res.policyAdmissionID,
 	}
 }
 
@@ -497,6 +665,9 @@ func failureAudit(targetAgentID string, res *ruleResult, err *tokenexchange.Toke
 		record.ActorIdentity = res.actor
 		record.SubjectIdentity = res.subject
 		record.SubjectCategory = res.category
+		record.AuthorizationEngine = res.engine
+		record.PolicyLabel = res.policyLabel
+		record.PolicyAdmissionID = res.policyAdmissionID
 	}
 	return record
 }

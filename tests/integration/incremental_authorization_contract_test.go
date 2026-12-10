@@ -12,6 +12,34 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+func credentialSchemaValue(t *testing.T, value any) any {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	require.NoError(t, err)
+	var decoded any
+	require.NoError(t, json.Unmarshal(encoded, &decoded))
+	return decoded
+}
+
+func credentialOpenAPINullable(value any) {
+	switch node := value.(type) {
+	case map[string]any:
+		if nullable, _ := node["nullable"].(bool); nullable {
+			if kind, ok := node["type"].(string); ok {
+				node["type"] = []any{kind, "null"}
+			}
+		}
+		delete(node, "nullable")
+		for _, child := range node {
+			credentialOpenAPINullable(child)
+		}
+	case []any:
+		for _, child := range node {
+			credentialOpenAPINullable(child)
+		}
+	}
+}
+
 func incrementalAuthorizationContract(t *testing.T) (map[string]any, *jsonschema.Compiler) {
 	t.Helper()
 	encoded, err := os.ReadFile("../../api/enduser/openapi.yaml")
@@ -34,7 +62,7 @@ func incrementalAuthorizationSchema(t *testing.T, compiler *jsonschema.Compiler,
 
 func TestIncrementalAuthorizationRevisionContract(t *testing.T) {
 	document, compiler := incrementalAuthorizationContract(t)
-	assert.Equal(t, "2.1.0", document["info"].(map[string]any)["version"])
+	assert.Equal(t, "2.2.0", document["info"].(map[string]any)["version"])
 	paths := document["paths"].(map[string]any)
 	token := paths["/oauth2/token"].(map[string]any)["post"].(map[string]any)
 	schema := incrementalAuthorizationSchema(t, compiler, "OAuth2Error")

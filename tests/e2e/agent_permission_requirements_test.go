@@ -269,6 +269,8 @@ var _ = Describe("Agent Permission Requirements", func() {
 		// Scenario 4: spec.md User Story 1, Scenario 4
 		// Spec: GET response includes service_name resolved from service display_name
 		It("should return service_requirements with resolved display names in GET response", func() {
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
+
 			// Given: An agent with service requirements
 			agent := fixtures.ValidAgent()
 			agent.ServiceRequirements = []storage.ServiceRequirement{
@@ -312,6 +314,8 @@ var _ = Describe("Agent Permission Requirements", func() {
 		// Scenario 5: spec.md User Story 1, Scenario 5
 		// Spec: PUT replaces entire service requirements array
 		It("should replace entire service requirements on PUT /api/agents/{agent-id}", func() {
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
+
 			// Given: An existing agent with service requirements
 			agent := fixtures.ValidAgent()
 			err := testStorage.Agents().Create(context.Background(), agent)
@@ -444,6 +448,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			}
 			err := testStorage.Services().Create(context.Background(), githubService)
 			Expect(err).ToNot(HaveOccurred(), "Failed to create test service")
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 			// Create agent
 			agent = fixtures.ValidAgent()
@@ -509,7 +514,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			grantWithPartialScopes := &storage.UserGrant{
 				Principal:             id.Principal(userPrincipal),
 				AgentID:               agent.ID,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: fixtures.PlaceholderPermissionSetID, IncludedServiceIDs: []id.ServiceID{fixtures.PlaceholderServiceID}}},
 			}
 			err = testStorage.UserGrants().Create(context.Background(), grantWithPartialScopes)
 			Expect(err).ToNot(HaveOccurred())
@@ -642,7 +647,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			grantWithoutEmail := &storage.UserGrant{
 				Principal:             id.Principal(userPrincipal),
 				AgentID:               agent.ID,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: fixtures.PlaceholderPermissionSetID, IncludedServiceIDs: []id.ServiceID{fixtures.PlaceholderServiceID}}},
 			}
 			err = testStorage.UserGrants().Create(context.Background(), grantWithoutEmail)
 			Expect(err).ToNot(HaveOccurred())
@@ -715,7 +720,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 				grantWithoutServiceRequirements := &storage.UserGrant{
 					Principal:             id.Principal(userPrincipal),
 					AgentID:               agent.ID,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: fixtures.PlaceholderPermissionSetID, IncludedServiceIDs: []id.ServiceID{fixtures.PlaceholderServiceID}}},
 				}
 				err := testStorage.UserGrants().Create(context.Background(), grantWithoutServiceRequirements)
 				Expect(err).ToNot(HaveOccurred())
@@ -770,6 +775,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			}
 			err := testStorage.Services().Create(context.Background(), githubService)
 			Expect(err).ToNot(HaveOccurred(), "Failed to create test service")
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 			// Create test agent with service requirements
 			agent = fixtures.ValidAgent()
@@ -1021,6 +1027,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			}
 			err := testStorage.Services().Create(context.Background(), githubService)
 			Expect(err).ToNot(HaveOccurred(), "Failed to create test service")
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 			// Create test agent with multiple required scopes
 			agent = fixtures.ValidAgent()
