@@ -11,3 +11,8 @@ func Drain(r io.Reader) {
 		}
 	}
 }
+
+func DrainBound(r io.Reader) {
+	read := r.Read
+	_, _ = read(nil)
+}

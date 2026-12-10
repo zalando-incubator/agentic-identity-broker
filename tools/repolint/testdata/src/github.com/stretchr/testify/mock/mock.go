@@ -11,3 +11,5 @@ type Mock struct{}
 func (m *Mock) On(method string, arguments ...any) *Mock { return m }
 
 func (m *Mock) AssertExpectations(t TestingT) bool { return true }
+
+func (m *Mock) Test(t TestingT) {}

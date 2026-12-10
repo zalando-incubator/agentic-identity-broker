@@ -25,6 +25,8 @@ var _ = Describe("specs", func() {
 
 	FIt("is focused and empty", func() {}) // want `FIt body has no reachable failure call`
 
+	FSpecify("is focused and empty too", func() {}) // want `FSpecify body has no reachable failure call`
+
 	It("has a decorator", Label("slow"), func() {}) // want `It body has no reachable failure call`
 
 	It("has a named body", emptySpec) // want `It body has no reachable failure call`
@@ -52,6 +54,30 @@ var _ = Describe("specs", func() {
 	It("only logs", func() { // want `It body has no reachable failure call`
 		GinkgoT().Logf("nothing to check")
 	})
+
+	defer It("is deferred and empty", func() {}) // want `It body has no reachable failure call`
+
+	It("uses a bound interface method", newSpecRunner().Check)
+
+	var slicedArgs [2]any
+	slicedArgs[0] = func() { Fail("failure") }
+	slicedArgs[1] = func() {}
+	It("checks first slice element", slicedArgs[:1]...)
+	It("is empty second slice element", slicedArgs[1:]...) // want `It body has no reachable failure call`
+
+	var cyclicArgs [1]any
+	cyclicArgs[0] = cyclicArgs[:]
+	It("has cyclic slice args", cyclicArgs[:]...)
 })
 
 func emptySpec() {}
+
+type specRunner interface {
+	Check()
+}
+
+type noopRunner struct{}
+
+func (noopRunner) Check() {}
+
+func newSpecRunner() specRunner { return noopRunner{} }

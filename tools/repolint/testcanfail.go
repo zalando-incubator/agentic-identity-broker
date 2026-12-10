@@ -2,9 +2,11 @@ package repolint
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -97,7 +99,7 @@ type testCanFailChecker struct {
 	// make the result unknown.
 	testFiles map[*token.File]bool
 	state     map[*ssa.Function]failState
-	callers   map[*ssa.Function][]*ssa.Function
+	callers   map[*ssa.Function]map[*ssa.Function]struct{}
 	queue     []*ssa.Function
 }
 
@@ -113,7 +115,7 @@ func runTestCanFail(pass *analysis.Pass) (any, error) {
 		pass:      pass,
 		testFiles: map[*token.File]bool{},
 		state:     map[*ssa.Function]failState{},
-		callers:   map[*ssa.Function][]*ssa.Function{},
+		callers:   map[*ssa.Function]map[*ssa.Function]struct{}{},
 	}
 	for _, file := range pass.Files {
 		if importsFramework(file) {
@@ -139,7 +141,7 @@ func frameworkPackage(path string) bool {
 
 func importsFramework(file *ast.File) bool {
 	for _, spec := range file.Imports {
-		if path := strings.Trim(spec.Path.Value, `"`); frameworkPackage(path) {
+		if path, err := strconv.Unquote(spec.Path.Value); err == nil && frameworkPackage(path) {
 			return true
 		}
 	}
@@ -163,16 +165,22 @@ func (c *testCanFailChecker) solve() {
 		c.queue = c.queue[1:]
 		if s := c.evaluate(fn); s > c.state[fn] {
 			c.state[fn] = s
-			c.queue = append(c.queue, c.callers[fn]...)
+			for caller := range c.callers[fn] {
+				c.queue = append(c.queue, caller)
+			}
 		}
 	}
 }
 
-func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
-	unresolved := cannotFail
+func (c *testCanFailChecker) unresolvedState(fn *ssa.Function) failState {
 	if fn.Synthetic == "" && c.testFiles[c.pass.Fset.File(fn.Pos())] {
-		unresolved = unknownFail
+		return unknownFail
 	}
+	return cannotFail
+}
+
+func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
+	unresolved := c.unresolvedState(fn)
 	result := cannotFail
 	raise := func(s failState) { result = max(result, s) }
 	var operands []*ssa.Value
@@ -192,13 +200,13 @@ func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
 			if closure, ok := instr.(*ssa.MakeClosure); ok {
 				// A literal that is only declared is never called.
 				if refs := closure.Referrers(); refs != nil && len(*refs) > 0 {
-					raise(c.functionState(fn, closure.Fn.(*ssa.Function)))
+					raise(c.functionState(fn, closure.Fn.(*ssa.Function), unresolved))
 				}
 				continue
 			}
 			for _, op := range instr.Operands(operands[:0]) {
 				if callee, ok := (*op).(*ssa.Function); ok {
-					raise(c.functionState(fn, callee))
+					raise(c.functionState(fn, callee, unresolved))
 				}
 			}
 		}
@@ -208,8 +216,11 @@ func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
 
 // functionState returns the state of callee, a function that caller calls or uses as a value. It
 // records caller, so that solve evaluates caller again when the state of callee rises.
-func (c *testCanFailChecker) functionState(caller, callee *ssa.Function) failState {
+func (c *testCanFailChecker) functionState(caller, callee *ssa.Function, unresolved failState) failState {
 	obj, _ := callee.Object().(*types.Func)
+	if callee.Synthetic != "" && isInterfaceMethod(obj) {
+		return methodState(obj, unresolved)
+	}
 	if obj != nil && obj.Pkg() != nil && frameworkPackage(obj.Pkg().Path()) {
 		if failureFunc(obj) {
 			return canFail
@@ -220,7 +231,10 @@ func (c *testCanFailChecker) functionState(caller, callee *ssa.Function) failSta
 	// a body. A function of another package has none, and its mark is a fact.
 	if callee.Blocks != nil {
 		c.enqueue(callee)
-		c.callers[callee] = append(c.callers[callee], caller)
+		if c.callers[callee] == nil {
+			c.callers[callee] = map[*ssa.Function]struct{}{}
+		}
+		c.callers[callee][caller] = struct{}{}
 		return c.state[callee]
 	}
 	var fact asserter
@@ -252,8 +266,15 @@ func failureFunc(fn *types.Func) bool {
 		return false
 	}
 	if recv := sig.Recv(); recv != nil {
-		if named, ok := derefNamed(recv.Type()); ok && named.Obj().Name() == "Assertions" {
-			return true
+		if named, ok := derefNamed(recv.Type()); ok {
+			switch named.Obj().Name() {
+			case "Assertions":
+				return true
+			case "Mock":
+				if fn.Name() == "Test" {
+					return false
+				}
+			}
 		}
 	}
 	if fn.Name() == "New" {
@@ -296,6 +317,14 @@ func derefNamed(t types.Type) (*types.Named, bool) {
 	return named, ok
 }
 
+func isInterfaceMethod(fn *types.Func) bool {
+	if fn == nil {
+		return false
+	}
+	sig, ok := fn.Type().(*types.Signature)
+	return ok && sig.Recv() != nil && types.IsInterface(sig.Recv().Type())
+}
+
 // exportFacts marks the exported functions and methods of the package that can fail a test or whose
 // result is unknown. Other packages can call only these. Tests are not marked.
 func (c *testCanFailChecker) exportFacts() {
@@ -324,7 +353,7 @@ func (c *testCanFailChecker) reportTests(funcs []*ssa.Function) {
 		}
 		for _, block := range fn.Blocks {
 			for _, instr := range block.Instrs {
-				if call, ok := instr.(*ssa.Call); ok {
+				if call, ok := instr.(ssa.CallInstruction); ok {
 					c.reportSpec(call)
 				}
 			}
@@ -334,13 +363,18 @@ func (c *testCanFailChecker) reportTests(funcs []*ssa.Function) {
 
 // reportSpec reports a Ginkgo spec whose body cannot fail. A spec without a body is pending, and a
 // body that is not a function literal or a declared function is not resolved.
-func (c *testCanFailChecker) reportSpec(call *ssa.Call) {
-	name, ok := ginkgoSpec(call.Call.Value)
+func (c *testCanFailChecker) reportSpec(call ssa.CallInstruction) {
+	common := call.Common()
+	name, ok := ginkgoSpec(common.Value)
 	if !ok {
 		return
 	}
-	for _, arg := range call.Call.Args {
-		if body := specBody(arg); body != nil && c.functionState(call.Parent(), body) == cannotFail {
+	unresolved := cannotFail
+	if c.testFiles[c.pass.Fset.File(call.Pos())] {
+		unresolved = unknownFail
+	}
+	for _, arg := range common.Args {
+		if body := specBody(arg); body != nil && c.functionState(call.Parent(), body, unresolved) == cannotFail {
 			c.pass.Reportf(call.Pos(), "%s body has no reachable failure call; assert the expected behaviour or delete the spec (%s)",
 				name, testCanFailSource)
 		}
@@ -368,27 +402,54 @@ func ginkgoSpec(callee ssa.Value) (string, bool) {
 // specBody returns the function that a Ginkgo decorator argument holds, if it is one. Ginkgo
 // passes the variadic arguments in a slice.
 func specBody(arg ssa.Value) *ssa.Function {
+	return specBodySeen(arg, nil)
+}
+
+func specBodySeen(arg ssa.Value, seen map[*ssa.Alloc]bool) *ssa.Function {
 	switch v := arg.(type) {
 	case *ssa.Function:
 		return v
 	case *ssa.MakeClosure:
 		return v.Fn.(*ssa.Function)
 	case *ssa.MakeInterface:
-		return specBody(v.X)
+		return specBodySeen(v.X, seen)
 	case *ssa.Slice:
 		alloc, ok := v.X.(*ssa.Alloc)
-		if !ok {
+		if !ok || seen[alloc] {
 			return nil
 		}
+		low, high, ok := sliceBounds(v, alloc)
+		if !ok || low >= high {
+			return nil
+		}
+		refs := alloc.Referrers()
+		if refs == nil {
+			return nil
+		}
+		if seen == nil {
+			seen = map[*ssa.Alloc]bool{}
+		}
+		seen[alloc] = true
 		var body *ssa.Function
-		for _, ref := range *alloc.Referrers() {
+		for _, ref := range *refs {
 			index, ok := ref.(*ssa.IndexAddr)
 			if !ok {
 				continue
 			}
-			for _, use := range *index.Referrers() {
-				if store, ok := use.(*ssa.Store); ok {
-					if fn := specBody(store.Val); fn != nil {
+			idx, constIdx := constInt64(index.Index)
+			if constIdx && (idx < low || idx >= high) {
+				continue
+			}
+			uses := index.Referrers()
+			if uses == nil {
+				continue
+			}
+			for _, use := range *uses {
+				if store, ok := use.(*ssa.Store); ok && store.Addr == index {
+					if !constIdx {
+						return nil
+					}
+					if fn := specBodySeen(store.Val, seen); fn != nil {
 						body = fn
 					}
 				}
@@ -397,6 +458,43 @@ func specBody(arg ssa.Value) *ssa.Function {
 		return body
 	}
 	return nil
+}
+
+func sliceBounds(s *ssa.Slice, alloc *ssa.Alloc) (int64, int64, bool) {
+	ptr, ok := alloc.Type().(*types.Pointer)
+	if !ok {
+		return 0, 0, false
+	}
+	arr, ok := ptr.Elem().Underlying().(*types.Array)
+	if !ok {
+		return 0, 0, false
+	}
+	low := int64(0)
+	if s.Low != nil {
+		low, ok = constInt64(s.Low)
+		if !ok {
+			return 0, 0, false
+		}
+	}
+	high := arr.Len()
+	if s.High != nil {
+		high, ok = constInt64(s.High)
+		if !ok {
+			return 0, 0, false
+		}
+	}
+	if low < 0 || high > arr.Len() {
+		return 0, 0, false
+	}
+	return low, high, true
+}
+
+func constInt64(v ssa.Value) (int64, bool) {
+	c, ok := v.(*ssa.Const)
+	if !ok || c.Value == nil || c.Value.Kind() != constant.Int {
+		return 0, false
+	}
+	return constant.Int64Val(c.Value)
 }
 
 // testFunction reports a function that go test runs as a test: func TestXxx(t *testing.T), where
@@ -420,6 +518,6 @@ func testFunction(file *token.File, decl *ast.FuncDecl, fn *ssa.Function) bool {
 	if !ok {
 		return false
 	}
-	named, ok := ptr.Elem().(*types.Named)
+	named, ok := types.Unalias(ptr.Elem()).(*types.Named)
 	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == testingPath && named.Obj().Name() == "T"
 }

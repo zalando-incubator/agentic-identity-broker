@@ -18,6 +18,10 @@ import (
 
 func TestEmpty(t *testing.T) {} // want `^TestEmpty has no reachable failure call; assert the expected behaviour or delete the test \(constitution Principle VIII, tools/repolint/testcanfail\.go\)$`
 
+type T = testing.T
+
+func TestTypeAlias(t *T) {} // want `TestTypeAlias has no reachable failure call`
+
 func TestOnlyComments(t *testing.T) { // want `TestOnlyComments has no reachable failure call`
 	// Will be implemented along with the handler.
 }
@@ -83,6 +87,11 @@ func TestMock(t *testing.T) {
 	m := &mock.Mock{}
 	m.On("Serve")
 	m.AssertExpectations(t)
+}
+
+func TestMockRegistrationOnly(t *testing.T) { // want `TestMockRegistrationOnly has no reachable failure call`
+	m := &mock.Mock{}
+	m.Test(t)
 }
 
 func TestGomega(t *testing.T) {
@@ -235,6 +244,22 @@ func TestInterfaceMethod(t *testing.T) {
 
 func TestInterfaceMethodInProductionCode(t *testing.T) { // want `TestInterfaceMethodInProductionCode has no reachable failure call`
 	production.Drain(strings.NewReader(""))
+}
+
+func TestBoundInterfaceMethod(t *testing.T) {
+	var r io.Reader = strings.NewReader("")
+	read := r.Read
+	_, _ = read(nil)
+}
+
+func TestInterfaceMethodExpr(t *testing.T) {
+	var r io.Reader = strings.NewReader("")
+	read := io.Reader.Read
+	_, _ = read(r, nil)
+}
+
+func TestBoundInterfaceMethodInProductionCode(t *testing.T) { // want `TestBoundInterfaceMethodInProductionCode has no reachable failure call`
+	production.DrainBound(strings.NewReader(""))
 }
 
 // Functions that go test does not run as tests.
