@@ -86,6 +86,8 @@ The spike ran in a Linux amd64 container as `root`, with no Docker daemon.
 
 - CI jobs do not pull the PostgreSQL image for Go tests. They restore the embedded PostgreSQL cache, keyed by operating system, architecture, and module version, and run `just postgres-prefetch`.
 - The agentic workflows restore the cache and run `just postgres-prefetch` before the sandbox starts. Inside the sandbox, an implementation run executes the PostgreSQL-backed suites. It defers only the suites that need another container.
+- The agentic workflows only restore the cache. They do not save it, because the agent can write to the cache directory.
+- In the Spec Kit phases that run the suites, a prefetch failure stops the run. In `repo-assist`, it does not: a PostgreSQL-backed test then fails and names `just postgres-prefetch`.
 
 ## Consequences
 

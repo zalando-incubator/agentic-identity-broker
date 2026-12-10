@@ -19,7 +19,7 @@ Retention deletes old rows without regard to event type. The first stored event 
 **Language/Version**: Go (version from `go.mod`)
 **Primary Dependencies**: `log/slog`, `go.opentelemetry.io/contrib/bridges/otelslog` (existing), `github.com/google/uuid` v1.6.0 (existing, `NewV7`), `github.com/jmoiron/sqlx` (existing). No new dependency.
 **Storage**: PostgreSQL (one new table, migration `049`; `048` is already occupied), memory adapter
-**Testing**: Go `testing` with table-driven tests, Ginkgo/Gomega E2E (`tests/e2e/`), testcontainers for PostgreSQL integration tests
+**Testing**: Go `testing` with table-driven tests, Ginkgo/Gomega E2E (`tests/e2e/`), embedded PostgreSQL for PostgreSQL integration tests (`20261210-160625-embedded-postgres-test-servers`)
 **Target Platform**: Linux server (broker Deployment). ExtProc is not changed.
 **Project Type**: single (Go backend). No frontend change.
 **Performance Goals**: The 99th percentile of the grant revocation request rises by at most 5 ms with the ledger on, on PostgreSQL (SC-004)
@@ -347,15 +347,16 @@ enabled, disabled, write failing; retention) → one `It` per scenario.
 
 | Spec Scenario | E2E Test | Test Description | Red before implementation because |
 |---|---|---|---|
-| US1.1 | `domain_event_ledger_test.go`, `Label("docker")` | `It("stores exactly one consent.grant.revoked event with request and resource identities")` | No row is stored |
-| US1.2 | `domain_event_ledger_test.go`, `Label("docker")` | `It("keeps exactly one event when a second revocation returns 404")` | The row of the first revocation is absent |
-| US1.3 | `domain_event_ledger_test.go`, `Label("docker")` | `It("stores no event and still logs the revocation when the ledger is disabled")` | The audit record has `action`, not `event` |
-| US1.4 | `domain_event_ledger_test.go`, `Label("docker")` | `It("returns 204 and reports exactly one failed write without losing the audit record")` | No failure is counted or logged, and the audit record has `action`, not `event` |
-| US1.5 | `domain_event_ledger_test.go`, `Label("docker")` | `It("stores the deleted grant snapshot when refresh cleanup returns an HTTP error")` | Cleanup failure omits the full deleted grant snapshot |
-| US2.1 | `domain_event_ledger_test.go`, `Label("docker")` | `It("deletes only the expired event without a deletion log or counter")` | No events are stored; after onboarding but before retention, the expired row remains |
+| US1.1 | `domain_event_ledger_test.go` | `It("stores exactly one consent.grant.revoked event with request and resource identities")` | No row is stored |
+| US1.2 | `domain_event_ledger_test.go` | `It("keeps exactly one event when a second revocation returns 404")` | The row of the first revocation is absent |
+| US1.3 | `domain_event_ledger_test.go` | `It("stores no event and still logs the revocation when the ledger is disabled")` | The audit record has `action`, not `event` |
+| US1.4 | `domain_event_ledger_test.go` | `It("returns 204 and reports exactly one failed write without losing the audit record")` | No failure is counted or logged, and the audit record has `action`, not `event` |
+| US1.5 | `domain_event_ledger_test.go` | `It("stores the deleted grant snapshot when refresh cleanup returns an HTTP error")` | Cleanup failure omits the full deleted grant snapshot |
+| US2.1 | `domain_event_ledger_test.go` | `It("deletes only the expired event without a deletion log or counter")` | No events are stored; after onboarding but before retention, the expired row remains |
 
 The original five scenarios passed through `just test-e2e-docker`. All six ledger scenarios,
 including US1.5, passed the focused PostgreSQL-backed Ginkgo run on 2026-11-19.
+Since `20261210-160625-embedded-postgres-test-servers`, the six scenarios have no `docker` label and run in `just test-e2e-backend`.
 The SC-004 test at `domain_event_ledger_performance_test.go:94` previously passed through
 `GOMAXPROCS=14 just test-e2e-performance`, with unchanged assertions; its complete environment
 and latency record is published in PR #467.
@@ -370,7 +371,7 @@ status, the log buffer, and the metric reader.
   A nil slice reaches `user_sessions.scope` as SQL `NULL`, which the `NOT NULL` column rejects.
 - New fixture: a configuration variant with `domain_events.enabled: true`.
 - US1.4 needs a ledger write that fails. The memory adapter cannot fail, and `storage.Adapter` is
-  a concrete type, so the test runs in the container E2E suite against PostgreSQL. The E2E
+  a concrete type, so the test runs in the backend E2E suite against PostgreSQL. The E2E
   database user `testuser` is a superuser, so revoking a privilege has no effect. The test
   creates a `BEFORE INSERT` trigger on `domain_events` whose function raises an exception, and
   drops the trigger and the function in `AfterEach`. No test-only production API is added. The
@@ -395,7 +396,7 @@ status, the log buffer, and the metric reader.
 - All six scenarios use production bootstrap against PostgreSQL and inspect committed rows with
   explicit-column SQL in test helpers; no production reader port is introduced for assertions.
 - US1.3 and US1.4 assert log output through the existing buffer-logger bootstrap path.
-- These scenarios run in `just test-e2e-docker`. Same-package repository tests cover the memory adapter.
+- These scenarios run in `just test-e2e-backend`. Same-package repository tests cover the memory adapter.
   Handler tests use test-local append capture. Consent tests use local doubles, and integration tests cover the production handler chain.
 
 **Helper Utilities**:
@@ -427,7 +428,7 @@ Not applicable. No UI change.
 - `tests/integration/grant_lifecycle_audit_test.go`: `TestGrantLifecycleAudit_RevocationDomainEventPipeline` uses the production context, principal-policy, fan-out, and ledger handlers.
   The appender asserts that the grant is absent before append. The test compares operational and stored snapshots for successful and failed cleanup.
 - `tests/integration/migrations/`: migration `049` apply, rollback, repeat; assert all three secondary index definitions from `data-model.md`, including the agent JSONB expression and history sort keys. Verify principal/agent equality filtering and deterministic ordering for tied occurrence times, with absent-principal and absent-agent fixtures remaining valid.
-- `tests/integration/storage/infra/domain_event_test.go`: PostgreSQL adapter against testcontainers, inspected with explicit-column SQL: `Append` with a committed transaction in context (research R4), JSONB round trip, concurrent retention deletes, both `CHECK` constraints, nil attributes stored as `{}`, and `Timeout` errors for an expired context deadline (Principle IX). For T029, a test transaction locks the first 1,000 of 2,500 expired rows with `SELECT id ... FOR UPDATE`. The test starts `DeleteRecordedBefore` in a goroutine. It polls `pg_stat_activity` with `pg_blocking_pids` until that delete waits on the test transaction. The test transaction deletes the locked IDs and commits. The adapter call then returns zero, with 1,500 expired rows and all newer rows still present (SC-005). T029 specifies the SQL, bounded waits, and transaction/goroutine cleanup.
+- `tests/integration/storage/infra/domain_event_test.go`: PostgreSQL adapter against embedded PostgreSQL, inspected with explicit-column SQL: `Append` with a committed transaction in context (research R4), JSONB round trip, concurrent retention deletes, both `CHECK` constraints, nil attributes stored as `{}`, and `Timeout` errors for an expired context deadline (Principle IX). For T029, a test transaction locks the first 1,000 of 2,500 expired rows with `SELECT id ... FOR UPDATE`. The test starts `DeleteRecordedBefore` in a goroutine. It polls `pg_stat_activity` with `pg_blocking_pids` until that delete waits on the test transaction. The test transaction deletes the locked IDs and commits. The adapter call then returns zero, with 1,500 expired rows and all newer rows still present (SC-005). T029 specifies the SQL, bounded waits, and transaction/goroutine cleanup.
   T029 also appends fixed occurrence times ending in `.123456789` and `.999999999`, including a non-UTC offset.
   Read `occurred_at` and `recorded_at` with explicit-column SQL. Compare `occurred_at` by instant to
   `input.OccurredAt.UTC().Truncate(time.Microsecond)`, never a tolerance or `Round`; verify the caller's
@@ -443,7 +444,10 @@ Not applicable. No UI change.
 ### SC-004 Measurement Protocol
 
 `tests/e2e/domain_event_ledger_performance_test.go`, `Label("performance")`, run with
-`just test-e2e-performance`. It needs Docker and is not part of the default suites.
+`just test-e2e-performance`. It is not part of the default suites.
+The test starts a PostgreSQL server of its own through `bootstrap.NewDedicatedPostgresFixture`.
+This server is embedded PostgreSQL with default server settings, under `20261210-160625-embedded-postgres-test-servers`. It needs no Docker.
+Do not run the measurement on the E2E suite server. That server sets `fsync=off`, `synchronous_commit=off`, and `full_page_writes=off`, which removes most of the commit cost that SC-004 measures.
 
 T084 authors this test in Phase 2f before foundation implementation, using T017's scaffold and
 explicit values for all five configuration settings. The enabled-block row assertions must fail
@@ -455,19 +459,20 @@ after integration; it does not introduce or weaken the test's assertions.
 Record these values in the PR description alongside the latency results:
 
 - Host or CI runner identity, CPU model and architecture, available CPU count, and memory.
-- Host OS, Go version, `GOMAXPROCS`, and Docker version.
-- Docker VM and PostgreSQL container CPU and memory limits, or an explicit statement that no limits apply.
-- PostgreSQL server version, container image tag and digest, storage type, and non-default server configuration, excluding credentials.
+- Host OS, Go version, and `GOMAXPROCS`.
+- CPU and memory limits of the test process and its PostgreSQL child process, for example container or cgroup limits of the runner, or an explicit statement that no limits apply.
+- PostgreSQL server version, the `github.com/fergusstrange/embedded-postgres/v2` module version from `go.mod`, storage type, and non-default server configuration, excluding credentials.
 - Broker/database placement and connection path, pool configuration, and all five domain-event configuration values for each broker.
 
-Run both brokers and the PostgreSQL container on the same host, as step 1 specifies.
+Run both brokers and the PostgreSQL server on the same host, as step 1 specifies.
 Keep resource limits and configuration unchanged across enabled and disabled blocks, except for the enable flag.
 Run no unrelated test or benchmark workload on that host during measurement.
 The 5 ms gate applies to this documented environment, not to every deployment.
+Results recorded before `20261210-160625-embedded-postgres-test-servers` used the PostgreSQL container image. Do not compare them directly with results from embedded PostgreSQL.
 Results without the environment record do not establish SC-004 acceptance.
 Keep the complete result of each acceptance run with its environment record, including failed runs.
 
-1. Start one PostgreSQL container with the production migrations. Start two brokers through the
+1. Start one dedicated PostgreSQL server with the production migrations. Start two brokers through the
    production bootstrap against it, in the same process: one with `domain_events.enabled: false`
    and one with `true`. Both use the same pool settings and no telemetry export.
 2. For each broker, 100 warm-up cycles, then 1,000 measured cycles. Each cycle creates a grant
