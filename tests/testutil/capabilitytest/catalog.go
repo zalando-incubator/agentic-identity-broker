@@ -156,9 +156,11 @@ func (c *Catalog) CountPermissionSetsReferencingCapability(_ context.Context, ca
 	return count, nil
 }
 
-// Seed writes one capability group per set not yet seeded, keeping the catalog's IDs.
+// Seed writes one capability group per set not yet seeded, keeping the catalog's IDs. A set
+// whose group was not created stays pending, so a later Seed retries it.
 func (c *Catalog) Seed(ctx context.Context, groups ports.CapabilityGroupRepository) error {
 	c.mu.Lock()
+	var pendingSets []id.PermissionSetID
 	var pending []*storage.CapabilityGroup
 	for _, setID := range c.order {
 		if c.seeded[setID] {
@@ -169,11 +171,17 @@ func (c *Catalog) Seed(ctx context.Context, groups ports.CapabilityGroupReposito
 			group.Capabilities = append(group.Capabilities, c.defs[capabilityID].Copy())
 		}
 		c.seeded[setID] = true
+		pendingSets = append(pendingSets, setID)
 		pending = append(pending, group)
 	}
 	c.mu.Unlock()
-	for _, group := range pending {
+	for i, group := range pending {
 		if err := groups.Create(ctx, group); err != nil {
+			c.mu.Lock()
+			for _, setID := range pendingSets[i:] {
+				delete(c.seeded, setID)
+			}
+			c.mu.Unlock()
 			return err
 		}
 	}

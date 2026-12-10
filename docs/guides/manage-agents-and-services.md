@@ -977,8 +977,9 @@ curl -X POST http://localhost:14000/api/permission-sets \
 The response contains the permission-set `id` (a UUID), `created_at`, and `updated_at`. Each
 `capabilities` entry also carries the capability's `canonical_id`. An agent references the set's
 `id` or canonical ID. On each service, the set's scopes are the union of its capabilities'
-scopes. A change to `capabilities` applies to the next token exchange for grants that reference
-the set.
+scopes. A change to `capabilities` applies to token exchanges for grants that reference the
+set. Each broker replica caches permission sets for up to 60 seconds, so a replica other than the
+one that served the update can use the previous entries for that long.
 
 `PUT /api/permission-sets/{permission-set-id}` returns **409 `conflict`** when the change would
 make an agent that declares the set invalid:
