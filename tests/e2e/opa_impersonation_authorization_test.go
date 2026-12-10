@@ -147,7 +147,7 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 		})
 
 		// Scenario 2.6 from specs/20261120-153502-opa-impersonation-authorization/spec.md (User Story 2)
-		It("should authorize using current Admin-managed target labels without exporting them", func() {
+		It("should authorize using current Admin-managed target labels without exporting them", example("impersonation.opa.target-labels"), func() {
 			tp, recorder := bootstrap.NewInMemoryTracerProvider()
 			DeferCleanup(func() { _ = tp.Shutdown(context.Background()) })
 			j.publish(opaBundleName, "r1", map[string]any{}, "agent_labels.rego")

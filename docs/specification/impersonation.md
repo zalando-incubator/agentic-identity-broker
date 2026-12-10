@@ -502,6 +502,15 @@ The policy input has two parts: `example:impersonation.opa.policy-input`
   `request` holds `grant_type`, `scope`, `resource`, and `agent_id`. `agent` holds the UUID, the
   canonical ID, and the External ID of the Target Agent.
 
+`agent` also holds the labels that the Target Agent has at the time of the request, as
+`input.context.agent.labels`. It does not hold the annotations. Suppose the policy allows the
+request only when the label `application` is `inventory-api`. The request passes while an
+administrator has set that label on the agent. With another value or without the label the answer
+is [`403`](assert:impersonation.opa.target-labels "response.status where response.status != 200 && request.path == '/oauth2/token'") Forbidden with
+[`access_denied`](assert:impersonation.opa.target-labels "response.body.error where response.status != 200 && request.path == '/oauth2/token'"),
+also when the three credentials, a form field, and a header all claim the label. The labels do
+not appear in the issued token. `example:impersonation.opa.target-labels`
+
 A CEL predicate reads the same claim values. A claim with another JSON type than the policy
 expects, for example the string `"3"` instead of the number `3`, does not match, and the answer is
 [`access_denied`](assert:impersonation.opa.policy-input "response.body.error where response.status == 403").
