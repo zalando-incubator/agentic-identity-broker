@@ -29,7 +29,8 @@ Established Client ID, because the history row of the intermediate client lies a
 epoch (US1.8). A session that already used the new client ID before the change stays usable (US1.7).
 
 Sessions whose Established Client ID already differs from the stored client ID when the feature is
-deployed are invalid from deployment on (research §6).
+deployed have `client_id_invalidated_at` set by migration `054`, so their deployment-time
+invalidation is durable even if the client ID later changes to that value (research §6).
 
 ## 2. Use of a session (token release and refresh)
 
@@ -40,18 +41,20 @@ The broker evaluates the steps in order. The first step that applies decides.
 | 1 | No session | Existing `session_missing` behavior |
 | 2 | Session is client-ID invalidated: derived (superseded) or persisted | `client_id_invalidated`. No decryption, no provider request. |
 | 3 | Service is `filesystem` and `ReadClientID` fails (missing binding, not found, permission denied, empty, too large, not regular, read failed) | Existing `credential_source_unavailable` server error without `error_uri`. Nothing is written (US2.3). |
-| 4 | Service is `filesystem` and the file value differs from the Established Client ID, or none is recorded | Persist `client_id_invalidated_at` on this session under the session lock if the callback generation is unchanged. Then `client_id_invalidated`. |
-| 5 | Otherwise | Existing behavior: release a valid token, or refresh. At refresh, an `identity_mismatch` or `identity_missing` result persists the invalidation as in step 4. |
+| 4 | Service is `filesystem` and the file value differs from the Established Client ID, or none is recorded | Persist `client_id_invalidated_at` on this session under the session lock if the callback generation is unchanged; if a newer callback generation committed before the lock, leave the new session untouched and return `client_id_invalidated` for this request without retrying. |
+| 5 | Otherwise | Existing behavior: release a valid token, or refresh. At refresh, an `identity_mismatch` or `identity_missing` result persists the invalidation as in step 4 only when the comparison used a provider read taken after the session lock or the locked row's callback generation matches the refresh start. |
 
-Step 3 reads only the client-ID file. The refresh path keeps its existing `ReadPair` call.
-Background refresh, on-demand refresh, `POST /api/third-party/sessions/{service-id}/refresh`, and
-the session sweep all use these steps. Background refresh and the sweep skip a session that is
-already invalidated at step 2 and count no failure.
+Steps 3 and 4 use the service credential source resolved at the start of the request. Step 3 reads
+only the client-ID file. The refresh path keeps its existing `ReadPair` call. Background refresh,
+on-demand refresh, `POST /api/third-party/{serviceId}/session/refresh`, and the session sweep all
+use these steps. Forced refresh joins `ErrClientIDInvalidated` with `ErrRefreshNotAvailable` and
+returns `409 refresh_unavailable` with no provider request. Background refresh and the sweep skip a
+session that is already invalidated at step 2 and count no failure.
 
 When a request receives a session from a refresh that another request started, and the request's
 own service entity has a greater Client Identity Epoch than the one that the refresh's read saw, the
 request reads the session again and repeats step 2 before it decrypts anything. A token that such a
-refresh obtained is therefore never released after the Admin response.
+refresh obtained is therefore never released to requests that start after the Admin update response.
 
 ## 3. Third-party token exchange response (FR-009)
 
@@ -63,9 +66,14 @@ Cache-Control: no-store
 {
   "error": "invalid_grant",
   "error_description": "User session is unavailable. Please re-authenticate.",
-  "error_uri": "<public URL>/api/third-party/<service-id>/oauth2/authorize?redirect_uri=<url-encoded public URL>/sessions"
+  "error_uri": "<public URL>/api/third-party/<service-id>/oauth2/authorize?redirect_uri=<url-encoded public URL>/sessions/<service-identifier>",
+  "scope": "<public URL>/sessions/<service-identifier>"
 }
 ```
+
+`<service-identifier>` is the service's current canonical ID when set, otherwise its UUID
+(`adrs/044-service-specific-session-recovery-url.md`,
+`adrs/20261106-141214-service-session-recovery-return.md`).
 
 | Diagnostic field | Value |
 |---|---|
@@ -99,6 +107,7 @@ as ADR 041 already defines, now for every service kind. Terminate deletes the se
 ## 6. Data that never leaves the broker (SR-003)
 
 Responses, logs, spans, and metrics never contain token values, client secrets, credential file
-paths, or file contents. Client IDs appear only where the existing Admin API already returns them.
-Neither the Established Client ID, the Client Identity Epoch, the change history, nor
+paths, or file contents. Client IDs appear only where the existing Admin API and its existing
+`oauth2 service updated` log already record them. In token-request paths and every signal added by
+this feature, neither the Established Client ID, the Client Identity Epoch, the change history, nor
 `client_id_invalidated_at` appears in any API response, log, span, or metric.

@@ -8,7 +8,7 @@ expected result. Behavior details are in the contracts. This guide does not repe
 ## Prerequisites
 
 - Go toolchain from `go.mod`, `just`, and `ginkgo` (`just install-tools`).
-- Docker or Podman for the PostgreSQL steps 4 and 6.
+- Docker or Podman for the PostgreSQL-backed steps 3, 4, 5, and 6.
 - The pre-installed Playwright Chromium for step 5.
 
 ## 1. Static checks
@@ -22,11 +22,11 @@ Expected: no format, vet, lint, or `telemetrylint` finding.
 ## 2. Domain and adapter unit tests
 
 ```bash
-go test -count=1 ./internal/domain/storage/... ./internal/domain/model/... ./internal/domain/thirdparty/... ./internal/domain/oauth2session/... ./internal/domain/tokenexchange/... ./internal/domain/consent/... ./internal/adapters/storage/memory/...
+go test -count=1 ./internal/domain/storage/... ./internal/domain/model/... ./internal/domain/thirdparty/... ./internal/domain/oauth2session/... ./internal/domain/tokenexchange/... ./internal/domain/consent/...
 ```
 
 Expected: pass. The tables cover `EffectiveClientIDChange` (contract §1), the use steps
-(contract §2), the extended `RequiresReauthentication` and `CanRefresh`, the memory merge rule, and
+(contract §2), the extended `RequiresReauthentication` and `CanRefresh`, and
 the `client_id_invalidated` → `credential_identity_changed` mapping.
 
 ## 3. Backend E2E acceptance (US1.1–US1.8, US2.1–US2.5, US3.1, US3.2, US3.4, US3.5)
@@ -63,9 +63,13 @@ persisted and derived invalidation into `refresh_token_expires_at`. The storage 
 just test-e2e-frontend
 ```
 
+To capture the screenshot locally (see `tests/e2e/frontend/AGENTS.md`), run with
+`E2E_CAPTURE_SCREENSHOTS=true` and one worker.
+
 Expected: the client-ID invalidation spec passes. It shows the "Login required" badge and the Login
-action, and Login starts provider authorization for the service. It writes
-`tests/e2e/screenshots/sessions_client_id_invalidated_login_required.png`.
+action, and Login starts provider authorization for the service. With screenshot capture enabled, it
+writes `tests/e2e/frontend/coverage/screenshots/sessions_client_id_invalidated_login_required.png`
+(published to `tests/e2e/screenshots/` by `.github/workflows/screenshots.yml`).
 
 ## 6. Full gate before the pull request
 

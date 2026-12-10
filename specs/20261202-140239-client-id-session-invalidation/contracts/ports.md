@@ -22,7 +22,7 @@ UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAut
 - `Get`, `List`, and every other provider read return `ClientIdentityEpoch`.
 - Errors are the same as `Update`: NotFound, Conflict (version, issuer, resource, DCR identity),
   Validation, Connection, Timeout.
-- PostgreSQL and memory share one private implementation with `Update` (Principle IX).
+- PostgreSQL shares one private implementation with `Update` (Principle IX).
 - Every test double that implements the port gains the method. The E2E observing repository in
   `tests/e2e/bootstrap/test_server.go` forwards it.
 
@@ -48,7 +48,7 @@ No signature change. Contract text added to each interface:
 
 ## 3. `thirdparty.ThirdpartyOAuth2ProviderService.Update`
 
-After every existing validation, CIMD derivation, key-readiness check, and secret encryption:
+After every existing validation, CIMD derivation, key-readiness check, secret encryption, and the existing `expectedVersion == nil` fallback (`internal/domain/thirdparty/service.go`):
 
 1. `basis` is the persisted entity that the update was built from (`persisted`, or
    `persistedDiscovery` for a discovered update).
@@ -59,8 +59,6 @@ After every existing validation, CIMD derivation, key-readiness check, and secre
    Otherwise → `repo.Update(ctx, entity, expectedVersion)`.
 5. Error handling and audit records are unchanged.
 
-`ServiceAccountService` keeps calling `repo.Update`. It never changes the client ID.
-
 ## 4. `oauth2session.OAuth2SessionService`
 
 | Member | Change |
@@ -70,9 +68,10 @@ After every existing validation, CIMD derivation, key-readiness check, and secre
 | `HandleCallback` / `createSession` | Record `ClientIdentityEpoch` from the entity used for the code exchange. A reconnect clears `ClientIDInvalidatedAt` with the new callback generation. |
 | `GetValidAccessTokenForService(ctx, principal, service *model.ThirdpartyOAuth2ProviderEntity) (*storage.UserSession, string, error)` | **New**. Applies [session-invalidation.md](session-invalidation.md) §2 before decryption, including the stale-flight re-read. |
 | `GetValidAccessToken(ctx, principal, serviceID)` | Reads the entity through `providerService.GetForTokenAcquisition` and delegates. Kept for `GetSessionWithValidToken`. Token exchange no longer calls it. |
-| `refreshLockedSession` | Returns early for an invalidated session: `nil` error for background and sweep triggers, `client_id_invalidated` otherwise. Persists `ClientIDInvalidatedAt` on `identity_mismatch` or `identity_missing` from refresh. |
+| `refreshLockedSession` | Returns early for an invalidated session: `nil` error for background and sweep triggers, `client_id_invalidated` otherwise. Persists `ClientIDInvalidatedAt` on `identity_mismatch` or `identity_missing` from refresh only when the comparison used a provider read taken after the session lock or the locked row's callback generation matches the refresh start. |
 | `checkUnrefreshableSweepCandidate` | Skips an invalidated session. |
-| `ForceRefreshSession` | Returns `client_id_invalidated` for an invalidated session (no provider request). |
+| `ForceRefreshSession` | Returns `ErrClientIDInvalidated` joined with `ErrRefreshNotAvailable` (and `ErrReauthenticationRequired`) for an invalidated session (no provider request), so `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable`. |
+| `usabilityFromError` | Maps `DetailClientIDInvalidated` to `UsabilityUnusableDefinitive` so `ServiceSessionSnapshot` treats invalidated sessions as definitively unusable in authorization, impersonation, and consent detail. |
 
 New in `internal/domain/oauth2session/errors.go`:
 
@@ -86,6 +85,10 @@ var ErrClientIDInvalidated = errors.New("session client ID invalidated")
 DetailClientIDInvalidated ErrorDetail = "client_id_invalidated" // kind: session
 ```
 
+Every `DetailClientIDInvalidated` error joins `ErrClientIDInvalidated`, `ErrReauthenticationRequired`,
+and `ErrRefreshNotAvailable` (the last matches the existing `409 refresh_unavailable` mapping in
+`internal/adapters/http/oauth2_sessions/handler.go`).
+
 ## 5. `storage` (domain)
 
 ```go
@@ -93,7 +96,6 @@ DetailClientIDInvalidated ErrorDetail = "client_id_invalidated" // kind: session
 type ServiceClientIdentity struct {
     CredentialSource             model.CredentialSource
     ClientID                     id.ClientID
-    CredentialSourceTransitioned bool
     ClientIdentityEpoch          int64
 }
 
@@ -101,8 +103,8 @@ func ClientIdentitySuperseded(established *id.ClientID, sessionEpoch int64,
     service ServiceClientIdentity, changes []model.ClientIdentityChange) bool
 ```
 
-The memory adapter calls it. The PostgreSQL adapter projects it into SQL ([data-model §3](../data-model.md#3-derived-rule-client-identity-superseded)).
-A parity test checks both against one table.
+The PostgreSQL adapter projects it into SQL ([data-model §3](../data-model.md#3-derived-rule-client-identity-superseded)), and domain unit tests use focused port fakes.
+A parity test checks the Go function and the SQL expression against one table.
 
 ## 6. `tokenexchange`
 
@@ -114,6 +116,4 @@ A parity test checks both against one table.
 ## 7. Wiring
 
 No builder change. `UpdateWithClientIdentityChange` belongs to the provider repository that
-`internal/app/builder.go` already injects. The memory session repository already reads the bound
-provider repository. If that link is missing, the memory session repository fails closed: every read
-returns a storage error instead of a session without the computed fields.
+`internal/app/builder.go` already injects.

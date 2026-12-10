@@ -74,15 +74,17 @@ func ClientIdentitySuperseded(established *id.ClientID, sessionEpoch int64,
     service ServiceClientIdentity, changes []model.ClientIdentityChange) bool
 ```
 
-`ServiceClientIdentity` carries the service's `CredentialSource`, stored `ClientID`,
-`CredentialSourceTransitioned`, and `ClientIdentityEpoch`. The function returns `true` when any rule
-holds:
+`ServiceClientIdentity` carries the service's `CredentialSource`, stored `ClientID`, and
+`ClientIdentityEpoch`. The function returns `true` when either rule holds:
 
 | Rule | Condition |
 |---|---|
 | (a) | source is `stored`, `established != nil`, and `*established != service.ClientID` |
-| (b) | source is `stored`, `established == nil`, and `service.CredentialSourceTransitioned` |
-| (c) | some change has `Epoch > sessionEpoch` and a `ClientID` that differs from `established` (`nil` differs from every value) |
+| (b) | some change has `Epoch > sessionEpoch` and a `ClientID` that differs from `established` (`nil` differs from every value) |
+
+Legacy sessions without an Established Client ID on a previously transitioned stored service are not
+superseded at release until an Admin client-ID change writes a history row (they continue to be
+refused at code exchange and refresh as today under ADR 041).
 
 PostgreSQL projection, used in the session column list and the usability predicates (`s` is
 `user_sessions`):
@@ -94,8 +96,6 @@ EXISTS (
     AND (
       (svc.credential_source = 'stored' AND s.upstream_client_id IS NOT NULL
         AND svc.client_id IS DISTINCT FROM s.upstream_client_id)
-      OR (svc.credential_source = 'stored' AND s.upstream_client_id IS NULL
-        AND svc.credential_source_transitioned)
       OR EXISTS (
         SELECT 1 FROM service_client_identity_changes h
         WHERE h.service_id = s.service_id
@@ -105,17 +105,23 @@ EXISTS (
 
 The Go function and the SQL expression must agree on one shared table of cases (parity test).
 
-### Worked cases (service changes A→B at epoch 1, then B→A at epoch 2)
+### Worked cases (service transitions to stored B at epoch 1, then changes B→A at epoch 2)
 
-| Session | Established | Session epoch | Superseded after epoch 1 | Superseded after epoch 2 |
+Consider a service that starts at epoch 0 (with A sessions established before epoch 1, and S2
+established with B under a `filesystem` source before an Admin `filesystem → stored` transition to B
+at epoch 1, or S1 on stored A before A→B at epoch 1), followed by B→A at epoch 2:
+
+| Session | Established | Session epoch | Superseded after epoch 1 (→ B) | Superseded after epoch 2 (B → A) |
 |---|---|---|---|---|
-| S1 | A | 0 | yes (a) | yes (c: B at 1) |
-| S2 | B | 0 (on B before the change) | no | yes (a) |
+| S1 | A | 0 | yes (a) | yes (b: B at 1) |
+| S2 | B (from filesystem before `filesystem → stored` to B) | 0 | no | yes (a) |
 | S3 | B | 1 (reconnected) | no | yes (a) |
-| S4 | none, stored, not transitioned | 0 | yes (c) | yes (c) |
+| S4 | none, stored | 0 | yes (b) | yes (b) |
 | S5 | A | 2 (reconnected after revert) | — | no |
 
-S2 is US1.7. S1 after epoch 2 is US1.8.
+S2 is US1.7. S1 after epoch 2 is US1.8. A pre-feature stored-service session whose Established Client
+ID already differed from `svc.client_id` at deployment receives `client_id_invalidated_at = now()` in
+migration `054` UP (§5), so it stays invalidated even if the client ID later changes to its value.
 
 ### Usability states
 
@@ -139,8 +145,9 @@ stateDiagram-v2
 
 `RefreshRejected`, `AccessExpired`, and `ClientIDInvalidated` all report
 `requires_reauthentication: true`. The states are not exclusive. `ClientIDInvalidated` has priority
-in token-exchange diagnostics. Only a new callback generation leaves `ClientIDInvalidated`, because
-the history is append-only and the new generation gets the current epoch.
+in token-exchange diagnostics; the release path evaluates `ClientIDInvalidated()` before the
+existing `RefreshRejected` check. Only a new callback generation leaves `ClientIDInvalidated`,
+because the history is append-only and the new generation gets the current epoch.
 
 ### Invariants
 
@@ -151,8 +158,9 @@ the history is append-only and the new generation gets the current epoch.
 3. A new callback generation writes the new `UpstreamClientID`, the new epoch,
    `ClientIDInvalidatedAt = nil`, and `RefreshRejectedAt = nil` together.
 4. Every repository read fills `ClientIdentitySuperseded` and `ServiceClientIdentityEpoch`.
-5. No session operation locks a service or history row. PostgreSQL uses `FOR UPDATE OF user_sessions`
-   for the locked read.
+5. No locked session read or refresh locks a service or history row. PostgreSQL uses
+   `FOR UPDATE OF user_sessions` for the locked read; session inserts keep their existing
+   `FOR SHARE OF service` lock to serialize issuer and audience checks with provider updates.
 6. The release path checks `ClientIDInvalidated()` before `DecryptAccessToken` (SR-004).
 
 ## 4. Glossary
@@ -186,10 +194,20 @@ CREATE TABLE service_client_identity_changes (
 ALTER TABLE user_sessions
   ADD COLUMN client_identity_epoch BIGINT NULL,
   ADD COLUMN client_id_invalidated_at TIMESTAMPTZ NULL;
+
+UPDATE user_sessions s
+SET client_id_invalidated_at = now()
+FROM thirdparty_oauth2_services svc
+WHERE svc.id = s.service_id
+  AND svc.credential_source = 'stored'
+  AND s.upstream_client_id IS NOT NULL
+  AND svc.client_id IS DISTINCT FROM s.upstream_client_id
+  AND s.client_id_invalidated_at IS NULL;
 ```
 
-`ADD COLUMN ... DEFAULT 0` is metadata-only in PostgreSQL 11 and later. No backfill. No client ID is
-inferred (DB-002).
+`ADD COLUMN ... DEFAULT 0` is metadata-only in PostgreSQL 11 and later. The `UPDATE` marks only
+pre-existing mismatched sessions on stored services so deployment-time invalidation is durable even
+if the client ID later changes to that value (FR-010). No client ID is inferred (DB-002).
 
 **DOWN**
 
@@ -215,8 +233,6 @@ DOWN keeps rollback fail-closed (research §6). It is a bulk write. Run it in a 
 | Insert, upsert, `CreateIfAbsent` | Write the session's epoch and `client_id_invalidated_at` (`NULL` for a new connection). |
 | `WithLockedSession` | `FOR UPDATE OF user_sessions`. Writes the two persisted columns under invariant 2. |
 | `usableSessionPredicate`, `listExpiringSessions*Query`, `countSessionsByExpiryQuery` (`refresh_usable`), summary projection | Add `client_id_invalidated_at IS NULL AND NOT (<superseded expression>)`. |
-| Memory provider repository | Epoch field, history slice per service, and `UpdateWithClientIdentityChange` under its lock. A read-only snapshot method returns `ServiceClientIdentity` and the changes after an epoch. |
-| Memory session repository | Fill the computed fields on every read from the bound provider's snapshot, read under `provider.mu.RLock` as the issuer guard does. Apply the same predicates and merge rule. |
 
 ## 6. Validation rules from requirements
 
@@ -225,7 +241,7 @@ DOWN keeps rollback fail-closed (research §6). It is a bulk write. Run it in a 
 | An Admin update that changes the effective stored client ID writes one epoch increment and one history row, in its transaction | FR-002, FR-003 |
 | A rejected update (validation, `409`, `412`) writes neither | FR-004, US1.6 |
 | A stored-to-filesystem transition writes neither | FR-003 |
-| Rules (a)–(c) decide which sessions are superseded; sessions already on the new client stay usable | FR-002, US1.4, US1.7, US1.8 |
+| Rules (a)–(b) decide which sessions are superseded; sessions already on the new client stay usable | FR-002, US1.4, US1.7, US1.8 |
 | A filesystem release or refresh with a different or absent Established Client ID persists the invalidation on that session only | FR-005, US2.5 |
 | A failed client-ID file read invalidates nothing and releases nothing | FR-006, SR-002 |
 | Sessions of other services, grants, permission sets, and agents are never written or affected | FR-014 |

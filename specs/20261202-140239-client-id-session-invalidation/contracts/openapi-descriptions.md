@@ -2,10 +2,17 @@
 
 **Feature**: [../spec.md](../spec.md) | **Status**: Draft, needs maintainer confirmation (Principles IV, X)
 
-No schema, status code, parameter, or example shape changes. Only descriptions and the patch
-versions change.
+No schema, status code, parameter, or response shape changes. Only descriptions and the patch
+versions change. Patch versions apply rather than major bumps: unlike End-User 2.0.0
+(`ARCHITECTURE.md:1283`, which changed human-category local impersonation and replaced `403
+access_denied` while leaving third-party token exchange on its established contract), third-party
+token exchange already returns `400 invalid_grant` with the service-specific recovery `error_uri`
+and `scope` for unusable sessions (`adrs/046-observed-refresh-token-rejection.md`), so adding
+client-ID invalidation as another cause stays within the documented recovery purpose
+(`ARCHITECTURE.md:1281,1285`). Admin `PUT /api/services/{service-id}` keeps its existing request,
+response, and conflict contract while documenting its operational effect on third-party sessions.
 
-## 1. End-User API (`api/enduser/openapi.yaml`, 2.0.0 → 2.0.1)
+## 1. End-User API (`api/enduser/openapi.yaml`, 2.2.0 → 2.2.1)
 
 `components.schemas.UserSessionSummary.properties.requires_reauthentication.description`:
 
@@ -21,7 +28,7 @@ description: |
   this state.
 ```
 
-## 2. Admin API (`api/admin/openapi.yaml`, 3.1.0 → 3.1.1)
+## 2. Admin API (`api/admin/openapi.yaml`, 3.2.0 → 3.2.1)
 
 Append to the `PUT /api/services/{service-id}` description:
 

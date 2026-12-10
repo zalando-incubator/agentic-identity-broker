@@ -38,6 +38,7 @@ runs inside the existing session-read storage spans. No span gets a new attribut
 - A buffered JSON logger, span recorder, and metric reader in the E2E scenarios US1.1, US2.1, and US2.3
   assert the records and values above.
 - Absence assertions in the same scenarios: no access token, refresh token, client secret, credential
-  file path, file content, or Established Client ID in logs, span attributes, or metric attributes
-  (SR-003).
+  file path, or file content in any signal, and no Established Client ID in token-request logs,
+  span attributes, metric attributes, or any signal added by this feature (the existing Admin
+  `oauth2 service updated` log continues to record the configured `client_id`) (SR-003).
 - `just telemetry-doc` runs after the Go change. Commit `docs/reference/telemetry.md` if it changes.
