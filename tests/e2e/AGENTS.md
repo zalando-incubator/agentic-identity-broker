@@ -207,9 +207,17 @@ Backend functional recipes build the frontend first. Before a direct Ginkgo run 
 SC-001 reports successes plus p95, maximum, and minimum duration.
 Record its verbose `SC-001: <ok>/100 succeeded; p95=<duration> max=<duration> min=<duration>` result in PR #464.
 SC-004 compares enabled and disabled revocation latency and verifies committed rows for every block.
-Follow `specs/20261118-125900-domain-event-ledger/plan.md` — SC-004 Measurement Protocol.
-Record the required environment, both p99 values, their difference, and both medians in the ledger PR description.
-Include failed runs.
+Do not run it on the E2E suite server, which sets `fsync=off`, `synchronous_commit=off`, and `full_page_writes=off`.
+Follow the cycle, block, row-assertion, and 5 ms gate steps in `specs/20261118-125900-domain-event-ledger/plan.md` — SC-004 Measurement Protocol, with this current environment record for the dedicated embedded PostgreSQL server:
+
+- Host or CI runner identity, CPU model and architecture, available CPU count, and memory.
+- Host OS, Go version, and `GOMAXPROCS`.
+- CPU and memory limits of the test process and its PostgreSQL child process (for example container or cgroup limits of the runner), or an explicit statement that no limits apply.
+- PostgreSQL server version, the `github.com/fergusstrange/embedded-postgres/v2` module version from `go.mod`, storage type, and non-default server configuration (durable defaults apply), excluding credentials.
+- Broker/database placement and connection path, pool configuration, and all five domain-event configuration values for each broker.
+
+Record this environment, both p99 values, their difference, and both medians in the PR description, including failed runs.
+Do not compare embedded-PostgreSQL runs directly with pre-`20261210-160625-embedded-postgres-test-servers` container runs.
 Functional recipes exclude both machine-sensitive measurements.
 
 ### Parallelism expectations

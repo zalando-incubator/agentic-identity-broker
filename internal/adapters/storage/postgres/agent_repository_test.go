@@ -236,7 +236,7 @@ func TestAgentRepository_UndecodableStoredValue(t *testing.T) {
 	}
 }
 
-// setupAgentTestDB creates an isolated migrated test database backed by the shared PostgreSQL container.
+// setupAgentTestDB creates an isolated migrated test database backed by the shared PostgreSQL server.
 func setupAgentTestDB(t *testing.T) (*Adapter, func()) {
 	t.Helper()
 	return setupMigratedAdapter(t)
