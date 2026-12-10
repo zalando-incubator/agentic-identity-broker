@@ -26,14 +26,36 @@ const (
 // classifySDKError returns ErrorKindContextMismatch or ErrorKindIntegrityViolation when err is
 // an SDK failure of that class, and an empty kind for every other error.
 func classifySDKError(err error) encryption.ErrorKind {
-	if exception, ok := errors.AsType[mpltypes.AwsCryptographicMaterialProvidersException](err); ok &&
-		exception.Message == sdkContextMismatchMessage {
+	if hasSDKContextMismatch(err) {
 		return encryption.ErrorKindContextMismatch
 	}
 	if hasSDKAuthenticationFailure(err) {
 		return encryption.ErrorKindIntegrityViolation
 	}
 	return ""
+}
+
+// hasSDKContextMismatch reports whether err is a Material Providers context-mismatch exception
+// or a BranchKeyIdSupplier subject-validation failure inside an OpaqueError or collection.
+// Neither mpltypes.OpaqueError nor mpltypes.CollectionOfErrors implements Unwrap.
+func hasSDKContextMismatch(err error) bool {
+	if exception, ok := errors.AsType[mpltypes.AwsCryptographicMaterialProvidersException](err); ok &&
+		exception.Message == sdkContextMismatchMessage {
+		return true
+	}
+	if opaque, ok := errors.AsType[mpltypes.OpaqueError](err); ok {
+		if inner, ok := opaque.ErrObject.(error); ok && errors.Is(inner, errInvalidBranchKeySubject) {
+			return true
+		}
+	}
+	if collection, ok := errors.AsType[mpltypes.CollectionOfErrors](err); ok {
+		for _, listed := range collection.ListOfErrors {
+			if hasSDKContextMismatch(listed) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // hasSDKAuthenticationFailure reports whether err, or an error in an SDK collection of errors,
