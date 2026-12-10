@@ -170,7 +170,6 @@ var _ = Describe("Service icons", func() {
 	JustBeforeEach(func() {
 		var err error
 		if usePostgres {
-			Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed())
 			postgres, err = bootstrap.NewPostgresFixture(context.Background())
 			Expect(err).NotTo(HaveOccurred())
 			config.Storage = ports.StorageConfig{
@@ -236,7 +235,7 @@ var _ = Describe("Service icons", func() {
 		BeforeEach(func() { usePostgres = true })
 
 		// US1.1 from specs/20261118-224349-configure-service-icons/spec.md (User Story 1).
-		It("should retain exact SVG source after a PostgreSQL-backed broker restart", Label("docker"), func() {
+		It("should retain exact SVG source after a PostgreSQL-backed broker restart", func() {
 			By("returning the exact document through Admin creation, detail and listing")
 			Expect(createdService["icon_svg"]).To(Equal(originalSVG))
 			beforeService, beforeETag := readService()

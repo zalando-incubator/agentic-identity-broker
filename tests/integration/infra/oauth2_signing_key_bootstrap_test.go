@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -36,9 +35,6 @@ import (
 func TestConcurrentLocalModeBootstrapUsesSingleSigningKeyAcrossReplicas(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
-	}
-	if !containerRuntimeAvailable() {
-		t.Skip("Skipping test: No container runtime available")
 	}
 
 	connStr, cleanupDatabase := setupMigratedPostgresDatabase(t)
@@ -123,9 +119,6 @@ func TestConcurrentLocalModeBootstrapUsesSingleSigningKeyAcrossReplicas(t *testi
 func TestLocalModeBootstrapIsolatedToTokenSigningDomain(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
-	}
-	if !containerRuntimeAvailable() {
-		t.Skip("Skipping test: No container runtime available")
 	}
 
 	connStr, cleanupDatabase := setupMigratedPostgresDatabase(t)
@@ -212,10 +205,6 @@ func TestPostgresCIMDBootstrapRequiresPersistedCIMDService(t *testing.T) {
 type buildResult struct {
 	app *app.App
 	err error
-}
-
-func containerRuntimeAvailable() bool {
-	return exec.Command("docker", "ps").Run() == nil
 }
 
 func setupMigratedPostgresDatabase(t *testing.T) (string, func()) {

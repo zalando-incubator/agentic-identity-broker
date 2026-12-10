@@ -3,121 +3,78 @@ package bootstrap
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
-	"time"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/tests/postgresimage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/postgrestest"
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/wait"
 )
 
+// PostgresFixture is a PostgreSQL database that one scenario owns and addresses by URL,
+// for example to run two brokers on one database or to change its schema.
 type PostgresFixture struct {
-	container     testcontainers.Container
 	ConnectionURL string
+	dbName        string
+	server        *postgrestest.Server
 }
 
-func CanAccessContainerRuntime() error {
-	if err := exec.Command("docker", "ps").Run(); err == nil {
-		return nil
-	}
-	return fmt.Errorf("docker is not accessible")
-}
-
-// DisableReaperForRemoteDocker turns off the testcontainers reaper when DOCKER_HOST names a remote
-// runtime, unless TESTCONTAINERS_RYUK_DISABLED is already set. testcontainers reads this setting
-// once per process, so every container-backed scenario calls this before it starts a container;
-// otherwise the reaper setting depends on which scenario the randomized order runs first.
-func DisableReaperForRemoteDocker() error {
-	if os.Getenv("DOCKER_HOST") == "" || os.Getenv("TESTCONTAINERS_RYUK_DISABLED") != "" {
-		return nil
-	}
-	if err := os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true"); err != nil {
-		return fmt.Errorf("set TESTCONTAINERS_RYUK_DISABLED: %w", err)
-	}
-	return nil
-}
-
+// NewPostgresFixture clones the migrated template into a database on the suite's PostgreSQL server.
 func NewPostgresFixture(ctx context.Context) (*PostgresFixture, error) {
-	if err := DisableReaperForRemoteDocker(); err != nil {
-		return nil, err
-	}
-
-	image, err := postgresimage.Reference()
+	dbName, connectionURL, err := cloneMigratedDatabase(ctx)
 	if err != nil {
 		return nil, err
 	}
-	request := testcontainers.ContainerRequest{
-		Image:        image,
-		ExposedPorts: []string{"5432/tcp"},
-		Env: map[string]string{
-			"POSTGRES_USER":     "testuser",
-			"POSTGRES_PASSWORD": "testpass",
-			"POSTGRES_DB":       "testdb",
-		},
-		WaitingFor: wait.ForLog("database system is ready to accept connections").
-			WithOccurrence(2).
-			WithStartupTimeout(120 * time.Second),
-	}
-	containerRequest := testcontainers.GenericContainerRequest{
-		ContainerRequest: request,
-		Started:          true,
-	}
-
-	container, err := testcontainers.GenericContainer(ctx, containerRequest)
-	if err != nil {
-		return nil, err
-	}
-	fixture := &PostgresFixture{container: container}
-	if err := fixture.initialize(ctx); err != nil {
-		_ = fixture.Close(ctx)
-		return nil, err
-	}
-	return fixture, nil
-}
-
-func (f *PostgresFixture) Close(ctx context.Context) error {
-	if f == nil || f.container == nil {
-		return nil
-	}
-	if err := f.container.Terminate(ctx); err != nil {
-		return err
-	}
-	f.container = nil
-	return nil
-}
-
-func (f *PostgresFixture) initialize(ctx context.Context) error {
-	host, err := f.container.Host(ctx)
-	if err != nil {
-		return err
-	}
-	port, err := f.container.MappedPort(ctx, "5432")
-	if err != nil {
-		return err
-	}
-	f.ConnectionURL = fmt.Sprintf("postgres://testuser:testpass@%s:%s/testdb?sslmode=disable", host, port.Port())
-
-	return f.MigrateTo(0)
+	return &PostgresFixture{ConnectionURL: connectionURL, dbName: dbName}, nil
 }
 
 // NewPostgresFixtureAtVersion provides an isolated historical schema for upgrade journeys.
 func NewPostgresFixtureAtVersion(ctx context.Context, version uint) (*PostgresFixture, error) {
-	fixture, err := NewPostgresFixture(ctx)
+	dbName, connectionURL, err := createEmptyDatabase(ctx)
 	if err != nil {
 		return nil, err
 	}
+	fixture := &PostgresFixture{ConnectionURL: connectionURL, dbName: dbName}
 	if err := fixture.MigrateTo(version); err != nil {
-		_ = fixture.Close(ctx)
-		return nil, err
+		return nil, errors.Join(err, fixture.Close(ctx))
 	}
 	return fixture, nil
+}
+
+// NewDedicatedPostgresFixture starts a PostgreSQL server of its own with default settings.
+// The suite server turns durability off, so a latency measurement that includes commits needs this.
+func NewDedicatedPostgresFixture() (*PostgresFixture, error) {
+	server, err := postgrestest.Start(nil)
+	if err != nil {
+		return nil, err
+	}
+	fixture := &PostgresFixture{ConnectionURL: server.ConnectionURL(postgrestest.AdminDatabase), server: server}
+	if err := fixture.MigrateTo(0); err != nil {
+		return nil, errors.Join(err, server.Stop())
+	}
+	return fixture, nil
+}
+
+// Close drops the fixture's database, or stops the fixture's dedicated server.
+func (f *PostgresFixture) Close(ctx context.Context) error {
+	if f == nil {
+		return nil
+	}
+	if f.server != nil {
+		err := f.server.Stop()
+		f.server = nil
+		return err
+	}
+	if f.dbName == "" {
+		return nil
+	}
+	err := dropClonedDatabase(ctx, f.dbName)
+	f.dbName = ""
+	return err
 }
 
 func postgresMigrationsDir() (string, error) {

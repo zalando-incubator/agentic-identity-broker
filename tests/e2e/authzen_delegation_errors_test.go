@@ -137,7 +137,7 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 		})
 	})
 
-	Context("when the grant repository is unavailable", Label("docker"), func() {
+	Context("when the grant repository is unavailable", func() {
 		var (
 			f        *authzenFixture
 			postgres *bootstrap.PostgresFixture
@@ -145,7 +145,6 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 		)
 
 		BeforeEach(func() {
-			Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "US2.19 requires a Docker runtime")
 			ctx := context.Background()
 			var err error
 			postgres, err = bootstrap.NewPostgresFixture(ctx)
