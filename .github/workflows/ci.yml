@@ -498,6 +498,25 @@ jobs:
   # The one required status check. Succeeds when every job above either
   # succeeded or was skipped as not applicable.
   # ---------------------------------------------------------------------------
+  # Publish the documentation site from main with the verdicts of this run.
+  # Not part of the gate. A failed check still deploys, so that the published
+  # badges show it.
+  # ---------------------------------------------------------------------------
+  docs-deploy:
+    name: Deploy documentation
+    needs: living-docs
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (needs.living-docs.result == 'success' || needs.living-docs.result == 'failure')
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yml
+    with:
+      living-docs-verdicts: true
+
+  # ---------------------------------------------------------------------------
   gate:
     name: CI gate
     if: always()
