@@ -1732,7 +1732,7 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 		})
 
 		// Spec: US1.3 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.3)
-		It("stores a permission set composed of capability entries, derives the deprecated service_scopes and rejects empty or duplicate requests", func() {
+		It("stores a permission set composed of capability entries, derives the deprecated service_scopes and rejects empty or duplicate requests", example("permission-sets.define.compose"), func() {
 			viewID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarView)
 			editID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarEdit)
 			body := fixtures.CalendarSetBody()
@@ -1840,7 +1840,7 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 		})
 
 		// Spec: US1.6 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.6)
-		It("refuses with 409 a set update that invalidates an agent entry or its service coverage and allows dropping a capability only grants reference", func() {
+		It("refuses with 409 a set update that invalidates an agent entry or its service coverage and allows dropping a capability only grants reference", example("permission-sets.define.update-conflict"), func() {
 			update := func(set fixtures.PermissionSetResponseBody, entries ...fixtures.CapabilityEntryBody) capabilityResponse {
 				body := fixtures.PermissionSetBody{Name: set.Name, Description: set.Description, Capabilities: entries}
 				if set.CanonicalID != nil {

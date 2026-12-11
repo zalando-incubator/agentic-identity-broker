@@ -196,7 +196,7 @@ var _ = Describe("Capability Groups", func() {
 
 	Context("when the operator creates the Journey 1 Calendar group", func() {
 		// Spec: US1.1 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.1)
-		It("creates a capability group and returns its capabilities, canonical IDs, flags and service scopes", func() {
+		It("creates a capability group and returns its capabilities, canonical IDs, flags and service scopes", example("permission-sets.capability-groups.create"), func() {
 			googleID := env.google.ID.String()
 			resp := env.adminRequest(http.MethodPost, "/api/capability-groups", fixtures.CalendarGroupBody(googleID))
 			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
@@ -250,7 +250,7 @@ var _ = Describe("Capability Groups", func() {
 		})
 
 		// Spec: US1.2 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.2)
-		It("rejects invalid capabilities with 400 and stores nothing", func() {
+		It("rejects invalid capabilities with 400 and stores nothing", example("permission-sets.capability-groups.invalid"), func() {
 			googleID, slackID := env.google.ID.String(), env.slack.ID.String()
 			calendar := env.group("google-calendar")
 			chat := env.group("team-chat")
@@ -328,7 +328,7 @@ var _ = Describe("Capability Groups", func() {
 		})
 
 		// Spec: US1.5 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.5)
-		It("refuses with 409 to delete a capability or group that a set or active grant references", func() {
+		It("refuses with 409 to delete a capability or group that a set or active grant references", example("permission-sets.capability-groups.delete-referenced"), func() {
 			omit := func(group fixtures.CapabilityGroupResponseBody, canonicalID string) fixtures.CapabilityGroupBody {
 				body := group.AsRequest()
 				kept := body.Capabilities[:0]

@@ -372,6 +372,124 @@ A refresh token that the broker issued to the agent then gets
 The call can be repeated: for an agent that does not exist, the answer is also
 [`204`](assert:agent-registration.delete.idempotent "facts.status") No Content. `example:agent-registration.delete.idempotent`
 
+## Capabilities in a permission set entry
+
+A permission set bundles capabilities, and each capability is mandatory or optional in the set;
+see [Permission sets](permission-sets.md). An entry in an agent's `permission_sets` list can
+carry its own `capabilities` list. With that list, the agent selects some capabilities of the set,
+or makes an optional capability mandatory for itself. `example:agent-registration.capabilities.tighten-or-subset`
+
+Suppose the permission set "Google Calendar" has two capabilities: `google-calendar-view` is
+mandatory and `google-calendar-edit` is optional. The *Workspace Assistant* cannot work without
+write access to the calendar, so its entry makes both mandatory. The blocks in this section show
+only the members that matter here:
+
+```http example="agent-registration.capabilities.tighten-or-subset"
+POST /api/agents HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "display_name": "Workspace Assistant",
+  "permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440011",
+      "requirement_type": "mandatory",
+      "capabilities": [
+        {
+          "capability_id": "990e8400-e29b-41d4-a716-446655440011",
+          "requirement_type": "mandatory"
+        },
+        {
+          "capability_id": "google-calendar-edit",
+          "requirement_type": "mandatory"
+        }
+      ]
+    }
+  ],
+  "…": "…"
+}
+
+HTTP/1.1 201 Created
+
+{
+  "id": "550e8400-e29b-41d4-a716-446655440011",
+  "permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440011",
+      "requirement_type": "mandatory",
+      "capabilities": [
+        {
+          "capability_id": "990e8400-e29b-41d4-a716-446655440011",
+          "requirement_type": "mandatory"
+        },
+        {
+          "capability_id": "990e8400-e29b-41d4-a716-446655440012",
+          "requirement_type": "mandatory"
+        }
+      ]
+    }
+  ],
+  "…": "…"
+}
+```
+
+The request can name a capability by its UUID or by its canonical ID. The response gives the
+UUID of each capability, and `google-calendar-edit` is now
+[`mandatory`](assert:agent-registration.capabilities.tighten-or-subset "response.body.permission_sets[0].capabilities[1].requirement_type where request.path == '/api/agents' && response.status == 201 && request.body.permission_sets[0].capabilities.size() == 2 && request.body.permission_sets[0].capabilities[1].requirement_type == 'mandatory'") for this agent. The permission set does not change.
+
+The broker accepts two more entries in the same scenario. An entry that repeats the set, with
+`google-calendar-view` mandatory and `google-calendar-edit` optional, gets
+[`201`](assert:agent-registration.capabilities.tighten-or-subset "response.status where request.path == '/api/agents' && request.body.permission_sets[0].capabilities.size() == 2 && request.body.permission_sets[0].capabilities[1].requirement_type == 'optional' && request.body.permission_sets[0].capabilities[1].capability_id == 'google-calendar-edit'"). An entry that lists only `google-calendar-view` gets
+[`201`](assert:agent-registration.capabilities.tighten-or-subset "response.status where request.path == '/api/agents' && request.body.permission_sets[0].capabilities.size() == 1 && request.body.permission_sets[0].capabilities[0].requirement_type == 'mandatory'"), and the agent's entry then has
+[1](assert:agent-registration.capabilities.tighten-or-subset "response.body.permission_sets[0].capabilities.size() where request.path == '/api/agents' && response.status == 201 && request.body.permission_sets[0].capabilities.size() == 1") capability.
+
+An entry can only tighten the set. The broker refuses these entries, and stores no agent for
+them:
+
+- The entry marks `google-calendar-view` as optional, but the set marks it as mandatory. The
+  answer is
+  [`400`](assert:agent-registration.capabilities.tighten-or-subset "response.status where request.path == '/api/agents' && request.body.permission_sets[0].capabilities.size() == 1 && request.body.permission_sets[0].capabilities[0].requirement_type == 'optional'").
+- The entry lists `google-drive-view`, a capability that the set does not include. The answer is
+  [`400`](assert:agent-registration.capabilities.tighten-or-subset "response.status where request.path == '/api/agents' && request.body.permission_sets[0].capabilities.size() == 2 && request.body.permission_sets[0].capabilities[1].capability_id == 'google-drive-view'").
+- The entry has an empty `capabilities` list. The answer is
+  [`400`](assert:agent-registration.capabilities.tighten-or-subset "response.status where request.path == '/api/agents' && request.body.permission_sets[0].capabilities.size() == 0").
+
+The message says which rule the entry breaks:
+
+```http example="agent-registration.capabilities.tighten-or-subset"
+POST /api/agents HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "display_name": "Workspace Assistant",
+  "permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440011",
+      "requirement_type": "mandatory",
+      "capabilities": [
+        {
+          "capability_id": "google-calendar-view",
+          "requirement_type": "optional"
+        }
+      ]
+    }
+  ],
+  "…": "…"
+}
+
+HTTP/1.1 400 Bad Request
+
+{
+  "error": "validation failed",
+  "message": "permission_sets[0].capabilities[0]: capability 990e8400-e29b-41d4-a716-446655440011 is mandatory in the permission set and cannot be optional"
+}
+```
+
+A later update of the permission set must keep such an entry valid; see
+[Changing a permission set that agents declare](permission-sets.md#changing-a-permission-set-that-agents-declare).
+
 ## Labels and annotations
 
 An administrator categorizes an agent with **Object Metadata**: the `metadata` member of its
@@ -567,6 +685,9 @@ full procedure.
 - The page gives examples of refused keys and values, not the full grammar. Rules such as the
   length of a key prefix, or that an annotation value cannot hold a NUL character, are not stated
   here because no scenario on a running broker proves them.
+- No scenario on this page shows which capabilities an agent asks for when its entry has no
+  `capabilities` list, or how the list changes the consent screen. See
+  [Consent and delegation](consent-and-delegation.md).
 - How an agent is registered as an OAuth2 client is on
   [Client registration and authentication](client-registration-and-authentication.md).
 
@@ -575,9 +696,11 @@ full procedure.
 The behavior on this page was decided in `specs/054-agent-external-id-filter/spec.md`,
 `specs/055-agent-external-id-upsert/spec.md`,
 `specs/20261127-093439-object-labels-annotations/spec.md`,
-`adrs/047-unique-agent-external-id-reconcile.md`, and
-`adrs/20261127-130441-object-labels-annotations.md`. The contract is `api/admin/openapi.yaml`.
+`specs/20261127-140720-capability-model/spec.md`,
+`adrs/047-unique-agent-external-id-reconcile.md`,
+`adrs/20261127-130441-object-labels-annotations.md`, and
+`adrs/20261127-190555-capability-model.md`. The contract is `api/admin/openapi.yaml`.
 The scenarios are in `tests/e2e/agent_external_id_upsert_test.go`,
-`tests/e2e/canonical_resource_ids_test.go`, `tests/e2e/refresh_consent_e2e_test.go`, and
-`tests/e2e/object_metadata_test.go`. The decoder test is
+`tests/e2e/canonical_resource_ids_test.go`, `tests/e2e/refresh_consent_e2e_test.go`,
+`tests/e2e/object_metadata_test.go`, and `tests/e2e/agent_permission_requirements_test.go`. The decoder test is
 `internal/adapters/http/handlers/admin/object_metadata_test.go`.

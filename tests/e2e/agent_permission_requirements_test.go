@@ -1437,7 +1437,7 @@ var _ = Describe("Agent Permission Requirements with capability entries", func()
 	})
 
 	// Spec: US1.4 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.4)
-	It("accepts agent entries that tighten or subset capabilities and rejects entries that relax or add them", func() {
+	It("accepts agent entries that tighten or subset capabilities and rejects entries that relax or add them", example("agent-registration.capabilities.tighten-or-subset"), func() {
 		viewID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarView)
 		editID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarEdit)
 		agent := func(capabilities ...fixtures.CapabilityEntryBody) fixtures.AgentBody {
