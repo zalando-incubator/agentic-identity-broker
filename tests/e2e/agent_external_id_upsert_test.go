@@ -142,7 +142,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US1.2 from specs/055-agent-external-id-upsert/spec.md
-		It("should return 200 with an unchanged representation and timestamps on replay", Label("docker"), func() {
+		It("should return 200 with an unchanged representation and timestamps on replay", func() {
 			withExternalIDBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 				definition["client_uris"] = []string{"https://agent.example/z.json", "https://agent.example/a.json"}
 				resp, err := helpers.ReconcileAgent(s, principal, selector, definition, "")
@@ -170,7 +170,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US1.3 from specs/055-agent-external-id-upsert/spec.md
-		It("should update the same agent and preserve its identity and creation time when the definition changes", Label("docker"), func() {
+		It("should update the same agent and preserve its identity and creation time when the definition changes", func() {
 			withExternalIDBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 				definition["display_name"] = "Research Assistant"
 				delete(definition, "client_uris")
@@ -219,7 +219,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US1.4 from specs/055-agent-external-id-upsert/spec.md
-		It("should create exactly one agent when two PostgreSQL brokers race on the first call", Label("docker"), func() {
+		It("should create exactly one agent when two PostgreSQL brokers race on the first call", func() {
 			withExternalIDPostgresBrokers(func(first, second *bootstrap.TestServer, st *storageadapter.Adapter) {
 				for _, calls := range []int{2, 10} {
 					key := id.ExternalID(id.NewAgentID().String())
@@ -541,7 +541,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 	})
 
-	Context("US3: upgrade safely without losing governed agents", Label("docker"), func() {
+	Context("US3: upgrade safely without losing governed agents", func() {
 		var (
 			postgres     *bootstrap.PostgresFixture
 			db           *sql.DB

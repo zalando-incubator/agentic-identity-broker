@@ -18,6 +18,8 @@
 - `20261125-154231-service-accounts-stored-jwt` — removes memory-adapter contract tests and memory provider deletion count guard; PostgreSQL persistence, shared contract tests, and `RESTRICT` foreign-key enforcement remain binding.
 - `20261127-130441-object-labels-annotations` — removes the memory-adapter note about clearing `ObjectMetadataProvided`; PostgreSQL is the sole persistence implementation.
 
+> **Superseded in part by [20261210-160625-embedded-postgres-test-servers](./20261210-160625-embedded-postgres-test-servers.md)**: Go tests start embedded PostgreSQL, not a container. The CI pre-pull, the `tests/postgresimage` check, and the Docker requirement for backend and frontend E2E tests no longer apply. The migrated template database and the clone for each test remain binding.
+
 ## Context
 
 The in-memory storage backend (`internal/adapters/storage/memory/`, ~11,200 lines across 41 Go files) was introduced for zero-dependency local development and testing. Maintaining two complete storage implementations duplicates every persisted feature and schema change, and the in-memory backend diverges from production PostgreSQL behavior:

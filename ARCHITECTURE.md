@@ -191,10 +191,11 @@ Domain errors expose immutable, typed, credential-free diagnostics. Telemetry ex
 The E2E suites exercise backend HTTP contracts, ExtProc processing, and browser journeys.
 Accepted [007-e2e-testing-with-ginkgo](adrs/007-e2e-testing-with-ginkgo.md) defines the Ginkgo acceptance-test pattern.
 [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md) replaces its database setup.
+[20261210-160625-embedded-postgres-test-servers](adrs/20261210-160625-embedded-postgres-test-servers.md) starts PostgreSQL for Go tests as an embedded server, not a container.
 The [constitution, Principle XIII](.specify/memory/constitution.md#xiii-end-to-end-acceptance-testing--spec-traceability) requires traceability from acceptance scenarios to complete journeys.
 
 The [bootstrap](tests/e2e/bootstrap/) wraps production construction and server routing.
-The backend HTTP and browser suites each share one PostgreSQL container across Ginkgo workers.
+The backend HTTP and browser suites each share one embedded PostgreSQL server across Ginkgo workers.
 The storage factory clones an isolated database per test from the migrated template and drops the clone during cleanup.
 Each [test server](tests/e2e/bootstrap/test_server.go) exposes one base URL and serves either end-user or admin routes.
 Tests that need both route types require separate end-user and admin `TestServer` instances.
@@ -206,15 +207,17 @@ The [justfile](justfile) defines the maintained commands:
 | Command | Scope |
 |---|---|
 | `just test` | Fast Go/package tests, excluding E2E and integration suites |
-| `just test-e2e-backend` | Backend functional E2E, after a frontend build. Requires Docker for PostgreSQL |
-| `just test-e2e-docker` | Docker-tagged backend E2E; requires Docker |
+| `just test-e2e-backend` | Backend functional E2E, after a frontend build, on embedded PostgreSQL |
+| `just test-e2e-docker` | Agentgateway policy E2E; requires Docker |
 | `just test-e2e-extproc` | ExtProc E2E |
-| `just test-e2e-frontend` | Browser E2E against the built frontend. Requires Docker for PostgreSQL |
-| `just test-e2e` | Backend, Docker-tagged backend, ExtProc, and browser E2E; requires Docker |
+| `just test-e2e-frontend` | Browser E2E against the built frontend, on embedded PostgreSQL |
+| `just test-e2e` | Backend, Docker-tagged backend, ExtProc, and browser E2E; the agentgateway scenarios require Docker |
 | `just test-e2e-performance` | Separate performance-labelled measurement |
 | `just test-integration` | Default self-contained integration suites |
-| `just test-integration-infra` | Tagged infrastructure-backed suites |
-| `just test-integration-all` | Both integration layers |
+| `just test-integration-postgres` | Tagged suites that need only embedded PostgreSQL |
+| `just test-integration-infra` | Tagged suites that also need Docker for the AWS emulator |
+| `just test-integration-all` | All integration layers |
+| `just postgres-prefetch` | Download embedded PostgreSQL into the local cache. The recipes above that start PostgreSQL run it first |
 
 Current test totals and timings come from each run, not a historical scenario count.
 The [E2E guide](tests/e2e/README.md) and [storage integration guide](tests/integration/storage/README.md) document harness boundaries and prerequisites.
@@ -1384,7 +1387,7 @@ The [contributor guide](CONTRIBUTING.md) documents local startup and prerequisit
 The [justfile](justfile) defines commands and their dependencies, including the full `just verify` gate.
 The [Go manifest](go.mod) and [frontend manifest](web/package.json) define test and quality-tool dependencies.
 The [E2E guide](tests/e2e/README.md) explains acceptance suites.
-The [storage integration guide](tests/integration/storage/README.md) distinguishes self-contained tests from container-backed tests.
+The [storage integration guide](tests/integration/storage/README.md) distinguishes self-contained tests from PostgreSQL-backed tests.
 
 ## 9. Open Architecture Questions
 
@@ -1474,7 +1477,8 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261202-115313-domain-event-references.md](adrs/20261202-115313-domain-event-references.md) | Accepted | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records` |
 | [20261208-173703-agent-label-opa-impersonation.md](adrs/20261208-173703-agent-label-opa-impersonation.md) | Accepted | Current target Agent labels in OPA impersonation input; annotations and authorization CEL unchanged. Partly supersedes `20261204-153127-agent-label-token-claims`, `20261127-130441-object-labels-annotations`, and `20261121-061324-opa-impersonation-authorization` |
 | [20261121-061324-opa-impersonation-authorization.md](adrs/20261121-061324-opa-impersonation-authorization.md) | Accepted | OPA selectable per impersonation rule in one shared engine with broker-admitted revisions. Partly supersedes ADRs 009, 031, 034, and 045 for OPA rules only |
-| [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md) | Accepted | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. |
+| [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md) | Accepted, partly superseded | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. The PostgreSQL container for Go tests is superseded by [20261210-160625-embedded-postgres-test-servers](adrs/20261210-160625-embedded-postgres-test-servers.md). |
+| [20261210-160625-embedded-postgres-test-servers](adrs/20261210-160625-embedded-postgres-test-servers.md) | Accepted | Go tests start embedded PostgreSQL 17 from a prefetched local cache, without Docker, and fail when it cannot start. Partly supersedes `20261204-150000-postgres-only-storage` §4. |
 
 ## 11. Project Identification
 

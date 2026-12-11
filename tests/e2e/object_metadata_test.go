@@ -239,7 +239,7 @@ func (b *metadataBroker) storedCiphertext(account *model.ServiceAccount) []byte 
 var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, and Service Accounts", func() {
 	var broker *metadataBroker
 
-	Context("when GitOps reconciles an Agent on PostgreSQL", Label("docker"), func() {
+	Context("when GitOps reconciles an Agent on PostgreSQL", func() {
 		BeforeEach(func() {
 			broker = newPostgresMetadataBroker()
 		})

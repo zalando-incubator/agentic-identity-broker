@@ -126,8 +126,7 @@ var _ = Describe("CIMD private_key_jwt assertion replay protection", func() {
 	})
 
 	// Scenario US3-S2 from specs/051-private-key-jwt-auth/spec.md
-	It("should accept one concurrent assertion across two PostgreSQL brokers", Label("docker"), func() {
-		Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed())
+	It("should accept one concurrent assertion across two PostgreSQL brokers", func() {
 		ctx := context.Background()
 		postgres, err := bootstrap.NewPostgresFixture(ctx)
 		Expect(err).To(Succeed())

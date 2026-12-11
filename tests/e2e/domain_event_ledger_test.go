@@ -25,7 +25,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/matchers"
 )
 
-var _ = Describe("Domain event ledger", Label("docker"), func() {
+var _ = Describe("Domain event ledger", func() {
 	var (
 		postgres   *bootstrap.PostgresFixture
 		db         *sql.DB
@@ -59,7 +59,6 @@ var _ = Describe("Domain event ledger", Label("docker"), func() {
 		postgres, db, store, server = nil, nil, nil, nil
 		failing = false
 		validUntil = nil
-		Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "ledger acceptance journeys require Docker")
 		var err error
 		postgres, err = bootstrap.NewPostgresFixture(context.Background())
 		Expect(err).NotTo(HaveOccurred())

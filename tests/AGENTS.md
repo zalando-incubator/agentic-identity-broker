@@ -12,6 +12,7 @@ Read the changed tests and the nearest suite instructions before you write a tes
 | `ARCHITECTURE.md` — End-to-End Testing Architecture | Stable scenarios and production bootstrap |
 | `adrs/007-e2e-testing-with-ginkgo.md` | Accepted E2E architecture |
 | `adrs/20261204-150000-postgres-only-storage.md` | PostgreSQL storage and test isolation |
+| `adrs/20261210-160625-embedded-postgres-test-servers.md` | Embedded PostgreSQL for Go tests, prefetch, and root callers |
 | `tests/e2e/AGENTS.md` | Broker HTTP and ExtProc E2E rules |
 | `tests/e2e/frontend/AGENTS.md` | Browser lifecycle, page objects, screenshots |
 | `tests/integration/AGENTS.md` | Component tests, infrastructure helpers, commands |
@@ -20,25 +21,31 @@ Read the changed tests and the nearest suite instructions before you write a tes
 Before you change behavior, read the governing feature's `spec.md`, `plan.md`, and `tasks.md` under `specs/`.
 For HTTP assertions, read the relevant operation in `api/enduser/openapi.yaml` or `api/admin/openapi.yaml`.
 
-The backend HTTP and browser E2E suites each share one PostgreSQL container across workers.
-The standard setup clones the migrated template for each test. Both suites require Docker.
-The ExtProc and backend agentgateway scenarios also use Docker to start agentgateway.
-Infra-backed integration tests use PostgreSQL or an AWS emulator, or both. They require Docker.
+Go tests start PostgreSQL only through `tests/postgrestest`, which runs embedded PostgreSQL 17 as a child process. PostgreSQL needs no Docker.
+The backend HTTP and browser E2E suites each share one PostgreSQL server across workers.
+The standard setup clones the migrated template for each test.
+The ExtProc and backend agentgateway scenarios use Docker to start agentgateway.
+`tests/integration/infra/` uses Docker to start the AWS emulator.
+
+`just postgres-prefetch` downloads PostgreSQL and builds its supervisor into the local cache. The recipes that start PostgreSQL run it first.
+Tests do not use the network. Before a direct `go test` or `ginkgo` run on a new machine, run `just postgres-prefetch` once.
+If PostgreSQL cannot start, the test fails. It does not skip. A `root` caller must set `TEST_POSTGRES_RUN_AS` to a non-root account name.
 
 ## Choose the Suite
 
 | Suite | Framework | Scope | Infrastructure | Command |
 |---|---|---|---|---|
 | `tests/e2e/` | Ginkgo v2 / Gomega | Broker HTTP acceptance scenarios | Production bootstrap and shared PostgreSQL | `just test-e2e-backend` |
-| Docker-tagged `tests/e2e/` scenarios | Ginkgo v2 / Gomega | Agentgateway policy and domain event ledger acceptance | Production broker and PostgreSQL. The policy scenario also starts agentgateway | `just test-e2e-docker` |
+| Docker-tagged `tests/e2e/` scenario | Ginkgo v2 / Gomega | Agentgateway policy acceptance | Production broker, PostgreSQL, and an agentgateway container | `just test-e2e-docker` |
 | `tests/e2e/extproc/` | Ginkgo v2 / Gomega | ExtProc acceptance scenarios | Some agentgateway scenarios require Docker | `just test-e2e-extproc` |
 | `tests/e2e/frontend/` | Ginkgo v2 / Playwright Go | Browser acceptance scenarios | Built frontend, Chromium, and shared PostgreSQL | `just test-e2e-frontend` |
 | `tests/integration/` | Standard `go test` / testify assertions | Component behavior and configuration | Self-contained by default | `just test-integration` |
-| Tagged integration packages | Standard `go test` / testify assertions | PostgreSQL, migrations, encryption | PostgreSQL and AWS emulator containers | `just test-integration-infra` |
+| Tagged PostgreSQL packages | Standard `go test` / testify assertions | Repositories, migrations, and credential files | Embedded PostgreSQL | `just test-integration-postgres` |
+| `tests/integration/infra/` | Standard `go test` / testify assertions | Encryption, signing keys, and API journeys | Embedded PostgreSQL and an AWS emulator container | `just test-integration-infra` |
 
 `just test` excludes E2E and integration suites.
 `just test-e2e` runs the backend, Docker-tagged backend, ExtProc, and frontend recipes.
-`just test-integration-all` runs both integration layers.
+`just test-integration-all` runs the three integration layers.
 
 Keep self-contained tests free of container dependencies.
 Retain real infrastructure coverage for behavior that depends on PostgreSQL, KMS, or DynamoDB.
