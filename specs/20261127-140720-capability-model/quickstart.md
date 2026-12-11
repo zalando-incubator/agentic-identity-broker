@@ -54,6 +54,25 @@ The tests send the requests from [contracts/admin-api.md](contracts/admin-api.md
 - US1.5: deleting a capability or group that a set or an active grant references returns `409`. An expired grant does not block it.
 - US1.6: a set update that drops an agent-listed capability, makes mandatory an agent-optional one, or leaves an agent's service requirement uncovered returns `409`. Dropping a capability that only a grant references succeeds.
 
+### Capability metadata (User Story 4)
+
+```bash
+ginkgo -v --focus='Capability Group and Capability Metadata' ./tests/e2e/
+```
+
+The tests send Admin API `4.1.0` requests. Expected:
+
+- US4.1: group and capability metadata round-trips through create, read by UUID and canonical ID, and list. A `PUT` that omits a `metadata` member clears it.
+- US4.2: a reserved group key, 65 labels on `capabilities[1]` and oversized annotations on `capabilities[0]` each return `400 validation failed` with the fixed message, and nothing changes.
+- US4.3: the permission-set read and the consent detail contain no sentinel metadata.
+- US4.4: capability group writes emit their audit records, and no log, span or metric contains sentinel metadata
+
+Migration `058` runs in the PostgreSQL integration suite:
+
+```bash
+go test -tags=integration -run TestCapabilityMetadataMigration ./tests/integration/migrations/
+```
+
 ## 4. Upgrade journey (User Story 2)
 
 ```bash

@@ -309,14 +309,20 @@ func TestServiceAccountID_ParseAndSerialization(t *testing.T) {
 
 // ---- UUID types implement driver.Valuer ----
 
-func TestUUIDTypes_ImplementDriverValuer(t *testing.T) {
-	var _ driver.Valuer = AgentID{}
-	var _ driver.Valuer = ServiceID{}
-	var _ driver.Valuer = GrantID{}
-	var _ driver.Valuer = SessionID{}
-	var _ driver.Valuer = UserID{}
-	var _ driver.Valuer = ServiceAccountID{}
-}
+var (
+	_ driver.Valuer = AgentID{}
+	_ driver.Valuer = ApprovalID{}
+	_ driver.Valuer = AuthorizationCodeID{}
+	_ driver.Valuer = CredentialID{}
+	_ driver.Valuer = DomainEventID{}
+	_ driver.Valuer = GrantID{}
+	_ driver.Valuer = PermissionSetID{}
+	_ driver.Valuer = ServiceAccountID{}
+	_ driver.Valuer = ServiceID{}
+	_ driver.Valuer = SessionID{}
+	_ driver.Valuer = SigningKeyID{}
+	_ driver.Valuer = UserID{}
+)
 
 // ---- String-based ID tests ----
 

@@ -10,8 +10,37 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/repolint"
 )
 
+const brokerInternal = "github.com/agentic-identity-broker/agentic-identity-broker/internal"
+
 func TestErrorText(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), repolint.ErrorText, "errortext")
+}
+
+func TestPortBypass(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), repolint.PortBypass,
+		brokerInternal+"/ports", brokerInternal+"/adapters/http", brokerInternal+"/adapters/http/handlers", brokerInternal+"/domain/agents")
+}
+
+func TestRoutingWiring(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), repolint.RoutingWiring,
+		brokerInternal+"/adapters/http/routing", brokerInternal+"/domain/agents", brokerInternal+"/app")
+}
+
+func TestTestCanFail(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), repolint.TestCanFail, "testcanfail", "testcanfail/helper", "testcanfail/production", "testcanfail/wrap")
+}
+
+func TestTestCanFailRawImport(t *testing.T) {
+	dir, cleanup, err := analysistest.WriteFiles(map[string]string{
+		"rawimport/rawimport_test.go": "package rawimport\n\nimport (\n\t\"io\"\n\t\"strings\"\n\t`testing`\n)\n\n" +
+			"func TestRawImportEmpty(t *testing.T) {} // want `TestRawImportEmpty has no reachable failure call`\n\n" +
+			"func TestRawImportUnresolvedCall(t *testing.T) {\n\tvar r io.Reader = strings.NewReader(\"\")\n\t_, _ = r.Read(nil)\n}\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	analysistest.Run(t, dir, repolint.TestCanFail, "rawimport")
 }
 
 func TestPlugin(t *testing.T) {
@@ -40,7 +69,7 @@ func TestPlugin(t *testing.T) {
 	for _, analyzer := range analyzers {
 		names[analyzer.Name] = true
 	}
-	if len(names) != len(analyzers) || !names["errortext"] {
+	if len(names) != len(analyzers) || !names["errortext"] || !names["portbypass"] || !names["routingwiring"] || !names["testcanfail"] {
 		t.Fatalf("BuildAnalyzers() returned %d analyzers named %v", len(analyzers), names)
 	}
 }
