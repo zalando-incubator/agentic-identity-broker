@@ -81,7 +81,7 @@ CapabilityResponse:              # CapabilityRequest with id required
 - **Service scopes**: `service_scopes` needs at least one entry with no duplicate service. Every service must exist (`400`). Scopes are non-blank and unique; they are required (`400`, `scopes are required for a scoped service`) only when the service defines scopes, so a scope-less service takes an empty list. Scope values are not checked against the service's scope list, as for the 3.1.0 permission-set scopes.
 - **Fixed services (`400`, FR-022)**: On `PUT`, a capability with an `id` must name the same set of services as the stored capability. Adding or removing a service is `400` (`service_scopes services of an existing capability cannot be changed`), following the `kind cannot be changed` precedent. Its scopes within each service may change.
 - **Fixed canonical ID (`400`, FR-022)**: On `PUT`, a capability with an `id` must keep its stored `canonical_id`. A rename is `400` (`canonical_id of an existing capability cannot be changed`). Policies key on the canonical ID, so a rename would silently change what existing grants allow.
-- **No metadata**: Capability groups carry no `metadata` in 4.0.0. Adding it later is additive.
+- **Metadata**: Capability groups carry no `metadata` in 4.0.0. Admin API 4.1.0 adds it additively; see § Admin API 4.1.0 below.
 - **`PUT` matching by `id`**: A capability with an `id` that belongs to this group is updated. One without an `id` is created. A stored capability that is omitted is deleted, which is `409` when a permission set includes it or an active grant references it (US1.5, FR-008).
 - **Group `DELETE`**: `409` under the same reference rule for any of the group's capabilities. Nothing changes on `409`.
 
@@ -158,6 +158,22 @@ AgentPermissionSetEntry:
 - **Responses**: `PermissionSetDeclarationResponse` echoes `capabilities` (each `{capability_id, requirement_type}`) only when stored. `capability_id` is the UUID, or the capability canonical ID with `Prefer: reference-id=canonical`.
 - **Service coverage**: The coverage rule (agents `FR-019`: service requirements must be covered by the declared sets) now gathers services through the sets' capabilities.
 
+## Admin API 4.1.0 — Capability group and capability metadata (issue #730)
+
+**Spec**: API-005, FR-025–FR-028, US4.1–US4.3 | **ADR**: `20261211-142229-capability-object-metadata`
+
+- `info.version` becomes `4.1.0`, and `info.description` gains a 4.1.0 change summary. The change is additive.
+- `CapabilityGroupRequest`, `CapabilityGroupResponse` and `CapabilityRequest` gain the optional `metadata: { $ref: '#/components/schemas/ObjectMetadata' }`. `CapabilityResponse` inherits it through `allOf`.
+- Write semantics: a group `POST` or `PUT` replaces the group's metadata and every capability's metadata in full. An omitted `metadata` or map means empty, also for a capability kept by `id`. Keys are never merged. The `ObjectMetadata` description names Capability Group `POST` and `PUT` beside Permission Set writes.
+- Validation: the group's metadata, then each capability's in request order, before any service lookup. The fixed messages of ADR `20261127-130441-object-labels-annotations` apply; a capability's message is prefixed `capabilities[<index>]: `. Status `400`, error `validation failed`.
+
+  ```json
+  { "error": "validation failed", "message": "capabilities[1]: metadata.labels contains an invalid key" }
+  ```
+
+- Body limit: a capability-group request body is at most 2 MiB (was 512 KiB). A larger body is `400 invalid request body`.
+- Responses omit `metadata` when both maps are empty and omit an empty map, as for the other resources. Permission-set capability entries, canonical references and End-User API responses do not carry capability metadata.
+
 ## Unchanged
 
 - Error envelopes, ETags, authentication, other resources and session sweep are unchanged.
@@ -166,4 +182,5 @@ AgentPermissionSetEntry:
 ## Contract tests
 
 - `tests/e2e/permission_sets_test.go` (rewritten for capability entries) and a new `tests/e2e/capability_groups_test.go` cover US1.1–US1.6.
+- `tests/e2e/capability_metadata_test.go` covers US4.1–US4.3. `internal/adapters/http/handlers/admin/capability_groups_metadata_test.go` covers every metadata rejection on `POST` and `PUT`, the member checks, and the body limit.
 - The existing OpenAPI lint and validation run in `just check`.

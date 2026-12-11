@@ -13,6 +13,8 @@ Permission sets include capabilities instead of carrying service scopes directly
 Grants store the granted capabilities. At token exchange, the broker derives each service's scopes from them, and ExtProc policy receives them as `{id, canonical_id}` references, so operator Rego can map MCP tools to capabilities.
 Users see no change in this feature. The consent screen and the end-user grant request keep their current shape, and every existing permission set, agent, grant and policy behaves as before the upgrade.
 
+**Amendment 2026-12-11** ([issue #730](https://github.com/zalando-incubator/agentic-identity-broker/issues/730)): User Story 4 adds Object Metadata (labels and annotations) to capability groups and capabilities, under ADR `20261211-142229-capability-object-metadata`. It is Admin-only and has no runtime effect.
+
 ## Clarifications
 
 ### Session 2026-11-27
@@ -27,6 +29,13 @@ Users see no change in this feature. The consent screen and the end-user grant r
 - Q: Should a capability's display field be `label`, or `name` as for capability groups and permission sets? → A: `name`, everywhere (API, domain, schema).
 - Q: Should `granted_capabilities` be a list of canonical ID strings, or follow the `{id, canonical_id}` reference shape that `permission_sets` entries already use? → A: The reference shape. Each entry is `{id, canonical_id}`, both always present, sorted by `canonical_id`.
 - Q: When a set holds a mandatory and an optional capability on the same service, how does today's service-level consent behave? → A: It keeps today's service-level semantics. The service is required on today's screen, and approving it grants every listed capability whose services are all included. Optional capabilities on a required service ride along, as optional scopes in a mandatory service do today. Rejecting such grants, granting only the mandatory capabilities, and limiting sets to one capability per service were rejected (research R5).
+
+### Session 2026-12-11 (issue #730, capability metadata)
+
+- Q: When a group `PUT` keeps a capability by `id` but omits that capability's `metadata`, is the stored metadata kept or cleared? → A: Cleared. A group `PUT` replaces every field of the group and its capabilities, so `metadata` follows the Permission Set row of the Object Metadata write matrix: omitted means empty, for the group and for each capability. Keeping it, as Service `PUT` does, was rejected because a client could then not tell the replacement semantics from the request alone (ADR `20261211-142229-capability-object-metadata`, Alternatives).
+- Q: How large may a capability-group request body be once every capability can carry up to 65,536 bytes of annotations? → A: 2 MiB, up from 512 KiB. The annotation limit stays per object. A group whose combined metadata does not fit must be split.
+- Q: How does an operator tell which capability's metadata failed? → A: The fixed metadata message gets the prefix `capabilities[<index>]: `. The index is the only added text, so no message repeats a submitted key or value. The group's metadata is checked first, then each capability in order.
+- Q: Do permission-set capability entries, canonical references or the End-User API carry capability metadata? → A: No. Capability metadata appears only in capability-group responses.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -87,6 +96,20 @@ In grant-context mode (`grant_context.enabled: true`, ADR `048-authzen-delegatio
 5. **US3.5 — Existing policies keep working**: **Given** a deployed policy that reads only today's `granted_permission_sets` input, **When** the feature ships, **Then** that policy produces the same decisions for an upgraded grant as before the upgrade, in both grant-context modes.
 6. **US3.6 — Disabled mode carries no capabilities**: **Given** grant-context mode is disabled, **When** the agent calls a tool, **Then** the policy input has no `granted_capabilities` member, and the token-exchange response is unchanged. The sample policy therefore denies every capability-mapped tool.
 
+### User Story 4 - Operators Label and Annotate Capability Groups and Capabilities (Priority: P3)
+
+The operator syncs the capability catalogue from a GitOps repository. They label each group by domain and each capability by owner or risk, and annotate both with the source file, without encoding that in names or descriptions.
+
+**Why this priority**: It is catalogue hygiene with no runtime effect. Users, policies and grants behave the same with or without it.
+
+**Independent Test**: Create a capability group with metadata on the group and one capability through the Admin API, read and replace it, send invalid metadata, and check that permission-set and consent responses never carry it.
+
+**Acceptance Scenarios**:
+
+1. **US4.1 — Metadata is stored, returned and fully replaced**: **Given** a capability group request with labels and annotations on the group and on *View events*, and none on *Create and edit events*, **When** the operator creates it, **Then** the response, the read by UUID and by canonical ID, and the list return the same metadata, with keys in ascending order and empty metadata omitted. **When** the operator then sends the group back with `PUT`, omitting the group's `metadata` and adding labels to *Create and edit events*, **Then** the group's metadata is empty, *View events* keeps the metadata it was sent with, and *Create and edit events* has exactly the new labels. **When** a later `PUT` omits *View events*' `metadata`, **Then** its metadata is empty and its `id` is unchanged.
+2. **US4.2 — Invalid metadata is rejected and changes nothing**: **Given** a stored group, **When** the operator sends a reserved group label key, 65 labels on the second capability, or more than 65,536 bytes of annotations on the first capability of a new group, **Then** the broker responds `400 validation failed` with the fixed messages `metadata.labels contains a reserved key`, `capabilities[1]: metadata.labels contains more than 64 entries` and `capabilities[0]: metadata.annotations exceeds 65536 bytes`, and no group changes.
+3. **US4.3 — Metadata has no runtime surface**: **Given** a capability whose labels and annotations hold sentinel values, a permission set that includes it, and an agent that declares the set, **When** the operator reads the permission set and the user reads the agent's consent details, **Then** neither response contains any sentinel key or value.
+
 ### Edge Cases
 
 - **A set marks a capability optional and the agent entry makes it mandatory**: The capability is mandatory for this agent (FR-006). Today's consent screen shows it through the service it needs, which is then mandatory for the agent.
@@ -100,6 +123,9 @@ In grant-context mode (`grant_context.enabled: true`, ADR `048-authzen-delegatio
 - **Disabled versus enabled grant-context mode** (ADR `048-authzen-delegation-pip`): Only enabled mode carries `granted_capabilities` (FR-016). In disabled mode the member is absent, so a capability-based policy denies its mapped tools (US3.6).
 - **A legacy grant includes a service its set no longer defines**: The migration aborts and changes nothing (FR-018). The operator finds and revokes such grants before upgrading.
 - **Two legacy sets migrated under the same name**: Each gets its own group. Generated canonical IDs stay unique (FR-019).
+- **A client sends a group back without capability metadata**: Every omitted `metadata` member clears what is stored (FR-026). A client that reads a group and sends the response back unchanged keeps every value.
+- **A group with many heavily annotated capabilities**: Each object stays within 65,536 bytes of annotations, but the request body is capped at 2 MiB (FR-027). The operator splits the group.
+- **Migrated groups and capabilities**: Groups and capabilities that migrations `055`–`057` created, and every group stored before migration `058`, read as having empty metadata.
 
 ## Concrete Example Journeys *(mandatory)*
 
@@ -480,6 +506,78 @@ Location: https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440001
 
 **Observable result**: The broker issues no code. The consent page shows Slack as required, and approving it stores both capabilities. Until then, token exchange for GitHub keeps working with `repo:read`, because the grant still holds `ops-tools-github-production` (FR-023).
 
+### Journey 4 — The operator labels the Calendar catalogue (User Story 4, Scenarios US4.1–US4.3)
+
+**Cast**: As in Journey 1. The catalogue lives in `catalogue/google-calendar.yaml` of the operator's GitOps repository.
+
+**Step 1 — 12:00:00: the operator creates the group with metadata** (capabilities abbreviated):
+
+```http
+POST /api/capability-groups HTTP/1.1
+Host: broker-admin.example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "google-calendar",
+  "name": "Calendar",
+  "description": "Your Google calendars and events",
+  "metadata": {
+    "labels": { "catalogue.example.com/domain": "productivity" },
+    "annotations": { "gitops.example.com/source": "catalogue/google-calendar.yaml" }
+  },
+  "capabilities": [
+    { "canonical_id": "google-calendar-view", "name": "View events", "...": "...",
+      "metadata": { "labels": { "team.example.com/owner": "workspace", "risk": "low" } } },
+    { "canonical_id": "google-calendar-edit", "name": "Create and edit events", "...": "..." }
+  ]
+}
+
+HTTP/1.1 201 Created
+Location: /api/capability-groups/3f2a8c10-5b7e-4d21-9a6f-0c1d2e3f4a5b
+Content-Type: application/json
+
+{
+  "id": "3f2a8c10-5b7e-4d21-9a6f-0c1d2e3f4a5b",
+  "canonical_id": "google-calendar",
+  "name": "Calendar",
+  "description": "Your Google calendars and events",
+  "capabilities": [
+    { "id": "9a7e0000-0000-4000-8000-000000000001", "canonical_id": "google-calendar-view", "...": "...",
+      "metadata": { "labels": { "risk": "low", "team.example.com/owner": "workspace" } } },
+    { "id": "9a7e0000-0000-4000-8000-000000000002", "canonical_id": "google-calendar-edit", "...": "..." }
+  ],
+  "metadata": {
+    "labels": { "catalogue.example.com/domain": "productivity" },
+    "annotations": { "gitops.example.com/source": "catalogue/google-calendar.yaml" }
+  },
+  "created_at": "2026-11-27T12:00:00Z",
+  "updated_at": "2026-11-27T12:00:00Z"
+}
+```
+
+Label keys come back in ascending order, and *Create and edit events* has no `metadata` member.
+
+**Step 2 — 12:05:00: a typo in the second capability is rejected**:
+
+```http
+PUT /api/capability-groups/google-calendar HTTP/1.1
+Host: broker-admin.example.com
+Content-Type: application/json
+
+{ "...": "...", "capabilities": [ { "...": "..." },
+  { "id": "9a7e0000-0000-4000-8000-000000000002", "...": "...",
+    "metadata": { "labels": { "risk level": "high" } } } ] }
+
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{ "error": "validation failed", "message": "capabilities[1]: metadata.labels contains an invalid key" }
+```
+
+**Step 3 — 12:06:00: the corrected `PUT` sends every value it wants to keep**. It sends the group's and *View events*' metadata unchanged and adds `{"labels": {"risk": "high"}}` to *Create and edit events*. The response carries all three.
+
+**Observable result**: `GET /api/permission-sets/calendar-basic` lists `google-calendar-view` and `google-calendar-edit` as `{capability_id, canonical_id, requirement_type}` entries without metadata. Alice's `GET /api/consent/agents/550e8400-e29b-41d4-a716-446655440000`, her consent screen, the token-exchange response and ExtProc policy input are byte-for-byte the same as without metadata.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -520,6 +618,13 @@ Location: https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440001
 - **FR-019**: Generated canonical IDs MUST be unique, valid under FR-002, and derived deterministically from the set's canonical ID, or from its UUID when it has none. The mapping is specified in `contracts/migrations-055-057.md` § Generated capability canonical IDs.
 - **FR-020**: For every existing grant, the effective scopes, policy-visible permission-set contents, and Virtual Service Scope coverage and usability outcomes after migration MUST equal those before migration. The migration MUST NOT broaden any grant (US2.2).
 
+**Capability metadata (User Story 4, issue #730)**
+
+- **FR-025**: A capability group and each capability MUST carry Object Metadata (labels and annotations) with every rule of ADR `20261127-130441-object-labels-annotations`: key grammar, reserved prefix, at most 64 labels and at most 65,536 bytes of annotations per object, strict decoding of each `metadata` member, and fixed messages that never repeat a submitted key or value (ADR `20261211-142229-capability-object-metadata`).
+- **FR-026**: A group `POST` or `PUT` MUST replace the group's metadata and every capability's metadata in full. An omitted `metadata` member, or an omitted map inside it, MUST mean empty, also for a capability that a `PUT` keeps by `id`. Keys MUST never be merged.
+- **FR-027**: The broker MUST check the group's metadata first and then each capability's metadata in request order, before any service lookup or domain call. A capability's rejection message MUST start with `capabilities[<index>]: `. Every rejection MUST be `400 validation failed` and change nothing. A capability-group request body MUST be at most 2 MiB.
+- **FR-028**: Capability group and capability metadata MUST have no runtime effect. It MUST NOT appear in permission-set capability entries, canonical references, End-User API responses, the consent screen, the token-exchange response, the AuthZEN Grant Context, ExtProc or OPA policy input, CEL, audit records or telemetry.
+
 ### Domain Model
 
 ```mermaid
@@ -550,6 +655,7 @@ classDiagram
     String canonical_id
     String name
     String description
+    ObjectMetadata metadata
   }
   class Capability {
     UUID id
@@ -557,6 +663,7 @@ classDiagram
     String name
     String description
     bool read_only
+    ObjectMetadata metadata
     List~ServiceScope~ service_scopes
   }
   class CapabilityServiceScope {
@@ -618,10 +725,11 @@ flowchart LR
 
 ### API Requirements
 
-- **API-001**: The Admin API (`api/admin/openapi.yaml`) MUST add capability-group resources with nested capabilities, replace permission-set `service_scopes` with `capabilities[]`, and add optional `capabilities[]` to agent permission-set entries. Permission sets keep their Object Metadata (`metadata`, ADR `20261127-130441-object-labels-annotations`) unchanged. Capability groups carry no `metadata` in this feature; adding it later is an additive change. This breaks the Admin API `3.3.0` that adds capability groups, so the version MUST move to `4.0.0` on the existing routes, following the precedent of ADR `047-unique-agent-external-id-reconcile`. Permission-set responses MUST include `service_scopes` as a deprecated, read-only field derived from the set's capabilities (per service, the union of their scopes; `mandatory` when a mandatory capability entry needs the service), so clients that read a set's services from it keep working. Create and update requests MUST ignore `service_scopes`; `capabilities[]` is required. The API keeps no compatibility write path.
+- **API-001**: The Admin API (`api/admin/openapi.yaml`) MUST add capability-group resources with nested capabilities, replace permission-set `service_scopes` with `capabilities[]`, and add optional `capabilities[]` to agent permission-set entries. Permission sets keep their Object Metadata (`metadata`, ADR `20261127-130441-object-labels-annotations`) unchanged. Capability groups initially carried no `metadata`; API-005 adds it additively. This breaks the Admin API `3.3.0` that adds capability groups, so the version MUST move to `4.0.0` on the existing routes, following the precedent of ADR `047-unique-agent-external-id-reconcile`. Permission-set responses MUST include `service_scopes` as a deprecated, read-only field derived from the set's capabilities (per service, the union of their scopes; `mandatory` when a mandatory capability entry needs the service), so clients that read a set's services from it keep working. Create and update requests MUST ignore `service_scopes`; `capabilities[]` is required. The API keeps no compatibility write path.
 - **API-002**: The AuthZEN delegation permit MUST carry the granted capabilities as `{id, canonical_id}` references (FR-014, FR-016). The token-exchange response MUST stay unchanged. Existing permit members keep their meaning.
 - **API-003**: The end-user grant request and response MUST stay unchanged (FR-010, FR-013).
 - **API-004**: All API changes MUST follow the Zalando RESTful API Guidelines and receive stakeholder approval before implementation (Constitution IV, X).
+- **API-005**: Admin API `4.1.0` MUST add the optional `metadata` member (`ObjectMetadata`) to `CapabilityGroupRequest`, `CapabilityGroupResponse`, `CapabilityRequest` and `CapabilityResponse` (FR-025–FR-028). The change is additive; the End-User API is unchanged.
 
 ### Database Requirements
 
@@ -630,6 +738,7 @@ flowchart LR
 - **DB-003**: The PostgreSQL adapter MUST implement the new repositories, with integration tests for both migration directions (ADR `20261204-150000-postgres-only-storage`).
 - **DB-004**: Queries MUST list explicit columns.
 - **DB-005**: When an upgraded database's capabilities, sets and grants are still the ones the migration created, the down migration MUST return permission sets and grants to their pre-upgrade shape and values. When the data cannot return without changing what a grant allows, the down migration MUST fail and change nothing. PostgreSQL migration integration tests verify both cases.
+- **DB-006**: Atomic migration `058_capability_metadata` MUST add `labels` and `annotations` as `JSONB NOT NULL DEFAULT '{}'` with named object-type checks to `capability_groups` and `capabilities`, taking its locks with `NOWAIT` under a one-second statement timeout in both directions, as migration `051` does. Rollback MUST lose only capability metadata. PostgreSQL integration tests verify both directions, the checks and lock contention.
 
 ### Security Requirements
 
@@ -651,6 +760,7 @@ flowchart LR
 - **SC-002**: Deployed policies that use only today's inputs make the same decisions before and after the upgrade.
 - **SC-003**: In the ExtProc E2E suite, every tool that the sample policy maps to a capability the grant does not hold is denied, and every tool mapped to a held capability is allowed (100% of mapped tools).
 - **SC-004**: An operator with grant-context mode enabled can define a capability group, compose a set from it and see the result in policy input without any consent-screen or end-user grant API change.
+- **SC-005**: An operator can label and annotate a capability group and each capability in one request, and no sentinel metadata value appears in any permission-set, End-User API or policy-input response (US4.3).
 
 ## Assumptions
 
