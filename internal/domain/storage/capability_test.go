@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -55,6 +56,15 @@ func TestCapabilityGroup_Validate(t *testing.T) {
 		{"blank scope", func(g *CapabilityGroup) { g.Capabilities[0].ServiceScopes[0].Scopes = []string{""} }, "scope cannot be empty"},
 		{"duplicate scope", func(g *CapabilityGroup) { g.Capabilities[0].ServiceScopes[0].Scopes = []string{"a", "a"} }, "duplicate scope"},
 		{"scope-less service is allowed", func(g *CapabilityGroup) { g.Capabilities[0].ServiceScopes[0].Scopes = nil }, ""},
+		{"group metadata is allowed", func(g *CapabilityGroup) {
+			g.ObjectMetadata = model.RestoreObjectMetadata(map[string]string{"team.example.com/owner": "calendar"}, map[string]string{"note": "x"})
+		}, ""},
+		{"invalid group metadata", func(g *CapabilityGroup) {
+			g.ObjectMetadata = model.RestoreObjectMetadata(nil, map[string]string{"note": "\x00"})
+		}, "metadata.annotations contains an invalid value"},
+		{"invalid capability metadata", func(g *CapabilityGroup) {
+			g.Capabilities[1].ObjectMetadata = model.RestoreObjectMetadata(map[string]string{"bad key": "v"}, nil)
+		}, "capabilities[1]: metadata.labels contains an invalid key"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -116,4 +126,18 @@ func TestCapability_ScopesFor(t *testing.T) {
 	_, ok = capability.ScopesFor(id.NewServiceID())
 	assert.False(t, ok)
 	assert.Equal(t, []id.ServiceID{serviceID}, capability.ServiceIDs())
+}
+
+func TestCapabilityGroup_CopyKeepsObjectMetadata(t *testing.T) {
+	groupMetadata := model.RestoreObjectMetadata(map[string]string{"domain": "calendar"}, nil)
+	capabilityMetadata := model.RestoreObjectMetadata(nil, map[string]string{"gitops.example.com/source": "calendar.yaml"})
+	group := validCapabilityGroup()
+	group.ObjectMetadata = groupMetadata
+	group.Capabilities[0].ObjectMetadata = capabilityMetadata
+
+	copied := group.Copy()
+
+	assert.True(t, copied.ObjectMetadata.Equal(groupMetadata))
+	assert.True(t, copied.Capabilities[0].ObjectMetadata.Equal(capabilityMetadata))
+	assert.True(t, copied.Capabilities[1].ObjectMetadata.IsEmpty())
 }

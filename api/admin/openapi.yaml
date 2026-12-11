@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 4.0.0
+  version: 4.1.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -32,6 +32,16 @@ info:
     it returns `400` with `client_secret is required when client_id, issuer_uri, or token_endpoint changes`.
     Other requests keep their existing validation.
     `"REDACTED"` is a literal non-empty credential on POST and PUT. Remove `client_secret` from a GET-derived body to request retention.
+
+    ### Capability Group and Capability Metadata (Admin API 4.1.0)
+
+    Admin API 4.1.0 adds the optional `metadata` member (labels and annotations) to capability
+    groups and to each of their capabilities. The change is additive. Metadata follows the
+    `ObjectMetadata` rules of the other resources and has no runtime effect. A group `POST` or
+    `PUT` replaces the group's metadata and every capability's metadata in full; an omitted
+    member means empty. Permission-set capability entries and the End-User API do not carry
+    capability metadata. A capability-group request body is at most 512 KiB, as for Agent and
+    Service Account writes.
 
     ### Capability Groups and Capability-Based Permission Sets (Admin API 4.0.0)
 
@@ -2411,6 +2421,11 @@ paths:
           exist. `scopes` may be empty only when the service defines no scopes; supplied values
           must be non-empty and unique.
         - A group `canonical_id`, when present, must be unique among groups.
+        - The group's `metadata` and each capability's `metadata` follow the `ObjectMetadata`
+          rules. A failure returns one of the fixed metadata messages; a capability's message is
+          prefixed with its position, for example `capabilities[1]: metadata.labels contains an
+          invalid key`. The group's metadata is checked first, then each capability in order.
+        - The request body is at most 512 KiB.
       requestBody:
         required: true
         content:
@@ -2441,6 +2456,29 @@ paths:
                         - service_id: google-workspace
                           scopes:
                             - https://www.googleapis.com/auth/calendar.events
+              with_metadata:
+                summary: Calendar group with labels on the group and on a capability
+                value:
+                  canonical_id: google-calendar
+                  name: Google Calendar
+                  description: Calendar access for assistants
+                  metadata:
+                    labels:
+                      catalogue.example.com/domain: productivity
+                    annotations:
+                      gitops.example.com/source: catalogue/google-calendar.yaml
+                  capabilities:
+                    - canonical_id: google-calendar-view
+                      name: View calendar events
+                      description: Read events on the user's calendars
+                      read_only: true
+                      service_scopes:
+                        - service_id: google-workspace
+                          scopes:
+                            - https://www.googleapis.com/auth/calendar.readonly
+                      metadata:
+                        labels:
+                          risk: low
       responses:
         '201':
           description: Capability group created
@@ -2528,6 +2566,8 @@ paths:
           permission set includes it or an active user grant holds it.
 
         The validation rules of `POST` apply. An `id` that does not belong to this group is `400`.
+        The group's `metadata` and each capability's `metadata` are replaced in full: an omitted
+        member clears the stored metadata, also for a capability kept by `id`.
         Nothing changes on `400` or `409`. Changed scopes take effect for token exchange within
         the 60-second capability cache lifetime.
       parameters:
@@ -5908,6 +5948,8 @@ components:
           minItems: 1
           items:
             $ref: '#/components/schemas/CapabilityRequest'
+        metadata:
+          $ref: '#/components/schemas/ObjectMetadata'
 
     CapabilityRequest:
       type: object
@@ -5955,6 +5997,8 @@ components:
           description: |
             The services the capability needs, each at most once, with the scopes it needs on
             them. The set of services is fixed once the capability exists.
+        metadata:
+          $ref: '#/components/schemas/ObjectMetadata'
 
     CapabilityServiceScope:
       type: object
@@ -6023,6 +6067,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CapabilityResponse'
+        metadata:
+          $ref: '#/components/schemas/ObjectMetadata'
         created_at:
           type: string
           format: date-time
@@ -6179,8 +6225,9 @@ components:
         `"metadata": null` is rejected. A `null` `labels` or `annotations` member means an empty
         map. A `null` value inside a map is rejected.
 
-        Requests: Agent POST, PUT, and collection PUT, and Permission Set POST and PUT, replace
-        both maps in full. An omitted `metadata` or member means empty. Service POST and Service
+        Requests: Agent POST, PUT, and collection PUT, Permission Set POST and PUT, and Capability
+        Group POST and PUT, replace both maps in full. An omitted `metadata` or member means
+        empty. In a Capability Group request this applies to the group and to each capability. Service POST and Service
         Account POST treat an omitted `metadata` as empty. Service PUT and Service Account PUT
         keep stored metadata when `metadata` is omitted, and replace both maps when it is sent.
         Keys are never merged.
