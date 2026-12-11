@@ -326,6 +326,7 @@ Use these rules for all monorepo code (Go, TypeScript, CDK):
 - **Structured logging** — Follow `coding-standards/LOGGING.md`. Log principals only as `id.Principal`. Never log credentials.
 - **OpenTelemetry** — Follow `coding-standards/OPENTELEMETRY.md`. Use constant span names. Set principals on spans only through `id.Principal.SpanAttribute`. Never put a principal in a metric or a credential in any signal.
 - **No test-only production APIs** — Put test helpers in `_test.go` or `tests/`. Assert through production APIs.
+- **Every test can fail** — Give each Go test and Ginkgo spec a reachable failure call. `just check` enforces this with the `testcanfail` analyzer. Read `tests/AGENTS.md`, Every Test Can Fail.
 - **Lint suppressions** — Correct a lint finding. If the code cannot avoid it, write `//nolint:<linter> // <reason>` on the same line. Do not add an exclusion to `.golangci.yml` for new code.
 
 ## Database Migrations

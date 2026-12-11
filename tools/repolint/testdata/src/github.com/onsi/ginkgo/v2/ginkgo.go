@@ -26,6 +26,12 @@ func PIt(text string, args ...any) bool { return true }
 
 var Specify, FSpecify, PSpecify = It, FIt, PIt
 
+type pendingType bool
+
+const Pending = pendingType(true)
+
+func DeferCleanup(args ...any) {}
+
 func Fail(message string, callerSkip ...int) {}
 
 func AbortSuite(message string, callerSkip ...int) {}

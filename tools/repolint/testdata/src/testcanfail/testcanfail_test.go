@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/suite"
 
 	"testcanfail/helper"
 	"testcanfail/production"
@@ -92,6 +93,30 @@ func TestMock(t *testing.T) {
 func TestMockRegistrationOnly(t *testing.T) { // want `TestMockRegistrationOnly has no reachable failure call`
 	m := &mock.Mock{}
 	m.Test(t)
+}
+
+func TestMockMethodCalled(t *testing.T) {
+	m := &mock.Mock{}
+	m.Test(t)
+	m.MethodCalled("Read")
+}
+
+func TestMockCalled(t *testing.T) {
+	m := &mock.Mock{}
+	m.Test(t)
+	m.Called()
+}
+
+func TestTestifySuite(t *testing.T) {
+	suite.Run(t, new(readSuite))
+}
+
+type readSuite struct {
+	suite.Suite
+}
+
+func (s *readSuite) TestRead() { // want TestRead:"asserter"
+	s.T().Error("read")
 }
 
 func TestGomega(t *testing.T) {

@@ -1,6 +1,8 @@
 package testcanfail
 
 import (
+	"errors"
+	"os"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -39,9 +41,25 @@ var _ = Describe("specs", func() {
 
 	It("has a named body", emptySpec) // want `It body has no reachable failure call`
 
-	It("is pending")
+	It("is pending", Pending)
 
 	PIt("is pending", func() {})
+
+	It("defers a cleanup that returns an error", func() {
+		DeferCleanup(func() error { return errors.New("cleanup") })
+	})
+
+	It("defers a function that returns an error", func() {
+		DeferCleanup(os.Remove, "file")
+	})
+
+	It("defers an unresolved cleanup", func() {
+		DeferCleanup(packageCleanup)
+	})
+
+	It("defers an empty cleanup", func() { // want `It body has no reachable failure call`
+		DeferCleanup(func() {})
+	})
 
 	It("fails", func() {
 		Fail("failure")
@@ -102,3 +120,5 @@ var _ = Describe("reused arguments", func() {
 	args[0] = func() {}
 	It("has an unresolved body", args[:]...)
 })
+
+var packageCleanup = func() { Fail("cleanup") }

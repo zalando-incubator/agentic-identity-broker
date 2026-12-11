@@ -27,8 +27,8 @@ a Ginkgo It, FIt, Specify, or FSpecify when no failure call is reachable from it
 
   - Error, Errorf, Fatal, Fatalf, Fail, or FailNow of a type of package testing, such as
     *testing.T or testing.TB
-  - a function of testify assert, require, or mock that takes the package's TestingT, or a method
-    of assert.Assertions or require.Assertions
+  - a function of testify assert, require, or mock that takes the package's TestingT, a method
+    of assert.Assertions or require.Assertions, or mock.Mock Called or MethodCalled
   - To, ToNot, NotTo, Should, or ShouldNot of a Gomega assertion
   - Fail, AbortSuite, or RunSpecs of Ginkgo, or a failure method of GinkgoT()
   - a call of a function that testcanfail marked as an asserter, also in another package: the
@@ -41,8 +41,10 @@ code after a return.
 
 testcanfail knows the interface methods of these frameworks. It cannot resolve the target of a
 call of a function value, a function value passed to a call, or another interface method: a value
-that the test passes in can fail it. Such a call makes the result unknown, also in a function of
-another package, and testcanfail does not report the test. The rule does not judge if the
+that the test passes in can fail it. Testify suite.Run calls the suite methods by reflection, and
+Ginkgo fails a spec when a callback, such as one passed to DeferCleanup, returns an error. Such a
+call makes the result unknown, also in a function of another package, and testcanfail does not
+report the test. The rule does not judge if the
 assertions of a test are sufficient.
 
 A test that cannot fail passes for each implementation and gives no evidence (constitution
@@ -98,6 +100,7 @@ type testCanFailChecker struct {
 	state   map[*ssa.Function]failState
 	callers map[*ssa.Function]map[*ssa.Function]struct{}
 	queue   []*ssa.Function
+	pending map[*ssa.Function]bool
 }
 
 func runTestCanFail(pass *analysis.Pass) (any, error) {
@@ -112,6 +115,7 @@ func runTestCanFail(pass *analysis.Pass) (any, error) {
 		pass:    pass,
 		state:   map[*ssa.Function]failState{},
 		callers: map[*ssa.Function]map[*ssa.Function]struct{}{},
+		pending: map[*ssa.Function]bool{},
 	}
 	for _, fn := range sourceFunctions(result) {
 		c.enqueue(fn)
@@ -135,6 +139,15 @@ func (c *testCanFailChecker) enqueue(fn *ssa.Function) {
 		return
 	}
 	c.state[fn] = cannotFail
+	c.push(fn)
+}
+
+// push queues fn once. A function that can fail is final and is not evaluated again.
+func (c *testCanFailChecker) push(fn *ssa.Function) {
+	if c.pending[fn] || c.state[fn] == canFail {
+		return
+	}
+	c.pending[fn] = true
 	c.queue = append(c.queue, fn)
 }
 
@@ -145,10 +158,11 @@ func (c *testCanFailChecker) solve() {
 	for len(c.queue) > 0 {
 		fn := c.queue[0]
 		c.queue = c.queue[1:]
+		delete(c.pending, fn)
 		if s := c.evaluate(fn); s > c.state[fn] {
 			c.state[fn] = s
 			for caller := range c.callers[fn] {
-				c.queue = append(c.queue, caller)
+				c.push(caller)
 			}
 		}
 	}
@@ -166,23 +180,21 @@ func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
 				case common.IsInvoke():
 					raise(methodState(common.Method))
 					for _, arg := range common.Args {
-						if unresolvedFuncArg(arg) {
-							raise(unknownFail)
-						}
+						raise(funcArgState(arg, false))
 					}
 				case common.StaticCallee() == nil:
 					if _, builtin := common.Value.(*ssa.Builtin); !builtin {
 						raise(unknownFail)
 					}
 				default:
+					callee := common.StaticCallee()
 					args := common.Args
-					if common.StaticCallee().Signature.Recv() != nil && len(args) > 0 {
+					if callee.Signature.Recv() != nil && len(args) > 0 {
 						args = args[1:]
 					}
+					checksErrors := ginkgoFunc(callee)
 					for _, arg := range args {
-						if unresolvedFuncArg(arg) {
-							raise(unknownFail)
-						}
+						raise(funcArgState(arg, checksErrors))
 					}
 				}
 			}
@@ -203,25 +215,69 @@ func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
 	return result
 }
 
-func unresolvedFuncArg(v ssa.Value) bool {
+// funcArgState returns the state that a function value passed as an argument adds to the call. The
+// body of a function or literal counts where it is used. The target of another function value is
+// unresolved. The compiler packs variadic arguments in an array, whose elements are checked. When
+// checksErrors is set, the callee fails the test if a callback returns a non-nil error, as Ginkgo
+// DeferCleanup does.
+func funcArgState(v ssa.Value, checksErrors bool) failState {
 	for {
 		switch x := v.(type) {
 		case *ssa.MakeInterface:
 			v = x.X
+			continue
 		case *ssa.ChangeType:
 			v = x.X
-		default:
-			if _, ok := v.Type().Underlying().(*types.Signature); !ok {
-				return false
+			continue
+		case *ssa.Slice:
+			return varargsState(x, checksErrors)
+		}
+		sig, ok := v.Type().Underlying().(*types.Signature)
+		if !ok {
+			return cannotFail
+		}
+		switch v.(type) {
+		case *ssa.Const:
+			return cannotFail
+		case *ssa.Function, *ssa.MakeClosure:
+			if checksErrors && returnsError(sig) {
+				return unknownFail
 			}
-			switch v.(type) {
-			case *ssa.Function, *ssa.MakeClosure, *ssa.Const:
-				return false
-			default:
-				return true
+			return cannotFail
+		default:
+			return unknownFail
+		}
+	}
+}
+
+func varargsState(s *ssa.Slice, checksErrors bool) failState {
+	alloc, ok := s.X.(*ssa.Alloc)
+	if !ok || alloc.Comment != "varargs" || alloc.Referrers() == nil {
+		return cannotFail
+	}
+	result := cannotFail
+	for _, ref := range *alloc.Referrers() {
+		index, ok := ref.(*ssa.IndexAddr)
+		if !ok || index.Referrers() == nil {
+			continue
+		}
+		for _, use := range *index.Referrers() {
+			if store, ok := use.(*ssa.Store); ok && store.Addr == index {
+				result = max(result, funcArgState(store.Val, checksErrors))
 			}
 		}
 	}
+	return result
+}
+
+func returnsError(sig *types.Signature) bool {
+	results := sig.Results()
+	return results.Len() > 0 && types.Identical(results.At(results.Len()-1).Type(), types.Universe.Lookup("error").Type())
+}
+
+func ginkgoFunc(fn *ssa.Function) bool {
+	obj, ok := fn.Object().(*types.Func)
+	return ok && obj.Pkg() != nil && obj.Pkg().Path() == ginkgoPath
 }
 
 // functionState returns the state of callee, a function that caller calls or uses as a value. It
@@ -234,6 +290,10 @@ func (c *testCanFailChecker) functionState(caller, callee *ssa.Function) failSta
 	if obj != nil && obj.Pkg() != nil && frameworkPackage(obj.Pkg().Path()) {
 		if failureFunc(obj) {
 			return canFail
+		}
+		// testify suite.Run calls the test methods of the suite by reflection.
+		if obj.Pkg().Path() == testifyPrefix+"suite" && obj.Name() == "Run" {
+			return unknownFail
 		}
 		return cannotFail
 	}
@@ -281,7 +341,11 @@ func failureFunc(fn *types.Func) bool {
 			case "Assertions":
 				return true
 			case "Mock":
-				if fn.Name() == "Test" {
+				switch fn.Name() {
+				case "Called", "MethodCalled":
+					// A call without a matching expectation fails the test.
+					return true
+				case "Test":
 					return false
 				}
 			}
@@ -371,8 +435,8 @@ func (c *testCanFailChecker) reportTests(funcs []*ssa.Function) {
 	}
 }
 
-// reportSpec reports a Ginkgo spec whose body cannot fail. A spec without a body is pending, and a
-// body that is not a function literal or a declared function is not resolved.
+// reportSpec reports a Ginkgo spec whose body cannot fail. A body that is not a function literal or
+// a declared function is not resolved, and a spec without a resolved body is not reported.
 func (c *testCanFailChecker) reportSpec(call ssa.CallInstruction) {
 	common := call.Common()
 	name, ok := ginkgoSpec(common.Value)
