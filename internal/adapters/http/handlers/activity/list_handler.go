@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"time"
 
 	httpmiddleware "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/middleware"
@@ -23,6 +25,9 @@ type Service interface {
 }
 
 var _ Service = (*activity.Service)(nil)
+
+// limitPattern accepts decimal digits without a sign or leading zeros.
+var limitPattern = regexp.MustCompile(`^[1-9][0-9]{0,2}$`)
 
 // ListHandler handles GET /api/me/activity.
 type ListHandler struct {
@@ -67,15 +72,40 @@ func (h *ListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// url.ParseQuery reports a query that cannot be decoded. r.URL.Query() drops such pairs.
 	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || len(query) != 0 {
+	if err != nil || hasUndefinedParameter(query) {
 		writeError(w, http.StatusBadRequest, "bad request", "query parameter is not supported")
 		return
 	}
+	request := activity.ListRequest{Principal: principalValue}
+	if values, present := query["limit"]; present {
+		if len(values) != 1 || !limitPattern.MatchString(values[0]) {
+			writeInvalidLimit(w)
+			return
+		}
+		limit, err := strconv.Atoi(values[0])
+		if err != nil {
+			writeInvalidLimit(w)
+			return
+		}
+		request.Limit = &limit
+	}
+	if values, present := query["cursor"]; present {
+		// An empty cursor is rejected here, because the service reads it as "no cursor".
+		if len(values) != 1 || values[0] == "" {
+			writeInvalidCursor(w)
+			return
+		}
+		request.Cursor = values[0]
+	}
 
-	page, err := h.service.List(r.Context(), activity.ListRequest{Principal: principalValue})
+	page, err := h.service.List(r.Context(), request)
 	switch {
 	case errors.Is(err, activity.ErrUnavailable):
 		writeUnavailable(w)
+	case errors.Is(err, activity.ErrInvalidLimit):
+		writeInvalidLimit(w)
+	case errors.Is(err, activity.ErrInvalidCursor):
+		writeInvalidCursor(w)
 	case err != nil:
 		httpmiddleware.FinalizeRequestSecurityContext(r.Context())
 		// The error value can quote a stored row, so only its kind is logged.
@@ -86,6 +116,15 @@ func (h *ListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, newPageResponse(page))
 	}
+}
+
+func hasUndefinedParameter(query url.Values) bool {
+	for key := range query {
+		if key != "limit" && key != "cursor" {
+			return true
+		}
+	}
+	return false
 }
 
 func newPageResponse(page activity.Page) pageResponse {
@@ -111,6 +150,14 @@ func errorKind(err error) string {
 		return string(storageErr.Kind)
 	}
 	return string(storage.ErrorKindUnknown)
+}
+
+func writeInvalidLimit(w http.ResponseWriter) {
+	writeError(w, http.StatusBadRequest, "bad request", "limit must be between 1 and 100")
+}
+
+func writeInvalidCursor(w http.ResponseWriter) {
+	writeError(w, http.StatusBadRequest, "bad request", "cursor is not valid")
 }
 
 func writeUnavailable(w http.ResponseWriter) {

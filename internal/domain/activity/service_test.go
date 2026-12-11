@@ -3,6 +3,10 @@ package activity
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -353,4 +357,241 @@ func TestUnavailableBeforeAnyRead(t *testing.T) {
 
 	available := newTestService(t, &readerDouble{}, &policyDouble{}, true)
 	assert.True(t, available.Available())
+}
+
+func limitOf(n int) *int { return &n }
+
+// descendingRecords returns n eligible records, newest first, one microsecond apart.
+func descendingRecords(n int) []ports.DomainEventOwnerRecord {
+	records := make([]ports.DomainEventOwnerRecord, n)
+	for i := range records {
+		records[i] = storedRecord(visibleDefinition.Name(), testInstant.Add(-time.Duration(i)*time.Microsecond), map[string]any{})
+	}
+	return records
+}
+
+// pagingReader answers as the storage port does: records before the position, at most Limit.
+func pagingReader(all []ports.DomainEventOwnerRecord) *readerDouble {
+	return &readerDouble{list: func(query ports.DomainEventOwnerQuery) ([]ports.DomainEventOwnerRecord, error) {
+		start := 0
+		if query.Before != nil {
+			start = len(all)
+			for i, record := range all {
+				if record.OccurredAt.Before(query.Before.OccurredAt) ||
+					(record.OccurredAt.Equal(query.Before.OccurredAt) && string(record.ID[:]) < string(query.Before.ID[:])) {
+					start = i
+					break
+				}
+			}
+		}
+		end := min(start+query.Limit, len(all))
+		return all[start:end], nil
+	}}
+}
+
+func TestListLimit(t *testing.T) {
+	for name, test := range map[string]struct {
+		limit     *int
+		wantLimit int
+	}{
+		"absent limit means 50": {wantLimit: 51},
+		"smallest limit":        {limit: limitOf(1), wantLimit: 2},
+		"limit of 50":           {limit: limitOf(50), wantLimit: 51},
+		"largest limit":         {limit: limitOf(100), wantLimit: 101},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := &readerDouble{}
+			service := newTestService(t, reader, &policyDouble{}, true)
+
+			_, err := service.List(t.Context(), ListRequest{Principal: alice, Limit: test.limit})
+
+			require.NoError(t, err)
+			require.Len(t, reader.queries, 1)
+			assert.Equal(t, test.wantLimit, reader.queries[0].Limit, "the port reads one record more than the limit")
+		})
+	}
+}
+
+func TestListRejectsALimitOutOfRange(t *testing.T) {
+	for _, limit := range []int{0, -1, 101, 1000, math.MaxInt, math.MinInt} {
+		for name, cursor := range map[string]string{"without cursor": "", "with a valid cursor": exampleCursor, "with an invalid cursor": "not-a-cursor"} {
+			t.Run(fmt.Sprintf("%d %s", limit, name), func(t *testing.T) {
+				reader, policy := &readerDouble{}, &policyDouble{}
+				service := newTestService(t, reader, policy, true)
+
+				page, err := service.List(t.Context(), ListRequest{Principal: alice, Limit: &limit, Cursor: cursor})
+
+				require.ErrorIs(t, err, ErrInvalidLimit, "a limit out of range is rejected, not clamped")
+				assert.NotErrorIs(t, err, ErrInvalidCursor)
+				assert.Equal(t, Page{}, page)
+				assert.Empty(t, reader.queries)
+			})
+		}
+	}
+}
+
+func TestListRejectsACursorThatDoesNotParse(t *testing.T) {
+	for name, cursor := range map[string]string{
+		"not a cursor":         "not-a-cursor",
+		"padded cursor":        exampleCursor + "==",
+		"cursor with a space":  " " + exampleCursor,
+		"truncated cursor":     exampleCursor[:33],
+		"unknown version":      rawCursor(2, testInstant.UnixMicro(), examplePosition.ID),
+		"negative instant":     rawCursor(1, -1, examplePosition.ID),
+		"non-canonical cursor": exampleCursor[:33] + "h",
+		"standard base64":      "AQAGYaP8SMlAAaI2RK5IeyyNPk9aa3yN+/",
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader := &readerDouble{list: returning(storedRecord(visibleDefinition.Name(), testInstant, nil))}
+			service := newTestService(t, reader, &policyDouble{}, true)
+
+			page, err := service.List(t.Context(), ListRequest{Principal: alice, Cursor: cursor})
+
+			require.ErrorIs(t, err, ErrInvalidCursor)
+			assert.Equal(t, Page{}, page, "an invalid cursor never gives the first page")
+			assert.Empty(t, reader.queries)
+		})
+	}
+
+	t.Run("also when no event is eligible", func(t *testing.T) {
+		reader := &readerDouble{}
+		service, err := newService(reader, &policyDouble{}, testSupportedEvents(), nil, true)
+		require.NoError(t, err)
+
+		_, err = service.List(t.Context(), ListRequest{Principal: alice, Cursor: "not-a-cursor"})
+		require.ErrorIs(t, err, ErrInvalidCursor)
+		_, err = service.List(t.Context(), ListRequest{Principal: alice, Limit: limitOf(0)})
+		require.ErrorIs(t, err, ErrInvalidLimit)
+		page, err := service.List(t.Context(), ListRequest{Principal: alice, Limit: limitOf(7), Cursor: exampleCursor})
+		require.NoError(t, err)
+		assert.Equal(t, Page{Entries: []Entry{}}, page)
+		assert.Empty(t, reader.queries)
+	})
+}
+
+func TestListSendsThePositionOfTheCursor(t *testing.T) {
+	reader := &readerDouble{}
+	service := newTestService(t, reader, &policyDouble{}, true)
+
+	_, err := service.List(t.Context(), ListRequest{Principal: alice, Limit: limitOf(7), Cursor: exampleCursor})
+
+	require.NoError(t, err)
+	require.Len(t, reader.queries, 1)
+	query := reader.queries[0]
+	require.NotNil(t, query.Before)
+	assert.True(t, examplePosition.OccurredAt.Equal(query.Before.OccurredAt))
+	assert.True(t, query.Before.OccurredAt.Truncate(time.Microsecond).Equal(query.Before.OccurredAt))
+	assert.Equal(t, examplePosition.ID, query.Before.ID)
+	assert.Equal(t, 8, query.Limit)
+	assert.Equal(t, "rendered:Alice@example.com", query.Principal, "the cursor holds no principal")
+	assert.Equal(t, []string{secondDefinition.Name(), visibleDefinition.Name()}, query.Events, "the cursor holds no eligibility")
+}
+
+func TestListSetsNextCursorExactlyWhenAFurtherRecordExists(t *testing.T) {
+	for name, test := range map[string]struct {
+		stored      int
+		limit       int
+		wantEntries int
+		wantCursor  bool
+	}{
+		"fewer records than the limit":    {stored: 2, limit: 3, wantEntries: 2},
+		"as many records as the limit":    {stored: 3, limit: 3, wantEntries: 3},
+		"one record more than the limit":  {stored: 4, limit: 3, wantEntries: 3, wantCursor: true},
+		"many records more":               {stored: 40, limit: 3, wantEntries: 3, wantCursor: true},
+		"no record":                       {stored: 0, limit: 3},
+		"limit of one with two records":   {stored: 2, limit: 1, wantEntries: 1, wantCursor: true},
+		"limit of one with one record":    {stored: 1, limit: 1, wantEntries: 1},
+		"largest limit with 101 records":  {stored: 101, limit: 100, wantEntries: 100, wantCursor: true},
+		"largest limit with 100 records":  {stored: 100, limit: 100, wantEntries: 100},
+		"default limit with 51 records":   {stored: 51, wantEntries: 50, wantCursor: true},
+		"default limit with 50 records":   {stored: 50, wantEntries: 50},
+		"a port that ignores the limit":   {stored: 9, limit: 3, wantEntries: 3, wantCursor: true},
+		"default limit and a longer list": {stored: 120, wantEntries: 50, wantCursor: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			all := descendingRecords(test.stored)
+			reader := pagingReader(all)
+			if name == "a port that ignores the limit" {
+				reader = &readerDouble{list: returning(all...)}
+			}
+			service := newTestService(t, reader, &policyDouble{}, true)
+			request := ListRequest{Principal: alice}
+			if test.limit != 0 {
+				request.Limit = &test.limit
+			}
+
+			page, err := service.List(t.Context(), request)
+
+			require.NoError(t, err)
+			require.NotNil(t, page.Entries)
+			require.Len(t, page.Entries, test.wantEntries, "never more than the limit")
+			for i, entry := range page.Entries {
+				assert.Equal(t, all[i].ID, entry.ID)
+			}
+			if !test.wantCursor {
+				assert.Empty(t, page.NextCursor)
+				return
+			}
+			last := all[test.wantEntries-1]
+			assert.Equal(t, position{OccurredAt: last.OccurredAt, ID: last.ID}.encode(), page.NextCursor,
+				"the cursor is the stored position of the last returned entry")
+		})
+	}
+}
+
+func TestListFollowsTheCursorToTheEnd(t *testing.T) {
+	all := descendingRecords(7)
+	all[3].OccurredAt, all[4].OccurredAt = all[2].OccurredAt, all[2].OccurredAt
+	slices.SortFunc(all[2:5], func(a, b ports.DomainEventOwnerRecord) int { return strings.Compare(string(b.ID[:]), string(a.ID[:])) })
+	reader := pagingReader(all)
+	service := newTestService(t, reader, &policyDouble{}, true)
+
+	var seen []id.DomainEventID
+	cursor := ""
+	for _, limit := range []int{3, 1, 2, 5} {
+		page, err := service.List(t.Context(), ListRequest{Principal: alice, Limit: &limit, Cursor: cursor})
+		require.NoError(t, err)
+		require.LessOrEqual(t, len(page.Entries), limit)
+		for _, entry := range page.Entries {
+			seen = append(seen, entry.ID)
+		}
+		cursor = page.NextCursor
+		if cursor == "" {
+			break
+		}
+	}
+
+	want := make([]id.DomainEventID, len(all))
+	for i, record := range all {
+		want[i] = record.ID
+	}
+	assert.Equal(t, want, seen, "each entry one time, newest first, with a limit that changes between pages")
+	assert.Empty(t, cursor)
+}
+
+func TestListWithACursorPastTheOldestEntryIsEmpty(t *testing.T) {
+	all := descendingRecords(3)
+	oldest := all[len(all)-1]
+	reader := pagingReader(all)
+	service := newTestService(t, reader, &policyDouble{}, true)
+
+	page, err := service.List(t.Context(), ListRequest{Principal: alice, Cursor: position{OccurredAt: oldest.OccurredAt, ID: oldest.ID}.encode()})
+
+	require.NoError(t, err)
+	require.NotNil(t, page.Entries)
+	assert.Empty(t, page.Entries)
+	assert.Empty(t, page.NextCursor)
+	require.Len(t, reader.queries, 1)
+}
+
+func TestListChecksAvailabilityAndPrincipalBeforePagingInput(t *testing.T) {
+	unavailable := newTestService(t, &readerDouble{}, &policyDouble{}, false)
+	_, err := unavailable.List(t.Context(), ListRequest{Principal: alice, Limit: limitOf(0), Cursor: "not-a-cursor"})
+	require.ErrorIs(t, err, ErrUnavailable)
+
+	available := newTestService(t, &readerDouble{}, &policyDouble{}, true)
+	_, err = available.List(t.Context(), ListRequest{Limit: limitOf(0), Cursor: "not-a-cursor"})
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrInvalidLimit)
+	assert.NotErrorIs(t, err, ErrInvalidCursor)
 }

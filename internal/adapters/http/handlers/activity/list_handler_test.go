@@ -336,3 +336,124 @@ func TestListNeverWritesAPartialPage(t *testing.T) {
 
 	requireJSON(t, recorder, http.StatusInternalServerError, internalBody)
 }
+
+func TestListAcceptsLimitAndCursor(t *testing.T) {
+	limit := func(n int) *int { return &n }
+	for query, want := range map[string]activity.ListRequest{
+		"":                                     {},
+		"limit=1":                              {Limit: limit(1)},
+		"limit=50":                             {Limit: limit(50)},
+		"limit=100":                            {Limit: limit(100)},
+		"limit=999":                            {Limit: limit(999)},
+		"cursor=" + exampleCursor:              {Cursor: exampleCursor},
+		"limit=2&cursor=" + exampleCursor:      {Limit: limit(2), Cursor: exampleCursor},
+		"cursor=" + exampleCursor + "&limit=2": {Limit: limit(2), Cursor: exampleCursor},
+		"cursor=not-a-cursor":                  {Cursor: "not-a-cursor"},
+		"cursor=a%20b%2Bc":                     {Cursor: "a b+c"},
+		"limit=%31%30":                         {Limit: limit(10)},
+	} {
+		t.Run(query, func(t *testing.T) {
+			service := &serviceDouble{page: activity.Page{Entries: []activity.Entry{}}}
+			want.Principal = id.NewPrincipal(alice)
+
+			recorder := serve(t, service, &recordingHandler{}, authenticated("/api/me/activity?"+query))
+
+			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+			require.Len(t, service.requests, 1)
+			assert.Equal(t, want, service.requests[0])
+		})
+	}
+}
+
+func TestListRejectsAnInvalidLimit(t *testing.T) {
+	const body = `{"error":"bad request","message":"limit must be between 1 and 100"}`
+	for _, query := range []string{
+		"limit=0", "limit=050", "limit=00", "limit=+5", "limit=%2B5", "limit=-1", "limit=1000", "limit=abc",
+		"limit=5.0", "limit=1e2", "limit=0x10", "limit=5%20", "limit=%205", "limit=%D9%A5", "limit=５",
+		"limit=", "limit", "limit=2&limit=3", "limit=2&limit=2", "limit=&limit=2", "limit=99999999999999999999",
+		"limit=0&cursor=", "cursor=&limit=0", "limit=2&limit=3&cursor=" + exampleCursor,
+	} {
+		t.Run(query, func(t *testing.T) {
+			service := &serviceDouble{}
+			logs := &recordingHandler{}
+
+			recorder := serve(t, service, logs, authenticated("/api/me/activity?"+query))
+
+			requireJSON(t, recorder, http.StatusBadRequest, body)
+			assert.Empty(t, service.requests)
+			assert.Empty(t, logs.attributes(t))
+		})
+	}
+
+	t.Run("the service reports it", func(t *testing.T) {
+		service := &serviceDouble{err: fmt.Errorf("list: %w", activity.ErrInvalidLimit)}
+		logs := &recordingHandler{}
+
+		recorder := serve(t, service, logs, authenticated("/api/me/activity?limit=101"))
+
+		requireJSON(t, recorder, http.StatusBadRequest, body)
+		require.Len(t, service.requests, 1)
+		assert.Equal(t, 101, *service.requests[0].Limit)
+		assert.Empty(t, logs.attributes(t))
+	})
+}
+
+func TestListRejectsAnInvalidCursor(t *testing.T) {
+	const body = `{"error":"bad request","message":"cursor is not valid"}`
+	for _, query := range []string{
+		"cursor=", "cursor", "cursor=" + exampleCursor + "&cursor=" + exampleCursor, "cursor=&cursor=" + exampleCursor,
+		"limit=5&cursor=", "cursor=a&cursor=b&limit=5",
+	} {
+		t.Run(query, func(t *testing.T) {
+			service := &serviceDouble{}
+			logs := &recordingHandler{}
+
+			recorder := serve(t, service, logs, authenticated("/api/me/activity?"+query))
+
+			requireJSON(t, recorder, http.StatusBadRequest, body)
+			assert.Empty(t, service.requests, "an empty or repeated cursor never means the first page")
+			assert.Empty(t, logs.attributes(t))
+		})
+	}
+
+	t.Run("the service reports it", func(t *testing.T) {
+		service := &serviceDouble{err: fmt.Errorf("list: %w", activity.ErrInvalidCursor)}
+		logs := &recordingHandler{}
+
+		recorder := serve(t, service, logs, authenticated("/api/me/activity?cursor=secret-cursor-value"))
+
+		requireJSON(t, recorder, http.StatusBadRequest, body)
+		assert.NotContains(t, recorder.Body.String(), "secret-cursor-value")
+		assert.Empty(t, logs.attributes(t))
+	})
+}
+
+func TestListRejectsAnUndefinedParameterBesideLimitAndCursor(t *testing.T) {
+	for _, query := range []string{"limit=5&foo=1", "foo=1&limit=0", "cursor=&foo=1", "limit=2&limit=3&foo=1", "cursor=" + exampleCursor + "&principal=bob"} {
+		t.Run(query, func(t *testing.T) {
+			service := &serviceDouble{}
+
+			recorder := serve(t, service, &recordingHandler{}, authenticated("/api/me/activity?"+query))
+
+			requireJSON(t, recorder, http.StatusBadRequest, unsupportedBody)
+			assert.Empty(t, service.requests)
+		})
+	}
+}
+
+func TestListWritesNextCursorOnlyWhenTheServiceReturnsOne(t *testing.T) {
+	entry := activity.Entry{
+		ID: id.MustParseDomainEventID("01a23644-ae48-7b2c-8d3e-4f5a6b7c8d9e"), Event: "consent.grant.revoked",
+		OccurredAt: time.Date(2026, time.December, 2, 10, 20, 0, 456000000, time.UTC), Attributes: map[string]any{},
+	}
+	const data = `"data":[{"id":"01a23644-ae48-7b2c-8d3e-4f5a6b7c8d9e","event":"consent.grant.revoked","occurred_at":"2026-12-02T10:20:00.456Z","attributes":{}}]`
+
+	withCursor := serve(t, &serviceDouble{page: activity.Page{Entries: []activity.Entry{entry}, NextCursor: exampleCursor}},
+		&recordingHandler{}, authenticated("/api/me/activity?limit=1"))
+	requireJSON(t, withCursor, http.StatusOK, `{`+data+`,"next_cursor":"`+exampleCursor+`"}`)
+
+	lastPage := serve(t, &serviceDouble{page: activity.Page{Entries: []activity.Entry{entry}}},
+		&recordingHandler{}, authenticated("/api/me/activity?limit=1&cursor="+exampleCursor))
+	requireJSON(t, lastPage, http.StatusOK, `{`+data+`}`)
+	assert.NotContains(t, lastPage.Body.String(), "next_cursor")
+}

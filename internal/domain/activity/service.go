@@ -12,7 +12,10 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-const defaultLimit = 50
+const (
+	defaultLimit = 50
+	maxLimit     = 100
+)
 
 var (
 	ErrUnavailable   = errors.New("activity is not available")
@@ -99,7 +102,7 @@ func (s *Service) Available() bool {
 	return s.available
 }
 
-// List returns the newest entries of the principal of the request.
+// List returns one page of the entries of the principal of the request, newest first.
 func (s *Service) List(ctx context.Context, request ListRequest) (Page, error) {
 	if !s.available {
 		return Page{}, ErrUnavailable
@@ -107,18 +110,39 @@ func (s *Service) List(ctx context.Context, request ListRequest) (Page, error) {
 	if request.Principal.IsZero() {
 		return Page{}, errors.New("principal is required")
 	}
+	limit := defaultLimit
+	if request.Limit != nil {
+		limit = *request.Limit
+	}
+	if limit < 1 || limit > maxLimit {
+		return Page{}, ErrInvalidLimit
+	}
+	var before *ports.DomainEventPosition
+	if request.Cursor != "" {
+		parsed, ok := parseCursor(request.Cursor)
+		if !ok {
+			return Page{}, ErrInvalidCursor
+		}
+		before = &ports.DomainEventPosition{OccurredAt: parsed.OccurredAt, ID: parsed.ID}
+	}
 	if len(s.eligible) == 0 {
 		return Page{Entries: []Entry{}}, nil
 	}
+	// One record more than the limit shows whether a further page exists.
 	records, err := s.reader.ListByPrincipal(ctx, ports.DomainEventOwnerQuery{
 		Principal: s.policy.Render(request.Principal),
 		Events:    slices.Clone(s.eligible),
-		Limit:     defaultLimit,
+		Before:    before,
+		Limit:     limit + 1,
 	})
 	if err != nil {
 		return Page{}, err
 	}
-	entries := make([]Entry, 0, len(records))
+	further := len(records) > limit
+	if further {
+		records = records[:limit]
+	}
+	page := Page{Entries: make([]Entry, 0, len(records))}
 	for _, record := range records {
 		project, eligible := s.projections[record.Event]
 		if !eligible {
@@ -128,7 +152,11 @@ func (s *Service) List(ctx context.Context, request ListRequest) (Page, error) {
 		if attributes == nil {
 			attributes = map[string]any{}
 		}
-		entries = append(entries, Entry{ID: record.ID, Event: record.Event, OccurredAt: record.OccurredAt, Attributes: attributes})
+		page.Entries = append(page.Entries, Entry{ID: record.ID, Event: record.Event, OccurredAt: record.OccurredAt, Attributes: attributes})
 	}
-	return Page{Entries: entries}, nil
+	if further {
+		last := records[len(records)-1]
+		page.NextCursor = position{OccurredAt: last.OccurredAt, ID: last.ID}.encode()
+	}
+	return page, nil
 }
