@@ -54,6 +54,13 @@ Each adapter subsystem has its own `adapters-<name>` rule. Add one when you add 
 `tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
 `just lint` checks files included in the default Go build; files excluded by build tags are outside this lint pass.
 
+Lint also enforces two call rules in production code with `repolint` analyzers:
+
+- `portbypass` (`tools/repolint/portbypass.go`) rejects a use of a driven port method in `internal/adapters/http/`: a call, a method value, or a method expression. A driven port is an interface marked with `//repolint:drivenport`. Read `internal/ports/AGENTS.md`.
+- `routingwiring` (`tools/repolint/routingwiring.go`) rejects construction in `internal/adapters/http/routing/`: a call or value of a `New*` function, a struct literal, or `new` of a type from another package under `internal/`. Routing middleware and `internal/ports` configuration are permitted.
+
+Domain logic in handlers and anemic domain services need judgment. Lint does not check them.
+
 ## Package Map
 
 Paths in this map are relative to `internal/`.

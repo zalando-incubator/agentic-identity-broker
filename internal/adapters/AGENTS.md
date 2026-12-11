@@ -20,6 +20,9 @@ These composition paths do not permit dependencies between unrelated adapters.
 
 Lint enforces these boundaries for production code. The `adapters-<name>` `depguard` rules in `.golangci.yml` reject an import of a different adapter subsystem.
 The `adapters-app` rule rejects an import of `internal/app/` outside `internal/adapters/http/routing/`.
+The `portbypass` analyzer rejects a call of a driven port, such as a repository, from `internal/adapters/http/`.
+The `routingwiring` analyzer rejects construction of services, handlers, and adapters in `internal/adapters/http/routing/`.
+Both are in `tools/repolint/`, and `just check` runs them.
 When you add a subsystem under `internal/adapters/`, add its `adapters-<name>` rule and its negation in `adapters-unlisted`.
 Read `internal/AGENTS.md` for the full list of import boundaries.
 

@@ -10,8 +10,20 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/repolint"
 )
 
+const brokerInternal = "github.com/agentic-identity-broker/agentic-identity-broker/internal"
+
 func TestErrorText(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), repolint.ErrorText, "errortext")
+}
+
+func TestPortBypass(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), repolint.PortBypass,
+		brokerInternal+"/ports", brokerInternal+"/adapters/http/handlers", brokerInternal+"/domain/agents")
+}
+
+func TestRoutingWiring(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), repolint.RoutingWiring,
+		brokerInternal+"/adapters/http/routing", brokerInternal+"/domain/agents", brokerInternal+"/app")
 }
 
 func TestTestCanFail(t *testing.T) {
@@ -57,7 +69,7 @@ func TestPlugin(t *testing.T) {
 	for _, analyzer := range analyzers {
 		names[analyzer.Name] = true
 	}
-	if len(names) != len(analyzers) || !names["errortext"] || !names["testcanfail"] {
+	if len(names) != len(analyzers) || !names["errortext"] || !names["portbypass"] || !names["routingwiring"] || !names["testcanfail"] {
 		t.Fatalf("BuildAnalyzers() returned %d analyzers named %v", len(analyzers), names)
 	}
 }
