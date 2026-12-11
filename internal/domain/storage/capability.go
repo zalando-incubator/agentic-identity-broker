@@ -29,6 +29,9 @@ type Capability struct {
 	ServiceScopes []CapabilityServiceScope `json:"service_scopes"`
 	// ObjectMetadata is Admin-only and has no runtime effect.
 	ObjectMetadata model.ObjectMetadata `json:"-"`
+	// ObjectMetadataProvided is false when an update omitted metadata, which keeps the stored
+	// value. It is never persisted.
+	ObjectMetadataProvided bool `json:"-"`
 }
 
 // ServiceIDs returns the capability's services in definition order.
@@ -59,8 +62,11 @@ type CapabilityGroup struct {
 	Capabilities []Capability         `json:"capabilities"`
 	// ObjectMetadata is Admin-only and has no runtime effect.
 	ObjectMetadata model.ObjectMetadata `json:"-"`
-	CreatedAt      time.Time            `json:"created_at"`
-	UpdatedAt      time.Time            `json:"updated_at"`
+	// ObjectMetadataProvided is false when an update omitted metadata, which keeps the stored
+	// value. It is never persisted.
+	ObjectMetadataProvided bool      `json:"-"`
+	CreatedAt              time.Time `json:"created_at"`
+	UpdatedAt              time.Time `json:"updated_at"`
 }
 
 // CapabilityEntry references a capability with a requirement type, in a permission set or an

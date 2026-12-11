@@ -145,6 +145,8 @@ func (s *Service) create(ctx context.Context, agent *storage.Agent) error {
 type UpdateInput struct {
 	ClearClientID      bool
 	CanonicalIDPresent bool
+	// MetadataPresent is false when the request omitted metadata, which keeps the stored value.
+	MetadataPresent bool
 }
 
 // Update validates and persists the effective definition, preserving omitted identities (ADR 017).
@@ -168,6 +170,9 @@ func (s *Service) updateCandidate(ctx context.Context, existing, desired *storag
 	agent.ID = existing.ID
 	if agent.CanonicalID == nil && !input.CanonicalIDPresent {
 		agent.CanonicalID = existing.CanonicalID
+	}
+	if !input.MetadataPresent {
+		agent.ObjectMetadata = existing.ObjectMetadata
 	}
 	agent.CreatedAt = existing.CreatedAt
 

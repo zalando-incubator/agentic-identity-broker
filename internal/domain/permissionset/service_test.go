@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -678,6 +679,47 @@ func TestUpdateAuditsSuccessfulUnchangedDefinition(t *testing.T) {
 	assert.Equal(t, 1, writes)
 	require.Len(t, capture.records, 1)
 	assert.Equal(t, "permissionset.permission_set.updated", permissionSetAuditFields(t, capture.records[0])["event"])
+}
+
+func TestUpdateObjectMetadata(t *testing.T) {
+	stored, err := model.NewObjectMetadata(map[string]string{"stored": "value"}, map[string]string{"note": "stored"})
+	require.NoError(t, err)
+	sent, err := model.NewObjectMetadata(nil, map[string]string{"note": "sent"})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name     string
+		metadata model.ObjectMetadata
+		provided bool
+		want     model.ObjectMetadata
+	}{
+		{"omitted keeps the stored value", model.ObjectMetadata{}, false, stored},
+		{"empty metadata clears it", model.ObjectMetadata{}, true, model.ObjectMetadata{}},
+		{"sent metadata replaces both maps", sent, true, sent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			catalog := capabilitytest.New()
+			psID := id.NewPermissionSetID()
+			existing := &storage.PermissionSet{
+				ID: psID, Name: "Definition", Description: "Definition", ObjectMetadata: stored,
+				Capabilities: catalog.Entries(psID, scope(id.NewServiceID(), storage.RequirementTypeOptional, "read")),
+			}
+			var written *storage.PermissionSet
+			repo := &mockPermissionSetRepository{
+				getFunc: func(context.Context, id.PermissionSetID) (*storage.PermissionSet, error) { return existing.Copy(), nil },
+				updateFunc: func(_ context.Context, ps *storage.PermissionSet, _ []storage.AgentReference) error {
+					written = ps.Copy()
+					return nil
+				},
+			}
+			svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.New(&permissionSetAuditCapture{})).WithCapabilities(catalog, &stubAgentReferences{})
+			defer svc.Close()
+			update := existing.Copy()
+			update.ObjectMetadata, update.ObjectMetadataProvided = tc.metadata, tc.provided
+			require.NoError(t, svc.Update(context.Background(), update))
+			require.NotNil(t, written)
+			assert.True(t, tc.want.Equal(written.ObjectMetadata), "got %v", written.ObjectMetadata)
+		})
+	}
 }
 
 func TestFailedPermissionSetMutationsEmitNoSuccessfulAudit(t *testing.T) {

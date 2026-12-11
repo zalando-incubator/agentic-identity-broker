@@ -1166,11 +1166,11 @@ Collection PUT's replacement policy is not a general patch:
 | Three metadata URLs | Clear | Clear | Replace |
 | `service_requirements`, `redirect_uris`, `allowed_scopes`, `client_uris` | Empty | Empty | Replace whole collection |
 | `display_name`, `description`, `permission_sets` | Reject | Reject | Replace; references must be valid |
-| `metadata` | Empty | `400 validation failed` | Replace both maps |
+| `metadata` | Preserve | `400 validation failed` | Replace both maps |
 | `metadata.labels`, `metadata.annotations` | Empty | Empty | Replace that map |
 
-For example, sending only the three required fields preserves existing client/canonical IDs but
-clears metadata and optional collections; replaying it is then unchanged. Adding
+For example, sending only the three required fields preserves existing client/canonical IDs and
+metadata but clears optional collections; replaying it is then unchanged. Adding
 `"canonical_id": null` clears the canonical ID. Sending `"client_id": null` instead rejects the
 whole request; to clear a client ID use the existing ID-addressed PUT. An omitted external ID takes
 the selector, but a different, empty or null body external ID returns `400 invalid external_id`.
@@ -1270,19 +1270,27 @@ changes.
 
 ### Writes per object
 
-| Request `metadata` | Agent writes | Permission set and capability group writes | Service and service account create | Service and service account update |
-| --- | --- | --- | --- | --- |
-| Omitted | Cleared | Cleared | Empty | Kept |
-| `{}` | Cleared | Cleared | Empty | Cleared |
-| Sent | Both maps replaced; a missing map is empty | Same | Stored | Both maps replaced |
-| `"metadata": null` | `400` | `400` | `400` | `400` |
+Every object follows the same rule:
 
-In a capability group request, the group column applies to the group's own `metadata` and to the
-`metadata` of each capability. A capability's rejection message starts with its position, for
-example `capabilities[1]: metadata.labels contains an invalid key`.
+| Request `metadata` | Create | Update |
+| --- | --- | --- |
+| Omitted | Empty | Kept |
+| `{}` | Empty | Cleared |
+| Sent | Stored | Both maps replaced; a missing map is empty |
+| `"metadata": null` | `400` | `400` |
+
+A create is a `POST`, or an Agent collection `PUT` that creates an Agent. An update is a `PUT` of
+an existing Agent, permission set, service, service account, or capability group. To remove all
+labels and annotations, send `"metadata": {}`.
+
+In a capability group request, the rule applies to the group's own `metadata` and to the
+`metadata` of each capability. A capability you keep by `id` keeps its metadata when you omit it,
+and a new capability without `metadata` has none. A capability's rejection message starts with
+its position, for example `capabilities[1]: metadata.labels contains an invalid key`.
 
 The broker never merges keys: a sent `metadata` replaces both maps. A collection `PUT` that sends
-the same labels and annotations in another key order is a no-op. It writes nothing and keeps
+the same labels and annotations in another key order, or omits `metadata`, is a no-op when nothing
+else changes. It writes nothing and keeps
 `updated_at`. A changed label or annotation is an update. A service or service account update
 that changes metadata also changes its `ETag`. A service account update that sends the stored
 metadata again, in any key order, and changes nothing else keeps the `ETag`. A metadata change

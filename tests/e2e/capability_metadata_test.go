@@ -29,7 +29,7 @@ var _ = Describe("Capability Group and Capability Metadata", func() {
 	})
 
 	// Spec: US4.1 — specs/20261127-140720-capability-model/spec.md (User Story 4, Scenario US4.1)
-	It("stores, returns and fully replaces labels and annotations on a group and its capabilities", func() {
+	It("stores, returns, replaces, keeps on omission and clears labels and annotations on a group and its capabilities", func() {
 		googleID := env.google.ID.String()
 		request := calendarGroupWithMetadata(googleID)
 		created := env.createGroup(request)
@@ -42,24 +42,29 @@ var _ = Describe("Capability Group and Capability Metadata", func() {
 		Expect(env.group("google-calendar")).To(Equal(created))
 		Expect(env.groups()).To(Equal([]fixtures.CapabilityGroupResponseBody{created}))
 
-		By("replacing the group: omitted metadata empties it, sent metadata replaces it")
+		By("replacing the group: omitted metadata keeps the stored value, sent metadata replaces it")
 		update := created.AsRequest()
 		update.Metadata = nil
+		update.Capabilities[0].Metadata = nil
 		update.Capabilities[1].Metadata = &fixtures.MetadataBody{Labels: map[string]string{"risk": "write"}}
 		resp := env.adminRequest(http.MethodPut, "/api/capability-groups/"+created.ID, update)
 		Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
 		updated := env.group(created.ID)
-		Expect(updated.Metadata).To(BeNil())
-		Expect(updated.Capabilities[0].Metadata).To(Equal(request.Capabilities[0].Metadata), "metadata sent back unchanged is kept")
+		Expect(updated.Metadata).To(Equal(request.Metadata))
+		Expect(updated.Capabilities[0].Metadata).To(Equal(request.Capabilities[0].Metadata), "a capability kept by id keeps omitted metadata")
 		Expect(updated.Capabilities[1].Metadata).To(Equal(&fixtures.MetadataBody{Labels: map[string]string{"risk": "write"}}))
 		Expect(updated.Capabilities[0].ID).To(Equal(created.Capabilities[0].ID))
 
-		By("omitting a capability's metadata on PUT")
+		By("clearing metadata with an empty object")
 		update = updated.AsRequest()
-		update.Capabilities[0].Metadata = nil
+		update.Metadata = &fixtures.MetadataBody{}
+		update.Capabilities[0].Metadata = &fixtures.MetadataBody{}
 		resp = env.adminRequest(http.MethodPut, "/api/capability-groups/"+created.ID, update)
 		Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
-		Expect(env.group(created.ID).Capabilities[0].Metadata).To(BeNil())
+		cleared := env.group(created.ID)
+		Expect(cleared.Metadata).To(BeNil())
+		Expect(cleared.Capabilities[0].Metadata).To(BeNil())
+		Expect(cleared.Capabilities[1].Metadata).To(Equal(updated.Capabilities[1].Metadata))
 	})
 
 	// Spec: US4.2 — specs/20261127-140720-capability-model/spec.md (User Story 4, Scenario US4.2)

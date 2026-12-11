@@ -17,6 +17,9 @@ type ReconcileInput struct {
 	CanonicalIDPresent bool
 	ExternalIDPresent  bool
 	ExternalIDNull     bool
+	// MetadataPresent is false when the request omitted metadata. An existing agent then keeps
+	// its stored metadata; a new one gets none.
+	MetadataPresent bool
 }
 
 type ReconcileOutcome int
@@ -92,7 +95,7 @@ func (s *Service) reconcileExistingLocked(ctx context.Context, desired *storage.
 	}
 	candidate := desired.Copy()
 	candidate.ExternalID = &selector
-	candidate, err = s.updateCandidate(ctx, existing, candidate, UpdateInput{CanonicalIDPresent: input.CanonicalIDPresent})
+	candidate, err = s.updateCandidate(ctx, existing, candidate, UpdateInput{CanonicalIDPresent: input.CanonicalIDPresent, MetadataPresent: input.MetadataPresent})
 	if err != nil {
 		return nil, 0, err
 	}

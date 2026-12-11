@@ -22,7 +22,7 @@ Add both to `uuidTypes` in `internal/domain/id/gen_ids.go`, regenerate `uuid_ids
 | `Name` | `string` | Required, ≤255 |
 | `Description` | `string` | Required |
 | `Capabilities` | `[]Capability` | At least one; order preserved |
-| `ObjectMetadata` | `model.ObjectMetadata` | Admin-only labels and annotations; `Validate` in the entity validator; replaced in full on every write (FR-025, FR-026). No runtime effect |
+| `ObjectMetadata` | `model.ObjectMetadata` | Admin-only labels and annotations; `Validate` in the entity validator; a sent value replaces both maps; an omitted value is empty on create and kept on update (FR-025, FR-026). No runtime effect |
 | `CreatedAt`, `UpdatedAt` | `time.Time` | Set by the repository |
 
 **Invariants**:
@@ -42,7 +42,7 @@ Add both to `uuidTypes` in `internal/domain/id/gen_ids.go`, regenerate `uuid_ids
 | `Description` | `string` | Required |
 | `ReadOnly` | `bool` | Required in the API (no default). The operator's classification: stored and returned, never verified against `ServiceScopes`, and not acted on in this feature (FR-002) |
 | `ServiceScopes` | `[]CapabilityServiceScope` | At least one; no duplicate `ServiceID`. The set of `ServiceID`s is fixed after creation: a `PUT` that adds or removes one for an existing capability is `400` (FR-022). Scopes within a service may change |
-| `ObjectMetadata` | `model.ObjectMetadata` | Admin-only labels and annotations; `Validate` in the entity validator; replaced in full on every group write, also when the capability is kept by `id` (FR-025, FR-026). Never copied into permission-set entries, grants or policy input (FR-028) |
+| `ObjectMetadata` | `model.ObjectMetadata` | Admin-only labels and annotations; `Validate` in the entity validator; a sent value replaces both maps; an omitted value is kept for a capability kept by `id` and empty for a new one (FR-025, FR-026). Never copied into permission-set entries, grants or policy input (FR-028) |
 
 ### CapabilityServiceScope (value object)
 

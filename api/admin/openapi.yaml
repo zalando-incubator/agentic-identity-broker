@@ -37,10 +37,18 @@ info:
 
     Admin API 4.1.0 adds the optional `metadata` member (labels and annotations) to capability
     groups and to each of their capabilities. The change is additive. Metadata follows the
-    `ObjectMetadata` rules of the other resources and has no runtime effect. A group `POST` or
-    `PUT` replaces the group's metadata and every capability's metadata in full; an omitted
-    member means empty. Permission-set capability entries and the End-User API do not carry
-    capability metadata. A capability-group request body is at most 2 MiB.
+    `ObjectMetadata` rules of the other resources and has no runtime effect. Permission-set
+    capability entries and the End-User API do not carry capability metadata. A capability-group
+    request body is at most 2 MiB.
+
+    Admin API 4.1.0 also applies one omitted-`metadata` rule to every Admin resource. A create
+    stores an omitted `metadata` as empty. An update of an existing object keeps the stored
+    metadata when `metadata` is omitted, replaces both maps when it is sent, and clears both with
+    `{}`. This applies to Agent `PUT` and collection `PUT`, Permission Set `PUT`, Service `PUT`,
+    Service Account `PUT`, and Capability Group `PUT` for the group and for each capability kept
+    by `id`. Agent and Permission Set `PUT` previously cleared metadata when `metadata` was
+    omitted; a client that relied on that sends `"metadata": {}`. A collection `PUT` that omits
+    `metadata` and changes nothing else is a no-op.
 
     ### Capability Groups and Capability-Based Permission Sets (Admin API 4.0.0)
 
@@ -602,7 +610,7 @@ paths:
         | `governance_url`, `user_documentation_url`, `agent_interface_url` | removed | removed | replaced |
         | `service_requirements`, `redirect_uris`, `allowed_scopes`, `client_uris` | emptied | emptied | replaced |
         | `display_name`, `description`, `permission_sets` | `400` | `400` | replaced |
-        | `metadata` | emptied | `400 validation failed` | replaced |
+        | `metadata` | preserved | `400 validation failed` | replaced |
         | `metadata.labels`, `metadata.annotations` | emptied | emptied | replaced |
 
         The no-op comparison treats `metadata.labels` and `metadata.annotations` as maps, so a
@@ -797,6 +805,7 @@ paths:
         - PUT is a full replacement, not PATCH. Send every field you want to keep
         - Omitted or null `external_id`, `governance_url`, `user_documentation_url`, `agent_interface_url`, `service_requirements`, `redirect_uris`, `allowed_scopes`, and `client_uris` are cleared
         - `canonical_id` and `client_id` are the exceptions: omitted preserves the existing value, and explicit null clears it
+        - Omitted `metadata` preserves the stored labels and annotations. Sent `metadata` replaces both maps, `{}` clears both, and `null` returns `400`
         - `created_at` timestamp is preserved
         - `updated_at` timestamp is set to current time
 
@@ -2542,8 +2551,9 @@ paths:
           permission set includes it or an active user grant holds it.
 
         The validation rules of `POST` apply. An `id` that does not belong to this group is `400`.
-        The group's `metadata` and each capability's `metadata` are replaced in full: an omitted
-        member clears the stored metadata, also for a capability kept by `id`.
+        The group's `metadata` and each capability's `metadata`, when sent, replace both maps,
+        and `{}` clears them. An omitted member keeps the stored metadata of the group and of a
+        capability kept by `id`. A new capability without `metadata` has none.
         Nothing changes on `400` or `409`. Changed scopes take effect for token exchange within
         the 60-second capability cache lifetime.
       parameters:
@@ -2758,7 +2768,8 @@ paths:
         Fully replaces a permission set's name, description, capabilities, and metadata.
         All fields except `canonical_id` and `metadata` are required (PUT semantics — full
         replacement). An omitted `canonical_id` keeps the stored value, and `null` clears it.
-        An omitted `metadata` clears the stored labels and annotations, and `null` returns `400`.
+        An omitted `metadata` keeps the stored labels and annotations, `{}` clears them, and
+        `null` returns `400`.
 
         **Rejected with 409 Conflict** when the update would invalidate an agent that declares
         the set: it drops a capability that an agent entry lists, makes mandatory a capability
@@ -6201,11 +6212,13 @@ components:
         `"metadata": null` is rejected. A `null` `labels` or `annotations` member means an empty
         map. A `null` value inside a map is rejected.
 
-        Requests: Agent POST, PUT, and collection PUT, Permission Set POST and PUT, and Capability
-        Group POST and PUT, replace both maps in full. An omitted `metadata` or member means
-        empty. In a Capability Group request this applies to the group and to each capability. Service POST and Service
-        Account POST treat an omitted `metadata` as empty. Service PUT and Service Account PUT
-        keep stored metadata when `metadata` is omitted, and replace both maps when it is sent.
+        Requests: a sent `metadata` replaces both maps, and a missing `labels` or `annotations`
+        member means an empty map. `{}` clears both. An omitted `metadata` means empty on a
+        create (every POST, and a collection PUT that creates an Agent). An update of an existing
+        object keeps the stored metadata when `metadata` is omitted: Agent PUT and collection
+        PUT, Permission Set PUT, Service PUT, Service Account PUT, and Capability Group PUT. In a
+        Capability Group request this applies to the group and to each capability; a capability
+        kept by `id` keeps its stored metadata, and a new capability without `metadata` has none.
         Keys are never merged.
 
         Keys and values are matched literally. They are never trimmed or normalized, and they are

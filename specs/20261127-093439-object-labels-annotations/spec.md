@@ -35,6 +35,11 @@ labels into CEL and OPA.
 - Q: How is a metadata-only change audited, given that Service Account updates are audited per changed aspect? → A: With a new `service.service_account.metadata_changed` event, last in precedence, whose `changes` list gains `metadata`. No record carries a metadata key or value.
 - Q: The Service Account request body is capped at 64 KiB, which cannot hold the largest valid annotation map. → A: Raise the cap to 512 KiB, as for Agent `PUT`. No new cap is introduced.
 
+### Amendment 2026-12-11 — One omitted-metadata rule (issue #581)
+
+- Q: Should an Agent or Permission Set `PUT` that omits `metadata` keep the stored value, as Service and Service Account `PUT` do, or should all four clear it? → A: Keep it on every update; `{}` clears. A client that predates metadata would otherwise strip labels that already reach token claims and OPA input. ADR `20261211-151203-uniform-object-metadata-omission` partly supersedes the write matrix of `20261127-130441-object-labels-annotations`. US1.4, US3.2, Journey 2, FR-013, FR-015 and the write-policy flowchart below are amended.
+- Q: How does a collection `PUT` treat an omitted `metadata`? → A: As a preserved field, like `client_id` and `canonical_id`. A reconcile that omits `metadata` and changes nothing else is a no-op.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Each numbered acceptance scenario requires one corresponding E2E scenario under `tests/e2e/`
@@ -60,7 +65,7 @@ mutation audit records.
 1. **US1.1 — Create with metadata**: **Given** an authorized Admin API caller, **When** the caller creates an Agent with `metadata.labels` and `metadata.annotations`, **Then** the `201` response and later reads and listings return both maps with exactly the submitted keys and values.
 2. **US1.2 — Reordered replay is a no-op**: **Given** an Agent reconciled by External ID with labels and annotations, **When** the caller reconciles it again with an otherwise identical definition whose map keys appear in a different order, **Then** the response is `200` with the unchanged representation, `updated_at` is unchanged, nothing is written, and no mutation audit record is emitted.
 3. **US1.3 — Label-only change is an update**: **Given** the same Agent, **When** the caller reconciles it with one label value changed and nothing else changed, **Then** the response is `200` with the new label, `updated_at` advances, and one mutation audit record is emitted. The audit record contains no label or annotation keys or values.
-4. **US1.4 — Full replacement on Agent writes**: **Given** an Agent with labels and annotations, **When** the caller sends an ID-addressed `PUT` or an External-ID reconcile that omits `metadata`, or sends `metadata: {}`, or omits only `annotations`, **Then** each omitted or empty map is stored as empty, and the response omits empty maps.
+4. **US1.4 — Replacement and omission on Agent writes** *(amended 2026-12-11)*: **Given** an Agent with labels and annotations, **When** the caller sends an ID-addressed `PUT` or an External-ID reconcile that sends `metadata: {}` or omits only `annotations`, **Then** each empty or omitted map is stored as empty, and the response omits empty maps. **When** the caller omits `metadata`, **Then** the stored metadata is kept, and a reconcile that changes nothing else is a no-op with no write or audit record. An Agent created without `metadata` has none.
 5. **US1.5 — Null metadata is rejected, null maps are empty**: **Given** an Agent with metadata, **When** the caller sends `metadata` as `null` on create, update, or reconcile, **Then** the broker returns `400 validation failed` and the stored Agent is unchanged. **When** the caller sends `labels` or `annotations` as `null`, as Go clients do for an empty map, **Then** the broker treats that map as empty.
 
 ---
@@ -91,9 +96,8 @@ neither the key nor the value.
 
 ### User Story 3 - Categorize Permission Sets and Services (Priority: P2)
 
-An operator attaches labels and annotations to Permission Sets and Services. Each resource keeps
-its existing write policy: Permission Set writes replace metadata in full, and Service updates
-keep stored metadata when the field is omitted.
+An operator attaches labels and annotations to Permission Sets and Services. A sent `metadata`
+replaces both maps, and an update that omits it keeps the stored metadata (amended 2026-12-11).
 
 **Why this priority**: Permission-set labels such as `sensitivity=high` are the second planned
 policy input. Services need the same categorization. Both reuse the shared validation from User
@@ -105,7 +109,7 @@ Service with and without metadata, then read both back.
 **Acceptance Scenarios**:
 
 1. **US3.1 — Permission Set create and read**: **Given** an authorized caller, **When** the caller creates a Permission Set with labels and annotations, **Then** the response, reads, and listings return both maps unchanged.
-2. **US3.2 — Permission Set PUT without metadata clears it**: **Given** a Permission Set with metadata, **When** the caller replaces it with a `PUT` that omits `metadata`, **Then** the stored labels and annotations are empty, the response omits `metadata`, and `updated_at` advances.
+2. **US3.2 — Permission Set PUT without metadata keeps it** *(amended 2026-12-11)*: **Given** a Permission Set with metadata, **When** the caller replaces it with a `PUT` that omits `metadata`, **Then** the stored labels and annotations are unchanged, the response returns them, and `updated_at` advances. **When** the caller then sends `metadata: {}`, **Then** the stored metadata is empty and the response omits `metadata`.
 3. **US3.3 — Service update preserves omitted metadata**: **Given** a Service with labels and annotations, **When** the caller updates the Service without a `metadata` field, **Then** the stored metadata is unchanged.
 4. **US3.4 — Service update replaces whole metadata**: **Given** the same Service, **When** the caller updates it with `metadata: {"labels": {"tier": "gold"}}`, **Then** the stored labels are exactly `{"tier": "gold"}`, the stored annotations are empty, and no previously stored key survives. `metadata: {}` clears both maps, and `metadata: null` returns `400 validation failed` without changing the Service.
 5. **US3.5 — Unselected metadata has no runtime effect**: **Given** Agents, Services, and Permission Sets with labels and annotations and a local claims policy that does not select Agent labels, **When** a user consents, an agent exchanges a token, and a tool call needs approval, **Then** the consent decisions, issued token claims, and approval matching are identical to those for the same resources without metadata, and no end-user response, including the delegation overview and agent detail, carries `metadata`.
@@ -141,7 +145,7 @@ metadata, and read it back through the single read and the list.
 - An annotation value contains U+0000 or invalid UTF-8. It is invalid.
 - Annotation size is measured in UTF-8 bytes of the decoded keys and values, not of the JSON text or its escapes.
 - A request sends `metadata` with members other than `labels` and `annotations`. The broker rejects it with `400 validation failed`. This rule applies only inside `metadata`; the feature does not change how Agent, Service, and Permission Set requests treat unknown top-level fields.
-- A request body repeats the `metadata` member, or spells it with different capitalization such as `Metadata` or `METADATA`. The broker rejects it with `400 validation failed` rather than keeping either value or ignoring the misspelled member. Ignoring a misspelling would otherwise clear an Agent's stored metadata, because Agent writes treat an omitted `metadata` as empty.
+- A request body repeats the `metadata` member, or spells it with different capitalization such as `Metadata` or `METADATA`. The broker rejects it with `400 validation failed` rather than keeping either value or ignoring the misspelled member. Ignoring a misspelling would otherwise drop the intended change silently, and on create store empty metadata.
 - A Service update sends `metadata: null`. The broker rejects it; `{}` is the way to clear. A `null` `labels` or `annotations` member means that map is empty, so a Service update that sends one replaces the stored map with an empty one.
 - A rejected metadata write carries other valid field changes. The entire write fails without partial changes.
 - Two concurrent reconciles of one External ID carry different labels. The existing last-writer-wins rule applies; each successful request stores its complete metadata.
@@ -324,7 +328,7 @@ Content-Type: application/json
 **Observable result**: the Admin API returns the Agent's current labels and annotations, and Alice's
 responses carry neither labels nor annotations.
 
-### Journey 2 — Olivia labels a Permission Set, then replaces it without metadata (US3.1–US3.2)
+### Journey 2 — Olivia labels a Permission Set, then replaces it without metadata (US3.1–US3.2, amended 2026-12-11)
 
 **Step 1 — 11:00:00: Olivia creates a sensitive Permission Set**
 
@@ -379,12 +383,16 @@ Content-Type: application/json
 {
   "id": "770e8400-e29b-41d4-a716-446655440002",
   "name": "GitHub Admin Access",
+  "metadata": {
+    "labels": {"sensitivity": "high"},
+    "annotations": {"docs.example.com/runbook": "Ask #platform before granting."}
+  },
   "updated_at": "2026-11-27T11:20:00Z"
 }
 ```
 
-**Observable result**: the response and later reads omit `metadata`; the stored labels and
-annotations are empty.
+**Observable result**: the stored labels and annotations are kept. To remove them, Olivia sends
+the same body with `"metadata": {}`; that response and later reads omit `metadata`.
 
 ### Journey 3 — Olivia updates a Service with and without metadata (US3.3–US3.4)
 
@@ -594,9 +602,9 @@ contains `staging`, `platform`, or `SEC-1042`.
 
 **Write semantics**
 
-- **FR-013**: Agent create, ID-addressed `PUT`, and External-ID collection `PUT` MUST replace metadata in full. An omitted or empty `metadata`, `labels`, or `annotations` means empty. This extends the update-branch field policy of `adrs/047-unique-agent-external-id-reconcile.md`.
+- **FR-013** *(amended 2026-12-11)*: Agent create, ID-addressed `PUT`, and External-ID collection `PUT` MUST replace both maps when `metadata` is sent; an omitted or empty `labels` or `annotations` means empty. An omitted `metadata` MUST mean empty on create and MUST keep the stored metadata on an update of an existing Agent. A reconcile that omits `metadata` and changes nothing else MUST be a no-op. ADR `20261211-151203-uniform-object-metadata-omission` amends the update-branch field policy of `adrs/047-unique-agent-external-id-reconcile.md` for this member.
 - **FR-014**: The Agent reconcile no-op comparison MUST compare labels and annotations as maps, independent of key order. A difference in either map MUST be a real update that advances `updated_at` and emits the existing mutation audit record.
-- **FR-015**: Permission Set create and `PUT` MUST replace metadata in full; an omitted `metadata` means empty.
+- **FR-015** *(amended 2026-12-11)*: Permission Set create MUST treat an omitted `metadata` as empty. Permission Set `PUT` MUST keep stored metadata when `metadata` is omitted and MUST replace both maps when it is sent, treating an omitted member as empty.
 - **FR-016**: Service create MUST treat an omitted `metadata` as empty. Service update (`PUT`) MUST add `metadata` to its documented omission exceptions: it MUST keep stored metadata when `metadata` is omitted and MUST replace both maps whole when `metadata` is sent, treating an omitted member as empty. Keys are never merged.
 - **FR-017**: Any accepted change to labels or annotations of a Service or Permission Set MUST advance its `updated_at` and be audited as the resource's existing updates are.
 - **FR-023**: Service Account create MUST treat an omitted `metadata` as empty. Service Account update (`PUT`) MUST keep stored metadata when `metadata` is omitted, as it keeps an omitted `canonical_id` and `credential`, and MUST replace both maps whole when `metadata` is sent, treating an omitted member as empty. Keys are never merged. An update whose metadata equals the stored metadata, independent of key order, and that changes nothing else MUST write nothing and keep the `ETag`.
@@ -653,9 +661,11 @@ flowchart TD
     B -- yes --> C{"Keys, values, limits, reserved prefix valid?"}
     C -- no --> X
     C -- yes --> D{"Resource write policy"}
-    D -- "Agent or Permission Set" --> E["Replace both maps; omitted means empty"]
-    D -- "Service or Service Account update, metadata omitted" --> F["Keep stored maps"]
-    D -- "Service or Service Account update, metadata sent" --> E
+    D -- "Create, metadata omitted" --> E0["Store empty maps"]
+    D -- "Update, metadata omitted" --> F["Keep stored maps"]
+    D -- "Metadata sent" --> E["Replace both maps; a missing map is empty"]
+    E0 --> G
+    F --> G
     E --> G{"Maps or other fields changed?"}
     G -- no --> H["Agent reconcile or Service Account update no-op: no write, no audit"]
     G -- yes --> I["Store, advance updated_at, audit without metadata values"]

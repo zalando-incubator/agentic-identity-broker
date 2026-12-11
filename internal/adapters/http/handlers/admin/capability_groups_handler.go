@@ -57,7 +57,8 @@ type CapabilityRequest struct {
 	ServiceScopes []CapabilityServiceScopeRequest `json:"service_scopes"`
 
 	// metadata is decoded strictly from the capability's own metadata member.
-	metadata model.ObjectMetadata
+	metadata        model.ObjectMetadata
+	metadataPresent bool
 }
 
 // CapabilityGroupRequest is the POST and full-replacement PUT body.
@@ -68,7 +69,8 @@ type CapabilityGroupRequest struct {
 	Capabilities []CapabilityRequest `json:"capabilities"`
 
 	// metadata is decoded strictly from the top-level metadata member.
-	metadata model.ObjectMetadata
+	metadata        model.ObjectMetadata
+	metadataPresent bool
 }
 
 // CapabilityResponse is one capability of a group response.
@@ -251,15 +253,16 @@ func (h *CapabilityGroupsHandler) decode(w http.ResponseWriter, r *http.Request)
 }
 
 // decodeCapabilityGroupMetadata reads the group's metadata member, then each capability's, in
-// request order. A write replaces every field, so an omitted member means empty. The raw
-// capability list is decoded with the same rules as req, so its elements pair with
-// req.Capabilities by index.
+// request order, with whether each was sent. An omitted member is empty on create; an update
+// keeps the stored value of the group or of a capability kept by id. The raw capability list is
+// decoded with the same rules as req, so its elements pair with req.Capabilities by index.
 func decodeCapabilityGroupMetadata(body []byte, req *CapabilityGroupRequest) error {
-	metadata, _, err := decodeRequestMetadata(body)
+	metadata, present, err := decodeRequestMetadata(body)
 	if err != nil {
 		return err
 	}
 	req.metadata = metadata
+	req.metadataPresent = present
 	var raw struct {
 		Capabilities []json.RawMessage `json:"capabilities"`
 	}
@@ -267,11 +270,12 @@ func decodeCapabilityGroupMetadata(body []byte, req *CapabilityGroupRequest) err
 		return errCapabilitiesNotArray
 	}
 	for i, element := range raw.Capabilities {
-		metadata, _, err := decodeRequestMetadata(element)
+		metadata, present, err := decodeRequestMetadata(element)
 		if err != nil {
 			return fmt.Errorf("capabilities[%d]: %w", i, err)
 		}
 		req.Capabilities[i].metadata = metadata
+		req.Capabilities[i].metadataPresent = present
 	}
 	return nil
 }
@@ -281,23 +285,25 @@ func (h *CapabilityGroupsHandler) toDomain(ctx context.Context, req *CapabilityG
 		return nil, errors.New("capabilities must contain at least one entry")
 	}
 	group := &storage.CapabilityGroup{
-		CanonicalID:    req.CanonicalID,
-		Name:           req.Name,
-		Description:    req.Description,
-		Capabilities:   make([]storage.Capability, len(req.Capabilities)),
-		ObjectMetadata: req.metadata,
+		CanonicalID:            req.CanonicalID,
+		Name:                   req.Name,
+		Description:            req.Description,
+		Capabilities:           make([]storage.Capability, len(req.Capabilities)),
+		ObjectMetadata:         req.metadata,
+		ObjectMetadataProvided: req.metadataPresent,
 	}
 	for i, capabilityReq := range req.Capabilities {
 		if capabilityReq.ReadOnly == nil {
 			return nil, fmt.Errorf("capabilities[%d]: read_only is required", i)
 		}
 		capability := storage.Capability{
-			CanonicalID:    capabilityReq.CanonicalID,
-			Name:           capabilityReq.Name,
-			Description:    capabilityReq.Description,
-			ReadOnly:       *capabilityReq.ReadOnly,
-			ServiceScopes:  make([]storage.CapabilityServiceScope, len(capabilityReq.ServiceScopes)),
-			ObjectMetadata: capabilityReq.metadata,
+			CanonicalID:            capabilityReq.CanonicalID,
+			Name:                   capabilityReq.Name,
+			Description:            capabilityReq.Description,
+			ReadOnly:               *capabilityReq.ReadOnly,
+			ServiceScopes:          make([]storage.CapabilityServiceScope, len(capabilityReq.ServiceScopes)),
+			ObjectMetadata:         capabilityReq.metadata,
+			ObjectMetadataProvided: capabilityReq.metadataPresent,
 		}
 		if capabilityReq.ID != nil {
 			if !allowIDs {

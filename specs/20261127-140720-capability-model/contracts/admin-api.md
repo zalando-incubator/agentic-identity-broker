@@ -164,7 +164,7 @@ AgentPermissionSetEntry:
 
 - `info.version` becomes `4.1.0`, and `info.description` gains a 4.1.0 change summary. The change is additive.
 - `CapabilityGroupRequest`, `CapabilityGroupResponse` and `CapabilityRequest` gain the optional `metadata: { $ref: '#/components/schemas/ObjectMetadata' }`. `CapabilityResponse` inherits it through `allOf`.
-- Write semantics: a group `POST` or `PUT` replaces the group's metadata and every capability's metadata in full. An omitted `metadata` or map means empty, also for a capability kept by `id`. Keys are never merged. The `ObjectMetadata` description names Capability Group `POST` and `PUT` beside Permission Set writes.
+- Write semantics: a sent `metadata` replaces both maps of the group or capability, an omitted map inside it means empty, and `{}` clears. An omitted `metadata` means empty on `POST` and for a capability without `id`; a `PUT` keeps the stored metadata of the group and of each capability kept by `id`. Keys are never merged. The `ObjectMetadata` description states this one rule for every Admin resource (ADR `20261211-151203-uniform-object-metadata-omission`, issue #581). It also changes Agent `PUT`, Agent collection `PUT` and Permission Set `PUT`, which cleared metadata on omission before 4.1.0.
 - Validation: the group's metadata, then each capability's in request order, before any service lookup. The fixed messages of ADR `20261127-130441-object-labels-annotations` apply; a capability's message is prefixed `capabilities[<index>]: `. Status `400`, error `validation failed`.
 
   ```json
