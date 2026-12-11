@@ -98,7 +98,7 @@ jobs:
     steps:
       - name: Create the App token the pipeline comments with
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.AGENTIC_WORKFLOWS_APP_CLIENT_ID }}
           private-key: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -140,7 +140,7 @@ jobs:
           sparse-checkout: .github/scripts
       - name: Create the App token the pipeline comments with
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.AGENTIC_WORKFLOWS_APP_CLIENT_ID }}
           private-key: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -248,7 +248,7 @@ jobs:
             }
       - name: Create the App token the pipeline comments with
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.AGENTIC_WORKFLOWS_APP_CLIENT_ID }}
           private-key: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -493,7 +493,7 @@ jobs:
           sparse-checkout: .github/scripts
       - name: Create the App token the pipeline comments with
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.AGENTIC_WORKFLOWS_APP_CLIENT_ID }}
           private-key: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -715,7 +715,7 @@ jobs:
           sparse-checkout: .github/scripts
       - name: Create the App token the pipeline comments with
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.AGENTIC_WORKFLOWS_APP_CLIENT_ID }}
           private-key: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -788,7 +788,7 @@ jobs:
       - name: Create an App token that may dispatch workflows
         id: app
         if: steps.target.outputs.target != ''
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.AGENTIC_WORKFLOWS_APP_CLIENT_ID }}
           private-key: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -829,7 +829,7 @@ jobs:
           sparse-checkout: .github/scripts
       - name: Create the App token the pipeline comments with
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.AGENTIC_WORKFLOWS_APP_CLIENT_ID }}
           private-key: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
