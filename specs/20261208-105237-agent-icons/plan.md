@@ -8,14 +8,14 @@
 
 Store optional SVG source on the existing Agent aggregate. Accept it through the three existing Admin Agent write operations. Omission preserves it on updates, and `null` removes it. Return it from the Admin `Agent` representation. Project the current value into three existing authenticated end-user responses: the delegation overview, Agent detail, and the single-approval detail. The SPA renders it only as a URI-encoded `<img>` data image, through the source-keyed image component of the service-icon feature. Each surface uses its existing initial as the sole fallback, never a legacy remote logo. The separate CIMD information section remains unchanged.
 
-The feature reuses the accepted service-icon document policy and rendering boundary. It adds no endpoint, dependency, configuration, or asset service. The design is in [contracts/agent-icons.md](contracts/agent-icons.md), and the rationale is in [research.md](research.md). The decision record is the ADR draft [20261210-150016-agent-icons-image-mode.md](20261210-150016-agent-icons-image-mode.md).
+The feature reuses the accepted service-icon document policy and rendering boundary. It adds no endpoint, dependency, configuration, or asset service. The design is in [contracts/agent-icons.md](contracts/agent-icons.md), and the rationale is in [research.md](research.md). The decision record is ADR [20261210-150016-agent-icons-image-mode](../../adrs/20261210-150016-agent-icons-image-mode.md).
 
 ## Technical Context
 
 **Language/Version**: Go (version from `go.mod`), React 19 + TypeScript (versions from `web/package.json`).
 **Primary Dependencies**: Existing only: standard library `encoding/xml`, `encoding/json`, `unicode/utf8`; chi v5, sqlx/pgx v5, React, Vitest, Ginkgo/Gomega, Playwright. No new dependency.
-**Storage**: PostgreSQL only (`20261204-150000-postgres-only-storage`). Migration `054_agent_icon_svg` adds a nullable `agents.icon_svg` text column with an octet-length check.
-**Testing**: Go unit tests (validator, domain write semantics, handlers, read models). PostgreSQL integration (migration up/down/up, repository round-trip). Ginkgo backend E2E, including a Docker restart case. Playwright browser E2E with screenshots. Vitest for components and API mappings.
+**Storage**: PostgreSQL only (`20261204-150000-postgres-only-storage`). Migration `058_agent_icon_svg` adds a nullable `agents.icon_svg` text column with an octet-length check.
+**Testing**: Go unit tests (validator, domain write semantics, handlers, read models). PostgreSQL integration (migration up/down/up, repository round-trip). Ginkgo backend E2E, including a broker restart case on embedded PostgreSQL (`20261210-160625-embedded-postgres-test-servers`). Playwright browser E2E with screenshots. Vitest for components and API mappings.
 **Target Platform**: The broker binary and the root-mounted SPA (`035-root-mounted-spa`). Browser isolation is verified in the existing Chromium suite.
 **Project Type**: Web application (Go backend + React SPA in one repository).
 **Performance Goals**: No new query. Each surface reuses its existing Agent load: `GetByIDs` for delegations, the detail load, and `enrichApproval`. No extra HTTP request for an image. Approval lists do not grow.
@@ -35,9 +35,9 @@ The feature reuses the accepted service-icon document policy and rendering bound
 - [x] **Config Examples**: Not applicable. `examples/config/` does not change.
 - [x] **Helm Deployment Contract**: Not applicable. The chart and its values do not change.
 - [x] **API Design First**: The contract drafts are [contracts/agent-icons.md](contracts/agent-icons.md) and [contracts/openapi-fragments.yaml](contracts/openapi-fragments.yaml). The OpenAPI documents are updated before any handler change.
-- [x] **API Documentation**: Implementation updates `api/admin/openapi.yaml` (3.3.0), `api/enduser/openapi.yaml` (2.3.0), and `docs/api/enduser-api.md`.
+- [x] **API Documentation**: Implementation updates `api/admin/openapi.yaml` (4.0.0 → 4.1.0), `api/enduser/openapi.yaml` (2.3.0), and `docs/api/enduser-api.md`.
 - [ ] **API Changes**: Waiting for the maintainer's sign-off on AP-01 and AP-02 (see Approval Items).
-- [x] **Database Design**: Migration pair `migrations/054_agent_icon_svg.{up,down}.sql`.
+- [x] **Database Design**: Migration pair `migrations/058_agent_icon_svg.{up,down}.sql`. Migrations `055`–`057` implement the capability model, which leaves `054` unused (research R4).
 - [x] **E2E Acceptance Tests**: All 13 scenarios are mapped below. The tests are written before behavior.
 - [x] **E2E Test Mapping**: Each scenario maps to exactly one `It`.
 - [x] **E2E Red Phase**: The assertions target response members, stored values, and rendered `img` attributes and states.
@@ -48,7 +48,7 @@ The feature reuses the accepted service-icon document policy and rendering bound
 
 - [x] **Security-First**: Validation always runs and has no toggle. Delivery is image-only. Authentication does not change. Source never enters any signal.
 - [x] **Architecture Docs**: `ARCHITECTURE.md` gets the glossary term and the Agent Icon trust-boundary note next to Service Icon.
-- [x] **ADRs**: ADR draft `20261210-150016-agent-icons-image-mode` (status Accepted, approval item AP-03). Implementation moves it to `adrs/` and adds a row to the ADR index in the root `AGENTS.md`.
+- [x] **ADRs**: ADR `adrs/20261210-150016-agent-icons-image-mode.md` (status Accepted, approval item AP-03), moved from the feature directory by the first implementation task, with a row in the ADR index of the root `AGENTS.md`.
 - [x] **Library-First Security**: The validator uses only the standard library. The feature has no cryptography.
 - [x] **Zalando Guidelines**: Changes are additive optional members, follow the casing of each object, and bump the minor versions.
 - [x] **End-User Docs**: `docs/api/enduser-api.md` gets an Agent icon section beside the service-icon section.
@@ -56,16 +56,16 @@ The feature reuses the accepted service-icon document policy and rendering bound
 - [x] **Hexagonal Architecture**: Handlers parse presence. The `agents` domain service enforces the merge and validation. The repository persists. Read models come from domain services.
 - [x] **Persistence Patterns**: Explicit SQL columns in every Agent query. The existing `AgentRepository` port is unchanged.
 
-**Post-design re-check (Phase 1)**: All gates pass except the sign-off gate. The feature needs no constitutional exception. The 1 MiB body cap partly supersedes `20261127-130441-object-labels-annotations` and is recorded in the ADR draft (Principle II).
+**Post-design re-check (Phase 1)**: All gates pass except the sign-off gate. The feature needs no constitutional exception. The 1 MiB body cap partly supersedes `20261127-130441-object-labels-annotations` and is recorded in ADR `20261210-150016-agent-icons-image-mode` (Principle II).
 
 ## Approval Items
 
 | ID | Type | Decision | Details |
 |----|------|----------|---------|
-| AP-01 | API | Proposed: Admin `icon_svg` on Agent create, ID-addressed update, reconcile, detail, and list. Omission preserves the icon on updates, `null` removes it, the no-op comparison includes it, and the Admin API becomes 3.3.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:5-58 |
+| AP-01 | API | Proposed: Admin `icon_svg` on Agent create, ID-addressed update, reconcile, detail, and list. Omission preserves the icon on updates, `null` removes it, the no-op comparison includes it, and the Admin API becomes 4.1.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:5-58 |
 | AP-02 | API | Proposed: end-user `AgentDelegation.iconSvg`, Agent detail `data.agent.icon_svg`, and `agent_icon_svg` only on `GET /api/approvals/{id}` through `ToolApprovalSingleDetail` (lists retain the base). Deprecate both legacy `logoUrl` members without removal; SVG-or-initial on the three identity blocks. The End-User API becomes 2.3.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:60-98 |
-| AP-03 | ADR | `20261210-150016-agent-icons-image-mode`: reuse the service-icon policy and image-only boundary for Agents. Partly supersedes `20261127-130441-object-labels-annotations` on the Agent body cap | specs/20261208-105237-agent-icons/20261210-150016-agent-icons-image-mode.md:1-88 |
-| AP-04 | Decision | Proposed persisted schema change: migration `054_agent_icon_svg` adds a nullable `agents.icon_svg` with a 1–65,536 octet check. A rollback drops the icons | specs/20261208-105237-agent-icons/data-model.md:40-56 |
+| AP-03 | ADR | `20261210-150016-agent-icons-image-mode`: reuse the service-icon policy and image-only boundary for Agents. Partly supersedes `20261127-130441-object-labels-annotations` on the Agent body cap | adrs/20261210-150016-agent-icons-image-mode.md:1-88 |
+| AP-04 | Decision | Proposed persisted schema change: migration `058_agent_icon_svg` adds a nullable `agents.icon_svg` with a 1–65,536 octet check. A rollback drops the icons | specs/20261208-105237-agent-icons/data-model.md:40-56 |
 | AP-05 | Decision | Proposed: raise the Agent ID-addressed and collection `PUT` body caps from 512 KiB to 1 MiB | specs/20261208-105237-agent-icons/research.md:30-34 |
 
 ## Project Structure
@@ -82,8 +82,8 @@ specs/20261208-105237-agent-icons/
 ├── contracts/
 │   ├── agent-icons.md
 │   └── openapi-fragments.yaml
-├── 20261210-150016-agent-icons-image-mode.md # ADR draft → adrs/ after approval
-├── checklists/requirements.md
+├── checklists/
+│   └── requirements.md
 ├── wireframes/
 └── tasks.md                                  # /speckit-tasks
 ```
@@ -100,7 +100,7 @@ internal/domain/approval/service.go                  # ApprovalDetail.AgentIconS
 internal/adapters/http/handlers/admin/agents_handler.go       # request presence, response, body cap
 internal/adapters/http/handlers/consent/agent_detail_handler.go # AgentMetadata.IconSVG
 internal/adapters/storage/postgres/agent_repository.go        # explicit icon_svg column
-migrations/054_agent_icon_svg.{up,down}.sql
+migrations/058_agent_icon_svg.{up,down}.sql
 api/admin/openapi.yaml, api/enduser/openapi.yaml, docs/api/enduser-api.md
 ARCHITECTURE.md, AGENTS.md (glossary + ADR index), adrs/20261210-150016-agent-icons-image-mode.md
 web/src/components/icons/SvgIcon.tsx(+test)          # extracted image-state component (Phase 0)
@@ -131,7 +131,7 @@ tests/integration/migrations/agent_icons_migration_test.go
 | Phase | Purpose | Required? |
 |-------|---------|-----------|
 | **Phase 0** | Behavior-preserving refactoring: rename `ValidateServiceIcon` → `ValidateIconSVG`, and extract `SvgIcon` from `ServiceIcon`. Existing tests pass unchanged | Included |
-| **Phase 1** | Setup: read the scoped `AGENTS.md` files and the design-system documents, and confirm migration slot `054` | Included |
+| **Phase 1** | Setup: read the scoped `AGENTS.md` files and the design-system documents, and confirm migration slot `058` | Included |
 | **Phase 2** | Design preconditions: move the ADR to `adrs/`, add the glossary and architecture notes, publish OpenAPI and docs, and write the 13 E2E cases and the migration test (red) | **MANDATORY** |
 | **Phase 2.7** | Entity boilerplate | Skipped: no new entity |
 | **Phase 2.5** | Foundations: domain field, validation, migration, repository columns | Included |
@@ -155,7 +155,7 @@ tests/integration/migrations/agent_icons_migration_test.go
 
 | Spec Scenario | E2E Test Location | Test Description |
 |---------------|-------------------|------------------|
-| 1.1 | `tests/e2e/agent_icons_test.go` (`Label("docker")`) | `It("should return exact Agent SVG source on create get and list and retain it after a PostgreSQL-backed broker restart")` |
+| 1.1 | `tests/e2e/agent_icons_test.go` | `It("should return exact Agent SVG source on create get and list and retain it after a PostgreSQL-backed broker restart")` |
 | 1.2 | `tests/e2e/frontend/agent_icons_test.go` | `It("should show a newly set icon beside the unchanged name on the delegation overview and Agent detail [US1.2]")` |
 | 1.3 | `tests/e2e/frontend/agent_icons_test.go` | `It("should show the requesting Agent icon on the tool-approval detail with unchanged arguments and decisions [US1.3]")` |
 | 1.4 | `tests/e2e/frontend/agent_icons_test.go` | `It("should replace one Agent icon on every surface while another Agent keeps its own [US1.4]")` |
@@ -178,7 +178,7 @@ tests/integration/migrations/agent_icons_migration_test.go
 - Fixtures: Agents, permission sets, grants, principals, and a pending tool approval from the existing `tests/e2e/fixtures/` builders, as `approval_api_test.go` and `tests/e2e/frontend/` approval tests use them.
 - New fixtures: original synthetic SVG constants (square, circle, an external-reference variant with attribute, CSS, and animated references, and a prohibited variant) in the test files. No third-party artwork.
 
-**Bootstrap Strategy**: Fresh broker and cloned migrated PostgreSQL database per test (`20261204-150000-postgres-only-storage`). Scenario 1.1 uses the Docker restart pattern of `tests/e2e/service_icons_test.go` and keeps the database without reseeding.
+**Bootstrap Strategy**: Fresh broker and cloned migrated PostgreSQL database per test (`20261204-150000-postgres-only-storage`). Scenario 1.1 stops the broker servers, closes and reopens the storage adapter on the same embedded PostgreSQL database without reseeding, and starts the servers again. It runs in the container-free backend suite (`20261210-160625-embedded-postgres-test-servers`).
 
 **Helper Utilities**: Reuse the log capture of the service-icon suites for sentinel absence. `tests/e2e/pages/agent_icons_page.go` holds the image observations (`src` decoding, `complete`, `naturalWidth`, a deterministic `FailImage`, focus traversal), modelled on `service_icons_page.go`. Ordinary actions use the existing `ConsentPage`, `ApprovalPage`, and `ToolAuthorizationsPage` objects.
 
@@ -202,13 +202,13 @@ tests/integration/migrations/agent_icons_migration_test.go
 ### Unit & Integration Tests
 
 - **Go unit**: `model` validator rename (existing cases unchanged). `storage.Agent` validation and `Copy` independence. `agents` service: omit, null, and value on update and on both reconcile branches, `sameDefinition` with the icon, rejected icons before repository mutations (fake permits required reads and records no `Create`/`Update`). Admin handler: case-variant and duplicate keys, 1 MiB boundary, response omission, log sentinel absence. Consent and approval read models: member present, absent, and detail-only.
-- **PostgreSQL integration**: migration `054` up, down, and up again with an existing Agent row, the constraint at 0, 1, 65,536, and 65,537 octets, and repository round-trip of exact source including non-ASCII bytes. Reopen the adapter against the same database after replacement and again after NULL removal, verifying the current value and an untouched peer's source/identity after each reopen; this supplements, rather than duplicates, the 13 canonical scenarios.
+- **PostgreSQL integration**: migration `058` up, down, and up again with an existing Agent row, the constraint at 0, 1, 65,536, and 65,537 octets, and repository round-trip of exact source including non-ASCII bytes. Reopen the adapter against the same database after replacement and again after NULL removal, verifying the current value and an untouched peer's source/identity after each reopen; this supplements, rather than duplicates, the 13 canonical scenarios.
 - **Vitest**: `SvgIcon` (moved `ServiceIcon` cases), `AgentIcon`, `DelegationCard` memo re-render on an `iconSvg` change, `AgentGrantDetailPage` header, `ApprovalRequestSummary` with and without `agent_icon_svg`, and consent API mapping of `icon_svg`.
 - **Coverage goals**: All 13 scenarios in E2E. Domain merge and validation paths fully covered.
 
 ## Complexity Tracking
 
-No constitutional violation. The only deviation from an accepted ADR, the Agent body cap, is recorded in the ADR draft as a partial supersession (AP-03, AP-05).
+No constitutional violation. The only deviation from an accepted ADR, the Agent body cap, is recorded in ADR `20261210-150016-agent-icons-image-mode` as a partial supersession (AP-03, AP-05).
 
 ## Design Review — 2026-12-10
 

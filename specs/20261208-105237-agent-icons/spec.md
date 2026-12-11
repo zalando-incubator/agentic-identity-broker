@@ -35,6 +35,10 @@
 - The concrete write journeys retain one existing mandatory Permission Set (`a1b2c3d4-e5f6-7890-abcd-ef1234567890`) in every request and response. Reason: the unchanged Admin contract requires at least one entry; the invalid-icon journey must fail only for its artwork.
 - The three in-scope identity blocks use operator SVG or their initial, never legacy `logoUrl` or client-asserted `cimd_metadata.logo_uri`. The existing CIMD information section is unchanged and does not display either new SVG or `logo_uri`. Reason: one authoritative artwork source avoids client metadata overriding operator artwork; the legacy members remain in the API but are proposed for deprecation under AP-02.
 
+### Session 2026-12-11 (planning reconciliation)
+
+- The four successful Admin Agent responses in Journeys 1 and 2 now show `"canonical_id": null`, as in `contracts/agent-icons.md`. Reason: the existing Admin `Agent` representation always serializes `canonical_id`, as `null` when unset; API-002 requires accurate response examples. Runtime behavior does not change.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Give an agent a recognizable icon (Priority: P1)
@@ -146,6 +150,7 @@ Content-Type: application/json
 
 {
   "id": "550e8400-e29b-41d4-a716-446655440000",
+  "canonical_id": null,
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
   "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}],
@@ -222,6 +227,7 @@ Content-Type: application/json
 
 {
   "id": "550e8400-e29b-41d4-a716-446655440000",
+  "canonical_id": null,
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
   "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}],
@@ -249,6 +255,7 @@ Content-Type: application/json
 
 {
   "id": "550e8400-e29b-41d4-a716-446655440000",
+  "canonical_id": null,
   "external_id": "registry:research-assistant",
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
@@ -308,6 +315,7 @@ Content-Type: application/json
 
 {
   "id": "550e8400-e29b-41d4-a716-446655440000",
+  "canonical_id": null,
   "display_name": "Research Assistant",
   "description": "Helps with academic research",
   "permission_sets": [{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}],
