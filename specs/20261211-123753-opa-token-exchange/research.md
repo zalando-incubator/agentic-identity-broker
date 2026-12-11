@@ -43,9 +43,14 @@ block stays empty. Validation lives in the domain (`tokenexchange.ValidateAuthor
   message: `token_exchange.authorization.opa.policy_url: removed placeholder; use opa.policy.config_file or opa.policy.path`.
   Errors name the key, never the value of a path or bootstrap.
 
-No environment variable or CLI flag is added: the impersonation engine keys have none, and the
-loader binds environment variables only for scalar keys it lists. Helm gains
-`broker.tokenExchange.authorization.opa` and renders the `cel` block only for `type: cel`
+**Proposed (API-CFG)**: Bind every new scalar setting and the selector through the existing
+loader and Cobra command: `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_` plus the uppercase,
+underscore-separated relative key; CLI `--token_exchange.authorization.<relative-key>`.
+Explicit flags override environment, which overrides file values and then use-time defaults.
+The complete mapping and inactive-block rules are in `contracts/token-exchange-opa-config.yaml`
+under `sources`. Task preparation corrected the earlier file/Helm-only choice: Constitution
+Principle VII requires all three sources; impersonation's absent bindings establish no exception.
+Helm gains `broker.tokenExchange.authorization.opa` and renders the `cel` block only for `type: cel`
 (the chart default `cel.expression: "true"` would otherwise create a conflicting inactive block,
 CFG-001).
 
@@ -53,7 +58,7 @@ CFG-001).
 validation discipline is identical (CFG-002, CFG-003).
 
 **Alternatives**: Ignore placeholder keys (rejected by CFG-002); Viper defaults (would populate an
-inactive block, CFG-001).
+inactive block, CFG-001); file/Helm only (contradicts Constitution Principle VII).
 
 ## R3 — Decision placement and held-back failures
 

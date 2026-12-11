@@ -59,10 +59,13 @@ No NEEDS CLARIFICATION remains; [research.md](research.md) resolves every design
 
 **Design Preconditions (BLOCKING)**:
 
+Checked entries below describe design coverage and intended implementation targets, not existing
+code, approval, completed tasks or validation results. `tasks.md` tracks implementation work.
+
 - [x] **Domain Model**: Value objects and lifecycle in [data-model.md](data-model.md); no persisted entity.
 - [x] **Domain Concepts**: Policy Consumer, Token-Exchange OPA Engine, Caller Policy, Held Failure, plus updated entries, go to the `ARCHITECTURE.md` glossary ([data-model.md](data-model.md#glossary-additions-architecturemd)).
 - [x] **Entity IDs**: N/A. No new UUID entity.
-- [x] **Configuration Design**: [contracts/token-exchange-opa-config.yaml](contracts/token-exchange-opa-config.yaml) with YAML examples and validation.
+- [x] **Configuration Design**: [contracts/token-exchange-opa-config.yaml](contracts/token-exchange-opa-config.yaml) with YAML examples, validation and file/environment/CLI precedence (Principle VII).
 - [x] **Config Examples**: `examples/config/token-exchange-opa.yaml`, `examples/config/opa/token-exchange/` (bootstrap, Rego, data) and an entry in `examples/config/README.md`.
 - [x] **Helm Deployment Contract**: The broker chart deploys token exchange: `values.yaml`, `values.schema.json`, `templates/configmap.yaml` (render `cel` only for `type: cel`, `opa` only for `type: opa`) and the chart README.
 - [x] **API Design First**: [contracts/openapi-enduser-delta.yaml](contracts/openapi-enduser-delta.yaml) before implementation.
@@ -128,7 +131,8 @@ internal/domain/tokenexchange/
 internal/adapters/policy/opa/         # consumer descriptor; NewPolicySource
 internal/adapters/http/enduser/       # oauth2_token.go, authzen_evaluation.go
 internal/adapters/http/middleware/approval_auth.go
-internal/config/                      # loader decode hook, validator
+internal/config/                      # loader decode hook, environment/flag bindings, validator
+cmd/agentic-identity-broker/root.go    # dotted configuration flags
 internal/app/builder.go               # wiring, AwaitStartup, EnduserReady, Shutdown
 api/enduser/openapi.yaml
 charts/agentic-identity-broker/       # values, schema, configmap, README
@@ -146,8 +150,8 @@ tests/testdata/opa-envoy-input/       # shared vectors now also run against poli
 
 | Phase | Purpose | Required? |
 |-------|---------|-----------|
-| **Phase 0** | Rename policy ports/adapter, extract `policyenvelope`, move Grant Context projection helper; no behavior change | Included |
-| **Phase 1** | ADR move to `adrs/` after sign-off | Included |
+| **Phase 1** | First task: ADR move to `adrs/` after sign-off; verify scope against supplied approval | Included |
+| **Phase 0** | After setup, rename policy ports/adapter, extract `policyenvelope`, move Grant Context projection helper; separate behavior-preserving commit before feature code | Included |
 | **Phase 2** | Design preconditions: OpenAPI, config contract, glossary, E2E scenarios (red) | **MANDATORY** |
 | **Phase 2.7** | Entity boilerplate | Skipped: no new entity |
 | **Phase 2.5** | Foundation: config types and validation, consumer descriptor, second engine wiring, readiness | Included |
@@ -231,7 +235,7 @@ helper that packs Rego and data into a tarball.
   for every post-service failure × {allow, deny, invalid, error}; CEL path ordering unchanged;
   evaluation classification (policy denial, 503); approval input.
 - `internal/adapters/policy/opa`: consumer descriptor names, two concurrent engines, race test.
-- `internal/config`: decode hook (legacy and unknown keys named), validator.
+- `internal/config`: decode hook (legacy and unknown keys named), validator, environment/flag/file precedence and inactive blocks; `cmd/agentic-identity-broker`: dotted flags and help.
 - `internal/app`: readiness conjunction, concurrent await, timeout of either engine.
 - Integration on embedded PostgreSQL: existing suites unchanged (`just test-integration-postgres`).
 
@@ -253,7 +257,7 @@ the PR. No approval is recorded by this plan. Details point at the authoritative
 | ID | Type | Decision | Details |
 | --- | --- | --- | --- |
 | ADR-TXOPA | ADR | ADR draft `20261211-131810-opa-token-exchange-authorization` (status Accepted; accepted by merge): OPA for third-party token exchange, AuthZEN and approval caller authorization; partly supersedes ADRs `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261208-173703-agent-label-opa-impersonation` | specs/20261211-123753-opa-token-exchange/adrs/20261211-131810-opa-token-exchange-authorization.md:1-155 |
-| API-CFG | API | Proposed: `token_exchange.authorization.type: opa` and the `opa.*` keys with defaults and inclusive ranges; file and Helm only, no environment variable or CLI flag | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:9-49 |
+| API-CFG | API | Proposed: `token_exchange.authorization.type: opa` and the `opa.*` keys with defaults and inclusive ranges; file, environment, CLI and Helm with explicit flag > environment > file > use-time default precedence | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:9-49; specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:102-118 |
 | API-LEGACY | Decision | Proposed: the ignored placeholders `opa.policy_url`/`opa.policy_path` and every unknown `opa` key now fail startup naming the key (backward-incompatible for configs that set them) | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:51-63 |
 | API-INPUT | API | Proposed: closed policy input `type: token_exchange` with claim maps, resolved `service`/`agent` with labels, and all-or-nothing Grant Context members | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:28-53 |
 | API-EVAL-DENY | API | Proposed: AuthZEN OPA deny is HTTP 200 `AccessEvaluationPolicyDenial` (`client_policy_denied`, no `reason_user`, `no-store`); End-User API 2.4.0 | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:9-41 |
@@ -261,5 +265,5 @@ the PR. No approval is recorded by this plan. Details point at the authoritative
 | API-TOKEN-DOC | API | Proposed: `/oauth2/token` under OPA returns `invalid_target` before policy, a deny as `403 access_denied` without `error_uri` hiding grant state, faults as `500 server_error`; no wire-format change | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:63-72 |
 | API-DIAG | API | Proposed: token-exchange span, metrics, log events and audit attributes; impersonation names unchanged; `opa_*` diagnostics also for third-party exchange | specs/20261211-123753-opa-token-exchange/contracts/observability.md:12-87 |
 | D-APPROVAL | Decision | Proposed: under OPA the approval endpoints authorize the gateway with the same decision and `input.type: approval`; deny 401, faults 503 (scope added relative to the issue) | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:87-99 |
-| D-ORDER | Decision | Proposed: on the OPA path the resource, agent and grant are resolved before authorization and post-service failures are held back; unauthorized callers cause repository reads that CEL avoids | specs/20261211-123753-opa-token-exchange/research.md:58-84 |
-| D-EXTPROC | Decision | Proposed: ExtProc stays unchanged; it treats a policy denial without `consent_url` as `invalid_response` and fails closed with 503; a follow-up issue tracks recognizing `client_policy_denied` | specs/20261211-123753-opa-token-exchange/research.md:204-212 |
+| D-ORDER | Decision | Proposed: on the OPA path the resource, agent and grant are resolved before authorization and post-service failures are held back; unauthorized callers cause repository reads that CEL avoids | specs/20261211-123753-opa-token-exchange/research.md:63-88 |
+| D-EXTPROC | Decision | Proposed: ExtProc stays unchanged; it treats a policy denial without `consent_url` as `invalid_response` and fails closed with 503; a follow-up issue tracks recognizing `client_policy_denied` | specs/20261211-123753-opa-token-exchange/research.md:209-217 |
