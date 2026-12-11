@@ -277,6 +277,8 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
 
 **Coverage goals**: 100% of acceptance scenarios, every new repository method, and every human-kind query filter.
 
+**Every test can fail**: Each new Go test and Ginkgo `It` has a reachable failure call, as `tests/AGENTS.md` (Every Test Can Fail) requires. Interface conformance checks for the new ports and adapters are package-level `var _ Interface = Type{}` declarations, not test functions. The default branch's `testcanfail` analyzer (#721) enforces this through `just check` once the branch includes it.
+
 ## Complexity Tracking
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
