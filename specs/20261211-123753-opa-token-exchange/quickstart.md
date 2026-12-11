@@ -1,0 +1,40 @@
+# Quickstart: validate OPA authorization for token exchange
+
+**Feature**: `specs/20261211-123753-opa-token-exchange` | Contracts: [config](contracts/token-exchange-opa-config.yaml), [input and decision](contracts/policy-input-decision.md), [API delta](contracts/openapi-enduser-delta.yaml), [observability](contracts/observability.md)
+
+## Prerequisites
+
+- Go toolchain and tools from `just install-tools`; embedded PostgreSQL via `just postgres-prefetch`.
+- No Docker is needed for the suites below. The E2E bundle server is an in-process `httptest` server.
+
+## Automated validation
+
+| Goal | Command | Expected |
+| --- | --- | --- |
+| Static checks and lint | `just check` | Passes; no new lint suppressions |
+| Unit tests (domain, adapter, config) | `just test` | Passes, including race tests for revision swaps (`go test -race ./internal/adapters/policy/opa/... ./internal/domain/tokenexchange/...`) |
+| Backend E2E (Stories 1–4) | `just test-e2e-backend` | Every scenario in `tests/e2e/opa_token_exchange_authorization_test.go` passes; existing impersonation OPA, token exchange and AuthZEN suites unchanged |
+| Integration on PostgreSQL | `just test-integration-postgres` | Passes |
+| Telemetry reference | `just telemetry-doc` | `docs/reference/telemetry.md` lists the new span, metrics and attributes |
+| OpenAPI lint | covered by `just check` | `api/enduser/openapi.yaml` version `2.4.0` validates |
+
+## Manual walkthrough (local broker)
+
+1. Copy `examples/config/token-exchange-opa.yaml` and `examples/config/opa/token-exchange/`.
+   Build a bundle from the example Rego and `data.json` with `cmdb.applications.inventory-api.status = approved`.
+2. Start the broker. `/health` answers immediately; `/ready` reports starting until the bundle
+   is admitted, then ready. The log shows `token_exchange.policy.revision_admitted`.
+3. Register the service (labels `environment: production`) and agent (label
+   `application: inventory-api`) through the Admin API; consent as Alice.
+4. Send Journey 1 Step 2 (`POST /oauth2/token`): `200` with the provider token.
+5. Publish data with `status: blocked`: the same request returns `403 access_denied` without
+   `error_uri`; revoke Alice's grant and repeat: same response.
+6. Publish `approved` again: `403 access_denied` with `error_uri` (missing grant).
+7. Send Journey 2 (`POST /access/v1/evaluation`) in each state: permit, `client_policy_denied`
+   denial, `grant_missing` denial.
+8. Publish a bundle whose decision returns `{"action":"approval_required"}`: exchange `500
+   server_error`, evaluation `503`.
+9. Publish a bundle without `result`: the log shows `revision_rejected` with `decision_absent` and
+   decisions do not change.
+10. Restart with `token_exchange.authorization.opa.policy_url` set: startup fails naming the key.
+11. Inspect logs, spans and metrics: no claim value, label value or token appears.
