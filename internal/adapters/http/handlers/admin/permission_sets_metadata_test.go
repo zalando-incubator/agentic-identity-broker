@@ -35,8 +35,7 @@ func TestPermissionSetMetadataWriteSemantics(t *testing.T) {
 		want           any
 	}{
 		{"one member replaces both maps", `{"annotations":{"owner":"x"}}`, map[string]any{"annotations": map[string]any{"owner": "x"}}},
-		{"omitted keeps stored metadata", "", map[string]any{"annotations": map[string]any{"owner": "x"}}},
-		{"empty object clears stored metadata", `{}`, nil},
+		{"omitted clears stored metadata", "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before, err := h.sets.Get(context.Background(), setID)

@@ -188,9 +188,6 @@ func (s *Service) update(ctx context.Context, group *storage.CapabilityGroup) er
 	for _, capability := range existing.Capabilities {
 		stored[capability.ID] = capability
 	}
-	if !group.ObjectMetadataProvided {
-		group.ObjectMetadata = existing.ObjectMetadata
-	}
 	for i, capability := range group.Capabilities {
 		if capability.ID.IsZero() {
 			continue
@@ -198,9 +195,6 @@ func (s *Service) update(ctx context.Context, group *storage.CapabilityGroup) er
 		previous, ok := stored[capability.ID]
 		if !ok {
 			return validationError(operation, fmt.Sprintf("capabilities[%d]: id does not belong to this capability group", i))
-		}
-		if !capability.ObjectMetadataProvided {
-			group.Capabilities[i].ObjectMetadata = previous.ObjectMetadata
 		}
 		if !sameServices(previous, capability) {
 			return validationError(operation, fmt.Sprintf("capabilities[%d]: service_scopes services of an existing capability cannot be changed", i))

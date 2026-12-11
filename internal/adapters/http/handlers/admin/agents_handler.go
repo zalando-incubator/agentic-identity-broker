@@ -219,7 +219,7 @@ func (h *AgentsHandler) ReconcileAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	metadata, metadataPresent, ok := h.requestMetadata(w, r, body)
+	metadata, ok := h.requestMetadata(w, r, body)
 	if !ok {
 		return
 	}
@@ -241,7 +241,7 @@ func (h *AgentsHandler) ReconcileAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	_, canonicalPresent := fields["canonical_id"]
 	rawExternal, externalPresent := fields["external_id"]
-	input := agents.ReconcileInput{CanonicalIDPresent: canonicalPresent, ExternalIDPresent: externalPresent, ExternalIDNull: externalPresent && bytes.Equal(rawExternal, []byte("null")), MetadataPresent: metadataPresent}
+	input := agents.ReconcileInput{CanonicalIDPresent: canonicalPresent, ExternalIDPresent: externalPresent, ExternalIDNull: externalPresent && bytes.Equal(rawExternal, []byte("null"))}
 	desired := req.toAgent(serviceReqs, permissionSets)
 	desired.ObjectMetadata = metadata
 	httpmiddleware.FinalizeRequestSecurityContext(ctx)
@@ -296,7 +296,7 @@ func (h *AgentsHandler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
 		return
 	}
-	metadata, _, ok := h.requestMetadata(w, r, body)
+	metadata, ok := h.requestMetadata(w, r, body)
 	if !ok {
 		return
 	}
@@ -419,7 +419,7 @@ func (h *AgentsHandler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	rawClientID, clientIDPresent := rawFields["client_id"]
 	clearClientID := clientIDPresent && bytes.Equal(rawClientID, []byte("null"))
 	_, canonicalIDPresent := rawFields["canonical_id"]
-	metadata, metadataPresent, ok := h.requestMetadata(w, r, body)
+	metadata, ok := h.requestMetadata(w, r, body)
 	if !ok {
 		return
 	}
@@ -452,7 +452,7 @@ func (h *AgentsHandler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	agent.UpdatedAt = time.Now().UTC()
 
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
-	if err := h.agentService.Update(ctx, parsedAgentID, agent, agents.UpdateInput{ClearClientID: clearClientID, CanonicalIDPresent: canonicalIDPresent, MetadataPresent: metadataPresent}); err != nil {
+	if err := h.agentService.Update(ctx, parsedAgentID, agent, agents.UpdateInput{ClearClientID: clearClientID, CanonicalIDPresent: canonicalIDPresent}); err != nil {
 		h.handleDomainError(w, r, "UpdateAgent", err)
 		return
 	}
@@ -906,14 +906,14 @@ func clientIDToString(c *id.ClientID) *string {
 	return &s
 }
 
-// requestMetadata reads the metadata member and whether the request sent it. An
-// omitted member is empty on create; an update keeps the stored value.
-func (h *AgentsHandler) requestMetadata(w http.ResponseWriter, r *http.Request, body []byte) (model.ObjectMetadata, bool, bool) {
-	metadata, present, err := decodeRequestMetadata(body)
+// requestMetadata reads the metadata member. An omitted member is the empty
+// value, which equals an empty object under every Agent write.
+func (h *AgentsHandler) requestMetadata(w http.ResponseWriter, r *http.Request, body []byte) (model.ObjectMetadata, bool) {
+	metadata, _, err := decodeRequestMetadata(body)
 	if err != nil {
 		h.logger.WarnContext(r.Context(), "metadata validation failed", "error", err)
 		h.writeError(r.Context(), w, http.StatusBadRequest, "validation failed", err.Error())
-		return model.ObjectMetadata{}, false, false
+		return model.ObjectMetadata{}, false
 	}
-	return metadata, present, true
+	return metadata, true
 }

@@ -62,7 +62,7 @@ ginkgo -v --focus='Capability Group and Capability Metadata' ./tests/e2e/
 
 The tests send Admin API `4.1.0` requests. Expected:
 
-- US4.1: group and capability metadata round-trips through create, read by UUID and canonical ID, and list. A `PUT` that omits a `metadata` member keeps it; `{}` clears it.
+- US4.1: group and capability metadata round-trips through create, read by UUID and canonical ID, and list. A `PUT` that omits a `metadata` member clears it.
 - US4.2: a reserved group key, 65 labels on `capabilities[1]` and oversized annotations on `capabilities[0]` each return `400 validation failed` with the fixed message, and nothing changes.
 - US4.3: the permission-set read and the consent detail contain no sentinel metadata.
 

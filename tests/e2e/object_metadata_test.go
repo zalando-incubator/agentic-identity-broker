@@ -298,7 +298,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US1.4 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should store omitted or empty metadata as empty on create, keep omitted metadata on update, and clear it with {}", func() {
+			It("should store omitted or empty metadata maps as empty on every Agent write path", func() {
 				full := fixtures.SentinelMetadataJSON()
 				created := broker.expectAdmin(http.MethodPost, "/api/agents", metadataAgentBody(broker.setID, ""), http.StatusCreated)
 				Expect(created.body).NotTo(HaveKey("metadata"))
@@ -307,22 +307,13 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 				cleared := broker.expectAdmin(http.MethodPut, agentPath, metadataAgentBody(broker.setID, `{}`), http.StatusOK)
 				Expect(cleared.body).NotTo(HaveKey("metadata"))
 				Expect(broker.storedAgent(created.body["id"].(string)).ObjectMetadata.IsEmpty()).To(BeTrue())
-				labelled := broker.expectAdmin(http.MethodPut, agentPath, metadataAgentBody(broker.setID, `{"labels":{"tier":"gold"}}`), http.StatusOK)
-				kept := broker.expectAdmin(http.MethodPut, agentPath, metadataAgentBody(broker.setID, ""), http.StatusOK)
-				Expect(kept.body["metadata"]).To(Equal(labelled.body["metadata"]))
 				selector := "/api/agents?external_id=review-bot"
 				broker.expectAdmin(http.MethodPut, selector, metadataAgentBody(broker.setID, full), http.StatusCreated)
 				labelsOnly := broker.expectAdmin(http.MethodPut, selector, metadataAgentBody(broker.setID, `{"labels":{"tier":"gold"}}`), http.StatusOK)
 				Expect(labelsOnly.body["metadata"]).To(Equal(map[string]any{"labels": map[string]any{"tier": "gold"}}))
-				before := broker.storedAgent(labelsOnly.body["id"].(string))
-				broker.telemetry.Logs.Reset()
 				omitted := broker.expectAdmin(http.MethodPut, selector, metadataAgentBody(broker.setID, ""), http.StatusOK)
-				Expect(omitted.body["metadata"]).To(Equal(labelsOnly.body["metadata"]))
-				Expect(broker.storedAgent(omitted.body["id"].(string)).UpdatedAt).To(Equal(before.UpdatedAt), "an otherwise unchanged reconcile is a no-op")
-				Expect(broker.auditRecords("agents.agent.updated")).To(Equal(0))
-				emptied := broker.expectAdmin(http.MethodPut, selector, metadataAgentBody(broker.setID, `{}`), http.StatusOK)
-				Expect(emptied.body).NotTo(HaveKey("metadata"))
-				Expect(broker.storedAgent(emptied.body["id"].(string)).ObjectMetadata.IsEmpty()).To(BeTrue())
+				Expect(omitted.body).NotTo(HaveKey("metadata"))
+				Expect(broker.storedAgent(omitted.body["id"].(string)).ObjectMetadata.IsEmpty()).To(BeTrue())
 			})
 
 			// Scenario US1.5 from specs/20261127-093439-object-labels-annotations/spec.md
@@ -461,24 +452,19 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US3.2 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should keep Permission Set metadata on a PUT that omits it, advance updated_at, and clear it with {}", func() {
+			It("should clear Permission Set metadata on a PUT that omits it and advance updated_at", func() {
 				created := broker.expectAdmin(http.MethodPost, "/api/permission-sets", metadataPermissionSetBody("Repository read", broker.serviceID, fixtures.SentinelMetadataJSON()), http.StatusCreated)
 				setID := id.MustParsePermissionSetID(created.body["id"].(string))
 				before, err := broker.store.PermissionSets().Get(context.Background(), setID)
 				Expect(err).NotTo(HaveOccurred())
 				broker.telemetry.Logs.Reset()
 				updated := broker.expectAdmin(http.MethodPut, "/api/permission-sets/"+setID.String(), metadataPermissionSetBody("Repository read", broker.serviceID, ""), http.StatusOK)
-				Expect(updated.body["metadata"]).To(Equal(created.body["metadata"]))
+				Expect(updated.body).NotTo(HaveKey("metadata"))
 				after, err := broker.store.PermissionSets().Get(context.Background(), setID)
 				Expect(err).NotTo(HaveOccurred())
-				Expect(after.ObjectMetadata.Equal(before.ObjectMetadata)).To(BeTrue())
+				Expect(after.ObjectMetadata.IsEmpty()).To(BeTrue())
 				Expect(after.UpdatedAt).To(BeTemporally(">", before.UpdatedAt))
 				Expect(broker.auditRecords("permissionset.permission_set.updated")).To(Equal(1))
-				cleared := broker.expectAdmin(http.MethodPut, "/api/permission-sets/"+setID.String(), metadataPermissionSetBody("Repository read", broker.serviceID, `{}`), http.StatusOK)
-				Expect(cleared.body).NotTo(HaveKey("metadata"))
-				stored, err := broker.store.PermissionSets().Get(context.Background(), setID)
-				Expect(err).NotTo(HaveOccurred())
-				Expect(stored.ObjectMetadata.IsEmpty()).To(BeTrue())
 				broker.expectNoSentinelLeaks()
 			})
 

@@ -60,7 +60,7 @@ func TestAgentMetadataWritePaths(t *testing.T) {
 		metadata string
 		want     any
 	}{
-		{"omitted is empty on create and keeps the stored value on update", "", nil},
+		{"omitted is empty", "", nil},
 		{"empty object is empty", `{}`, nil},
 		{"labels only", `{"labels":{"tier":"gold"}}`, map[string]any{"labels": map[string]any{"tier": "gold"}}},
 		{"annotations only", `{"annotations":{"note":"x"}}`, map[string]any{"annotations": map[string]any{"note": "x"}}},
@@ -73,14 +73,10 @@ func TestAgentMetadataWritePaths(t *testing.T) {
 				f := newAgentMetadataFixture(t)
 				status, body, raw := f.agentWrite(t, path, tc.metadata)
 				require.Contains(t, []int{http.StatusOK, http.StatusCreated}, status, raw)
-				want := tc.want
-				if tc.metadata == "" && path != "POST" {
-					want = map[string]any{"labels": map[string]any{"stored": "value"}, "annotations": map[string]any{"stored": "value"}}
-				}
-				if want == nil {
+				if tc.want == nil {
 					assert.NotContains(t, body, "metadata")
 				} else {
-					assert.Equal(t, want, body["metadata"])
+					assert.Equal(t, tc.want, body["metadata"])
 				}
 				read := f.do(http.MethodGet, "/api/agents/"+body["id"].(string), "")
 				assert.Equal(t, body["metadata"], f.decode(read)["metadata"])

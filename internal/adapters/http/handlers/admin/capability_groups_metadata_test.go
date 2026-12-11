@@ -50,28 +50,19 @@ func TestCapabilityGroupsHandler_ObjectMetadata(t *testing.T) {
 	assert.NotContains(t, h.logs.String(), "calendar.yaml", "audit records carry no metadata values")
 	assert.NotContains(t, h.logs.String(), "team.example.com/owner", "audit records carry no metadata keys")
 
-	t.Run("PUT keeps omitted metadata and replaces sent metadata in full", func(t *testing.T) {
+	t.Run("PUT replaces every map and an omitted metadata member means empty", func(t *testing.T) {
 		view, edit := created.Capabilities[0], created.Capabilities[1]
 		updated := h.do(http.MethodPut, "/api/capability-groups/"+created.ID, capabilityGroupMetadataBody("",
 			capabilityMetadataEntry(service, `"id":"`+view.ID+`",`, "calendar-view", ""),
-			capabilityMetadataEntry(service, `"id":"`+edit.ID+`",`, "calendar-edit", `{"annotations":{"note":"writes events"}}`),
-			capabilityMetadataEntry(service, "", "calendar-share", "")))
+			capabilityMetadataEntry(service, `"id":"`+edit.ID+`",`, "calendar-edit", `{"annotations":{"note":"writes events"}}`)))
 		require.Equal(t, http.StatusOK, updated.Code, updated.Body.String())
 		group := h.decodeGroup(updated)
-		assert.Equal(t, created.Metadata, group.Metadata, "an omitted group member keeps the stored value")
-		assert.Equal(t, view.Metadata, group.Capabilities[0].Metadata, "an omitted member keeps the stored value of a capability kept by id")
+		assert.Nil(t, group.Metadata)
+		assert.Nil(t, group.Capabilities[0].Metadata)
 		require.NotNil(t, group.Capabilities[1].Metadata)
 		assert.Equal(t, map[string]string{"note": "writes events"}, group.Capabilities[1].Metadata.Annotations)
 		assert.Nil(t, group.Capabilities[1].Metadata.Labels, "keys are never merged")
-		assert.Nil(t, group.Capabilities[2].Metadata, "a new capability without metadata has none")
 		assert.Equal(t, group, h.decodeGroup(h.do(http.MethodGet, "/api/capability-groups/"+created.ID, "")))
-
-		cleared := h.do(http.MethodPut, "/api/capability-groups/"+created.ID, capabilityGroupMetadataBody(`{}`,
-			capabilityMetadataEntry(service, `"id":"`+view.ID+`",`, "calendar-view", `{}`)))
-		require.Equal(t, http.StatusOK, cleared.Code, cleared.Body.String())
-		group = h.decodeGroup(cleared)
-		assert.Nil(t, group.Metadata, "{} clears the group's metadata")
-		assert.Nil(t, group.Capabilities[0].Metadata, "{} clears a capability's metadata")
 	})
 }
 

@@ -261,9 +261,6 @@ func (s *Service) update(ctx context.Context, ps *storage.PermissionSet) error {
 	}
 	previousCapabilities := storage.CopyCapabilityEntries(existing.Capabilities)
 	previousUpdatedAt := existing.UpdatedAt
-	if !ps.ObjectMetadataProvided {
-		ps.ObjectMetadata = existing.ObjectMetadata
-	}
 
 	expected, err := s.checkDeclaringAgents(ctx, existing, ps)
 	if err != nil {

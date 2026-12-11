@@ -110,7 +110,7 @@ func (h *PermissionSetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
 		return
 	}
-	metadata, _, ok := h.requestMetadata(w, r, body)
+	metadata, ok := h.requestMetadata(w, r, body)
 	if !ok {
 		return
 	}
@@ -286,7 +286,7 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, canonicalIDPresent := rawFields["canonical_id"]
-	metadata, metadataPresent, ok := h.requestMetadata(w, r, body)
+	metadata, ok := h.requestMetadata(w, r, body)
 	if !ok {
 		return
 	}
@@ -334,9 +334,7 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Capabilities:     capabilities,
 		ObjectMetadata:   metadata,
 		CreatedAt:        existing.CreatedAt,
-		// An omitted metadata keeps the stored value.
-		ObjectMetadataProvided: metadataPresent,
-		UpdatedAt:              time.Now().UTC(),
+		UpdatedAt:        time.Now().UTC(),
 	}
 
 	if !canonicalIDPresent {
@@ -528,14 +526,14 @@ func (h *PermissionSetsHandler) writeError(ctx context.Context, w http.ResponseW
 	h.writeJSON(ctx, w, statusCode, resp)
 }
 
-// requestMetadata reads the metadata member and whether the request sent it. A
-// PUT that omits it keeps the stored metadata.
-func (h *PermissionSetsHandler) requestMetadata(w http.ResponseWriter, r *http.Request, body []byte) (model.ObjectMetadata, bool, bool) {
-	metadata, present, err := decodeRequestMetadata(body)
+// requestMetadata reads the metadata member. A PUT that omits it clears the
+// stored metadata, as it replaces every other field.
+func (h *PermissionSetsHandler) requestMetadata(w http.ResponseWriter, r *http.Request, body []byte) (model.ObjectMetadata, bool) {
+	metadata, _, err := decodeRequestMetadata(body)
 	if err != nil {
 		h.logger.WarnContext(r.Context(), "metadata validation failed", "error", err)
 		h.writeError(r.Context(), w, http.StatusBadRequest, "validation failed", err.Error())
-		return model.ObjectMetadata{}, false, false
+		return model.ObjectMetadata{}, false
 	}
-	return metadata, present, true
+	return metadata, true
 }

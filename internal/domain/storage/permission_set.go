@@ -18,11 +18,8 @@ type PermissionSet struct {
 	Description      string               `json:"description" db:"description"`
 	Capabilities     []CapabilityEntry    `json:"capabilities" db:"-"`
 	ObjectMetadata   model.ObjectMetadata `json:"-" db:"-"`
-	// ObjectMetadataProvided is false when an update omitted metadata, which keeps the stored
-	// value. It is never persisted.
-	ObjectMetadataProvided bool      `json:"-" db:"-"`
-	CreatedAt              time.Time `json:"created_at" db:"created_at"`
-	UpdatedAt              time.Time `json:"updated_at" db:"updated_at"`
+	CreatedAt        time.Time            `json:"created_at" db:"created_at"`
+	UpdatedAt        time.Time            `json:"updated_at" db:"updated_at"`
 }
 
 // validateCommon validates fields shared between Validate and ValidateForCreate.
@@ -72,13 +69,12 @@ func (ps *PermissionSet) Copy() *PermissionSet {
 	}
 
 	copy := &PermissionSet{
-		ID:                     ps.ID,
-		Name:                   ps.Name,
-		Description:            ps.Description,
-		ObjectMetadata:         ps.ObjectMetadata,
-		ObjectMetadataProvided: ps.ObjectMetadataProvided,
-		CreatedAt:              ps.CreatedAt,
-		UpdatedAt:              ps.UpdatedAt,
+		ID:             ps.ID,
+		Name:           ps.Name,
+		Description:    ps.Description,
+		ObjectMetadata: ps.ObjectMetadata,
+		CreatedAt:      ps.CreatedAt,
+		UpdatedAt:      ps.UpdatedAt,
 	}
 
 	if ps.CanonicalID != nil {

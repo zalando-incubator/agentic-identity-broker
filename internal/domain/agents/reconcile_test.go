@@ -408,8 +408,7 @@ func TestReconcileObjectMetadata(t *testing.T) {
 	}
 	desired := desiredAgent()
 	desired.ObjectMetadata = metadata("platform", "4f2c9e1")
-	sent := ReconcileInput{MetadataPresent: true}
-	created, outcome, err := svc.ReconcileByExternalID(ctx, "registry", desired, sent)
+	created, outcome, err := svc.ReconcileByExternalID(ctx, "registry", desired, ReconcileInput{})
 	require.NoError(t, err)
 	require.Equal(t, ReconcileCreated, outcome)
 	assert.True(t, created.ObjectMetadata.Equal(desired.ObjectMetadata))
@@ -422,22 +421,11 @@ func TestReconcileObjectMetadata(t *testing.T) {
 		for range 10 {
 			replay := desired.Copy()
 			replay.ObjectMetadata = metadata("platform", "4f2c9e1")
-			result, outcome, err := svc.ReconcileByExternalID(ctx, "registry", replay, sent)
+			result, outcome, err := svc.ReconcileByExternalID(ctx, "registry", replay, ReconcileInput{})
 			require.NoError(t, err)
 			assert.Equal(t, ReconcileUnchanged, outcome)
 			assert.Equal(t, created.UpdatedAt, result.UpdatedAt)
 		}
-		assert.Zero(t, writes)
-		assert.Empty(t, logs.String())
-	})
-	t.Run("omitted metadata keeps the stored value and is a no-op", func(t *testing.T) {
-		replay := desired.Copy()
-		replay.ObjectMetadata = model.ObjectMetadata{}
-		result, outcome, err := svc.ReconcileByExternalID(ctx, "registry", replay, ReconcileInput{})
-		require.NoError(t, err)
-		assert.Equal(t, ReconcileUnchanged, outcome)
-		assert.True(t, result.ObjectMetadata.Equal(desired.ObjectMetadata))
-		assert.Equal(t, created.UpdatedAt, result.UpdatedAt)
 		assert.Zero(t, writes)
 		assert.Empty(t, logs.String())
 	})
@@ -453,7 +441,7 @@ func TestReconcileObjectMetadata(t *testing.T) {
 			before := writes
 			changed := desired.Copy()
 			changed.ObjectMetadata = tc.value
-			result, outcome, err := svc.ReconcileByExternalID(ctx, "registry", changed, sent)
+			result, outcome, err := svc.ReconcileByExternalID(ctx, "registry", changed, ReconcileInput{})
 			require.NoError(t, err)
 			assert.Equal(t, ReconcileUpdated, outcome)
 			assert.True(t, result.ObjectMetadata.Equal(tc.value))

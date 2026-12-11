@@ -353,55 +353,6 @@ func TestServiceUpdateAppliesIDDiffAndAudits(t *testing.T) {
 	assert.Equal(t, previous.UpdatedAt.UTC().Format(time.RFC3339Nano), record["previous_observed_updated_at"])
 }
 
-func TestServiceUpdateObjectMetadata(t *testing.T) {
-	stored := func(t *testing.T) model.ObjectMetadata {
-		t.Helper()
-		metadata, err := model.NewObjectMetadata(map[string]string{"stored": "value"}, map[string]string{"note": "stored"})
-		require.NoError(t, err)
-		return metadata
-	}
-	sent := func(t *testing.T) model.ObjectMetadata {
-		t.Helper()
-		metadata, err := model.NewObjectMetadata(map[string]string{"sent": "value"}, nil)
-		require.NoError(t, err)
-		return metadata
-	}
-	setup := func(t *testing.T) (*serviceFixture, *storage.CapabilityGroup) {
-		t.Helper()
-		f := newServiceFixture()
-		group := f.newGroup(capabilityOn("calendar-view", on(f.calendar, "calendar.readonly")))
-		group.ObjectMetadata = stored(t)
-		group.Capabilities[0].ObjectMetadata = stored(t)
-		require.NoError(t, f.svc.Create(context.Background(), group))
-		return f, group.Copy()
-	}
-
-	t.Run("omitted keeps the stored value of the group and of a kept capability", func(t *testing.T) {
-		f, group := setup(t)
-		group.ObjectMetadata = model.ObjectMetadata{}
-		group.Capabilities[0].ObjectMetadata = model.ObjectMetadata{}
-		added := capabilityOn("chat-post", on(f.chat, "chat:write"))
-		group.Capabilities = append(group.Capabilities, added)
-		require.NoError(t, f.svc.Update(context.Background(), group))
-		got, err := f.svc.Get(context.Background(), group.ID)
-		require.NoError(t, err)
-		assert.True(t, stored(t).Equal(got.ObjectMetadata))
-		assert.True(t, stored(t).Equal(got.Capabilities[0].ObjectMetadata))
-		assert.True(t, got.Capabilities[1].ObjectMetadata.IsEmpty(), "a new capability without metadata has none")
-	})
-
-	t.Run("sent metadata replaces the stored value and empty metadata clears it", func(t *testing.T) {
-		f, group := setup(t)
-		group.ObjectMetadata, group.ObjectMetadataProvided = sent(t), true
-		group.Capabilities[0].ObjectMetadata, group.Capabilities[0].ObjectMetadataProvided = model.ObjectMetadata{}, true
-		require.NoError(t, f.svc.Update(context.Background(), group))
-		got, err := f.svc.Get(context.Background(), group.ID)
-		require.NoError(t, err)
-		assert.True(t, sent(t).Equal(got.ObjectMetadata), "keys are never merged")
-		assert.True(t, got.Capabilities[0].ObjectMetadata.IsEmpty())
-	})
-}
-
 func TestServiceUpdateRejectsChangedServicesOfExistingCapability(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
