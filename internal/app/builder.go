@@ -99,6 +99,7 @@ type Storage interface {
 	DomainEvents() ports.DomainEventAppender
 	DomainEventRetention() ports.DomainEventRetention
 	DomainEventReferences() ports.DomainEventReferenceReader
+	DomainEventOwners() ports.DomainEventOwnerReader
 }
 
 var _ Storage = (*storage.Adapter)(nil)

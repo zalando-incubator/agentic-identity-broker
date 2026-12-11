@@ -130,7 +130,7 @@ Use `docs/STORAGE_TROUBLESHOOTING.md` for operational faults.
 
 Domain-event append, retention, and reference reads live in `internal/adapters/storage/postgres/domain_event.go`.
 Read `specs/20261118-125900-domain-event-ledger/contracts/ports.md` and `adrs/20261202-115313-domain-event-references.md` before changes.
-All PostgreSQL methods use the connection pool, not a transaction from context. Keep ledger ports (`DomainEventAppender`, `DomainEventRetention`) write-only; `DomainEventReferenceReader` is read-only over catalog tables.
+All PostgreSQL methods use the connection pool, not a transaction from context. Keep `DomainEventAppender` and `DomainEventRetention` write-only. `DomainEventOwnerReader` is the only ledger read: it returns the occurrences of one stored principal and has no method that reads across principals. `DomainEventReferenceReader` is read-only over catalog tables. No adapter method updates an occurrence.
 Use explicit-column SQL for test assertions. Store rendered principal values unchanged, and add no principal attributes to storage spans.
 
 ## Tests

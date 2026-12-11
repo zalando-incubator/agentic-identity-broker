@@ -176,6 +176,87 @@ func (a *Adapter) GetReferences(ctx context.Context, lookup ports.DomainEventRef
 	return refs, nil
 }
 
+const listDomainEventsByPrincipalFirstPageQuery = `
+	SELECT id, event, occurred_at, attributes
+	FROM domain_events
+	WHERE principal = $1
+		AND event = ANY($2::text[])
+	ORDER BY occurred_at DESC, id DESC
+	LIMIT $3
+`
+
+// The cursor page is a separate statement so that the row comparison is an index bound.
+const listDomainEventsByPrincipalCursorPageQuery = `
+	SELECT id, event, occurred_at, attributes
+	FROM domain_events
+	WHERE principal = $1
+		AND event = ANY($2::text[])
+		AND (occurred_at, id) < ($3::timestamptz, $4::uuid)
+	ORDER BY occurred_at DESC, id DESC
+	LIMIT $5
+`
+
+// ListByPrincipal uses the pool even when ctx carries a transaction.
+func (a *Adapter) ListByPrincipal(ctx context.Context, query ports.DomainEventOwnerQuery) (_ []ports.DomainEventOwnerRecord, err error) {
+	const operation = "ListByPrincipal"
+	ctx, finish := startStorageSpan(ctx, "storage.list_by_principal.domain_event", operation)
+	defer func() { finish(err) }()
+	if a.db == nil {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, nil, "database not initialized")
+	}
+	if query.Principal == "" {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "principal cannot be empty")
+	}
+	if query.Limit < 1 {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "limit must be positive")
+	}
+	// Stored timestamps are whole microseconds, so no stored position has a remainder.
+	if query.Before != nil && !query.Before.OccurredAt.Truncate(time.Microsecond).Equal(query.Before.OccurredAt) {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "position must be in whole microseconds")
+	}
+	if len(query.Events) == 0 {
+		return nil, nil
+	}
+	execCtx, cancel := context.WithTimeout(ctx, a.timeouts.Read)
+	defer cancel()
+	if err := execCtx.Err(); err != nil {
+		return nil, domainEventStorageError(operation, err, "failed to list domain events")
+	}
+
+	statement := listDomainEventsByPrincipalFirstPageQuery
+	args := []any{query.Principal, pq.Array(query.Events), query.Limit}
+	if query.Before != nil {
+		statement = listDomainEventsByPrincipalCursorPageQuery
+		args = []any{query.Principal, pq.Array(query.Events), query.Before.OccurredAt.UTC(), query.Before.ID, query.Limit}
+	}
+	rows, err := a.db.QueryContext(execCtx, statement, args...)
+	if err != nil {
+		return nil, domainEventStorageError(operation, err, "failed to list domain events")
+	}
+	defer func() { _ = rows.Close() }()
+
+	var records []ports.DomainEventOwnerRecord
+	for rows.Next() {
+		var record ports.DomainEventOwnerRecord
+		var document []byte
+		if err := rows.Scan(&record.ID, &record.Event, &record.OccurredAt, &document); err != nil {
+			return nil, domainEventStorageError(operation, err, "failed to scan domain event")
+		}
+		if err := json.Unmarshal(document, &record.Attributes); err != nil {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "failed to decode domain event attributes")
+		}
+		if record.Attributes == nil {
+			record.Attributes = map[string]any{}
+		}
+		record.OccurredAt = record.OccurredAt.UTC()
+		records = append(records, record)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, domainEventStorageError(operation, err, "failed to iterate domain events")
+	}
+	return records, nil
+}
+
 func domainEventStorageError(operation string, err error, message string) error {
 	if isContextTimeoutOrCanceled(err) || isStatementTimeout(err) {
 		return storage.NewStorageError(operation, storage.ErrorKindTimeout, err, "operation cancelled or timed out")
@@ -205,3 +286,4 @@ func domainEventStorageError(operation string, err error, message string) error 
 var _ ports.DomainEventAppender = (*Adapter)(nil)
 var _ ports.DomainEventRetention = (*Adapter)(nil)
 var _ ports.DomainEventReferenceReader = (*Adapter)(nil)
+var _ ports.DomainEventOwnerReader = (*Adapter)(nil)

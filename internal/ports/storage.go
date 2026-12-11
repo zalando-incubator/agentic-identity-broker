@@ -81,6 +81,41 @@ type DomainEventReferenceReader interface {
 	GetReferences(ctx context.Context, lookup DomainEventReferenceLookup) ([]domainevent.Reference, error)
 }
 
+// DomainEventPosition is a point in the ledger order (occurred_at, id).
+type DomainEventPosition struct {
+	OccurredAt time.Time
+	ID         id.DomainEventID
+}
+
+// DomainEventOwnerQuery selects one page of the occurrences of one owner.
+type DomainEventOwnerQuery struct {
+	// Principal is the stored, policy-rendered owner value. It is compared literally.
+	Principal string
+	// Events are the event identifiers to include.
+	Events []string
+	// Before is an exclusive upper bound in the ledger order. Nil starts at the newest.
+	Before *DomainEventPosition
+	// Limit is the maximum number of records.
+	Limit int
+}
+
+// DomainEventOwnerRecord is the part of an occurrence that an owner-facing reader uses.
+type DomainEventOwnerRecord struct {
+	ID         id.DomainEventID
+	Event      string
+	OccurredAt time.Time
+	Attributes map[string]any
+}
+
+// DomainEventOwnerReader reads the occurrences of one owner, outside any transaction in ctx.
+type DomainEventOwnerReader interface {
+	// ListByPrincipal returns at most Limit records whose principal equals Principal and whose
+	// event is in Events, ordered by OccurredAt descending and then ID descending. An empty
+	// Principal, a Limit below 1, or a Before.OccurredAt that is not in whole microseconds is a
+	// validation error. An empty Events returns no record.
+	ListByPrincipal(ctx context.Context, query DomainEventOwnerQuery) ([]DomainEventOwnerRecord, error)
+}
+
 // ThirdpartyOAuth2ProviderDiscoveryStatusWriter records a failed discovery
 // attempt without changing the service's active configuration or version.
 type ThirdpartyOAuth2ProviderDiscoveryStatusWriter interface {
