@@ -101,7 +101,14 @@ info:
     - The header is additive only; no request or response body schema changes are introduced by this feature.
     - Emission is enabled by default and can be disabled only through `request_context.trace.response_enabled`.
 
-  version: 2.2.0
+    ## Granted Capabilities (End-User API 2.3.0)
+
+    The AuthZEN delegation permit (`POST /access/v1/evaluation`) carries the required member
+    `context.granted_capabilities`: one `{id, canonical_id}` reference per capability the grant
+    holds. The change is additive. Every other permit member, the denial codes, the consent API
+    and the token-exchange response are unchanged.
+
+  version: 2.3.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -3310,8 +3317,11 @@ paths:
                             - id: 880e8400-e29b-41d4-a716-446655440010
                               canonical_id: repo-api
                               scopes: ["read:repo"]
+                      granted_capabilities:
+                        - id: 9a7e0000-0000-4000-8000-000000000001
+                          canonical_id: repo-reader-repo-api
                 permitWithoutCanonicalIds:
-                  summary: Permit where no canonical IDs are configured (members omitted)
+                  summary: Permit where no optional canonical IDs are configured (members omitted); a capability always has one
                   value:
                     decision: true
                     context:
@@ -3331,6 +3341,9 @@ paths:
                           services:
                             - id: 880e8400-e29b-41d4-a716-446655440010
                               scopes: ["read:repo"]
+                      granted_capabilities:
+                        - id: 9a7e0000-0000-4000-8000-000000000001
+                          canonical_id: repo-read
                 permitExpiringSoon:
                   summary: >-
                     Permit whose grant expires in 15 seconds; the response carries
@@ -3355,6 +3368,42 @@ paths:
                           services:
                             - id: 880e8400-e29b-41d4-a716-446655440010
                               scopes: ["read:repo"]
+                      granted_capabilities:
+                        - id: 9a7e0000-0000-4000-8000-000000000001
+                          canonical_id: repo-read
+                permitWithCapabilities:
+                  summary: >-
+                    Permit for a calendar grant that holds a view and an edit capability; policy
+                    maps tools to `granted_capabilities[].canonical_id`
+                  value:
+                    decision: true
+                    context:
+                      subject:
+                        id: alice@example.com
+                      agent:
+                        id: 550e8400-e29b-41d4-a716-446655440000
+                      resource:
+                        service_id: 880e8400-e29b-41d4-a716-446655440010
+                        resource_uri: https://mcp.example.com/calendar
+                        scopes:
+                          - https://www.googleapis.com/auth/calendar.events
+                          - https://www.googleapis.com/auth/calendar.readonly
+                      grant:
+                        id: aa0e8400-e29b-41d4-a716-446655440020
+                        updated_at: "2026-11-27T09:30:00Z"
+                      permission_sets:
+                        - id: 770e8400-e29b-41d4-a716-446655440003
+                          canonical_id: google-calendar
+                          services:
+                            - id: 880e8400-e29b-41d4-a716-446655440010
+                              scopes:
+                                - https://www.googleapis.com/auth/calendar.events
+                                - https://www.googleapis.com/auth/calendar.readonly
+                      granted_capabilities:
+                        - id: 9a7e0000-0000-4000-8000-000000000002
+                          canonical_id: google-calendar-edit
+                        - id: 9a7e0000-0000-4000-8000-000000000001
+                          canonical_id: google-calendar-view
                 denyGrantMissing:
                   summary: No active grant; the user can consent at the URL
                   value:
@@ -3612,9 +3661,9 @@ components:
                 code:
                   type: string
                   description: |
-                    `grant_service_definition_missing` is no longer returned, because a service
-                    that a grant includes is always defined by one of its capabilities. It stays in
-                    the enumeration for compatibility.
+                    `grant_service_definition_missing` is no longer returned since End-User API
+                    2.3.0, because a service that a grant includes is always defined by one of its
+                    capabilities. It stays in the enumeration for compatibility.
                   enum:
                     - grant_missing
                     - grant_expired
@@ -3644,10 +3693,23 @@ components:
           type: string
           minLength: 1
           description: Omitted when unset; never null.
+    GrantCapabilityRef:
+      type: object
+      description: A granted capability. Like `GrantEntityRef`, but `canonical_id` is always present.
+      required: [id, canonical_id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        canonical_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The capability's canonical ID, the key that policies match.
     GrantContext:
       type: object
       description: Credential-free grant context. Optional members are omitted when unset, never null.
-      required: [subject, agent, resource, grant, permission_sets]
+      required: [subject, agent, resource, grant, permission_sets, granted_capabilities]
       properties:
         subject:
           type: object
@@ -3730,6 +3792,16 @@ components:
                       type: array
                       items:
                         type: string
+        granted_capabilities:
+          type: array
+          minItems: 1
+          description: |
+            One reference per capability the grant holds, across all granted permission sets,
+            de-duplicated by `id` and sorted by `canonical_id` in byte order. The list does not
+            say which permission set granted a capability. It reflects the grant and the
+            capability definitions at evaluation time, within the permit's max-age.
+          items:
+            $ref: "#/components/schemas/GrantCapabilityRef"
     HealthResponse:
       type: object
       required:

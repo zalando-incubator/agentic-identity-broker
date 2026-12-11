@@ -234,6 +234,7 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 
 	// Spec: US2.2 — specs/20261127-140720-capability-model/spec.md (User Story 2, Scenario US2.2)
 	It("keeps effective scopes and granted_permission_sets for a grant that omitted an optional service", func() {
+		capabilities := broker.capabilityIDs()
 		status, body := broker.exchange("alice@example.com", journey2GitHubURI)
 		Expect(status).To(Equal(http.StatusOK), "%v", body)
 		Expect(body["granted_permission_sets"]).To(Equal(map[string]any{journey2SetID: []any{journey2GitHubID}}))
@@ -242,6 +243,9 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 
 		permit := broker.permit("alice@example.com", journey2GitHubURI)
 		Expect(permit["resource"]).To(HaveKeyWithValue("scopes", []any{journey2GitHubScope}), "the broker requests repo:read, as before the upgrade")
+		Expect(permit["granted_capabilities"]).To(Equal([]any{
+			map[string]any{"id": capabilities["ops-tools-github-production"], "canonical_id": "ops-tools-github-production"},
+		}), "the capability generated for the omitted Slack service is not granted")
 
 		By("refusing the omitted Slack service")
 		status, body = broker.exchange("alice@example.com", journey2SlackURI)
