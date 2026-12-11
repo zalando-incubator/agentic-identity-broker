@@ -12,14 +12,14 @@ authoritative and are only read.
 | --- | --- | --- | --- |
 | `TokenExchangeOPAConfig` | `ports` | `Policy OPAPolicyLocation{ConfigFile, Path}`, `StartupTimeout`, `Package`, `Decision`, `EvaluationTimeout` | Exactly one policy source; ranges and defaults in [contracts/token-exchange-opa-config.yaml](contracts/token-exchange-opa-config.yaml); empty when `type: cel` |
 | `RequestAttributes` | `domain/policyenvelope` | `Method`, `Path`, `RawQuery`, `Protocol`, `ContentType`, `Headers`, `Form` | Transport facts only; credential headers and form fields are removed by the builder |
-| `PolicyInput` | `ports` | Envelope map members, `type`, `context` | Sensitive; redacted formatting; closed members ([contracts/policy-input-decision.md](contracts/policy-input-decision.md)) |
+| `PolicyInput` | `ports` | Envelope map members, `type`, `context`, token-exchange-only `operation` | Sensitive; redacted formatting; closed members ([contracts/policy-input-decision.md](contracts/policy-input-decision.md)) |
 | `PolicyRevision` | `ports` / adapter | Immutable compiled modules + data copy, `Label`, `AdmissionID` | One per request; admitted only with the exact decision rule and every configured bundle |
 | `PolicyDecision` | `ports.PolicyAction` | `allow` or `deny` | Anything else is an error, not a decision |
-| `CallerPolicyInput` | `domain/tokenexchange` | `Type`, `HTTP`, `ClientClaims`, `SubjectClaims`, `Request`, `Service`, `Agent`, `GrantContext` | Service always present for `token_exchange` on OPA; Agent when loaded; Grant Context only when delegation resolved |
+| `CallerPolicyInput` | `domain/tokenexchange` | `Type`, `Operation`, `HTTP`, `ClientClaims`, `SubjectClaims`, `Request`, `Service`, `Agent`, `GrantContext` | Service always present for `token_exchange` on OPA; Agent when loaded; Grant Context only when delegation resolved |
 | `PolicyDecisionRecord` | `domain/tokenexchange` | `Engine`, `PolicyLabel`, `PolicyAdmissionID` | Credential-free; audit only |
 | `HeldFailure` | `domain/tokenexchange` (unexported) | The first `*TokenExchangeError` after service resolution | Released unchanged only on allow |
 | `GrantContext` | `domain/tokenexchange` (existing) | Unchanged | One shared projector; eager before OPA, lazy after CEL resolution; reused for the OPA permit |
-| `ApprovalAuthorizationRequest`, `ApprovalIdentity` | `domain/tokenexchange` | Operation, sensitive credential strings and HTTP facts / existing authenticated identities | Domain validates and resolves identity before authorizing; middleware only parses/maps |
+| `ApprovalAuthorizationRequest`, `ApprovalIdentity` | `domain/tokenexchange` | Operation, sensitive credential strings and HTTP facts / existing authenticated identities | Domain validates and resolves identity before authorizing create/sync; consume validates only the human subject and makes no policy call; middleware only parses/maps |
 | `PolicyDeniedError` | `extproc/grantcontext` | No credential, consent URL or permit | Exact broker `client_policy_denied`; terminal, not cached, distinct from consent `DeniedError` |
 
 ## Field constraint index
@@ -32,10 +32,10 @@ reused, not changed.
 | --- | --- |
 | `TokenExchangeOPAConfig.Policy`, `.Policy.ConfigFile`, `.Policy.Path`, `.StartupTimeout`, `.Package`, `.Decision`, `.EvaluationTimeout` | Configuration row above and `contracts/token-exchange-opa-config.yaml` (`keys`, `rejections`, `sources`); exactly one contained source, validated identifiers and inclusive bounds |
 | `RequestAttributes.Method`, `.Path`, `.RawQuery`, `.Protocol`, `.ContentType`, `.Headers`, `.Form` | Transport-only facts; `contracts/policy-input-decision.md` § 1 defines actual endpoint, parsing and credential exclusions |
-| `PolicyInput.type`, `PolicyInput.context`, `PolicyInput.version`, `PolicyInput.attributes`, `PolicyInput.parsed_path`, `PolicyInput.parsed_query`, `PolicyInput.parsed_body`, `PolicyInput.truncated_body` | Closed, sensitive input; `contracts/policy-input-decision.md` §§ 1–2 and 5, including redacted formatting and fresh nested maps |
+| `PolicyInput.type`, `PolicyInput.operation`, `PolicyInput.context`, `PolicyInput.version`, `PolicyInput.attributes`, `PolicyInput.parsed_path`, `PolicyInput.parsed_query`, `PolicyInput.parsed_body`, `PolicyInput.truncated_body` | Closed, sensitive input; `contracts/policy-input-decision.md` §§ 1–2 and 5, including redacted formatting and fresh nested maps |
 | `PolicyRevision.Label`, `PolicyRevision.AdmissionID` | Immutable deciding revision metadata; Label is not identity; AdmissionID belongs to that engine's admitted snapshot; modules and data cannot change within a decision |
 | `PolicyDecision.action` | Exactly one object with string `allow` or `deny`; all other forms fault, extra members ignored (`contracts/policy-input-decision.md` § 3) |
-| `CallerPolicyInput.Type`, `.HTTP`, `.ClientClaims`, `.SubjectClaims`, `.Request` | `contracts/internal-contracts.md` § 3 and `contracts/policy-input-decision.md` §§ 1–2, 5: claim types preserved; evaluation request scope empty; approval sync subject claims `{}` |
+| `CallerPolicyInput.Type`, `.Operation`, `.HTTP`, `.ClientClaims`, `.SubjectClaims`, `.Request` | `contracts/internal-contracts.md` § 3 and `contracts/policy-input-decision.md` §§ 1–2, 5: claim types preserved; evaluation request scope empty; approval sync subject claims `{}`; broker-set Operation is exchange/evaluation only for token_exchange, never caller supplied |
 | `CallerPolicyInput.Service`, `.Agent`, `.GrantContext` | Same contracts: required Service on OPA token exchange, optional loaded Agent, all-or-nothing resolved delegation; none resolved for approval; CEL ignores these fields |
 | `PolicyDecisionRecord.Engine`, `.PolicyLabel`, `.PolicyAdmissionID` | `contracts/observability.md` Audit records: closed engine set, revision metadata only for OPA; credential-free audit, not public response |
 | `HeldFailure.error` | Logical first post-Service `*TokenExchangeError`; original diagnostic, consent URL and scope hint preserved and released only on allow; deny/fault takes precedence |
@@ -89,6 +89,13 @@ stateDiagram-v2
 candidate keeps the current revision; a managed engine that is still `starting` after
 `startup_timeout` stops the broker; a local engine is `ready` before the servers bind or startup
 fails. The two engines move independently; `/ready` is the conjunction.
+
+Current-request label snapshots and current admitted revision pinning have separate observation
+instants; no atomic label/policy snapshot or wall-clock in-flight freshness is promised. ExtProc
+retains permits until original expiry, at most 60 seconds, even after a denying revision/label write.
+Cache keys and ExchangeResultBinding do not gain admission IDs (Proposed D-FRESHNESS).
+Each decision is authoritative only for its operation; ExtProc requires both a valid permit and a
+successful compatible exchange. Neither allow overrides a deny/fault (Proposed D-AUTHORITY).
 
 ## Glossary additions (`ARCHITECTURE.md`)
 

@@ -48,4 +48,16 @@
 12. Check omitted and explicit `0s` timeouts via file, environment, CLI and programmatic config:
     each selects bounded `30s`/`100ms` defaults; an explicit zero overrides a lower-priority positive
     value. Positive range boundaries pass; negative/nonzero out-of-range values fail startup.
-13. Inspect logs, spans and metrics: no claim value, label value or token appears.
+13. Follow Journey 2 Step 5: allow approval input, create with subject bearer plus X-Client-Assertion,
+    sync with gateway bearer only, then long-poll with the returned ETag. Expect 201 (200 on replay),
+    sync 200 and unchanged-state 304. Remove the approval allow branch: both create and sync return
+    401, with no new prompt, state payload or ETag. Confirm consume remains subject-only/no-policy.
+14. Exercise policies restricted to operation exchange and then operation evaluation. Each allow
+    authorizes only its own operation; ExtProc must not forward when either operation denies/faults.
+    Caller-supplied operation values must not override the broker-selected top-level member.
+15. With controlled test lookup/admission barriers, verify current-request label copies and one pinned
+    revision, without assuming atomicity across lookups. With a controlled clock, issue a permit,
+    admit a denying revision or update labels, and verify any cached permit retains only its original
+    lifetime (at most 60s); after expiry the next evaluation denies. Binding/cache keys stay unchanged.
+16. Inspect logs, spans and metrics: no claim value, label value or token appears, including the
+    approval create X-Client-Assertion marker. Verify it is also absent from the policy envelope.

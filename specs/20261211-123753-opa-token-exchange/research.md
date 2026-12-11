@@ -95,6 +95,16 @@ reference observed so far (internal audit only; never in the response).
 **Rationale**: FR-003, SR-002 and Journey 1 Steps 4–5. Holding the original error object preserves
 its category, diagnostic and recovery behavior for allowed callers.
 
+**Proposed D-ORDER — resource-registration disclosure (F2)**: `invalid_target` precedes OPA,
+so credential-validated callers can distinguish an unregistered resource from a registered one
+even when policy would deny. Registration is accepted as nonconfidential to those callers; human
+delegation and post-Service Agent state remain confidential. This is a deliberate trade-off from
+CEL, which can deny before any resource lookup. Keeping it guarantees an authoritative Service
+for every governance decision and preserves Scenario 1.5; it adds no anonymous registration probe.
+The alternative is to hold unknown-target outcomes and admit optional-Service policy input,
+expanding every policy's error-state contract. This trade-off requires sign-off, not just an
+implementation ordering choice.
+
 **Alternatives**: Evaluate before resolution (no service/agent/grant data); evaluate twice, before
 and after resolution (two decisions, contradicts "evaluates once").
 
@@ -121,7 +131,8 @@ paths. One projection removes drift.
 **Decision**: Move `RequestAttributes`, header/path/query/body parsing and the redaction lists from
 `internal/domain/impersonation/policy_input.go` to a new domain package
 `internal/domain/policyenvelope`, which returns the envelope map without `type` and `context`.
-Impersonation and token exchange each add their own `type` and `context`. The shared Envoy vectors
+Impersonation and token exchange each add their own `type` and `context`; only token-exchange
+inputs also add the broker-selected `operation` (`exchange` or `evaluation`). The shared Envoy vectors
 under `tests/testdata/opa-envoy-input/` run against the moved builder. The token handler and the
 AuthZEN handler pass `RequestAttributes` (method, path, raw query, protocol, content type,
 headers, form for form bodies) into the domain request. A malformed query fails before policy with
@@ -167,7 +178,13 @@ principal/agent-ID extraction and the single selected-policy call. Sync validate
 assertion but resolves no human subject. No Service, Agent or grant lookup is introduced.
 The middleware only parses credential headers and transport facts, calls the authorizer and maps
 its typed outcome to the existing HTTP status/context identity. Wire the domain service in the
-builder; test validate → resolve identity → authorize ordering for CEL and OPA.
+builder; test validate → resolve identity → authorize ordering for CEL and OPA. The same domain
+authorizer's `approval_consume` operation owns consume's existing subject-token-only validation
+and human identity extraction, with no assertion or caller-policy call; ownership checks remain
+in the approval mutation service. This preserves `018-approval-endpoint-auth-boundaries` decision 3
+and makes the middleware transport-only for all three machine operations. Reject unknown operations
+instead of falling through to subject-only authentication. Alternative: retain consume's workflow
+in middleware and narrow the transport-only claim; rejected to avoid splitting subject validation.
 
 **Rationale**: CFG-001 forbids a CEL block under OPA, so approvals would otherwise have no caller
 policy. One caller-policy owner per deployment; fail-closed behavior and response shapes are kept.
@@ -216,7 +233,28 @@ constant `human` because agent-subject tokens are rejected before policy.
 
 **Alternatives**: Read labels through a second repository call (extra read, race window).
 
-## R11 — Parity and envelope divergence
+## R11 — Parity, operation authority and freshness
+
+**Proposed D-AUTHORITY**: Each decision is authoritative only for its operation: evaluation for
+the delegation permit, exchange for issuance. Neither allow overrides the other's deny/fault.
+ExtProc requires both an unexpired permit and a successful identity-compatible exchange before
+its remaining controls and forwarding. Add broker-set top-level `operation: exchange|evaluation`
+to `type: token_exchange`, absent on approval/impersonation. It cannot be supplied or overridden
+by caller headers, form, query or JSON. Test both directions of divergence. R12's denial precedence
+still applies if a concurrent exchange succeeds. Alternative: restore the unconditional evaluation-
+never-more-permissive invariant; rejected because it cannot support arbitrary endpoint-aware
+policies while faithfully describing actual requests. This consequential relaxation requires sign-off.
+
+**Proposed D-FRESHNESS**: Read labels from each current request's existing object lookups; a write
+completed before its lookup is visible, a later racing write may affect only a later request. Pin
+one current admitted policy revision per decision; no atomic snapshot with the separate object
+lookups or across requests and no in-flight wall-clock freshness is promised. ExtProc may reuse
+an existing permit until its original expiry, at most 60 seconds, even after a denying policy revision
+or label write. Keep cache keys and ExchangeResultBinding unchanged. No token revocation or extra
+label cache is added. Rationale: preserve ADR `048-authzen-delegation-pip`'s bounded permit freshness
+rather than implying immediate revocation. Alternatives: put admission IDs in cache keys/binding
+(new cross-service contract); disable permit reuse (latency/availability change). This accepted
+staleness window is proposed for maintainer sign-off.
 
 **Decision**: Equal `context` is guaranteed for an exchange without `scope` and an evaluation with
 the same credentials and resource, under unchanged state and revision. The envelope describes the
