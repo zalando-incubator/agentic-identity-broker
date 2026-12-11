@@ -47,6 +47,8 @@ type Adapter struct {
 	toolApprovalMetrics    ports.ToolApprovalMetricsRepository
 	approvalSyncState      ports.ApprovalSyncStateRepository
 	permissionSets         ports.PermissionSetRepository
+	capabilityGroups       ports.CapabilityGroupRepository
+	capabilities           ports.CapabilityRepository
 	brokerCredentials      ports.ClientCredentialRepository
 	signingKeys            signingKeyAdapter
 	refreshTokenSessions   ports.RefreshTokenSessionRepository
@@ -101,6 +103,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 	signingKeys := postgres.NewSigningKeyRepo(pgAdapter)
 	sessions := postgres.NewUserSessionRepository(pgAdapter)
 	providerRepo := postgres.NewPostgresThirdpartyOAuth2ProviderRepository(pgAdapter)
+	capabilities := postgres.NewCapabilityRepository(pgAdapter)
 
 	return &Adapter{
 		lifecycle:              pgAdapter,
@@ -118,6 +121,8 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		toolApprovalMetrics:    toolApprovalRepo,
 		approvalSyncState:      postgres.NewApprovalSyncStateRepository(pgAdapter),
 		permissionSets:         postgres.NewPermissionSetRepository(pgAdapter),
+		capabilityGroups:       capabilities,
+		capabilities:           capabilities,
 		brokerCredentials:      postgres.NewClientCredentialRepo(pgAdapter),
 		signingKeys:            signingKeys,
 		authorizationCodes:     postgres.NewAuthorizationCodeRepo(pgAdapter),
@@ -251,6 +256,16 @@ func (a *Adapter) ApprovalSyncState() ports.ApprovalSyncStateRepository {
 // Used for permission set CRUD operations.
 func (a *Adapter) PermissionSets() ports.PermissionSetRepository {
 	return a.permissionSets
+}
+
+// CapabilityGroups returns the capability-group aggregate repository.
+func (a *Adapter) CapabilityGroups() ports.CapabilityGroupRepository {
+	return a.capabilityGroups
+}
+
+// Capabilities returns the capability definition repository.
+func (a *Adapter) Capabilities() ports.CapabilityRepository {
+	return a.capabilities
 }
 
 // BrokerCredentials returns the ClientCredentialRepository interface implementation.

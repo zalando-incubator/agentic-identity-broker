@@ -41,6 +41,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
 	agentsservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	domainapproval "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/cimdclient"
 	consentservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent/retention"
@@ -84,6 +85,8 @@ type Storage interface {
 	ToolApprovalMetrics() ports.ToolApprovalMetricsRepository
 	ApprovalSyncState() ports.ApprovalSyncStateRepository
 	PermissionSets() ports.PermissionSetRepository
+	CapabilityGroups() ports.CapabilityGroupRepository
+	Capabilities() ports.CapabilityRepository
 	BrokerCredentials() ports.ClientCredentialRepository
 	SigningKeys() ports.SigningKeyRepository
 	SigningKeyBootstrapCoordinator() ports.SigningKeyBootstrapCoordinator
@@ -112,6 +115,7 @@ type App struct {
 	ConsentService         *consentservice.Service
 	ProviderService        *thirdparty.ThirdpartyOAuth2ProviderService
 	PermissionSetService   *permissionset.Service
+	CapabilityService      *capability.Service
 	OAuth2SessionService   *oauth2session.OAuth2SessionService
 	OAuth2Service          ports.OAuth2Service
 	TokenExchangeService   *tokenexchange.TokenExchangeService
@@ -588,6 +592,16 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			WithUserSessions(b.storage.UserSessions()).
 			WithDiscoveryStatusWriter(b.storage.DiscoveryStatusWriter()).
 			WithServiceAccounts(b.storage.ServiceAccounts())
+	}
+
+	// The capability service owns capability groups.
+	if app.ProviderService != nil {
+		app.CapabilityService = capability.NewService(
+			b.storage.CapabilityGroups(),
+			b.storage.Capabilities(),
+			app.ProviderService,
+			b.logger,
+		)
 	}
 
 	// Construct outbound CIMD key dependencies before the OAuth server-mode split.
@@ -1119,8 +1133,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		ServiceAccounts: admin.NewServiceAccountsHandler(
 			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, b.logger),
 			app.ProviderService, b.logger),
-		PermissionSets: admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger),
-		CIMDClientKeys: admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
+		PermissionSets:   admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger),
+		CapabilityGroups: admin.NewCapabilityGroupsHandler(app.CapabilityService, app.ProviderService, b.logger),
+		CIMDClientKeys:   admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
 	}
 	app.AdminHandlers.SessionSweep = admin.NewSessionSweepHandler(
 		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger), b.logger)

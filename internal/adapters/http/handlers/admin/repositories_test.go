@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -249,4 +250,147 @@ func (r *adminServiceAccountRepository) checkCanonicalID(ctx context.Context, ac
 		return storage.NewStorageError("ServiceAccountCanonicalID", storage.ErrorKindConflict, ports.ErrServiceAccountCanonicalIDConflict, "canonical_id already exists")
 	}
 	return nil
+}
+
+// adminCapabilityRepository stores capability groups for handler tests. It keeps the
+// canonical-ID uniqueness and capability ownership checks that the PostgreSQL constraints
+// enforce, because the handler maps their errors.
+type adminCapabilityRepository struct {
+	groups []*storage.CapabilityGroup
+}
+
+func (r *adminCapabilityRepository) Create(_ context.Context, group *storage.CapabilityGroup) error {
+	if group.ID.IsZero() {
+		group.ID = id.NewCapabilityGroupID()
+	}
+	assignAdminCapabilityIDs(group)
+	if err := r.checkUnique(group, "CreateCapabilityGroup"); err != nil {
+		return err
+	}
+	group.CreatedAt, group.UpdatedAt = time.Now().UTC(), time.Now().UTC()
+	r.groups = append(r.groups, group.Copy())
+	return nil
+}
+
+func (r *adminCapabilityRepository) Get(_ context.Context, groupID id.CapabilityGroupID) (*storage.CapabilityGroup, error) {
+	if index := r.indexOf(groupID); index >= 0 {
+		return r.groups[index].Copy(), nil
+	}
+	return nil, storage.NewStorageError("GetCapabilityGroup", storage.ErrorKindNotFound, ports.ErrNotFound, "capability group not found")
+}
+
+func (r *adminCapabilityRepository) Update(_ context.Context, group *storage.CapabilityGroup) error {
+	index := r.indexOf(group.ID)
+	if index < 0 {
+		return storage.NewStorageError("UpdateCapabilityGroup", storage.ErrorKindNotFound, ports.ErrNotFound, "capability group not found")
+	}
+	for _, capability := range group.Capabilities {
+		if capability.ID.IsZero() {
+			continue
+		}
+		if owner, found := r.ownerOf(capability.ID); !found || owner != group.ID {
+			return storage.NewStorageError("UpdateCapabilityGroup", storage.ErrorKindValidation, nil, "capability belongs to another capability group")
+		}
+	}
+	assignAdminCapabilityIDs(group)
+	if err := r.checkUnique(group, "UpdateCapabilityGroup"); err != nil {
+		return err
+	}
+	group.CreatedAt, group.UpdatedAt = r.groups[index].CreatedAt, time.Now().UTC()
+	r.groups[index] = group.Copy()
+	return nil
+}
+
+func (r *adminCapabilityRepository) Delete(_ context.Context, groupID id.CapabilityGroupID) (bool, error) {
+	index := r.indexOf(groupID)
+	if index < 0 {
+		return false, nil
+	}
+	r.groups = slices.Delete(r.groups, index, index+1)
+	return true, nil
+}
+
+func (r *adminCapabilityRepository) List(context.Context) ([]*storage.CapabilityGroup, error) {
+	groups := make([]*storage.CapabilityGroup, len(r.groups))
+	for i, group := range r.groups {
+		groups[i] = group.Copy()
+	}
+	return groups, nil
+}
+
+func (r *adminCapabilityRepository) GetByIDs(_ context.Context, ids []id.CapabilityID) ([]storage.Capability, error) {
+	var capabilities []storage.Capability
+	for _, capabilityID := range ids {
+		for _, group := range r.groups {
+			for _, capability := range group.Capabilities {
+				if capability.ID == capabilityID && !slices.ContainsFunc(capabilities, func(c storage.Capability) bool { return c.ID == capabilityID }) {
+					capabilities = append(capabilities, capability.Copy())
+				}
+			}
+		}
+	}
+	return capabilities, nil
+}
+
+func (r *adminCapabilityRepository) ResolveGroupCanonicalID(_ context.Context, canonicalID string) (id.CapabilityGroupID, error) {
+	for _, group := range r.groups {
+		if group.CanonicalID != nil && *group.CanonicalID == canonicalID {
+			return group.ID, nil
+		}
+	}
+	return id.CapabilityGroupID{}, storage.NewStorageError("ResolveCapabilityGroupCanonicalID", storage.ErrorKindNotFound, ports.ErrNotFound, "capability group not found")
+}
+
+func (r *adminCapabilityRepository) ResolveCapabilityCanonicalID(_ context.Context, canonicalID string) (id.CapabilityID, error) {
+	for _, group := range r.groups {
+		for _, capability := range group.Capabilities {
+			if capability.CanonicalID == canonicalID {
+				return capability.ID, nil
+			}
+		}
+	}
+	return id.CapabilityID{}, storage.NewStorageError("ResolveCapabilityCanonicalID", storage.ErrorKindNotFound, ports.ErrNotFound, "capability not found")
+}
+
+func (r *adminCapabilityRepository) indexOf(groupID id.CapabilityGroupID) int {
+	return slices.IndexFunc(r.groups, func(group *storage.CapabilityGroup) bool { return group.ID == groupID })
+}
+
+func (r *adminCapabilityRepository) ownerOf(capabilityID id.CapabilityID) (id.CapabilityGroupID, bool) {
+	for _, group := range r.groups {
+		for _, capability := range group.Capabilities {
+			if capability.ID == capabilityID {
+				return group.ID, true
+			}
+		}
+	}
+	return id.CapabilityGroupID{}, false
+}
+
+func (r *adminCapabilityRepository) checkUnique(group *storage.CapabilityGroup, operation string) error {
+	for _, other := range r.groups {
+		if other.ID == group.ID {
+			continue
+		}
+		if group.CanonicalID != nil && other.CanonicalID != nil && *group.CanonicalID == *other.CanonicalID {
+			return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "capability group canonical_id already exists")
+		}
+		for _, existing := range other.Capabilities {
+			for _, candidate := range group.Capabilities {
+				if candidate.CanonicalID == existing.CanonicalID {
+					return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "capability canonical_id already exists")
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func assignAdminCapabilityIDs(group *storage.CapabilityGroup) {
+	for i := range group.Capabilities {
+		if group.Capabilities[i].ID.IsZero() {
+			group.Capabilities[i].ID = id.NewCapabilityID()
+		}
+		group.Capabilities[i].GroupID = group.ID
+	}
 }
