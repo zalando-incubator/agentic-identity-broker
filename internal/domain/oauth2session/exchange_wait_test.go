@@ -195,6 +195,52 @@ func TestExchangeWait_TransientFailureReturnsCurrentToken(t *testing.T) {
 	})
 }
 
+// FR-002: the exchange falls back only to a valid token. When the token expires during the wait,
+// the exchange keeps waiting for the refresh, as one that finds an expired token does.
+func TestExchangeWait_TokenThatExpiresDuringTheWaitWaitsForTheRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reader := backgroundMetrics(t)
+		session := backgroundSession(id.NewServiceID(), "expiring-user")
+		expiry := time.Now().Add(time.Second)
+		session.AccessTokenExpiresAt = &expiry
+		service, _, _, pool := newExchangeWaitFixture(t, 3*time.Second, 1, session)
+		service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+			time.Sleep(4 * time.Second)
+			return operationTokenResponse(http.StatusOK, renewedTokenResponse), nil
+		})
+
+		started := time.Now()
+		_, token, err := service.GetValidAccessToken(context.Background(), session.Principal, session.ServiceID)
+		require.NoError(t, err)
+		assert.Equal(t, "renewed-access", token)
+		assert.Equal(t, 4*time.Second, time.Since(started))
+		require.NoError(t, pool.Close(context.Background()))
+		assertBackgroundMetrics(t, reader, map[string]int64{"oauth2session.proactive_refresh.wait_expired": 0})
+	})
+}
+
+// FR-002: when the token expired during the wait and the refresh then fails transiently, the exchange
+// returns the refresh error rather than the expired token.
+func TestExchangeWait_TokenThatExpiresBeforeAFailedRefreshReturnsTheError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		session := backgroundSession(id.NewServiceID(), "expired-failure-user")
+		expiry := time.Now().Add(time.Second)
+		session.AccessTokenExpiresAt = &expiry
+		service, _, _, pool := newExchangeWaitFixture(t, 3*time.Second, 1, session)
+		service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+			time.Sleep(2 * time.Second)
+			return operationTokenResponse(http.StatusServiceUnavailable, `{"error":"temporarily_unavailable"}`), nil
+		})
+
+		current, token, err := service.GetValidAccessToken(context.Background(), session.Principal, session.ServiceID)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, ErrReauthenticationRequired)
+		assert.Nil(t, current)
+		assert.Empty(t, token)
+		require.NoError(t, pool.Close(context.Background()))
+	})
+}
+
 // US1-S6: a provider rejection returns the re-authentication error and is recorded (ADR 046).
 func TestExchangeWait_RejectionRequiresReauthentication(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

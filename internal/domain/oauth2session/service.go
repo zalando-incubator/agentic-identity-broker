@@ -1799,26 +1799,38 @@ func (s *OAuth2SessionService) validAccessToken(
 // the lookahead. Some providers invalidate the previous access token when they issue a new one, so the
 // caller should receive the new token rather than one that the refresh is about to invalidate (spec 029
 // FR-002). It returns the current token when the wait runs out or the refresh fails transiently; the
-// refresh carries on. A provider rejection returns the re-authentication error.
+// refresh carries on. A provider rejection returns the re-authentication error. A token that expired
+// during the wait is never returned: the exchange then waits for the refresh or returns its error, as
+// one that finds an expired token does.
 func (s *OAuth2SessionService) awaitExchangeRefresh(ctx context.Context, session *storage.UserSession, accessToken string, pending *pendingRefresh) (*storage.UserSession, string, error) {
 	timer := time.NewTimer(s.config.RefreshExchangeWait)
 	defer timer.Stop()
 	select {
 	case <-pending.done:
 	case <-timer.C:
-		s.background.countWaitExpired(ctx)
-		return session, accessToken, nil
+		if session.HasValidAccessToken() {
+			s.background.countWaitExpired(ctx)
+			return session, accessToken, nil
+		}
+		select {
+		case <-pending.done:
+		case <-ctx.Done():
+			return nil, "", sessionOperationError(ctx, OperationRefresh, DetailCallerCanceled, ctx.Err())
+		}
 	case <-ctx.Done():
 		return nil, "", sessionOperationError(ctx, OperationRefresh, DetailCallerCanceled, ctx.Err())
 	}
 	if pending.err != nil {
-		if errors.Is(pending.err, ErrRefreshRejected) || errors.Is(pending.err, ErrReauthenticationRequired) {
+		if errors.Is(pending.err, ErrRefreshRejected) || errors.Is(pending.err, ErrReauthenticationRequired) || !session.HasValidAccessToken() {
 			return nil, "", pending.err
 		}
 		return session, accessToken, nil
 	}
 	current := pending.flight.session
 	if current == nil {
+		if !session.HasValidAccessToken() {
+			return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
+		}
 		return session, accessToken, nil
 	}
 	if current.RefreshRejected() {
