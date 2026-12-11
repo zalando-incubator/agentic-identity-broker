@@ -104,11 +104,10 @@ var _ = Describe("Admin agent list filtered by external ID", func() {
 		Expect(testStorage.Services().Create(context.Background(), service)).To(Succeed())
 		permissionID = id.NewPermissionSetID()
 		canonical := "github-read"
-		Expect(testStorage.PermissionSets().Create(context.Background(), &storage.PermissionSet{
+		Expect(fixtures.SeedPermissionSet(context.Background(), testStorage, &storage.PermissionSet{
 			ID: permissionID, CanonicalID: &canonical, Name: "GitHub Read Access", Description: "Read access",
-			ServiceScopes: []storage.ServiceScope{{
-				ServiceID: service.ID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory,
-			}},
+		}, fixtures.SetService{
+			ServiceID: service.ID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory,
 		})).To(Succeed())
 
 		analyst = createAgent("Data Analyst", "data-analyst", analystExternalID)

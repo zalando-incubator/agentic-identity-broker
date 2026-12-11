@@ -183,11 +183,7 @@ func TestCredentialFilesRuntimeUnavailableAndFIFOPathsDoNotBlockStartupOrMetadat
 			defer pgCancel()
 			suite, pgData, pgErr := bootstrap.StartSharedPostgresSuite(pgCtx)
 			require.NoError(t, pgErr, "start shared PostgreSQL suite before FIFO watchdog")
-			t.Cleanup(func() {
-				closeCtx, closeCancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer closeCancel()
-				_ = suite.Close(closeCtx)
-			})
+			t.Cleanup(func() { _ = suite.Close() })
 			env = append(env, "E2E_SHARED_POSTGRES_JSON="+string(pgData))
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

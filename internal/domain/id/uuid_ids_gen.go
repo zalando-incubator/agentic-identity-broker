@@ -346,3 +346,65 @@ func (id ServiceAccountID) Value() (driver.Value, error)  { return uuid.UUID(id)
 func (id *ServiceAccountID) Scan(src interface{}) error   { return (*uuid.UUID)(id).Scan(src) }
 func (id ServiceAccountID) MarshalText() ([]byte, error)  { return uuid.UUID(id).MarshalText() }
 func (id *ServiceAccountID) UnmarshalText(b []byte) error { return (*uuid.UUID)(id).UnmarshalText(b) }
+
+// CapabilityGroupID uniquely identifies a capability_group entity.
+type CapabilityGroupID uuid.UUID
+
+func NewCapabilityGroupID() CapabilityGroupID { return CapabilityGroupID(uuid.New()) }
+func ParseCapabilityGroupID(s string) (CapabilityGroupID, error) {
+	id, err := uuid.Parse(s)
+	return CapabilityGroupID(id), err
+}
+func MustParseCapabilityGroupID(s string) CapabilityGroupID {
+	return CapabilityGroupID(uuid.MustParse(s))
+}
+func (id CapabilityGroupID) String() string { return uuid.UUID(id).String() }
+func (id CapabilityGroupID) IsZero() bool   { return uuid.UUID(id) == uuid.Nil }
+func (id CapabilityGroupID) MarshalJSON() ([]byte, error) {
+	return json.Marshal(uuid.UUID(id).String())
+}
+func (id *CapabilityGroupID) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	parsed, err := uuid.Parse(s)
+	if err != nil {
+		return err
+	}
+	*id = CapabilityGroupID(parsed)
+	return nil
+}
+func (id CapabilityGroupID) Value() (driver.Value, error)  { return uuid.UUID(id).String(), nil }
+func (id *CapabilityGroupID) Scan(src interface{}) error   { return (*uuid.UUID)(id).Scan(src) }
+func (id CapabilityGroupID) MarshalText() ([]byte, error)  { return uuid.UUID(id).MarshalText() }
+func (id *CapabilityGroupID) UnmarshalText(b []byte) error { return (*uuid.UUID)(id).UnmarshalText(b) }
+
+// CapabilityID uniquely identifies a capability entity.
+type CapabilityID uuid.UUID
+
+func NewCapabilityID() CapabilityID { return CapabilityID(uuid.New()) }
+func ParseCapabilityID(s string) (CapabilityID, error) {
+	id, err := uuid.Parse(s)
+	return CapabilityID(id), err
+}
+func MustParseCapabilityID(s string) CapabilityID    { return CapabilityID(uuid.MustParse(s)) }
+func (id CapabilityID) String() string               { return uuid.UUID(id).String() }
+func (id CapabilityID) IsZero() bool                 { return uuid.UUID(id) == uuid.Nil }
+func (id CapabilityID) MarshalJSON() ([]byte, error) { return json.Marshal(uuid.UUID(id).String()) }
+func (id *CapabilityID) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	parsed, err := uuid.Parse(s)
+	if err != nil {
+		return err
+	}
+	*id = CapabilityID(parsed)
+	return nil
+}
+func (id CapabilityID) Value() (driver.Value, error)  { return uuid.UUID(id).String(), nil }
+func (id *CapabilityID) Scan(src interface{}) error   { return (*uuid.UUID)(id).Scan(src) }
+func (id CapabilityID) MarshalText() ([]byte, error)  { return uuid.UUID(id).MarshalText() }
+func (id *CapabilityID) UnmarshalText(b []byte) error { return (*uuid.UUID)(id).UnmarshalText(b) }

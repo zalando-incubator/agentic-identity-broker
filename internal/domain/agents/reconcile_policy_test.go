@@ -63,7 +63,7 @@ func TestReconcileSuppliedFieldsOnBothBranches(t *testing.T) {
 				tc.set(desired)
 				before := desired.Copy()
 				svc := newTestService(repo, false)
-				svc.permissionSets = coveredPermissionSets(desired.ServiceRequirements)
+				coverRequirements(svc, desired.ServiceRequirements)
 				got, outcome, err := svc.ReconcileByExternalID(context.Background(), "registry", desired, ReconcileInput{CanonicalIDPresent: true})
 				require.NoError(t, err)
 				require.NotNil(t, got)
