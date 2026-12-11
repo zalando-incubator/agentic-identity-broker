@@ -291,7 +291,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteUnreferencedProvider(t
 	require.ErrorIs(t, err, ports.ErrNotFound)
 }
 
-func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByActiveGrant(t *testing.T) {
+func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByCapability(t *testing.T) {
 	adapter, cleanup := setupMigratedAdapter(t)
 	defer cleanup()
 
@@ -314,16 +314,21 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByAc
 	var storageErr *storage.StorageError
 	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
-	assert.Contains(t, storageErr.Error(), "user grant")
+	assert.Contains(t, storageErr.Error(), "capabilities reference it")
 	_, err = repo.Get(ctx, provider.ID)
 	require.NoError(t, err)
+
+	require.NoError(t, NewUserGrantRepository(adapter).DeleteByAgent(ctx, agent.ID))
+	err = repo.Delete(ctx, provider.ID)
+	require.ErrorAs(t, err, &storageErr)
+	assert.Contains(t, storageErr.Error(), "capabilities reference it", "the capability protects the service without any grant")
 
 	tx, err := adapter.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	_, err = tx.ExecContext(ctx, `SET LOCAL enable_seqscan = off`)
 	require.NoError(t, err)
-	rows, err := tx.QueryContext(ctx, `EXPLAIN `+activeProviderGrantReferenceQuery, provider.ID.String())
+	rows, err := tx.QueryContext(ctx, `EXPLAIN `+providerCapabilityReferenceQuery, provider.ID.String())
 	require.NoError(t, err)
 	defer func() { _ = rows.Close() }()
 	var plan strings.Builder
@@ -336,7 +341,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByAc
 	require.NoError(t, rows.Err())
 	assert.NotContains(t, plan.String(), "Seq Scan on capability_service_scopes")
 	assert.Regexp(t, `Index Cond: [^\n]*service_id = '`+provider.ID.String()+`'`, plan.String(),
-		"the service filter reaches capability service scopes through an index condition")
+		"the service filter uses the capability service scopes index")
 }
 
 func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderWithSessionReturnsConflict(t *testing.T) {

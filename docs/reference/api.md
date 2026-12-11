@@ -163,7 +163,7 @@ entry lists `capabilities`, and `services` otherwise. `null` and other values re
 | POST | `/api/services` | Register a third-party OAuth2 service. |
 | GET | `/api/services/{service-id}` | Get a service (secret redacted). |
 | PUT | `/api/services/{service-id}` | Update a service. |
-| DELETE | `/api/services/{service-id}` | Delete a service (`409 conflict` if grants reference it or it holds a service account). |
+| DELETE | `/api/services/{service-id}` | Delete a service (`409 conflict` if a capability references it or it holds a service account). |
 | GET | `/api/services/{service-id}/discovery-status` | Read stored discovery status without contacting the provider. |
 | GET | `/api/services/{service-id}/protected-resources` | List the service's protected-resource URIs. |
 | POST | `/api/services/{service-id}/protected-resources` | Add one protected-resource URI. |

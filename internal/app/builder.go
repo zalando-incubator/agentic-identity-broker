@@ -900,6 +900,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	).WithCIMDAssertionSigner(app.CIMDAssertionSigner).
 		WithDiscoveryTokenHTTPClient(discoveryTokenClient).
 		WithCredentialFileReader(credentialfile.New())
+	if app.PermissionSetService != nil && app.CapabilityService != nil {
+		app.OAuth2SessionService.WithGrantResolution(app.PermissionSetService, app.CapabilityService)
+	}
 
 	// Virtual Service Scopes (ADR 20261106-141214-virtual-service-scopes) share one resolver and evaluator across authorization,
 	// local issuance, impersonation and consent.

@@ -7,12 +7,10 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
-	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 // Embedded ports leave unrelated methods unavailable in these fixtures.
@@ -146,11 +144,19 @@ func (r *testAgentRepository) Get(_ context.Context, agentID id.AgentID) (*stora
 	return nil, ports.ErrNotFound
 }
 
+func (r *testAgentRepository) GetByIDs(_ context.Context, agentIDs []id.AgentID) ([]*storage.Agent, error) {
+	var agents []*storage.Agent
+	for _, agentID := range agentIDs {
+		if agent := r.agents[agentID]; agent != nil && !slices.ContainsFunc(agents, func(found *storage.Agent) bool { return found.ID == agentID }) {
+			agents = append(agents, agent.Copy())
+		}
+	}
+	return agents, nil
+}
+
 type testGrantRepository struct {
 	ports.UserGrantRepository
 	grants map[id.Principal]map[id.AgentID]*storage.UserGrant
-	// capabilities derives the services a grant includes from its granted capabilities.
-	capabilities *capabilitytest.Catalog
 }
 
 func (r *testGrantRepository) Create(_ context.Context, grant *storage.UserGrant) error {
@@ -167,26 +173,12 @@ func (r *testGrantRepository) Create(_ context.Context, grant *storage.UserGrant
 	return nil
 }
 
-func (r *testGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
-	agents, err := r.ListByPrincipalAndServiceID(ctx, principal, serviceID)
-	return len(agents), err
-}
-
-func (r *testGrantRepository) ListByPrincipalAndServiceID(_ context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
-	defs := capability.Definitions{}
-	if r.capabilities != nil {
-		defs = r.capabilities.Definitions()
+func (r *testGrantRepository) ListIncludingExpiredByPrincipal(_ context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	grants := make([]storage.UserGrant, 0, len(r.grants[principal]))
+	for _, grant := range r.grants[principal] {
+		grants = append(grants, *grant.Copy())
 	}
-	var agents []id.AgentID
-	for agentID, grant := range r.grants[principal] {
-		for _, set := range grant.GrantedPermissionSets {
-			if slices.Contains(capability.IncludedServices(set.GrantedCapabilityIDs, defs), serviceID) {
-				agents = append(agents, agentID)
-				break
-			}
-		}
-	}
-	return agents, nil
+	return grants, nil
 }
 
 // The assertion test generates one real key and uses it to sign and verify requests.

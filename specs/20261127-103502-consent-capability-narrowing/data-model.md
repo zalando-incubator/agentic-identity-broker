@@ -92,7 +92,7 @@ stateDiagram-v2
 
 ## PostgreSQL (migrations `058_user_grant_intent` and `059_agent_consent_granularity`)
 
-`059` adds `agents.consent_granularity` ([contracts/migration-059.md](contracts/migration-059.md)). `058` changes no table. The view `user_grant_included_services` is replaced so that intent entries resolve in SQL with the rule of `servicescope.ResolveGrant`. The SQL and the down guard are in [contracts/migration-058.md](contracts/migration-058.md).
+`059` adds `agents.consent_granularity` ([contracts/migration-059.md](contracts/migration-059.md)). `058` changes no table. It drops the view `user_grant_included_services`, so `servicescope.ResolveGrant` is the only resolver of included services. The SQL and the down guard are in [contracts/migration-058.md](contracts/migration-058.md).
 
 ## Error mapping
 

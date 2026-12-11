@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -659,27 +658,16 @@ func (r *inMemoryGrantRepo) FindByPrincipalAndAgent(_ context.Context, principal
 	return nil, ports.ErrNotFound
 }
 
-func (r *inMemoryGrantRepo) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
-	agents, err := r.ListByPrincipalAndServiceID(ctx, principal, serviceID)
-	return len(agents), err
-}
-
-func (r *inMemoryGrantRepo) ListByPrincipalAndServiceID(_ context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
+func (r *inMemoryGrantRepo) ListIncludingExpiredByPrincipal(_ context.Context, principal id.Principal) ([]storage.UserGrant, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	var agentIDs []id.AgentID
+	var grants []storage.UserGrant
 	for key, grant := range r.grants {
-		if key.principal != principal || !grant.IsActive() {
-			continue
-		}
-		for _, entry := range grant.GrantedPermissionSets {
-			if slices.Contains(capability.IncludedServices(entry.GrantedCapabilityIDs, authorizeCapabilities.Definitions()), serviceID) {
-				agentIDs = append(agentIDs, key.agentID)
-				break
-			}
+		if key.principal == principal {
+			grants = append(grants, *grant.Copy())
 		}
 	}
-	return agentIDs, nil
+	return grants, nil
 }
 
 func (r *inMemoryGrantRepo) DeleteByPrincipalAndAgentID(_ context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {

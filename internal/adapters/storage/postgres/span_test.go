@@ -596,12 +596,8 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 		{"storage.delete_by_agent.user_grant", func(ctx context.Context) error {
 			return grants.DeleteByAgent(ctx, agentID)
 		}},
-		{"storage.count_agents_by_principal_and_service.user_grant", func(ctx context.Context) error {
-			_, err := grants.CountAgentsByPrincipalAndServiceID(ctx, principal, serviceID)
-			return err
-		}},
-		{"storage.list_agents_by_principal_and_service.user_grant", func(ctx context.Context) error {
-			_, err := grants.ListByPrincipalAndServiceID(ctx, principal, serviceID)
+		{"storage.list_including_expired_by_principal.user_grant", func(ctx context.Context) error {
+			_, err := grants.ListIncludingExpiredByPrincipal(ctx, principal)
 			return err
 		}},
 		{"storage.count_referencing_permission_set.user_grant", func(ctx context.Context) error {

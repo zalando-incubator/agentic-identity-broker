@@ -1929,11 +1929,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               examples:
-                grants_exist:
-                  summary: Service has active grants
+                capabilities_exist:
+                  summary: Capabilities are scoped to the service
                   value:
                     error: conflict
-                    message: Cannot delete service 'GitHub Production' - 15 user grants reference it. Revoke grants first.
+                    message: 'cannot delete provider: capabilities reference it'
                 service_accounts_attached:
                   summary: Service holds service accounts
                   value:

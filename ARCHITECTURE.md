@@ -1265,7 +1265,7 @@ Capability model (migrations `055`–`057`, [20261127-190555-capability-model](a
 Capability selection (migrations `058` and `059`, [20261205-134251-consent-capability-selection](adrs/20261205-134251-consent-capability-selection.md)):
 
 - `user_grants.granted_permission_sets[]` elements hold either `granted_capability_ids[]` or an `intent`, `"full"` (Full Intent) or `"read_only"` (Read-only Intent), never both. Existing elements are not rewritten and stay explicit.
-- `058_user_grant_intent` replaces `user_grant_included_services`. Explicit entries resolve as in `057`. Intent entries resolve to the agent entry's listed capabilities, or every capability of the set when it lists none, minus capabilities that need a service outside a non-empty `agents.service_requirements`, and for `read_only` only those with `capabilities.read_only`. An intent entry for an undeclared set yields no rows. The view is still the only SQL form of derived included services, and the one secondary copy of `servicescope.ResolveGrant`, kept aligned by a parity integration test.
+- `058_user_grant_intent` drops `user_grant_included_services`. Derived included services have one implementation, `servicescope.ResolveGrant`: the dependent agents of a session are resolved in the OAuth2 session service from the user's grants, and service deletion refuses a service any capability is scoped to.
 - `058` down refuses with a count-only error while any element holds an intent. Operators revoke those grants, or have their users approve again, before downgrading. Otherwise it restores the `057` view.
 - `059_agent_consent_granularity` adds the required column `agents.consent_granularity` (`CHECK` `services` or `capabilities`, no default) and backfills it with the derivation rule: `capabilities` when any `agents.permission_sets[]` element lists capabilities, `services` otherwise. Down drops the column.
 
@@ -1707,7 +1707,7 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 **Delegation**: The user-facing name of a UserGrant, as in My Agent Delegations and the delegation detail.
 
-**Service Protection**: Business rule preventing deletion of an OAuth2 service if any active grants reference it (returns 409 Conflict). Ensures grants don't reference non-existent services. Requires revocation of all referencing grants before service deletion.
+**Service Protection**: Business rule preventing deletion of an OAuth2 service while a permission set, an agent service requirement, a capability, a service account or a user session references it (returns 409 Conflict). A grant reaches a service only through a capability, so grants never reference a deleted service.
 
 **OAuth2Flavor**: Named enumeration on `ThirdpartyOAuth2Service` identifying the credential format and future token acquisition mechanism. Current values: `standard` (plain client secret string), `google` (Google service account JSON key). Designed for extension. Stored in the `oauth2_flavor` column of `thirdparty_oauth2_services`. Default: `standard`.
 

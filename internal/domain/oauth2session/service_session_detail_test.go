@@ -44,7 +44,7 @@ func TestGetServiceSessionDetail(t *testing.T) {
 	catalog := capabilitytest.New()
 	setID := id.NewPermissionSetID()
 	catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID})
-	wireGrantCapabilities(t, grants, catalog)
+	wireGrantCapabilities(t, service, catalog)
 	entry := []storage.GrantedPermissionSetEntry{catalog.Grant(setID, serviceID)}
 	require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), Principal: alice, AgentID: ownAgent.ID, GrantedPermissionSets: entry, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), Principal: mallory, AgentID: foreignAgent.ID, GrantedPermissionSets: entry, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
@@ -77,9 +77,9 @@ func TestGetServiceSessionDetail(t *testing.T) {
 	}
 }
 
-// wireGrantCapabilities makes the grant repository derive the services each grant includes from
-// the catalog's capabilities.
-func wireGrantCapabilities(t *testing.T, grants *testGrantRepository, catalog *capabilitytest.Catalog) {
+// wireGrantCapabilities makes the service resolve grants with the catalog's permission sets and
+// capabilities.
+func wireGrantCapabilities(t *testing.T, service *oauth2session.OAuth2SessionService, catalog *capabilitytest.Catalog) {
 	t.Helper()
-	grants.capabilities = catalog
+	service.WithGrantResolution(catalog.PermissionSets(), catalog)
 }

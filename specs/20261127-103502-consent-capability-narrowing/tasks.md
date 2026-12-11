@@ -536,6 +536,7 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 - [X] T161 [R6] Add `tests/e2e/capability_authorize_journey_test.go`: OAuth2 authorize → code → token for Full intent (also after widening), custom and Read-only intent grants; consent redirect after a write capability becomes mandatory and after Full intent widens to unconnected Zoom
 - [X] T162 [R6] Send the Playwright Read-only grant of US1.2 through the ExtProc gateway in `tests/e2e/frontend/capability_selection_test.go`: a read tool is forwarded, a write tool is denied
 - [X] T163 [R2, R4, R5] Update the ADR (Supersedes in part of § 1/`057`, decisions 1, 2, 4, 5, 7, 8, invariants, alternatives), spec (clarifications 2026-12-07, FR-004, FR-008, FR-011–FR-013, FR-015), plan.md, data-model.md, contracts, `ARCHITECTURE.md`, `AGENTS.md` and `docs/concepts/delegation-and-consent.md`
+- [X] T164 [R3] Drop `user_grant_included_services` in migration `058` instead of resolving intents in SQL: replace `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` with `UserGrantRepository.ListIncludingExpiredByPrincipal` and resolution in `internal/domain/oauth2session/dependent_agents.go`, guard service deletion on `capability_service_scopes`, and update the migration tests, contracts, research R3, the ADR and `ARCHITECTURE.md`
 
 ---
 

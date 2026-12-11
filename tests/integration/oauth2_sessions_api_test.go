@@ -79,14 +79,16 @@ func TestListSessions_Success(t *testing.T) {
 	err = sessionRepo.Create(ctx, session)
 	require.NoError(t, err)
 
-	seedOtherPrincipalSessionAndGrants(t, sessionRepo, grantRepo, serviceUUID, principal, otherPrincipal)
+	agentRepo := newInMemoryAgentRepo()
+	seedOtherPrincipalSessionAndGrants(t, sessionRepo, grantRepo, agentRepo, serviceUUID, principal, otherPrincipal)
 
 	// Create service with dependencies
-	service2 := createOAuth2SessionService(
+	service2 := createOAuth2SessionServiceWithAgentRepository(
 		t,
 		serviceRepo,
 		sessionRepo,
 		grantRepo,
+		agentRepo,
 		nil, // encryption not needed for this test
 		nil, // jweKey not needed for this test
 		oauth2session.DefaultConfig(),
@@ -1379,12 +1381,14 @@ func TestRefreshSession_ReturnsRefreshedSummary(t *testing.T) {
 	}
 	require.NoError(t, sessionRepo.Create(ctx, session))
 
-	seedOtherPrincipalSessionAndGrants(t, sessionRepo, grantRepo, serviceUUID, principal, "other@example.com")
+	agentRepo := newInMemoryAgentRepo()
+	seedOtherPrincipalSessionAndGrants(t, sessionRepo, grantRepo, agentRepo, serviceUUID, principal, "other@example.com")
 
-	service := createOAuth2SessionService(t,
+	service := createOAuth2SessionServiceWithAgentRepository(t,
 		serviceRepo,
 		sessionRepo,
 		grantRepo,
+		agentRepo,
 		nil,
 		createTestJWEKey(t),
 		oauth2session.DefaultConfig(),
@@ -1878,6 +1882,7 @@ func seedOtherPrincipalSessionAndGrants(
 	t *testing.T,
 	sessionRepo ports.UserSessionRepository,
 	grantRepo *inMemoryGrantRepo,
+	agentRepo *inMemoryAgentRepo,
 	serviceID id.ServiceID,
 	principal, otherPrincipal string,
 ) {
@@ -1899,9 +1904,14 @@ func seedOtherPrincipalSessionAndGrants(
 	setID, otherSetID := id.NewPermissionSetID(), id.NewPermissionSetID()
 	catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID})
 	catalog.Entries(otherSetID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	agentID := func(name string) id.AgentID {
+		agent := &storage.Agent{ID: id.NewAgentID(), DisplayName: name, Description: name, ConsentGranularity: storage.ConsentGranularityServices}
+		require.NoError(t, agentRepo.Create(ctx, agent))
+		return agent.ID
+	}
 	for _, grant := range []*storage.UserGrant{
-		{Principal: id.Principal(principal), AgentID: id.NewAgentID(), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(setID, serviceID)}},
-		{Principal: id.Principal(otherPrincipal), AgentID: id.NewAgentID(), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(otherSetID, serviceID)}},
+		{Principal: id.Principal(principal), AgentID: agentID("Own agent"), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(setID, serviceID)}},
+		{Principal: id.Principal(otherPrincipal), AgentID: agentID("Other agent"), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(otherSetID, serviceID)}},
 	} {
 		require.NoError(t, grantRepo.Create(ctx, grant))
 	}
@@ -1970,7 +1980,7 @@ func createOAuth2SessionServiceWithAgentRepository(
 		domjwe.New(jweKey),
 		config,
 		slog.Default(),
-	)
+	).WithGrantResolution(authorizeCapabilities.PermissionSets(), authorizeCapabilities)
 }
 
 const (

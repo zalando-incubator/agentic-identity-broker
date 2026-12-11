@@ -49,16 +49,14 @@
 
 ## R3. SQL readers of included services (FR-011, DB-001)
 
-**Decision**: Migration `058_user_grant_intent` replaces the view `user_grant_included_services` with one that also resolves Full entries in SQL, using the same rule as R2:
+**Decision**: Migration `058_user_grant_intent` drops the view `user_grant_included_services`. Its three readers stop deriving services in SQL:
 
-- explicit entries: as in `057`;
-- Full entries: the agent's entry for the set (`agents.permission_sets` element with the same `permission_set_id`); its `capabilities[].capability_id` restricted to `permission_set_capabilities` of the set, or every `permission_set_capabilities` row of the set when the agent entry has no list; then, when `agents.service_requirements` is a non-empty array, minus every capability that has a `capability_service_scopes.service_id` outside it.
+- the dependent agents of a session (`CountAgentsByPrincipalAndServiceID`, `ListByPrincipalAndServiceID`) are resolved in the OAuth2 session service. It lists the user's grants, expired ones included, with `ListIncludingExpiredByPrincipal`, loads their agents, permission sets and capabilities in one batched lookup each, and resolves every grant with `servicescope.NewResolvedGrant`;
+- the service-deletion guard in `postgres/thirdparty_provider.go` refuses a service any capability is scoped to.
 
-The three readers keep reading only the view: `CountAgentsByPrincipalAndServiceID`, `ListByPrincipalAndServiceID` and the dependent-agents query in `postgres/thirdparty_provider.go`.
+**Rationale**: Resolving intents in SQL would copy the Offered Capability rule into the view, a second implementation that only a parity test could keep aligned with `servicescope.ResolveGrant`. A user holds at most one grant per agent, so resolving them costs four queries per request regardless of the number of sessions; the session list previously ran one count query per session. The deletion guard needs no resolution: a grant reaches a service only through a capability, and a capability an active grant holds cannot be deleted.
 
-**Rationale**: The view is the only SQL form of derived included services (capability-model data-model § Rule ownership). Changing it keeps every reader correct with one definition. A parity integration test compares the view with `capability.IncludedServices(ResolveGrantEntries(…))` over the same fixtures, so the Go and SQL forms cannot drift unnoticed.
-
-**Alternatives considered**: Moving those readers to Go would load every grant of a principal to answer a count, and it would change three repository methods that are not about Full intent.
+**Alternatives considered**: Replacing the view with one that also resolves intents in SQL, checked by a Go/SQL parity integration test. It was the first implementation of this feature and was dropped to keep one owner of the rule.
 
 **Capability deletion**: `CountActiveGrantsReferencingCapability` still matches explicit IDs only, and that is correct. A capability can be deleted only after no set includes it (`RESTRICT` on `permission_set_capabilities`), and a Full entry then resolves without it (spec edge case "Operator removes a capability"). No change is needed.
 

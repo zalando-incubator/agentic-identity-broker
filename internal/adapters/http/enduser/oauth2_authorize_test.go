@@ -16,7 +16,6 @@ import (
 
 	"github.com/lestrrat-go/jwx/v4/jwk"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
@@ -732,23 +731,6 @@ func (m *mockGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 	return grants, nil
 }
 
-func (m *mockGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
-	agents := make(map[id.AgentID]bool)
-	for _, grant := range m.grants {
-		if grant.Principal != principal {
-			continue
-		}
-		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions()) {
-				if svcID == serviceID {
-					agents[grant.AgentID] = true
-				}
-			}
-		}
-	}
-	return len(agents), nil
-}
-
 // connectedSessionRepository reports a usable session for every service, as FR-020 guarantees
 // for services included at consent time.
 type connectedSessionRepository struct{ noopSessionRepository }
@@ -780,25 +762,14 @@ func (n *noopSessionRepository) CountByService(_ context.Context, _ id.ServiceID
 	return 0, nil
 }
 
-func (m *mockGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
-	agents := make(map[id.AgentID]bool)
+func (m *mockGrantRepository) ListIncludingExpiredByPrincipal(_ context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	var grants []storage.UserGrant
 	for _, grant := range m.grants {
-		if grant.Principal != principal {
-			continue
-		}
-		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions()) {
-				if svcID == serviceID {
-					agents[grant.AgentID] = true
-				}
-			}
+		if grant.Principal == principal {
+			grants = append(grants, *grant)
 		}
 	}
-	var agentIDs []id.AgentID
-	for agentID := range agents {
-		agentIDs = append(agentIDs, agentID)
-	}
-	return agentIDs, nil
+	return grants, nil
 }
 
 func (m *mockGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
