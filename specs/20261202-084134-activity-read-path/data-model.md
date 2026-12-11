@@ -80,7 +80,7 @@ query.
 |---|---|---|
 | `agent_id` | String in the canonical UUID form (see the definition that follows) | Attribute omitted |
 | `grant_id` | String in the canonical UUID form | Attribute omitted |
-| `granted_permission_sets` | List. Each element is an object with a UUID `permission_set_id` and a list of UUID `included_service_ids`. | Whole attribute omitted |
+| `granted_permission_sets` | List. Each element is an object with a UUID `permission_set_id`. | Whole attribute omitted |
 | `references` | List. Each element is checked on its own, see below. | Element omitted; attribute omitted when no element remains |
 | every other key | — | Never copied |
 
@@ -89,9 +89,11 @@ The canonical UUID form is the form that the broker writes: 36 characters in the
 another form that `uuid.Parse` accepts (uppercase digits, braces, a `urn:uuid:` prefix) fails the
 check. The projection returns a valid string unchanged.
 
-The projection builds new values. For `granted_permission_sets` it writes only
-`permission_set_id` and `included_service_ids` of each element, so an extra member of a stored
-element is not copied.
+The projection builds new values. For `granted_permission_sets` it writes only the
+`permission_set_id` of each element. It copies no other member of a stored element. The stored
+element has `granted_capability_ids` since the capability model (ADR
+`20261127-190555-capability-model`) and `included_service_ids` in an older occurrence. One rule
+serves both stored forms.
 
 ### References (FR-022)
 
@@ -121,7 +123,7 @@ Wire form: 25 bytes in base64url without padding, 34 characters.
 | Bytes | Content |
 |---|---|
 | 0 | Version, `0x01` |
-| 1–8 | `OccurredAt.UnixNano()`, big-endian |
+| 1–8 | `OccurredAt.UnixMicro()`, big-endian, signed |
 | 9–24 | The ID |
 
 Rules:
@@ -129,7 +131,9 @@ Rules:
 - The cursor of a page is the position of its last entry, taken from the values that storage
   returned (FR-016).
 - Parsing rejects any value that is not exactly 34 characters of canonical base64url with
-  version `0x01` (FR-017). It never falls back to "no cursor".
+  version `0x01` and a microsecond count of zero or more (FR-017). It never falls back to
+  "no cursor".
+- A parsed position is always in whole microseconds, as every stored `occurred_at` is.
 - A cursor that points past the oldest occurrence, or to an occurrence that no longer exists, is
   valid and gives the rows after that position.
 - A cursor holds no principal, no eligibility, and no limit. A request can change `limit` between
@@ -148,13 +152,11 @@ returns `ErrUnavailable` before it reads (FR-007, FR-019).
 
 ## Timestamp precision
 
-PostgreSQL stores `occurred_at` in whole microseconds. The memory adapter keeps nanoseconds. Both
-adapters order and compare by the stored instant, and the cursor carries nanoseconds, so broker-issued
-cursors page identically on both. For a client-built cursor whose instant has a sub-microsecond
-remainder, PostgreSQL compares `occurred_at < floor(Before.OccurredAt) + 1µs` without the ID
-tie-break (research R7), so both adapters return identical pages for any cursor. The shared
-conformance cases test both microsecond instants and a sub-microsecond cursor bound (FR-018). The
-response writes `occurred_at` with `time.RFC3339Nano` in UTC.
+PostgreSQL stores `occurred_at` in whole microseconds. The cursor carries microseconds, so a
+cursor holds exactly the stored instant of an entry, and no cursor has a sub-microsecond
+remainder. A negative microsecond count is rejected, because no occurrence is older than the Unix
+epoch and such an instant can be outside the range of `timestamptz`. The response writes
+`occurred_at` with `time.RFC3339Nano` in UTC, which gives at most six fractional digits.
 
 ## State
 

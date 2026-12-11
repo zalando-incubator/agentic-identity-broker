@@ -35,33 +35,38 @@ type DomainEventOwnerRecord struct {
 type DomainEventOwnerReader interface {
 	// ListByPrincipal returns at most Limit records whose principal equals Principal and whose
 	// event is in Events, ordered by OccurredAt descending and then ID descending. An empty
-	// Principal or a Limit below 1 is a validation error. An empty Events returns no record.
+	// Principal, a Limit below 1, or a Before.OccurredAt that is not in whole microseconds is a
+	// validation error. An empty Events returns no record.
 	ListByPrincipal(ctx context.Context, query DomainEventOwnerQuery) ([]DomainEventOwnerRecord, error)
 }
 ```
 
-Contract for both adapters:
+Contract:
 
 - A row without a principal never matches. An empty `Principal` is rejected, so it cannot select
   such rows.
 - The comparison of `Principal` is bytewise. `%`, `_`, and case have no special meaning.
 - `Before` excludes the position itself: a record is returned when
-  `(OccurredAt, ID) < (Before.OccurredAt, Before.ID)`. IDs compare bytewise. On PostgreSQL,
-  where stored `occurred_at` values are whole microseconds, a `Before.OccurredAt` with a
-  sub-microsecond remainder compares `occurred_at < floor(Before.OccurredAt) + 1µs` without the
-  ID tie-break, so that both adapters return identical rows for any cursor (research R7).
-- `Attributes` is a decoded copy. A change to it does not change the stored row. A stored empty
-  document gives an empty, non-nil map.
+  `(OccurredAt, ID) < (Before.OccurredAt, Before.ID)`. IDs compare bytewise. Stored
+  `occurred_at` values are whole microseconds. A `Before.OccurredAt` with a sub-microsecond
+  remainder is rejected as a validation error, because no stored position has one (research R7).
+- `Attributes` is decoded from the stored document. A stored empty document gives an empty,
+  non-nil map.
 - All errors are `storage.StorageError` values. The read uses the configured read timeout.
 - The method never joins a transaction that `ctx` carries.
 
-| Adapter | Location | Notes |
-|---|---|---|
-| Memory | `internal/adapters/storage/memory/domain_event.go` | Under the ledger lock: select, order, cut at the position, limit, decode a copy (research R8). |
-| PostgreSQL | `internal/adapters/storage/postgres/domain_event.go` | Pool query of research R7 with `startStorageSpan(ctx, "storage.list_by_principal.domain_event", "ListByPrincipal")`. Explicit columns `id, event, occurred_at, attributes`. |
+The PostgreSQL adapter (`internal/adapters/storage/postgres/domain_event.go`) implements the port
+with the two pool queries of research R7 and
+`startStorageSpan(ctx, "storage.list_by_principal.domain_event", "ListByPrincipal")`. It lists the
+explicit columns `id, event, occurred_at, attributes` and has a compile-time assertion. The broker
+has no other storage adapter (ADR `20261204-150000-postgres-only-storage`).
 
-`storage.Adapter` (`internal/adapters/storage/factory.go`) gets the accessor
-`DomainEventOwners() ports.DomainEventOwnerReader`. Both adapters have a compile-time assertion.
+The accessor `DomainEventOwners() ports.DomainEventOwnerReader` is added in three places:
+
+- `storage.Adapter` (`internal/adapters/storage/factory.go`).
+- The interface `app.Storage` (`internal/app/builder.go`).
+- The shared fake `tests/storagefake`, whose default reader returns no record (Decision 3 of the
+  same ADR).
 
 ## 2. Principal policy port (`internal/ports/principal_policy.go`)
 

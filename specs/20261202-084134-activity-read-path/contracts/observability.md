@@ -9,8 +9,7 @@
 | `storage.list_by_principal.domain_event` | `storage` | Client | `startStorageSpan` in the PostgreSQL `ListByPrincipal` |
 
 The span has the attributes of every storage span (`db.system`, `db.operation`). It has no
-principal, no event identifier list, and no cursor. The memory adapter creates no span, as its
-other ledger methods.
+principal, no event identifier list, and no cursor.
 
 The feature adds no domain span. One request makes one storage call, which the HTTP server span
 and the storage span already show (OPENTELEMETRY.md section 3.1).
@@ -51,7 +50,7 @@ Rules:
   reader as `actor` (not `anonymous`), without the cursor, and without an `error` value.
 - A handler test with a capturing `slog.Handler` asserts that no log record emitted on a
   successful, rejected, unavailable, or failed read carries a `domainevent.Definition` (FR-005).
-- An E2E or builder test lists the user's rows through `DomainEventOwners().ListByPrincipal` with
-  every identifier of `domainevent.Definitions()` before and after two activity reads and asserts
-  that the count does not change (FR-005).
+- The E2E scenario US1.1 reads all rows of `domain_events` with the existing helper
+  `helpers.CommittedDomainEvents` before and after two activity reads and asserts that the rows
+  do not change (FR-005).
 - The existing static guard test for typed definitions keeps passing as a supplementary check.

@@ -4,7 +4,7 @@
 
 This is the proposed addition to `api/enduser/openapi.yaml`. It becomes the contract when the
 maintainer confirms it (API-005). The implementation changes the OpenAPI file first and then
-follows it exactly. `info.version` rises from `2.1.0` to `2.2.0`.
+follows it exactly. `info.version` rises from `2.3.0` to `2.4.0`.
 
 ## Operation
 
@@ -36,8 +36,13 @@ follows it exactly. `info.version` rises from `2.1.0` to `2.2.0`.
         state of a related object from that object's own operation, and only for an entry that
         the user opens or follows.
       - `next_cursor` is opaque. Do not read or build it. Discard it when you change any
-        parameter other than `limit`.
-      - The operation rejects query parameters that it does not define.
+        parameter other than `limit`. A later version can bind a cursor to its filter values.
+      - The operation can gain query parameters. A version rejects query parameters that it
+        does not define.
+      - An entry has no outcome member in this version. The event identifier gives the meaning
+        of `consent.grant.revoked`.
+      - `occurred_at` is an instant. The operation does not group entries and takes no time
+        zone.
     tags:
       - User
     parameters:
@@ -167,23 +172,18 @@ GrantRevokedActivityAttributes:
       description: The revoked grant. The grant no longer exists. Canonical lowercase UUID.
     granted_permission_sets:
       type: array
-      description: The access that the grant held when it was revoked.
+      description: |
+        The permission sets that the grant held when it was revoked. Later versions can add
+        members to an element. The `service` references name the services that lost access.
       items:
         type: object
         required:
           - permission_set_id
-          - included_service_ids
         properties:
           permission_set_id:
             type: string
             format: uuid
             description: Canonical lowercase UUID.
-          included_service_ids:
-            type: array
-            items:
-              type: string
-              format: uuid
-              description: Canonical lowercase UUID.
     references:
       type: array
       maxItems: 64
@@ -230,6 +230,7 @@ The OpenAPI file carries these examples, with the values of the [spec journeys](
 | `200` with one revocation and its references | Journey 1, Step 4 |
 | `200` with a full page and `next_cursor` | Journey 2, Step 1 |
 | `200` with an empty list | US1.3 |
+| `200` for a cursor that another user received | Journey 2, Step 4 |
 | `400` for a cursor that is not valid | Journey 2, Step 3 |
 | `400` for a query parameter that is not defined | Journey 1, Step 6 |
 | `404` when activity is not offered | Journey 4 |
@@ -245,6 +246,10 @@ Handler-emitted error bodies (`{"error", "message"}`):
 | `400` | `bad request` | `query parameter is not supported` | The request has a query parameter other than `limit` and `cursor`, or the query string cannot be decoded |
 | `404` | `not found` | `activity is not available` | Activity is not offered (precedes query validation on authenticated requests) |
 | `500` | `internal server error` | `an unexpected error occurred` | The read failed |
+
+A direct call of the handler without a principal in the request context gives `401` with
+`unauthorized` and `authentication required`, as the other end-user handlers do. The shared
+authentication middleware answers first on the route, so a client never gets this body.
 
 Shared authentication middleware error bodies (`RequirePrincipalMiddleware`, `{"error": "<reason>"}`, no `message` member; unchanged by API-003):
 
@@ -263,13 +268,17 @@ quote the raw query (FR-021).
 1. `granted_permission_sets` has the form of the stored audit record: a list of objects. The
    consent operations use the same name for a map keyed by permission set ID. The entry keeps the
    stored form (research R11).
-2. `attributes` is an open object in the schema, and the per-event schema documents its members.
+2. Each element of `granted_permission_sets` has `permission_set_id` only. The stored
+   `granted_capability_ids` are not returned, because the end-user API shows no capability to a
+   user. The stored `included_service_ids` of occurrences from before the capability model are
+   not returned. The `service` references name the services (FR-011, research R5).
+3. `attributes` is an open object in the schema, and the per-event schema documents its members.
    A `oneOf` with a discriminator on `event` is stricter but makes every new event a schema
    change for generated clients.
-3. The operation is tagged `User`, beside `GET /api/me`.
-4. A repeated or an empty `limit` or `cursor` gets the message of that parameter, not
+4. The operation is tagged `User`, beside `GET /api/me`.
+5. A repeated or an empty `limit` or `cursor` gets the message of that parameter, not
    `query parameter is not supported` (FR-021, research R10).
-5. Availability (`404`) precedes query validation (`400`) on authenticated requests; undecodable
+6. Availability (`404`) precedes query validation (`400`) on authenticated requests; undecodable
    query strings get `400` with `query parameter is not supported`; and the shared authentication
    middleware responses (`401`, `400`, `503`, `{"error": "<reason>"}` with no `message`) are
    documented inline rather than through the unused `Unauthorized` example.

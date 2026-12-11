@@ -3,7 +3,9 @@
 **Feature**: `20261202-084134-activity-read-path` | **Spec**: [spec.md](./spec.md) | **Plan**: [plan.md](./plan.md)
 
 The Technical Context of the plan has no open `NEEDS CLARIFICATION`. This file records the design
-decisions and the sources that were read on 2026-12-07 at commit `017246a` of `main`.
+decisions and the sources that were read on 2026-12-07 at commit `017246a` of `main`. The
+decisions were revised on 2026-12-11 at commit `a1ae731` of `main`, which removed the in-memory
+storage, added the capability model, and raised the End-User API to `2.3.0`.
 
 ## R1 — Where the reader lives
 
@@ -35,7 +37,7 @@ next user. The narrow record also keeps the SQL projection explicit and minimal 
 **Alternatives considered**: add the method to `DomainEventAppender` (rejected: Interface
 Segregation, ADR `004-storage-layer-architecture`); return `model.DomainEvent` (rejected above);
 return the attribute document as raw JSON bytes (rejected: the service needs a map, and decoding
-in the adapter keeps the returned copy isolated per ports.md section 1; T028 and T029 add the decoding).
+in the adapter keeps one decoding rule, per ports.md section 1).
 
 ## R3 — How the service learns the stored form of a principal
 
@@ -108,14 +110,31 @@ entry's attribute map. It copies only allowed keys, and only after a form check.
 - `agent_id`, `grant_id`: a string in the canonical 36-character UUID form with lowercase digits,
   as the broker writes it. Otherwise omitted.
 - `granted_permission_sets`: checked as a whole. Every element must have a UUID
-  `permission_set_id` and a list of UUID `included_service_ids`, and no other content is copied.
-  One malformed element omits the whole attribute.
+  `permission_set_id`, and no other content is copied. One malformed element omits the whole
+  attribute.
 - `references`: checked for each element (FR-022). A malformed or unsupported element is omitted,
   and the others stay.
 
 **Rationale**: A partial `granted_permission_sets` would tell a user that less access was revoked
 than was. A missing attribute is honest. References only name objects, so a missing name is
 harmless and the client has a fallback for it.
+
+**Capability model**: Since ADR `20261127-190555-capability-model` a stored element is
+`{permission_set_id, granted_capability_ids}`. An occurrence from before that change has
+`{permission_set_id, included_service_ids}`. The entry returns `permission_set_id` only, for both
+forms. The end-user API shows no capability to a user (End-User API `2.3.0` adds capabilities
+only to the AuthZEN permit), so a capability ID in an entry is an identifier that the user cannot
+resolve or see elsewhere. The stored record has no capability name. The services that lost
+access are in the `service` references, which consent derives from the granted capabilities at
+event time. A later version can add an optional capability member to an element without a
+breaking change (API-004).
+
+**Alternatives considered for the capability model**: return `granted_capability_ids` (rejected:
+it discloses identifiers that no end-user operation shows, with no name to show for them);
+return `included_service_ids` for older occurrences only (rejected: two entry forms for one
+event, for the few rows of the days between the ledger and the capability model); derive service
+IDs for each permission set when activity is read (rejected: FR-022 forbids a lookup at read
+time, and the capability definitions can change after the event).
 
 **Alternatives considered**: copy allowed keys without a form check (rejected: SR-004, a row
 written by another build could carry any JSON); typed structs with `json.Unmarshal` (rejected: an
@@ -125,28 +144,33 @@ drop valid data when a producer adds a member).
 ## R6 — Cursor format
 
 **Decision**: A cursor is 25 bytes in base64url without padding (34 characters): one version byte
-`0x01`, the event time as a big-endian signed 64-bit count of nanoseconds since the Unix epoch,
-and the 16 bytes of the ID. Parsing is strict: exact length, canonical base64url, known version.
-The cursor is not signed and not encrypted.
+`0x01`, the event time as a big-endian signed 64-bit count of microseconds since the Unix epoch,
+and the 16 bytes of the ID. Parsing is strict: exact length, canonical base64url, known version,
+and a microsecond count of zero or more. The cursor is not signed and not encrypted.
 
 **Rationale**: FR-017 requires an opaque position. Ownership and eligibility are re-applied on
 every request (FR-008), so a forged cursor gives no access. The root `AGENTS.md` rule "Extend, do
 not duplicate" names JWE as the mechanism for ephemeral state. JWE protects state that must be
 confidential or trusted. A cursor is neither: it is validated input, like `limit`. A sealed cursor
-would also fail between two pages when the JWE key rotates. Nanoseconds keep the memory adapter
-exact; PostgreSQL values are whole microseconds. The version byte lets #538 bind a cursor to
-filter values later.
+would also fail between two pages when the JWE key rotates. Microseconds are the precision of
+the stored `occurred_at`, so every cursor holds an instant that a row can have, and the adapter
+needs no rule for a bound between two stored instants. A negative count is rejected: no
+occurrence is older than the Unix epoch, and an instant far before it is outside the range of
+`timestamptz`. The largest count is inside that range. The version byte lets #538 bind a cursor
+to filter values later.
 
 **Alternatives considered**: JWE or HMAC (rejected above); a JSON payload in
 base64 (rejected: longer, and tempts clients to read it); the bare ID (rejected: the keyset needs
-the event time, and a lookup by ID fails after retention deleted the row).
+the event time, and a lookup by ID fails after retention deleted the row); nanoseconds in the
+cursor (rejected: only the removed in-memory storage kept nanoseconds, and PostgreSQL then needs
+a third statement for a bound that no stored row can equal).
 
 **Consequence for the spec**: An unsigned cursor validates syntax and version only, matching
 FR-017 and US3.6 ("a cursor value that the broker cannot read").
 
 ## R7 — PostgreSQL query and index
 
-**Decision**: Use three explicit statements (never `$3 IS NULL OR ...`, which can stop PostgreSQL
+**Decision**: Use two explicit statements (never `$3 IS NULL OR ...`, which can stop PostgreSQL
 from pushing the cursor tuple into an `Index Cond`):
 
 First page (`Before == nil`):
@@ -160,7 +184,7 @@ ORDER BY occurred_at DESC, id DESC
 LIMIT $3
 ```
 
-Whole-microsecond cursor (`Before != nil` and `Before.OccurredAt.Truncate(time.Microsecond).Equal(Before.OccurredAt)`):
+Cursor page (`Before != nil`):
 
 ```sql
 SELECT id, event, occurred_at, attributes
@@ -172,36 +196,24 @@ ORDER BY occurred_at DESC, id DESC
 LIMIT $5
 ```
 
-Sub-microsecond cursor (`Before != nil` and `!floor.Equal(Before.OccurredAt)`, with `$3 = floor.Add(time.Microsecond)`):
-
-```sql
-SELECT id, event, occurred_at, attributes
-FROM domain_events
-WHERE principal = $1
-  AND event = ANY($2::text[])
-  AND occurred_at < $3::timestamptz
-ORDER BY occurred_at DESC, id DESC
-LIMIT $4
-```
+The adapter rejects a `Before.OccurredAt` with a sub-microsecond remainder as a validation error
+before it queries. The service never sends one, because a parsed cursor is in whole microseconds
+(R6).
 
 The query runs on the pool with the read timeout. An integration test reads the plan with
 `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` on a populated, analyzed table (following
 `internal/adapters/storage/postgres/user_session_test.go:948-963`) and asserts for both the first
 page and a cursor page that the plan uses `idx_domain_events_principal`, has no `Sort` node, and
 for a cursor page seeks past the cursor bound in the scan's `Index Cond`
-(`ROW(occurred_at, id) < ROW(` for whole-microsecond cursors; `occurred_at <` for sub-microsecond
-cursors) rather than scanning from the newest row and filtering (DB-002).
+(`ROW(occurred_at, id) < ROW(`) rather than scanning from the newest row and filtering (DB-002).
 
 **Rationale**: Migration `053_create_domain_events` creates
 `idx_domain_events_principal ON domain_events (principal, occurred_at DESC, id DESC)`. Separating
 the first-page and cursor statements matches `listExpiringSessionsFirstPageQuery` /
 `listExpiringSessionsAfterCursorQuery` and lets PostgreSQL use `(occurred_at, id) < ($3, $4)` as
-an `Index Cond` boundary. Rounding a sub-microsecond cursor bound up to `floor + 1µs` without the
-ID tie-break matches `DeleteRecordedBefore` (`internal/adapters/storage/postgres/domain_event.go:92`):
-every stored `timestamptz` row is whole microseconds, so no row can equal a sub-microsecond bound
-and rows at `floor` with any ID are strictly earlier than the bound, preserving exact parity with
-the memory adapter (FR-018). The event filter is a residual filter on the scan. `uuid` values
-compare bytewise in PostgreSQL, as `bytes.Compare` does in the memory adapter. `principal` is
+an `Index Cond` boundary. Every stored `timestamptz` value is in whole microseconds, and so is
+every cursor, so the row comparison is exact. The event filter is a residual filter on the scan.
+`uuid` values compare bytewise in PostgreSQL. `principal` is
 `TEXT` with the database collation; PostgreSQL does not allow a nondeterministic collation as a
 database default, so `=` is bytewise equality.
 
@@ -211,17 +223,21 @@ as a filter); a new index on `(principal, event, occurred_at DESC, id DESC)` (re
 and no measured need); `storageExecutor(ctx)` (rejected: a read of the ledger never joins a
 caller's transaction, as the other ledger methods).
 
-## R8 — Memory adapter
+## R8 — One storage adapter and the shared fake
 
-**Decision**: `ListByPrincipal` takes the ledger lock, selects rows with an equal principal and an
-identifier in the set, orders them by event time descending and then by ID bytes descending, drops
-rows at or before the position, and returns at most `Limit` rows with a decoded copy of the
-attributes.
+**Decision**: Only the PostgreSQL adapter implements `ListByPrincipal`. The accessor
+`DomainEventOwners()` is added to `storage.Adapter`, to the interface `app.Storage`, and to the
+shared fake `tests/storagefake`. The default reader of the fake returns no record.
 
-**Rationale**: The slice has no event-time order (retention re-sorts it in place by recorded time
-and ID, and events can be appended with any event time).
-Sorting the selected rows on each call is acceptable for development and tests. A decoded copy
-keeps the stored snapshot isolated, as `Append` does.
+**Rationale**: ADR `20261204-150000-postgres-only-storage` removed the in-memory storage, and
+Principle IX requires the PostgreSQL adapter only. Decision 3 of that ADR gives the tests that
+wire a whole `app.Storage` without PostgreSQL one shared fake, which changes with each new
+repository on `app.Storage`. Domain and handler unit tests use local doubles of the two ports,
+as that decision requires. The fake does not copy the paging behavior of the adapter: the
+PostgreSQL integration tests are the only tests of that behavior.
+
+**Alternatives considered**: a paging implementation in `tests/storagefake` (rejected: a second
+implementation of the read rules that no production code uses).
 
 ## R9 — Availability
 
@@ -277,8 +293,8 @@ existing `{"error", "message"}` form with the codes `bad request`, `not found`, 
 `internal server error`.
 
 **Rationale**: The `data` envelope and the error form are those of the consent operations. The
-API's `info.version` rises from `2.1.0` to `2.2.0`: the change is additive. Version `2.1.0` is
-the contract of Feature 055 (virtual service scopes).
+API's `info.version` rises from `2.3.0` to `2.4.0`: the change is additive. Version `2.3.0` is
+the contract of the capability model (issue #579).
 
 **Pagination convention**: This is the first paginated operation of the end-user API. Later
 paginated operations of that API use the same form: the query parameters `limit` and `cursor`, the
@@ -288,7 +304,7 @@ exists. The cursor is opaque to clients. A limit out of range is rejected, not c
 later page.
 
 **Note for the API confirmation**: `granted_permission_sets` in an activity entry has the form of
-the stored audit record, a list of objects with `permission_set_id` and `included_service_ids`.
+the stored audit record, a list of objects. Each object has `permission_set_id` only (R5).
 The consent operations use the same name for a map keyed by permission set ID. The entry keeps the
 stored form, because FR-011 serves stored attributes under their canonical keys. The maintainer
 confirms this with the contract (API-005).
@@ -309,18 +325,22 @@ row.
 
 **Decision**:
 
-- E2E: one Ginkgo file on the in-memory storage, one `It` for each of the 18 acceptance scenarios.
-  Rows that a real revocation cannot produce are seeded through the production port
-  `DomainEvents().Append`.
-- Adapter parity (FR-018): one shared conformance function under
-  `tests/integration/storage/`, run against the memory adapter in the self-contained suite and
-  against PostgreSQL in the infra suite.
+- E2E: one Ginkgo file, one `It` for each of the 18 acceptance scenarios. Each test gets its own
+  migrated PostgreSQL database, as the existing ledger E2E file does
+  (`bootstrap.NewPostgresFixture`, `fixtures.DomainEventConfig`). Rows that a real revocation
+  cannot produce are seeded through the production port `DomainEvents().Append`. Assertions that
+  need a stored value read the table with the existing helper `helpers.CommittedDomainEvents`.
+- Adapter (DB-003): the cases of [contracts/ports.md](./contracts/ports.md) section 1 run against
+  PostgreSQL in `tests/integration/storage/infra/`, with the query plan and the read timeout.
+- Paging at scale (SC-003, SC-004): the service on the PostgreSQL adapter, in the same directory.
 - Unit tests for the service, the cursor, the projection, the handler, the policy guard, and the
-  builder wiring.
+  builder wiring. They use local doubles of the two ports and the shared fake `tests/storagefake`.
 
-**Rationale**: The default E2E bootstrap uses in-memory storage and needs no Docker. The existing
-ledger E2E file uses PostgreSQL because it inspects the table; this feature asserts HTTP responses
-only. PostgreSQL behavior is covered where the repository tests already run.
+**Rationale**: The E2E and integration suites start embedded PostgreSQL through
+`tests/postgrestest` and need no Docker (ADR `20261210-160625-embedded-postgres-test-servers`).
+The fixture `fixtures.DomainEventConfig` already takes the ledger switch as a parameter, so the
+feature adds no configuration fixture. The E2E file needs no new production symbol to compile:
+it uses HTTP, `DomainEvents().Append`, and the SQL helper.
 
 ## R14 — Performance
 
@@ -337,10 +357,10 @@ needs a measured query first.
 
 | Document | Change |
 |---|---|
-| `api/enduser/openapi.yaml` | New operation, schemas, and examples; version `2.2.0` |
+| `api/enduser/openapi.yaml` | New operation, schemas, and examples; version `2.4.0` |
 | `docs/api/enduser-api.md` | Section "Activity": what a user gets and how to page |
 | `docs/configuration.md`, `examples/config/domain-events.yaml`, `cmd/agentic-identity-broker/root.go`, chart `values.yaml`, `values.schema.json` (description only), and `README.md` | The description of `domain_events.enabled` also names the activity API, and `charts/agentic-identity-broker/README.md` replaces its sentence "There is no principal-erasure operation or ledger-read API." No key, default, schema constraint, or template changes |
-| `ARCHITECTURE.md` | Section 4.3 naming `internal/domain/activity` and `internal/adapters/http/handlers/activity` with the rule for a principal policy change (R3, forward and rollback), glossary terms, pagination convention (R11), and the End-User API `2.2.0` paragraph in section 5. The Domain Event Ledger glossary entry and section 4.3 say today that the ledger has no reader. Both change. |
+| `ARCHITECTURE.md` | Section 4.3 naming `internal/domain/activity` and `internal/adapters/http/handlers/activity` with the rule for a principal policy change (R3, forward and rollback), glossary terms, pagination convention (R11), and the End-User API `2.4.0` paragraph in section 5. The Domain Event Ledger glossary entry and section 4.3 say today that the ledger has no reader. Both change. |
 | `AGENTS.md`, `internal/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md` | Glossary, package map, port catalogue. The ledger rows of `internal/ports/AGENTS.md` ("No ledger read or update port") and `internal/adapters/AGENTS.md` ("Keep ledger ports … write-only") change together with the port, before the adapters. |
 | `docs/reference/telemetry-descriptions.yaml`, `docs/reference/telemetry.md` | The new span, then `just telemetry-doc` |
 

@@ -3,8 +3,7 @@
 **Feature**: `20261202-084134-activity-read-path` | **Spec**: [spec.md](./spec.md)
 
 This guide verifies the feature by hand after the user-story phases of `tasks.md`. Names follow
-the [contracts](./contracts/). The memory storage adapter is enough for sections 1 to 5.
-Section 6 needs PostgreSQL with test data only.
+the [contracts](./contracts/). Use a local PostgreSQL database with test data only.
 
 ## 1. Enable the ledger
 
@@ -18,8 +17,7 @@ domain_events:
 just run
 ```
 
-On PostgreSQL, migrations through `053_create_domain_events` must be applied. This feature adds
-no migration.
+Apply all migrations before you start the broker. This feature adds no migration.
 
 ## 2. Produce an event
 
@@ -43,7 +41,8 @@ curl -sS -H 'X-Remote-User: alice@example.com' \
 ```
 
 Expected: `200` and one entry with `event` `consent.grant.revoked`, an `occurred_at`, and
-`attributes` with `agent_id`, `grant_id`, `granted_permission_sets`, and `references`. The body
+`attributes` with `agent_id`, `grant_id`, `granted_permission_sets`, and `references`. Each
+element of `granted_permission_sets` has `permission_set_id` only. The body
 has no `principal`, `actor`, `trace_id`, `valid_until`, `updated_at`, or `revoked_at`
 ([activity-api.md](./contracts/activity-api.md)).
 
@@ -89,13 +88,13 @@ Expected: the oldest entry and no `next_cursor`.
 | No `X-Remote-User` header | `401` (`{"error":"missing or empty principal"}`, no `message`) |
 | Any authenticated request (including `?foo=1` or `?limit=0`) with `domain_events.enabled: false`, after a restart | `404`, `activity is not available` |
 
-## 6. Names outlive the object (PostgreSQL or memory)
+## 6. Names outlive the object
 
 Rename the agent of section 2 through the Admin API, then delete it. Read the activity again as
 Alice. The `agent` reference of the first entry still has the name from the time of the
 revocation.
 
-On PostgreSQL, compare the entry with the stored row. The entry holds a subset of the row's
+Compare the entry with the stored row. The entry holds a subset of the row's
 attributes and no other column:
 
 ```sql
@@ -120,13 +119,12 @@ just test-integration
 ```
 
 ```sh
-just test-integration-infra
+just test-integration-postgres
 ```
 
 ```sh
 just test-e2e-backend
 ```
 
-`just test-integration-infra` needs Docker. It runs the PostgreSQL side of the adapter
-conformance cases and the query-plan check (research R7). The E2E scenarios of this feature run
-on the memory storage and need no container.
+`just test-integration-postgres` and `just test-e2e-backend` start embedded PostgreSQL and need
+no Docker. The first recipe runs the adapter cases and the query-plan check (research R7).
