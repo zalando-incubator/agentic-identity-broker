@@ -72,9 +72,11 @@ func (f *PostgresFixture) Close(ctx context.Context) error {
 	if f.dbName == "" {
 		return nil
 	}
-	err := dropClonedDatabase(ctx, f.dbName)
+	if err := dropClonedDatabase(ctx, f.dbName); err != nil {
+		return err
+	}
 	f.dbName = ""
-	return err
+	return nil
 }
 
 func postgresMigrationsDir() (string, error) {
