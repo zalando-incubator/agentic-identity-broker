@@ -1,0 +1,131 @@
+# Configuration contract: token-exchange OPA authorization
+# Feature: specs/20261211-123753-opa-token-exchange | Sign-off: plan.md API-CFG, API-LEGACY
+# Research: R2 | ADR draft: adrs/20261211-131810-opa-token-exchange-authorization.md decisions 1-3
+#
+# All keys are relative to the broker configuration file. New scalar settings also support
+# environment variables and CLI flags under Constitution Principle VII (sources below).
+# Defaults apply at use, never as loader defaults, so an omitted block stays empty.
+
+keys:
+  token_exchange.authorization.type:
+    type: string
+    default: cel
+    values: [cel, opa]
+    validation: Any other value fails startup naming the key.
+  token_exchange.authorization.cel.expression:
+    note: Unchanged for type cel. Must be absent or empty for type opa.
+  token_exchange.authorization.cel.evaluation_timeout:
+    note: Unchanged for type cel. Must be absent or zero for type opa.
+  token_exchange.authorization.opa.policy.config_file:
+    type: string (absolute path)
+    default: unset
+    validation: >-
+      Managed mode. Exactly one of policy.config_file and policy.path for type opa. Restricted
+      bootstrap identical to oauth2_authorization_server.impersonation.opa.policy.config_file
+      (closed allowlist: services, bundles, keys, labels, plugins.aib_bearer_token_file), read through
+      os.Root over its own directory; OPA-native file references and decision logs are rejected.
+  token_exchange.authorization.opa.policy.path:
+    type: string (absolute path)
+    default: unset
+    validation: >-
+      Local mode. Bundle directory read and admitted once while the application is built; changes
+      require restart; an invalid bundle fails startup. Same file limits as impersonation.
+  token_exchange.authorization.opa.startup_timeout:
+    type: duration
+    default: 30s
+    range: 0 (use default) or 1s..5m inclusive
+    validation: >-
+      Omitted or explicit zero selects 30s at use, never an unbounded wait. Positive values must
+      satisfy the range. Enforced for all source modes; deadline applies to managed startup only.
+      /ready reports starting until admission; exceeding the effective deadline stops the broker.
+  token_exchange.authorization.opa.package:
+    type: string
+    default: aib.broker.token_exchange
+    validation: Dot-separated Rego identifiers; no "data." prefix.
+  token_exchange.authorization.opa.decision:
+    type: string
+    default: result
+    validation: One Rego identifier. data.<package>.<decision> must exist as an exact rule in every admitted revision.
+  token_exchange.authorization.opa.evaluation_timeout:
+    type: duration
+    default: 100ms
+    range: 0 (use default) or 10ms..5s inclusive
+    validation: Omitted or explicit zero selects 100ms at use; zero never disables the deadline.
+
+rejections:
+  - when: type is opa and cel.expression is nonempty or cel.evaluation_timeout is nonzero
+    error: "token_exchange.authorization.cel: must be empty when type is \"opa\""
+  - when: type is cel (or empty) and the raw opa block has any nonempty or nonzero known value
+    error: "token_exchange.authorization.opa: must be empty when type is \"cel\""
+  - when: type is opa and neither or both policy sources are set
+    error: "token_exchange.authorization.opa.policy: exactly one of policy.config_file and policy.path"
+  - when: token_exchange.authorization.opa.policy_url or token_exchange.authorization.opa.policy_path is present (any type)
+    error: "token_exchange.authorization.opa.policy_url: removed placeholder; use opa.policy.config_file or opa.policy.path"
+  - when: any other unknown key under token_exchange.authorization.opa or opa.policy
+    error: "token_exchange.authorization.opa.<key>: unsupported key"
+  - when: duration is negative or nonzero out of range, relative path, invalid package or decision
+    error: names the full key and the accepted range or form; never prints path contents or bootstrap values
+
+independence:
+  - oauth2_authorization_server.impersonation.opa and rules[].authorization.opa are unchanged (keys, defaults, validation).
+  - The two engines share no configuration value; the same bootstrap file may be referenced by both, producing two engines.
+
+examples:
+  managed: |
+    token_exchange:
+      authorization:
+        type: opa
+        opa:
+          policy:
+            config_file: /etc/aib/opa/token-exchange-bootstrap.yaml
+          startup_timeout: 30s
+          package: aib.broker.token_exchange
+          decision: result
+          evaluation_timeout: 100ms
+  local: |
+    token_exchange:
+      authorization:
+        type: opa
+        opa:
+          policy:
+            path: /etc/aib/opa/token-exchange-bundle
+  cel_unchanged: |
+    token_exchange:
+      authorization:
+        type: cel
+        cel:
+          expression: "claims.sub == 'system:serviceaccount:gateway:agentgateway'"
+
+helm:
+  values: broker.tokenExchange.authorization.opa.{policy.configFile, policy.path, startupTimeout, package, decision, evaluationTimeout}
+  rendering: >-
+    The configmap renders cel only when type is cel and opa only when type is opa. Bootstrap, token
+    file and local bundle mount through the existing extraVolumes/extraVolumeMounts.
+    values.schema.json rejects unknown keys and the legacy policyUrl/policyPath.
+
+sources:
+  status: Proposed as part of API-CFG; no approval recorded.
+  precedence: Explicit CLI flag > environment variable > configuration file > use-time default.
+  environment_prefix: IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_
+  mapping:
+    # Each environment name has the prefix above; each CLI flag has the leading -- shown.
+    - {key: type, environment_suffix: TYPE, flag: --token_exchange.authorization.type}
+    - {key: opa.policy.config_file, environment_suffix: OPA_POLICY_CONFIG_FILE, flag: --token_exchange.authorization.opa.policy.config_file}
+    - {key: opa.policy.path, environment_suffix: OPA_POLICY_PATH, flag: --token_exchange.authorization.opa.policy.path}
+    - {key: opa.startup_timeout, environment_suffix: OPA_STARTUP_TIMEOUT, flag: --token_exchange.authorization.opa.startup_timeout}
+    - {key: opa.package, environment_suffix: OPA_PACKAGE, flag: --token_exchange.authorization.opa.package}
+    - {key: opa.decision, environment_suffix: OPA_DECISION, flag: --token_exchange.authorization.opa.decision}
+    - {key: opa.evaluation_timeout, environment_suffix: OPA_EVALUATION_TIMEOUT, flag: --token_exchange.authorization.opa.evaluation_timeout}
+  validation: >-
+    All sources use the same domain validation. Unchanged flags and unset environment variables
+    must not materialize an inactive OPA block or override configured values. Source precedence
+    changes values, never the mutual-exclusion rules. Omitted and explicit zero durations have
+    identical use-time defaults in files, environment, CLI and programmatic configuration.
+    An explicit 0s wins over a lower-priority positive duration, then selects the default.
+    Zero-valued inactive blocks stay empty. No impersonation bindings change.
+
+documentation:
+  - docs/configuration.md (token_exchange.authorization section)
+  - docs/reference/token-exchange.md (OPA authorization, input, outcomes, parity guidance)
+  - examples/config/token-exchange-opa.yaml, examples/config/opa/token-exchange/ (bootstrap, Rego with default deny, data), examples/config/README.md
+  - charts/agentic-identity-broker/README.md and values.yaml
