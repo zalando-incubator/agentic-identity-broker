@@ -38,8 +38,8 @@ type Consumer struct {
 }
 ```
 
-`ImpersonationConsumer` and `TokenExchangeConsumer` are exported constants; values come from
-[observability.md](observability.md).
+`ImpersonationConsumer` and `TokenExchangeConsumer` are exported descriptor values, copied into
+each source and never mutated; values come from [observability.md](observability.md).
 
 ## 3. Token-exchange domain (`internal/domain/tokenexchange`)
 
@@ -91,7 +91,9 @@ observations of every outcome after authorization carry the `PolicyDecisionRecor
 ## 4. App wiring (`internal/app/builder.go`)
 
 - `tokenexchange.ValidateAuthorization(cfg)` replaces `ValidateAuthorizationType` in the builder
-  and `internal/config`.
+  and `internal/config`. The loader binds the new scalar keys to environment variables and the
+  dotted flags in `cmd/agentic-identity-broker/root.go` using the `sources` mapping and precedence in
+  `token-exchange-opa-config.yaml`; unset sources leave inactive blocks empty.
 - `tokenExchangeEnabled` and `approvalAuthRequested` treat `type: opa` with a configured engine as a
   configured caller policy (today: non-empty `cel.expression`). The AuthZEN public-base validation
   in `internal/config/validator.go` applies the same rule.

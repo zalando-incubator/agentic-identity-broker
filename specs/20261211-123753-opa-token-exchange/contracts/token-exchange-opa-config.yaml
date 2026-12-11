@@ -2,9 +2,9 @@
 # Feature: specs/20261211-123753-opa-token-exchange | Sign-off: plan.md API-CFG, API-LEGACY
 # Research: R2 | ADR draft: adrs/20261211-131810-opa-token-exchange-authorization.md decisions 1-3
 #
-# All keys are relative to the broker configuration file. No environment variable or CLI flag is
-# added (the impersonation engine keys have none). Defaults apply at use, never as loader defaults,
-# so an omitted block stays empty.
+# All keys are relative to the broker configuration file. New scalar settings also support
+# environment variables and CLI flags under Constitution Principle VII (sources below).
+# Defaults apply at use, never as loader defaults, so an omitted block stays empty.
 
 keys:
   token_exchange.authorization.type:
@@ -98,6 +98,24 @@ helm:
     The configmap renders cel only when type is cel and opa only when type is opa. Bootstrap, token
     file and local bundle mount through the existing extraVolumes/extraVolumeMounts.
     values.schema.json rejects unknown keys and the legacy policyUrl/policyPath.
+
+sources:
+  status: Proposed as part of API-CFG; no approval recorded.
+  precedence: Explicit CLI flag > environment variable > configuration file > use-time default.
+  environment_prefix: IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_
+  mapping:
+    # Each environment name has the prefix above; each CLI flag has the leading -- shown.
+    - {key: type, environment_suffix: TYPE, flag: --token_exchange.authorization.type}
+    - {key: opa.policy.config_file, environment_suffix: OPA_POLICY_CONFIG_FILE, flag: --token_exchange.authorization.opa.policy.config_file}
+    - {key: opa.policy.path, environment_suffix: OPA_POLICY_PATH, flag: --token_exchange.authorization.opa.policy.path}
+    - {key: opa.startup_timeout, environment_suffix: OPA_STARTUP_TIMEOUT, flag: --token_exchange.authorization.opa.startup_timeout}
+    - {key: opa.package, environment_suffix: OPA_PACKAGE, flag: --token_exchange.authorization.opa.package}
+    - {key: opa.decision, environment_suffix: OPA_DECISION, flag: --token_exchange.authorization.opa.decision}
+    - {key: opa.evaluation_timeout, environment_suffix: OPA_EVALUATION_TIMEOUT, flag: --token_exchange.authorization.opa.evaluation_timeout}
+  validation: >-
+    All sources use the same domain validation. Unchanged flags and unset environment variables
+    must not materialize an inactive OPA block or override configured values. Source precedence
+    changes values, never the mutual-exclusion rules. No impersonation bindings change.
 
 documentation:
   - docs/configuration.md (token_exchange.authorization section)

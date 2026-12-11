@@ -12,11 +12,14 @@
 | Goal | Command | Expected |
 | --- | --- | --- |
 | Static checks and lint | `just check` | Passes; no new lint suppressions |
-| Unit tests (domain, adapter, config) | `just test` | Passes, including race tests for revision swaps (`go test -race ./internal/adapters/policy/opa/... ./internal/domain/tokenexchange/...`) |
+| Unit tests (domain, adapter, config) | `just test` | Passes |
+| Revision-swap race tests | `go test -race ./internal/adapters/policy/opa/... ./internal/domain/tokenexchange/...` | Passes with concurrent admission and evaluation; no mixed snapshots |
 | Backend E2E (Stories 1–4) | `just test-e2e-backend` | Every scenario in `tests/e2e/opa_token_exchange_authorization_test.go` passes; existing impersonation OPA, token exchange and AuthZEN suites unchanged |
 | Integration on PostgreSQL | `just test-integration-postgres` | Passes |
 | Telemetry reference | `just telemetry-doc` | `docs/reference/telemetry.md` lists the new span, metrics and attributes |
-| OpenAPI lint | covered by `just check` | `api/enduser/openapi.yaml` version `2.4.0` validates |
+
+`just check` checks Go formatting, vet and lint; it is not an OpenAPI validator. Review the
+`2.4.0` schema delta against the HTTP contract tests and rendered `docs/api/` examples.
 
 ## Manual walkthrough (local broker)
 
