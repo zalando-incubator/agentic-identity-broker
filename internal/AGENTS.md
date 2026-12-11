@@ -190,6 +190,8 @@ Read `coding-standards/OPENTELEMETRY.md` before you add or change a span or metr
   When you replace an exception with local port doubles, remove it from this table and from the `domain-tests-<package>` rule in `.golangci.yml`.
 - Put `_test.go` files beside the package. Use the existing package convention.
 - **Assertions**: Use `testify`. Use `require` for fatal preconditions. Use `assert` for soft checks.
+- **Failure path**: Each test needs a reachable failure call. Put a compile-time interface check in a package-level `var _ Interface = Type{}` declaration.
+  The `testcanfail` analyzer enforces this rule; `tests/AGENTS.md`, Every Test Can Fail, states it.
 - **Subtests**: Use `t.Run("description", ...)`. Use table-driven tests for validation and parameter sets.
 - For adapter mocks, use the existing `testify/mock` helpers and expectation checks.
 - For domain mocks, use the local port doubles. These use function fields or `testify/mock`, depending on the package.
