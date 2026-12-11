@@ -30,7 +30,7 @@ configuration, and the UI do not change.
 
 [research.md](research.md) records the source evidence and the alternatives, including the rejected
 transactional bulk update. [data-model.md](data-model.md) defines the fields, the derived rule, and
-migrations `058` and `059`. The [contracts](contracts/) define the behavior matrix, the port changes, the
+migrations `059` and `060`. The [contracts](contracts/) define the behavior matrix, the port changes, the
 telemetry values, and the OpenAPI version and description draft.
 
 ## Technical Context
@@ -38,8 +38,8 @@ telemetry values, and the OpenAPI version and description draft.
 **Language/Version**: Go 1.27.4 (repository toolchain). There is no TypeScript change.
 **Primary Dependencies**: The existing chi, sqlx/pgx v5, `golang.org/x/oauth2`, slog, and
 OpenTelemetry stack. No new module.
-**Storage**: Two atomic migrations (`058` schema after a bounded `NOWAIT` lock retry under a `15s` `statement_timeout`, and
-`059` marking `UPDATE` for pre-existing mismatched stored-service sessions): `client_identity_epoch`
+**Storage**: Two atomic migrations (`059` schema after a bounded `NOWAIT` lock retry under a `15s` `statement_timeout`, and
+`060` marking `UPDATE` for pre-existing mismatched stored-service sessions): `client_identity_epoch`
 on `thirdparty_oauth2_services`, the new append-only table `service_client_identity_changes`, and
 `client_identity_epoch` and `client_id_invalidated_at` on `user_sessions`. The existing
 `upstream_client_id` column holds the Established Client ID. PostgreSQL is the only storage adapter
@@ -60,8 +60,8 @@ from a filesystem service adds one read of the small client-ID file.
 file content in any signal (SR-003). No locked session read or refresh locks a service or history
 row (`FOR UPDATE OF user_sessions`); session inserts keep `FOR SHARE OF service`. The Go rule and
 the SQL projection must agree.
-**Scale/Scope**: 18 acceptance scenarios (17 backend, 1 browser), 2 migrations (`058` schema + `059`
-marking), 1 new port method, 1 new table, 2 OpenAPI updates (End-User `3.0.0`, Admin `4.0.1`), 1 ADR.
+**Scale/Scope**: 18 acceptance scenarios (17 backend, 1 browser), 2 migrations (`059` schema + `060`
+marking), 1 new port method, 1 new table, 2 OpenAPI updates (End-User `3.0.0`, Admin `4.1.1`), 1 ADR.
 
 ## Constitution Check
 
@@ -70,12 +70,12 @@ marking), 1 new port method, 1 new table, 2 OpenAPI updates (End-User `3.0.0`, A
 | Principles | Decision and remaining gate |
 |---|---|
 | I, III | Invalidation is always on (SR-001). Every uncertain state fails closed: an unreadable file releases nothing (FR-006) and a missing identity on a filesystem service invalidates (FR-005). Rollback stays fail-closed through the DOWN fold-in (research §6). No cryptography change (standard `crypto/sha256` digest in JWE state). The check precedes decryption. |
-| II, V | New ADR `adrs/<UTC creation stamp>-client-id-session-invalidation.md`, accepted in this PR. It supersedes the affected parts of `adrs/041-oauth2-client-secret-file-overrides.md` and `adrs/046-observed-refresh-token-rejection.md` (`RequiresReauthentication` definition and rollback-only reuse of `refresh_token_expires_at` in `058` DOWN, after which the previous binary reports `refresh_rejected`; without amending `041-oauth2-client-secret-file-overrides` or `046-observed-refresh-token-rejection` in place, research §11). It records the rejected bulk-update design, the `058`/`059` lock-isolation split, the rolling-upgrade constraint and reconnect-through-an-old-pod consequence, and the End-User API 3.0.0 breaking-change rationale and Admin API 4.0.1 patch rationale. Add **Established Client ID**, **Client Identity Epoch**, and **Client-ID Invalidation** to the `ARCHITECTURE.md` glossary and the root `AGENTS.md` Domain Glossary, and reconcile the existing `Client-identity association` entry. Add the ADR to both ADR indexes. Update `ARCHITECTURE.md` §3 (reauthentication paragraph and credential boundaries), §4 (data stores), and §5 (End-User API 3.0.0 breaking-change entry). |
-| IV, X | [contracts/openapi-descriptions.md](contracts/openapi-descriptions.md) is the API draft: End-User `2.3.0 → 3.0.0` (breaking major bump on existing routes, matching the End-User 2.0.0 precedent in `ARCHITECTURE.md` §5, "End-User API 2.0.0", because unexpired unrejected sessions after an Admin client-ID change now return `400 invalid_grant` instead of releasing their token, and forced refresh on a filesystem client-ID mismatch changes from `500 internal_error` to `409 refresh_unavailable`) and Admin `4.0.0 → 4.0.1` (description-only patch). Maintainer confirmation is recorded below and verified before publishing both documents, and `docs/api/enduser-api.md` adds a 3.0.0 note. |
+| II, V | New ADR `adrs/<UTC creation stamp>-client-id-session-invalidation.md`, accepted in this PR. It supersedes the affected parts of `adrs/041-oauth2-client-secret-file-overrides.md` and `adrs/046-observed-refresh-token-rejection.md` (`RequiresReauthentication` definition and rollback-only reuse of `refresh_token_expires_at` in `059` DOWN, after which the previous binary reports `refresh_rejected`; without amending `041-oauth2-client-secret-file-overrides` or `046-observed-refresh-token-rejection` in place, research §11). It records the rejected bulk-update design, the `059`/`060` lock-isolation split, the rolling-upgrade constraint and reconnect-through-an-old-pod consequence, and the End-User API 3.0.0 breaking-change rationale and Admin API 4.1.1 patch rationale. Add **Established Client ID**, **Client Identity Epoch**, and **Client-ID Invalidation** to the `ARCHITECTURE.md` glossary and the root `AGENTS.md` Domain Glossary, and reconcile the existing `Client-identity association` entry. Add the ADR to both ADR indexes. Update `ARCHITECTURE.md` §3 (reauthentication paragraph and credential boundaries), §4 (data stores), and §5 (End-User API 3.0.0 breaking-change entry). |
+| IV, X | [contracts/openapi-descriptions.md](contracts/openapi-descriptions.md) is the API draft: End-User `2.3.0 → 3.0.0` (breaking major bump on existing routes, matching the End-User 2.0.0 precedent in `ARCHITECTURE.md` §5, "End-User API 2.0.0", because unexpired unrejected sessions after an Admin client-ID change now return `400 invalid_grant` instead of releasing their token, and forced refresh on a filesystem client-ID mismatch changes from `500 internal_error` to `409 refresh_unavailable`) and Admin `4.1.0 → 4.1.1` (description-only patch). Maintainer confirmation is recorded below and verified before publishing both documents, and `docs/api/enduser-api.md` adds a 3.0.0 note. |
 | VI, XII | The domain owns the change decision (`model.EffectiveClientIDChange`, `thirdparty` service), the derived rule (`storage.ClientIdentitySuperseded`), and the use checks (`oauth2session`, including `usabilityFromError`). The PostgreSQL adapter records the change and projects the rule into SQL, as `usableSessionPredicate` already projects `RequiresReauthentication`. No handler change (`ForceRefreshSession` joins `ErrClientIDInvalidated` with `ErrRefreshNotAvailable` to reuse the existing `409 refresh_unavailable` mapping). No builder change. |
 | VII | No configuration parameter. `third_party_oauth2.credential_files` is unchanged. `internal/ports/config.go`, `examples/config/`, Helm values/templates, and ExtProc configuration do not change (`charts/agentic-identity-broker/README.md` adds the rolling-upgrade note). `docs/configuration.md` states that the broker compares the client-ID file with each session at use. |
 | VIII, XIII | Unit tables, the parity table, and 18 compiling, semantically failing `It()` blocks (one per scenario) come before behavior. No pending or skipped tests and no red-phase comments. |
-| IX | Atomic migrations `058` (schema after a bounded `NOWAIT` lock retry) and `059` (marking `UPDATE`) with UP and DOWN. PostgreSQL adapter changes with focused port fakes for domain unit tests. PostgreSQL integration tests run UP, DOWN, and UP on the production chain and check `059` UP deployment invalidation and `058` DOWN fold-in. |
+| IX | Atomic migrations `059` (schema after a bounded `NOWAIT` lock retry) and `060` (marking `UPDATE`) with UP and DOWN. PostgreSQL adapter changes with focused port fakes for domain unit tests. PostgreSQL integration tests run UP, DOWN, and UP on the production chain and check `060` UP deployment invalidation and `059` DOWN fold-in. |
 | XI, XIV | No UI change. The existing "Login required" state is reused, and the spec already contains the Wireloom states. US3.3 adds a Playwright scenario and a screenshot. The spec journeys agree with the contracts. |
 | XV | No new event, span, metric, or attribute key. Two new values of existing attributes ([contracts/observability.md](contracts/observability.md)). Credential-absence assertions on every changed path. `just telemetry-doc` runs after the Go changes. |
 
@@ -86,8 +86,8 @@ marking), 1 new port method, 1 new table, 2 OpenAPI updates (End-User `3.0.0`, A
 | Domain model (fields, value object, derived rule; no new aggregate or typed ID) | Done: [data-model.md](data-model.md) |
 | Glossary terms | Designed (data-model §4). Phase 2 adds them to `ARCHITECTURE.md` and the root `AGENTS.md`. |
 | Configuration design | Not applicable: no parameter (spec, Configuration Requirements) |
-| API design | End-User major bump (`2.3.0 → 3.0.0`) and Admin patch (`4.0.0 → 4.0.1`) proposed; maintainer confirmation pending in this PR (T013). |
-| Database design | Done: data-model §5, migrations `058` and `059` (re-check the numbers at implementation) |
+| API design | End-User major bump (`2.3.0 → 3.0.0`) and Admin patch (`4.1.0 → 4.1.1`) proposed; maintainer confirmation pending in this PR (T013). |
+| Database design | Done: data-model §5, migrations `059` and `060` (re-check the numbers at implementation) |
 | Persistence design choice | Done: epoch plus change history, not a transactional bulk session update and not epoch only (research §4, §13) |
 | E2E design (1:1 mapping) | Done: table below |
 | Frontend Playwright and screenshots | Designed: US3.3 row below. No `web/` change. |
@@ -116,7 +116,7 @@ specs/20261202-140239-client-id-session-invalidation/
 │   ├── session-invalidation.md          # Behavior matrix, responses, views
 │   ├── ports.md                         # Port and domain-service changes
 │   ├── observability.md                 # Logs, spans, metrics
-│   └── openapi-descriptions.md          # API draft (End-User 3.0.0, Admin 4.0.1)
+│   └── openapi-descriptions.md          # API draft (End-User 3.0.0, Admin 4.1.1)
 ├── wireframes/                          # From the spec
 ├── checklists/requirements.md
 └── tasks.md                             # Phase 2 (/speckit-tasks)
@@ -146,9 +146,9 @@ internal/adapters/storage/postgres/
 ├── thirdparty_provider.go                       # epoch column; shared update implementation plus epoch increment and history insert
 ├── thirdparty_provider_record.go                # client_identity_epoch scan field
 └── user_session.go                              # columns, computed ClientIdentitySuperseded, superseded expression, predicates, FOR UPDATE OF, locked write
-migrations/058_client_identity_epoch.{up,down}.sql
-migrations/059_mark_mismatched_stored_sessions.{up,down}.sql
-api/enduser/openapi.yaml, api/admin/openapi.yaml # End-User 3.0.0 and Admin 4.0.1 after confirmation
+migrations/059_client_identity_epoch.{up,down}.sql
+migrations/060_mark_mismatched_stored_sessions.{up,down}.sql
+api/enduser/openapi.yaml, api/admin/openapi.yaml # End-User 3.0.0 and Admin 4.1.1 after confirmation
 tests/e2e/client_id_session_invalidation_test.go # new: 17 backend It() blocks
 tests/e2e/frontend/client_id_invalidation_test.go  # new: US3.3
 tests/e2e/bootstrap/test_server.go               # observing repository forwards the new method
@@ -173,7 +173,7 @@ lock. No new package is needed.
 | Phase | Purpose |
 |---|---|
 | Phase 1, Setup | Read `internal/AGENTS.md`, `internal/domain/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md`, `tests/e2e/AGENTS.md`, `tests/e2e/frontend/AGENTS.md`, `tests/integration/AGENTS.md`, `LOGGING.md`, and `OPENTELEMETRY.md`. Re-check the next migration number. |
-| Phase 2, Design preconditions | Record maintainer API confirmation in this PR. Write and accept the ADR (superseding the named parts of `041-oauth2-client-secret-file-overrides` and `046-observed-refresh-token-rejection` without editing either ADR in place), and update the glossary, `ARCHITECTURE.md` §3/§4/§5/§10/§12, and both ADR indexes. Publish the OpenAPI updates (End-User 3.0.0, Admin 4.0.1). Write the migration test, then migrations `058` and `059`. Write the 18 E2E `It()` blocks, the unit tables, and the parity table before behavior. |
+| Phase 2, Design preconditions | Record maintainer API confirmation in this PR. Write and accept the ADR (superseding the named parts of `041-oauth2-client-secret-file-overrides` and `046-observed-refresh-token-rejection` without editing either ADR in place), and update the glossary, `ARCHITECTURE.md` §3/§4/§5/§10/§12, and both ADR indexes. Publish the OpenAPI updates (End-User 3.0.0, Admin 4.1.1). Write the migration test, then migrations `059` and `060`. Write the 18 E2E `It()` blocks, the unit tables, and the parity table before behavior. |
 | Phase 2.5, Foundation | Service epoch and history in the PostgreSQL adapter. Session fields, computed `ClientIdentitySuperseded`, the derived rule, the SQL projection, and the usability predicates in PostgreSQL. `EffectiveClientIDChange`. The new error detail, its `usabilityFromError` mapping, and its diagnostic mapping. Shared by every story. |
 | US1 (P1) | Fixed-size SHA-256 identity-digest sealing for every kind (full ID kept for the kinds sealed today) and the epoch at callback. `UpdateWithClientIdentityChange` in PostgreSQL. The domain service decision and the version check. Release and refresh checks on the derived state, `ForceRefreshSession` (`409 refresh_unavailable`), and the flight-recipient `ClientIDInvalidated()` check. |
 | US2 (P1) | The filesystem release check with `ReadClientID` and pre-`CanRefresh` / pre-`ReadPair` check in `refreshLockedSession`. Persisted invalidation at release and filesystem refresh (guarded against stale provider reads). The fail-closed read failure. The `token_release` operation value. |
@@ -195,7 +195,7 @@ lock. No new package is needed.
 | A refresh in progress hands its token to a request that started after the change or after a same-epoch file invalidation | Requests starting after the Admin commit reject at step 2 on their first session read without joining any flight; flight recipients also check `ClientIDInvalidated()` before decryption | Unit test with controlled same-epoch persisted-invalidation flight (T058). PostgreSQL post-commit first-read rejection test (T058a). |
 | A refresh starts after the change, or waits for the session lock while the change commits | The locked read takes the row lock, then computes the superseded value in a second `READ COMMITTED` statement, and the callback stops before the provider call | US1.2 counts zero provider refresh requests. PostgreSQL test (T034): a locked read queued behind another lock holder while the change commits sees the session as superseded |
 | The rotation fails or stalls under refresh load | The Admin path takes no session lock. Locked session reads and refreshes never lock the service or history rows (`FOR UPDATE OF user_sessions`); session inserts keep `FOR SHARE OF service`. | PostgreSQL test: an update succeeds while a refresh holds a session lock. The update latency does not depend on the session count. |
-| A revert silently re-enables sessions | Append-only history. Rule (b). Deployment-time mismatched sessions are marked in migration `059` UP. | US1.8. Parity table. Migration test. |
+| A revert silently re-enables sessions | Append-only history. Rule (b). Deployment-time mismatched sessions are marked in migration `060` UP. | US1.8. Parity table. Migration test. |
 | Sessions already on the new client are invalidated | Rule (b) compares each later change with the Established Client ID | US1.7. Parity table. |
 | The Go rule and the SQL projection diverge | One shared case table runs against both | Parity test in `tests/integration/storage/` |
 | A file rotation leaks old-client tokens | `ReadClientID` before each filesystem release | US2.1, US2.5 |
@@ -289,7 +289,7 @@ predict.
 `tests/postgrestest`, run with `just test-integration-postgres` under
 `adrs/20261210-160625-embedded-postgres-test-servers.md`; a start failure fails the run):
 
-- Migrations `058` and `059`: UP, DOWN, and UP on the production chain. `059` UP marks pre-existing mismatched stored-service sessions; `059` DOWN leaves them intact; `058` DOWN copies persisted and derived invalidations without overwriting an existing rejection.
+- Migrations `059` and `060`: UP, DOWN, and UP on the production chain. `060` UP marks pre-existing mismatched stored-service sessions; `060` DOWN leaves them intact; `059` DOWN copies persisted and derived invalidations without overwriting an existing rejection.
 - Parity: the shared `ClientIdentitySuperseded` case table against the SQL expression.
 - `UpdateWithClientIdentityChange`: epoch and history on success; nothing on version conflict, issuer-guard conflict, or validation failure; `Update` never changes the epoch.
 - Locking & post-commit rejection: the update commits while another transaction holds a session row `FOR UPDATE`; a locked session read does not lock the service row; a request starting after `UpdateWithClientIdentityChange` commits is rejected at its first session read with `client_id_invalidated` and no token released (T058a).

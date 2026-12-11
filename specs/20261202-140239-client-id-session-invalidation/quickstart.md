@@ -58,8 +58,8 @@ provider. US2.3 asserts `500 server_error` without `error_uri` and an unchanged 
 just test-integration-postgres
 ```
 
-Expected: pass. Migrations `058` (schema after a bounded `NOWAIT` lock retry) and `059` (pre-existing
-mismatched-session marking) apply UP, DOWN, and UP on the production chain. `058` DOWN copies each
+Expected: pass. Migrations `059` (schema after a bounded `NOWAIT` lock retry) and `060` (pre-existing
+mismatched-session marking) apply UP, DOWN, and UP on the production chain. `059` DOWN copies each
 persisted and derived invalidation into `refresh_token_expires_at`. The storage tests show that:
 
 - `UpdateWithClientIdentityChange` writes one epoch increment and one history row, and a version

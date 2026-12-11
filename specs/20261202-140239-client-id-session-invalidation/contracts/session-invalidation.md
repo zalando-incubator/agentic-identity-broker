@@ -33,7 +33,7 @@ Established Client ID, because the history row of the intermediate client lies a
 epoch (US1.8). A session that already used the new client ID before the change stays usable (US1.7).
 
 Sessions whose Established Client ID already differs from the stored client ID when the feature is
-deployed have `client_id_invalidated_at` set by migration `059` (after schema migration `058`), so
+deployed have `client_id_invalidated_at` set by migration `060` (after schema migration `059`), so
 their deployment-time invalidation is durable even if the client ID later changes to that value (research §6).
 
 ## 2. Use of a session (token release and refresh)

@@ -118,7 +118,7 @@ invalidated at release by a deployment rule; they continue to be refused at code
 as today under `041-oauth2-client-secret-file-overrides` until an Admin client-ID change writes a history row.
 
 A session is unusable when it is superseded **or** has a persisted `client_id_invalidated_at` from
-detection at use (§5) or migration `059` UP (§6).
+detection at use (§5) or migration `060` UP (§6).
 
 Rule (b) keeps US1.7 and US1.8 apart. A session on B (for example, established under a `filesystem`
 source before a `filesystem → stored` transition to B) has only a history row for B after its epoch,
@@ -209,11 +209,11 @@ spec's edge case. A file watcher. Rejected by the spec.
 ## 6. Durable state and migration (FR-010, DB-001)
 
 **Decision**: Two atomic migrations following the `040`/`041` lock-isolation pattern:
-`058_client_identity_epoch` (schema DDL only, after
+`059_client_identity_epoch` (schema DDL only, after
 `LOCK TABLE thirdparty_oauth2_services, user_sessions IN ACCESS EXCLUSIVE MODE NOWAIT`, retried up to
 40 times 250 ms apart under a 15-second `statement_timeout`, because a sweep or proactive refresh
 holds session row locks across provider calls and makes a single `NOWAIT` attempt fail often) and
-`059_mark_mismatched_stored_sessions` (the marking `UPDATE`, run after `058` releases its exclusive
+`060_mark_mismatched_stored_sessions` (the marking `UPDATE`, run after `059` releases its exclusive
 locks):
 
 | Object | Change |
@@ -224,21 +224,21 @@ locks):
 | `user_sessions.client_id_invalidated_at` | `TIMESTAMPTZ NULL`. Persisted invalidation from detection at use. Cleared only by a new callback generation. |
 
 No client-ID inference (DB-002). Existing services start at epoch 0 with no history. To keep
-deployment-time invalidation durable across a later revert (FR-010), migration `059` UP sets
+deployment-time invalidation durable across a later revert (FR-010), migration `060` UP sets
 `client_id_invalidated_at = now()` on pre-existing stored-service sessions whose `upstream_client_id`
-is non-null and already differs from `svc.client_id`. Splitting `058` and `059` avoids holding an
+is non-null and already differs from `svc.client_id`. Splitting `059` and `060` avoids holding an
 `ACCESS EXCLUSIVE` lock across the `user_sessions` scan while live refreshes hold `FOR UPDATE` row
 locks; rule (a) already treats those sessions as superseded until a later client-ID change, so the
 split leaves no exposure window. The history primary key serves rule (b). It needs no other index.
 The table grows by one row per effective client-ID change. The feature does not prune it.
 
 **Deployment consequence**: Existing stored-service sessions whose Established Client ID already
-differs from the stored client ID have `client_id_invalidated_at` set by migration `059` and stop
+differs from the stored client ID have `client_id_invalidated_at` set by migration `060` and stop
 releasing tokens once every pod runs the new release (old pods ignore `client_id_invalidated_at`
 until replaced; today those sessions fail at refresh but still release a valid access token). This
 follows the feature's intent. The ADR and the release notes state it.
 
-**Rolling upgrade**: Migrations `058` and `059` run before pods roll. While old and new pods share
+**Rolling upgrade**: Migrations `059` and `060` run before pods roll. While old and new pods share
 the database, an Admin client-ID change served by an old pod increments no epoch and writes no
 history row, and old pods continue releasing old-client tokens. Operators must not change service
 client IDs until every pod runs the new release. The ADR, PR notes, and
@@ -246,7 +246,7 @@ client IDs until every pod runs the new release. The ADR, PR notes, and
 
 A reconnect that an old pod serves during the rollout replaces the session through the old upsert,
 which names only the columns that the old release knows. It does not clear
-`client_id_invalidated_at` or write `client_identity_epoch`. A session that migration `059` marked,
+`client_id_invalidated_at` or write `client_identity_epoch`. A session that migration `060` marked,
 or that a new pod invalidated at use, therefore stays invalidated after such a reconnect, and the
 user reconnects once more when a new pod serves the callback. For kinds that the old release does
 not seal, the reconnected session also has no Established Client ID, so the next client-ID change
@@ -260,13 +260,13 @@ the identity exactly as it does today. For the other kinds, the old pod ignores 
 creates a session without an Established Client ID, which the next client-ID change invalidates
 (rule (b)). Neither case fails a login that succeeds today.
 
-**DOWN**: `059` DOWN is an intentional no-op so rollback stays fail-closed while `058` is still
-applied (re-applying `059` UP is idempotent). `058` DOWN, in one transaction, copies the unusable
+**DOWN**: `060` DOWN is an intentional no-op so rollback stays fail-closed while `059` is still
+applied (re-applying `060` UP is idempotent). `059` DOWN, in one transaction, copies the unusable
 state into `refresh_token_expires_at` where that column is null: `client_id_invalidated_at` when
 set, otherwise the time of the migration for a superseded session. Then it drops the table and the
 three columns. The previous release treats such a session as `refresh_rejected`: it releases no
 token and sends no refresh. Reusing `refresh_token_expires_at` for rollback only deviates from
-`adrs/046-observed-refresh-token-rejection.md` and is superseded in the new ADR. `058` DOWN is a
+`adrs/046-observed-refresh-token-rejection.md` and is superseded in the new ADR. `059` DOWN is a
 bulk write. Run it in a maintenance window. It does not delete sessions.
 
 **Alternatives considered**: Reuse `refresh_token_expires_at` for the persisted part, as `046-observed-refresh-token-rejection` did.
@@ -367,15 +367,15 @@ same PR (Principle II). It records:
 - the Client Identity Epoch, the change history, and the derived rules (a)–(b);
 - the check before release and the persisted invalidation from detection at use;
 - the new session detail and its `usabilityFromError` mapping;
-- the deployment consequence (including `058` `NOWAIT` schema migration and `059` UP durable marking, taking full effect once every pod runs the new release), the rolling-upgrade operator constraint and reconnect-through-an-old-pod consequence, and `058` DOWN fold-in (§6);
-- the End-User API 3.0.0 breaking-change rationale and Admin API 4.0.1 patch rationale (§12);
+- the deployment consequence (including `059` `NOWAIT` schema migration and `060` UP durable marking, taking full effect once every pod runs the new release), the rolling-upgrade operator constraint and reconnect-through-an-old-pod consequence, and `059` DOWN fold-in (§6);
+- the End-User API 3.0.0 breaking-change rationale and Admin API 4.1.1 patch rationale (§12);
 - the rejected bulk-update design and its reasons (§13).
 
 It supersedes the affected parts of `adrs/041-oauth2-client-secret-file-overrides.md` (without
 amending `041-oauth2-client-secret-file-overrides` in place, Principle II) and supersedes the affected parts of
 `adrs/046-observed-refresh-token-rejection.md` (without amending `046-observed-refresh-token-rejection` in place): the
 `RequiresReauthentication` definition (adding client-ID invalidation as a third cause) and, for
-rollback only, the observed-only meaning of `refresh_token_expires_at` in `058` DOWN (after which
+rollback only, the observed-only meaning of `refresh_token_expires_at` in `059` DOWN (after which
 the previous binary reports `refresh_rejected` for those sessions). It does not change
 `adrs/044-service-specific-session-recovery-url.md` or
 `adrs/20261106-141214-service-session-recovery-return.md`.
@@ -395,7 +395,7 @@ the previous binary reports `refresh_rejected` for those sessions). It does not 
   client-ID invalidation (noting credential-file detection at next use), and
   `POST /api/third-party/{serviceId}/session/refresh` `409 refresh_unavailable` covers
   client-ID-invalidated sessions even when a refresh token is stored.
-- **Admin API (`4.0.0 → 4.0.1`, patch bump)**: Existing request, response, status, and conflict
+- **Admin API (`4.1.0 → 4.1.1`, patch bump)**: Existing request, response, status, and conflict
   contracts are unchanged. `PUT /api/services/{service-id}` gains the change matrix from
   [contracts/session-invalidation.md](contracts/session-invalidation.md) §1, and
   `POST /api/sessions/sweep` and its `failed` field document that first detection of a changed

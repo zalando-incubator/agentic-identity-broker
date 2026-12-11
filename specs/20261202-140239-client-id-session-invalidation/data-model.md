@@ -124,7 +124,7 @@ at epoch 1, or S1 on stored A before A→B at epoch 1), followed by B→A at epo
 
 S2 is US1.7. S1 after epoch 2 is US1.8. A pre-feature stored-service session whose Established Client
 ID already differed from `svc.client_id` at deployment receives `client_id_invalidated_at = now()` in
-migration `059` UP (§5), so it stays invalidated even if the client ID later changes to its value.
+migration `060` UP (§5), so it stays invalidated even if the client ID later changes to its value.
 
 ### Usability states
 
@@ -179,21 +179,21 @@ because the history is append-only and the new generation gets the current epoch
 
 ## 5. Persistence
 
-### Migrations `058_client_identity_epoch` and `059_mark_mismatched_stored_sessions` (atomic, Principle IX)
+### Migrations `059_client_identity_epoch` and `060_mark_mismatched_stored_sessions` (atomic, Principle IX)
 
-Re-check the next unused numbers before you create the files. Never use `054`: `adrs/20261127-190555-capability-model.md` retires it because some development databases applied a withdrawn migration with that number. On 2026-12-11 the latest migration on `main` was `057_user_grant_capabilities`. Following the `040`/`041` migration
+Re-check the next unused numbers before you create the files. Never use `054`: `adrs/20261127-190555-capability-model.md` retires it because some development databases applied a withdrawn migration with that number. On 2026-12-11 the latest migration on `main` was `058_capability_metadata`. Following the `040`/`041` migration
 pattern (`migrations/040_add_oauth2_credential_source_and_client_identity.up.sql`), schema DDL runs
-in `058` after `LOCK TABLE ... IN ACCESS EXCLUSIVE MODE NOWAIT`, retried a bounded number of times
-(unlike `040`, which tries once), and the marking table scan runs in `059` after `058` releases its exclusive locks. Rule (a) already
+in `059` after `LOCK TABLE ... IN ACCESS EXCLUSIVE MODE NOWAIT`, retried a bounded number of times
+(unlike `040`, which tries once), and the marking table scan runs in `060` after `059` releases its exclusive locks. Rule (a) already
 treats pre-existing mismatched stored-service sessions as superseded until a later client-ID change,
-so splitting `058` and `059` leaves no exposure window.
+so splitting `059` and `060` leaves no exposure window.
 
-#### Migration `058_client_identity_epoch` (schema)
+#### Migration `059_client_identity_epoch` (schema)
 
 **UP**
 
 ```sql
--- Keep table scans in 059, after this transaction releases its exclusive locks.
+-- Keep table scans in 060, after this transaction releases its exclusive locks.
 -- Bounds the lock retries below (about 10 s) and the metadata-only DDL.
 SET LOCAL statement_timeout = '15s';
 
@@ -242,7 +242,7 @@ sweep).
 The loop therefore retries `NOWAIT` up to 40 times, 250 ms apart. Each failed attempt rolls back
 only its own subtransaction, and an acquired lock stays with the migration transaction. After the
 last attempt the migration fails with `lock_not_available` and changes nothing, but golang-migrate
-marks version `058` dirty. Recovery is `migrate force 57` and a retry outside a sweep window
+marks version `059` dirty. Recovery is `migrate force 58` and a retry outside a sweep window
 (`charts/agentic-identity-broker/README.md`).
 
 **DOWN**
@@ -257,13 +257,13 @@ ALTER TABLE user_sessions DROP COLUMN client_identity_epoch, DROP COLUMN client_
 ALTER TABLE thirdparty_oauth2_services DROP COLUMN client_identity_epoch;
 ```
 
-`058` DOWN keeps rollback fail-closed (research §6). Writing `refresh_token_expires_at` on sessions
+`059` DOWN keeps rollback fail-closed (research §6). Writing `refresh_token_expires_at` on sessions
 without an observed provider rejection is a rollback-only deviation from
 `adrs/046-observed-refresh-token-rejection.md`, superseded in the new ADR; after DOWN, the previous
 binary reports `refresh_rejected` for these sessions. It is a bulk write. Run it in a maintenance
 window.
 
-#### Migration `059_mark_mismatched_stored_sessions` (durable deployment-time marking)
+#### Migration `060_mark_mismatched_stored_sessions` (durable deployment-time marking)
 
 **UP**
 
@@ -278,7 +278,7 @@ WHERE svc.id = s.service_id
   AND s.client_id_invalidated_at IS NULL;
 ```
 
-Runs after `058` releases its exclusive locks so only refreshes and reconnects of the rows it marks
+Runs after `059` releases its exclusive locks so only refreshes and reconnects of the rows it marks
 can wait for the scan. It marks only pre-existing mismatched sessions on stored services so
 deployment-time invalidation is durable even if the client ID later changes to that value (FR-010).
 No client ID is inferred (DB-002). Re-running UP is idempotent.
@@ -288,8 +288,8 @@ No client ID is inferred (DB-002). Re-running UP is idempotent.
 
 ```sql
 -- Intentional no-op: keep client_id_invalidated_at intact so rollback stays fail-closed
--- until migration 058 DOWN folds invalidations into refresh_token_expires_at.
--- Re-applying 059 UP is idempotent.
+-- until migration 059 DOWN folds invalidations into refresh_token_expires_at.
+-- Re-applying 060 UP is idempotent.
 SELECT 1;
 ```
 
@@ -300,7 +300,6 @@ SELECT 1;
 | `providerColumns`, provider record and scan | Read `client_identity_epoch`. `Update` never writes it. |
 | Provider `UpdateWithClientIdentityChange` | The existing `Update` transaction plus `client_identity_epoch = client_identity_epoch + 1` in the same `UPDATE` and one history `INSERT` with the returned epoch, before commit. Shares one private implementation with `Update`. Sets `entity.ClientIdentityEpoch`. |
 | `userSessionColumns`, record, `recordToSession` | Add `client_identity_epoch`, `client_id_invalidated_at`, and the computed `ClientIdentitySuperseded`. |
-
 | Insert, upsert, `CreateIfAbsent` | Write the session's epoch and `client_id_invalidated_at` (`NULL` for a new connection). |
 | `WithLockedSession` | First statement: lock the row with `FOR UPDATE OF user_sessions`. Second statement, after the lock is held: read the session columns and the superseded projection (invariant 5). Default `READ COMMITTED` isolation. Writes the two persisted columns under invariant 2. |
 | `usableSessionPredicate`, `listExpiringSessions*Query`, `countSessionsByExpiryQuery` (`refresh_usable`), summary projection | Add `client_id_invalidated_at IS NULL AND NOT (<superseded expression>)`. |

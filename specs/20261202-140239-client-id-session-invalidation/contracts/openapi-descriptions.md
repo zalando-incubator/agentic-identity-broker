@@ -15,7 +15,7 @@ No schema, parameter, or response shape changes.
      instead of `500 internal_error`.
   Existing 2.x clients must handle `400 invalid_grant` with `error_uri` on previously valid sessions
   and `409 refresh_unavailable` on manual refresh after a client-ID change.
-- **Admin API (`4.0.0 → 4.0.1`, patch bump)**: `PUT /api/services/{service-id}` and
+- **Admin API (`4.1.0 → 4.1.1`, patch bump)**: `PUT /api/services/{service-id}` and
   `POST /api/sessions/sweep` keep their existing request, response, status, and conflict contracts
   while documenting their operational effect on third-party sessions.
 
@@ -63,7 +63,7 @@ description: |
   the user must log in to the service again.
 ```
 
-## 2. Admin API (`api/admin/openapi.yaml`, 4.0.0 → 4.0.1)
+## 2. Admin API (`api/admin/openapi.yaml`, 4.1.0 → 4.1.1)
 
 Append to the `PUT /api/services/{service-id}` description:
 
