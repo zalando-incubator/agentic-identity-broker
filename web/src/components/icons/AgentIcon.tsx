@@ -1,5 +1,5 @@
-import type { SvgIconProps } from './SvgIcon';
+import { SvgIcon, type SvgIconProps } from './SvgIcon';
 
-export function AgentIcon({ fallback = null }: SvgIconProps) {
-  return fallback;
+export function AgentIcon(props: SvgIconProps) {
+  return <SvgIcon {...props} />;
 }

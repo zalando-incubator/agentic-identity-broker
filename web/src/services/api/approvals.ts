@@ -16,10 +16,11 @@ import type {
   ScopePreview,
   ScopePreviewRequest,
   ToolApprovalDetail,
+  ToolApprovalSingleDetail,
 } from '../../types/approval';
 
 export const approvalApi = {
-  async getApproval(approvalId: string): Promise<ToolApprovalDetail> {
+  async getApproval(approvalId: string): Promise<ToolApprovalSingleDetail> {
     const response = await apiClient.get<ApprovalDetailResponse>(
       `/approvals/${encodeURIComponent(approvalId)}`,
     );

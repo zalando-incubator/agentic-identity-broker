@@ -17,6 +17,7 @@
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { AppLayout } from '@components/layout/AppLayout';
+import { AgentIcon } from '@components/icons/AgentIcon';
 import { PageTransition } from '@components/ui/PageTransition';
 import { Skeleton } from '@components/ui/Skeleton';
 import { InlineError } from '@components/ui/InlineError';
@@ -660,20 +661,17 @@ export function AgentGrantDetailPage() {
             <div className="flex items-start gap-6">
               {/* Agent logo */}
               <div className="flex-shrink-0">
-                {agent.logoUrl ? (
-                  <img
-                    src={agent.logoUrl}
-                    alt={`${agent.displayName} logo`}
-                    className="w-20 h-20 rounded-lg object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <div className="w-20 h-20 bg-gradient-to-br from-trust to-trust-hover rounded-lg flex items-center justify-center">
-                    <span className="text-white text-2xl font-semibold">
-                      {agent.displayName.charAt(0).toUpperCase()}
-                    </span>
-                  </div>
-                )}
+                <AgentIcon
+                  iconSvg={agent.iconSvg}
+                  className="w-20 h-20 rounded-lg overflow-hidden"
+                  fallback={
+                    <div className="w-20 h-20 bg-gradient-to-br from-trust to-trust-hover rounded-lg flex items-center justify-center">
+                      <span className="text-white text-2xl font-semibold">
+                        {agent.displayName.charAt(0).toUpperCase()}
+                      </span>
+                    </div>
+                  }
+                />
               </div>
 
               {/* Agent info */}

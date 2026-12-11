@@ -34,7 +34,7 @@ export interface AgentDelegation {
   /** Agent's display name shown to users */
   displayName: string;
 
-  /** URL to agent's logo/avatar */
+  /** @deprecated Use iconSvg for operator artwork. */
   logoUrl?: string;
 
   /** Number of active service grants for this agent */
@@ -63,7 +63,7 @@ export interface AgentDetail {
   /** Agent description/purpose */
   description: string;
 
-  /** URL to agent's logo/avatar */
+  /** @deprecated Use iconSvg for operator artwork. */
   logoUrl?: string;
 
   /** Link to agent governance documentation */
