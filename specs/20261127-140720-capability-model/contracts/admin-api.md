@@ -165,7 +165,7 @@ AgentPermissionSetEntry:
 - `info.version` becomes `4.1.0`, and `info.description` gains a 4.1.0 change summary. The change is additive.
 - `CapabilityGroupRequest`, `CapabilityGroupResponse` and `CapabilityRequest` gain the optional `metadata: { $ref: '#/components/schemas/ObjectMetadata' }`. `CapabilityResponse` inherits it through `allOf`.
 - Write semantics: a group `POST` or `PUT` replaces the group's metadata and every capability's metadata in full. An omitted `metadata` or map means empty, also for a capability kept by `id`. Keys are never merged. The `ObjectMetadata` description names Capability Group `POST` and `PUT` beside Permission Set writes.
-- Validation: the group's metadata, then each capability's in request order, before any other request validation or service lookup; a `PUT` first resolves the group in the path, as Permission Set `PUT` does. The fixed messages of ADR `20261127-130441-object-labels-annotations` apply; a capability's message is prefixed `capabilities[<index>]: `. Status `400`, error `validation failed`.
+- Validation: the group's metadata, then each capability's in request order, before any other request validation or service lookup; a `PUT` first resolves a canonical ID in the path, as Permission Set `PUT` does, so an unknown canonical ID is `404`; a UUID in the path is not looked up first. The fixed messages of ADR `20261127-130441-object-labels-annotations` apply; a capability's message is prefixed `capabilities[<index>]: `. Status `400`, error `validation failed`.
 
   ```json
   { "error": "validation failed", "message": "capabilities[1]: metadata.labels contains an invalid key" }
