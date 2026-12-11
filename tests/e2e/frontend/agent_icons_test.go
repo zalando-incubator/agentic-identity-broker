@@ -390,7 +390,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 				j.screenshot(surface, 0, "failed")
 				switch surface {
 				case pages.AgentIconOverview:
-					Expect(GetTestPage().Keyboard().Press("Enter")).To(Succeed())
+					Expect(j.consent.ClickOverviewRevokeButton(j.ctx)).To(Succeed())
 					Expect(j.consent.WaitForRevokeDialog(j.ctx)).To(Succeed())
 					Expect(j.consent.TakeRevokeDialogScreenshot(j.ctx, "agent_icons_failed_revoke_dialog")).To(Succeed())
 					Expect(j.consent.CancelRevoke(j.ctx)).To(Succeed())

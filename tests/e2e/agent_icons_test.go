@@ -222,7 +222,7 @@ var _ = Describe("Agent icons", func() {
 
 	Context("when an operator creates artwork", func() {
 		// Scenario 1.1 from specs/20261208-105237-agent-icons/spec.md (User Story 1).
-		It("should return exact Agent SVG source on create get and list and retain it after a PostgreSQL-backed broker restart", Label("docker"), func() {
+		It("should return exact Agent SVG source on create get and list and retain it after a PostgreSQL-backed broker restart", func() {
 			By("returning exact source on creation and fresh Admin reads for two distinct Agents")
 			Expect(created).To(HaveKeyWithValue("icon_svg", originalSVG))
 			Expect(peer).To(HaveKeyWithValue("icon_svg", peerSVG))

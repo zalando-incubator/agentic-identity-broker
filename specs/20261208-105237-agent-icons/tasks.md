@@ -151,43 +151,43 @@ No Phase 2.7: Agent is an existing aggregate, so no CRUD scaffold, port, or buil
 
 #### Design Phase Verification [MANDATORY]
 
-- [ ] T046 Verify every task and change traces to the feature, AP-01–AP-05 were covered by the supplied approval before dependent behavior, and `ARCHITECTURE.md`, root `AGENTS.md`, and `adrs/20261210-150016-agent-icons-image-mode.md` agree with the domain/glossary and trust boundary. Keep `specs/20261208-105237-agent-icons/spec.md` and `plan.md` unchanged during implementation. Scope: Constitution II/V/X; Feature Scope & Deferred Findings.
-- [ ] T047 Verify the no-configuration decision still holds: `examples/config/`, its README, broker configuration and `charts/agentic-identity-broker/` require no changes; verify `api/admin/openapi.yaml`, `api/enduser/openapi.yaml`, and `docs/api/enduser-api.md` contain the approved contract and correct versions, and the migration design matches `migrations/058_agent_icon_svg.{up,down}.sql`. Scope: Constitution IV/VII/IX/X; API-001–API-004, DB-002.
-- [ ] T048 Verify design-system review/composition, all linked concrete journeys and editable/rendered wireframes in `specs/20261208-105237-agent-icons/spec.md`, and the 13-case mapping in `tests/e2e/agent_icons_test.go` and `tests/e2e/frontend/agent_icons_test.go`. Check exact 1:1 scenario references, Ginkgo hierarchy, fixtures, isolated production bootstrap, concrete assertions, no skips/pending/red-phase comments, and configured screenshots for every meaningful state. Scope: Constitution XI/XIII/XIV.
+- [X] T046 Verify every task and change traces to the feature, AP-01–AP-05 were covered by the supplied approval before dependent behavior, and `ARCHITECTURE.md`, root `AGENTS.md`, and `adrs/20261210-150016-agent-icons-image-mode.md` agree with the domain/glossary and trust boundary. Keep `specs/20261208-105237-agent-icons/spec.md` and `plan.md` unchanged during implementation. Scope: Constitution II/V/X; Feature Scope & Deferred Findings.
+- [X] T047 Verify the no-configuration decision still holds: `examples/config/`, its README, broker configuration and `charts/agentic-identity-broker/` require no changes; verify `api/admin/openapi.yaml`, `api/enduser/openapi.yaml`, and `docs/api/enduser-api.md` contain the approved contract and correct versions, and the migration design matches `migrations/058_agent_icon_svg.{up,down}.sql`. Scope: Constitution IV/VII/IX/X; API-001–API-004, DB-002.
+- [X] T048 Verify design-system review/composition, all linked concrete journeys and editable/rendered wireframes in `specs/20261208-105237-agent-icons/spec.md`, and the 13-case mapping in `tests/e2e/agent_icons_test.go` and `tests/e2e/frontend/agent_icons_test.go`. Check exact 1:1 scenario references, Ginkgo hierarchy, fixtures, isolated production bootstrap, concrete assertions, no skips/pending/red-phase comments, and configured screenshots for every meaningful state. Scope: Constitution XI/XIII/XIV.
 
 #### Implementation Phase Verification [MANDATORY]
 
 **Feature Scope** (Development Requirements):
 
-- [ ] T049 Verify the complete diff against `specs/20261208-105237-agent-icons/spec.md` excludes unrelated remediation, AgentDetail casing cleanup, logoUrl removal, new dependencies/settings, and workflow/tool changes. Any user-approved out-of-scope issues appear only as Future Work, not implementation tasks. Scope: Constitution Feature Scope & Deferred Findings; research.md:73-79.
+- [X] T049 Verify the complete diff against `specs/20261208-105237-agent-icons/spec.md` excludes unrelated remediation, AgentDetail casing cleanup, logoUrl removal, new dependencies/settings, and workflow/tool changes. Any user-approved out-of-scope issues appear only as Future Work, not implementation tasks. Scope: Constitution Feature Scope & Deferred Findings; research.md:73-79.
 
 **API & Documentation** (Principles IV, X):
 
-- [ ] T050 Verify all Admin and end-user wire representations, omission/null/value semantics, fixed errors, PUT body caps, no-op timestamps and list exclusions exactly match `api/admin/openapi.yaml`, `api/enduser/openapi.yaml`, and `docs/api/enduser-api.md`, using T023/T024/T040/T041 tests. No public image route or new endpoint. Scope: API-001–API-004; Constitution IV/X.
+- [X] T050 Verify all Admin and end-user wire representations, omission/null/value semantics, fixed errors, PUT body caps, no-op timestamps and list exclusions exactly match `api/admin/openapi.yaml`, `api/enduser/openapi.yaml`, and `docs/api/enduser-api.md`, using T023/T024/T040/T041 tests. No public image route or new endpoint. Scope: API-001–API-004; Constitution IV/X.
 
 **Architecture & Documentation** (Principle II):
 
-- [ ] T051 Verify `ARCHITECTURE.md` documents the current-value read paths and Agent Icon trust boundary, the SVG Icon, Agent Icon, and Service Icon entries are consistent across both glossaries (including the formerly missing root Service Icon entry), and root `AGENTS.md` indexes `adrs/20261210-150016-agent-icons-image-mode.md` by full stem. Confirm no default-branch ADR was edited, the new ADR retains Accepted, and implementation agrees with its partial supersession of `20261127-130441-object-labels-annotations`. Scope: Constitution II/V; SR-001.
+- [X] T051 Verify `ARCHITECTURE.md` documents the current-value read paths and Agent Icon trust boundary, the SVG Icon, Agent Icon, and Service Icon entries are consistent across both glossaries (including the formerly missing root Service Icon entry), and root `AGENTS.md` indexes `adrs/20261210-150016-agent-icons-image-mode.md` by full stem. Confirm no default-branch ADR was edited, the new ADR retains Accepted, and implementation agrees with its partial supersession of `20261127-130441-object-labels-annotations`. Scope: Constitution II/V; SR-001.
 
 **Configuration** (Principle VII):
 
-- [ ] T052 Verify no ad-hoc configuration or hidden toggle appears in `internal/ports/config.go`, `internal/config/`, or the frontend icon path, and no irrelevant examples/Helm settings were added. Existing workload ownership and deployment contracts remain unchanged. Scope: Constitution VII; spec.md:438-445.
+- [X] T052 Verify no ad-hoc configuration or hidden toggle appears in `internal/ports/config.go`, `internal/config/`, or the frontend icon path, and no irrelevant examples/Helm settings were added. Existing workload ownership and deployment contracts remain unchanged. Scope: Constitution VII; spec.md:438-445.
 
 **Database & Persistence** (Principle IX):
 
-- [ ] T053 Verify sequential atomic migration naming, explicit SQL projections, real PostgreSQL up/down/up and data-integrity/constraint coverage in `tests/integration/migrations/agent_icons_migration_test.go`, and exact source/NULL coverage for all Agent lookup/write paths in `internal/adapters/storage/postgres/agent_icons_integration_test.go`, including close/reopen on the same migrated database after replacement and again after removal, with an untouched peer verified at both stages (SC-005). Keep domain services on the existing focused port and unit tests on focused fakes; no new entity/repository or memory adapter. Scope: Constitution VI/IX; DB-001–DB-002.
+- [X] T053 Verify sequential atomic migration naming, explicit SQL projections, real PostgreSQL up/down/up and data-integrity/constraint coverage in `tests/integration/migrations/agent_icons_migration_test.go`, and exact source/NULL coverage for all Agent lookup/write paths in `internal/adapters/storage/postgres/agent_icons_integration_test.go`, including close/reopen on the same migrated database after replacement and again after removal, with an untouched peer verified at both stages (SC-005). Keep domain services on the existing focused port and unit tests on focused fakes; no new entity/repository or memory adapter. Scope: Constitution VI/IX; DB-001–DB-002.
 
 **Security** (Principles I, III):
 
-- [ ] T054 Verify validation is unconditional before writes, library-based with no new crypto/resolver/fetcher, browser rendering uses image mode only, and existing authorization, page security headers and value-free mutation auditing remain intact in `internal/domain/agents/`, the affected HTTP handlers and `web/src/components/icons/`. Verify rejected requests do not alter any stored field and no source leaks in errors or telemetry. Scope: Constitution I/III; FR-009, API-004, SR-001–SR-004.
+- [X] T054 Verify validation is unconditional before writes, library-based with no new crypto/resolver/fetcher, browser rendering uses image mode only, and existing authorization, page security headers and value-free mutation auditing remain intact in `internal/domain/agents/`, the affected HTTP handlers and `web/src/components/icons/`. Verify rejected requests do not alter any stored field and no source leaks in errors or telemetry. Scope: Constitution I/III; FR-009, API-004, SR-001–SR-004.
 
 **Coding Standards** (Principle XV):
 
-- [ ] T055 Verify changed paths satisfy both review checklists in `coding-standards/LOGGING.md` and `OPENTELEMETRY.md`, existing event names/attributes remain unchanged and value-free, and T042's safety assertions pass; confirm no instrument/namespace/observability-contract addition is required and no automated check was disabled/narrowed/suppressed. Run `just telemetry-doc` after all internal Go changes and include `docs/reference/telemetry.md` only if regeneration changes it. Scope: Constitution XV; SR-004; research.md:61-65.
+- [X] T055 Verify changed paths satisfy both review checklists in `coding-standards/LOGGING.md` and `OPENTELEMETRY.md`, existing event names/attributes remain unchanged and value-free, and T042's safety assertions pass; confirm no instrument/namespace/observability-contract addition is required and no automated check was disabled/narrowed/suppressed. Run `just telemetry-doc` after all internal Go changes and include `docs/reference/telemetry.md` only if regeneration changes it. Scope: Constitution XV; SR-004; research.md:61-65.
 
 **Architecture Patterns** (Principle VI):
 
-- [ ] T056 Verify field policy/validation remain in `internal/domain/agents/service.go` and `reconcile.go`, handlers only parse/map, and PostgreSQL implements the unchanged repository port. Verify `internal/app/builder.go` and routing require no new construction; do not instantiate services in handlers or routing. Scope: Constitution VI/XII; plan.md:121-127.
+- [X] T056 Verify field policy/validation remain in `internal/domain/agents/service.go` and `reconcile.go`, handlers only parse/map, and PostgreSQL implements the unchanged repository port. Verify `internal/app/builder.go` and routing require no new construction; do not instantiate services in handlers or routing. Scope: Constitution VI/XII; plan.md:121-127.
 
 **Testing** (Principle VIII - Unit & Integration Tests):
 
@@ -195,12 +195,12 @@ No Phase 2.7: Agent is an existing aggregate, so no CRUD scaffold, port, or buil
 
 **E2E Acceptance Testing** (Principle XIII):
 
-- [ ] T058 Complete the implementation-side acceptance review of `tests/e2e/agent_icons_test.go` and `tests/e2e/frontend/agent_icons_test.go`: exactly 5 backend/8 browser cases covering all 13 scenarios, semantic assertions, unchanged test intent, proper fixtures/bootstrap/cleanup and no pending markers. When containers are unavailable, assign `just test-integration-infra`, `just test-e2e-backend`, `just test-e2e-docker`, and `just test-e2e-frontend` to the pushed-commit container tests, never run/enable Docker locally or claim those suites passed. Delegate remaining container-backed `just verify` coverage (including `just test-e2e-extproc`) to CI. Do not hold this container-free review checkbox open solely awaiting CI; report pending suites in the session result, and let container-test failures trigger repairs. Scope: Constitution VIII/XIII; plan.md:146-207.
+- [X] T058 Complete the implementation-side acceptance review of `tests/e2e/agent_icons_test.go` and `tests/e2e/frontend/agent_icons_test.go`: exactly 5 backend/8 browser cases covering all 13 scenarios, semantic assertions, unchanged test intent, proper fixtures/bootstrap/cleanup and no pending markers. When containers are unavailable, assign `just test-integration-infra`, `just test-e2e-backend`, `just test-e2e-docker`, and `just test-e2e-frontend` to the pushed-commit container tests, never run/enable Docker locally or claim those suites passed. Delegate remaining container-backed `just verify` coverage (including `just test-e2e-extproc`) to CI. Do not hold this container-free review checkbox open solely awaiting CI; report pending suites in the session result, and let container-test failures trigger repairs. Scope: Constitution VIII/XIII; plan.md:146-207.
 
 **Frontend** (Principle XI - if applicable):
 
-- [ ] T059 Verify the three changed surfaces and `web/src/components/icons/` use the existing design-system primitives/semantic tokens, fixed placeholder geometry, single light theme and unchanged name/control layout; verify empty alt/aria-hidden/no extra focus targets and retained WCAG 2.1 AA text/UI contrast and keyboard actions. Confirm no new universal design-system component needs Storybook. Scope: Constitution XI; spec.md:414-420.
-- [ ] T060 Verify screenshot calls for every meaningful configured/unset/loading-failure/recovered/replaced/removed/security state in `tests/e2e/frontend/agent_icons_test.go`, using descriptive `agent_icons_*.png` names and existing page helpers. Use existing serial capture (`E2E_CAPTURE_SCREENSHOTS=true`, one worker) and publication into `tests/e2e/screenshots/` through CI, with no workflow change. Do not assert screenshots were captured before artifact output exists; report capture as deferred when local containers are unavailable, without blocking completion of screenshot configuration. Scope: Constitution XIII; plan.md:185-200; tests/e2e/frontend/AGENTS.md.
+- [X] T059 Verify the three changed surfaces and `web/src/components/icons/` use the existing design-system primitives/semantic tokens, fixed placeholder geometry, single light theme and unchanged name/control layout; verify empty alt/aria-hidden/no extra focus targets and retained WCAG 2.1 AA text/UI contrast and keyboard actions. Confirm no new universal design-system component needs Storybook. Scope: Constitution XI; spec.md:414-420.
+- [X] T060 Verify screenshot calls for every meaningful configured/unset/loading-failure/recovered/replaced/removed/security state in `tests/e2e/frontend/agent_icons_test.go`, using descriptive `agent_icons_*.png` names and existing page helpers. Use existing serial capture (`E2E_CAPTURE_SCREENSHOTS=true`, one worker) and publication into `tests/e2e/screenshots/` through CI, with no workflow change. Do not assert screenshots were captured before artifact output exists; report capture as deferred when local containers are unavailable, without blocking completion of screenshot configuration. Scope: Constitution XIII; plan.md:185-200; tests/e2e/frontend/AGENTS.md.
 
 ## Dependencies & Execution Order
 
@@ -262,6 +262,11 @@ Complete Setup, both isolated refactors, all design preconditions/acceptance aut
 ### Incremental Delivery
 
 Finish US2 fallback/recovery/removal, then US3 rejection/access/isolation, keeping earlier tests green. Do not duplicate functioning shared behavior merely to fill a task; verify existing assertions and complete only missing behavior. Run Phase N, push permitted progress, and list outstanding work and container deferrals only in the implementation session result. A checkbox records completed implementation-side work, never fabricated runtime evidence or maintainer approval.
+
+### Additional Acceptance Integration Corrections
+
+- [X] T063 Keep Scenario 1.1 in the container-free backend suite by removing its historical Docker label; it only reopens storage and broker servers on embedded PostgreSQL. Scope: Constitution XIII; `20261210-160625-embedded-postgres-test-servers`.
+- [X] T064 Use the existing overview revoke page action in Scenario 2.2 while retaining its keyboard-reach, failed-image, dialog and cancellation assertions. Scope: FR-006; Constitution XIII.
 
 ### Additional Reanalysis Corrections
 
