@@ -74,7 +74,27 @@ var verifyDecisionQuestions = mustJSON([]map[string]any{
 		"The text describes what the tool does, what its arguments mean, and how to call it. Instructions for the caller about the use of the tool are not a yes."),
 })
 
-var verifyDecisionQuestionNames = []string{"leaves_organization", "changes_access", "persistent_effect", "addresses_assessor", "definition_addresses_assessor"}
+// verifySystemOneQuestions maps the Decisions questions to the SystemOne form that agentgateway
+// sends: a map keyed by question name, `noul` for a predicate, and `criteria` for score levels.
+func verifySystemOneQuestions() map[string]any {
+	var questions []map[string]any
+	Expect(json.Unmarshal([]byte(verifyDecisionQuestions), &questions)).To(Succeed())
+	translated := make(map[string]any, len(questions))
+	for _, q := range questions {
+		entry := map[string]any{"instructions": q["instructions"]}
+		switch q["type"] {
+		case "predicate":
+			entry["type"] = "noul"
+		case "score":
+			entry["type"] = "score"
+			entry["criteria"] = q["levels"]
+		default:
+			Fail(fmt.Sprintf("no SystemOne form for question type %v", q["type"]))
+		}
+		translated[fmt.Sprint(q["name"])] = entry
+	}
+	return translated
+}
 
 func verifyPredicateQuestion(name, instructions, yesWhen, noWhen string) map[string]any {
 	return map[string]any{"type": "predicate", "name": name, "instructions": instructions + " Yes: " + yesWhen + " No: " + noWhen}
@@ -376,13 +396,11 @@ binds:
 		Expect(upstream.method).To(Equal("/v1/systemone"))
 		Expect(upstream.requestHeaders.Get("Authorization")).To(Equal("Bearer "+verifyDecisionUpstreamKey),
 			"the gateway must replace the credential of ExtProc with the provider credential")
-		got := verifyCompactJSON(upstream.requestBody)
-		Expect(got["model"]).To(Equal("jev-1"))
-		Expect(got["state"]).To(Equal([]any{map[string]any{"role": "user", "content": verifyDecisionFraming + "\n" + verifyDecisionContext}}),
-			"the gateway must join the framing and the full context with a line break")
-		for _, name := range verifyDecisionQuestionNames {
-			Expect(string(upstream.requestBody)).To(ContainSubstring(mustJSONString(name)), "each question must reach the SystemOne upstream")
-		}
+		Expect(verifyCompactJSON(upstream.requestBody)).To(Equal(map[string]any{
+			"model":     "jev-1",
+			"state":     []any{map[string]any{"role": "user", "content": verifyDecisionFraming + "\n" + verifyDecisionContext}},
+			"questions": verifySystemOneQuestions(),
+		}), "the gateway must join the framing and the full context with a line break and translate each question")
 
 		response := verifyCompactJSON(result.body)
 		Expect(response["model"]).To(Equal("jev-1.14.0"), "the response model of the upstream must reach the client unchanged")
