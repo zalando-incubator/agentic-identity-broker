@@ -110,8 +110,8 @@ test-e2e-performance: postgres-prefetch
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs=1 --label-filter="performance" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
 # Check the living documentation in docs/specification/ against the tests bound to its examples.
-# Flags: "-strict" also requires Docker-backed examples. "-browser" also runs the browser suite (needs Playwright).
-living-docs *flags: web-build
+# Flags: "-strict" fails when a cited example did not run (needs Docker and Helm). "-browser" also runs the browser suite (needs Playwright).
+living-docs *flags: web-build postgres-prefetch
     #!/usr/bin/env bash
     set -uo pipefail
     command -v ginkgo > /dev/null || { echo "Error: ginkgo is not installed. Run: just install-tools" >&2; exit 1; }

@@ -188,7 +188,9 @@ takes the screenshot next to it:
 ### Check one page
 
 `just living-docs` checks every page. To check one page while you write it, use your own
-evidence directory so that parallel work does not collide:
+evidence directory so that parallel work does not collide. The suites start an embedded PostgreSQL
+server: run `just postgres-prefetch` once first, and as `root` set `TEST_POSTGRES_RUN_AS` to a
+non-root account. A test that cannot start PostgreSQL fails; it is never "not run".
 
 ```bash
 EV=$(mktemp -d)

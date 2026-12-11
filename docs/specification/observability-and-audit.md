@@ -511,6 +511,6 @@ options are in `docs/configuration.md`. The scenarios are in `tests/e2e/telemetr
 `tests/e2e/extproc/telemetry_test.go`, `tests/e2e/extproc/request_trace_context_test.go`,
 `tests/e2e/extproc/agentgateway_otel_e2e_test.go`, `tests/e2e/grant_diagnostics_test.go`,
 `tests/e2e/domain_event_ledger_test.go`, and `tests/integration/grant_lifecycle_audit_test.go`.
-The ledger scenarios need PostgreSQL in a container. Unit tests under `internal/` prove the child
+The ledger scenarios use the embedded PostgreSQL server of the suite. Unit tests under `internal/` prove the child
 spans, the telemetry configuration, the key audit records, and the ledger's configuration,
 principal policy, log level, and retention switch.

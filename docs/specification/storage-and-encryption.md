@@ -19,8 +19,8 @@ them are equal.
 :::
 
 This page shows no HTTP exchanges. Its tests look at stored data, at ciphertext, and at the
-database schema. Many of them need PostgreSQL or an AWS emulator in a container. Where no
-container runtime is available, their badges show "not run".
+database schema. The PostgreSQL tests start an embedded PostgreSQL server and need no
+container. Only the AWS emulator tests need Docker. Without Docker, their badges show "not run".
 
 ## The cast
 
