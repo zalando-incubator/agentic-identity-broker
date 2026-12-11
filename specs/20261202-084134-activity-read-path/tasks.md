@@ -180,7 +180,7 @@ that suite. If a recipe cannot run, report its tests as unvalidated.
 
 - [X] T059 [US3] Implement the limit rules of `ListRequest.Limit`, the parsing of `ListRequest.Cursor`, `ErrInvalidLimit`, `ErrInvalidCursor`, the lookahead read, and `Page.NextCursor` (data-model.md `Page.NextCursor`) in `internal/domain/activity/service.go` (FR-008, FR-013 to FR-017)
 - [X] T060 [US3] Add the parsing of `limit` and `cursor`, their `400` responses (also for a repeated or an empty value), and `next_cursor` to `internal/adapters/http/handlers/activity/list_handler.go` (FR-014, FR-015, FR-017, FR-021)
-- [ ] T061 [US3] Run the E2E scenarios US3.1 to US3.6 in `tests/e2e/activity_read_path_test.go` and `just test-integration-postgres`. They pass with unchanged assertions (Principle XIII, SC-003, SC-004)
+- [X] T061 [US3] Run the E2E scenarios US3.1 to US3.6 in `tests/e2e/activity_read_path_test.go` and `just test-integration-postgres`. They pass with unchanged assertions (Principle XIII, SC-003, SC-004)
 
 **Checkpoint**: US1, US2, and US3 pass.
 
@@ -212,71 +212,71 @@ The check is in Phase 3 (T049, wired in T052). This phase adds no code.
 
 ### Documents
 
-- [ ] T063 [P] Add the section "Activity" to `docs/api/enduser-api.md`: what a user gets and how to page. End-user text only (API-002, AGENTS.md Documentation Scope)
-- [ ] T064 [P] Check that section 4.3 of `ARCHITECTURE.md` (T004) agrees with the code: the packages, the read port, and the availability rule. Correct a difference in `ARCHITECTURE.md` (Principle II)
-- [ ] T065 [P] Add the package `internal/domain/activity` to `internal/AGENTS.md` (Principle II)
-- [ ] T066 [P] Add `PrincipalPolicy` to the port catalogue of `internal/ports/AGENTS.md`, and check that its ledger row names `DomainEventOwnerReader` (T020) (Principle II)
-- [ ] T067 [P] Add the activity handler package to `internal/adapters/AGENTS.md`, and check that its ledger rule names `DomainEventOwnerReader` as the read-only port (T021) (Principle II)
+- [X] T063 [P] Add the section "Activity" to `docs/api/enduser-api.md`: what a user gets and how to page. End-user text only (API-002, AGENTS.md Documentation Scope)
+- [X] T064 [P] Check that section 4.3 of `ARCHITECTURE.md` (T004) agrees with the code: the packages, the read port, and the availability rule. Correct a difference in `ARCHITECTURE.md` (Principle II)
+- [X] T065 [P] Add the package `internal/domain/activity` to `internal/AGENTS.md` (Principle II)
+- [X] T066 [P] Add `PrincipalPolicy` to the port catalogue of `internal/ports/AGENTS.md`, and check that its ledger row names `DomainEventOwnerReader` (T020) (Principle II)
+- [X] T067 [P] Add the activity handler package to `internal/adapters/AGENTS.md`, and check that its ledger rule names `DomainEventOwnerReader` as the read-only port (T021) (Principle II)
 
 ### Design Phase Verification [MANDATORY]
 
-- [ ] T068 Verify that every task of `specs/20261202-084134-activity-read-path/tasks.md` cites a requirement, a scenario, or a binding constraint (Feature Scope)
-- [ ] T069 Verify that the four glossary terms are in `ARCHITECTURE.md` and that the Domain Event Ledger entry names the owner-scoped read (Principle V)
-- [ ] T070 Verify that `examples/config/domain-events.yaml` and `examples/config/README.md` are consistent and that no configuration key was added (Principle VII, SC-007)
-- [ ] T071 Verify that `api/enduser/openapi.yaml` holds the confirmed design and that the confirmation is referenced in PR 675 (Principles IV and X, API-005)
-- [ ] T072 Verify that `migrations/` has no new file (Principle IX, DB-001)
-- [ ] T073 Verify that `specs/20261202-084134-activity-read-path/spec.md` links each journey to its scenarios and that the HTTP exchanges match `api/enduser/openapi.yaml` (Principle XIV)
-- [ ] T074 Verify that `tests/e2e/activity_read_path_test.go` has one `It` for each of the 18 scenarios, with realistic assertions, no `XIt`, `PIt`, or `Skip()`, and no "red phase" comment (Principle XIII)
-- [ ] T075 Verify that `specs/20261202-084134-activity-read-path/contracts/observability.md` lists every log record and span that the code adds, and that the code adds no metric (Principle XV)
+- [X] T068 Verify that every task of `specs/20261202-084134-activity-read-path/tasks.md` cites a requirement, a scenario, or a binding constraint (Feature Scope)
+- [X] T069 Verify that the four glossary terms are in `ARCHITECTURE.md` and that the Domain Event Ledger entry names the owner-scoped read (Principle V)
+- [X] T070 Verify that `examples/config/domain-events.yaml` and `examples/config/README.md` are consistent and that no configuration key was added (Principle VII, SC-007)
+- [X] T071 Verify that `api/enduser/openapi.yaml` holds the confirmed design and that the confirmation is referenced in PR 675 (Principles IV and X, API-005)
+- [X] T072 Verify that `migrations/` has no new file (Principle IX, DB-001)
+- [X] T073 Verify that `specs/20261202-084134-activity-read-path/spec.md` links each journey to its scenarios and that the HTTP exchanges match `api/enduser/openapi.yaml` (Principle XIV)
+- [X] T074 Verify that `tests/e2e/activity_read_path_test.go` has one `It` for each of the 18 scenarios, with realistic assertions, no `XIt`, `PIt`, or `Skip()`, and no "red phase" comment (Principle XIII)
+- [X] T075 Verify that `specs/20261202-084134-activity-read-path/contracts/observability.md` lists every log record and span that the code adds, and that the code adds no metric (Principle XV)
 
 ### Implementation Phase Verification [MANDATORY]
 
 **Feature Scope**:
 
-- [ ] T076 Verify that the diff of PR 675 holds no unrelated remediation, no second event, no filter, and no file under `web/` (Feature Scope, spec.md Scope)
+- [X] T076 Verify that the diff of PR 675 holds no unrelated remediation, no second event, no filter, and no file under `web/` (Feature Scope, spec.md Scope)
 
 **API & Documentation** (Principles IV, X):
 
-- [ ] T077 Verify that the activity handler's error bodies (`400`, `404`, `500`), status codes, members, and examples match `api/enduser/openapi.yaml` exactly, and that authentication middleware responses (`401`, `400`, `503`) match the shared `RequirePrincipalMiddleware` contract documented on the operation (API-002, API-003)
-- [ ] T078 Verify that `docs/api/enduser-api.md` describes the operation without operational or implementation text (AGENTS.md Documentation Scope)
+- [X] T077 Verify that the activity handler's error bodies (`400`, `404`, `500`), status codes, members, and examples match `api/enduser/openapi.yaml` exactly, and that authentication middleware responses (`401`, `400`, `503`) match the shared `RequirePrincipalMiddleware` contract documented on the operation (API-002, API-003)
+- [X] T078 Verify that `docs/api/enduser-api.md` describes the operation without operational or implementation text (AGENTS.md Documentation Scope)
 
 **Architecture & Documentation** (Principle II):
 
-- [ ] T079 Verify that `ARCHITECTURE.md` states the rule for a principal policy change (forward and rollback), the pagination convention, and End-User API `2.4.0`, that no text (including `charts/agentic-identity-broker/README.md`) still says that the ledger has no reader, and that the feature adds no ADR (research R16)
+- [X] T079 Verify that `ARCHITECTURE.md` states the rule for a principal policy change (forward and rollback), the pagination convention, and End-User API `2.4.0`, that no text (including `charts/agentic-identity-broker/README.md`) still says that the ledger has no reader, and that the feature adds no ADR (research R16)
 
 **Configuration** (Principle VII):
 
-- [ ] T080 Verify that the only configuration text changes are the descriptions of `domain_events.enabled` in `docs/configuration.md`, `examples/config/domain-events.yaml`, `cmd/agentic-identity-broker/root.go`, and the chart (`values.yaml`, `values.schema.json` description only, and `README.md`) (SC-007)
+- [X] T080 Verify that the only configuration text changes are the descriptions of `domain_events.enabled` in `docs/configuration.md`, `examples/config/domain-events.yaml`, `cmd/agentic-identity-broker/root.go`, and the chart (`values.yaml`, `values.schema.json` description only, and `README.md`) (SC-007)
 
 **Database & Persistence** (Principle IX):
 
-- [ ] T081 Verify that `ListByPrincipal` in the PostgreSQL adapter lists explicit columns, uses `sqlx`, and returns `StorageError` values, and that `tests/integration/storage/infra/domain_event_owner_reader_test.go` ran against PostgreSQL with the production migrations. If it did not run, report it as unvalidated (Principle IX, DB-003)
+- [X] T081 Verify that `ListByPrincipal` in the PostgreSQL adapter lists explicit columns, uses `sqlx`, and returns `StorageError` values, and that `tests/integration/storage/infra/domain_event_owner_reader_test.go` ran against PostgreSQL with the production migrations. If it did not run, report it as unvalidated (Principle IX, DB-003)
 
 **Security** (Principles I, III):
 
-- [ ] T082 Verify that the read path has no switch that widens ownership, eligibility, or attributes, and that `401` precedes every other result (SR-001, SR-003, SR-007)
-- [ ] T083 [P] Verify that `internal/domain/activity/cursor.go` uses only `encoding/base64` and `encoding/binary` and that the feature adds no cryptography (Principle III)
-- [ ] T084 [P] Verify that no log record of the feature holds a cursor, a parameter value, an event ID, a stored attribute, or a `principal` attribute (contracts/observability.md, `coding-standards/LOGGING.md`)
+- [X] T082 Verify that the read path has no switch that widens ownership, eligibility, or attributes, and that `401` precedes every other result (SR-001, SR-003, SR-007)
+- [X] T083 [P] Verify that `internal/domain/activity/cursor.go` uses only `encoding/base64` and `encoding/binary` and that the feature adds no cryptography (Principle III)
+- [X] T084 [P] Verify that no log record of the feature holds a cursor, a parameter value, an event ID, a stored attribute, or a `principal` attribute (contracts/observability.md, `coding-standards/LOGGING.md`)
 
 **Coding Standards** (Principle XV):
 
-- [ ] T085 Verify the added code against the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`, and that no lint rule is disabled or suppressed (Principle XV)
-- [ ] T086 Run `just telemetry-doc` and verify that `docs/reference/telemetry.md` has no uncommitted change (AGENTS.md Development Workflow)
+- [X] T085 Verify the added code against the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`, and that no lint rule is disabled or suppressed (Principle XV)
+- [X] T086 Run `just telemetry-doc` and verify that `docs/reference/telemetry.md` has no uncommitted change (AGENTS.md Development Workflow)
 
 **Architecture Patterns** (Principle VI):
 
-- [ ] T087 Verify that `internal/domain/activity` imports only `internal/domain/domainevent`, `internal/domain/id`, `internal/ports`, and the standard library, and that the handler in `internal/adapters/http/handlers/activity` holds no rule about ownership, eligibility, or attributes (contracts/ports.md sections 3 and 4)
+- [X] T087 Verify that `internal/domain/activity` imports only `internal/domain/domainevent`, `internal/domain/id`, `internal/ports`, and the standard library, and that the handler in `internal/adapters/http/handlers/activity` holds no rule about ownership, eligibility, or attributes (contracts/ports.md sections 3 and 4)
 
 **Testing** (Principle VIII):
 
-- [ ] T088 Verify that the tests drove the design of `internal/domain/activity`, `internal/adapters/http/handlers/activity`, and `ListByPrincipal` of the PostgreSQL adapter, that they changed minimally during implementation, and that no Bash script checks code correctness (Principle VIII)
+- [X] T088 Verify that the tests drove the design of `internal/domain/activity`, `internal/adapters/http/handlers/activity`, and `ListByPrincipal` of the PostgreSQL adapter, that they changed minimally during implementation, and that no Bash script checks code correctness (Principle VIII)
 - [ ] T089 Run `just check` and `just test`. Both pass (Principle VIII, AGENTS.md Development Workflow)
 
 **E2E Acceptance Testing** (Principle XIII):
 
-- [ ] T090 Verify that the assertions of `tests/e2e/activity_read_path_test.go` changed only in fixtures since T017, and that each `It` maps to exactly one scenario with a comment reference (Principle XIII)
+- [X] T090 Verify that the assertions of `tests/e2e/activity_read_path_test.go` changed only in fixtures since T017, and that each `It` maps to exactly one scenario with a comment reference (Principle XIII)
 - [ ] T091 Run `just test-e2e-backend`. All scenarios pass (Principle XIII)
-- [ ] T092 Follow `specs/20261202-084134-activity-read-path/quickstart.md` sections 1 to 6 with test data (SC-001, SC-008)
+- [X] T092 Follow `specs/20261202-084134-activity-read-path/quickstart.md` sections 1 to 6 with test data (SC-001, SC-008)
 - [ ] T093 Run the full gate of `CONTRIBUTING.md` (`just verify`). Report every check that did not run. Only the AWS emulator suite needs Docker (AGENTS.md Development Workflow)
 
 ---

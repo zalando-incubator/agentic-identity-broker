@@ -274,7 +274,7 @@ func TestListRejectsARecordThatIsNotEligible(t *testing.T) {
 			page, err := service.List(t.Context(), ListRequest{Principal: alice})
 
 			require.Error(t, err)
-			assert.NotErrorIs(t, err, ErrUnavailable)
+			require.NotErrorIs(t, err, ErrUnavailable)
 			assert.Equal(t, Page{}, page, "no partial page")
 		})
 	}
@@ -288,7 +288,7 @@ func TestListRequiresAPrincipal(t *testing.T) {
 
 	require.Error(t, err)
 	for _, typed := range []error{ErrUnavailable, ErrInvalidLimit, ErrInvalidCursor} {
-		assert.NotErrorIs(t, err, typed)
+		require.NotErrorIs(t, err, typed)
 	}
 	assert.Equal(t, Page{}, page)
 	assert.Empty(t, reader.queries)
@@ -422,7 +422,7 @@ func TestListRejectsALimitOutOfRange(t *testing.T) {
 				page, err := service.List(t.Context(), ListRequest{Principal: alice, Limit: &limit, Cursor: cursor})
 
 				require.ErrorIs(t, err, ErrInvalidLimit, "a limit out of range is rejected, not clamped")
-				assert.NotErrorIs(t, err, ErrInvalidCursor)
+				require.NotErrorIs(t, err, ErrInvalidCursor)
 				assert.Equal(t, Page{}, page)
 				assert.Empty(t, reader.queries)
 			})
@@ -592,6 +592,6 @@ func TestListChecksAvailabilityAndPrincipalBeforePagingInput(t *testing.T) {
 	available := newTestService(t, &readerDouble{}, &policyDouble{}, true)
 	_, err = available.List(t.Context(), ListRequest{Limit: limitOf(0), Cursor: "not-a-cursor"})
 	require.Error(t, err)
-	assert.NotErrorIs(t, err, ErrInvalidLimit)
-	assert.NotErrorIs(t, err, ErrInvalidCursor)
+	require.NotErrorIs(t, err, ErrInvalidLimit)
+	require.NotErrorIs(t, err, ErrInvalidCursor)
 }

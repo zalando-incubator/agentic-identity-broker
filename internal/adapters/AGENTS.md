@@ -54,6 +54,7 @@ Use `docs/ENCRYPTION_INTEGRATION_GUIDE.md` for integration details.
 | `internal/adapters/http/routing/admin.go` | Admin route registration |
 | `internal/adapters/http/routing/enduser.go` | End-user, approval, OAuth2, and SPA routes |
 | `internal/adapters/http/handlers/admin/` | Agents, services, protected resources, service accounts, permission sets, credentials, and key management |
+| `internal/adapters/http/handlers/activity/` | `GET /api/me/activity`: query parsing and the response form. Ownership, eligibility, availability, and attributes are rules of `internal/domain/activity`, not of the handler |
 | `internal/adapters/http/handlers/approval/` | Approval creation, lifecycle, synchronization, and lists |
 | `internal/adapters/http/handlers/consent/` | User info, agent delegation, details, and grants |
 | `internal/adapters/http/enduser/` | OAuth2 authorization, token, and metadata handlers |
@@ -112,7 +113,7 @@ Each instance has independent accepted media types, timeout, and response-size l
 | `internal/adapters/jwtauth/` | Configurable end-user JWT authenticator |
 | `internal/adapters/policy/opa/` | Implements `ports.ImpersonationPolicySource`: the one shared impersonation OPA engine. Builds broker-admitted revisions with restricted built-ins, validates the closed bootstrap allowlist, loads local bundle directories, and provides the `aib_bearer_token_file` credential plugin. Read `adrs/20261121-061324-opa-impersonation-authorization.md`. Imports no other adapter and nothing from `internal/extproc` |
 | `internal/adapters/outboundhttp/` | CIMD HTTP fetcher. Read `adrs/015-cimd-fetcher-architecture.md` for SSRF and redirect controls |
-| `internal/adapters/telemetry/` | OpenTelemetry providers and context-aware logging |
+| `internal/adapters/telemetry/` | OpenTelemetry providers, context-aware logging, and the principal policy with its owner-matchable declaration (`ports.PrincipalPolicy`). A change of the policy sets `principalPolicyOwnerMatchable` to `false` in the same change |
 | `internal/adapters/storage/factory.go` | Constructs the PostgreSQL adapter and returns the repository composite |
 | `internal/adapters/storage/postgres/` | PostgreSQL repositories with `sqlx` and `pgx` |
 

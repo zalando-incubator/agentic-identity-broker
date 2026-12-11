@@ -60,6 +60,7 @@ Paths in this map are relative to `internal/`.
 
 ```
 domain/
+  activity/        Owner-scoped activity entries from the domain event ledger: eligibility, projection, cursor
   agents/          Agent lifecycle and canonical-ID resolution
   approval/        Tool approval lifecycle, rate limiting, and sync
   canonical/       Canonical identifier validation
@@ -101,6 +102,7 @@ ports/             Port contracts; read the `.go` files before editing
   oauth2_mode_config.go  Resolved proxy, local, and hybrid OAuth2 config
   oauth2_token_proxy.go  Upstream token request and response contracts
   oauth2server.go   Signing-key and credential contracts
+  principal_policy.go  PrincipalPolicy
   server.go         HealthState
   storage.go        Repository and transaction contracts
   thirdparty_provider.go  ThirdpartyOAuth2ProviderRepository
@@ -113,7 +115,7 @@ adapters/
     noop/          Branch-key manager for the memory encryption backend
   http/
     enduser/       OAuth2 authorize, token, and metadata handlers
-    handlers/      SPA plus admin, approval, consent, and JWKS handlers
+    handlers/      SPA plus admin, activity, approval, consent, and JWKS handlers
     middleware/    Authentication, CORS, CSRF, and audit middleware
     oauth2_sessions/  OAuth2 session management handlers
     routing/       Route registration only
@@ -155,7 +157,7 @@ ptr/               Pointer helper
 
 **AdminHandlers**: `Agents`, `Services`, `ProtectedResources`, `ServiceAccounts`, `PermissionSets`, `ClientCredentials`, `SigningKeys`, `CIMDClientKeys`, `SessionSweep`.
 
-**EnduserHandlers**: consent, session, OAuth2, JWKS, CIMD metadata, approval, and SPA handlers.
+**EnduserHandlers**: consent, activity, session, OAuth2, JWKS, CIMD metadata, approval, and SPA handlers.
 
 ### Routing Signatures
 
@@ -226,3 +228,4 @@ Keep adapter records in adapter packages.
 | Impersonation Policy | `ImpersonationPolicySource` | `ports/impersonation_policy.go` |
 | Outbound CIMD | Key lifecycle, readiness, metadata, and assertion interfaces | `ports/cimd_client.go` |
 | Upstream Token Proxy | `OAuth2TokenProxy` | `ports/oauth2_token_proxy.go` |
+| Principal Policy | `PrincipalPolicy` | `ports/principal_policy.go` |
