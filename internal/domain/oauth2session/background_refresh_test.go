@@ -29,8 +29,10 @@ import (
 )
 
 // A separate record lock models the storage port's update-only row lock without
-// holding a global lock across an upstream request.
+// holding a global lock across an upstream request. Like a PostgreSQL row lock, it
+// does not block plain reads, which see the last committed session.
 type backgroundRecord struct {
+	lock    sync.Mutex
 	mu      sync.Mutex
 	session *storage.UserSession
 }
@@ -76,11 +78,13 @@ func (r *backgroundStore) withLocked(ctx context.Context, principal id.Principal
 	if record == nil {
 		return nil, nil
 	}
+	record.lock.Lock()
+	defer record.lock.Unlock()
 	record.mu.Lock()
-	defer record.mu.Unlock()
 	current := *record.session
 	current.EncryptedAccessToken = bytes.Clone(record.session.EncryptedAccessToken)
 	current.EncryptedRefreshToken = bytes.Clone(record.session.EncryptedRefreshToken)
+	record.mu.Unlock()
 	changed, err := refresh(ctx, &current)
 	if err != nil {
 		return nil, err
@@ -89,7 +93,9 @@ func (r *backgroundStore) withLocked(ctx context.Context, principal id.Principal
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		record.mu.Lock()
 		record.session = &current
+		record.mu.Unlock()
 	}
 	return &current, nil
 }
