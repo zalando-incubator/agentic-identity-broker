@@ -58,5 +58,6 @@ New repository methods start storage spans in the existing per-method pattern (`
 | `storage.save.agent_grant` | `AgentGrantRepository.Save` |
 | `storage.delete.agent_grant` | `AgentGrantRepository.Delete` |
 | `storage.is_bound.service_account_link` | `ServiceAccountLinkRepository.IsBound` |
+| `storage.get_ceilings.service_account` | `ServiceAccountCeilingReader.GetCeilings` (one credential-free batch/snapshot) |
 
-Link reads and writes inside the agent repository's existing spans add no span. No span attribute, non-storage span or metric instrument is added. The `oauth2session.sessions` gauge keeps its attribute set and counts human-kind sessions only, which is every session before #473. `just telemetry-doc` regenerates `docs/reference/telemetry.md`.
+The extracted `OwnershipReferenceCounter` keeps the existing protection queries' span names and descriptions; moving a method to a narrow port does not duplicate its signal. Link reads and writes inside the agent repository's existing spans add no span. No span attribute, non-storage span or metric instrument is added. The `oauth2session.sessions` gauge keeps its attribute set and counts human-kind sessions only, which is every session before #473. `just telemetry-doc` regenerates `docs/reference/telemetry.md`.

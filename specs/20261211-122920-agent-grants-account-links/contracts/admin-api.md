@@ -111,13 +111,14 @@ paths:
 
         The write is refused with `400`, and nothing changes, when:
         - a set is not declared by the agent, or a capability is not effective for the agent
-          within that set;
+          within that set (including human-consent service-requirement eligibility);
         - a set or a capability ID appears twice;
         - a granted set would hold no capability;
         - a capability that is mandatory in a granted set needs a service the agent has no
           `service_account_links` entry for;
         - for a linked service, the scopes the granted capabilities need there are not all in
-          the linked account's ceiling (literal comparison for `jwt_bearer`);
+          the linked account's ceiling (literal comparison for `jwt_bearer`; check the raw union,
+          not a union capped by the agent's required scopes);
         - `valid_until` is not after the time of the request.
 
         A capability that is optional for the agent may need an unlinked service; that service
@@ -126,14 +127,19 @@ paths:
         An omitted `granted_permission_sets` selects no optional set. An omitted or `null`
         `valid_until` means no expiry and clears a previous one.
 
-        These checks hold at write time only. Later agent, link, ceiling or capability changes
+        Definitions bypass caches under write coordination; all linked account ceilings come
+        from one database statement snapshot. These checks hold at that validation point only. Later agent, link, ceiling or capability changes
         are never refused because they make a saved self-grant stale; the saved selection is not
         rewritten and stays readable.
 
         `If-Match` is optional. A stale value, or any value when no self-grant exists, answers
         `412` and nothing changes. Without it the last writer wins. An invalid request answers
         `400` even when `If-Match` is stale. A request that yields the saved selection and
-        expiry writes nothing and answers `200` with the same ETag.
+        expiry writes nothing and answers `200` with the same ETag. The validator includes both
+        the persisted grant UUID and version: deleting and recreating an identical grant produces
+        a new ETag and both conditional PUT and DELETE using an earlier incarnation fail `412`.
+        Unconditional replacement still writes against the revision read, retrying fresh validation
+        up to three attempts on a race; exhausted contention returns `412` without an unchecked write.
 
         The request body is at most 64 KiB. Unknown members are refused.
       operationId: putAgentSelfGrant
@@ -233,15 +239,19 @@ components:
       description: |
         The self-grant's current strong ETag. Optional. A stale value, or a value when no
         self-grant exists, answers `412`; a weak or malformed value answers `400`.
+        Format: a quoted canonical grant UUID, colon, and positive decimal row version.
+        The UUID identifies the grant incarnation, not the target Agent. Recreating the grant
+        never reuses a validator. A syntactically valid old-incarnation validator is stale, not malformed.
+        This parameter accepts one validator, not a list or `*`.
       schema:
         type: string
-      example: '"1"'
+      example: '"aa0e8400-e29b-41d4-a716-446655440030:1"'
   headers:
     AgentSelfGrantETag:
-      description: Strong ETag of the stored self-grant version. Changes with every committed change.
+      description: Strong ETag combining the stored grant UUID and version. Changes with every committed change and every delete/recreate, even for an identical body. Unchanged replacements retain it.
       schema:
         type: string
-      example: '"1"'
+      example: '"aa0e8400-e29b-41d4-a716-446655440030:1"'
   schemas:
     AgentSelfGrantEntry:
       type: object

@@ -20,9 +20,9 @@ just test
 
 Expected:
 
-- The table-driven tests of `capability.AgentGrantSelection`, `MandatoryServices` and `ScopesByService` pass. They cover the mandatory and optional combinations of FR-003–FR-006 and the edge cases in the spec.
+- Table-driven `capability.AgentGrantSelection` and selected-entry `ServiceView` composition tests pass. They cover `EffectiveForAgent` service exclusions, mandatory/optional combinations, raw-union deduplication and the deliberate difference from runtime `servicescope.Cover`. No duplicate MandatoryServices/ScopesByService rule is introduced.
 - The `model.ServiceAccount.CeilingContains` tests pass: literal containment for `jwt_bearer`, `drive` not containing `drive.readonly`, colon scopes literal, and an unknown kind failing closed.
-- The `consent.AgentGrantService`, `agents.Service` link, and service-account binding tests pass. They include the audit key-set assertions of contracts/observability.md.
+- The `consent.AgentGrantService`, `agents.Service` link, and service-account link-protection tests pass. They include the audit key-set assertions of contracts/observability.md.
 
 ## 2. Migrations and repositories
 
@@ -34,7 +34,9 @@ Expected:
 
 - The tests in contracts/migrations-058-060.md § Tests pass.
 - The PostgreSQL repository tests show that every human-kind method ignores agent-kind rows with the same principal text.
-- The `AgentGrantRepository` version rules hold.
+- `AgentGrantRepository` incarnation/version predicates hold: create/read/delete/recreate never reuses an ETag, and both old conditional PUT and DELETE fail. Unconditional Save retries use fresh validation and cannot silently update a recreated row.
+- Two-instance cache-warm/scope-change/rewrite tests prove locked reads bypass stale caches. Batched ceiling reads validate one coherent snapshot, not an impossible combination of independently passing ceilings.
+- Both rollback-guard insertion races serialize before either kind column is dropped. Generated session owner references reject invalid owners and cascade without altering same-text human state.
 - A link foreign-key violation maps to `400` on agent writes and to `409` on account deletion.
 
 ## 3. Acceptance journeys
@@ -51,9 +53,9 @@ Start the broker as described in `CONTRIBUTING.md`. Then follow spec.md Journeys
 
 1. Create the Platform service, the `platform-triage` account (ceiling `[read, write, drive]`), the Read and Write capabilities, the Reader and Operator sets, and the `triage-bot` agent.
 2. Send `PUT /api/agents/{id}` with `service_account_links`. The response echoes the map.
-3. Send `PUT /api/agents/{id}/self-grant` with the Operator/Write selection. The response is `201` with `ETag: "1"`, and the body includes Reader/Read.
-4. Send the body back with `If-Match: "1"`. The response is `200` with the same ETag.
-5. Send `DELETE` with a stale `If-Match`. The response is `412`.
+3. Send `PUT /api/agents/{id}/self-grant` with the Operator/Write selection. The response is `201` with an ETag such as `"aa0e8400-e29b-41d4-a716-446655440030:1"` (persisted grant UUID and version), and the body includes Reader/Read.
+4. Send the body back with `If-Match` set to the returned full ETag. The response is `200` with the same ETag.
+5. Send `DELETE` with a stale `If-Match`. The response is `412`. Delete with the current ETag, recreate with the same body, then verify both PUT and DELETE with the old incarnation's validator return `412` and preserve the recreated grant. Delete with its new ETag.
 6. Delete the account. The response is `409` until you remove the link from the agent.
 
 Run `docs/guides/manage-agents-and-services.md` § "Grant an agent capabilities for its own use" as written. Each step must produce the documented result.

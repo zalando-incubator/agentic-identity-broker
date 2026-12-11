@@ -11,7 +11,7 @@ Administrators grant an agent capabilities for its own use, and choose explicitl
 - **Self-grant**: The admin resource `/api/agents/{agent-id}/self-grant` (`PUT`, `GET`, `DELETE`, strong ETag, optional `If-Match`) stores the self-grant as a `user_grants` row of a new **principal kind** `agent`, whose principal is the agent UUID.
 - **Selection**: The pure capability rules add mandatory sets and capabilities, reject empty sets (FR-006, accepted) and store explicit capability IDs.
 - **Account links**: Links are part of the agent definition (`service_account_links`) and are stored in `agent_service_account_links`. A composite `RESTRICT` foreign key keeps every link inside its service and blocks deletion of a linked account.
-- **Write-time checks**: Mandatory links and ceiling containment are checked on each grant write, under the capability-model write lock. They never block later tightening.
+- **Write-time checks**: Under the capability-model write lock, read agent/sets/capabilities directly from storage, reuse `EffectiveForAgent` and selected-entry `ServiceView`, then check raw granted scopes against all linked ceilings from one statement snapshot. Checks never block later tightening; runtime coverage stays with `servicescope.Cover`.
 - **Human isolation**: `principal_kind` becomes part of grant and session identity. Every existing human path selects `human` in SQL, so a same-text agent identity can never reach human state.
 - **Out of scope**: No runtime path uses agent grants or links until #473. Admin API moves to `4.1.0` (additive), and migrations `058`–`060` are atomic.
 
@@ -20,7 +20,7 @@ Administrators grant an agent capabilities for its own use, and choose explicitl
 - **Language/Version**: Go (version from `go.mod`).
 - **Primary Dependencies**: chi v5, sqlx and pgx v5, `log/slog`, OpenTelemetry. No new dependency.
 - **Storage**: PostgreSQL.
-  - New columns: `user_grants.principal_kind`, `user_grants.version` and `user_sessions.principal_kind`.
+  - New columns: `user_grants.principal_kind`, `user_grants.version`, `user_sessions.principal_kind` and generated `user_sessions.principal_agent_id` with canonical-owner check/FK/cascade/index. No production agent session writer is added.
   - New table: `agent_service_account_links`.
   - New constraint: `UNIQUE (id, service_id)` on `service_accounts`.
 - **Testing**:
@@ -29,7 +29,7 @@ Administrators grant an agent capabilities for its own use, and choose explicitl
   - the Ginkgo/Gomega backend E2E suite on the PostgreSQL clone.
 - **Target Platform**: Linux containers (broker and migration image). ExtProc is unchanged.
 - **Project Type**: Go monorepo service. The React SPA is unchanged.
-- **Performance Goals**: Human request paths keep their latency. The kind filter uses the rebuilt `(principal_kind, principal, …)` indexes. A self-grant write performs one locked check with one account read per linked service. Agent reads add one batched link query.
+- **Performance Goals**: Human request paths keep their latency. The kind filter uses the rebuilt `(principal_kind, principal, …)` indexes. A self-grant write performs a locked check with one batched credential-free SELECT for every linked ceiling. Agent reads add one batched link query.
 - **Constraints**:
   - Fail closed (SR-002).
   - No credential is decrypted or logged (SR-003).
@@ -72,7 +72,7 @@ No technical unknowns remain. [research.md](research.md) records every design ch
   - A same-text self-grant delete triggers no human side effect (research R3).
   - Write-time checks are documented as advisory, and #473 owns request-time enforcement (SR-005).
 - [x] **Architecture Docs**: `ARCHITECTURE.md` updates the glossary, the storage tables, the admin endpoint list, the refresh-coalescing key `(principal_kind, principal, service_id)` and the API version.
-- [x] **ADRs**: The new ADR draft [adrs/20261211-130600-agent-self-grants-and-service-account-links.md](adrs/20261211-130600-agent-self-grants-and-service-account-links.md) has status Accepted and is merged with this PR. It supersedes in part decision 8 of `20261125-154231-service-accounts-stored-jwt`. It needs approval item ADR1.
+- [x] **ADRs**: The new ADR draft [adrs/20261211-130600-agent-self-grants-and-service-account-links.md](adrs/20261211-130600-agent-self-grants-and-service-account-links.md) has status Accepted and is merged with this PR. It supersedes in part decision 8 of `20261125-154231-service-accounts-stored-jwt` and the cached-reader rule of `20261127-190555-capability-model` decision 5 only for this new locked writer. It needs approval item ADR1.
 - [x] **Library-First Security**: No cryptography is added.
 - [x] **Zalando Guidelines**: Kebab-case path, snake_case members, full-replacement `PUT`, strong ETag with `If-Match`, and the existing error envelope.
 - [x] **End-User Docs**: Not applicable, because the end-user API is unchanged. The admin guide is updated.
@@ -80,6 +80,7 @@ No technical unknowns remain. [research.md](research.md) records every design ch
 - [x] **Hexagonal Architecture**: `consent.AgentGrantService` and `agents.Service` depend on ports. The rules are pure functions in `capability/rules.go` and `model.ServiceAccount`. Handlers decode, resolve references and map errors only.
 - [x] **Persistence Patterns**:
   - ISP ports `AgentGrantRepository` (3 methods) and `ServiceAccountLinkRepository` (1 method) in `internal/ports/storage.go`;
+  - a one-method `ServiceAccountCeilingReader` (shared snapshot) and extracted three-method `OwnershipReferenceCounter` (all-kind deletion protection), keeping human CRUD ports uniformly human-only including ID-addressed access;
   - the PostgreSQL adapter with sqlx and `StorageError` wrapping;
   - integration tests on embedded PostgreSQL.
 
@@ -97,10 +98,10 @@ No technical unknowns remain. [research.md](research.md) records every design ch
 
 | ID | Type | Decision | Details |
 |---|---|---|---|
-| A1 | API | Admin API 4.1.0: the `/api/agents/{agent-id}/self-grant` resource (`PUT` 201/200, `GET`, `DELETE` 204, strong ETag, optional `If-Match`, `400`/`404`/`412`); `service_account_links` (service UUID → account UUID) on agent reads, creates, updates and reconciliation, where an omitted or `null` member clears links; the account-delete `409` reason changes to "linked by an agent" | specs/20261211-122920-agent-grants-account-links/contracts/admin-api.md:1-343 |
-| D1 | Decision | Persisted schema: required `principal_kind` (`human`/`agent`, no default) in grant and session identity with existing rows migrated as human; `user_grants.version`; table `agent_service_account_links` with a composite `RESTRICT` foreign key; the `058` down migration refuses rollback while agent-kind rows exist | specs/20261211-122920-agent-grants-account-links/contracts/migrations-058-060.md:1-130 |
-| D2 | Decision | Ceiling updates do not take the capability-model write lock. A ceiling lowered while a self-grant write is checking yields the same state as lowering it right after the write, which FR-015 permits | specs/20261211-122920-agent-grants-account-links/research.md:126-137 |
-| ADR1 | ADR | New ADR `20261211-130600-agent-self-grants-and-service-account-links` (Accepted on merge): principal kind, human-only repository contracts, self-grant, links on the agent, advisory write-time checks. It supersedes in part decision 8 of `20261125-154231-service-accounts-stored-jwt` | specs/20261211-122920-agent-grants-account-links/adrs/20261211-130600-agent-self-grants-and-service-account-links.md:1-53 |
+| A1 | API | **Proposed** — Admin API 4.1.0: the `/api/agents/{agent-id}/self-grant` resource (`PUT` 201/200, `GET`, `DELETE` 204, incarnation-plus-version strong ETag, optional `If-Match`, `400`/`404`/`412`, bounded unconditional-write retries ending in `412`); `service_account_links` (service UUID → account UUID) on agent reads, creates, updates and reconciliation, where an omitted or `null` member clears links; the account-delete `409` reason changes to "linked by an agent" | specs/20261211-122920-agent-grants-account-links/contracts/admin-api.md:1-353 |
+| D1 | Decision | **Proposed** — Persisted schema: required `principal_kind` (`human`/`agent`, no default) in grant/session identity with existing rows migrated as human; generated session agent-owner UUID with canonical-principal check, FK and cascade on owner deletion; `user_grants.version`; `agent_service_account_links` with composite `RESTRICT` FK (060 rollback loses account choices); 058 down locks both ownership tables before checking and refuses agent-kind rows | specs/20261211-122920-agent-grants-account-links/contracts/migrations-058-060.md:1-142 |
+| D2 | Decision | **Proposed** — Ceiling updates do not take the capability-model write lock. Validate all linked ceilings in one statement snapshot with cache-bypassing locked definitions; later/concurrent post-snapshot tightening remains possible under FR-015. This promises a coherent validation point, not serializable grant/account commits or permanent validity | specs/20261211-122920-agent-grants-account-links/research.md:139-150 |
+| ADR1 | ADR | New ADR `20261211-130600-agent-self-grants-and-service-account-links` (Accepted on merge): principal kind, human-only CRUD and separate all-kind protection counts, self-grant incarnation/CAS, agent-owned links and session integrity, cache-bypassing advisory raw-scope checks and common ceiling snapshot. It supersedes in part decision 8 of `20261125-154231-service-accounts-stored-jwt` and the cached-reader rule of `20261127-190555-capability-model` decision 5 for this new locked writer | specs/20261211-122920-agent-grants-account-links/adrs/20261211-130600-agent-self-grants-and-service-account-links.md:1-57 |
 
 The clarification on empty selections (FR-006) was accepted through the clarification comment and needs no approval item.
 
@@ -137,15 +138,17 @@ migrations/058_principal_kind, 059_user_grant_version, 060_agent_service_account
 internal/domain/id/principal_kind.go (new), AGENTS.md            # id.PrincipalKind
 internal/domain/storage/user_grant.go, user_session.go, agent.go # PrincipalKind, Version, ServiceAccountLinks
 internal/domain/model/service_account.go                         # CeilingContains
-internal/domain/capability/rules.go                              # AgentGrantSelection, MandatoryServices, ScopesByService, SelectionError
+internal/domain/capability/rules.go                              # AgentGrantSelection, SelectionError; reuse EffectiveForAgent/ServiceView
 internal/domain/consent/agent_grant.go (new)                     # AgentGrantService
 internal/domain/consent/service.go                               # writes human kind on GrantConsent
 internal/domain/agents/service.go, reconcile.go                  # link validation, comparison, audit
-internal/domain/thirdparty/service_account_service.go            # link-based binding message
+internal/domain/thirdparty/service_account_service.go            # link-protection message
 internal/domain/oauth2session/service.go, background_refresh.go  # kind in coalescing keys
-internal/ports/storage.go                                        # AgentGrantRepository, ServiceAccountLinkRepository, human-kind contracts
+internal/ports/storage.go                                        # AgentGrantRepository, ServiceAccountLinkRepository, ServiceAccountCeilingReader, OwnershipReferenceCounter, human-only CRUD
+internal/adapters/storage/factory.go                            # new narrow-port accessors
 internal/adapters/storage/postgres/user_grants.go, user_session.go, agent_repository.go,
-  service_account_repository.go, agent_grant_repository.go (new), service_account_link_repository.go (new), adapter.go
+  service_account_repository.go, agent_grant_repository.go (new), service_account_link_repository.go (new),
+  ownership_reference_counter.go (new), adapter.go
 internal/adapters/http/handlers/admin/agent_self_grant_handler.go (new), agents_handler.go
 internal/adapters/http/routing/admin.go                          # self-grant routes
 internal/app/builder.go                                          # wiring (Principle XII)
@@ -179,7 +182,7 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
 4. **User Story 1, self-grant**:
    - Add the pure selection rules (research R5), `AgentGrantRepository` and `consent.AgentGrantService` (research R7).
    - Add the handler and routes.
-5. **User Story 3, write-time checks**: Add `MandatoryServices`, `ScopesByService` and `CeilingContains` to the replace path. Prove that agent, link, ceiling and capability changes are never refused because of a stored self-grant.
+5. **User Story 3, write-time checks**: Compose existing selected-entry `ServiceView`, use the storage-backed capability resolver and one-snapshot ceiling reader, then call `CeilingContains`. Keep raw feedback scopes distinct from `servicescope.Cover` runtime caps. Prove that valid agent/link/ceiling/capability changes are never refused because of a stored Agent Grant.
 6. **User Story 4, isolation**: Add the repository and E2E tests for same-text identities, and for the absence of human side effects on self-grant deletion.
 7. **Documentation**: ARCHITECTURE.md, AGENTS.md, the admin guide, the telemetry reference, and moving the ADR into `adrs/`.
 
@@ -214,7 +217,7 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
 | 1.1 | `tests/e2e/agent_self_grant_test.go` | `It("adds the mandatory set and capabilities to a requested optional selection")` |
 | 1.2 | `tests/e2e/agent_self_grant_test.go` | `It("accepts a read body back unchanged with the same selections and ETag")` |
 | 1.3 | `tests/e2e/agent_self_grant_test.go` | `It("refuses an undeclared set or an ineligible capability and keeps the previous grant")` |
-| 1.4 | `tests/e2e/agent_self_grant_test.go` | `It("refuses stale replacements and deletions with 412 and lets unconditional writes win")` |
+| 1.4 | `tests/e2e/agent_self_grant_test.go` | `It("refuses stale replacements and deletions including a recreated grant and lets unconditional writes win")` |
 | 1.5 | `tests/e2e/agent_self_grant_test.go` | `It("keeps an expired grant readable until deletion and treats an omitted expiry as indefinite")` |
 | 1.6 | `tests/e2e/agent_self_grant_test.go` | `It("exposes no self-grant operation to a caller without operator access or on the end-user server")` |
 | 1.7 | `tests/e2e/agent_self_grant_test.go` | `It("requires an explicit capability for a mandatory set without mandatory capabilities")` |
@@ -239,14 +242,14 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
 **Test data**:
 
 - **New fixture**: `tests/e2e/fixtures/agent_self_grant.go` holds the spec's shared cast: the Platform service, the triage account, the Reader and Operator sets, and the Read, Write and Drive-read capabilities. It seeds them through the Admin API.
-- **Changed fixture**: `fixtures/sessions.go` gains `SeedAgentKindSession`, a test-only SQL helper. No API creates agent-kind sessions before #473.
+- **Changed fixture**: `fixtures/sessions.go` gains `SeedAgentKindSession`, a test-only SQL helper naming an existing Agent's canonical UUID under the production owner FK/check. No API creates agent-kind sessions before #473.
 - **Pre-upgrade data**: Scenario 4.3 uses `bootstrap.NewPostgresFixtureAtVersion(ctx, 57)` to seed pre-upgrade rows, then migrates to the latest version and starts the servers.
 
 **Bootstrap**: The tests use the production `app.Builder`. No mock upstream is needed, because no provider call happens.
 
 ### Unit tests
 
-- **`capability`**: table-driven `AgentGrantSelection` over FR-003–FR-006 and every edge case (omitted agent list, duplicates, repeated mandatory entries, empty mandatory and optional sets, ordering). Also `MandatoryServices` (multi-service mandatory capability) and `ScopesByService` (a capability shared by two sets counts once).
+- **`capability`**: table-driven `AgentGrantSelection` over FR-003–FR-006 and every edge case (omitted agent list, duplicates, repeated mandatory entries, empty mandatory and optional sets, ordering). Compose existing `ServiceView` over granted `EffectiveForAgent` entries; test mandatory multi-service coverage, shared-capability raw-union deduplication and the intentional distinction from `Cover`'s scope cap.
 - **`model.ServiceAccount.CeilingContains`**: literal, colon, `drive`/`drive.readonly`, an unknown kind.
 - **`consent.AgentGrantService`**:
   - error order, with `400` before `412`;
@@ -264,9 +267,13 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
 - PostgreSQL repository tests:
   - every human-kind method ignores a same-text agent-kind row (grants and sessions, including `WithLockedSession`, the expiry listing and the health counts);
   - `CountByService` and the deletion counts include agent-kind rows;
-  - `AgentGrantRepository` version and create races;
+  - `AgentGrantRepository` incarnation/version predicates, create races and Save versus unlocked delete/recreate retries;
+  - two-instance cache-warm/scope-change/rewrite freshness and coherent two-account ceiling snapshots under concurrent changes;
+  - rollback-guard grant/session inserts in both lock orderings and generated session-owner integrity/cascade;
   - links replace, cascade and map foreign-key violations;
   - `IsBound`.
+
+**Increment checkpoints**: US2/T040 makes Scenarios 2.1, 2.2, 2.4 and 2.5 green. Scenario 2.3 is authored early but stays runnable and expected red until US1/T050 supplies a real self-grant; US3/T059 verifies all US1–US3 scenarios without skips or assertion changes.
 
 **Coverage goals**: 100% of acceptance scenarios, every new repository method, and every human-kind query filter.
 

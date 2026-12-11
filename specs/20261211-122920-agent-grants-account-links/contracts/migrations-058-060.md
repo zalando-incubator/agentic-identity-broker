@@ -32,6 +32,12 @@ ALTER TABLE user_sessions ADD CONSTRAINT user_sessions_kind_principal_service_un
 DROP INDEX IF EXISTS idx_user_sessions_principal;
 DROP INDEX IF EXISTS idx_user_sessions_principal_service;
 CREATE INDEX idx_user_sessions_kind_principal ON user_sessions (principal_kind, principal);
+ALTER TABLE user_sessions ADD COLUMN principal_agent_id UUID
+    GENERATED ALWAYS AS (CASE WHEN principal_kind = 'agent' THEN principal::uuid END) STORED;
+ALTER TABLE user_sessions
+    ADD CONSTRAINT fk_user_sessions_agent_owner FOREIGN KEY (principal_agent_id) REFERENCES agents(id) ON DELETE CASCADE,
+    ADD CONSTRAINT chk_user_sessions_agent_owner CHECK (principal_kind <> 'agent' OR principal = principal_agent_id::text);
+CREATE INDEX idx_user_sessions_agent_owner ON user_sessions (principal_agent_id);
 
 COMMENT ON COLUMN user_grants.principal_kind IS 'Owner kind: human (pre-authenticated user) or agent (an agent acting as itself; principal is its UUID). Never inferred from the principal text.';
 COMMENT ON COLUMN user_sessions.principal_kind IS 'Owner kind: human or agent. Part of the session identity; never inferred from the principal text.';
@@ -39,12 +45,14 @@ COMMENT ON CONSTRAINT uq_user_grants_kind_principal_agent ON user_grants IS 'One
 COMMENT ON CONSTRAINT user_sessions_kind_principal_service_unique ON user_sessions IS 'One session per owner kind, principal and service.';
 ```
 
-Existing rows get `human` from the transient default. No row is inspected or reclassified (FR-016, Scenario 4.3).
+Existing rows get `human` from the transient default. No row is inspected or reclassified (FR-016, Scenario 4.3); their generated owner reference is null. **Proposed (D1; review F4 alternative)**: retain agent-kind session fixtures with database-enforced owner integrity. Agent-kind principals must be canonical UUID text, refer to an existing agent, and cascade on owner deletion. The generated owner column cannot be supplied independently. Restricting the session CHECK to human until #473 is the main alternative; it would prevent the feature's same-text session isolation tests from exercising production-schema agent rows. No agent session API is added.
 
 ### Down (guarded)
 
 ```sql
 SET LOCAL lock_timeout = '5s';
+
+LOCK TABLE user_grants, user_sessions IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 DECLARE
@@ -60,7 +68,9 @@ END
 $$;
 ```
 
-It then restores the previous constraints and indexes (`uq_principal_agent`, `idx_grants_principal`, `idx_grants_active (principal, agent_id)`, `user_sessions_principal_service_unique`, `idx_user_sessions_principal`, `idx_user_sessions_principal_service`) and drops the checks and columns. With only human rows left, the previous unique constraints cannot be violated.
+The locks are acquired in the listed order **before** either guard SELECT, in the same READ COMMITTED transaction as the remaining down DDL, and held until commit/rollback. A pre-existing writer must finish before the guard reads; a writer starting later waits, so no agent-kind insert/update can slip between the check and dropping kind. A lock timeout aborts the whole migration without changes.
+
+It drops the generated session-owner foreign key, check, index and column, then restores the previous constraints and indexes (`uq_principal_agent`, `idx_grants_principal`, `idx_grants_active (principal, agent_id)`, `user_sessions_principal_service_unique`, `idx_user_sessions_principal`, `idx_user_sessions_principal_service`) and drops the checks and columns. With only human rows left, the previous unique constraints cannot be violated.
 
 ## 059_user_grant_version
 
@@ -70,7 +80,7 @@ It then restores the previous constraints and indexes (`uq_principal_agent`, `id
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE user_grants ADD COLUMN version BIGINT NOT NULL DEFAULT 1;
 ALTER TABLE user_grants ADD CONSTRAINT chk_user_grants_version CHECK (version >= 1);
-COMMENT ON COLUMN user_grants.version IS 'Incremented on every committed change to the grant; the strong ETag of an agent self-grant.';
+COMMENT ON COLUMN user_grants.version IS 'Incremented on every committed change to the grant; paired with the grant ID for an agent self-grant strong ETag.';
 ```
 
 ### Down
@@ -123,8 +133,10 @@ Dropping links removes no access: before #473, no runtime path reads them. The r
 | Test | Asserts |
 |---|---|
 | `TestPrincipalKindMigrationClassifiesExistingRowsAsHuman` | Grants and sessions seeded at `057`, including a principal whose text is a UUID, are `human` after `058`. Grant content, `granted_permission_sets`, `valid_until` and session ciphertext are unchanged. |
-| `TestPrincipalKindAllowsSameTextHumanAndAgentRows` | A human row and an agent row with the same principal and agent (grants) or service (sessions) coexist. A second row of the same kind violates uniqueness. |
+| `TestPrincipalKindAllowsSameTextHumanAndAgentRows` | A human row and an agent row with the same principal and agent (grants) or service (sessions) coexist. A second row of the same kind violates uniqueness. Agent fixtures name an existing owner. |
+| `TestAgentSessionOwnerIntegrity` | Agent session principals must be canonical existing-agent UUIDs; malformed/noncanonical/missing owners fail. Human UUID-looking principals need no Agent. Generated owner references cannot be overridden; deleting an owner cascades only its agent sessions, preserving same-text human sessions. |
 | `TestPrincipalKindRejectsAgentGrantForAnotherAgent` | `chk_user_grants_agent_self_grant` refuses `principal <> agent_id::text` for agent rows. An insert without a kind fails (no default). |
-| `TestPrincipalKindDownRefusesAgentRows` | Down fails with the guard message, and the schema stays at `058`. After the agent rows are deleted, down succeeds, and up–down–up repeats without data change. |
+| `TestPrincipalKindDownRefusesAgentRows` | Grant-only and session-only cases each fail with the guard message and leave version `058` unchanged. After the agent rows are deleted, down succeeds and up–down–up preserves human data, restoring exactly the old constraints/indexes. |
+| `TestPrincipalKindDownSerializesAgentGrantInsert` / `TestPrincipalKindDownSerializesAgentSessionInsert` | Synchronize two real connections for each table and each ordering: an insert held open before lock acquisition must commit before the guard, which then refuses down; once down holds both locks with an empty guard, a concurrent agent-kind insert cannot commit before DDL ends and then fails against the old schema. Assert no agent row is reclassified human, locks hold through column removal, and failure/timeout leaves the schema/data intact. Test helpers use SQL only in tests, not production hooks. |
 | `TestUserGrantVersionMigration` | Existing rows get version 1. Down and up repeat cleanly. |
 | `TestAgentServiceAccountLinksMigration` | A link to another service's account is refused. Deleting a linked account is refused (`23503`). Deleting the agent cascades. Down drops the table, and up recreates it. |

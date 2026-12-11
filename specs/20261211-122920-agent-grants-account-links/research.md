@@ -16,6 +16,8 @@ Each section records a decision, its rationale, and the alternatives considered.
 
 **Decision**: Add `principal_kind VARCHAR(16) NOT NULL` with `CHECK (principal_kind IN ('human','agent'))` to `user_grants` and `user_sessions`. The migration adds it with `DEFAULT 'human'`, which classifies every existing row, and then drops the default. The unique constraints become `(principal_kind, principal, agent_id)` and `(principal_kind, principal, service_id)`, and the principal indexes gain the kind as their first column. A second check, `principal_kind <> 'agent' OR principal = agent_id::text`, makes an agent-kind grant always a self-grant.
 
+For agent-kind sessions, a generated `principal_agent_id` UUID references `agents(id) ON DELETE CASCADE`, with a check that `principal = principal_agent_id::text`. This rejects missing or noncanonical owners and removes machine session fixtures with their owner, without adding an agent session API (review F4 alternative; Proposed under D1).
+
 In Go, a value type `id.PrincipalKind` (`human`, `agent`) lives next to `id.Principal`. `storage.UserGrant` and `storage.UserSession` gain `PrincipalKind`, and their `Validate` rejects an empty or unknown kind. An agent-kind grant whose principal is not its agent UUID's text is also rejected.
 
 **Rationale**: Without a default, every writer must state the kind. Inference from the principal text is impossible by construction (FR-016). The self-grant check rules out an agent-kind row that impersonates another agent.
@@ -24,13 +26,9 @@ In Go, a value type `id.PrincipalKind` (`human`, `agent`) lives next to `id.Prin
 
 ## R2. Which code paths select which kind (FR-016, SR-001, SR-002)
 
-**Decision**: Every existing method of `UserGrantRepository`, `UserSessionRepository`, `UserSessionRefreshRepository`, `UserSessionExpiryRepository` and `UserSessionHealthRepository` is documented and implemented as **human-kind only**. Its SQL adds `principal_kind = 'human'` to each `WHERE` and `ON CONFLICT` target, and its inserts write `'human'`. An adapter that receives an entity with another kind returns `ErrorKindValidation`. Exceptions, which count every kind because they protect deletion:
+**Decision**: Every method of `UserGrantRepository`, `UserSessionRepository`, `UserSessionRefreshRepository`, `UserSessionExpiryRepository` and `UserSessionHealthRepository` is **human-kind only**. SQL predicates select `principal_kind = 'human'`, inserts write `'human'`, and conflict targets include the kind. By-ID `Get`, `Update` and `Delete` also filter human: an agent row is indistinguishable from absence, using the existing not-found/idempotent-delete semantics. Wrong-kind entity input returns `ErrorKindValidation`. `DeleteByAgent` deletes human grants only; deleting the Agent itself cascades both kinds through its foreign key.
 
-| Query | Kind filter | Why |
-|---|---|---|
-| `UserSessionRepository.CountByService` (service deletion, issuer and audience changes) | none | Protects every session |
-| `thirdparty_provider.go` active-grant reference check (service deletion) | none | Protects every grant |
-| `UserGrantRepository.CountGrantsReferencingPermissionSet`, `CountActiveGrantsReferencingCapability`, permission-set deletion count | none | An agent grant must also block deletion of what it references |
+Move `CountByService` out of `UserSessionRepository` and `CountGrantsReferencingPermissionSet` / `CountActiveGrantsReferencingCapability` out of `UserGrantRepository` into `ports.OwnershipReferenceCounter` (three methods). This separate port counts every kind for deletion/issuer/audience protection. Wire deletion callers to it rather than giving human repositories per-method kind exceptions. The existing permission-set deletion and `thirdparty_provider.go` active-grant reference SQL also remains all-kind; retain existing active/expired semantics.
 
 Agent-kind grants are reachable only through the new `ports.AgentGrantRepository` (R6). This feature adds no agent-kind session operation (FR-017). #473 adds one.
 
@@ -42,7 +40,22 @@ Refresh coalescing keys (`backgroundKey`, the `refreshGroup` key in `oauth2sessi
 
 ## R3. Same-text collisions in human side effects (FR-016, Story 4)
 
-**Decision**: Deleting a self-grant calls none of the human revocation side effects. Human revocation (`consent.Service.revokeRefreshSessions`, `RefreshTokenSessionRepository.RevokeByPrincipalAndAgent`) is keyed by `(principal, agent_id)` without a kind. For a self-grant, those values are `(agent UUID, agent UUID)`, so the call would revoke the refresh tokens of a human whose principal text is that UUID. The self-grant delete does not emit `consent.grant.revoked`, the owner-visible ledger event, for the same reason. Refresh-token sessions, authorization codes and tool approvals stay human-only and need no kind column: only human consent creates them.
+**Decision**: Deleting a self-grant calls none of the human revocation side effects. Human revocation (`consent.Service.revokeRefreshSessions`, `RefreshTokenSessionRepository.RevokeByPrincipalAndAgent`) is keyed by `(principal, agent_id)` without a kind. For a self-grant, those values are `(agent UUID, agent UUID)`, so the call would revoke the refresh tokens of a human whose principal text is that UUID. The self-grant delete does not emit `consent.grant.revoked`, the owner-visible ledger event, for the same reason. Refresh-token sessions, authorization codes and tool approvals stay human-only. The complete principal-keyed state inventory is:
+
+| Store or cache | Kind treatment and reason |
+|---|---|
+| `user_grants`, `user_sessions`; locked refresh and foreground/background refresh coalescing | Kind-qualified by R1/R2; agent sessions are fixtures only until #473. |
+| `refresh_token_sessions` / `RefreshTokenSessionRepository` | Kind-less, human-only local OAuth2 issuance/rotation/revocation. Self-grant operations never call it. |
+| `authorization_codes` / `AuthorizationCodeRepository`; sealed authorization continuations | Kind-less, human-only browser consent/local OAuth2 flows; the administrative resource issues none. |
+| `tool_approvals` / CRUD, query, sync and rate-limit ports | Kind-less, human-only approval authentication; detected agent subjects stay rejected. |
+| Approval rate-limiter `(principal, agent)` buckets and sync pair grouping/broadcasts | Kind-less, human-only consumers of tool approvals, never invoked by self-grant CRUD. |
+| `domain_events` / principal-filtered ledger reads | Kind-less owner visibility means human. Self-grant events do not enter this ledger; operational audit `actor` is the human administrator, not the agent owner. |
+| ExtProc approval cache pair keys and principal-filtered snapshot ordering | Kind-less human approvals only; no agent approval identity is emitted. |
+| ExtProc permit/result caches and exchange-result identity binding | Human-only runtime results; this feature never resolves an agent grant, emits an agent permit or populates these caches with an agent owner. |
+| Request principal/profile context | Human authentication data, not a persisted owner cache. The admin target UUID never replaces the operator principal. |
+| Capability, permission-set, service and key resolver caches | Keyed by object IDs/URIs, not an owner principal; kind is not applicable. |
+
+Before #473 lets an agent own any currently human-only store, continuation, side effect or cache entry above, it must add a kind discriminator end to end (persistence, lookup, mutation, revocation, key and wire identity as applicable), or explicitly keep that facility unavailable to agents. Merely avoiding one call is not a permanent kind-isolation design.
 
 **Rationale**: Scenario 4.1 requires that a self-grant delete leaves the same-text human's state unchanged. A test asserts this on refresh-token sessions.
 
@@ -53,8 +66,8 @@ Refresh coalescing keys (`backgroundKey`, the `refreshGroup` key in `oauth2sessi
 - `ports.AgentGrantRepository` (R6);
 - `ports.AgentRepository`, read under the lock for the agent's declarations and links;
 - the storage-backed permission-set lookup that `consent.Service.WithWriteLock` already receives;
-- `capability.Resolver`;
-- a narrow `consent.ServiceAccountReader` (`Get(serviceID, accountID)`), which `ports.ServiceAccountRepository` satisfies;
+- a **storage-backed** `capability.Resolver`, wired to `b.storage.Capabilities()` (`CapabilityRepository.GetByIDs`), not the cached `capability.Service`; every locked validation uses `capability.Resolve` on this reader and rejects missing definitions;
+- `ports.ServiceAccountCeilingReader.GetCeilings(ctx, links)`, which reads all linked account IDs, service IDs, kinds and ceilings in **one SELECT/database statement snapshot**, with no credential columns; missing/mismatched rows fail closed;
 - `ports.CapabilityModelWriteLock`, the clock and the logger.
 
 It is a separate service in the existing `consent` package, not a new `domain/X/`, because the spec places Agent Grant in the consent context and it stores the same record. The builder wires it (Principle XII).
@@ -66,7 +79,7 @@ It is a separate service in the existing `consent` package, not a new `domain/X/
 **Decision**: Add a pure rule `capability.AgentGrantSelection(agent, sets, defs, requested) ([]storage.GrantedPermissionSetEntry, error)` to `internal/domain/capability/rules.go`, the owner of capability rules under ADR `20261127-190555-capability-model` §5. Steps:
 
 1. Reject a requested set that the agent does not declare, or a duplicate set entry.
-2. For each requested capability, reject a duplicate or one outside `Effective(set, agentEntry)`.
+2. For each requested capability, reject a duplicate or one outside `EffectiveForAgent(agent, set, agentEntry, defs)`, the same eligibility used by human consent, including explicit service-requirement exclusions.
 3. Add every set whose agent entry is mandatory.
 4. In each granted set, add every effective capability whose effective requirement is mandatory.
 5. Reject a granted set with no capability, naming the set (FR-006).
@@ -74,10 +87,9 @@ It is a separate service in the existing `consent` package, not a new `domain/X/
 
 A typed `capability.SelectionError` carries the offending permission-set or capability UUID for the message.
 
-Two more pure functions serve the write-time checks:
+For each selected set, retain its granted `EffectiveForAgent` entries and feed them to existing `capability.ServiceView`; merge its service rows, upgrading a service to mandatory if any selected-set row is mandatory and deduplicating scopes. That derived view is the sole source of required links and the raw per-service scope union. An unselected optional set contributes nothing. Missing definitions fail before `ServiceView`, which otherwise skips them. Do not add `MandatoryServices` or `ScopesByService`.
 
-- `capability.MandatoryServices(entries, effectiveBySet, defs)`: the services that a granted capability needs when its effective requirement is mandatory.
-- `capability.ScopesByService(entries, defs)`: the per-service union of the granted capabilities' scopes. A capability granted through several sets counts once.
+**Scope authority (review F2, recommended alternative; Proposed in ADR1)**: FR-013 intentionally checks the **uncapped** scopes of selected capabilities against account ceilings. `servicescope.Cover` instead intersects with an agent's explicit required scopes and can report an empty intersection; using it here would silently weaken that feedback contract. Reuse `ServiceView` for the raw view rather than introducing a second union implementation. For example, selected scopes `[read, write]`, agent required scopes `[read]`, account ceiling `[read]` must fail this write, even though `Cover` could authorize `[read]`. #473 must use `servicescope.Cover` for runtime effective scopes and must not reuse this uncapped write-time projection as authorization. Required links come from mandatory capabilities within selected sets, not from a separate mandatory service-requirement flag.
 
 **Rationale**: One deterministic order makes a read-to-write round trip a no-op (FR-005, FR-007, Scenario 1.2). The rules are pure, so they get table-driven tests over every edge case in the spec.
 
@@ -86,15 +98,16 @@ Two more pure functions serve the write-time checks:
 **Decision**: Add `ports.AgentGrantRepository` with three methods. Every method selects `principal_kind = 'agent' AND principal = agent_id::text`.
 
 - `Get(ctx, agentID) (*storage.UserGrant, error)` returns `not_found` when the agent has no self-grant. It includes expired grants (FR-008).
-- `Save(ctx, grant, expectedVersion *int64) (created bool, err error)`:
-  - With no row, it inserts with version 1. An `expectedVersion` with no row is a conflict wrapping `ErrAgentGrantVersionMismatch`.
-  - With a row, it updates the selections, `valid_until` and `updated_at` and sets `version = version + 1`. An `expectedVersion` that differs from the stored version is the same conflict.
-  - A unique violation from a concurrent insert is retried once as an update.
-- `Delete(ctx, agentID, expectedVersion *int64) (*storage.UserGrant, error)` returns the deleted row, with the same version rule.
+- `Save(ctx, grant, expected *storage.GrantRevision) (created bool, err error)`:
+  - `GrantRevision` is `{GrantID id.GrantID, Version int64}`. Nil means **insert only if absent**, with a fresh GrantID and version 1. A concurrent insert returns conflict wrapping `ErrAgentGrantVersionMismatch`; the adapter never silently changes an insert into an update.
+  - Nonnil means update only the agent-kind row matching **both** ID and version atomically, retaining its ID and incrementing version. A missing row or mismatch returns the same sentinel. Success copies committed metadata to the entity.
+- `Delete(ctx, agentID, expected *storage.GrantRevision) (*storage.UserGrant, error)` returns the actual deleted row. A nonnil revision predicates ID and version atomically; nil is an unconditional single-statement delete. Absence is not-found for nil and version-mismatch for nonnil.
+
+The strong ETag is `"<grant UUID>:<version>"`, where the UUID is the persisted GrantID and the positive decimal version changes on each update. Deletion/recreation allocates a different GrantID, even for an identical body; a validator from any previous incarnation can never match. `storage.GrantRevision` is an internal value object, not another persisted column.
 
 `user_grants.version` (migration `059`) increments on every committed change of any row. The human `Create` upsert also sets `version = version + 1` on conflict, so the column means one thing for both kinds.
 
-**Rationale**: The service-account precedent: a strong ETag from a stored version (ADR `20261125-154231-service-accounts-stored-jwt` decision 7). The repository enforces the version inside the write statement, so a stale `If-Match` cannot win a race.
+**Rationale**: Follow the service-account stored-version/CAS precedent (`20261125-154231-service-accounts-stored-jwt` decision 7), adding GrantID to distinguish recreation at this stable per-agent resource URI. The repository enforces both ID and version inside the statement, so a stale `If-Match` cannot win a race.
 
 **Alternatives considered**: An ETag hashed from the representation was rejected: identical selections written twice would get the same ETag, so a lost update between two identical writes could not be detected, and the hash would depend on the encoding. An ETag from `updated_at` was rejected: two writes within the clock resolution would share it.
 
@@ -104,16 +117,16 @@ Two more pure functions serve the write-time checks:
 
 1. The handler checks body syntax and `If-Match` syntax (`400`), then resolves references (unknown `400`) and the agent (`404`).
 2. Under `CapabilityModelWriteLock`:
-   1. Read the agent with its links from storage, its declared permission sets from storage, and the definitions of every capability the sets offer (`capability.Resolve`).
+   1. Read the agent with its links and declared permission sets from storage. Read every capability definition the sets offer via `capability.Resolve` on the storage-backed resolver (R4), bypassing all TTL caches. Reject missing definitions. Obtain one snapshot of every linked account ceiling through `GetCeilings`; a missing/mismatched account fails validation.
    2. Validate `valid_until`, which must be after the current time when present (`400`).
    3. Compute the selection (R5; `400` names the set or capability).
-   4. Check mandatory links: every service in `MandatoryServices` must be linked (`400` names the first service in UUID order).
-   5. Check ceilings: for each linked service in `ScopesByService`, read the linked account and call `ServiceAccount.CeilingContains(scopes)`. A failure answers `400` and names the service. A linked account that no longer exists cannot occur, because of the `RESTRICT` key.
-   6. Load the stored self-grant. If its selection and `valid_until` equal the result, return `Unchanged` with the stored version. A matching `If-Match` is not required for a no-op. A stale one still answers `412`, because the request asserted a version.
-   7. Save with `expectedVersion` from `If-Match` (`412` on mismatch).
+   4. Check mandatory links from R5's selected-set `capability.ServiceView`: every mandatory service must be linked (`400` names the first service in UUID order).
+   5. For each linked service in that view, call `ServiceAccount.CeilingContains(scopes)` on its ceiling snapshot. A failure answers `400` and names the service. All ceilings come from the same statement snapshot, not per-account reads.
+   6. Load the stored self-grant. Compare any `If-Match` with both its GrantID and version; absence or mismatch answers `412`. If selection and `valid_until` equal the result, return `Unchanged` with the stored revision. A stale precondition never becomes a no-op success.
+   7. Always Save against the **revision just read**, or nil for insert-only absence, even without `If-Match`. On a revision/insert conflict, an explicit `If-Match` fails `412`. Without it, release the lock, re-read and repeat the entire check with fresh inputs, up to three attempts, following `20261125-154231-service-accounts-stored-jwt` decision 7. Exhaustion returns the existing precondition-failed envelope (`412`), never an unchecked save. No-op returns linearize at the stored-row read; a later delete is a subsequent operation.
 3. After commit, log the audit record and return `Created` (`201`) or `Replaced`/`Unchanged` (`200`).
 
-Validation precedes the version check, so an invalid request answers `400` even with a stale `If-Match`, as for service accounts. `Delete` checks the version in the statement (`412`), answers `404` without a self-grant, and does not take the lock: a delete cannot violate an invariant.
+Validation precedes the version check, so an invalid request answers `400` even with a stale `If-Match`, as for service accounts. `Delete` checks both incarnation and version in the statement (`412`), answers `404` without a self-grant when unconditional, and does not take the lock: a delete cannot violate an invariant.
 
 **Rationale**: It follows the spec's error statuses and the service-account conventions. Ceiling reads happen under the lock but are not serialized with service-account updates (R9).
 
@@ -128,13 +141,13 @@ Validation precedes the version check, so an invalid request answers `400` even 
 **Decision**:
 
 - Self-grant writes, like agent writes, run under the capability-model write lock (ADR `20261127-190555-capability-model` §3). Permission-set updates and capability-group updates already take it. Under the lock, declarations, sets, capability definitions and links are stable.
-- Service-account ceiling updates do not take the lock. A ceiling change that commits while a grant write is checking leaves the same state as committing it right after the write, and FR-015 permits that state. The check therefore sees a consistent combination at a single point in a serial order.
+- **Proposed (D2)**: Service-account ceiling updates do not take the lock. `ServiceAccountCeilingReader.GetCeilings` reads all relevant rows in one SELECT under PostgreSQL's statement snapshot, with no credential read. Together with stable locked definitions, that gives one coherent validation point: validation orders at that snapshot, and ceiling changes visible only afterward are permitted subsequent tightening under FR-015. This is not a claim of serializable grant/account commits or permanent validity. Independent per-account SELECTs are forbidden because they can accept a combination that never existed.
 - Links are rows in `agent_service_account_links` with a composite `RESTRICT` foreign key to `service_accounts(id, service_id)`. A concurrent account delete and link insert cannot both commit. The loser gets a foreign-key violation:
   - On link insert, the agent repository maps it to `ErrorKindValidation` (`400`: the account is not an account of that service).
   - On account delete, the service-account repository maps it to `ErrorKindConflict` wrapping `ports.ErrServiceAccountLinked`, which the domain service maps to `ErrServiceAccountBound` (`409`).
 - The domain check in `ServiceAccountService.Delete` stays, for the precise message, and now uses the link repository (`IsBound`).
 
-**Alternatives considered**: Taking the lock on service-account updates was rejected (ADR draft, Alternatives). A serializable transaction across agent, grant and account reads was rejected: the lock already gives the guarantee, and serialization retries would add a second mechanism.
+**Alternatives considered**: Taking the lock on service-account updates was rejected (ADR draft, Alternatives). A serializable transaction across agent, grant and account reads was rejected: the existing lock plus one statement snapshot provides the stated advisory check without a second serialization/retry mechanism. The lock-session-loss gap already accepted by `20261127-190555-capability-model` decision 3 remains; this feature does not claim to resolve #688.
 
 ## R10. Account links on the agent (FR-009–FR-011, API-002)
 
@@ -158,7 +171,7 @@ Validation precedes the version check, so an invalid request answers `400` even 
 - Responses render UUIDs. With `Prefer: reference-id=canonical`, they render canonical IDs where one exists, as other admin resources do.
 - Unknown members, a non-array `granted_permission_sets`, and duplicate sets or IDs answer `400`.
 - `valid_until` is RFC 3339. It is omitted in responses when absent, and `null` is accepted in requests as absent.
-- `If-Match` follows `ServiceAccountIfMatch`: a strong ETag. A weak or malformed value answers `400`. `If-Match` on an absent self-grant answers `412` (RFC 9110 §13.1.1). `GET` and `PUT` return `ETag`.
+- `If-Match` follows `ServiceAccountIfMatch`'s optional strong-precondition convention, but uses the incarnation-safe `"<grant UUID>:<version>"` validator from R6. A weak or malformed value answers `400`. `If-Match` on an absent self-grant answers `412` (RFC 9110 §13.1.1). `GET` and `PUT` return `ETag`.
 - The body limit is 64 KiB.
 
 **Rationale**: Reusing the existing reference convention is derived from the existing pattern, not a new decision. The read representation is exactly the write representation, so `GET` → `PUT` round trips (Scenario 1.2).
@@ -195,15 +208,15 @@ The migration integration tests cover up, down, re-up, the guard, and the preser
 
 **Decision**: New ADR draft [adrs/20261211-130600-agent-self-grants-and-service-account-links.md](adrs/20261211-130600-agent-self-grants-and-service-account-links.md), status Accepted. Merging the PR accepts it.
 
-- It supersedes in part decision 8 of ADR `20261125-154231-service-accounts-stored-jwt`: an agent link binds an account, not a grant.
-- It extends ADR `20261127-190555-capability-model` (grant identity, lock scope).
+- It supersedes in part decision 8 of ADR `20261125-154231-service-accounts-stored-jwt`: an agent links an account; the grant owns no link.
+- It extends ADR `20261127-190555-capability-model` (grant identity and lock scope), and supersedes decision 5 only for the new locked writer's storage-backed capability resolver. Existing cached runtime resolution is unchanged.
 - It leaves ADR `045-agent-subject-impersonation` decision 6 for #473.
 
 ## R17. E2E harness
 
 **Decision**: All scenarios run in the backend Ginkgo suite on the PostgreSQL clone (`bootstrap.NewAdminTestServer`, `NewEndUserTestServer`).
 
-- **New fixtures**: Journey 4 needs agent-kind session rows. No API creates them in this feature, so `tests/e2e/fixtures/sessions.go` gains a helper that inserts an agent-kind row through SQL into the test database. The helper is test-only and lives in `tests/`. Pre-upgrade human rows (Scenario 4.3) are seeded at migration version `057` with `bootstrap.NewPostgresFixtureAtVersion`, following `capability_model_upgrade_test.go`.
+- **New fixtures**: Journey 4 needs agent-kind session rows. No API creates them in this feature, so `tests/e2e/fixtures/sessions.go` gains a helper that inserts an agent-kind row through SQL into the test database with the canonical UUID of an existing Agent owner. The production generated-owner FK/check remains enabled; do not relax it in fixtures. Owner deletion/cascade tests preserve the same-text human session. The helper is test-only and lives in `tests/`. Pre-upgrade human rows (Scenario 4.3) are seeded at migration version `057` with `bootstrap.NewPostgresFixtureAtVersion`, following `capability_model_upgrade_test.go`.
 - **Containers**: No container beyond embedded PostgreSQL is needed, so the suite is not `Label("docker")`.
 
 ## Deferred findings (not tasks of this feature)

@@ -22,6 +22,15 @@
 - Requirement change (Domain Events): Self-grant audit records are post-commit audit records with string event identifiers. They are not typed domain events of the owner-visible ledger, and they carry no `principal` attribute.
   - Reason: The self-grant's principal is the agent UUID's text. A ledger row or `principal` attribute would attribute the record to a human whose principal has the same text, which FR-016 and SR-001 forbid. The details are in [contracts/observability.md](contracts/observability.md).
 
+### Remediation 2026-12-11
+
+- Requirement change (FR-007, I1): A strong validator identifies both the grant incarnation and its version; delete/recreate never reuses a validator. Reason: a stale administrator must not mutate a different grant. Scenario 1.4 and Journey 1 include the recreated-grant case. Proposed API detail A1.
+- Requirement clarification (FR-004, review F1): Eligibility includes the same service-requirement filter as human consent. Reason: self-grants must not select capabilities human consent considers outside the agent's allowed services. An omitted service-requirement list preserves the existing unrestricted behavior.
+- Requirement clarification (FR-013, review F2): Write-time ceiling feedback uses the raw granted-capability scope union, even if an agent's required scopes would cap runtime access. Reason: retain the issue's whole-capability ceiling check; runtime `servicescope.Cover` remains authoritative in #473. This is an explicit distinction, not a second runtime coverage rule (Proposed under ADR1).
+- Requirement clarification (DB-003, I2/U1): Current definitions bypass caches under write coordination, and all linked ceilings are checked from one shared snapshot; later tightening remains permitted. Reason: sequential independent reads could validate a combination that never existed. Proposed concurrency decision D2.
+- Requirement change (DB-002, review F4 alternative): An agent-kind session must reference an existing owning Agent by its canonical UUID principal and cascade on owner deletion. Reason: permit production-schema isolation fixtures without ownerless machine state; no machine-session writer is enabled. Proposed schema decision D1.
+- Terminology clarification (review F7): Agent Grant is the canonical term; self-grant names its admin resource. Principal Kind is stored owner identity, not impersonation Subject Category or Service Account Kind. Reason: prevent routing/authentication classification from being confused with storage ownership.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Each numbered acceptance scenario is a separate future E2E scenario with a 1:1 mapping in `tests/e2e/`. These journeys finish at administrator-visible grant, agent, or isolation outcomes; successful machine token exchange belongs to #473.
@@ -39,7 +48,7 @@ An administrator grants an agent access using the same permission sets and capab
 1. **Given** an agent declaring a mandatory set with a mandatory capability and an optional set with mandatory and optional capabilities, and links covering their services, **When** an administrator requests the optional set and one optional capability, **Then** the stored grant includes the mandatory set, its mandatory capability, and the selected optional set with both its mandatory capability and the requested capability.
 2. **Given** an agent with a valid self-grant, **When** an administrator reads it and sends the body unchanged as a replacement, **Then** the grant retains exactly the same explicit capability selections and validity; explicitly requesting already-mandatory entries does not duplicate or expand them.
 3. **Given** an agent restricting a declared set to a subset of its capabilities, **When** an administrator requests an undeclared set or a capability outside that effective subset, **Then** the write is refused and the previous grant remains unchanged.
-4. **Given** a self-grant and its strong ETag, **When** one administrator changes the grant and another attempts replacement or deletion with the earlier ETag, **Then** both stale operations fail without changing the new grant; a replacement or deletion without `If-Match` is allowed under last-writer-wins semantics.
+4. **Given** a self-grant and its strong ETag, **When** one administrator changes the grant and another attempts replacement or deletion with the earlier ETag, **Then** both stale operations fail without changing the new grant; after deletion and recreation, the previous incarnation's ETag also fails on both replacement and deletion, even when the new grant has identical contents and a version starting at 1. A replacement or deletion without `If-Match` is allowed under last-writer-wins semantics.
 5. **Given** an agent with no grant, **When** an administrator creates a time-limited grant, reads it after its validity ends, and deletes it, **Then** the stored expiry remains inspectable until deletion and the grant is absent afterward; creating a grant without `valid_until` instead establishes indefinite validity.
 6. **Given** a human caller without administrator access, **When** they attempt to create, read, replace, or delete an agent's self-grant through the user-facing server or the protected admin entry point, **Then** no operation exposes or modifies the self-grant.
 7. **Given** a mandatory permission set with only optional effective capabilities, **When** an administrator writes a grant selecting none of them, **Then** the entire write fails with a validation error identifying that set and leaves any previous grant unchanged; explicitly selecting one eligible capability permits an otherwise-valid write containing that ID only for that set.
@@ -95,9 +104,9 @@ A human whose principal happens to be the text of an agent UUID keeps their own 
 ### Edge Cases
 
 - Mandatory means mandatory within each granted set; an unselected optional set does not cause a missing-link failure solely because that set contains mandatory capabilities.
-- If an agent entry omits its capability list, use every capability of that set as the effective eligible list, applying the existing mandatory-tightening rules. The saved grant still holds explicit IDs, never a live “all capabilities” marker.
+- If an agent entry omits its capability list, start with every capability of that set, apply existing mandatory-tightening rules and the human-consent service-requirement filter. With explicit service requirements, a capability needing any service outside them is ineligible; without service requirements no such filter applies. The saved grant still holds explicit IDs, never a live “all capabilities” marker.
 - A capability needing several services requires links for all of them when it is mandatory in a granted set. Optional capabilities may reference unlinked services; ceiling checks still apply to every service that is linked.
-- The same capability granted through several sets contributes its scopes once to the per-service union; a larger ceiling does not add capabilities to the grant.
+- The same capability granted through several sets contributes its scopes once to the per-service union; a larger ceiling does not add capabilities to the grant. For write feedback, selected scopes `[read, write]` still require an account ceiling covering both even when agent required scopes would cap runtime access to `[read]`.
 - A scope-less service has an empty required scope set, so containment is vacuous, but a mandatory capability still requires an explicit link to it.
 - Flat scopes containing a colon remain literal strings. A spelling such as `issues:write` does not itself select an ordered permission grammar.
 - Unknown references, duplicate selections, invalid UUIDs, malformed/weak ETags, and expiry values that are not valid future timestamps are validation failures, with no partial mutation. An expired grant remains administratively readable and deletable, but replaying its past expiry is not a valid new grant write.
@@ -201,7 +210,7 @@ Content-Type: application/json
 HTTP/1.1 201 Created
 Location: /api/agents/550e8400-e29b-41d4-a716-446655440000/self-grant
 Content-Type: application/json
-ETag: "1"
+ETag: "aa0e8400-e29b-41d4-a716-446655440030:1"
 
 {
   "granted_permission_sets": [
@@ -227,7 +236,7 @@ X-Remote-User: morgan@example.com
 
 HTTP/1.1 200 OK
 Content-Type: application/json
-ETag: "1"
+ETag: "aa0e8400-e29b-41d4-a716-446655440030:1"
 
 {
   "granted_permission_sets": [
@@ -238,7 +247,7 @@ ETag: "1"
 }
 ```
 
-Sending this body back with `If-Match: "1"` is accepted without requiring the administrator to strip mandatory entries. A later replacement choosing only Reader returns `200 OK`, a representation containing Reader/Read only, and a different strong ETag, shown as `"2"`.
+Sending this body back with `If-Match: "aa0e8400-e29b-41d4-a716-446655440030:1"` is accepted without requiring the administrator to strip mandatory entries. A later replacement choosing only Reader returns `200 OK`, a representation containing Reader/Read only, and a different strong ETag, shown as `"aa0e8400-e29b-41d4-a716-446655440030:2"`.
 
 **Step 4 — 09:03: another administrator tries a stale deletion, then Morgan revokes the grant.**
 
@@ -246,7 +255,7 @@ Sending this body back with `If-Match: "1"` is accepted without requiring the ad
 DELETE /api/agents/550e8400-e29b-41d4-a716-446655440000/self-grant HTTP/1.1
 Host: admin.broker.example.com
 X-Remote-User: morgan@example.com
-If-Match: "1"
+If-Match: "aa0e8400-e29b-41d4-a716-446655440030:1"
 
 HTTP/1.1 412 Precondition Failed
 Content-Type: application/json
@@ -258,10 +267,12 @@ Content-Type: application/json
 DELETE /api/agents/550e8400-e29b-41d4-a716-446655440000/self-grant HTTP/1.1
 Host: admin.broker.example.com
 X-Remote-User: morgan@example.com
-If-Match: "2"
+If-Match: "aa0e8400-e29b-41d4-a716-446655440030:2"
 
 HTTP/1.1 204 No Content
 ```
+
+**Recreation check — another administrator recreates the deleted grant.** The same valid body returns `201` and a new strong ETag, for example `"bb0e8400-e29b-41d4-a716-446655440031:1"`. Both PUT and DELETE carrying `If-Match: "aa0e8400-e29b-41d4-a716-446655440030:2"` now return `412` and leave this new grant unchanged. Morgan deletes the new grant with its new ETag before continuing.
 
 **Step 5 — Morgan attempts account deletion.** It still returns `409 conflict` because the link is on the agent, not the deleted grant. Morgan replaces the agent definition from step 1 with `service_account_links: {}`, then deletes the now-unreferenced account.
 
@@ -350,7 +361,7 @@ Content-Type: application/json
 HTTP/1.1 201 Created
 Location: /api/agents/550e8400-e29b-41d4-a716-446655440000/self-grant
 Content-Type: application/json
-ETag: "1"
+ETag: "aa0e8400-e29b-41d4-a716-446655440030:1"
 
 {
   "granted_permission_sets": [
@@ -390,16 +401,16 @@ ETag: "1"
 - **FR-001**: Administrators MUST be able to create or replace, read, and delete exactly one self-grant per agent. Only the admin access boundary exposes these operations; agent grants never appear in end-user grant listings or consent results.
 - **FR-002**: The self-grant's principal MUST be the target agent's UUID with explicit principal kind `agent`; callers MUST NOT be able to choose another principal or kind through this endpoint. Agent Grant is a distinct domain entity in the consent context, persisted as a `UserGrant` record, not a second unrelated grant store.
 - **FR-003**: A write MUST accept optional permission-set and capability selections and optional `valid_until`, then add every mandatory agent permission set and every mandatory effective capability within each granted set. Explicitly naming mandatory entries MUST have no additional effect. Unselected optional sets MUST stay ungranted.
-- **FR-004**: A write MUST reject a permission set the agent does not declare or a capability outside that set's effective agent entry. Effective eligibility and mandatory-tightening MUST follow the existing capability model, including the omission-means-all declaration rule.
+- **FR-004**: A write MUST reject a permission set the agent does not declare or a capability outside that set's effective agent entry. Effective eligibility and mandatory-tightening MUST follow the existing capability model, including the omission-means-all declaration rule and the same explicit service-requirement exclusions as human consent.
 - **FR-005**: Every successful grant write MUST resolve and store explicit capability IDs per granted permission set. Reads MUST expose the entire saved selection, including automatically added entries, in a body that can be resubmitted as a replacement while still valid against current definitions. Future edits MUST NOT automatically add capability IDs to an existing grant.
 - **FR-006**: After FR-003's mandatory filling, every granted permission set MUST contain at least one effective capability ID. If a mandatory set has no mandatory effective capabilities, the administrator MUST explicitly select at least one eligible capability from it; otherwise the entire write MUST fail with `400`, identify that set, and leave the previous grant unchanged. The same validation MUST apply to an explicitly selected optional set whose resulting selection is empty. Omitting an optional set leaves it ungranted. The broker MUST NOT store empty granted-set entries or automatically choose optional capabilities.
-- **FR-007**: Grants MUST carry strong ETags. `If-Match` MUST be optional for replacement and deletion, reject a stale value with `412` without mutation, and permit last-writer-wins operations when absent, following the existing service-account concurrency convention. Effective no-op replacements MUST preserve the stored version.
+- **FR-007**: Grants MUST carry strong ETags distinguishing both incarnation and version; a deleted/recreated grant MUST NOT reuse an earlier validator. `If-Match` MUST be optional for replacement and deletion, reject a stale value with `412` without mutation, and permit last-writer-wins operations when absent, following the existing service-account concurrency convention. Effective no-op replacements MUST preserve the stored version.
 - **FR-008**: A provided `valid_until` MUST be a future timestamp; absent or null means no expiry. Read MUST retain an expired grant's saved selection and expiry for administrator inspection until deletion or replacement. Expiry MUST never turn an agent grant into human consent.
 - **FR-009**: Agent creation, replacement, and External ID reconciliation MUST support the service-to-service-account map as part of the agent definition, with at most one explicit account UUID per service. Agent reads MUST expose that map. An absent map in a desired definition means no links; `{}` clears links. Existing reconciliation identity and unchanged-replay guarantees MUST include this field.
 - **FR-010**: A link MUST name an existing account belonging to the named service, by stable account UUID, never its renamable canonical name. No default, single-account fallback, or account creation is allowed. Valid link changes/removals MUST NOT be rejected solely because they invalidate a saved grant.
 - **FR-011**: Account deletion MUST fail with `409` while any agent links to it, independently of grant existence or validity. Removing all links permits deletion under the account's existing rules. Renaming an account MUST NOT break links.
 - **FR-012**: On each grant write, a mandatory capability within any granted set MUST have links for every service it needs. Missing links MUST reject the entire write and identify the affected service. Unlinked services needed only by optional granted capabilities MUST NOT block the write or gain implicit links.
-- **FR-013**: For every linked service, the union of scopes needed there by the granted capabilities MUST be within the linked account's ceiling. A failed containment check MUST reject the whole write and identify the service, leaving the previous grant unchanged.
+- **FR-013**: For every linked service, the raw union of scopes needed there by the granted capabilities MUST be within the linked account's ceiling, without first capping that union by the agent's required scopes. A failed containment check MUST reject the whole write and identify the service, leaving the previous grant unchanged.
 - **FR-014**: Containment MUST use the account kind's scope grammar. All currently supported stored-JWT scopes use literal set containment, with no provider hierarchy or prefix inference. Ordered `permission:level` containment belongs only to a kind that defines that grammar; #476 supplies that kind, including `write` containing `read`. This feature MUST NOT enable GitHub accounts or reinterpret colon-containing flat scopes as ordered permissions.
 - **FR-015**: Valid agent declaration changes, valid link changes/removals, ceiling reductions, and otherwise-permitted capability scope changes MUST remain possible even if an existing grant becomes stale or exceeds the ceiling. Grant reads MUST retain saved selections, and rewrites MUST revalidate against current definitions. Copy-on-write fixes capability membership, not immutable snapshots of each capability's service scopes.
 - **FR-016**: Principal kind (`human` or `agent`) MUST be persisted and included in grant and session identity, uniqueness, all lookups, mutations, locks, and cache/coalescing keys that distinguish owners. Existing records MUST migrate as human. Kind MUST NEVER be inferred from principal text; human-facing operations MUST select human-kind state explicitly.
@@ -474,8 +485,8 @@ The implementation must add Agent Grant, Account Link, and kind-qualified princi
 ### Database Requirements *(if applicable)*
 
 - **DB-001**: Persist agent grants in the existing grant records with explicit granted capability IDs. Persist account links with the agent definition, not on grants. A saved grant must not represent a dynamic “all capabilities” selection.
-- **DB-002**: Add explicit principal kind to grant/session identity and every affected uniqueness and lookup constraint; migrate all existing grants and sessions to human-kind without reclassification or loss of their existing content.
-- **DB-003**: Maintain referential integrity for service-account links and account-deletion protection under concurrent requests. Grant write validation must use a consistent current view of declarations, capabilities, links, and ceilings, following the existing capability-write coordination rules.
+- **DB-002**: Add explicit principal kind to grant/session identity and every affected uniqueness and lookup constraint; migrate all existing grants and sessions to human-kind without reclassification or loss of their existing content. Agent-kind sessions MUST reference an existing owning Agent by canonical UUID principal and cascade on owner deletion; same-text human sessions MUST remain independent.
+- **DB-003**: Maintain referential integrity for service-account links and account-deletion protection under concurrent requests. Grant write validation must use cache-bypassing current declarations/capabilities/links under existing capability-write coordination and one shared database snapshot of all relevant ceilings. Tightening after that validation snapshot remains permitted; the check is not a permanent validity or serializable-commit guarantee.
 - **DB-004**: Use atomic, numbered up/down production migrations and PostgreSQL integration tests for migration/repository behavior. Any rollback unable to preserve identity separation or explicit capability selections must fail rather than merge distinct identities or broaden access. Detailed schema design belongs to planning.
 
 ### Security Requirements *(mandatory for security-critical features)*
@@ -488,7 +499,7 @@ The implementation must add Agent Grant, Account Link, and kind-qualified princi
 
 ### Key Entities *(include if feature involves data)*
 
-Agent Grant answers “which capabilities has this agent been granted for itself?” Account Link answers “which account does this agent use at this service?” Principal Kind separates human and agent namespaces even when their principal strings are identical. These concepts extend, rather than replace, the existing Agent, Permission Set, Capability, UserGrant, UserSession, and Service Account models.
+**Agent Grant** is the canonical consent-context term answering “which capabilities has this agent been granted for itself?” **Self-grant** is its admin-resource alias. **Account Link** answers “which account does this agent use at this service?”; use link, not binding, for this relationship (existing binding-checker API names remain compatibility names). **Principal** is the owner identifier interpreted with **Principal Kind**, which separates human and agent namespaces even for identical strings; request authentication still supplies the human/operator principal. Principal Kind is not **Subject Category**, the impersonation classifier, nor **Service Account Kind**, the credential-behavior discriminator. **UserGrant** is the shared persisted delegation record, human or agent kind; human consent is its human-kind form. **UserSession** is kind-qualified stored third-party state; only human sessions have production writers in this feature. These concepts extend Agent, Permission Set, Capability and Service Account, not their authentication or credential semantics.
 
 ## Success Criteria *(mandatory)*
 

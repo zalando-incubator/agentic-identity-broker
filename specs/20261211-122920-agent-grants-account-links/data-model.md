@@ -13,6 +13,7 @@
 
 - `Validate()` rejects any other value, including the empty string. There is no zero-value default and no parsing from a principal string.
 - A string-backed value type, not an entity ID. It is documented in `internal/domain/id/AGENTS.md` beside `Principal`.
+- **Principal** is the `id.Principal` owner identifier, interpreted only with its Principal Kind for stored ownership; the HTTP request principal still identifies the authenticated human/operator. **Principal Kind** is a persisted owner namespace, not the impersonation **Subject Category** classifier (which does not infer a storage owner) or a **Service Account Kind** (which selects credential behavior).
 
 ### Kind-qualified principal
 
@@ -24,7 +25,7 @@ A pair `(service_id, service_account_id)` owned by an agent. It is a reference t
 
 ### Strong grant version
 
-An `int64` ≥ 1 stored in `user_grants.version`. The ETag is `"<version>"`.
+An `int64` ≥ 1 stored in `user_grants.version`. The strong ETag is `"<grant UUID>:<version>"`. Internal value object `storage.GrantRevision` has `GrantID id.GrantID` (required, nonzero) and `Version int64` (≥ 1). The pair distinguishes incarnations after delete/recreate. A new row always receives a fresh GrantID.
 
 ## Entities
 
@@ -45,7 +46,7 @@ Uniqueness: one row per `(PrincipalKind, Principal, AgentID)`. A human and an ag
 
 ### Agent Grant (consent context; persisted as an agent-kind UserGrant)
 
-Not a separate table. It is a `UserGrant` with `PrincipalKind = agent` and `Principal = AgentID.String()`, reached only through `ports.AgentGrantRepository` and `consent.AgentGrantService`. It owns its explicit granted-set selections, holds no account link and references no credential.
+**Agent Grant** is the canonical domain term; **self-grant** is its administrative resource alias, not a second entity. **UserGrant** is the shared persisted delegation record, human or agent kind; human consent uses only its human-kind form. Not a separate table. An Agent Grant is a `UserGrant` with `PrincipalKind = agent` and `Principal = AgentID.String()`, reached only through `ports.AgentGrantRepository` and `consent.AgentGrantService`. It owns its explicit granted-set selections, holds no account link and references no credential.
 
 Read model `consent.AgentGrantView`:
 
@@ -56,8 +57,10 @@ The handler renders `granted_permission_sets` and `valid_until`.
 
 ### UserSession (changed, `internal/domain/storage/user_session.go`)
 
-- **New field**: `PrincipalKind id.PrincipalKind` (required).
+- **New field**: `PrincipalKind id.PrincipalKind` (required, `human` or `agent`).
+- **Existing identity fields**: `Principal id.Principal` (required, at most 200 characters) and `ServiceID id.ServiceID` (required, nonzero, references its service). For agent kind, `Principal` must be the canonical UUID text of an existing Agent; human principal text is never reclassified.
 - **Uniqueness**: one row per `(PrincipalKind, Principal, ServiceID)`.
+- **Owner integrity (Proposed, D1)**: database-only generated `user_sessions.principal_agent_id UUID` is `CASE WHEN principal_kind = 'agent' THEN principal::uuid END`. It references `agents(id) ON DELETE CASCADE`, has an index for cascade, and an agent-kind check requires `principal = principal_agent_id::text`. It is null for humans and never an input or a Go entity field. This feature adds no machine-session writer; test SQL seeds valid owners. `UserSession.Validate` checks canonical agent UUID form; the foreign key enforces existence.
 - **Encryption**: the AAD stays `service_id` only (ADR `008-encryption-context-optimization`). The kind is not part of the AAD, because the row identity, not the ciphertext, separates owners.
 
 ### Agent (changed, `internal/domain/storage/agent.go`)
@@ -71,7 +74,7 @@ The handler renders `granted_permission_sets` and `valid_until`.
 - **New method**: `CeilingContains(required []string) []string` returns the required scopes that the ceiling does not contain, under the grammar of `Kind`:
   - `jwt_bearer` uses literal set containment.
   - Any other kind returns all required scopes, so it fails closed.
-- **Deletion**: refused while `agent_service_account_links` references the account (binding check, then the `RESTRICT` key).
+- **Deletion**: refused while `agent_service_account_links` references the account (link check, then the `RESTRICT` key; existing binding-checker API retained as a compatibility name).
 
 ## Relationships
 
@@ -95,6 +98,7 @@ erDiagram
         varchar principal_kind "human | agent"
         varchar principal
         uuid service_id FK
+        uuid principal_agent_id FK "generated; agent owner CASCADE"
     }
     agent_service_account_links {
         uuid agent_id PK
@@ -109,7 +113,7 @@ Full SQL and guard behavior are in [contracts/migrations-058-060.md](contracts/m
 
 | Migration | Change |
 |---|---|
-| `058_principal_kind` | Adds `principal_kind` to `user_grants` and `user_sessions`, sets existing rows to `human` and drops the default. Adds kind checks and the agent self-grant check, and rebuilds the unique constraints and principal indexes with the kind. Down migration refused while agent-kind rows exist. |
+| `058_principal_kind` | Adds `principal_kind` to `user_grants` and `user_sessions`, sets existing rows to `human` and drops the default. Adds kind checks and the agent self-grant check, and rebuilds the unique constraints and principal indexes with the kind. Adds the generated session-owner reference/check/index. Down locks both owner tables against writes before checking for agent-kind rows and refuses rollback if any exist; it holds those locks through restoring constraints and dropping kind/owner columns. |
 | `059_user_grant_version` | Adds `user_grants.version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1)`. |
 | `060_agent_service_account_links` | Adds `UNIQUE (id, service_id)` on `service_accounts` and creates `agent_service_account_links` with the primary key `(agent_id, service_id)`. The agent foreign key cascades, and the composite account foreign key is `RESTRICT`. Adds an index on `service_account_id`. |
 
@@ -119,11 +123,13 @@ The view `user_grant_included_services` is unchanged. Its readers join `user_gra
 
 | Port | Change |
 |---|---|
-| `AgentGrantRepository` (new) | `Get(ctx, agentID)`, `Save(ctx, grant, expectedVersion *int64) (created bool, err error)` and `Delete(ctx, agentID, expectedVersion *int64) (*storage.UserGrant, error)`. Agent kind only. The sentinel `ErrAgentGrantVersionMismatch` classifies conflicts. |
+| `AgentGrantRepository` (new) | `Get(ctx, agentID)`, `Save(ctx, grant, expected *storage.GrantRevision) (created bool, err error)` and `Delete(ctx, agentID, expected *storage.GrantRevision) (*storage.UserGrant, error)`. Agent kind only. Save nil is insert-only; nonnil Save/Delete atomically match both ID and version. Delete nil is unconditional and returns the actual erased row. `ErrAgentGrantVersionMismatch` classifies races/precondition conflicts (R6/R7). |
+| `ServiceAccountCeilingReader` (new) | `GetCeilings(ctx, links map[id.ServiceID]id.ServiceAccountID) ([]model.ServiceAccount, error)`: one SELECT/snapshot for all pairs, selecting only ID, ServiceID, Kind and Scopes; no credential columns. Caller verifies complete exact pair coverage before validation. PostgreSQL adapter in `service_account_repository.go`, factory accessor and Builder injection. |
+| `OwnershipReferenceCounter` (extracted) | `CountByService(ctx, serviceID)`, `CountGrantsReferencingPermissionSet(ctx, setID)`, `CountActiveGrantsReferencingCapability(ctx, capabilityID)` each return `(int, error)` and count all kinds, retaining current expiry semantics. Inject only into deletion/issuer/audience protection callers. |
 | `ServiceAccountLinkRepository` (new) | `IsBound(ctx, accountID) (bool, error)`: true while any agent links the account. It implements `thirdparty.ServiceAccountBindingChecker`. |
 | `AgentRepository` | All reads return `ServiceAccountLinks`. `Create` and `Update` replace the links in the agent's transaction. A foreign-key violation on a link is `ErrorKindValidation` wrapping `ErrServiceAccountLinkInvalid`. |
-| `UserGrantRepository` | Contract documented as human kind for every method except the deletion-protection counts. `Create` writes `human` and increments `version` on conflict. |
-| `UserSessionRepository`, `UserSessionRefreshRepository`, `UserSessionExpiryRepository`, `UserSessionHealthRepository` | Human kind only, except `CountByService`, which counts every kind. |
+| `UserGrantRepository` | Every remaining method is human-only after extracting protection counts. By-ID Get/Update/Delete filter human (agent ID behaves as absence under existing error/idempotency rules). Wrong-kind entity input fails validation. `Create` writes `human` and increments `version` on conflict. |
+| `UserSessionRepository`, `UserSessionRefreshRepository`, `UserSessionExpiryRepository`, `UserSessionHealthRepository` | Every remaining method is human-only after extracting CountByService, including by-ID access, mutations and locked callbacks. Agent rows behave as absence, not as human rows; wrong-kind input fails validation. |
 | `ServiceAccountRepository` | `Delete` maps a link foreign-key violation to `ErrorKindConflict` wrapping `ports.ErrServiceAccountLinked`. The domain maps it to `ErrServiceAccountBound`. |
 
 Each port stays within the constitution's limit of 5–7 methods.
@@ -133,7 +139,7 @@ Each port stays within the constitution's limit of 5–7 methods.
 | Service | Responsibility in this feature |
 |---|---|
 | `consent.AgentGrantService` (new) | Self-grant `Get`/`Replace`/`Delete`. Selection (R5), link and ceiling checks (R7, R8), no-op detection, version precondition and audit. Uses the capability-model write lock for `Replace`. |
-| `capability` rules (extended) | `AgentGrantSelection`, `MandatoryServices` and `ScopesByService` as pure functions. `SelectionError` is the typed error. |
+| `capability` rules (extended) | Pure `AgentGrantSelection` uses existing `EffectiveForAgent` and `ServiceView`, not new scope-union rules. `SelectionError` is the typed error. |
 | `agents.Service` (extended) | Validates links, includes them in create, update, reconcile and the unchanged comparison, and adds them to audit records. |
 | `thirdparty.ServiceAccountService` (wiring and message) | Receives the link repository as its binding checker. The text of `ErrServiceAccountBound` becomes "service account is linked by an agent". |
 | `consent.Service`, `oauth2session.Service`, token exchange, AuthZEN, impersonation | No behavior change. They write and read human-kind rows through the human-only ports. The refresh coalescing key includes the kind. |
@@ -142,10 +148,11 @@ Each port stays within the constitution's limit of 5–7 methods.
 
 | Rule | Owner | Callers |
 |---|---|---|
-| Effective capabilities and mandatory requirement | `capability.Effective` (unchanged) | `AgentGrantSelection`, consent, token exchange |
+| Effective capabilities and mandatory requirement | `capability.EffectiveForAgent` (using `Effective` plus service eligibility) | `AgentGrantSelection`, human consent |
 | Self-grant selection, mandatory filling, empty-entry rejection | `capability.AgentGrantSelection` | `consent.AgentGrantService` |
-| Services that need a link | `capability.MandatoryServices` | `consent.AgentGrantService` |
-| Per-service scope union | `capability.ScopesByService` | `consent.AgentGrantService` (#473 will reuse it) |
+| Services that need a link | Mandatory service rows of existing `capability.ServiceView`, evaluated only on selected-set granted effective entries | `consent.AgentGrantService` |
+| Uncapped per-service write-time scope union | `capability.ServiceView` over those entries; merge/deduplicate its rows (R5) | `consent.AgentGrantService` only; not runtime authorization |
+| Runtime effective scope coverage | `servicescope.Cover`, including agent required-scope caps (unchanged) | Existing human consumers and future #473; never substitute the uncapped write-time view |
 | Ceiling containment by kind | `model.ServiceAccount.CeilingContains` | `consent.AgentGrantService` |
 | Link ownership (account belongs to service) | `agents.Service` and the composite foreign key | Agent create, update and reconcile |
 
@@ -154,11 +161,11 @@ Each port stays within the constitution's limit of 5–7 methods.
 Self-grant (per agent):
 
 ```text
-absent --PUT valid--> stored(v1) --PUT changed--> stored(v+1)
-stored(v) --PUT identical--> stored(v)            (no write, 200, same ETag)
-stored(v) --DELETE--> absent
-stored(v) --valid_until passes--> stored(v), expired (readable and deletable; PUT must state a future or no expiry)
-any --PUT/DELETE If-Match != v--> unchanged (412)
+absent --PUT valid--> stored(id=A,v1) --PUT changed--> stored(A,v+1)
+stored(A,v) --PUT identical--> stored(A,v)        (no write, 200, same ETag)
+stored(A,v) --DELETE--> absent --PUT valid--> stored(id=B,v1), B != A
+stored(A,v) --valid_until passes--> stored(A,v), expired (readable and deletable; PUT must state a future or no expiry)
+any --PUT/DELETE If-Match != (id,v)--> unchanged (412, including old incarnation)
 any --agent deleted--> absent (cascade)
 ```
 
