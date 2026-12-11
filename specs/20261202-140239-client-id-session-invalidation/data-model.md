@@ -84,7 +84,7 @@ func ClientIdentitySuperseded(established *id.ClientID, sessionEpoch int64,
 
 Legacy sessions without an Established Client ID on a previously transitioned stored service are not
 superseded at release until an Admin client-ID change writes a history row (they continue to be
-refused at code exchange and refresh as today under ADR 041).
+refused at code exchange and refresh as today under `041-oauth2-client-secret-file-overrides`).
 
 PostgreSQL projection, used in the session column list and the usability predicates (`s` is
 `user_sessions`):
@@ -121,7 +121,7 @@ at epoch 1, or S1 on stored A before A→B at epoch 1), followed by B→A at epo
 
 S2 is US1.7. S1 after epoch 2 is US1.8. A pre-feature stored-service session whose Established Client
 ID already differed from `svc.client_id` at deployment receives `client_id_invalidated_at = now()` in
-migration `054` UP (§5), so it stays invalidated even if the client ID later changes to its value.
+migration `055` UP (§5), so it stays invalidated even if the client ID later changes to its value.
 
 ### Usability states
 
@@ -151,7 +151,7 @@ because the history is append-only and the new generation gets the current epoch
 
 ### Invariants
 
-1. A new session has a non-empty `UpstreamClientID` and the callback entity's epoch (FR-001).
+1. A new session established from a state token minted by this release has a non-empty `UpstreamClientID` and the callback entity's epoch (FR-001). During a rolling upgrade, a callback whose state token was minted by a previous release without `UpstreamClientID` creates a legacy session with nil `UpstreamClientID`, which the next client-ID change invalidates.
 2. `WithLockedSession` persists `ClientIDInvalidatedAt` and `ClientIdentityEpoch`. When the callback
    generation does not change, a stored non-null `ClientIDInvalidatedAt` is kept, and the epoch is
    not changed.
@@ -173,41 +173,49 @@ because the history is append-only and the new generation gets the current epoch
 
 ## 5. Persistence
 
-### Migration `054_client_identity_epoch` (atomic, Principle IX)
+### Migrations `054_client_identity_epoch` and `055_mark_mismatched_stored_sessions` (atomic, Principle IX)
 
-Re-check the next unused number before you create the files.
+Re-check the next unused numbers before you create the files. Following the `040`/`041` migration
+pattern (`migrations/040_add_oauth2_credential_source_and_client_identity.up.sql`), schema DDL runs
+in `054` with `SET LOCAL statement_timeout = '1s'` and `LOCK TABLE ... IN ACCESS EXCLUSIVE MODE NOWAIT`,
+and the marking table scan runs in `055` after `054` releases its exclusive locks. Rule (a) already
+treats pre-existing mismatched stored-service sessions as superseded until a later client-ID change,
+so splitting `054` and `055` leaves no exposure window.
+
+#### Migration `054_client_identity_epoch` (schema)
 
 **UP**
 
 ```sql
-ALTER TABLE thirdparty_oauth2_services
-  ADD COLUMN client_identity_epoch BIGINT NOT NULL DEFAULT 0;
+-- Keep table scans in 055, after this transaction releases its exclusive locks.
+SET LOCAL statement_timeout = '1s';
 
-CREATE TABLE service_client_identity_changes (
-  service_id UUID NOT NULL REFERENCES thirdparty_oauth2_services(id) ON DELETE CASCADE,
-  epoch      BIGINT NOT NULL CHECK (epoch > 0),
-  client_id  TEXT NOT NULL CHECK (client_id <> ''),
-  changed_at TIMESTAMPTZ NOT NULL,
-  PRIMARY KEY (service_id, epoch)
-);
+DO $migration$
+BEGIN
+    LOCK TABLE thirdparty_oauth2_services, user_sessions
+        IN ACCESS EXCLUSIVE MODE NOWAIT;
 
-ALTER TABLE user_sessions
-  ADD COLUMN client_identity_epoch BIGINT NULL,
-  ADD COLUMN client_id_invalidated_at TIMESTAMPTZ NULL;
+    ALTER TABLE thirdparty_oauth2_services
+      ADD COLUMN client_identity_epoch BIGINT NOT NULL DEFAULT 0;
 
-UPDATE user_sessions s
-SET client_id_invalidated_at = now()
-FROM thirdparty_oauth2_services svc
-WHERE svc.id = s.service_id
-  AND svc.credential_source = 'stored'
-  AND s.upstream_client_id IS NOT NULL
-  AND svc.client_id IS DISTINCT FROM s.upstream_client_id
-  AND s.client_id_invalidated_at IS NULL;
+    CREATE TABLE service_client_identity_changes (
+      service_id UUID NOT NULL REFERENCES thirdparty_oauth2_services(id) ON DELETE CASCADE,
+      epoch      BIGINT NOT NULL CHECK (epoch > 0),
+      client_id  TEXT NOT NULL CHECK (client_id <> ''),
+      changed_at TIMESTAMPTZ NOT NULL,
+      PRIMARY KEY (service_id, epoch)
+    );
+
+    ALTER TABLE user_sessions
+      ADD COLUMN client_identity_epoch BIGINT NULL,
+      ADD COLUMN client_id_invalidated_at TIMESTAMPTZ NULL;
+END
+$migration$;
 ```
 
-`ADD COLUMN ... DEFAULT 0` is metadata-only in PostgreSQL 11 and later. The `UPDATE` marks only
-pre-existing mismatched sessions on stored services so deployment-time invalidation is durable even
-if the client ID later changes to that value (FR-010). No client ID is inferred (DB-002).
+`ADD COLUMN ... DEFAULT 0` is metadata-only in PostgreSQL 11 and later. `NOWAIT` with a 1-second
+`statement_timeout` fails the migration hook immediately if a live refresh holds a conflicting lock
+instead of queueing an `ACCESS EXCLUSIVE` lock behind in-flight traffic (matching migration `040`).
 
 **DOWN**
 
@@ -221,7 +229,40 @@ ALTER TABLE user_sessions DROP COLUMN client_identity_epoch, DROP COLUMN client_
 ALTER TABLE thirdparty_oauth2_services DROP COLUMN client_identity_epoch;
 ```
 
-DOWN keeps rollback fail-closed (research §6). It is a bulk write. Run it in a maintenance window.
+`054` DOWN keeps rollback fail-closed (research §6). Writing `refresh_token_expires_at` on sessions
+without an observed provider rejection is a rollback-only deviation from
+`adrs/046-observed-refresh-token-rejection.md`, superseded in the new ADR; after DOWN, the previous
+binary reports `refresh_rejected` for these sessions. It is a bulk write. Run it in a maintenance
+window.
+
+#### Migration `055_mark_mismatched_stored_sessions` (durable deployment-time marking)
+
+**UP**
+
+```sql
+UPDATE user_sessions s
+SET client_id_invalidated_at = now()
+FROM thirdparty_oauth2_services svc
+WHERE svc.id = s.service_id
+  AND svc.credential_source = 'stored'
+  AND s.upstream_client_id IS NOT NULL
+  AND svc.client_id IS DISTINCT FROM s.upstream_client_id
+  AND s.client_id_invalidated_at IS NULL;
+```
+
+Runs after `054` releases its exclusive locks so live traffic is never queued behind the scan. It
+marks only pre-existing mismatched sessions on stored services so deployment-time invalidation is
+durable even if the client ID later changes to that value (FR-010). No client ID is inferred
+(DB-002). Re-running UP is idempotent.
+
+**DOWN**
+
+```sql
+-- Intentional no-op: keep client_id_invalidated_at intact so rollback stays fail-closed
+-- until migration 054 DOWN folds invalidations into refresh_token_expires_at.
+-- Re-applying 055 UP is idempotent.
+SELECT 1;
+```
 
 ### Adapter changes
 

@@ -46,7 +46,9 @@ No signature change. Contract text added to each interface:
 > A new row and an upsert replacement store the session's `ClientIdentityEpoch` and
 > `ClientIDInvalidatedAt`, which is `nil` for every new connection.
 
-## 3. `thirdparty.ThirdpartyOAuth2ProviderService.Update`
+## 3. `thirdparty.ThirdpartyOAuth2ProviderService` (`internal/domain/thirdparty/service.go`)
+
+### `Update`
 
 After every existing validation, CIMD derivation, key-readiness check, secret encryption, and the existing `expectedVersion == nil` fallback (`internal/domain/thirdparty/service.go`):
 
@@ -59,16 +61,28 @@ After every existing validation, CIMD derivation, key-readiness check, secret en
    Otherwise → `repo.Update(ctx, entity, expectedVersion)`.
 5. Error handling and audit records are unchanged.
 
+### `GetWithoutSecret`
+
+```go
+// GetWithoutSecret reads a service entity without decrypting its stored client secret.
+func (s *ThirdpartyOAuth2ProviderService) GetWithoutSecret(
+    ctx context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error)
+```
+
+- Calls `s.repo.Get(ctx, serviceID)` and enforces the same ID consistency guard as `GetForTokenAcquisition` (`entity == nil || entity.ID != serviceID` → `ErrProviderConfiguration`).
+- Never calls `decryptSecret`.
+- `OAuth2SessionService.providerService` already holds `*thirdparty.ThirdpartyOAuth2ProviderService`, so no consumer interface or builder wiring changes.
+
 ## 4. `oauth2session.OAuth2SessionService`
 
 | Member | Change |
 |---|---|
 | `initiateOAuth2Flow` | Seal `UpstreamClientID` for every service kind. |
-| `selectCredentials` | Compare the established identity for every kind at code exchange and refresh. Keep the ADR 041 legacy rule for a missing identity. |
+| `selectCredentials` | Compare the established identity for every kind at code exchange and refresh. Keep the `041-oauth2-client-secret-file-overrides` legacy rule for a missing identity (including an in-flight rolling-upgrade callback whose state token was minted by a previous release without `UpstreamClientID`, which creates a legacy session invalidated on the next client-ID change). |
 | `HandleCallback` / `createSession` | Record `ClientIdentityEpoch` from the entity used for the code exchange. A reconnect clears `ClientIDInvalidatedAt` with the new callback generation. |
-| `GetValidAccessTokenForService(ctx, principal, service *model.ThirdpartyOAuth2ProviderEntity) (*storage.UserSession, string, error)` | **New**. Applies [session-invalidation.md](session-invalidation.md) §2 before decryption, including the stale-flight re-read. |
-| `GetValidAccessToken(ctx, principal, serviceID)` | Reads the entity through `providerService.GetForTokenAcquisition` and delegates. Kept for `GetSessionWithValidToken`. Token exchange no longer calls it. |
-| `refreshLockedSession` | Returns early for an invalidated session: `nil` error for background and sweep triggers, `client_id_invalidated` otherwise. Persists `ClientIDInvalidatedAt` on `identity_mismatch` or `identity_missing` from refresh only when the comparison used a provider read taken after the session lock or the locked row's callback generation matches the refresh start. |
+| `GetValidAccessTokenForService(ctx, principal, service *model.ThirdpartyOAuth2ProviderEntity) (*storage.UserSession, string, error)` | **New**. Applies [session-invalidation.md](session-invalidation.md) §2 before decryption, including the flight-recipient `ClientIDInvalidated()` check and the stale-flight epoch re-read. |
+| `GetValidAccessToken(ctx, principal, serviceID)` | Reads the service via `providerService.GetWithoutSecret(ctx, serviceID)` (secret acquisition stays in the refresh path via `GetForTokenAcquisition`) and delegates to `GetValidAccessTokenForService`. Kept for `GetSessionWithValidToken` and `ServiceSessionSnapshot`, so an undecryptable stored client secret does not turn valid-token, missing, or invalidated session checks into `unverifiable_transient`. Token exchange no longer calls it. |
+| `refreshLockedSession` | Returns early for an invalidated session: `nil` error for background and sweep triggers, `client_id_invalidated` otherwise. On `identity_mismatch` or `identity_missing` from refresh, persists `ClientIDInvalidatedAt` only when the comparison used a provider read taken after the session lock or the locked row's callback generation matches the refresh start, keeps the `session.oauth2.credential_source_failed` (`operation=refresh`) log, and returns a `DetailClientIDInvalidated` error (joining `ErrClientIDInvalidated`, `ErrReauthenticationRequired`, and `ErrRefreshNotAvailable`) so forced refresh returns `409 refresh_unavailable` and background/sweep failure counters record `failure_detail="client_id_invalidated"`. |
 | `checkUnrefreshableSweepCandidate` | Skips an invalidated session. |
 | `ForceRefreshSession` | Returns `ErrClientIDInvalidated` joined with `ErrRefreshNotAvailable` (and `ErrReauthenticationRequired`) for an invalidated session (no provider request), so `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable`. |
 | `usabilityFromError` | Maps `DetailClientIDInvalidated` to `UsabilityUnusableDefinitive` so `ServiceSessionSnapshot` treats invalidated sessions as definitively unusable in authorization, impersonation, and consent detail. |

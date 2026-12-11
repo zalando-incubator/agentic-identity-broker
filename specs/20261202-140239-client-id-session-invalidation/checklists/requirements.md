@@ -31,12 +31,15 @@
 
 ## Notes
 
-- Session 2026-12-02 resolved both clarifications: an invalidated session stays unusable when
-  the client ID returns to its value (US1.8, FR-010), and ExtProc tokens cached before a change
-  run out within `cache.max_ttl` with no ExtProc change (FR-016). All items pass.
+- Session 2026-12-02 resolved all four clarifications: an invalidated session stays unusable when
+  the client ID returns to its value (US1.8, FR-010); ExtProc tokens cached before a change run out
+  within `cache.max_ttl` with no ExtProc change (FR-016); a filesystem session without a recorded
+  client ID is treated as a mismatch and invalidated at next use (FR-005, US2.5); and existing
+  audit logging is sufficient with no dedicated audit record or count (FR-015). All items pass.
 - HTTP exchanges, configuration keys, and API field names appear on purpose. Constitution
   Principle XIV requires them in the Concrete Example Journeys, and they match the existing
   OpenAPI contracts. The "Current behavior" paragraph cites source paths only as evidence.
 - Domain-model column names are marked illustrative. The plan selects the persistence design.
-- The feature amends accepted `adrs/041-oauth2-client-secret-file-overrides.md`. A new ADR must be
-  accepted in the same PR (Assumptions, Dependency — ADR).
+- The feature supersedes the affected parts of `adrs/041-oauth2-client-secret-file-overrides.md`
+  and `adrs/046-observed-refresh-token-rejection.md` without amending either ADR in place. A new
+  ADR must be accepted in the same PR (Assumptions, Dependency — ADR).

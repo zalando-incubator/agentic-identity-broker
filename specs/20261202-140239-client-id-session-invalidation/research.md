@@ -16,7 +16,7 @@ generation changes (`WithLockedSession` in `internal/adapters/storage/postgres/u
 
 **Decision**: Reuse `UpstreamClientID` as the **Established Client ID**. Seal it for every service
 kind (FR-001). Extend the existing initiation-to-exchange and session-to-refresh identity comparison
-in `selectCredentials` to every kind. Keep the ADR 041 legacy rule: a session with no recorded
+in `selectCredentials` to every kind. Keep the `041-oauth2-client-secret-file-overrides` legacy rule: a session with no recorded
 client ID stays usable on a stored service whose `credential_source_transitioned` marker is false
 and whose client ID has not changed since.
 
@@ -97,17 +97,17 @@ the update already takes, so it never waits for a session (§13).
 
 Legacy sessions without an Established Client ID on a previously transitioned stored service are not
 invalidated at release by a deployment rule; they continue to be refused at code exchange and refresh
-as today under ADR 041 until an Admin client-ID change writes a history row.
+as today under `041-oauth2-client-secret-file-overrides` until an Admin client-ID change writes a history row.
 
 A session is unusable when it is superseded **or** has a persisted `client_id_invalidated_at` from
-detection at use (§5) or migration `054` UP (§6).
+detection at use (§5) or migration `055` UP (§6).
 
 Rule (b) keeps US1.7 and US1.8 apart. A session on B (for example, established under a `filesystem`
 source before a `filesystem → stored` transition to B) has only a history row for B after its epoch,
 so it stays usable. A session on A survives no A→B→A sequence, because the B row lies after its epoch.
 **Session epoch**: A new session records the `client_identity_epoch` of the service entity that the
 callback used for the code exchange. That entity also supplied the client ID that the callback
-compared with the sealed one (ADR 041). If a change commits between that read and the session write,
+compared with the sealed one (`041-oauth2-client-secret-file-overrides`). If a change commits between that read and the session write,
 the session gets the older epoch and rule (a) or (b) supersedes it at once. That outcome is
 conservative and correct: its tokens came from the old client.
 
@@ -171,7 +171,11 @@ spec's edge case. A file watcher. Rejected by the spec.
 
 ## 6. Durable state and migration (FR-010, DB-001)
 
-**Decision**: Atomic migration `054_client_identity_epoch`:
+**Decision**: Two atomic migrations following the `040`/`041` lock-isolation pattern:
+`054_client_identity_epoch` (schema DDL only, under `SET LOCAL statement_timeout = '1s'` and
+`LOCK TABLE thirdparty_oauth2_services, user_sessions IN ACCESS EXCLUSIVE MODE NOWAIT`) and
+`055_mark_mismatched_stored_sessions` (the marking `UPDATE`, run after `054` releases its exclusive
+locks):
 
 | Object | Change |
 |---|---|
@@ -181,29 +185,35 @@ spec's edge case. A file watcher. Rejected by the spec.
 | `user_sessions.client_id_invalidated_at` | `TIMESTAMPTZ NULL`. Persisted invalidation from detection at use. Cleared only by a new callback generation. |
 
 No client-ID inference (DB-002). Existing services start at epoch 0 with no history. To keep
-deployment-time invalidation durable across a later revert (FR-010), migration `054` UP sets
+deployment-time invalidation durable across a later revert (FR-010), migration `055` UP sets
 `client_id_invalidated_at = now()` on pre-existing stored-service sessions whose `upstream_client_id`
-is non-null and already differs from `svc.client_id`. The history primary key serves rule (b). It
-needs no other index. The table grows by one row per effective client-ID change. The feature does
-not prune it.
+is non-null and already differs from `svc.client_id`. Splitting `054` and `055` avoids holding an
+`ACCESS EXCLUSIVE` lock across the `user_sessions` scan while live refreshes hold `FOR UPDATE` row
+locks; rule (a) already treats those sessions as superseded until a later client-ID change, so the
+split leaves no exposure window. The history primary key serves rule (b). It needs no other index.
+The table grows by one row per effective client-ID change. The feature does not prune it.
 
 **Deployment consequence**: Existing stored-service sessions whose Established Client ID already
-differs from the stored client ID have `client_id_invalidated_at` set by migration `054` and stop
+differs from the stored client ID have `client_id_invalidated_at` set by migration `055` and stop
 releasing tokens at deployment (today those sessions fail at refresh but still release a valid
 access token). This follows the feature's intent. The ADR and the release notes state it.
 
-**Rolling upgrade**: Migration `054` runs before pods roll. While old and new pods share the
-database, an Admin client-ID change served by an old pod increments no epoch and writes no history
-row, and old pods continue releasing old-client tokens. Operators must not change service client IDs
-until every pod runs the new release. The ADR, PR notes, and `charts/agentic-identity-broker/README.md`
-state this rollout rule.
-**DOWN**: In one transaction, copy the unusable state into `refresh_token_expires_at` where that
-column is null: `client_id_invalidated_at` when set, otherwise the time of the migration for a
-superseded session. Then drop the table and the three columns. The previous release treats such a
-session as a refresh rejection: it releases no token and sends no refresh. DOWN is a bulk write.
-Run it in a maintenance window. It does not delete sessions.
+**Rolling upgrade**: Migrations `054` and `055` run before pods roll. While old and new pods share
+the database, an Admin client-ID change served by an old pod increments no epoch and writes no
+history row, and old pods continue releasing old-client tokens. Operators must not change service
+client IDs until every pod runs the new release. The ADR, PR notes, and
+`charts/agentic-identity-broker/README.md` state this rollout rule.
 
-**Alternatives considered**: Reuse `refresh_token_expires_at` for the persisted part, as ADR 046 did.
+**DOWN**: `055` DOWN is an intentional no-op so rollback stays fail-closed while `054` is still
+applied (re-applying `055` UP is idempotent). `054` DOWN, in one transaction, copies the unusable
+state into `refresh_token_expires_at` where that column is null: `client_id_invalidated_at` when
+set, otherwise the time of the migration for a superseded session. Then it drops the table and the
+three columns. The previous release treats such a session as `refresh_rejected`: it releases no
+token and sends no refresh. Reusing `refresh_token_expires_at` for rollback only deviates from
+`adrs/046-observed-refresh-token-rejection.md` and is superseded in the new ADR. `054` DOWN is a
+bulk write. Run it in a maintenance window. It does not delete sessions.
+
+**Alternatives considered**: Reuse `refresh_token_expires_at` for the persisted part, as `046-observed-refresh-token-rejection` did.
 Rejected: it would report `refresh_rejected` instead of `credential_identity_changed` (FR-009), and
 it would break the glossary meaning of **Refresh Rejection**.
 
@@ -236,10 +246,13 @@ is acceptable for its scheduled cadence.
 
 - `GetValidAccessTokenForService` evaluates §5 on the session that it reads. That read starts after
   the request starts, so it sees every change committed before the Admin response.
-- A request can join a refresh flight that another request started before a change. After the
-  flight returns, the request compares its own entity's `ClientIdentityEpoch` with the flight
-  session's `ServiceClientIdentityEpoch`. When the request's epoch is greater, it re-reads the session
-  and re-evaluates before it decrypts anything.
+- A request can join a refresh flight that another request started before a change or before a
+  same-epoch file invalidation. After the flight returns, the recipient checks
+  `ClientIDInvalidated()` on the returned session before it decrypts anything, independent of the
+  epoch comparison (covering a background flight that returned an invalidated locked row with a nil
+  error and unchanged epoch). In addition, when the request's own entity `ClientIdentityEpoch` is
+  greater than the flight session's `ServiceClientIdentityEpoch`, it re-reads the session and
+  re-evaluates before it decrypts anything.
 - A refresh that is in progress when a change commits can store tokens. The derived rule makes the
   session unusable for every later read, so those tokens are never released after the Admin response.
   The refresh's locked callback also checks the superseded value that its locked read computed, so a
@@ -252,7 +265,7 @@ each other.
 
 **Finding**: `tokenexchange.sessionDiagnostic` maps `credential_source_unavailable` with reason
 `identity_mismatch` or `identity_missing` to `credential_identity_changed`, outcome
-`reauth_required`, which yields `invalid_grant` with the ADR 044 / ADR `20261106-141214` service-page `error_uri` and `scope`. Background refresh
+`reauth_required`, which yields `invalid_grant` with the `044-service-specific-session-recovery-url` / `20261106-141214-service-session-recovery-return` service-page `error_uri` and `scope`. Background refresh
 and the sweep add `failure_detail` to their failure counters.
 
 **Decision**:
@@ -294,24 +307,31 @@ same PR (Principle II). It records:
 - the Client Identity Epoch, the change history, and the derived rules (a)–(b);
 - the check before release and the persisted invalidation from detection at use;
 - the new session detail and its `usabilityFromError` mapping;
-- the deployment consequence (including migration `054` UP durable marking), rolling-upgrade operator constraint, and DOWN fold-in (§6);
+- the deployment consequence (including `054` `NOWAIT` schema migration and `055` UP durable marking), rolling-upgrade operator constraint, and `054` DOWN fold-in (§6);
 - the patch-version rationale for the OpenAPI updates (§12);
 - the rejected bulk-update design and its reasons (§13).
 
 It supersedes the affected parts of `adrs/041-oauth2-client-secret-file-overrides.md` (without
-amending ADR 041 in place, Principle II) and extends `adrs/046-observed-refresh-token-rejection.md`
-with a second reauthentication cause. It does not change
+amending `041-oauth2-client-secret-file-overrides` in place, Principle II) and supersedes the affected parts of
+`adrs/046-observed-refresh-token-rejection.md` (without amending `046-observed-refresh-token-rejection` in place): the
+`RequiresReauthentication` definition (adding client-ID invalidation as a third cause) and, for
+rollback only, the observed-only meaning of `refresh_token_expires_at` in `054` DOWN (after which
+the previous binary reports `refresh_rejected` for those sessions). It does not change
 `adrs/044-service-specific-session-recovery-url.md` or
 `adrs/20261106-141214-service-session-recovery-return.md`.
 
 ## 12. API descriptions
 
-**Decision**: Description-only changes (API-001, API-002). The End-User
-`UserSessionSummary.requires_reauthentication` description names client-ID invalidation. The Admin
-`PUT /api/services/{service-id}` description gains the change matrix from
-[contracts/session-invalidation.md](contracts/session-invalidation.md) §1. Both documents take a
-patch version increase: End-User `2.2.0 → 2.2.1`, Admin `3.2.0 → 3.2.1`. Patch versions apply
-rather than major bumps: unlike End-User 2.0.0 (`ARCHITECTURE.md:1283`, which altered human-category
+**Decision**: Description-only changes (API-001, API-002). In End-User OpenAPI,
+`UserSessionSummary.requires_reauthentication` names recorded client-ID invalidation (noting
+credential-file detection at next use) and `POST /api/third-party/{serviceId}/session/refresh`
+`409 refresh_unavailable` covers client-ID-invalidated sessions even when a refresh token is stored.
+In Admin OpenAPI, `PUT /api/services/{service-id}` gains the change matrix from
+[contracts/session-invalidation.md](contracts/session-invalidation.md) §1, and
+`POST /api/sessions/sweep` and its `failed` field document that first detection of a changed
+client-ID file on a due filesystem session persists client-ID invalidation and counts as `failed`.
+Both documents take a patch version increase: End-User `2.2.0 → 2.2.1`, Admin `3.2.0 → 3.2.1`.
+Patch versions apply rather than major bumps: unlike End-User 2.0.0 (`ARCHITECTURE.md:1283`, which altered human-category
 local impersonation and replaced `403 access_denied` while third-party exchange kept its established
 contract), third-party exchange already returns `400 invalid_grant` with the recovery `error_uri`
 and `scope` for unusable sessions (`adrs/046-observed-refresh-token-rejection.md`), so adding
@@ -327,11 +347,11 @@ milliseconds. The problem is lock coupling:
 
 | Issue | Evidence |
 |---|---|
-| A refresh holds its session row `FOR UPDATE` across the provider HTTP call and its retries, so the bulk update waits for every locked row it reaches. With proactive refresh, some rows are almost always locked. | `WithLockedSession` in `internal/adapters/storage/postgres/user_session.go`; ADR 038 |
+| A refresh holds its session row `FOR UPDATE` across the provider HTTP call and its retries, so the bulk update waits for every locked row it reaches. With proactive refresh, some rows are almost always locked. | `WithLockedSession` in `internal/adapters/storage/postgres/user_session.go`; `038-proactive-token-refresh` |
 | The provider update runs under the configured `storage.timeouts.write` (10 s in `configs/config.prod.yaml`). One slow provider refresh can make the rotation fail and roll back. A rotation that fails while the provider is slow is a liveness failure at incident time. | `internal/config/validator.go`; `PostgresThirdpartyOAuth2ProviderRepository.Update` |
 | The service row stays `FOR UPDATE` during the wait. Every new connection for the service waits, because the session insert takes `FOR SHARE OF service`. | `postgres/user_session.go` insert query |
 | Refreshes of rows that the update already locked wait for its commit. | PostgreSQL row-lock semantics |
-| `SKIP LOCKED` leaves sessions valid. `lock_timeout` with retries can starve. A shorter refresh lock changes ADR 038. | — |
+| `SKIP LOCKED` leaves sessions valid. `lock_timeout` with retries can starve. A shorter refresh lock changes `038-proactive-token-refresh`. | — |
 
 The derived design removes every session lock from the Admin path. It moves the cost to session
 reads (§7), and it makes the DOWN migration a planned bulk write (§6).

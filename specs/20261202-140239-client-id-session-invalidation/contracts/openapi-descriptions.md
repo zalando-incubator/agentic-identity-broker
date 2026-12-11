@@ -20,12 +20,26 @@ response, and conflict contract while documenting its operational effect on thir
 description: |
   True when the broker cannot obtain another access token for this session: the
   provider rejected the stored refresh token with `invalid_grant`, the access token
-  expired and no refresh token is stored, or the service's client ID changed after the
-  session was established. A recorded rejection or client-ID change takes effect even
-  while the stored access token has not expired. A client-ID change stays in effect if
-  the client ID later changes back. An expired access token with a stored, not-rejected
+  expired and no refresh token is stored, or the broker recorded that the service's
+  client ID changed after the session was established. A credential-file change is
+  recorded when the session is next used (token request, refresh, or sweep). A recorded
+  rejection or client-ID change takes effect even while the stored access token has not
+  expired. A client-ID change stays in effect if the client ID later changes back. An
+  expired access token with a stored, not-rejected
   refresh token does not require reauthentication. Connect the service again to clear
   this state.
+```
+
+`paths./api/third-party/{serviceId}/session/refresh.post.responses.409.description` (replace full `409` response description, preserving `refresh_rejected`):
+
+```yaml
+description: |
+  The session cannot be refreshed. `refresh_unavailable` means no refresh token is
+  stored, or the session was invalidated by a service client-ID change (no provider
+  refresh request is sent even if a refresh token is stored; reconnect the service to
+  obtain a new session). `refresh_rejected` means the provider already rejected the stored
+  refresh token with `invalid_grant`; the broker does not contact the provider again and
+  the user must log in to the service again.
 ```
 
 ## 2. Admin API (`api/admin/openapi.yaml`, 3.2.0 → 3.2.1)
@@ -43,6 +57,20 @@ Append to the `PUT /api/services/{service-id}` description:
   the broker compares each session with the client-ID file when the session is next used.
   Secret rotation, a repeated client ID, and changes to the icon, scopes, metadata, or
   protected resources invalidate nothing. A rejected update invalidates nothing.
+```
+
+Update `POST /api/sessions/sweep` operation description (failed-candidates paragraph) and its response schema `failed` field description:
+
+```yaml
+  # Operation description (failed candidates):
+  Failed candidates leave stored tokens unchanged, except that a provider `invalid_grant`
+  records refresh rejection and the first detection of a changed client-ID file on a due
+  filesystem session persists client-ID invalidation (later sweeps exclude the session).
+
+  # Response `failed` field description:
+  Number of due candidates whose refresh failed. Stored tokens stay unchanged; a provider
+  `invalid_grant` records refresh rejection, and first detection of a changed client-ID
+  file on a filesystem session records client-ID invalidation so later sweeps exclude it.
 ```
 
 ## 3. Not changed

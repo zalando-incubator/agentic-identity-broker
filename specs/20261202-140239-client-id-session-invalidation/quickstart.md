@@ -32,6 +32,7 @@ the `client_id_invalidated` → `credential_identity_changed` mapping.
 ## 3. Backend E2E acceptance (US1.1–US1.8, US2.1–US2.5, US3.1, US3.2, US3.4, US3.5)
 
 ```bash
+just web-build
 ginkgo -v --label-filter="client-id-session-invalidation && !docker" ./tests/e2e/
 ```
 
@@ -46,7 +47,8 @@ provider. US2.3 asserts `500 server_error` without `error_uri` and an unchanged 
 go test -tags=integration -count=1 ./tests/integration/migrations/... ./tests/integration/storage/...
 ```
 
-Expected: pass. Migration `054` applies UP, DOWN, and UP on the production chain. DOWN copies each
+Expected: pass. Migrations `054` (schema with `NOWAIT` / `1s` timeout) and `055` (pre-existing
+mismatched-session marking) apply UP, DOWN, and UP on the production chain. `054` DOWN copies each
 persisted and derived invalidation into `refresh_token_expires_at`. The storage tests show that:
 
 - `UpdateWithClientIdentityChange` writes one epoch increment and one history row, and a version
@@ -56,6 +58,8 @@ persisted and derived invalidation into `refresh_token_expires_at`. The storage 
 - The update commits while another transaction holds a session row lock, and a locked session read
   does not lock the service row.
 - A session read after the commit reports the session as unusable.
+- A token exchange that joins an in-flight provider refresh after an Admin client-ID change commits
+  returns `client_id_invalidated` with no token released.
 
 ## 5. Sessions page (US3.3)
 

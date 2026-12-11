@@ -60,7 +60,7 @@ exchanges for all three sessions.
 **Acceptance Scenarios**:
 
 1. **US1.1 — Valid access token no longer released**: **Given** a user session for a stored-credential, shared-secret service, established with client ID A and holding an unexpired access token, **When** an operator replaces the service's client ID with B through the Admin API and an agent then requests a token for that service on the user's behalf, **Then** the broker answers `400 invalid_grant` with the service-specific recovery `error_uri` and does not return the stored access token.
-2. **US1.2 — No refresh with any client**: **Given** the session from US1.1 with an expired access token and a stored refresh token, **When** an agent requests a token after the change, **Then** the broker sends no refresh request to the provider and answers as in US1.1.
+2. **US1.2 — No refresh with any client**: **Given** the session from US1.1 with an expired access token and a stored refresh token, **When** an agent requests a token after the change or the user requests a manual refresh via `POST /api/third-party/{serviceId}/session/refresh`, **Then** the broker sends no refresh request to the provider, answers the token exchange as in US1.1, and answers the manual refresh with `409 refresh_unavailable`.
 3. **US1.3 — Every service kind**: **Given** sessions established on a static public service, on a Google-flavor service, and on a static service whose operator switches it to CIMD client registration, **When** each service's effective client ID changes through the Admin API, **Then** every one of those sessions is invalidated as in US1.1.
 4. **US1.4 — Sessions without a recorded client ID**: **Given** a session created before the broker recorded client IDs for that service kind, **When** the service's client ID changes through the Admin API, **Then** that session is invalidated as in US1.1.
 5. **US1.5 — Changes that keep the client ID**: **Given** a session established with client ID A, **When** an operator rotates only the client secret, changes only the icon, scopes, or metadata, or repeats client ID A in a full replacement, **Then** the session stays usable and the agent receives a token.
@@ -143,8 +143,13 @@ the failed exchange, complete the provider login, and repeat the agent's request
   `error_uri`. The broker itself releases no old-client token after the change.
 - **Sessions page after a file rotation**: Until a token request, refresh, or sweep detects the
   file change, the sessions page reports the session state that the broker has recorded.
-- **Issuer change and DCR re-registration**: These already require zero sessions and return `409`.
-  They are not changed.
+- **Sessions page client-side cache**: Returning to the sessions page in the same browser tab
+  reflects the server state within the existing two-minute client-side sessions-list cache
+  (consistent with refresh rejections).
+- **Issuer change and DCR re-registration**: For services with protected-resource discovery, these
+  already require zero sessions and return `409`. They are not changed. A manual issuer change on a
+  stored service without protected-resource discovery commits and follows the client-ID rules
+  (FR-002–FR-004).
 - **CIMD client ID derived from the public URL**: A changed public URL already stops broker
   startup through CIMD identity verification. It is not changed.
 - **Background refresh and sweep**: Proactive refresh and the operator session sweep skip
@@ -207,6 +212,7 @@ grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
 HTTP/1.1 400 Bad Request
 Content-Type: application/json
 Cache-Control: no-store
+Pragma: no-cache
 
 {
   "error": "invalid_grant",
@@ -340,8 +346,9 @@ window "Third-Party Sessions":
 The same request returns `200 OK` with the access token from the new session. The GitHub
 Production exchange succeeded throughout, and Alice's grant to the agent never changed.
 
-**Observable result**: No Acme CRM token obtained with `crm-broker-2025` left the broker after
-09:00:00. Alice reconnected with one Login click and one provider sign-in.
+**Observable result**: No Acme CRM token obtained with `crm-broker-2025` was released to a request
+that started after the 09:00:00 update response. Alice reconnected with one Login click and one
+provider sign-in.
 
 ### Journey 2 — A mounted client-ID file rotates (User Story 2, Scenarios US2.1 and US2.2)
 
@@ -384,7 +391,7 @@ and `scope` `https://broker.example.com/sessions/zalando-platform`.
 
 **Recording the establishing client ID**
 
-- **FR-001**: Every newly established session MUST record the client ID that the broker used to obtain its tokens. This applies to every service kind (shared-secret, static public, CIMD, and Google-flavor) across every supported credential source (`stored` for all kinds; `filesystem` where supported by the service validation rules). Refresh MUST NOT change the recorded client ID. Only a new authorization callback can replace it. (US1.3, US3.1)
+- **FR-001**: Every newly established session MUST record the client ID that the broker used to obtain its tokens. This applies to every service kind (shared-secret, static public, CIMD, and Google-flavor) across every supported credential source (`stored` for all kinds; `filesystem` where supported by the service validation rules). Refresh MUST NOT change the recorded client ID. Only a new authorization callback can replace it. During a rolling upgrade, a callback whose state token was minted by a previous release without a sealed client ID creates a legacy session without an Established Client ID, which the next client-ID change invalidates (FR-002, FR-005). (US1.3, US3.1)
 
 **Invalidation through the Admin API**
 
@@ -400,10 +407,10 @@ and `scope` `https://broker.example.com/sessions/zalando-platform`.
 
 **Effect of invalidation**
 
-- **FR-008**: An invalidated session MUST NOT release a stored access token, MUST NOT be refreshed by on-demand, background, or sweep refresh, and MUST NOT count as usable for any consent or impersonation check. No provider request may use its stored refresh token. (US1.1, US1.2, US3.4, Edge Cases)
+- **FR-008**: An invalidated session MUST NOT release a stored access token, MUST NOT be refreshed by on-demand, forced manual, background, or sweep refresh, and MUST NOT count as usable for any consent or impersonation check. No provider request may use its stored refresh token. (US1.1, US1.2, US3.4, Edge Cases)
 - **FR-009**: A third-party token exchange for an invalidated session MUST return `400 invalid_grant` with the service-specific recovery `error_uri` and `scope` from `adrs/044-service-specific-session-recovery-url.md` and `adrs/20261106-141214-service-session-recovery-return.md`. Its diagnostics MUST use `credential_identity_changed`, outcome `reauth_required`, and recovery `reauthenticate` targeting `provider_session`. (US1.1, US2.1)
 - **FR-010**: Invalidation MUST persist. An invalidated session MUST stay invalidated across broker restarts and replicas until the user reconnects or terminates it. It MUST stay invalidated when a later refresh that started before the invalidation completes, and when the service's client ID later returns to the session's recorded client ID. (US1.8, US2.2, Edge Cases)
-- **FR-011**: The session list and detail MUST report an invalidated session with `requires_reauthentication: true` and `is_expired: true`. The sessions page MUST show the existing "Login required" state and Login action. (US2.2, US3.3)
+- **FR-011**: The session list and detail MUST report an invalidated session with `requires_reauthentication: true` and `is_expired: true`. The sessions page MUST show the existing "Login required" state and Login action (reflecting server state within the existing two-minute client-side sessions-list cache). (US2.2, US3.3)
 - **FR-012**: The consent screen MUST treat a service whose session is invalidated as not connected, so the user can connect it from there. (US3.4)
 - **FR-013**: A successful authorization callback with the service's current client ID MUST replace the invalidated session with a usable one. Terminating an invalidated session MUST behave as for any other session. (US3.1, US3.5)
 - **FR-014**: Invalidation MUST NOT change sessions of other services, other sessions of the same service that match the current client ID, user grants, permission sets, or agents. (US1.7, US3.2)
@@ -475,20 +482,20 @@ unchanged. Invalidation is always on and cannot be disabled (Constitution I).
 
 ### API Requirements
 
-- **API-001**: The End-User API response shapes do not change. The `UserSessionSummary.requires_reauthentication` description in `api/enduser/openapi.yaml` MUST name client-ID invalidation as a cause.
-- **API-002**: The Admin API request and response shapes do not change. The `PUT /api/services/{service-id}` description in `api/admin/openapi.yaml` MUST state which updates invalidate sessions.
+- **API-001**: The End-User API response shapes do not change. In `api/enduser/openapi.yaml`, the `UserSessionSummary.requires_reauthentication` description MUST name recorded client-ID invalidation as a cause (noting that a credential-file change is recorded at next use), and the `POST /api/third-party/{serviceId}/session/refresh` `409 refresh_unavailable` description MUST state that it also applies to client-ID-invalidated sessions even when a refresh token is stored.
+- **API-002**: The Admin API request and response shapes do not change. In `api/admin/openapi.yaml`, the `PUT /api/services/{service-id}` description MUST state which updates invalidate sessions, and the `POST /api/sessions/sweep` description and its `failed` field description MUST state that first detection of a changed client-ID file on a due filesystem session persists client-ID invalidation and counts as `failed`.
 - **API-003**: The token-exchange and impersonation error responses and their `error_uri` targets do not change.
 
 ### Database Requirements
 
-- **DB-001**: Durable invalidation state (FR-010) needs a new atomic migration in `migrations/` with UP and DOWN, implemented in the PostgreSQL storage adapter and tested in PostgreSQL integration tests (Constitution IX; `adrs/20261204-150000-postgres-only-storage.md`).
+- **DB-001**: Durable invalidation state (FR-010) needs new atomic migrations in `migrations/` with UP and DOWN, implemented in the PostgreSQL storage adapter and tested in PostgreSQL integration tests (Constitution IX; `adrs/20261204-150000-postgres-only-storage.md`).
 - **DB-002**: The migration MUST NOT infer a client ID for existing sessions.
 
 ### Security Requirements
 
 - **SR-001**: Invalidation is on by default and has no switch to disable it.
 - **SR-002**: The broker MUST fail closed. If it cannot determine the current client ID or the session's state, it MUST release no token.
-- **SR-003**: Invalidation, detection, and recovery MUST NOT expose secrets, tokens, file paths, or file contents in responses, logs, spans, or metrics.
+- **SR-003**: Invalidation, detection, and recovery MUST NOT expose secrets, tokens, file paths, or file contents in responses, logs, spans, or metrics. In token-request paths and signals added by this feature, Established Client IDs, Client Identity Epochs, change history, and `client_id_invalidated_at` MUST NOT appear in any API response, log, span, or metric (existing Admin `oauth2 service updated` logs remain unchanged).
 - **SR-004**: The broker MUST check invalidation before it decrypts a stored token for release.
 
 ### Frontend/Design System Requirements
@@ -527,14 +534,17 @@ and Login action in `web/src/components/sessions/SessionCard.tsx`.
 - The session list reports the recorded state. It does not read credential files.
 - Sessions of a stored service without a recorded client ID stay usable for token release until the
   service's client ID changes (previously transitioned stored services continue to refuse them at
-  code exchange and refresh under ADR 041). This keeps the existing legacy behavior.
+  code exchange and refresh under `041-oauth2-client-secret-file-overrides`). This keeps the existing legacy behavior.
 - Reusing `credential_identity_changed` keeps clients and dashboards stable. No new error code is
   added.
 - **Dependency — ADR**: This feature supersedes the affected parts of
-  `adrs/041-oauth2-client-secret-file-overrides.md`. It extends client-ID recording to all service
-  kinds, checks before release as well as at refresh, and invalidates legacy sessions without a
-  recorded client ID on change. These need a new ADR, accepted in the same PR (Constitution II),
-  without amending ADR 041 in place.
+  `adrs/041-oauth2-client-secret-file-overrides.md` (client-ID recording for all service kinds,
+  checks before release as well as at refresh, and invalidating legacy sessions without a recorded
+  client ID on change) and `adrs/046-observed-refresh-token-rejection.md` (extending
+  `RequiresReauthentication` with client-ID invalidation and, for rollback only, reusing
+  `refresh_token_expires_at` in DOWN so the previous binary fails closed as `refresh_rejected`).
+  These need a new ADR, accepted in the same PR (Constitution II), without amending
+  `041-oauth2-client-secret-file-overrides` or `046-observed-refresh-token-rejection` in place.
 - **Dependency — existing behavior**: The recovery link and service-page return from
   `adrs/044-service-specific-session-recovery-url.md` and
   `adrs/20261106-141214-service-session-recovery-return.md`, the reauthentication state from
