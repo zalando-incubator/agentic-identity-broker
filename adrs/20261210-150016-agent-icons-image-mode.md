@@ -66,7 +66,7 @@ Icon source never enters logs, spans, metrics, mutation logs, domain-event refer
 
 There is no new dependency, configuration, feature flag, asset server, or builder wiring. Each Agent read carries up to 64 KiB more. Delegation lists repeat the source once for each listed Agent. Approval lists do not change size.
 
-The Admin API minor version rises to 3.3.0 and the End-User API minor version rises to 2.3.0. All changes are additive.
+The Admin API minor version rises to 4.1.0 and the End-User API minor version rises to 2.3.0. All changes are additive.
 
 A rollback migration drops the column and loses only Agent artwork.
 

@@ -2,7 +2,7 @@
 
 **Status**: Proposed. The approval items AP-01 and AP-02 in [plan.md](../plan.md) cover this contract. Implementation publishes it in `api/admin/openapi.yaml` and `api/enduser/openapi.yaml` before any behavior change. The schema fragments are in [openapi-fragments.yaml](openapi-fragments.yaml).
 
-## Admin API (version 3.2.0 → 3.3.0)
+## Admin API (version 4.0.0 → 4.1.0)
 
 These existing operations gain the optional member `icon_svg`:
 
