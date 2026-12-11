@@ -12,10 +12,15 @@
 
 ### Session 2026-12-11
 
-- Q: What should happen when a mandatory permission set has only optional effective capabilities and the administrator selects none? → A: (Proposed) Reject the write until the administrator explicitly selects at least one effective capability from that set.
+- Q: What should happen when a mandatory permission set has only optional effective capabilities and the administrator selects none? → A: (Accepted by mjungsbluth on 2026-12-11: https://github.com/zalando-incubator/agentic-identity-broker/pull/725#issuecomment-7620922222) Reject the write until the administrator explicitly selects at least one effective capability from that set.
   - Rationale: Preserves the existing nonempty granted-set invariant without silently granting optional access. The same invariant applies to an explicitly selected optional set after mandatory filling; no optional capability is chosen automatically. This resolves FR-006 and makes empty-selection validation testable without changing existing human grant semantics.
   - Alternative: Store the mandatory set with an empty capability list; grants no access from that set but changes the shared granted-entry invariant and its consumers.
   - Alternative: Automatically select every effective capability in the mandatory set; keeps entries nonempty but grants optional access the administrator did not choose.
+
+### Planning 2026-12-11
+
+- Requirement change (Domain Events): Self-grant audit records are post-commit audit records with string event identifiers. They are not typed domain events of the owner-visible ledger, and they carry no `principal` attribute.
+  - Reason: The self-grant's principal is the agent UUID's text. A ledger row or `principal` attribute would attribute the record to a human whose principal has the same text, which FR-016 and SR-001 forbid. The details are in [contracts/observability.md](contracts/observability.md).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -454,7 +459,7 @@ sequenceDiagram
 
 **Value Objects**: Principal kind; kind-qualified principal identity; service/account UUID pair; granted-set entry; scope ceiling containment result; strong grant version. An account link is a reference, not a copy of the account.
 
-**Domain Events**: Self-grant creation/replacement and deletion; agent definition changes containing link changes. Audit records follow the existing typed, post-commit event convention. Names, fields, and observability contracts are design work, not new runtime interfaces authorized here.
+**Domain Events**: Self-grant creation/replacement and deletion; agent definition changes containing link changes. Audit records are written after commit under `coding-standards/LOGGING.md`. They are not owner-visible ledger events, and self-grant records carry no `principal` attribute (see Clarifications, Planning 2026-12-11). Names and fields are defined in [contracts/observability.md](contracts/observability.md).
 
 The implementation must add Agent Grant, Account Link, and kind-qualified principal identity to the `ARCHITECTURE.md` glossary and update existing grant/session definitions before code changes.
 
@@ -504,4 +509,4 @@ Agent Grant answers “which capabilities has this agent been granted for itself
 - Current kind `jwt_bearer` / format `signed_jwt` uses literal scopes. Ordered permission containment is a future account-kind rule, not permission to introduce #476's provider or grammar now.
 - Empty optional capability selections mean only mandatory capabilities in that selected set. If mandatory filling produces an empty entry for any mandatory or explicitly selected optional set, FR-006 requires an explicit eligible capability selection rather than storing an empty entry or automatically widening access.
 - Accepted decisions remain binding: `20261127-190555-capability-model`, `20261125-154231-service-accounts-stored-jwt`, `048-authzen-delegation-pip`, and `045-agent-subject-impersonation`. In particular, changing the detected-agent exchange rejection requires the superseding decision assigned to #473. Planning must identify any narrower decision needed for this feature's principal identity and link changes without editing merged ADRs in place.
-- Proposed endpoint field names and examples are reviewable product contracts, not implementation authorization. The clarification above proposes the empty-selection rule for maintainer review. Planning formalizes the remaining design and submits API and consequential decisions for the maintainer's approval before implementation.
+- Proposed endpoint field names and examples are reviewable product contracts, not implementation authorization. The maintainer accepted the empty-selection rule in the clarification above. The API, schema and ADR items in the `## Approval Items` section of [plan.md](plan.md) need the maintainer's approval before implementation.

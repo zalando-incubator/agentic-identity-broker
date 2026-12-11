@@ -1,0 +1,277 @@
+# Implementation Plan: Agent Grants and Service-Account Links
+
+**Branch**: `speckit/issue-472` | **Date**: 2026-12-11 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `specs/20261211-122920-agent-grants-account-links/spec.md` (issue #472, step 2 of #478)
+
+## Summary
+
+Administrators grant an agent capabilities for its own use, and choose explicitly which service account the agent uses at each service.
+
+- **Self-grant**: The admin resource `/api/agents/{agent-id}/self-grant` (`PUT`, `GET`, `DELETE`, strong ETag, optional `If-Match`) stores the self-grant as a `user_grants` row of a new **principal kind** `agent`, whose principal is the agent UUID.
+- **Selection**: The pure capability rules add mandatory sets and capabilities, reject empty sets (FR-006, accepted) and store explicit capability IDs.
+- **Account links**: Links are part of the agent definition (`service_account_links`) and are stored in `agent_service_account_links`. A composite `RESTRICT` foreign key keeps every link inside its service and blocks deletion of a linked account.
+- **Write-time checks**: Mandatory links and ceiling containment are checked on each grant write, under the capability-model write lock. They never block later tightening.
+- **Human isolation**: `principal_kind` becomes part of grant and session identity. Every existing human path selects `human` in SQL, so a same-text agent identity can never reach human state.
+- **Out of scope**: No runtime path uses agent grants or links until #473. Admin API moves to `4.1.0` (additive), and migrations `058`–`060` are atomic.
+
+## Technical Context
+
+- **Language/Version**: Go (version from `go.mod`).
+- **Primary Dependencies**: chi v5, sqlx and pgx v5, `log/slog`, OpenTelemetry. No new dependency.
+- **Storage**: PostgreSQL.
+  - New columns: `user_grants.principal_kind`, `user_grants.version` and `user_sessions.principal_kind`.
+  - New table: `agent_service_account_links`.
+  - New constraint: `UNIQUE (id, service_id)` on `service_accounts`.
+- **Testing**:
+  - Go `testing` with testify assertions;
+  - `tests/integration/migrations` and PostgreSQL repository tests on embedded PostgreSQL (`tests/postgrestest`);
+  - the Ginkgo/Gomega backend E2E suite on the PostgreSQL clone.
+- **Target Platform**: Linux containers (broker and migration image). ExtProc is unchanged.
+- **Project Type**: Go monorepo service. The React SPA is unchanged.
+- **Performance Goals**: Human request paths keep their latency. The kind filter uses the rebuilt `(principal_kind, principal, …)` indexes. A self-grant write performs one locked check with one account read per linked service. Agent reads add one batched link query.
+- **Constraints**:
+  - Fail closed (SR-002).
+  - No credential is decrypted or logged (SR-003).
+  - Atomic migrations (Principle IX).
+  - Explicit SQL columns.
+  - Principals appear only as `id.Principal`.
+  - No end-user API change.
+- **Scale/Scope**: One self-grant per agent. Links: at most one per agent and service.
+
+No technical unknowns remain. [research.md](research.md) records every design choice.
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-checked after Phase 1 design (below).*
+
+**Design Preconditions (BLOCKING)**:
+
+- [x] **Domain Model**: [data-model.md](data-model.md) and the spec's Domain Model document the entities, the aggregate ownership (Agent owns links, Agent Grant owns selections) and the value objects (`id.PrincipalKind`, account link, grant version).
+- [x] **Domain Concepts**: The `ARCHITECTURE.md` glossary gains Agent Grant, Account Link and Principal Kind. UserGrant, UserSession and Service Account are revised (Phase 2a).
+- [x] **Entity IDs**: No new UUID-keyed entity. The self-grant reuses `GrantID`, and links have a composite key. `id.PrincipalKind` is a string value type documented in `internal/domain/id/AGENTS.md` (ADR `013-strongly-typed-entity-ids`).
+- [x] **Configuration Design**: No parameter is added (research R14).
+- [x] **Config Examples**: None needed, because there is no parameter.
+- [x] **Helm Deployment Contract**: No chart-managed parameter changes.
+- [x] **API Design First**: [contracts/admin-api.md](contracts/admin-api.md) goes into `api/admin/openapi.yaml` (4.1.0) in Phase 2c, before handlers.
+- [x] **API Documentation**: Changes go to `api/admin/openapi.yaml` only. `docs/guides/manage-agents-and-services.md` gains the self-grant and link usage.
+- [ ] **API Changes**: These need maintainer approval of items A1 and ADR1 (§ Approval Items) before implementation.
+- [x] **Database Design**: Migrations `058_principal_kind`, `059_user_grant_version` and `060_agent_service_account_links` follow go-migrate naming ([contracts/migrations-058-060.md](contracts/migrations-058-060.md)). This needs approval item D1.
+- [x] **E2E Acceptance Tests**: Every scenario 1.1–4.3 is written in Phase 2f, before implementation.
+- [x] **E2E Test Mapping**: The table below maps one `It()` to each scenario.
+- [x] **E2E Red Phase**: Assertions target real status codes, headers, bodies and stored state. No `Skip`, `XIt` or `PIt`, and no red-phase comments.
+- [x] **Frontend Playwright E2E**: Not applicable, because there is no UI change.
+- [x] **Frontend Screenshots**: Not applicable.
+
+**Implementation Considerations**:
+
+- [x] **Security-First**:
+  - The kind is required, with no default.
+  - Human paths filter by kind in SQL.
+  - Deletion protection counts every kind.
+  - A same-text self-grant delete triggers no human side effect (research R3).
+  - Write-time checks are documented as advisory, and #473 owns request-time enforcement (SR-005).
+- [x] **Architecture Docs**: `ARCHITECTURE.md` updates the glossary, the storage tables, the admin endpoint list, the refresh-coalescing key `(principal_kind, principal, service_id)` and the API version.
+- [x] **ADRs**: The new ADR draft [adrs/20261211-130600-agent-self-grants-and-service-account-links.md](adrs/20261211-130600-agent-self-grants-and-service-account-links.md) has status Accepted and is merged with this PR. It supersedes in part decision 8 of `20261125-154231-service-accounts-stored-jwt`. It needs approval item ADR1.
+- [x] **Library-First Security**: No cryptography is added.
+- [x] **Zalando Guidelines**: Kebab-case path, snake_case members, full-replacement `PUT`, strong ETag with `If-Match`, and the existing error envelope.
+- [x] **End-User Docs**: Not applicable, because the end-user API is unchanged. The admin guide is updated.
+- [x] **Migration Testing**: Up, down, re-up and guard tests per contract.
+- [x] **Hexagonal Architecture**: `consent.AgentGrantService` and `agents.Service` depend on ports. The rules are pure functions in `capability/rules.go` and `model.ServiceAccount`. Handlers decode, resolve references and map errors only.
+- [x] **Persistence Patterns**:
+  - ISP ports `AgentGrantRepository` (3 methods) and `ServiceAccountLinkRepository` (1 method) in `internal/ports/storage.go`;
+  - the PostgreSQL adapter with sqlx and `StorageError` wrapping;
+  - integration tests on embedded PostgreSQL.
+
+**Gate result**: Every design gate passes except maintainer approval of the API, schema and ADR items. Principles IV and X require that approval **before implementation**, not before planning.
+
+### Post-design re-check
+
+- [x] Phase 1 introduced no configuration, chart, UI or end-user API change.
+- [x] Every new error path reuses the admin error envelope and existing statuses (`400`, `404`, `409`, `412`).
+- [x] Migrations stay atomic, and ADR `039-concurrent-session-expiry-index` is not extended.
+- [x] The observability contract adds storage spans only. No metric or span attribute is added, and audit records follow LOGGING.md ([contracts/observability.md](contracts/observability.md)).
+- [x] ADR `045-agent-subject-impersonation` decision 6 and ADR `048-authzen-delegation-pip` stay unchanged, because exchange and AuthZEN resolve human-kind grants only.
+
+## Approval Items
+
+| ID | Type | Decision | Details |
+|---|---|---|---|
+| A1 | API | Admin API 4.1.0: the `/api/agents/{agent-id}/self-grant` resource (`PUT` 201/200, `GET`, `DELETE` 204, strong ETag, optional `If-Match`, `400`/`404`/`412`); `service_account_links` (service UUID → account UUID) on agent reads, creates, updates and reconciliation, where an omitted or `null` member clears links; the account-delete `409` reason changes to "linked by an agent" | specs/20261211-122920-agent-grants-account-links/contracts/admin-api.md:1-343 |
+| D1 | Decision | Persisted schema: required `principal_kind` (`human`/`agent`, no default) in grant and session identity with existing rows migrated as human; `user_grants.version`; table `agent_service_account_links` with a composite `RESTRICT` foreign key; the `058` down migration refuses rollback while agent-kind rows exist | specs/20261211-122920-agent-grants-account-links/contracts/migrations-058-060.md:1-130 |
+| D2 | Decision | Ceiling updates do not take the capability-model write lock. A ceiling lowered while a self-grant write is checking yields the same state as lowering it right after the write, which FR-015 permits | specs/20261211-122920-agent-grants-account-links/research.md:126-137 |
+| ADR1 | ADR | New ADR `20261211-130600-agent-self-grants-and-service-account-links` (Accepted on merge): principal kind, human-only repository contracts, self-grant, links on the agent, advisory write-time checks. It supersedes in part decision 8 of `20261125-154231-service-accounts-stored-jwt` | specs/20261211-122920-agent-grants-account-links/adrs/20261211-130600-agent-self-grants-and-service-account-links.md:1-53 |
+
+The clarification on empty selections (FR-006) was accepted through the clarification comment and needs no approval item.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/20261211-122920-agent-grants-account-links/
+├── spec.md
+├── plan.md              # this file
+├── research.md          # Phase 0
+├── data-model.md        # Phase 1
+├── quickstart.md        # Phase 1
+├── contracts/
+│   ├── admin-api.md
+│   ├── migrations-058-060.md
+│   └── observability.md
+├── adrs/
+│   └── 20261211-130600-agent-self-grants-and-service-account-links.md   # moved to adrs/ by the first task
+├── checklists/requirements.md
+└── tasks.md             # /speckit-tasks (not created here)
+```
+
+### Source code and documentation affected
+
+```text
+adrs/20261211-130600-agent-self-grants-and-service-account-links.md     # moved from the feature directory
+ARCHITECTURE.md                                    # glossary, storage, admin endpoints, refresh key, API version
+AGENTS.md                                          # ADR index row, glossary rows (Agent Grant, Account Link, Principal Kind)
+api/admin/openapi.yaml                             # 4.1.0
+migrations/058_principal_kind, 059_user_grant_version, 060_agent_service_account_links ({up,down}.sql)
+
+internal/domain/id/principal_kind.go (new), AGENTS.md            # id.PrincipalKind
+internal/domain/storage/user_grant.go, user_session.go, agent.go # PrincipalKind, Version, ServiceAccountLinks
+internal/domain/model/service_account.go                         # CeilingContains
+internal/domain/capability/rules.go                              # AgentGrantSelection, MandatoryServices, ScopesByService, SelectionError
+internal/domain/consent/agent_grant.go (new)                     # AgentGrantService
+internal/domain/consent/service.go                               # writes human kind on GrantConsent
+internal/domain/agents/service.go, reconcile.go                  # link validation, comparison, audit
+internal/domain/thirdparty/service_account_service.go            # link-based binding message
+internal/domain/oauth2session/service.go, background_refresh.go  # kind in coalescing keys
+internal/ports/storage.go                                        # AgentGrantRepository, ServiceAccountLinkRepository, human-kind contracts
+internal/adapters/storage/postgres/user_grants.go, user_session.go, agent_repository.go,
+  service_account_repository.go, agent_grant_repository.go (new), service_account_link_repository.go (new), adapter.go
+internal/adapters/http/handlers/admin/agent_self_grant_handler.go (new), agents_handler.go
+internal/adapters/http/routing/admin.go                          # self-grant routes
+internal/app/builder.go                                          # wiring (Principle XII)
+
+docs/guides/manage-agents-and-services.md                        # self-grant and links
+docs/reference/telemetry-descriptions.yaml, docs/reference/telemetry.md   # storage spans
+
+tests/integration/migrations/agent_grants_migration_test.go (new)
+internal/adapters/storage/postgres/*_test.go                     # repository and kind-isolation tests
+tests/e2e/agent_self_grant_test.go (new), agent_service_account_links_test.go (new),
+  agent_self_grant_validation_test.go (new), principal_kind_isolation_test.go (new)
+tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the spec, agent-kind session seeding
+```
+
+**Structure Decision**: This is the existing hexagonal monorepo layout. No new `domain/X/` package is added: Agent Grant joins the `consent` context, and links join the `agents` context.
+
+## Design and Implementation Approach
+
+1. **Kind foundation (Phase 2.5)**:
+   - Add `id.PrincipalKind`, the entity fields and migration `058`.
+   - Make every human repository method write and filter `human`, and put the kind into the refresh keys.
+   - Rerun the existing test suites unchanged as the regression proof.
+2. **Version and links (Phase 2.5)**:
+   - Add migrations `059` and `060`.
+   - Persist `ServiceAccountLinks` in the agent repository transaction.
+   - Add `ServiceAccountLinkRepository.IsBound` and map the foreign-key violations (research R9).
+3. **User Story 2, links**:
+   - `agents.Service` validates links and includes them in reconciliation and audit records.
+   - The agents handler encodes and decodes the member.
+   - `ServiceAccountService` is wired with the link checker.
+4. **User Story 1, self-grant**:
+   - Add the pure selection rules (research R5), `AgentGrantRepository` and `consent.AgentGrantService` (research R7).
+   - Add the handler and routes.
+5. **User Story 3, write-time checks**: Add `MandatoryServices`, `ScopesByService` and `CeilingContains` to the replace path. Prove that agent, link, ceiling and capability changes are never refused because of a stored self-grant.
+6. **User Story 4, isolation**: Add the repository and E2E tests for same-text identities, and for the absence of human side effects on self-grant deletion.
+7. **Documentation**: ARCHITECTURE.md, AGENTS.md, the admin guide, the telemetry reference, and moving the ADR into `adrs/`.
+
+## Implementation Phase Overview
+
+| Phase | Purpose | Applies |
+|-------|---------|---------|
+| **Phase 0** | Pre-implementation refactoring | **Skip.** The changes extend existing types and repositories in place. |
+| **Phase 1** | Setup | Move the approved ADR into `adrs/` |
+| **Phase 2** | Design preconditions: domain model, config, API, DB, E2E, observability | **MANDATORY**: 2a glossary, 2b config (none), 2c OpenAPI 4.1.0, 2d migrations, 2f E2E red tests, 2g observability. 2e skipped: no UI |
+| **Phase 2.7** | Entity boilerplate | **Include.** It scaffolds the `AgentGrantRepository` port and adapter stubs and the `501` self-grant handler and routes, so the E2E tests compile against real routes |
+| **Phase 2.5** | Foundational infrastructure | Principal kind, version, the links table and the human-only repository contracts. Every story depends on them |
+| **Phase 3** | User Story 2: account links (P1) | Comes first because self-grant checks need links |
+| **Phase 4** | User Story 1: self-grant lifecycle (P1) | |
+| **Phase 5** | User Story 3: write-time checks and tightening (P1) | |
+| **Phase 6** | User Story 4: identity isolation (P1) | |
+| **Phase N** | Constitution compliance verification | **MANDATORY** |
+
+- [x] Phase 0 (refactoring): skip, because no structural change precedes the feature.
+- [x] Phase 2.7 (entity boilerplate): include, because there is a new admin resource with a new port and adapter.
+
+## Testing Strategy
+
+### End-to-end acceptance tests
+
+- **Framework**: Ginkgo v2 and Gomega, following `tests/e2e/AGENTS.md`.
+- **Servers**: The dual servers come from `bootstrap.NewAdminTestServer` and `bootstrap.NewEndUserTestServer` on a cloned, migrated PostgreSQL database.
+- **Spec references**: Each file names its scenarios with `// Scenario X.Y from specs/20261211-122920-agent-grants-account-links/spec.md`.
+
+| Spec Scenario | E2E Test Location | Test Description |
+|---|---|---|
+| 1.1 | `tests/e2e/agent_self_grant_test.go` | `It("adds the mandatory set and capabilities to a requested optional selection")` |
+| 1.2 | `tests/e2e/agent_self_grant_test.go` | `It("accepts a read body back unchanged with the same selections and ETag")` |
+| 1.3 | `tests/e2e/agent_self_grant_test.go` | `It("refuses an undeclared set or an ineligible capability and keeps the previous grant")` |
+| 1.4 | `tests/e2e/agent_self_grant_test.go` | `It("refuses stale replacements and deletions with 412 and lets unconditional writes win")` |
+| 1.5 | `tests/e2e/agent_self_grant_test.go` | `It("keeps an expired grant readable until deletion and treats an omitted expiry as indefinite")` |
+| 1.6 | `tests/e2e/agent_self_grant_test.go` | `It("exposes no self-grant operation to a caller without operator access or on the end-user server")` |
+| 1.7 | `tests/e2e/agent_self_grant_test.go` | `It("requires an explicit capability for a mandatory set without mandatory capabilities")` |
+| 1.8 | `tests/e2e/agent_self_grant_test.go` | `It("refuses an explicitly selected optional set that would be empty and stores an explicit choice")` |
+| 2.1 | `tests/e2e/agent_service_account_links_test.go` | `It("keeps the agent UUID and the exact links across create, read, update and reconciliation")` |
+| 2.2 | `tests/e2e/agent_service_account_links_test.go` | `It("selects no account by itself and refuses missing or foreign accounts without a partial write")` |
+| 2.3 | `tests/e2e/agent_service_account_links_test.go` | `It("allows changing or removing a link without changing the saved grant")` |
+| 2.4 | `tests/e2e/agent_service_account_links_test.go` | `It("refuses to delete a linked account with 409 until every link is removed")` |
+| 2.5 | `tests/e2e/agent_service_account_links_test.go` | `It("keeps the link to the same account UUID after a rename")` |
+| 3.1 | `tests/e2e/agent_self_grant_validation_test.go` | `It("refuses a mandatory capability on an unlinked service and accepts it once linked")` |
+| 3.2 | `tests/e2e/agent_self_grant_validation_test.go` | `It("saves an optional capability on an unlinked service without creating a link")` |
+| 3.3 | `tests/e2e/agent_self_grant_validation_test.go` | `It("refuses scopes outside the linked ceiling literally and accepts the exact scope")` |
+| 3.4 | `tests/e2e/agent_self_grant_validation_test.go` | `It("returns the saved capability IDs after a set or declaration broadens")` |
+| 3.5 | `tests/e2e/agent_self_grant_validation_test.go` | `It("allows a declaration change that makes the grant stale and refuses the stale rewrite")` |
+| 3.6 | `tests/e2e/agent_self_grant_validation_test.go` | `It("allows lowering the ceiling or widening a capability and refuses the next rewrite")` |
+| 4.1 | `tests/e2e/principal_kind_isolation_test.go` | `It("leaves a same-text human grant unchanged through self-grant create, replace and delete")` |
+| 4.2 | `tests/e2e/principal_kind_isolation_test.go` | `It("shows and changes only human-kind grants and sessions in human flows")` |
+| 4.3 | `tests/e2e/principal_kind_isolation_test.go` | `It("keeps grants and sessions from before the upgrade as human")` |
+
+**Red phase**: The tests are written in Phase 2f against [contracts/admin-api.md](contracts/admin-api.md). They compile against the Phase 2.7 scaffold, and they fail on real status codes, ETags, bodies and stored state.
+
+**Test data**:
+
+- **New fixture**: `tests/e2e/fixtures/agent_self_grant.go` holds the spec's shared cast: the Platform service, the triage account, the Reader and Operator sets, and the Read, Write and Drive-read capabilities. It seeds them through the Admin API.
+- **Changed fixture**: `fixtures/sessions.go` gains `SeedAgentKindSession`, a test-only SQL helper. No API creates agent-kind sessions before #473.
+- **Pre-upgrade data**: Scenario 4.3 uses `bootstrap.NewPostgresFixtureAtVersion(ctx, 57)` to seed pre-upgrade rows, then migrates to the latest version and starts the servers.
+
+**Bootstrap**: The tests use the production `app.Builder`. No mock upstream is needed, because no provider call happens.
+
+### Unit tests
+
+- **`capability`**: table-driven `AgentGrantSelection` over FR-003–FR-006 and every edge case (omitted agent list, duplicates, repeated mandatory entries, empty mandatory and optional sets, ordering). Also `MandatoryServices` (multi-service mandatory capability) and `ScopesByService` (a capability shared by two sets counts once).
+- **`model.ServiceAccount.CeilingContains`**: literal, colon, `drive`/`drive.readonly`, an unknown kind.
+- **`consent.AgentGrantService`**:
+  - error order, with `400` before `412`;
+  - no-op detection that keeps the version;
+  - `If-Match` on an absent grant;
+  - no human side effect on delete (a fake refresh-token repository is never called);
+  - audit key sets without `principal`.
+- **`agents.Service`**: link validation, reconcile unchanged with equal links, audit fields.
+- **`thirdparty.ServiceAccountService`**: bound account `409` through the link checker.
+- **Handlers**: strict decoding, reference resolution, ETag and `If-Match` parsing, `Prefer` rendering.
+
+### Integration tests
+
+- Migration tests per [contracts/migrations-058-060.md](contracts/migrations-058-060.md).
+- PostgreSQL repository tests:
+  - every human-kind method ignores a same-text agent-kind row (grants and sessions, including `WithLockedSession`, the expiry listing and the health counts);
+  - `CountByService` and the deletion counts include agent-kind rows;
+  - `AgentGrantRepository` version and create races;
+  - links replace, cascade and map foreign-key violations;
+  - `IsBound`.
+
+**Coverage goals**: 100% of acceptance scenarios, every new repository method, and every human-kind query filter.
+
+## Complexity Tracking
+
+| Violation | Why Needed | Simpler Alternative Rejected Because |
+|---|---|---|
+| None | | |
