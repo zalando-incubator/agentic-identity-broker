@@ -79,7 +79,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 			future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
 			grantRepo := &MockGrantRepository{grant: &storagedomain.UserGrant{
 				ID: id.NewGrantID(), AgentID: agentID, Principal: "user@example.com", ValidUntil: &future,
-				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}}},
+				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(psID, svcID)},
 			}}
 			if tc.name == "no grant" {
 				grantRepo.grant = nil

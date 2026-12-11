@@ -60,7 +60,7 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 				Principal:  id.Principal("user@example.com"),
 				ValidUntil: &futureTime,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
-					{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{requestedServiceID}},
+					testCapabilities.Grant(undeclaredSetID, requestedServiceID),
 				},
 				CreatedAt: now,
 				UpdatedAt: now,
@@ -247,7 +247,7 @@ func TestResolveEffectiveScopes_RejectsRemovedDeclaration(t *testing.T) {
 	}
 	grant := &storagedomain.UserGrant{
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
-			{PermissionSetID: removedSetID, IncludedServiceIDs: []id.ServiceID{serviceID}},
+			testCapabilities.Grant(removedSetID, serviceID),
 		},
 	}
 

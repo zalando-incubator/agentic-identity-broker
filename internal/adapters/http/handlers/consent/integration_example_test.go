@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -54,6 +55,10 @@ func testAgentPermissionSets() []storage.AgentPermissionSetEntry {
 		PermissionSetID: id.NewPermissionSetID(),
 		RequirementType: storage.RequirementTypeOptional,
 	}}
+}
+
+func integrationGrantEntry(setID id.PermissionSetID, serviceID id.ServiceID) storage.GrantedPermissionSetEntry {
+	return storage.GrantedPermissionSetEntry{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{serviceID}}
 }
 
 type testPermissionSetQuerier struct{}
@@ -191,12 +196,13 @@ func TestIntegration_GetAgentGrants(t *testing.T) {
 	}
 
 	validUntil := time.Now().Add(30 * 24 * time.Hour)
+	includedServiceID := id.NewServiceID()
 	grant := &storage.UserGrant{
 		ID:                    testGrantID,
 		Principal:             id.Principal(principalValue),
 		AgentID:               testAgentID,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: testPermissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{integrationGrantEntry(testPermissionSetID, includedServiceID)},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -241,8 +247,8 @@ func TestIntegration_GetAgentGrants(t *testing.T) {
 	if len(response.Data.GrantedPermissionSets) != 1 {
 		t.Fatalf("expected 1 permission set, got %d", len(response.Data.GrantedPermissionSets))
 	}
-	if _, ok := response.Data.GrantedPermissionSets[testPermissionSetID.String()]; !ok {
-		t.Errorf("expected permission set ID %q to be present", testPermissionSetID.String())
+	if got := response.Data.GrantedPermissionSets[testPermissionSetID.String()]; !slices.Equal(got, []string{includedServiceID.String()}) {
+		t.Errorf("expected permission set %q to include [%s], got %v", testPermissionSetID.String(), includedServiceID.String(), got)
 	}
 }
 
@@ -329,7 +335,7 @@ func TestIntegration_AgentDetailFlow(t *testing.T) {
 		Principal:             id.Principal(principalValue),
 		AgentID:               testAgentID,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{integrationGrantEntry(id.NewPermissionSetID(), id.NewServiceID())},
 		CreatedAt:             time.Now().Add(-7 * 24 * time.Hour),
 		UpdatedAt:             time.Now().Add(-7 * 24 * time.Hour),
 	}

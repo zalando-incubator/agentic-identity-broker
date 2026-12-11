@@ -20,7 +20,10 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
+
+var testCapabilities = capabilitytest.New()
 
 // testEncryption is a non-identity test double for EncryptionPort used in domain-layer
 // unit tests. It applies an invertible XOR transformation (key byte 0x55) so that
@@ -1522,7 +1525,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            &future,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 	}
 
 	expiredGrant := &storage.UserGrant{
@@ -1530,7 +1533,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            &past,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 	}
 
 	indefiniteGrant := &storage.UserGrant{
@@ -1538,7 +1541,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 	}
 
 	t.Run("filters expired grants", func(t *testing.T) {
@@ -1635,7 +1638,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now,
 					UpdatedAt:             now,
 				},
@@ -1659,7 +1662,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now,
 					UpdatedAt:             now,
 				},
@@ -1682,7 +1685,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now,
 					UpdatedAt:             now,
 				},
@@ -1691,7 +1694,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent2ID,
 					ValidUntil:            &future,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now,
 					UpdatedAt:             now.Add(1 * time.Hour),
 				},
@@ -1768,7 +1771,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &past, // Expired
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now.Add(-48 * time.Hour),
 					UpdatedAt:             now.Add(-48 * time.Hour),
 				},
@@ -1786,7 +1789,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("other@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now,
 					UpdatedAt:             now,
 				},
@@ -2288,7 +2291,7 @@ func TestService_RevokeConsentUsesDeletedGrantWithoutLookup(t *testing.T) {
 			staleGrantID := id.NewGrantID()
 			updatedAt := time.Date(2026, time.January, 2, 3, 4, 5, 123456789, time.FixedZone("offset", 2*60*60))
 			validUntil := time.Now().Add(time.Hour)
-			entries := []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID(), id.NewServiceID()}}}
+			entries := []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID(), id.NewServiceID())}
 			repo := &mockGrantRepo{
 				grants: map[id.GrantID]*storage.UserGrant{
 					deletedGrantID: {ID: deletedGrantID, Principal: principal, AgentID: agentID, ValidUntil: &validUntil, UpdatedAt: updatedAt, GrantedPermissionSets: entries},
