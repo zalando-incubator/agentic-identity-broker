@@ -41,10 +41,11 @@ code after a return.
 
 testcanfail knows the interface methods of these frameworks. It cannot resolve the target of a
 call of a function value, a function value passed to a call, or another interface method: a value
-that the test passes in can fail it. Testify suite.Run calls the suite methods by reflection, and
-Ginkgo fails a spec when a callback, such as one passed to DeferCleanup, returns an error. Such a
-call makes the result unknown, also in a function of another package, and testcanfail does not
-report the test. The rule does not judge if the
+that the test passes in can fail it. A test can implement a Gomega matcher, so the methods of a
+matcher interface are unresolved too. Testify suite.Run calls the suite methods by reflection, and
+Ginkgo fails a spec when a callback, such as one passed to DeferCleanup, returns an error; a value
+passed to Ginkgo that can hold a callback is unresolved. Such a call makes the result unknown, also
+in a function of another package, and testcanfail does not report the test. The rule does not judge if the
 assertions of a test are sufficient.
 
 A test that cannot fail passes for each implementation and gives no evidence (constitution
@@ -230,29 +231,39 @@ func funcArgState(v ssa.Value, checksErrors bool) failState {
 			v = x.X
 			continue
 		case *ssa.Slice:
-			return varargsState(x, checksErrors)
+			if alloc, ok := x.X.(*ssa.Alloc); ok && alloc.Comment == "varargs" {
+				return varargsState(alloc, checksErrors)
+			}
 		}
-		sig, ok := v.Type().Underlying().(*types.Signature)
-		if !ok {
-			return cannotFail
-		}
-		switch v.(type) {
-		case *ssa.Const:
-			return cannotFail
-		case *ssa.Function, *ssa.MakeClosure:
-			if checksErrors && returnsError(sig) {
+		switch t := v.Type().Underlying().(type) {
+		case *types.Signature:
+			switch v.(type) {
+			case *ssa.Const:
+				return cannotFail
+			case *ssa.Function, *ssa.MakeClosure:
+				if checksErrors && returnsError(t) {
+					return unknownFail
+				}
+				return cannotFail
+			default:
 				return unknownFail
 			}
-			return cannotFail
-		default:
-			return unknownFail
+		case *types.Interface:
+			// A value that the caller passes in can hold a callback.
+			if checksErrors {
+				return unknownFail
+			}
+		case *types.Slice:
+			if checksErrors && mayHoldCallback(t.Elem()) {
+				return unknownFail
+			}
 		}
+		return cannotFail
 	}
 }
 
-func varargsState(s *ssa.Slice, checksErrors bool) failState {
-	alloc, ok := s.X.(*ssa.Alloc)
-	if !ok || alloc.Comment != "varargs" || alloc.Referrers() == nil {
+func varargsState(alloc *ssa.Alloc, checksErrors bool) failState {
+	if alloc.Referrers() == nil {
 		return cannotFail
 	}
 	result := cannotFail
@@ -270,9 +281,19 @@ func varargsState(s *ssa.Slice, checksErrors bool) failState {
 	return result
 }
 
+func mayHoldCallback(t types.Type) bool {
+	switch t.Underlying().(type) {
+	case *types.Interface, *types.Signature:
+		return true
+	}
+	return false
+}
+
+// returnsError reports a function whose last result implements error, which Ginkgo checks.
 func returnsError(sig *types.Signature) bool {
 	results := sig.Results()
-	return results.Len() > 0 && types.Identical(results.At(results.Len()-1).Type(), types.Universe.Lookup("error").Type())
+	errorType, _ := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+	return results.Len() > 0 && types.Implements(results.At(results.Len()-1).Type(), errorType)
 }
 
 func ginkgoFunc(fn *ssa.Function) bool {
@@ -379,6 +400,12 @@ func methodState(method *types.Func) failState {
 	}
 	if slices.Contains(failures, method.Name()) {
 		return canFail
+	}
+	// A test implements a Gomega matcher, so its methods can fail the test.
+	if sig, ok := method.Type().(*types.Signature); ok && sig.Recv() != nil {
+		if recv, ok := derefNamed(sig.Recv().Type()); ok && strings.HasSuffix(recv.Obj().Name(), "Matcher") {
+			return unknownFail
+		}
 	}
 	return cannotFail
 }

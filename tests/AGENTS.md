@@ -53,10 +53,11 @@ Do not add browser or screenshot work to non-frontend suites.
 
 ## Every Test Can Fail
 
-Each `Test*` function and each Ginkgo `It`, `FIt`, `Specify`, or `FSpecify` body needs a reachable failure call (Constitution Principle VIII).
+Each test function `func TestXxx(t *testing.T)` (not `TestMain`) and each Ginkgo `It`, `FIt`, `Specify`, or `FSpecify` body needs a reachable failure call (Constitution Principle VIII).
 A failure call is a failure method of `testing.T` or `testing.TB`, a testify `assert`, `require`, or `mock` assertion or `mock.Mock` `Called`, a Gomega assertion, Ginkgo `Fail`, `AbortSuite`, `RunSpecs`, or a failure method of `GinkgoT()`, or a helper that makes one of these calls.
 Do not keep a placeholder test that has only comments. Write the test, or delete it.
 Put a compile-time interface check in a package-level `var _ Interface = Type{}` declaration, not in a test function.
 `just check` runs the `testcanfail` analyzer (`tools/repolint/testcanfail.go`) on the default build when `golangci-lint` is installed (`just install-tools`); without it, `just lint` runs only `go vet`.
+`just check` lints only the root Go module; tests in nested modules, such as `infra/cdk/`, `mocks/`, and `tools/`, are outside it.
 The analyzer checks only the default build; test files whose build constraints are inactive in the default build (such as `//go:build integration`) are outside that pass.
-The analyzer reports only tests it can prove cannot fail (it skips tests with unresolved function-value calls, unresolved function-value arguments, non-framework interface calls, testify `suite.Run`, or Ginkgo callbacks that return an error, including in called packages) and does not judge whether the assertions of a test are sufficient.
+The analyzer reports only tests it can prove cannot fail (it skips tests with unresolved function-value calls, unresolved function-value arguments, non-framework interface calls, Gomega matcher methods, testify `suite.Run`, or Ginkgo callbacks that return an error or that it cannot resolve, including in called packages) and does not judge whether the assertions of a test are sufficient.

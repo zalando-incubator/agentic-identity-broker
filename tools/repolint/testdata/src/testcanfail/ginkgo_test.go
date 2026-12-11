@@ -57,6 +57,19 @@ var _ = Describe("specs", func() {
 		DeferCleanup(packageCleanup)
 	})
 
+	It("forwards an error-returning cleanup through a helper", func() {
+		registerCleanup(func() error { return errors.New("cleanup") })
+	})
+
+	It("defers expanded cleanup arguments", func() {
+		args := []any{packageCleanup}
+		DeferCleanup(args...)
+	})
+
+	It("defers a cleanup that returns a concrete error", func() {
+		DeferCleanup(func() *os.PathError { return &os.PathError{Err: os.ErrPermission} })
+	})
+
 	It("defers an empty cleanup", func() { // want `It body has no reachable failure call`
 		DeferCleanup(func() {})
 	})
@@ -122,3 +135,5 @@ var _ = Describe("reused arguments", func() {
 })
 
 var packageCleanup = func() { Fail("cleanup") }
+
+func registerCleanup(f any) { DeferCleanup(f) }

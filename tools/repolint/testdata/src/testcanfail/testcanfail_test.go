@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/onsi/gomega"
+	gomegatypes "github.com/onsi/gomega/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	req "github.com/stretchr/testify/require"
@@ -117,6 +118,27 @@ type readSuite struct {
 
 func (s *readSuite) TestRead() { // want TestRead:"asserter"
 	s.T().Error("read")
+}
+
+type failingMatcher struct {
+	t *testing.T
+}
+
+func (m failingMatcher) Match(actual any) (bool, error) { // want Match:"asserter"
+	m.t.Error("mismatch")
+	return false, nil
+}
+
+func (failingMatcher) FailureMessage(actual any) string { return "" }
+
+func (failingMatcher) NegatedFailureMessage(actual any) string { return "" }
+
+func matchWith(m gomegatypes.GomegaMatcher, actual any) {
+	_, _ = m.Match(actual)
+}
+
+func TestMatcherThroughHelper(t *testing.T) {
+	matchWith(failingMatcher{t: t}, 1)
 }
 
 func TestGomega(t *testing.T) {

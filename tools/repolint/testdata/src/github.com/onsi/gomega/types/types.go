@@ -9,3 +9,9 @@ type Assertion interface {
 type AsyncAssertion interface {
 	Should(matcher any, optionalDescription ...any) bool
 }
+
+type GomegaMatcher interface {
+	Match(actual any) (success bool, err error)
+	FailureMessage(actual any) (message string)
+	NegatedFailureMessage(actual any) (message string)
+}
