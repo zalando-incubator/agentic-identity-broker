@@ -8,6 +8,15 @@
 
 **Input**: Issue #472 — “feat: agent grants and service-account links (an agent acting as itself)”. Requirements use the supplied issue title and body, including the 2026-12-11 revision. Parent design: [#478](https://github.com/zalando-incubator/agentic-identity-broker/issues/478), read as supporting feature data; issue comments and the closed, unmerged #584 are not requirements sources.
 
+## Clarifications
+
+### Session 2026-12-11
+
+- Q: What should happen when a mandatory permission set has only optional effective capabilities and the administrator selects none? → A: (Proposed) Reject the write until the administrator explicitly selects at least one effective capability from that set.
+  - Rationale: Preserves the existing nonempty granted-set invariant without silently granting optional access. The same invariant applies to an explicitly selected optional set after mandatory filling; no optional capability is chosen automatically. This resolves FR-006 and makes empty-selection validation testable without changing existing human grant semantics.
+  - Alternative: Store the mandatory set with an empty capability list; grants no access from that set but changes the shared granted-entry invariant and its consumers.
+  - Alternative: Automatically select every effective capability in the mandatory set; keeps entries nonempty but grants optional access the administrator did not choose.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Each numbered acceptance scenario is a separate future E2E scenario with a 1:1 mapping in `tests/e2e/`. These journeys finish at administrator-visible grant, agent, or isolation outcomes; successful machine token exchange belongs to #473.
@@ -28,6 +37,8 @@ An administrator grants an agent access using the same permission sets and capab
 4. **Given** a self-grant and its strong ETag, **When** one administrator changes the grant and another attempts replacement or deletion with the earlier ETag, **Then** both stale operations fail without changing the new grant; a replacement or deletion without `If-Match` is allowed under last-writer-wins semantics.
 5. **Given** an agent with no grant, **When** an administrator creates a time-limited grant, reads it after its validity ends, and deletes it, **Then** the stored expiry remains inspectable until deletion and the grant is absent afterward; creating a grant without `valid_until` instead establishes indefinite validity.
 6. **Given** a human caller without administrator access, **When** they attempt to create, read, replace, or delete an agent's self-grant through the user-facing server or the protected admin entry point, **Then** no operation exposes or modifies the self-grant.
+7. **Given** a mandatory permission set with only optional effective capabilities, **When** an administrator writes a grant selecting none of them, **Then** the entire write fails with a validation error identifying that set and leaves any previous grant unchanged; explicitly selecting one eligible capability permits an otherwise-valid write containing that ID only for that set.
+8. **Given** an optional permission set with only optional effective capabilities, **When** an administrator explicitly selects that set with no capability IDs, **Then** the entire write fails identifying that set without partial mutation; omitting the set leaves it ungranted, while explicitly selecting one eligible capability stores only that ID for the set.
 
 ### User Story 2 - Choose the service account on the agent (Priority: P1)
 
@@ -87,7 +98,7 @@ A human whose principal happens to be the text of an agent UUID keeps their own 
 - Unknown references, duplicate selections, invalid UUIDs, malformed/weak ETags, and expiry values that are not valid future timestamps are validation failures, with no partial mutation. An expired grant remains administratively readable and deletable, but replaying its past expiry is not a valid new grant write.
 - Grant deletion does not remove agent links or delete service accounts; account deletion remains protected by links even if the grant is expired or absent.
 - Concurrent link creation and account deletion must not leave a dangling link; concurrent grant writes and capability/account changes must not commit a grant checked against an inconsistent combination of definitions.
-- A mandatory permission set with no mandatory capabilities needs the clarification in FR-006 before its empty-selection acceptance behavior can be finalized.
+- After mandatory filling, every granted set must contain at least one capability ID. A mandatory set with only optional effective capabilities requires an explicit selection, as does an explicitly selected optional set with no mandatory capabilities. Neither an empty stored entry nor automatic selection of optional capabilities is allowed.
 
 ## Concrete Example Journeys *(mandatory)*
 
@@ -259,7 +270,7 @@ HTTP/1.1 204 No Content
 
 **Observable result**: Morgan has managed capabilities independently of credential routing, detected an outdated write, and removed the grant, link, and account in a safe order.
 
-### Journey 2 — Repair missing links and literal ceiling failures (Stories 2 and 3; Scenarios 2.2, 3.1–3.3)
+### Journey 2 — Repair missing links, ceilings, and empty selections (Stories 1–3; Scenarios 1.7–1.8, 2.2, 3.1–3.3)
 
 **Step 1 — Start again from the shared cast, but with no links and no grant.** Morgan requests a mandatory-only grant. `{}` is sufficient when every mandatory set already has at least one mandatory capability, as Reader does.
 
@@ -301,7 +312,49 @@ Content-Type: application/json
 
 **Step 3 — Morgan adds the exact `drive.readonly` scope to that account's ceiling and repeats step 2.** The write succeeds and stores Reader/Read plus Operator/Read/Drive-read, with no expiry. `drive` alone did not contain `drive.readonly`. If Drive-read instead needed a second, unlinked service and was optional, its selection could be saved, but that service would supply no token in #473.
 
-**Observable result**: Morgan sees which service needs repair, and no rejected write leaves a partial grant or an implicit account link.
+**Step 4 — In a separate variant, Morgan must choose optional capabilities explicitly.** Reader is still mandatory for triage-bot, but its only effective capability, Read, is now optional at both the set and agent levels. Operator is optional and its only effective capability, Write, is also optional at both levels. The Platform account link and ceiling cover both capabilities. No grant exists initially.
+
+```http
+PUT /api/agents/550e8400-e29b-41d4-a716-446655440000/self-grant HTTP/1.1
+Host: admin.broker.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{}
+
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{"error": "validation failed", "message": "select at least one capability for permission set 770e8400-e29b-41d4-a716-446655440001"}
+```
+
+Morgan explicitly selects Reader/Read but also selects Operator with `granted_capability_ids: []`. That write likewise returns `400` naming Operator (`770e8400-e29b-41d4-a716-446655440002`), and still stores no grant. Omitting the optional Operator entry permits the following write; selecting Operator/Write explicitly would instead grant that capability too.
+
+```http
+PUT /api/agents/550e8400-e29b-41d4-a716-446655440000/self-grant HTTP/1.1
+Host: admin.broker.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "granted_permission_sets": [
+    {"permission_set_id": "770e8400-e29b-41d4-a716-446655440001", "granted_capability_ids": ["660e8400-e29b-41d4-a716-446655440001"]}
+  ]
+}
+
+HTTP/1.1 201 Created
+Location: /api/agents/550e8400-e29b-41d4-a716-446655440000/self-grant
+Content-Type: application/json
+ETag: "1"
+
+{
+  "granted_permission_sets": [
+    {"permission_set_id": "770e8400-e29b-41d4-a716-446655440001", "granted_capability_ids": ["660e8400-e29b-41d4-a716-446655440001"]}
+  ]
+}
+```
+
+**Observable result**: Morgan sees which service or permission set needs repair. No rejected write leaves a partial grant or an implicit account link, and no optional capability is granted without an explicit selection.
 
 ### Journey 3 — Change configuration, then explicitly repair the grant (Stories 2 and 3; Scenarios 2.3, 3.4–3.6)
 
@@ -334,7 +387,7 @@ Content-Type: application/json
 - **FR-003**: A write MUST accept optional permission-set and capability selections and optional `valid_until`, then add every mandatory agent permission set and every mandatory effective capability within each granted set. Explicitly naming mandatory entries MUST have no additional effect. Unselected optional sets MUST stay ungranted.
 - **FR-004**: A write MUST reject a permission set the agent does not declare or a capability outside that set's effective agent entry. Effective eligibility and mandatory-tightening MUST follow the existing capability model, including the omission-means-all declaration rule.
 - **FR-005**: Every successful grant write MUST resolve and store explicit capability IDs per granted permission set. Reads MUST expose the entire saved selection, including automatically added entries, in a body that can be resubmitted as a replacement while still valid against current definitions. Future edits MUST NOT automatically add capability IDs to an existing grant.
-- **FR-006**: [NEEDS CLARIFICATION: When a mandatory permission set contains only optional effective capabilities and the administrator selects none, should the write require at least one explicit capability, store an empty granted set, or automatically select capabilities? Existing granted-set entries require at least one capability, while the issue only mandates automatically adding mandatory capabilities.]
+- **FR-006**: After FR-003's mandatory filling, every granted permission set MUST contain at least one effective capability ID. If a mandatory set has no mandatory effective capabilities, the administrator MUST explicitly select at least one eligible capability from it; otherwise the entire write MUST fail with `400`, identify that set, and leave the previous grant unchanged. The same validation MUST apply to an explicitly selected optional set whose resulting selection is empty. Omitting an optional set leaves it ungranted. The broker MUST NOT store empty granted-set entries or automatically choose optional capabilities.
 - **FR-007**: Grants MUST carry strong ETags. `If-Match` MUST be optional for replacement and deletion, reject a stale value with `412` without mutation, and permit last-writer-wins operations when absent, following the existing service-account concurrency convention. Effective no-op replacements MUST preserve the stored version.
 - **FR-008**: A provided `valid_until` MUST be a future timestamp; absent or null means no expiry. Read MUST retain an expired grant's saved selection and expiry for administrator inspection until deletion or replacement. Expiry MUST never turn an agent grant into human consent.
 - **FR-009**: Agent creation, replacement, and External ID reconciliation MUST support the service-to-service-account map as part of the agent definition, with at most one explicit account UUID per service. Agent reads MUST expose that map. An absent map in a desired definition means no links; `{}` clears links. Existing reconciliation identity and unchanged-replay guarantees MUST include this field.
@@ -407,7 +460,7 @@ The implementation must add Agent Grant, Account Link, and kind-qualified princi
 
 ### API Requirements *(if applicable - design before database)*
 
-- **API-001**: Define `PUT/GET/DELETE /api/agents/{agent-id}/self-grant` on the admin server only. Resolve the principal and kind from the target agent, not caller-provided identity. Proposed request/response selection member: `granted_permission_sets`, containing `permission_set_id` and explicit `granted_capability_ids`, plus optional `valid_until`. Omission of selections means no optional selections; no-expiry reads omit `valid_until`. A selected set may supply no optional IDs, leaving mandatory filling to FR-003 subject to FR-006.
+- **API-001**: Define `PUT/GET/DELETE /api/agents/{agent-id}/self-grant` on the admin server only. Resolve the principal and kind from the target agent, not caller-provided identity. Proposed request/response selection member: `granted_permission_sets`, containing `permission_set_id` and explicit `granted_capability_ids`, plus optional `valid_until`. Omission of selections means no optional selections; no-expiry reads omit `valid_until`. A selected set may omit `granted_capability_ids` or supply an empty list, leaving mandatory filling to FR-003; if that still yields no capabilities, FR-006 requires `400` identifying the permission set, with no partial mutation.
 - **API-002**: Add `service_account_links` to agent create, update, reconciliation, and read representations: a map keyed by service UUID with account UUID values. It is not a self-grant member. Accept existing agent-definition fields under their unchanged rules. Link omission and clearing follow FR-009, not service-account update's partial-member rules.
 - **API-003**: Formalize successful self-grant creation as `201`, replacement/read as `200`, deletion as `204`, absent agent/grant reads as `404`, invalid input as `400`, stale conditional mutation as `412`, and linked-account deletion as `409`. Use existing admin error envelopes and administrator-proxy authentication, Host, and browser request protections. Return no credential material.
 - **API-004**: The admin contract MUST specify ETags, malformed and stale conditional requests, full read-to-write examples, validation messages identifying services, reference formats, and absence/null/empty semantics. Update the account-delete conflict description from grant bindings to agent links. No end-user API expansion is implied by storing principal kind.
@@ -449,6 +502,6 @@ Agent Grant answers “which capabilities has this agent been granted for itself
 - Permission sets remain the delegation unit. No approval workflow, administrator UI, new self-token issuance route, provider call, or token minting is included. Existing human consent flows retain their behavior except for explicit kind-qualified identity and filtering.
 - Optional selections are replacement selections, not additive patches. Omitting `valid_until` clears a previous expiry; omitted or null expiry means indefinite, following existing grant semantics. Reads describe saved membership, not an automatically repaired current grant.
 - Current kind `jwt_bearer` / format `signed_jwt` uses literal scopes. Ordered permission containment is a future account-kind rule, not permission to introduce #476's provider or grammar now.
-- Empty optional capability selections mean only mandatory capabilities in that selected set. The case where this produces an empty mandatory set is intentionally unresolved in FR-006; no automatic choice that might widen access is assumed.
+- Empty optional capability selections mean only mandatory capabilities in that selected set. If mandatory filling produces an empty entry for any mandatory or explicitly selected optional set, FR-006 requires an explicit eligible capability selection rather than storing an empty entry or automatically widening access.
 - Accepted decisions remain binding: `20261127-190555-capability-model`, `20261125-154231-service-accounts-stored-jwt`, `048-authzen-delegation-pip`, and `045-agent-subject-impersonation`. In particular, changing the detected-agent exchange rejection requires the superseding decision assigned to #473. Planning must identify any narrower decision needed for this feature's principal identity and link changes without editing merged ADRs in place.
-- Proposed endpoint field names and examples are reviewable product contracts, not implementation authorization. Subsequent clarification and planning settle the remaining question and submit consequential decisions for the maintainer's approval before implementation.
+- Proposed endpoint field names and examples are reviewable product contracts, not implementation authorization. The clarification above proposes the empty-selection rule for maintainer review. Planning formalizes the remaining design and submits API and consequential decisions for the maintainer's approval before implementation.
