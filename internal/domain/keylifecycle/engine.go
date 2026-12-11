@@ -22,6 +22,15 @@ import (
 
 const bootstrapRecoveryProbeTimeout = 5 * time.Second
 
+var (
+	// ErrBranchKeyProvisioning marks a failure to create the branch key of a new key. The error
+	// also wraps the cause.
+	ErrBranchKeyProvisioning = errors.New("provision branch key")
+	// ErrCountActiveKeys marks a failure to count the active keys of a domain. The error also
+	// wraps the cause.
+	ErrCountActiveKeys = errors.New("count active keys")
+)
+
 // Policy fixes lifecycle behavior to one trust domain.
 type Policy struct {
 	Domain          storage.KeyDomain
@@ -86,7 +95,7 @@ func (e *Engine) GenerateAndStore(ctx context.Context, policy Policy, algorithm 
 	}
 	branchKeyID, err := e.branchKeyManager.Create(ctx, subject)
 	if err != nil {
-		return nil, fmt.Errorf("provision branch key: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrBranchKeyProvisioning, err)
 	}
 	ciphertext, err := e.encryption.Encrypt(ctx, privatePEM, subject.EncryptionContext())
 	if err != nil {
@@ -128,7 +137,7 @@ func (e *Engine) EnsureInitialKey(ctx context.Context, policy Policy, activatesA
 	err := e.bootstrapCoordinator.WithBootstrapLock(ctx, func(lockCtx context.Context) error {
 		count, err := e.repository.CountActiveInDomain(lockCtx, policy.Domain)
 		if err != nil {
-			return fmt.Errorf("count active keys: %w", err)
+			return fmt.Errorf("%w: %w", ErrCountActiveKeys, err)
 		}
 		if count > 0 {
 			return nil
@@ -159,7 +168,7 @@ func (e *Engine) GenerateWithInitialActivation(ctx context.Context, policy Polic
 	err := e.bootstrapCoordinator.WithBootstrapLock(ctx, func(lockCtx context.Context) error {
 		count, err := e.repository.CountActiveInDomain(lockCtx, policy.Domain)
 		if err != nil {
-			return fmt.Errorf("count active keys: %w", err)
+			return fmt.Errorf("%w: %w", ErrCountActiveKeys, err)
 		}
 		activatesAt := firstActivatesAt
 		if count > 0 {
@@ -201,7 +210,7 @@ func (e *Engine) Delete(ctx context.Context, policy Policy, kid id.KeyID, now ti
 	}
 	count, err := e.repository.CountActiveInDomain(ctx, policy.Domain)
 	if err != nil {
-		return fmt.Errorf("count active keys: %w", err)
+		return fmt.Errorf("%w: %w", ErrCountActiveKeys, err)
 	}
 	if count <= 1 {
 		return ports.ErrLastActiveKey

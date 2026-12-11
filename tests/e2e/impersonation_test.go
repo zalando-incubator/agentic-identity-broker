@@ -835,14 +835,10 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		})
 	})
 
-	Context("when delegation storage cannot be queried", Label("docker"), func() {
+	Context("when delegation storage cannot be queried", func() {
 		var postgres *bootstrap.PostgresFixture
 
 		BeforeEach(func() {
-			if err := bootstrap.CanAccessContainerRuntime(); err != nil {
-				Skip("Skipping delegation-storage E2E scenario: " + err.Error())
-			}
-
 			ctx := context.Background()
 			Expect(storageFactory.CloseStorage(testStorage)).To(Succeed())
 			testStorage = nil

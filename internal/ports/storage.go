@@ -194,6 +194,25 @@ type AgentRepository interface {
 	GetByClientURI(ctx context.Context, uri string) (*storage.Agent, error)
 }
 
+// CapabilityModelWriteLock serializes the writes whose checks span agents, permission sets,
+// capabilities and grants: agent and permission-set coverage (FR-019, FR-021), the capability
+// references an agent entry or a grant holds, and the active grants that block capability
+// removal. A holder checks against permission sets read from storage, not a cache, so it sees
+// every earlier holder's committed write on any replica.
+type CapabilityModelWriteLock interface {
+	// WithLock runs fn while it holds the lock across replicas. It returns without running fn
+	// when ctx ends or the lock cannot be taken.
+	WithLock(ctx context.Context, fn func(context.Context) error) error
+}
+
+// WithCapabilityModelWriteLock runs fn under lock, or directly when no lock is configured.
+func WithCapabilityModelWriteLock(ctx context.Context, lock CapabilityModelWriteLock, fn func(context.Context) error) error {
+	if lock == nil {
+		return fn(ctx)
+	}
+	return lock.WithLock(ctx, fn)
+}
+
 // AgentCanonicalIDRepository resolves type-scoped canonical agent IDs.
 type AgentCanonicalIDRepository interface {
 	GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error)
@@ -277,6 +296,10 @@ type UserGrantRepository interface {
 	// Used for permission set deletion protection — blocks deletion if count > 0.
 	// Returns the count of user grants referencing this permission set.
 	CountGrantsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (int, error)
+
+	// CountActiveGrantsReferencingCapability counts active user grants that hold the capability
+	// in any granted permission-set entry. Used for capability deletion protection.
+	CountActiveGrantsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (int, error)
 }
 
 // UserSessionRepository stores and retrieves user OAuth2 sessions.
@@ -390,7 +413,10 @@ type PermissionSetRepository interface {
 	Create(ctx context.Context, ps *storage.PermissionSet) error
 	Get(ctx context.Context, id id.PermissionSetID) (*storage.PermissionSet, error)
 	GetByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error)
-	Update(ctx context.Context, ps *storage.PermissionSet) error
+	// Update persists ps. In one serializable transaction it returns ErrorKindConflict when the
+	// agents that declare the set differ from expected by ID or updated_at. It compares
+	// references only; the caller evaluates the capability rules.
+	Update(ctx context.Context, ps *storage.PermissionSet, expected []storage.AgentReference) error
 	// Delete reports whether the primary permission-set row was actually deleted; absence is false, nil.
 	Delete(ctx context.Context, id id.PermissionSetID) (bool, error)
 	List(ctx context.Context, serviceID id.ServiceID) ([]*storage.PermissionSet, error)
@@ -402,6 +428,38 @@ type PermissionSetRepository interface {
 type PermissionSetCanonicalIDRepository interface {
 	GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.PermissionSet, error)
 	GetCanonicalIDs(ctx context.Context, ids []id.PermissionSetID) (map[id.PermissionSetID]string, error)
+}
+
+// CapabilityGroupRepository stores Capability Group aggregates. Create and Update write the
+// group, its capabilities and their service scopes in one transaction; capability canonical-ID
+// unique violations are ErrorKindValidation. Update deletes stored capabilities omitted from
+// the group, and Update and Delete return ErrorKindConflict when a removed capability is
+// included by a permission set or held by an active grant.
+type CapabilityGroupRepository interface {
+	Create(ctx context.Context, group *storage.CapabilityGroup) error
+	Get(ctx context.Context, id id.CapabilityGroupID) (*storage.CapabilityGroup, error)
+	Update(ctx context.Context, group *storage.CapabilityGroup) error
+	// Delete reports whether the group row was actually deleted; absence is false, nil.
+	Delete(ctx context.Context, id id.CapabilityGroupID) (bool, error)
+	List(ctx context.Context) ([]*storage.CapabilityGroup, error)
+}
+
+// CapabilityRepository reads capability definitions across groups.
+type CapabilityRepository interface {
+	// GetByIDs returns existing capabilities once per ID, in requested order; missing IDs are omitted.
+	GetByIDs(ctx context.Context, ids []id.CapabilityID) ([]storage.Capability, error)
+	CountPermissionSetsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (int, error)
+}
+
+// CapabilityCanonicalIDRepository resolves capability-group and capability canonical IDs.
+type CapabilityCanonicalIDRepository interface {
+	ResolveGroupCanonicalID(ctx context.Context, canonicalID string) (id.CapabilityGroupID, error)
+	ResolveCapabilityCanonicalID(ctx context.Context, canonicalID string) (id.CapabilityID, error)
+}
+
+// AgentPermissionSetReferenceRepository lists the agents that declare a permission set.
+type AgentPermissionSetReferenceRepository interface {
+	ListByPermissionSet(ctx context.Context, permissionSetID id.PermissionSetID) ([]*storage.Agent, error)
 }
 
 // ToolApprovalRepository defines core CRUD operations for tool approval entities.
