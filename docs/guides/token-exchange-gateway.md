@@ -263,6 +263,78 @@ authorization:
 Keep `default_decision: "deny"`. If a policy result is undefined or evaluation times out,
 the OPA gate denies the request.
 :::
+
+### Capability-based policy
+
+A capability names one thing an agent may do with a service, such as viewing calendar events.
+Operators define capabilities in capability groups and compose permission sets from them (see
+[Manage agents and services](/docs/guides/manage-agents-and-services#define-capability-groups)).
+When a user grants a permission set, the grant holds its capabilities. An OPA policy can then
+allow each MCP tool only when the grant holds the capability that the tool needs.
+
+Capability-based policy needs grant-context mode. Only then does OPA input carry
+`input.context.granted_capabilities`, one `{id, canonical_id}` reference per capability the grant
+holds. Enable both gates:
+
+```yaml
+authorization:
+  enabled: true
+  policy:
+    path: "/etc/extproc/capability-tool-map.rego"
+    package: "aib.extproc.authz"
+    decision: "result"
+  default_decision: "deny"
+
+grant_context:
+  enabled: true
+```
+
+The sample policy
+[`examples/policies/capability-tool-map.rego`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/policies/capability-tool-map.rego)
+maps each tool to one capability canonical ID and denies by default:
+
+```rego
+tool_capabilities := {
+	"calendar_list_events": "google-calendar-view",
+	"calendar_create_event": "google-calendar-edit",
+}
+
+granted_capability(canonical_id) if {
+	some capability in input.context.granted_capabilities
+	capability.canonical_id == canonical_id
+}
+
+allow contains {"action": "allow", "reason": "grant holds the tool's capability"} if {
+	input.type == "mcp_tool_call"
+	granted_capability(tool_capabilities[input.mcp.tool_name])
+}
+```
+
+A tool that is not in the map, or whose capability the grant does not hold, is denied before it
+reaches the MCP server. Without a capability, the policy allows only the MCP lifecycle and
+discovery methods (`initialize`, `notifications/initialized`, `ping` and `tools/list`) and the
+`GET` session stream. Every other MCP method, such as `resources/read` or `prompts/get`, is
+denied. With grant-context mode disabled, the input has no `granted_capabilities`, so the
+sample policy denies every mapped tool. ExtProc rejects a permit without `granted_capabilities`
+with `503`, so the broker must send it first; the
+[capability-model upgrade runbook](../operations/capability-model-upgrade.md#upgrade-extproc-after-the-broker)
+gives the upgrade order.
+
+:::warning
+The broker narrows only the OAuth2 scopes that a grant yields. Tool-level enforcement happens only
+in this OPA gate, and the broker cannot tell whether a token-exchange call came through it. A
+deployment that relies on capabilities must meet all three controls:
+
+1. Agents receive no credential that the broker's `/oauth2/token` endpoint accepts outside the
+   gateway path. Register only the gateway's ExtProc client as the privileged token-exchange
+   client.
+2. Network policy keeps agents away from the broker's token endpoint and from the upstream
+   provider APIs. Only the gateway reaches them.
+3. `grant_context.enabled` and `authorization.enabled` are both `true`, with a deny-by-default
+   policy.
+
+Without these controls, capabilities narrow OAuth2 scopes but not tool calls.
+:::
 ### Enable approval gating
 
 Set `tool_approvals.enabled: true` only with OPA authorization enabled. When OPA returns `approval_required` for a standalone MCP `tools/call`, ExtProc checks its local approval cache, refreshes the caller's broker-authoritative `(principal, agent_id)` scope on a miss, and creates a pending approval only after a successful confirmed miss. It returns the broker-provided URL as MCP error `-32042`. The original subject token is used only for create and one-time consume; ExtProc never parses either token for cache identity.

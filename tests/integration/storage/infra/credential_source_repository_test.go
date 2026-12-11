@@ -28,7 +28,7 @@ type credentialSourcePostgresHarness struct {
 
 func setupCredentialSourcePostgresHarness(t *testing.T) *credentialSourcePostgresHarness {
 	t.Helper()
-	// Reuse the suite's shared container, current-schema template and adapter lifecycle.
+	// Reuse the suite's shared server, current-schema template and adapter lifecycle.
 	ctx, providers, _, shared, dbName, cleanup := setupThirdpartyProviderTestHarnessWithDatabase(t)
 	t.Cleanup(cleanup)
 	adapter, err := postgres.NewAdapter(&ports.StorageConfig{Backend: "postgres", Postgres: ports.PostgresConfig{ConnectionURL: shared.ConnectionString(dbName)}}, slog.New(slog.DiscardHandler))

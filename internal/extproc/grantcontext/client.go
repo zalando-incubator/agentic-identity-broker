@@ -67,11 +67,12 @@ var allowlistedDenialCodes = map[string]bool{
 // Context is the typed, validated permit context. Timestamps keep the received RFC 3339
 // strings. Optional members are empty when the broker omitted them.
 type Context struct {
-	Principal      string
-	Agent          EntityRef
-	Resource       Resource
-	Grant          Grant
-	PermissionSets []PermissionSet
+	Principal           string
+	Agent               EntityRef
+	Resource            Resource
+	Grant               Grant
+	PermissionSets      []PermissionSet
+	GrantedCapabilities []EntityRef
 }
 
 type EntityRef struct {

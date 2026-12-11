@@ -85,7 +85,7 @@ func TestAuthorizeContinuationFailureContract(t *testing.T) {
 				var logs bytes.Buffer
 				logger := slog.New(slog.NewJSONHandler(&logs, nil))
 				svc := oauth2.NewAuthorizationService(newMockGrantRepo(), &noopSessionRepository{}, oauth2.NewAgentClientResolver(agents, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{ModeStrategy: oauth2.NewProxyModeStrategy(), PublicURL: "https://broker.example.com", UpstreamAuthorizeEndpoint: "https://upstream.invalid/authorize"}, logger, tokens).
-					WithRequestedServices(servicescope.NewResolver(&proxyScopeService{service: service}, proxyScopePermissions{}, "https://broker.example.com"), nil)
+					WithRequestedServices(servicescope.NewResolver(&proxyScopeService{service: service}, proxyScopePermissions{}, testCapabilities, "https://broker.example.com"), nil)
 				proceed := &captureProceedStrategy{}
 				handler := &OAuth2AuthorizeHandler{Service: svc, ProceedHandler: proceed}
 				requestURI := "/oauth2/authorize?" + query.Encode()
