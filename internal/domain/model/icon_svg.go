@@ -16,7 +16,7 @@ var (
 	errIconContent  = errors.New("icon_svg contains prohibited content")
 )
 
-func ValidateServiceIcon(source *string) error {
+func ValidateIconSVG(source *string) error {
 	if source == nil {
 		return nil
 	}

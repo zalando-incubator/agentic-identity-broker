@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestValidateServiceIcon(t *testing.T) {
+func TestValidateIconSVG(t *testing.T) {
 	const root = `<svg xmlns="http://www.w3.org/2000/svg"`
 	cases := []struct {
 		name   string
@@ -101,7 +101,7 @@ func TestValidateServiceIcon(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			before := tc.source
-			err := ValidateServiceIcon(&tc.source)
+			err := ValidateIconSVG(&tc.source)
 			if tc.valid {
 				require.NoError(t, err)
 			} else {
@@ -112,16 +112,16 @@ func TestValidateServiceIcon(t *testing.T) {
 			assert.Equal(t, before, tc.source, "validation must not rewrite source")
 		})
 	}
-	t.Run("absent", func(t *testing.T) { require.NoError(t, ValidateServiceIcon(nil)) })
+	t.Run("absent", func(t *testing.T) { require.NoError(t, ValidateIconSVG(nil)) })
 }
 
-func TestValidateServiceIconDecodedByteLimit(t *testing.T) {
+func TestValidateIconSVGDecodedByteLimit(t *testing.T) {
 	const prefix = `<svg xmlns="http://www.w3.org/2000/svg"><text>`
 	const suffix = `</text></svg>`
 	for _, size := range []int{65535, 65536, 65537} {
 		source := prefix + strings.Repeat("x", size-len(prefix)-len(suffix)) + suffix
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
-			err := ValidateServiceIcon(&source)
+			err := ValidateIconSVG(&source)
 			if size <= 65536 {
 				require.NoError(t, err)
 			} else {
@@ -130,7 +130,7 @@ func TestValidateServiceIconDecodedByteLimit(t *testing.T) {
 		})
 	}
 	unicode := prefix + strings.Repeat("星", 22000) + suffix
-	require.Error(t, ValidateServiceIcon(&unicode), "measure UTF-8 bytes, not code points")
+	require.Error(t, ValidateIconSVG(&unicode), "measure UTF-8 bytes, not code points")
 	source := prefix + strings.Repeat("星", 20000) + suffix
 	wire, err := json.Marshal(source)
 	require.NoError(t, err)
@@ -138,17 +138,17 @@ func TestValidateServiceIconDecodedByteLimit(t *testing.T) {
 	require.Greater(t, len(escaped), 65536)
 	var decoded string
 	require.NoError(t, json.Unmarshal([]byte(escaped), &decoded))
-	require.NoError(t, ValidateServiceIcon(&decoded))
+	require.NoError(t, ValidateIconSVG(&decoded))
 	assert.Equal(t, source, decoded)
 }
 
-func BenchmarkValidateServiceIconNested(b *testing.B) {
+func BenchmarkValidateIconSVGNested(b *testing.B) {
 	for _, depth := range []int{1024, 8192} {
 		source := `<svg xmlns="http://www.w3.org/2000/svg">` + strings.Repeat("<g>", depth) + strings.Repeat("</g>", depth) + `</svg>`
 		b.Run(strconv.Itoa(depth), func(b *testing.B) {
 			b.SetBytes(int64(len(source)))
 			for b.Loop() {
-				if err := ValidateServiceIcon(&source); err != nil {
+				if err := ValidateIconSVG(&source); err != nil {
 					b.Fatal(err)
 				}
 			}
