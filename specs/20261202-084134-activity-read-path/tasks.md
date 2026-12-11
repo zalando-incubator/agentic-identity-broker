@@ -275,7 +275,7 @@ The check is in Phase 3 (T049, wired in T052). This phase adds no code.
 **E2E Acceptance Testing** (Principle XIII):
 
 - [X] T090 Verify that the assertions of `tests/e2e/activity_read_path_test.go` changed only in fixtures since T017, and that each `It` maps to exactly one scenario with a comment reference (Principle XIII)
-- [ ] T091 Run `just test-e2e-backend`. All scenarios pass (Principle XIII)
+- [X] T091 Run `just test-e2e-backend`. All scenarios pass (Principle XIII)
 - [X] T092 Follow `specs/20261202-084134-activity-read-path/quickstart.md` sections 1 to 6 with test data (SC-001, SC-008)
 - [ ] T093 Run the full gate of `CONTRIBUTING.md` (`just verify`). Report every check that did not run. Only the AWS emulator suite needs Docker (AGENTS.md Development Workflow)
 
