@@ -176,6 +176,7 @@ type AgentMetadata struct {
 	ClientID             string   `json:"client_id,omitempty"`
 	ClientURIs           []string `json:"client_uris,omitempty"`
 	DisplayName          string   `json:"display_name"`
+	IconSVG              *string  `json:"icon_svg,omitempty"`
 	Description          string   `json:"description"`
 	GovernanceURL        *string  `json:"governance_url,omitempty"`
 	UserDocumentationURL *string  `json:"user_documentation_url,omitempty"`
@@ -326,6 +327,7 @@ func (h *AgentDetailHandler) buildResponse(ctx context.Context, detail *consent.
 	agentResp := AgentMetadata{
 		ID:                   agent.ID.String(),
 		DisplayName:          agent.DisplayName,
+		IconSVG:              agent.IconSVG,
 		Description:          agent.Description,
 		GovernanceURL:        agent.GovernanceURL,
 		UserDocumentationURL: agent.UserDocumentationURL,
