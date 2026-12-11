@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 4.0.0
+  version: 4.1.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -481,6 +481,10 @@ paths:
         returns `409 conflict` with message `external_id is already held by another agent`.
         Omit `external_id` or send `null` for agents without one; any number of agents may omit it.
 
+        **Agent icon**: Optional `icon_svg` is exact SVG source, not a URL. Omission or null
+        creates no icon; a permitted string is stored exactly. Invalid source creates no Agent
+        and is never echoed in errors. POST body-read behavior is unchanged.
+
         **ID Generation**: System generates a UUID for the agent ID. `client_id` is not auto-generated — omit it for agents that do not need one.
       operationId: createAgent
       tags:
@@ -498,6 +502,15 @@ paths:
                   client_id: agent-simple-assistant
                   display_name: Simple Assistant
                   description: A basic AI assistant for general tasks
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
+              with_icon:
+                summary: Agent with operator artwork
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
                   permission_sets:
                     - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                       requirement_type: mandatory
@@ -555,8 +568,9 @@ paths:
                     deployment: local
                 created_at: '2025-12-19T10:30:00Z'
                 updated_at: '2025-12-19T10:30:00Z'
+                icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
         '400':
-          $ref: '#/components/responses/BadRequestError'
+          $ref: '#/components/responses/AgentWriteBadRequest'
         '409':
           $ref: '#/components/responses/AgentConflictError'
         '500':
@@ -590,11 +604,21 @@ paths:
         | --- | --- | --- | --- |
         | `client_id` | preserved | `400 validation failed` | replaced |
         | `canonical_id` | preserved | removed | replaced |
+        | `icon_svg` | preserved | removed | replaced exactly |
         | `governance_url`, `user_documentation_url`, `agent_interface_url` | removed | removed | replaced |
         | `service_requirements`, `redirect_uris`, `allowed_scopes`, `client_uris` | emptied | emptied | replaced |
         | `display_name`, `description`, `permission_sets` | `400` | `400` | replaced |
         | `metadata` | emptied | `400 validation failed` | replaced |
         | `metadata.labels`, `metadata.annotations` | emptied | emptied | replaced |
+
+        The no-op comparison includes exact `icon_svg` source. When the effective definition
+        is unchanged, omitting the icon, repeating the same source, or removing an already
+        absent icon writes nothing, records no mutation, and preserves `updated_at` and UUID.
+        On creation, omitted or null `icon_svg` creates no icon. Invalid source creates no
+        Agent and changes none; error messages never echo source. A non-string, non-null
+        icon uses the existing decode-error message under `400 invalid request body`.
+        The request body is at most 1 MiB (1,048,576 bytes). A larger body returns
+        `400 invalid request body` with `request body exceeds limit or cannot be read`.
 
         The no-op comparison treats `metadata.labels` and `metadata.annotations` as maps, so a
         replay that only reorders their keys writes nothing and emits no audit record.
@@ -622,6 +646,14 @@ paths:
             schema:
               $ref: '#/components/schemas/AgentCreateRequest'
             examples:
+              preserve_icon_replay:
+                summary: Omitted icon preserves current artwork; unchanged effective definition is a no-op
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
               desired_state:
                 summary: Desired agent definition
                 value:
@@ -683,7 +715,7 @@ paths:
                 created_at: '2026-10-30T08:00:00Z'
                 updated_at: '2026-10-30T08:00:00Z'
         '400':
-          description: Invalid selector, body external_id, or agent definition. No agent changes.
+          description: Invalid selector, body external_id, request body, or agent definition. Non-string, non-null icon values use the existing decode error under invalid request body; no Agent changes and no source is echoed.
           content:
             application/json:
               schema:
@@ -721,6 +753,22 @@ paths:
                   value:
                     error: validation failed
                     message: at least one permission set entry is required
+                invalid_icon_bytes:
+                  value:
+                    error: validation failed
+                    message: icon_svg must contain 1 to 65536 UTF-8 bytes
+                invalid_icon_document:
+                  value:
+                    error: validation failed
+                    message: icon_svg must be a well-formed SVG document
+                prohibited_icon_content:
+                  value:
+                    error: validation failed
+                    message: icon_svg contains prohibited content
+                body_too_large:
+                  value:
+                    error: invalid request body
+                    message: request body exceeds limit or cannot be read
         '409':
           $ref: '#/components/responses/AgentConflictError'
         '500':
@@ -787,7 +835,9 @@ paths:
         **Update Semantics**:
         - PUT is a full replacement, not PATCH. Send every field you want to keep
         - Omitted or null `external_id`, `governance_url`, `user_documentation_url`, `agent_interface_url`, `service_requirements`, `redirect_uris`, `allowed_scopes`, and `client_uris` are cleared
-        - `canonical_id` and `client_id` are the exceptions: omitted preserves the existing value, and explicit null clears it
+        - `canonical_id`, `client_id`, and `icon_svg` are the exceptions: omitted preserves the existing value, and explicit null clears it
+        - A permitted `icon_svg` string replaces the source exactly; invalid source changes no Agent and is never echoed in errors
+        - The request body is at most 1 MiB (1,048,576 bytes); a larger body returns `400 invalid request body` with `request body exceeds limit or cannot be read`
         - `created_at` timestamp is preserved
         - `updated_at` timestamp is set to current time
 
@@ -822,6 +872,24 @@ paths:
                   permission_sets:
                     - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                       requirement_type: mandatory
+              replace_icon:
+                summary: Replace artwork while preserving omitted canonical and client IDs
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
+              remove_icon:
+                summary: Remove artwork explicitly
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  icon_svg: null
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
               update_urls:
                 summary: Set documentation URLs on an agent with no other optional fields
                 value:
@@ -850,8 +918,9 @@ paths:
                     requirement_type: mandatory
                 created_at: '2025-12-19T10:30:00Z'
                 updated_at: '2025-12-19T15:45:00Z'
+                icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
         '400':
-          $ref: '#/components/responses/BadRequestError'
+          $ref: '#/components/responses/AgentWriteBadRequest'
         '409':
           $ref: '#/components/responses/AgentConflictError'
         '404':
@@ -3791,6 +3860,13 @@ components:
           description: Timestamp when the agent was last updated (whole-second UTC RFC 3339 format)
           example: '2025-12-19T15:45:00Z'
           readOnly: true
+        icon_svg:
+          allOf:
+            - $ref: '#/components/schemas/AgentIconSvg'
+          readOnly: true
+          description: |
+            Exact accepted source in create, update, reconcile, detail, and list responses.
+            The server omits this member when no icon is configured.
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
 
@@ -3937,6 +4013,13 @@ components:
             format: uri
           example:
             - https://chatgpt.com/oauth/codex/*/client.json
+        icon_svg:
+          allOf:
+            - $ref: '#/components/schemas/AgentIconSvg'
+          description: |
+            Optional SVG source. On creation, including the creation branch of reconciliation,
+            omission or null creates no icon. On the update branch of reconciliation, omission
+            preserves the stored icon, null removes it, and a permitted string replaces it exactly.
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
 
@@ -4091,6 +4174,11 @@ components:
             format: uri
           example:
             - https://chatgpt.com/oauth/codex/*/client.json
+        icon_svg:
+          allOf:
+            - $ref: '#/components/schemas/AgentIconSvg'
+          description: |
+            Omission preserves the stored icon. Null removes it. A permitted string replaces it exactly.
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
 
@@ -4425,6 +4513,16 @@ components:
               type: string
               nullable: true
               enum: [null]
+
+    AgentIconSvg:
+      allOf:
+        - $ref: '#/components/schemas/ServiceIconSvg'
+      description: |
+        Optional exact SVG document owned by an Agent, using the ServiceIconSvg acceptance policy.
+        Non-null source contains 1–65,536 decoded UTF-8 bytes and is retained exactly.
+        Render only as a URI-encoded image (an `<img>` data URI), never inline markup or a document.
+        A number, object, array, empty or whitespace-only string, URL, path, or data URI is invalid.
+      example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
 
     ServiceIconSvg:
       type: string
@@ -6240,6 +6338,36 @@ components:
         docs.example.com/runbook: 'Ask #platform before granting.'
 
   responses:
+    AgentWriteBadRequest:
+      description: |
+        Invalid request body or Agent validation failure; no Agent is created or changed.
+        Icon errors never echo source. Non-string, non-null values use the existing JSON
+        decode error under `invalid request body`; size/UTF-8, document, and named-content
+        failures use the fixed messages below. Only Agent PUT bodies have the 1 MiB cap;
+        POST body-read behavior is unchanged. Other Agent validation errors are unchanged.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            invalid_icon_bytes:
+              value:
+                error: validation failed
+                message: icon_svg must contain 1 to 65536 UTF-8 bytes
+            invalid_icon_document:
+              value:
+                error: validation failed
+                message: icon_svg must be a well-formed SVG document
+            prohibited_icon_content:
+              value:
+                error: validation failed
+                message: icon_svg contains prohibited content
+            body_too_large:
+              summary: Agent PUT body exceeds 1 MiB
+              value:
+                error: invalid request body
+                message: request body exceeds limit or cannot be read
+
     AgentConflictError:
       description: Another agent holds a requested unique identifier. No agent changes.
       content:

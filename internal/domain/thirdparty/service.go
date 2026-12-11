@@ -453,7 +453,7 @@ func (s *ThirdpartyOAuth2ProviderService) Create(
 	ctx context.Context,
 	entity *model.ThirdpartyOAuth2ProviderEntity,
 ) (resultErr error) {
-	if err := model.ValidateServiceIcon(entity.IconSVG); err != nil {
+	if err := model.ValidateIconSVG(entity.IconSVG); err != nil {
 		return err
 	}
 	if err := entity.ObjectMetadata.Validate(); err != nil {
@@ -797,7 +797,7 @@ func (s *ThirdpartyOAuth2ProviderService) prepareRetainedSecretUpdate(ctx contex
 
 func (s *ThirdpartyOAuth2ProviderService) prepareUpdate(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 	entity.ClientSecretRetained = false
-	if err := model.ValidateServiceIcon(entity.IconSVG); err != nil {
+	if err := model.ValidateIconSVG(entity.IconSVG); err != nil {
 		return nil, err
 	}
 	if err := entity.ObjectMetadata.Validate(); err != nil {

@@ -1,0 +1,196 @@
+# Proposed additive OpenAPI fragments for Agent icons (approval items AP-01 and AP-02 in plan.md).
+# Implementation merges these into api/admin/openapi.yaml and api/enduser/openapi.yaml.
+
+admin:
+  info:
+    version: 4.1.0
+  components:
+    schemas:
+      IconSvg:
+        type: string
+        nullable: true
+        minLength: 1
+        description: |
+          Optional exact SVG document, not a URL, path, or encoded data URI.
+          After JSON decoding, non-null source must be valid UTF-8 and contain 1–65536 bytes.
+          Empty and whitespace-only strings are invalid. OpenAPI character-length keywords cannot enforce the byte bound or XML rules.
+
+          Strict XML parsing requires one root `svg` in `http://www.w3.org/2000/svg`, properly nested elements, and no trailing non-whitespace content.
+          Malformed XML, duplicate attributes, and unknown entity references are invalid.
+          Ordinary comments, harmless metadata, namespace aliases, and visual content are permitted.
+          One pre-root SVG DOCTYPE is permitted, including an external PUBLIC or SYSTEM identifier, but no internal subset.
+          Internal subsets, entity declarations, other XML directives, and processing instructions are prohibited, except one initial UTF-8 XML declaration.
+          The parser never resolves a DTD, installs an external resolver or custom entity table, or fetches referenced resources.
+
+          On the root and descendants, element local names `script`, `a`, and `foreignObject` are prohibited, ASCII case-insensitively in every namespace.
+          Attribute local names starting with `on` are prohibited, ASCII case-insensitively, including namespaced forms.
+          Decoded attribute values must not start with `javascript:` or `vbscript:` after ASCII control/space removal and ASCII-insensitive comparison.
+          These named checks do not certify all CSS, references, animated values, or arbitrary inline/document use.
+          Styles, text, gradients, masks, filters, patterns, markers, clipping, local reuse, embedded media, and declarative visual animation are not rejection reasons themselves.
+          External references can remain in accepted source. Browser SVG image mode prevents their loads.
+          Missing references, duplicate IDs, unusual geometry, and browser-ignored values are rendering concerns, not automatic upload errors.
+
+          Accepted source is retained exactly, without normalization or sanitization.
+          Render only as URI-encoded exact source in `<img src="data:image/svg+xml;charset=utf-8,...">` with empty alt text.
+          Never insert the source into the page DOM or use object, embed, iframe, or SVG document delivery.
+          No image endpoint exists. Authentication controls receipt of JSON, not reuse of bytes copied by an authorized client.
+          The byte bound is an input limit, not a browser rendering-resource budget.
+        example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg>'
+      ServiceIconSvg:
+        allOf:
+          - $ref: '#/components/schemas/IconSvg'
+        description: Retained service-owned schema name; unchanged SVG Icon policy.
+      AgentIconSvg:
+        allOf:
+          - $ref: '#/components/schemas/IconSvg'
+        description: |
+          Optional exact SVG document for an Agent. The document policy is the owner-neutral IconSvg policy.
+          Rendering is supported only as an image (`<img>` data URI), never as inline markup or a document.
+      AgentCreateRequest:
+        properties:
+          icon_svg:
+            allOf:
+              - $ref: '#/components/schemas/AgentIconSvg'
+            description: |
+              Optional SVG source. On creation, including the creation branch of reconciliation,
+              omission or null creates no icon. On the update branch of reconciliation, omission
+              preserves the stored icon, null removes it, and a string replaces it exactly.
+      AgentUpdateRequest:
+        properties:
+          icon_svg:
+            allOf:
+              - $ref: '#/components/schemas/AgentIconSvg'
+            description: Omission preserves the stored icon. Null removes it. A permitted string replaces it exactly.
+      Agent:
+        properties:
+          icon_svg:
+            allOf:
+              - $ref: '#/components/schemas/AgentIconSvg'
+            readOnly: true
+            description: Exact accepted source in create, update, reconcile, detail, and list responses. The server omits absent source.
+  paths:
+    /api/agents:
+      post:
+        responses:
+          '400':
+            examples:
+              invalid_icon:
+                summary: Invalid SVG fails before any write without echoing source
+                value:
+                  error: validation failed
+                  message: icon_svg must be a well-formed SVG document
+      put:
+        description-additions: |
+          Add the row `| icon_svg | preserved | removed | replaced |` to the update-branch field policy.
+          The no-op comparison includes icon_svg. The request body is at most 1 MiB.
+        responses:
+          '400':
+            examples:
+              invalid_icon:
+                value:
+                  error: validation failed
+                  message: icon_svg contains prohibited content
+    /api/agents/{agent-id}:
+      put:
+        description-additions: |
+          `icon_svg` is the third exception to full replacement: omission preserves the stored icon,
+          and explicit null removes it. The request body is at most 1 MiB.
+
+enduser:
+  info:
+    version: 2.4.0
+    description-additions: |
+      ## Agent Icons (End-User API 2.4.0)
+      Adds current Agent icon source to delegation entries, Agent detail, and single-approval detail.
+      Introduces owner-neutral IconSvg; ServiceIconSvg remains a compatible wrapper.
+      Deprecates unpopulated logoUrl members in favor of iconSvg/icon_svg; removal targets 3.0.0.
+      AgentDetail retains its mixed-casing compatibility fields. Approval lists are unchanged.
+  components:
+    schemas:
+      IconSvg:
+        type: string
+        nullable: true
+        minLength: 1
+        description: |
+          Optional exact SVG document, not a URL, path, or encoded data URI.
+          After JSON decoding, non-null source must be valid UTF-8 and contain 1–65536 bytes.
+          Empty and whitespace-only strings are invalid. OpenAPI character-length keywords cannot enforce the byte bound or XML rules.
+
+          Strict XML parsing requires one root `svg` in `http://www.w3.org/2000/svg`, properly nested elements, and no trailing non-whitespace content.
+          Malformed XML, duplicate attributes, and unknown entity references are invalid.
+          Ordinary comments, harmless metadata, namespace aliases, and visual content are permitted.
+          One pre-root SVG DOCTYPE is permitted, including an external PUBLIC or SYSTEM identifier, but no internal subset.
+          Internal subsets, entity declarations, other XML directives, and processing instructions are prohibited, except one initial UTF-8 XML declaration.
+          The parser never resolves a DTD, installs an external resolver or custom entity table, or fetches referenced resources.
+
+          On the root and descendants, element local names `script`, `a`, and `foreignObject` are prohibited, ASCII case-insensitively in every namespace.
+          Attribute local names starting with `on` are prohibited, ASCII case-insensitively, including namespaced forms.
+          Decoded attribute values must not start with `javascript:` or `vbscript:` after ASCII control/space removal and ASCII-insensitive comparison.
+          These named checks do not certify all CSS, references, animated values, or arbitrary inline/document use.
+          Styles, text, gradients, masks, filters, patterns, markers, clipping, local reuse, embedded media, and declarative visual animation are not rejection reasons themselves.
+          External references can remain in accepted source. Browser SVG image mode prevents their loads.
+          Missing references, duplicate IDs, unusual geometry, and browser-ignored values are rendering concerns, not automatic upload errors.
+
+          Accepted source is retained exactly, without normalization or sanitization.
+          Render only as URI-encoded exact source in `<img src="data:image/svg+xml;charset=utf-8,...">` with empty alt text.
+          Never insert the source into the page DOM or use object, embed, iframe, or SVG document delivery.
+          No image endpoint exists. Authentication controls receipt of JSON, not reuse of bytes copied by an authorized client.
+          The byte bound is an input limit, not a browser rendering-resource budget.
+        example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg>'
+      ServiceIconSvg:
+        allOf:
+          - $ref: '#/components/schemas/IconSvg'
+        description: |
+          Retained service-owned name for current service source, not a URL.
+          Clients tolerate omitted/null source and replace prior metadata on fresh responses.
+          Keep the visible name, original fallback, and usable controls; changed source retries.
+          No revision token, cache lifetime change, or public/shared cache is added.
+      AgentDelegation:
+        properties:
+          logoUrl:
+            deprecated: true
+            description: Legacy URL kept unpopulated in 2.x; use iconSvg. Removal targets 3.0.0, not 2.4.0. Not an SVG-source alias or a browser fallback.
+          iconSvg:
+            allOf:
+              - $ref: '#/components/schemas/IconSvg'
+            description: |
+              Optional exact SVG source of the Agent's current icon. The server omits absent source.
+              Render only as an image (`<img>` data URI). Not a snapshot; not a URL.
+      AgentDetail:
+        description-additions: |
+          Mixed-casing compatibility object: icon_svg follows current snake_case Agent metadata;
+          deprecated logoUrl remains camelCase. Existing unrelated schema/wire casing drift is not changed.
+        properties:
+          logoUrl:
+            deprecated: true
+            description: Legacy URL kept unpopulated in 2.x; use icon_svg. Removal targets 3.0.0, not 2.4.0. Historical camelCase compatibility member; not a fallback.
+          icon_svg:
+            allOf:
+              - $ref: '#/components/schemas/IconSvg'
+            description: |
+              Optional exact SVG source of the Agent's current icon, in `data.agent`. The server omits
+              absent source. Render only as an image.
+      ToolApprovalSingleDetail:
+        allOf:
+          - $ref: '#/components/schemas/ToolApprovalDetail'
+          - type: object
+            properties:
+              agent_icon_svg:
+                allOf:
+                  - $ref: '#/components/schemas/IconSvg'
+                description: |
+                  Optional exact SVG source of the requesting Agent's current icon. The server
+                  omits absent source. Render only as an image. Pending and permanent lists
+                  retain the unchanged ToolApprovalDetail base schema without this member.
+  paths:
+    /api/approvals/{id}:
+      get:
+        responses:
+          '200':
+            content:
+              application/json:
+                schema:
+                  type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/ToolApprovalSingleDetail'

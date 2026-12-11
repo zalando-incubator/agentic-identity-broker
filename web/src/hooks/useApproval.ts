@@ -11,7 +11,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { approvalApi } from '@services/api/approvals';
 import type {
-  ToolApprovalDetail,
+  ToolApprovalSingleDetail,
   ApprovalErrorCode,
   ApproveResponseData,
   DenyResponseData,
@@ -21,7 +21,7 @@ import type { ApiError } from '../types/consent';
 
 interface UseApprovalResult {
   /** Approval data */
-  approval: ToolApprovalDetail | null;
+  approval: ToolApprovalSingleDetail | null;
   /** Loading state for initial fetch */
   loading: boolean;
   /** Submitting state for approve/deny actions */
@@ -62,7 +62,7 @@ function mapHttpStatusToErrorCode(
  * @returns Approval data, loading/error states, and action functions
  */
 export function useApproval(approvalId: string): UseApprovalResult {
-  const [approval, setApproval] = useState<ToolApprovalDetail | null>(null);
+  const [approval, setApproval] = useState<ToolApprovalSingleDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorCode, setErrorCode] = useState<ApprovalErrorCode | null>(null);

@@ -343,12 +343,15 @@ paths:
       summary: List agents with active delegations
       description: |
         Returns a list of all agents to which the current user has granted access.
+        Existing principal authentication applies; `401` responses contain no icon bytes.
+        Optional `iconSvg` uses the current Agent value, not a grant snapshot. Absent source
+        is omitted; clients accept omission or null and replace prior state. No public image endpoint exists.
 
         Each agent delegation includes:
 
         - **Agent ID**: Unique identifier for the agent
         - **Display Name**: Human-readable agent name
-        - **Logo URL**: Optional agent logo/icon
+        - **Agent Icon**: Optional exact current SVG source in `iconSvg`; legacy `logoUrl` is deprecated and unpopulated
         - **Active Grant Count**: Number of third-party services delegated
         - **Last Modified**: When the delegation was last updated
         - **Expires At**: Optional expiration date (null = indefinite)
@@ -381,7 +384,7 @@ paths:
                     data:
                       - agentId: 550e8400-e29b-41d4-a716-446655440000
                         displayName: Data Analysis Assistant
-                        logoUrl: https://cdn.example.com/agents/data-assistant.png
+                        iconSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
                         activeGrantCount: 3
                         lastModifiedAt: "2025-12-17T14:30:00Z"
                         expiresAt: null
@@ -406,7 +409,7 @@ paths:
 
         **Agent Detail Includes**:
 
-        - Agent metadata (name, description, logo)
+        - Agent metadata (name, description, optional current `data.agent.icon_svg` source; legacy `logoUrl` is deprecated and unpopulated)
         - Governance documentation URL
         - User documentation URL
         - Agent interface URL
@@ -435,7 +438,9 @@ paths:
         from every selected covering permission set. Unselected unusable candidates do not block
         Save. Login or refresh invalidates the snapshot; submission verifies fresh server state.
 
-        Icon source appears only on existing `data.services` entries and follows the same service filtering.
+        Agent icon source appears in optional `data.agent.icon_svg` from the current Agent,
+        never a grant snapshot. This Agent display data remains available to authenticated principals.
+        Service icon source appears only on existing `data.services` entries and follows the same service filtering.
         Permission-set service rows reuse this metadata. No extra icon catalog or SVG copies on permission-set scope records are added.
         The server omits absent icons. Clients accept omitted or null values and discard stale source on fresh data.
         Existing principal authentication applies. An unauthenticated request returns `401` without SVG bytes.
@@ -499,7 +504,7 @@ paths:
                         agentId: 550e8400-e29b-41d4-a716-446655440000
                         displayName: Data Analysis Assistant
                         description: Analyzes datasets and generates insights using advanced algorithms
-                        logoUrl: https://cdn.example.com/agents/data-assistant.png
+                        icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
                         governanceUrl: https://example.com/governance/data-assistant
                         userDocumentationUrl: https://docs.example.com/agents/data-assistant
                         agentInterfaceUrl: https://agents.example.com/data-assistant
@@ -2475,6 +2480,7 @@ paths:
       summary: List pending approvals for the acting user
       description: |
         Returns all pending approvals for the authenticated user.
+        Uses the unchanged ToolApprovalDetail base without agent_icon_svg; list cards keep initials.
         Used by the approval and tool authorization UIs.
         Auth: acting user principal from the browser auth layer (for example `X-Remote-User` in pre-auth deployments).
       tags:
@@ -2506,6 +2512,7 @@ paths:
       summary: List permanent approvals for the acting user
       description: |
         Returns all permanent approvals and denials for the authenticated user.
+        Uses the unchanged ToolApprovalDetail base without agent_icon_svg; list cards keep initials.
         Used by the consent management UI.
         Auth: acting user principal from the browser auth layer (for example `X-Remote-User` in pre-auth deployments).
       tags:
@@ -2538,6 +2545,10 @@ paths:
       description: |
         Retrieves a tool approval record by ID for the Approval UI.
         Auth: acting user principal from the browser auth layer; principal must match.
+        Only this detail response includes optional current `agent_icon_svg`; pending and
+        permanent lists never include it. If the Agent lookup fails, both the display name
+        and icon are absent. Existing 401 and ownership-403 responses contain no icon bytes.
+        Source is authenticated JSON, not a public image endpoint or an SVG document route.
       tags:
         - Approvals
       security:
@@ -3918,8 +3929,20 @@ components:
           type: string
           format: uri
           nullable: true
-          description: Optional URL to agent's logo or icon
+          deprecated: true
+          description: Legacy unpopulated URL; use iconSvg. Not an SVG-source alias or a browser fallback.
           example: https://cdn.example.com/agents/data-assistant.png
+        iconSvg:
+          type: string
+          nullable: true
+          description: |
+            Optional exact SVG source of the Agent's current icon, not a URL or snapshot.
+            The server omits absent source. Clients accept omission or null and replace prior state.
+            Render only as a URI-encoded decorative <img> data image with empty alt text,
+            never inline SVG, object, embed, iframe, or an active document.
+            Keep the visible Agent name and existing initial while absent, loading, or failed.
+            Neither logoUrl nor cimd_metadata.logo_uri supplies an identity-block fallback.
+          example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
         activeGrantCount:
           type: integer
           minimum: 0
@@ -3982,8 +4005,20 @@ components:
           type: string
           format: uri
           nullable: true
-          description: Optional URL to agent's logo or icon
+          deprecated: true
+          description: Legacy unpopulated URL; use icon_svg. Not an SVG-source alias or a browser fallback.
           example: https://cdn.example.com/agents/data-assistant.png
+        icon_svg:
+          type: string
+          nullable: true
+          description: |
+            Optional exact SVG source of the Agent's current icon, not a URL or snapshot.
+            The server omits absent source. Clients accept omission or null and replace prior state.
+            Render only as a URI-encoded decorative <img> data image with empty alt text,
+            never inline SVG, object, embed, iframe, or an active document.
+            Keep the visible Agent name and existing initial while absent, loading, or failed.
+            Neither logoUrl nor cimd_metadata.logo_uri supplies an identity-block fallback.
+          example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
         governanceUrl:
           type: string
           format: uri
@@ -5493,7 +5528,7 @@ components:
         - data
       properties:
         data:
-          $ref: "#/components/schemas/ToolApprovalDetail"
+          $ref: "#/components/schemas/ToolApprovalSingleDetail"
 
     ToolApprovalDetail:
       type: object
@@ -5541,6 +5576,29 @@ components:
         denied_at: { type: string, format: date-time, nullable: true }
         consumed_at: { type: string, format: date-time, nullable: true }
         expires_at: { type: string, format: date-time }
+
+    ToolApprovalSingleDetail:
+      description: |
+        Single-approval detail only. Pending and permanent lists retain ToolApprovalDetail
+        without agent_icon_svg. Existing principal authentication and approval ownership apply.
+        An Agent lookup failure omits both agent_display_name and agent_icon_svg, retaining
+        the existing name fallback. There is no standalone image endpoint or public asset.
+      allOf:
+        - $ref: "#/components/schemas/ToolApprovalDetail"
+        - type: object
+          properties:
+            agent_icon_svg:
+              type: string
+              nullable: true
+              description: |
+                Optional exact current Agent SVG source, not a snapshot or URL.
+                The server omits absent source. Clients accept omission or null and replace prior state.
+                Render only as a URI-encoded decorative <img> data image with empty alt text,
+                hidden from assistive technology and without a focus target. Never insert source
+                as markup or use object, embed, iframe, or document delivery. Keep the visible
+                Agent name and original initial while absent, loading, or failed. Changed source
+                retries a failed image. Neither legacy logoUrl nor CIMD logo_uri is a fallback.
+              example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
 
     ApproveRequest:
       type: object

@@ -139,3 +139,70 @@ describe('ConsentApiService.getAgentDetail service icon mapping', () => {
     expect(next.agent.service_requirements).toEqual([{ service_id: 'atlas', requirement_type: 'mandatory' }]);
   });
 });
+
+describe('ConsentApiService Agent icon mapping', () => {
+  const source = '<svg xmlns="http://www.w3.org/2000/svg"><text>Å &amp; 雲 #1</text></svg>';
+  const replacement = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>';
+  const response = (agentId: string, icon_svg?: string | null) => ({ data: { data: {
+    agent: {
+      agentId, display_name: agentId, description: 'Research',
+      ...(icon_svg === undefined ? {} : { icon_svg }),
+    },
+    services: [],
+  } } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(apiCache.get).mockReturnValue(null);
+  });
+
+  it.each([undefined, null, source])('maps optional nullable detail icon source exactly: %s', async (icon_svg) => {
+    vi.mocked(apiClient.get).mockResolvedValueOnce(response('agent-1', icon_svg));
+    const result = await new ConsentApiService().getAgentDetail('agent-1');
+
+    expect(result.agent.iconSvg).toBe(icon_svg);
+    expect(result.agent.displayName).toBe('agent-1');
+    expect(apiCache.set).toHaveBeenCalledWith('/consent/agents/agent-1', result, 5 * 60 * 1000);
+  });
+
+  it.each([undefined, null, replacement])('replaces earlier detail source on fresh reads and leaves a peer untouched: %s', async (nextSource) => {
+    vi.mocked(apiClient.get)
+      .mockResolvedValueOnce(response('agent-1', source))
+      .mockResolvedValueOnce(response('peer', source))
+      .mockResolvedValueOnce(response('agent-1', nextSource));
+    const service = new ConsentApiService();
+    const initial = await service.getAgentDetail('agent-1');
+    const peer = await service.getAgentDetail('peer');
+    const next = await service.getAgentDetail('agent-1');
+
+    expect(initial.agent.iconSvg).toBe(source);
+    expect(next.agent.iconSvg).toBe(nextSource);
+    expect(next.agent).not.toBe(initial.agent);
+    expect(peer.agent).toMatchObject({ agentId: 'peer', iconSvg: source });
+    expect(apiCache.set).toHaveBeenLastCalledWith('/consent/agents/agent-1', next, 5 * 60 * 1000);
+  });
+
+  it('keeps exact overview sources and optional/null values per Agent without changing the cache TTL', async () => {
+    const entries = [
+      { agentId: 'agent-1', displayName: 'Research', iconSvg: source },
+      { agentId: 'peer', displayName: 'Peer', iconSvg: replacement },
+      { agentId: 'unset', displayName: 'Unset' },
+      { agentId: 'null', displayName: 'Null', iconSvg: null },
+    ];
+    vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { data: entries } });
+    const result = await new ConsentApiService().getAgentDelegations();
+
+    expect(result).toEqual(entries);
+    expect(result.map((entry) => entry.iconSvg)).toEqual([source, replacement, undefined, null]);
+    expect(apiCache.set).toHaveBeenCalledWith('/consent/agents', result, 5 * 60 * 1000);
+  });
+
+  it('maps detail artwork for a session continuation without populating the cache', async () => {
+    vi.mocked(apiClient.get).mockResolvedValueOnce(response('agent-1', source));
+    const result = await new ConsentApiService().getAgentDetail('agent-1', { sessionToken: 'continuation' });
+
+    expect(result.agent.iconSvg).toBe(source);
+    expect(apiClient.get).toHaveBeenCalledWith('/consent/agents/agent-1?session_token=continuation');
+    expect(apiCache.set).not.toHaveBeenCalled();
+  });
+});

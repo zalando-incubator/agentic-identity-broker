@@ -82,6 +82,168 @@ func TestReconcileLifecycle(t *testing.T) {
 	assert.Contains(t, logs.String(), `"event":"agents.agent.updated"`)
 }
 
+func TestReconcileAgentIconCreation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		icon    *string
+		present bool
+	}{
+		{name: "omitted"},
+		{name: "null", present: true},
+		{name: "value", icon: ptr.To(agentIconSource), present: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newMockAgentRepo()
+			creates, updates := 0, 0
+			repo.listByExternalIDFn = func(_ context.Context, key id.ExternalID) ([]*storage.Agent, error) {
+				for _, agent := range repo.agents {
+					if agent.ExternalID != nil && *agent.ExternalID == key {
+						return []*storage.Agent{agent.Copy()}, nil
+					}
+				}
+				return nil, nil
+			}
+			repo.createFn = func(_ context.Context, agent *storage.Agent) error {
+				creates++
+				repo.agents[agent.ID] = agent.Copy()
+				return nil
+			}
+			repo.updateFn = func(_ context.Context, agent *storage.Agent) error {
+				updates++
+				repo.agents[agent.ID] = agent.Copy()
+				return nil
+			}
+			var logs bytes.Buffer
+			svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), false, nil)
+			desired := desiredAgent()
+			desired.IconSVG = tc.icon
+			original := desired.Copy()
+			started := time.Now().UTC()
+			created, outcome, err := svc.ReconcileByExternalID(context.Background(), "registry", desired, ReconcileInput{IconSVGPresent: tc.present})
+			finished := time.Now().UTC()
+			require.NoError(t, err)
+			require.NotNil(t, created)
+			assert.Equal(t, ReconcileCreated, outcome)
+			assert.False(t, created.ID.IsZero())
+			want := original.Copy()
+			want.ID = created.ID
+			want.ExternalID = ptr.To(id.ExternalID("registry"))
+			want.CreatedAt = created.CreatedAt
+			want.UpdatedAt = created.CreatedAt
+			assert.Equal(t, want, created)
+			assert.False(t, created.CreatedAt.Before(started))
+			assert.False(t, created.CreatedAt.After(finished))
+			assert.Equal(t, 1, creates)
+			assert.Equal(t, 1, strings.Count(logs.String(), `"event":"agents.agent.created"`))
+			logs.Reset()
+			for range 2 {
+				got, result, err := svc.ReconcileByExternalID(context.Background(), "registry", desired.Copy(), ReconcileInput{IconSVGPresent: tc.present})
+				require.NoError(t, err)
+				assert.Equal(t, ReconcileUnchanged, result)
+				assert.Equal(t, created, got)
+			}
+			assert.Equal(t, 1, creates)
+			assert.Zero(t, updates)
+			assert.Empty(t, logs.String())
+			stored, err := repo.Get(context.Background(), created.ID)
+			require.NoError(t, err)
+			assert.Equal(t, created, stored)
+			assert.Equal(t, original, desired)
+		})
+	}
+}
+
+func TestReconcileAgentIconTransitions(t *testing.T) {
+	for _, tc := range agentIconTransitions() {
+		t.Run(tc.name, func(t *testing.T) {
+			existing := desiredAgent()
+			existing.ID = id.NewAgentID()
+			existing.ExternalID = ptr.To(id.ExternalID("registry"))
+			existing.IconSVG = tc.stored
+			existing.CreatedAt = time.Date(2026, 1, 1, 12, 0, 0, 123456789, time.FixedZone("offset", 3600))
+			existing.UpdatedAt = existing.CreatedAt.Add(time.Hour)
+			original := existing.Copy()
+			repo := newMockAgentRepo()
+			repo.agents[existing.ID] = existing.Copy()
+			repo.listByExternalIDFn = func(context.Context, id.ExternalID) ([]*storage.Agent, error) {
+				return []*storage.Agent{repo.agents[existing.ID].Copy()}, nil
+			}
+			creates, updates := 0, 0
+			repo.createFn = func(context.Context, *storage.Agent) error { creates++; return nil }
+			repo.updateFn = func(_ context.Context, agent *storage.Agent) error {
+				updates++
+				repo.agents[agent.ID] = agent.Copy()
+				return nil
+			}
+			var logs bytes.Buffer
+			svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), false, nil)
+			desired := original.Copy()
+			desired.IconSVG = tc.desired
+			input := ReconcileInput{IconSVGPresent: tc.present}
+			started := time.Now().UTC()
+			got, outcome, err := svc.ReconcileByExternalID(context.Background(), "registry", desired, input)
+			finished := time.Now().UTC()
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			want := original.Copy()
+			want.IconSVG = tc.want
+			if tc.changed {
+				assert.Equal(t, ReconcileUpdated, outcome)
+				assert.Equal(t, 1, updates)
+				assert.False(t, got.UpdatedAt.Before(started))
+				assert.False(t, got.UpdatedAt.After(finished))
+				assert.Equal(t, time.UTC, got.UpdatedAt.Location())
+				want.UpdatedAt = got.UpdatedAt
+				assert.Equal(t, 1, strings.Count(logs.String(), `"event":"agents.agent.updated"`))
+			} else {
+				assert.Equal(t, ReconcileUnchanged, outcome)
+				assert.Zero(t, updates)
+				assert.Empty(t, logs.String())
+			}
+			assert.Equal(t, want, got)
+			writesBeforeReplay := updates
+			logs.Reset()
+			for range 2 {
+				replay, result, err := svc.ReconcileByExternalID(context.Background(), "registry", desired.Copy(), input)
+				require.NoError(t, err)
+				assert.Equal(t, ReconcileUnchanged, result)
+				assert.Equal(t, want, replay)
+			}
+			assert.Equal(t, writesBeforeReplay, updates)
+			assert.Zero(t, creates)
+			assert.Empty(t, logs.String())
+			stored, err := repo.Get(context.Background(), existing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, want, stored)
+			assert.Equal(t, original, existing)
+		})
+	}
+}
+
+func TestSameDefinitionAgentIcon(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		left  *string
+		right *string
+		equal bool
+	}{
+		{name: "both absent", equal: true},
+		{name: "added", right: ptr.To(agentIconSource)},
+		{name: "removed", left: ptr.To(agentIconSource)},
+		{name: "same value separate pointers", left: ptr.To(agentIconSource), right: ptr.To(agentIconSource), equal: true},
+		{name: "source differs only in formatting", left: ptr.To(agentIconSource), right: ptr.To(agentIconReplacement)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			left := desiredAgent()
+			left.IconSVG = tc.left
+			right := left.Copy()
+			right.IconSVG = tc.right
+			assert.Equal(t, tc.equal, sameDefinition(left, right))
+			assert.Equal(t, tc.equal, sameDefinition(right, left))
+		})
+	}
+}
+
 func TestReconcileFieldPolicy(t *testing.T) {
 	for _, canonicalPresent := range []bool{false, true} {
 		t.Run(map[bool]string{false: "omitted identities", true: "explicit null canonical"}[canonicalPresent], func(t *testing.T) {
@@ -274,6 +436,7 @@ func TestSameDefinitionCoversEveryAgentField(t *testing.T) {
 		"ExternalID":           func(a *storage.Agent) { a.ExternalID = ptr.To(id.ExternalID("registry")) },
 		"DisplayName":          func(a *storage.Agent) { a.DisplayName = "Changed" },
 		"Description":          func(a *storage.Agent) { a.Description = "Changed" },
+		"IconSVG":              func(a *storage.Agent) { a.IconSVG = ptr.To(agentIconSource) },
 		"GovernanceURL":        func(a *storage.Agent) { a.GovernanceURL = ptr.To("https://example.com/gov") },
 		"UserDocumentationURL": func(a *storage.Agent) { a.UserDocumentationURL = ptr.To("https://example.com/docs") },
 		"AgentInterfaceURL":    func(a *storage.Agent) { a.AgentInterfaceURL = ptr.To("https://example.com/api") },
