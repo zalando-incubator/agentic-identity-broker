@@ -37,6 +37,7 @@ type EnduserRouteConfig struct {
 //
 //	API Routes:
 //	GET    /api/me                                    - Get current user info
+//	GET    /api/me/activity                           - List the current user's activity
 //
 //	Consent Routes (authenticated):
 //	GET    /api/consent/agents                        - List agents with delegations
@@ -117,6 +118,9 @@ func SetupEnduserRoutes(r chi.Router, h *app.EnduserHandlers, cfg EnduserRouteCo
 
 			// Register user info endpoint (GET /api/me)
 			authRouter.Get("/me", http.HandlerFunc(h.UserInfo.GetUserInfo).ServeHTTP)
+
+			// Register activity endpoint (GET /api/me/activity). It answers 404 while activity is not offered.
+			authRouter.Get("/me/activity", h.Activity.ServeHTTP)
 
 			// Register OAuth2 sessions routes if handler is available
 			if h.OAuth2Sessions != nil {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lestrrat-go/jwx/v4/jwk"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	domainstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/go-chi/chi/v5"
@@ -182,6 +184,56 @@ func TestSetupEnduserRoutes_ApprovalBrowserRoutesRequirePrincipal(t *testing.T) 
 	require.Equal(t, http.StatusOK, authenticatedResp.Code)
 }
 
+func TestSetupEnduserRoutes_ActivityRequiresPrincipal(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		ledgerEnabled bool
+		status        int
+		body          string
+	}{
+		"ledger enabled":  {ledgerEnabled: true, status: http.StatusOK, body: `{"data":[]}`},
+		"ledger disabled": {status: http.StatusNotFound, body: `{"error":"not found","message":"activity is not available"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := routingTestConfig()
+			cfg.DomainEvents = ports.DomainEventsConfig{
+				Enabled:      test.ledgerEnabled,
+				WriteTimeout: time.Second,
+				Retention:    ports.DomainEventsRetentionConfig{Period: 24 * time.Hour, Interval: time.Hour, BatchSize: 1000},
+			}
+			router, _ := newEnduserRouter(t, cfg)
+
+			for _, target := range []string{"/api/me/activity", "/api/me/activity?foo=1"} {
+				anonymous := httptest.NewRecorder()
+				router.ServeHTTP(anonymous, httptest.NewRequest(http.MethodGet, target, nil))
+				require.Equal(t, http.StatusUnauthorized, anonymous.Code, target)
+				var middlewareBody map[string]string
+				require.NoError(t, json.Unmarshal(anonymous.Body.Bytes(), &middlewareBody))
+				require.NotEmpty(t, middlewareBody["error"])
+				require.NotContains(t, middlewareBody, "message", "the principal middleware answers before the handler")
+			}
+
+			authenticatedReq := httptest.NewRequest(http.MethodGet, "/api/me/activity", nil)
+			authenticatedReq.Header.Set("X-Remote-User", "user@example.com")
+			authenticated := httptest.NewRecorder()
+			router.ServeHTTP(authenticated, authenticatedReq)
+			require.Equal(t, test.status, authenticated.Code, authenticated.Body.String())
+			require.JSONEq(t, test.body, authenticated.Body.String())
+
+			for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
+				writeReq := httptest.NewRequest(method, "/api/me/activity", nil)
+				writeReq.Header.Set("X-Remote-User", "user@example.com")
+				write := httptest.NewRecorder()
+				router.ServeHTTP(write, writeReq)
+				require.Equal(t, http.StatusMethodNotAllowed, write.Code, method)
+			}
+		})
+	}
+}
+
 func TestSetupEnduserRoutes_ApprovalMutationsRejectCrossOriginPost(t *testing.T) {
 	t.Parallel()
 
@@ -202,12 +254,16 @@ func TestSetupEnduserRoutes_ApprovalMutationsRejectCrossOriginPost(t *testing.T)
 
 func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 	t.Helper()
+	return newEnduserRouter(t, routingTestConfig())
+}
+
+func newEnduserRouter(t *testing.T, cfg *ports.Config) (http.Handler, string) {
+	t.Helper()
 
 	logger := slog.Default()
 	staticPath := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(staticPath, "index.html"), []byte("<!doctype html><title>test</title>"), 0o600))
 
-	cfg := routingTestConfig()
 	testAgent := fixtures.ValidAgent()
 	store := newRoutingStorage(t, routingStorageSeed{
 		agent: testAgent,
