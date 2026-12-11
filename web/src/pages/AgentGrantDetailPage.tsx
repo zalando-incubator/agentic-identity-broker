@@ -81,6 +81,7 @@ export function AgentGrantDetailPage() {
     returnURL?.pathname === location.pathname ? callbackState : undefined;
   const restoredSelections = activeCallbackState?.selections;
   const restoredCapabilitySelections = activeCallbackState?.capabilitySelections;
+  const restoredCapabilityReadOnly = activeCallbackState?.capabilityReadOnly;
   const sessionToken =
     (activeCallbackState
       ? returnURL?.searchParams.get('session_token')
@@ -212,6 +213,7 @@ export function AgentGrantDetailPage() {
   );
   const initialReadOnly =
     retainedCapabilities?.readOnly ??
+    (restoredCapabilitySelections ? restoredCapabilityReadOnly : undefined) ??
     initialReadOnlyMode(initialCapabilities, grants?.capability_selections);
   const liveCapabilitySelection =
     capabilitySelectionReported && capabilityState ? capabilityState.selection : initialCapabilities;
@@ -403,7 +405,7 @@ export function AgentGrantDetailPage() {
       let preserved: PreservedSelection | undefined;
       if (isCapabilityScreen) {
         preserved = capabilitySelectionReported
-          ? { capabilitySelections: liveCapabilitySelection }
+          ? { capabilitySelections: liveCapabilitySelection, capabilityReadOnly: liveReadOnly }
           : undefined;
       } else {
         preserved = selectionReported ? { selections: perPsIncludedServiceIds } : undefined;
@@ -421,6 +423,7 @@ export function AgentGrantDetailPage() {
       isCapabilityScreen,
       capabilitySelectionReported,
       liveCapabilitySelection,
+      liveReadOnly,
       perPsIncludedServiceIds,
       selectionReported,
       showToast,

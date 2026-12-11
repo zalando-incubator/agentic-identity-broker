@@ -76,6 +76,9 @@ const slack = set('slack', 'optional', [
   cap('post-updates', 'Channels', false, 'mandatory', ['slack']),
 ]);
 const opsSets = [github, incidents, slack];
+const deploys = set('deploys', 'optional', [
+  cap('trigger-deploys', 'Deploys', false, 'optional', ['github']),
+]);
 
 describe('presets', () => {
   it('derives the Full preset from every offered capability and the read-only preset from read-only and mandatory ones', () => {
@@ -161,6 +164,16 @@ describe('switching Read-only mode', () => {
     expect(readOnlyModeState([workspace], selection)).toBe('on');
   });
 
+  it('switches off an optional set with nothing read-only to offer', () => {
+    const selection = applyReadOnlyMode(
+      [github, deploys],
+      { github: fullPreset(github), deploys: fullPreset(deploys) },
+      true,
+    );
+    expect(selection).toEqual({ github: ['read-repos'] });
+    expect(readOnlyModeState([github, deploys], selection)).toBe('on');
+  });
+
   it('restores the Full preset when switched off', () => {
     expect(applyReadOnlyMode([workspace], { workspace: workspaceReadOnly }, false)).toEqual({
       workspace: workspaceFull,
@@ -222,6 +235,13 @@ describe('editing a selection', () => {
     expect(includeSet(opsSets, { github: ['read-repos'] }, incidents)).toEqual({
       github: ['read-repos'],
       incidents: ['view-incidents'],
+    });
+  });
+
+  it('includes a set with nothing read-only to offer at Full while Read-only mode is on', () => {
+    expect(includeSet([github, deploys], { github: ['read-repos'] }, deploys)).toEqual({
+      github: ['read-repos'],
+      deploys: ['trigger-deploys'],
     });
   });
 });

@@ -1139,6 +1139,39 @@ describe('AgentGrantDetailPage - capability screen', () => {
     window.history.pushState({}, '', '/');
   });
 
+  it('keeps Read-only mode across the login round trip when Read-only equals Full', async () => {
+    const submitForm = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
+    const submit = vi
+      .spyOn(consentApi, 'createOrUpdateGrant')
+      .mockResolvedValue({ kind: 'created', grant: storedGrant() });
+    window.history.pushState({}, '', '/agents/agent-123');
+    const slackOnly = capabilityAgent({
+      permission_sets: [slack],
+      service_requirements: [{ service_id: slackService, requirement_type: 'mandatory' }],
+    });
+    mockLoad(slackOnly);
+    const { unmount } = renderPage();
+    fireEvent.click(screen.getByRole('switch', { name: 'Read-only mode' }));
+    expect(screen.getByRole('switch', { name: 'Read-only mode' })).toBeChecked();
+    fireEvent.click(
+      within(screen.getByRole('article', { name: 'Service: Slack' })).getByRole('button', {
+        name: 'Login',
+      }),
+    );
+    const form = submitForm.mock.contexts[0] as HTMLFormElement;
+    const stateID = (form.elements.namedItem('consent_state_id') as HTMLInputElement).value;
+    submitForm.mockRestore();
+    unmount();
+
+    mockLoad({ ...slackOnly, active_session_service_ids: [slackService] });
+    renderPage(`/agents/agent-123?success=true&consent_state_id=${stateID}&service_id=${slackService}`);
+    expect(screen.getByRole('switch', { name: 'Read-only mode' })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Delegate' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0][1].granted_permission_sets).toEqual({ slack: { intent: 'read_only' } });
+    window.history.pushState({}, '', '/');
+  });
+
   describe('granularity switch', () => {
     it('rebuilds a grant stored through the included-service form on the capability screen', () => {
       mockLoad(

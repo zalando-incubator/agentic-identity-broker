@@ -17,7 +17,7 @@ import { ConsentOverviewPage } from './ConsentOverviewPage';
 import { ToastProvider } from '@components/ui/Toast';
 import * as useConsentModule from '@hooks/useConsent';
 import * as consentApiModule from '@services/api/consent';
-import type { AgentDelegation, AgentDetail } from '../types/consent';
+import type { AgentDelegation } from '../types/consent';
 
 vi.mock('@hooks/useConsent');
 vi.mock('@services/api/consent', () => ({
@@ -214,16 +214,6 @@ describe('ConsentOverviewPage — revoke flow', () => {
 });
 
 describe('ConsentOverviewPage — card link target', () => {
-  const detail = (granularity: AgentDetail['consent_granularity']) => ({
-    agent: {
-      agentId: 'agent-123',
-      displayName: 'Research Assistant',
-      description: 'Research',
-      consent_granularity: granularity,
-    },
-    services: [],
-  });
-
   const renderOverview = () =>
     render(
       <ToastProvider>
@@ -248,23 +238,11 @@ describe('ConsentOverviewPage — card link target', () => {
     });
   });
 
-  it.each([
-    ['capabilities', 'Delegation detail'],
-    ['services', 'Consent screen'],
-  ] as const)('opens a %s agent at its screen', async (granularity, page) => {
+  it('opens the delegation detail without loading the agent first', async () => {
     const user = userEvent.setup();
-    vi.mocked(consentApiModule.consentApi.getAgentDetail).mockResolvedValue(detail(granularity));
     renderOverview();
     await user.click(screen.getByRole('heading', { name: 'Research Assistant' }));
-    expect(await screen.findByText(page)).toBeInTheDocument();
-    expect(consentApiModule.consentApi.getAgentDetail).toHaveBeenCalledWith('agent-123');
-  });
-
-  it('opens the consent screen when the agent cannot be loaded', async () => {
-    const user = userEvent.setup();
-    vi.mocked(consentApiModule.consentApi.getAgentDetail).mockRejectedValue(new Error('down'));
-    renderOverview();
-    await user.click(screen.getByRole('heading', { name: 'Research Assistant' }));
-    expect(await screen.findByText('Consent screen')).toBeInTheDocument();
+    expect(await screen.findByText('Delegation detail')).toBeInTheDocument();
+    expect(consentApiModule.consentApi.getAgentDetail).not.toHaveBeenCalled();
   });
 });

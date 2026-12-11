@@ -15,6 +15,7 @@ import {
 export interface PreservedSelection {
   selections?: ConsentSelections;
   capabilitySelections?: CapabilityConsentSelections;
+  capabilityReadOnly?: boolean;
 }
 
 /** Returns false when the selection or return page could not be preserved. */
@@ -36,6 +37,7 @@ export function startServiceLogin(serviceId: string, preserved?: PreservedSelect
     serviceId,
     currentUrl.toString(),
     preserved?.capabilitySelections,
+    preserved?.capabilityReadOnly,
   );
   if (!stateID) {
     return false;

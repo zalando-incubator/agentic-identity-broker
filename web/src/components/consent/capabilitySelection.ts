@@ -109,9 +109,9 @@ export function applyReadOnlyMode(
   selection: CapabilitySelections,
   on: boolean,
 ): CapabilitySelections {
-  const next: CapabilitySelections = {};
+  let next: CapabilitySelections = {};
   for (const set of includedSets(sets, selection)) {
-    next[setId(set)] = applyPreset(set, on ? 'read-only' : 'full');
+    next = updateSet(next, set, applyPreset(set, on ? 'read-only' : 'full'));
   }
   return next;
 }
@@ -155,7 +155,10 @@ export function excludeSet(
   return next;
 }
 
-/** A set joins at its read-only preset while Read-only mode is on, otherwise at Full. */
+/**
+ * A set joins at its read-only preset while Read-only mode is on, otherwise at Full. A set with
+ * nothing read-only to offer joins at Full, since a switched-on set with no capability would be off.
+ */
 export function includeSet(
   sets: ResolvedPermissionSetEntry[],
   selection: CapabilitySelections,
@@ -164,10 +167,8 @@ export function includeSet(
 ): CapabilitySelections {
   const mode = readOnlyModeState(sets, selection, readOnlyChosen);
   const hasIncluded = includedSets(sets, selection).length > 0;
-  return {
-    ...selection,
-    [setId(set)]: applyPreset(set, hasIncluded && mode === 'on' ? 'read-only' : 'full'),
-  };
+  const readOnly = hasIncluded && mode === 'on' && readOnlyPreset(set).length > 0;
+  return { ...selection, [setId(set)]: applyPreset(set, readOnly ? 'read-only' : 'full') };
 }
 
 export function servicesToConnect(
