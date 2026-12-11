@@ -222,8 +222,10 @@ components:
           type: integer
           format: int64
           description: |
-            Remaining lifetime in seconds of the access token. Only present 
-            if the stored token has expiration information.
+            How long, in seconds, the caller may use and cache the access token.
+            Only present if the stored token has expiration information. It is the
+            remaining lifetime minus the refresh lookahead when the session can refresh,
+            and 0 for a token already inside the lookahead (spec 029 FR-016).
           example: 3600
         scope:
           type: string

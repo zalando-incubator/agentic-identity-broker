@@ -22,12 +22,14 @@ The broker cannot tell which providers invalidate the previous token.
 ## Decision
 
 - **Wait for the refresh.** A token exchange that finds a refreshable access token inside the Refresh Lookahead Window refreshes it and returns the new token. It waits for the refresh for at most `token_refresh.exchange_wait` (default `3s`).
+- **Only token exchange waits.** A service-scope check during authorization, consent, or impersonation only needs to know whether the session is usable. It submits the refresh without waiting.
 - **Concurrency is unchanged.** The refresh is admitted through the existing per-replica slot pool. It shares the session's per-process `singleflight` flight with on-demand refreshes, so a second exchange for the same session waits for the same flight. The locked re-check across replicas is unchanged.
 - **Fallbacks.**
   - The exchange returns the current valid token when the wait runs out, when no slot is free, or when the refresh fails transiently.
   - A refresh that outlasts the wait continues and stores its result.
   - After a committed provider rejection, the exchange returns the re-authentication error ([046-observed-refresh-token-rejection](046-observed-refresh-token-rejection.md)).
 - **Report a shorter `expires_in`.** For a session with a usable refresh token, the exchange reports `expires_in` as the remaining lifetime minus `token_refresh.lookahead_duration`. It reports `0` when it returns a token that is already inside the window. A cache that honours `expires_in` then stops using a token before any exchange can refresh it, on every replica.
+- **The End-User API stays at `2.3.0`.** `expires_in` keeps its documented purpose: it tells the caller how long to use the token. The route, response shape, and status codes don't change. [044-service-specific-session-recovery-url](044-service-specific-session-recovery-url.md) kept the version for a change of this kind.
 - **Every service.** The broker applies this to every service. There is no per-service setting.
 - **Turning the wait off.** `token_refresh.exchange_wait: 0` restores the background refresh. `expires_in` follows the rule above either way.
 
@@ -38,6 +40,8 @@ The broker cannot tell which providers invalidate the previous token.
   - One exchange per session and token lifetime waits for a provider call.
   - The wait is bounded, so it stays below a caller's timeout as long as `exchange_wait` is set below that timeout. ExtProc waits 5 seconds by default (`oauth2.exchange_timeout`).
   - When a provider is slower than the wait, that exchange behaves as before, except that the caller doesn't cache the token.
+  - While a provider fails transiently inside the window, every exchange for the session returns the current token with `expires_in` `0`, so callers don't cache it. Each exchange starts or joins a refresh and can wait up to `exchange_wait`, and the provider gets one refresh after another instead of a few per window.
+- **Shorter outage fallback:** ExtProc serves a cached token during a broker outage for up to `expires_in` plus 5 seconds. That now ends a lookahead earlier, and a token returned inside the window has no fallback.
 - **Shorter caching:**
   - Callers cache tokens for the remaining lifetime minus the lookahead, about 10% less for one-hour tokens.
   - Callers also exchange a few more times just before the window starts: ExtProc's cache time halves with each of those exchanges.
