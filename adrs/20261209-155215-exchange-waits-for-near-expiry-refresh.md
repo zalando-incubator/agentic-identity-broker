@@ -27,6 +27,7 @@ The broker cannot tell which providers invalidate the previous token.
 - **Fallbacks.**
   - The exchange returns the current valid token when the wait runs out, when no slot is free, or when the refresh fails transiently.
   - A refresh that outlasts the wait continues and stores its result.
+  - A token that expires during the wait is never returned. The exchange then waits for the refresh or returns its error, as an exchange that finds an expired token does.
   - After a committed provider rejection, the exchange returns the re-authentication error ([046-observed-refresh-token-rejection](046-observed-refresh-token-rejection.md)).
 - **Report a shorter `expires_in`.** For a session with a usable refresh token, the exchange reports `expires_in` as the remaining lifetime minus `token_refresh.lookahead_duration`. It reports `0` when it returns a token that is already inside the window. A cache that honours `expires_in` then stops using a token before any exchange can refresh it, on every replica.
 - **The End-User API stays at `2.3.0`.** `expires_in` keeps its documented purpose: it tells the caller how long to use the token. The route, response shape, and status codes don't change. [044-service-specific-session-recovery-url](044-service-specific-session-recovery-url.md) kept the version for a change of this kind.
@@ -35,13 +36,13 @@ The broker cannot tell which providers invalidate the previous token.
 
 ## Consequences
 
-- ExtProc no longer receives, or keeps in its cache, a token that a refresh started by an exchange has invalidated.
+- ExtProc no longer receives, or keeps in its cache, a token that a refresh started by an exchange has invalidated. Its outage fallback is the exception (below).
 - **Latency:**
   - One exchange per session and token lifetime waits for a provider call.
   - The wait is bounded, so it stays below a caller's timeout as long as `exchange_wait` is set below that timeout. ExtProc waits 5 seconds by default (`oauth2.exchange_timeout`).
   - When a provider is slower than the wait, that exchange behaves as before, except that the caller doesn't cache the token.
   - While a provider fails transiently inside the window, every exchange for the session returns the current token with `expires_in` `0`, so callers don't cache it. Each exchange starts or joins a refresh and can wait up to `exchange_wait`, and the provider gets one refresh after another instead of a few per window.
-- **Shorter outage fallback:** ExtProc serves a cached token during a broker outage for up to `expires_in` plus 5 seconds. That now ends a lookahead earlier, and a token returned inside the window has no fallback.
+- **Shorter outage fallback:** ExtProc serves a cached token while it can't reach the broker for up to `expires_in` plus 5 seconds. That now ends a lookahead earlier, and a token returned inside the window has no fallback. In those last 5 seconds, an exchange through another replica can refresh the session and invalidate the token, so the fallback reduces stale-token use but doesn't rule it out.
 - **Shorter caching:**
   - Callers cache tokens for the remaining lifetime minus the lookahead, about 10% less for one-hour tokens.
   - Callers also exchange a few more times just before the window starts: ExtProc's cache time halves with each of those exchanges.

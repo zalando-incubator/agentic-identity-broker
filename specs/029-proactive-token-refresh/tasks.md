@@ -206,6 +206,7 @@ description: "Task list for proactive token refresh"
 - [X] T084 [P] [US1] Update `docs/configuration.md`, `docs/reference/telemetry.md`, `ARCHITECTURE.md` (the proactive refresh, refresh configuration and session metrics bullets, the glossary entry for Exchange Wait, and the ADR index row, which also marks `038-proactive-token-refresh` as further superseded), `examples/config/third-party-oauth2.yaml`, and the chart README.
 - [X] T085 [US1] Keep the wait to token exchange (FR-002): `ServiceSessionSnapshot` submits the refresh without waiting. Add unit tests for the service-scope check, a rejection that another replica records during the wait, the zero wait's `wait_expired` count, and `NewConfigFromPorts`. In US1-S7, check each forwarded token after the pause that stands in for its upstream call, and bound US1-S4 by the wait.
 - [X] T086 [P] [US1] Describe the FR-016 `expires_in` in the End-User OpenAPI (version stays `2.3.0`), the spec 013 contract and US1-S7, `docs/reference/token-exchange.md`, `docs/operations/session-sweep.md`, and `internal/domain/tokenexchange/response.go`.
+- [X] T087 [US1] Fall back only to a valid token: when the token expires during the wait, the exchange waits for the refresh or returns its error. Accept `0` and fractional durations for `broker.tokenRefresh.exchangeWait`. Move the ExtProc setup of US1-S7 and spec 015 US2-S3 into lifecycle hooks, and check each forwarded token with `Consistently`.
 
 ## Phase N: Constitution Compliance & Polish
 
