@@ -151,6 +151,100 @@ Other migrations refuse old data in the same way:
   [dirty](assert:storage-and-encryption.migrations.client-registration-blocked "facts.schema_dirty"), and the row keeps its
   [old classification](assert:storage-and-encryption.migrations.client-registration-blocked "facts.client_registration == 'static'"). `example:storage-and-encryption.migrations.client-registration-blocked`
 
+### The upgrade to the capability model keeps what a grant allows
+
+Three migrations change how the broker stores a **PermissionSet** and a **UserGrant**. Before
+them, a permission set listed services with scopes, and a grant listed the services that the
+user included. After them, a permission set lists **Capability Entries**, and a grant stores the
+IDs of the granted capabilities. Migration `055` adds the tables for **Capability Groups** and
+**Capabilities**. Migration `056` converts the permission sets, and migration `057` converts the
+grants. The page "Permission sets" describes capabilities.
+
+Suppose the old database holds the permission set *Ops Tools* with the canonical ID `ops-tools`.
+It lists the service *GitHub Production* (`github-production`) with the scope `repo:read` as
+mandatory. It lists the service *Slack* (`slack`) with the scope `chat:write` as optional. The
+agent *Ops Copilot* declares the set. Alice consented with GitHub only. Bob consented with
+GitHub and Slack. The operator applies the migrations and starts the new broker version.
+
+The set becomes one capability group with the canonical ID
+[`ops-tools`](assert:storage-and-encryption.migrations.capability-conversion "facts.group_canonical_id") and the name
+[Ops Tools](assert:storage-and-encryption.migrations.capability-conversion "facts.group_name"). The group has one capability for each
+service that the set listed, with the scopes of that service. The permission set keeps its UUID
+and now has two capability entries:
+
+- [`ops-tools-github-production`](assert:storage-and-encryption.migrations.capability-conversion "facts.github_capability") with the type
+  [`mandatory`](assert:storage-and-encryption.migrations.capability-conversion "facts.github_requirement");
+- [`ops-tools-slack`](assert:storage-and-encryption.migrations.capability-conversion "facts.slack_capability") with the type
+  [`optional`](assert:storage-and-encryption.migrations.capability-conversion "facts.slack_requirement").
+
+The agent still declares the set, and the administrator changes nothing. The consent screen
+data for the agent shows GitHub as mandatory and Slack as optional, as before. `example:storage-and-encryption.migrations.capability-conversion`
+
+A grant keeps its effective scopes. For Alice, the **Grant Context** for the GitHub resource
+still has the scope
+[`repo:read`](assert:storage-and-encryption.migrations.capability-grant-omitted-service "facts.github_resource.scopes[0]"). Her grant holds
+the GitHub capability only. A token exchange for the Slack resource gets
+[`403`](assert:storage-and-encryption.migrations.capability-grant-omitted-service "facts.omitted_service_status") with the error
+[`access_denied`](assert:storage-and-encryption.migrations.capability-grant-omitted-service "facts.omitted_service_error"), because Alice
+did not include Slack. The token exchange for Slack succeeds for Bob. `example:storage-and-encryption.migrations.capability-grant-omitted-service`
+
+A test on the stored data shows the same result. It uses two permission sets that list
+[3](assert:storage-and-encryption.migrations.capability-grant-scopes "facts.capabilities.size()") services together, and the migrations
+make one capability for each. For each grant and service, the scopes are the same before and
+after the migrations. The grant with GitHub only stores the one capability
+[`ops-tools-github-production`](assert:storage-and-encryption.migrations.capability-grant-scopes "facts.grant_capabilities[0][1]"). The
+time of the last change of each grant stays the same.
+[No](assert:storage-and-encryption.migrations.capability-grant-scopes "facts.legacy_grant_entries == '0'") grant entry still lists
+included services, and the old table of service scopes is
+[gone](assert:storage-and-encryption.migrations.capability-grant-scopes "facts.old_table_exists == false"). `example:storage-and-encryption.migrations.capability-grant-scopes`
+
+The consent request does not change for the user. After the upgrade, Alice consents again and
+names the set with the services GitHub and Slack, as an old client does. The broker answers
+[`201`](assert:storage-and-encryption.migrations.capability-consent-unchanged "facts.consent_status"), and the response does not mention
+capabilities. The stored grant holds both capabilities. Token exchanges for GitHub and for Slack
+then succeed with the scopes from before the upgrade. `example:storage-and-encryption.migrations.capability-consent-unchanged`
+
+**The up migration stops on a grant that it cannot convert.** Suppose Carol's grant for the set
+*Ops Tools* includes the service Jira, but the set does not list Jira. No capability can hold
+that part of the grant. Migration `056` stops with an error that tells the operator to
+[revoke those grants](assert:storage-and-encryption.migrations.capability-up-blocked "facts.error_message.split('details: pq: ')[1].contains('revoke those grants before upgrading')").
+The error does not name Carol. The schema version is
+recorded as [56](assert:storage-and-encryption.migrations.capability-up-blocked "facts.schema_version") and
+[dirty](assert:storage-and-encryption.migrations.capability-up-blocked "facts.schema_dirty"). The old table of service scopes is
+[still there](assert:storage-and-encryption.migrations.capability-up-blocked "facts.old_table_exists"), and the table of capability
+entries [does not exist](assert:storage-and-encryption.migrations.capability-up-blocked "facts.new_table_exists == false"). After a reset
+of the recorded version to [55](assert:storage-and-encryption.migrations.capability-up-blocked "facts.schema_version_after_reset"), the
+stored grants are identical to the grants before the attempt. `example:storage-and-encryption.migrations.capability-up-blocked`
+
+**The down migration refuses data that the old schema cannot hold.** After the upgrade, an
+administrator can create data that has no old form. Suppose the administrator adds a second
+GitHub capability with the scope `admin` to the set *Ops Tools*. An old grant that includes
+GitHub would get this capability after a rollback, although the user did not grant it. The
+down migration of `057` refuses with an error that says that capabilities
+[would be gained by rolling back](assert:storage-and-encryption.migrations.capability-down-refused "facts.error_message.split('details: pq: ')[1].contains('would be gained by rolling back')").
+The schema version is recorded as
+[56](assert:storage-and-encryption.migrations.capability-down-refused "facts.schema_version where facts.error_message.split('details: pq: ')[1].contains('migration 057 down refused')") and
+[dirty](assert:storage-and-encryption.migrations.capability-down-refused "facts.schema_dirty").
+
+The down migrations refuse these cases in the same way:
+
+- a grant that holds a capability that its permission set no longer has;
+- a capability that needs
+  [more or fewer than one service](assert:storage-and-encryption.migrations.capability-down-refused "facts.error_message.split('details: pq: ')[1].contains('need more or fewer than one service')");
+- a capability that is in two permission sets;
+- an agent whose permission-set entry lists capabilities;
+- a permission set without capability entries.
+
+The first case stops the down migration of `057`. The other cases stop the down migration of
+`056`, and the schema version is then recorded as
+[55](assert:storage-and-encryption.migrations.capability-down-refused "facts.schema_version where facts.error_message.split('details: pq: ')[1].contains('migration 056 down refused')")
+and dirty. In each case the stored grants are identical before and after the attempt. The
+capability tables are [still there](assert:storage-and-encryption.migrations.capability-down-refused "facts.capabilities_table_exists"),
+and the old table of service scopes is not back. `example:storage-and-encryption.migrations.capability-down-refused`
+
+The runbook `docs/operations/capability-model-upgrade.md` gives the checks before the upgrade
+and the full procedure for a failed migration and for a rollback.
+
 ## Encryption at rest
 
 ### What is encrypted
@@ -276,6 +370,10 @@ The broker fails closed in both directions.
 - AWS KMS: rotation of a branch key, decryption by a newly started broker after a rotation of
   the KMS key (the tested broker still has its branch key in the cache), a KMS outage at startup
   or at run time, and the IAM setup.
+- The upgrade to the capability model: the canonical IDs that migration `056` generates when
+  the usual form is taken or not valid, a migration that gives up because an old broker still
+  holds a lock, a grant that migration `057` cannot convert, and the rollback of a database
+  that has only converted data.
 - Post-quantum algorithms, the size of the connection pool, and a query that runs longer than
   the read or write timeout.
 - The Helm migration Job and the migration image: see the page "Deployment".
@@ -284,15 +382,18 @@ The broker fails closed in both directions.
 
 The behavior on this page was decided in `specs/004-persistence-layer/spec.md`,
 `specs/012-aws-encryption-vault/spec.md`, and User Story 3 of
-`specs/055-agent-external-id-upsert/spec.md`, and in `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`,
+`specs/055-agent-external-id-upsert/spec.md`, User Story 2 of
+`specs/20261127-140720-capability-model/spec.md`, and in `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`,
 `adrs/008-encryption-context-optimization.md`, `adrs/009-envelope-encryption-design.md`,
 `adrs/009-separate-migration-docker-image.md`, `adrs/012-encryption-layer-separation.md`,
-`adrs/039-concurrent-session-expiry-index.md`, and
-`adrs/047-unique-agent-external-id-reconcile.md`. The configuration contract is
+`adrs/039-concurrent-session-expiry-index.md`,
+`adrs/047-unique-agent-external-id-reconcile.md`, and
+`adrs/20261127-190555-capability-model.md`. The configuration contract is
 `internal/ports/config.go`, described in `docs/configuration.md`.
 
 The tests are in `tests/e2e/encryption_vault_raw_test.go`,
-`tests/e2e/agent_external_id_upsert_test.go`, `tests/integration/storage/`,
+`tests/e2e/agent_external_id_upsert_test.go`, `tests/e2e/capability_model_upgrade_test.go`,
+`tests/integration/storage/`,
 `tests/integration/migrations/`, `tests/integration/infra/`,
 `internal/config/encryption_test.go`, `internal/config/storage_test.go`,
 `internal/adapters/encryption/aws/adapter_test.go`,

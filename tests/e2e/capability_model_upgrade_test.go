@@ -118,12 +118,11 @@ func (b *upgradeBroker) capabilityIDs() map[string]string {
 	return ids
 }
 
-var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
+var _ = Describe("Capability Model Upgrade", func() {
 	var broker *upgradeBroker
 
 	BeforeEach(func() {
 		ctx := context.Background()
-		Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "the upgrade journey requires Docker or Podman")
 		postgres, err := bootstrap.NewPostgresFixtureAtVersion(ctx, 53)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(func() { Expect(postgres.Close(context.Background())).To(Succeed()) })
@@ -195,19 +194,19 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 	})
 
 	// Spec: US2.1 — specs/20261127-140720-capability-model/spec.md (User Story 2, Scenario US2.1)
-	It("converts each legacy set into a group with one capability per former service scope", func() {
+	It("converts each legacy set into a group with one capability per former service scope", example("storage-and-encryption.migrations.capability-conversion"), func() {
 		set := broker.set("ops-tools")
 		Expect(set.ID).To(Equal(journey2SetID))
 		Expect(set.Capabilities).To(HaveLen(2))
-		Expect(set.Capabilities[0]).To(HaveField("CanonicalID", "ops-tools-github-production"))
-		Expect(set.Capabilities[0]).To(HaveField("RequirementType", "mandatory"))
-		Expect(set.Capabilities[1]).To(HaveField("CanonicalID", "ops-tools-slack"))
-		Expect(set.Capabilities[1]).To(HaveField("RequirementType", "optional"))
+		Expect(fact("github_capability", set.Capabilities[0].CanonicalID)).To(Equal("ops-tools-github-production"))
+		Expect(fact("github_requirement", set.Capabilities[0].RequirementType)).To(Equal("mandatory"))
+		Expect(fact("slack_capability", set.Capabilities[1].CanonicalID)).To(Equal("ops-tools-slack"))
+		Expect(fact("slack_requirement", set.Capabilities[1].RequirementType)).To(Equal("optional"))
 
 		groups := broker.groups()
 		Expect(groups).To(HaveLen(1))
-		Expect(groups[0].CanonicalID).To(Equal(ptr.To("ops-tools")))
-		Expect(groups[0].Name).To(Equal("Ops Tools"))
+		Expect(fact("group_canonical_id", groups[0].CanonicalID)).To(Equal(ptr.To("ops-tools")))
+		Expect(fact("group_name", groups[0].Name)).To(Equal("Ops Tools"))
 		Expect(groups[0].Description).To(Equal("Repositories and team chat"))
 		Expect(groups[0].Capabilities).To(Equal([]fixtures.CapabilityResponseBody{
 			{ID: set.Capabilities[0].CapabilityID, CanonicalID: "ops-tools-github-production", Name: "GitHub Production",
@@ -233,7 +232,7 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 	})
 
 	// Spec: US2.2 — specs/20261127-140720-capability-model/spec.md (User Story 2, Scenario US2.2)
-	It("keeps effective scopes and granted_permission_sets for a grant that omitted an optional service", func() {
+	It("keeps effective scopes and granted_permission_sets for a grant that omitted an optional service", example("storage-and-encryption.migrations.capability-grant-omitted-service"), func() {
 		capabilities := broker.capabilityIDs()
 		status, body := broker.exchange("alice@example.com", journey2GitHubURI)
 		Expect(status).To(Equal(http.StatusOK), "%v", body)
@@ -242,15 +241,15 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		Expect(body["agent_id"]).To(Equal(journey2AgentID))
 
 		permit := broker.permit("alice@example.com", journey2GitHubURI)
-		Expect(permit["resource"]).To(HaveKeyWithValue("scopes", []any{journey2GitHubScope}), "the broker requests repo:read, as before the upgrade")
+		Expect(fact("github_resource", permit["resource"])).To(HaveKeyWithValue("scopes", []any{journey2GitHubScope}), "the broker requests repo:read, as before the upgrade")
 		Expect(permit["granted_capabilities"]).To(Equal([]any{
 			map[string]any{"id": capabilities["ops-tools-github-production"], "canonical_id": "ops-tools-github-production"},
 		}), "the capability generated for the omitted Slack service is not granted")
 
 		By("refusing the omitted Slack service")
 		status, body = broker.exchange("alice@example.com", journey2SlackURI)
-		Expect(status).To(Equal(http.StatusForbidden))
-		Expect(body["error"]).To(Equal("access_denied"))
+		Expect(fact("omitted_service_status", status)).To(Equal(http.StatusForbidden))
+		Expect(fact("omitted_service_error", body["error"])).To(Equal("access_denied"))
 
 		By("keeping both services for the grant that included Slack")
 		status, body = broker.exchange("bob@example.com", journey2SlackURI)
@@ -260,10 +259,10 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 	})
 
 	// Spec: US2.3 — specs/20261127-140720-capability-model/spec.md (User Story 2, Scenario US2.3)
-	It("accepts today's consent request unchanged and yields the pre-upgrade scopes", func() {
+	It("accepts today's consent request unchanged and yields the pre-upgrade scopes", example("storage-and-encryption.migrations.capability-consent-unchanged"), func() {
 		capabilities := broker.capabilityIDs()
 		resp := broker.consent(id.MustParseAgentID(journey2AgentID), map[string][]string{journey2SetID: {journey2GitHubID, journey2SlackID}})
-		Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+		Expect(fact("consent_status", resp.Status)).To(Equal(http.StatusCreated), string(resp.Body))
 		Expect(string(resp.Body)).NotTo(ContainSubstring("capabilit"), "the end-user response shape is unchanged")
 		granted := capabilityDecode[struct {
 			GrantedPermissionSets map[string][]string `json:"granted_permission_sets"`
