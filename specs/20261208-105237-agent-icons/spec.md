@@ -33,11 +33,18 @@
 ### Session 2026-12-10 (review reconciliation)
 
 - The concrete write journeys retain one existing mandatory Permission Set (`a1b2c3d4-e5f6-7890-abcd-ef1234567890`) in every request and response. Reason: the unchanged Admin contract requires at least one entry; the invalid-icon journey must fail only for its artwork.
-- The three in-scope identity blocks use operator SVG or their initial, never legacy `logoUrl` or client-asserted `cimd_metadata.logo_uri`. The existing CIMD information section is unchanged and does not display either new SVG or `logo_uri`. Reason: one authoritative artwork source avoids client metadata overriding operator artwork; the legacy members remain in the API but are proposed for deprecation under AP-02.
+- The three in-scope identity blocks use operator SVG or their initial, never legacy `logoUrl` or client-asserted `cimd_metadata.logo_uri`. The CIMD information section retains its non-artwork information but loses its legacy remote-logo input/branch; it displays neither new SVG, `logoUrl`, nor `logo_uri`. Reason: one authoritative artwork source avoids client metadata overriding operator artwork; the legacy members remain in the API but are proposed for deprecation under AP-02.
 
 ### Session 2026-12-11 (planning reconciliation)
 
 - The four successful Admin Agent responses in Journeys 1 and 2 now show `"canonical_id": null`, as in `contracts/agent-icons.md`. Reason: the existing Admin `Agent` representation always serializes `canonical_id`, as `null` when unset; API-002 requires accurate response examples. Runtime behavior does not change.
+
+### Architecture review reconciliation
+
+- Proposed (AP-02): target End-User API 2.4.0, retaining both deprecated, unpopulated `logoUrl` members throughout 2.x and documenting their removal in 3.0.0, not this feature. Reason: 2.3.0 already identifies the capability contract; adding Agent artwork needs its own minor version, and immediate logo removal would be breaking.
+- Proposed (AP-05): raise only Agent PUT body caps to 1 MiB; Capability Group writes keep an independent 512 KiB cap. Reason: sharing the Agent constant must not relax an unrelated resource limit.
+- Proposed (AP-02): remove the CIMD information section's legacy logo input and remote-image branch while retaining its non-artwork information. Reason: SVG or initial must be the only Agent artwork path; an unpopulated API member must not leave a dormant remote-logo path.
+- Proposed (AP-01/AP-02): introduce the owner-neutral `IconSvg` contract base, preserving service constraints and schema names. Reason: Agent and Service artwork share the SVG Icon policy, not ownership.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -446,7 +453,7 @@ erDiagram
 
 - SVG document means source content submitted through the Admin API, not a URL, filesystem path, or client metadata document reference. Other image formats and an administrative upload UI are out of scope.
 - The in-scope UI is the existing broker SPA. Existing initial-based identity blocks on delegation overview, Agent detail, and tool-approval detail are included; unrelated textual references, service icons, and user avatars are not redesigned.
-- On the three in-scope identity blocks, operator `icon_svg` is the only artwork source: show the SVG when loaded, otherwise the existing initial. Legacy `logoUrl` remains API-compatible but is proposed for deprecation (AP-02), and neither it nor client-asserted `cimd_metadata.logo_uri` replaces operator artwork, including on absence or failure. The separate CIMD information section keeps its existing behavior: it does not render `logo_uri`, and this feature adds no SVG there. No new dependency on third-party image origins is introduced.
+- On the three in-scope identity blocks, operator `icon_svg` is the only artwork source: show the SVG when loaded, otherwise the existing initial. Legacy `logoUrl` remains API-compatible but is proposed for deprecation (AP-02), and neither it nor client-asserted `cimd_metadata.logo_uri` replaces operator artwork, including on absence or failure. The separate CIMD information section retains its non-artwork information but removes its legacy logo input and remote-image branch; it renders neither `logoUrl`, `logo_uri`, nor new SVG. Both legacy wire members remain unpopulated in 2.x and are proposed for removal only in 3.0.0. No new dependency on third-party image origins is introduced.
 - No new deployment settings, feature flag, cache lifetime, image hosting service, or client-side artwork editor is needed.
 - Artwork is not a verification badge or proof of Agent authenticity. Existing trusted names, identity resolution, delegation checks, and approval security remain authoritative.
 - Binding references are `047-unique-agent-external-id-reconcile`, `20261127-130441-object-labels-annotations` (icons are not labels/annotations), and `20261119-211813-service-icons-image-mode` (existing artwork boundary). This specification grants no API or architecture approval.

@@ -13,7 +13,7 @@ These existing operations gain the optional member `icon_svg`:
 | `PUT /api/agents/{agent-id}` | `AgentUpdateRequest` | `200` `Agent` |
 | `GET /api/agents`, `GET /api/agents/{agent-id}` | — | `Agent` |
 
-A request value is optional and nullable. A non-null value must satisfy the existing `ServiceIconSvg` document policy, which the new `AgentIconSvg` schema references. Field policy:
+A request value is optional and nullable. A non-null value must satisfy the unchanged SVG Icon document policy. Proposed (AP-01/AP-02): each API defines an owner-neutral `IconSvg` base; Admin `AgentIconSvg` and the retained `ServiceIconSvg` schema name reference it with `allOf`. Preserve all existing service constraints and references; the three end-user Agent members reference `IconSvg` directly. Field policy:
 
 | Operation | Omitted | `null` | Permitted string |
 | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ Errors use the existing envelope and never echo source:
 
 A failed request creates no Agent and changes none. Authentication, not-found, conflict, and selector errors are unchanged.
 
-The request body caps of `PUT /api/agents/{agent-id}` and `PUT /api/agents?external_id=…` rise from 512 KiB to 1 MiB. A larger body returns the existing `400 invalid request body` with `request body exceeds limit or cannot be read`. `POST /api/agents` is unchanged.
+The request body caps of `PUT /api/agents/{agent-id}` and `PUT /api/agents?external_id=…` rise from 512 KiB to 1 MiB. A larger body returns the existing `400 invalid request body` with `request body exceeds limit or cannot be read`. `POST /api/agents` is unchanged. Capability Group writes retain their independent 512 KiB cap; they must not inherit the Agent cap increase.
 
 ### Example (reconcile replay that omits the icon)
 
@@ -57,7 +57,7 @@ Content-Type: application/json
 {"id":"550e8400-e29b-41d4-a716-446655440000","canonical_id":null,"external_id":"registry:research-assistant","display_name":"Research Assistant","description":"Helps with academic research","permission_sets":[{"permission_set_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","requirement_type":"mandatory"}],"icon_svg":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-08T11:05:00Z"}
 ```
 
-## End-User API (version 2.2.0 → 2.3.0)
+## End-User API (version 2.3.0 → 2.4.0)
 
 | Existing response | Schema | New member | Meaning |
 | --- | --- | --- | --- |
@@ -71,7 +71,7 @@ Each value is the exact accepted source from the current Agent, not a snapshot. 
 
 Authentication and authorization are unchanged. Unauthenticated requests receive the existing `401` and no icon bytes. A principal who does not own an approval receives the existing `403`. No standalone image endpoint, SVG document route, fetch proxy, or public asset exists.
 
-**Proposed (AP-02)**: Retain `logoUrl` on `AgentDelegation` and `AgentDetail` for compatibility, but mark it deprecated in favor of `iconSvg` and `icon_svg`, respectively. The broker does not fill it, and it is not an alias or fallback for SVG source.
+**Proposed (AP-02)**: Retain `logoUrl` on `AgentDelegation` and `AgentDetail` for compatibility, but mark it deprecated in favor of `iconSvg` and `icon_svg`, respectively. The broker keeps it unpopulated throughout 2.x; it is not an alias or fallback for SVG source. Document removal in End-User API 3.0.0, not in this feature. `AgentDetail` is a mixed-casing compatibility object: new `icon_svg` follows current `data.agent` metadata such as `display_name`, while legacy documented `logoUrl` remains camelCase. Do not rename unrelated fields to fix the pre-existing schema/wire casing drift.
 
 ### Example (delegation overview)
 
@@ -95,10 +95,10 @@ The rules of `20261119-211813-service-icons-image-mode` apply. The SPA renders o
 | Agent header (`/agents/:agentId`) | existing initial tile | 80 px |
 | `ApprovalRequestSummary` on `/approvals/:id` | existing initial `Avatar` | `sm`, rounded |
 
-Each changed identity block uses only operator SVG or its initial; neither legacy `logoUrl` nor client-asserted `cimd_metadata.logo_uri` supplies a fallback. The separate CIMD information section keeps its existing behavior: it does not display `logo_uri`, and this feature adds no SVG there. The name stays visible text and the accessible identity. The image has empty alt text, is hidden from assistive technology, and has no focus target. The image state is keyed by source, so a changed source loads again after an earlier failure. Approval list cards on `/approvals` keep their initial, because list data has no icon.
+Each changed identity block uses only operator SVG or its initial; neither legacy `logoUrl` nor client-asserted `cimd_metadata.logo_uri` supplies a fallback. Remove the separate CIMD information section's legacy `agentLogoUrl` input and the `CIMDConsentSummary` remote-image branch. Keep its non-artwork information unchanged; display neither `logoUrl`, `logo_uri`, nor operator SVG there. This is part of the proposed AP-02 single-artwork-authority rule, not a fourth icon surface. The name stays visible text and the accessible identity. The image has empty alt text, is hidden from assistive technology, and has no focus target. The image state is keyed by source, so a changed source loads again after an earlier failure. Approval list cards on `/approvals` keep their initial, because list data has no icon.
 
 ## Required contract cases
 
-- Admin: create, get, list, ID-addressed update, and reconcile round-trip the exact source. Cover omit, `null`, and value on every write path and branch. Include case-variant and duplicate keys. Cover replay no-ops with unchanged `updated_at` and no mutation log. Every rejected write class leaves the stored Agent unchanged and creates none. A body of exactly 1 MiB is decoded, and one byte more is refused.
-- End-user: each of the three members is present after configuration, replaced after replacement, and omitted after removal. The OpenAPI single-detail response references `ToolApprovalSingleDetail`; lists retain `ToolApprovalDetail`. Both legacy `logoUrl` members are deprecated with their replacement named. Browser tests with conflicting CIMD `logo_uri` and legacy `logoUrl` verify SVG-or-initial on the three identity blocks, no new remote fetch, and unchanged CIMD section. Approval lists never contain `agent_icon_svg`. A `401` without a principal and a `403` for another principal's approval contain no icon bytes.
+- Admin: create, get, list, ID-addressed update, and reconcile round-trip the exact source. Cover omit, `null`, and value on every write path and branch. Include case-variant and duplicate keys. Cover replay no-ops with unchanged `updated_at` and no mutation log. Every rejected write class leaves the stored Agent unchanged and creates none. An Agent PUT body of exactly 1 MiB is decoded, and one byte more is refused. Capability Group writes still decode a valid 512 KiB body and refuse one byte more through their own cap.
+- End-user: each of the three members is present after configuration, replaced after replacement, and omitted after removal. The OpenAPI single-detail response references `ToolApprovalSingleDetail`; lists retain `ToolApprovalDetail`. Both legacy `logoUrl` members are deprecated with their replacement and 3.0.0 removal target named, remain unpopulated, and are not removed in 2.4.0. All three Agent members reference the neutral `IconSvg` schema; `ServiceIconSvg` retains the same effective constraints. Browser tests with conflicting CIMD `logo_uri` and legacy `logoUrl` verify SVG-or-initial on the three identity blocks, no remote logo fetch, and unchanged non-artwork CIMD section content after removal of its logo input/branch. Approval lists never contain `agent_icon_svg`. A `401` without a principal and a `403` for another principal's approval contain no icon bytes.
 - Logs captured during accepted and rejected writes never contain an icon sentinel.

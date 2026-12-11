@@ -13,7 +13,7 @@
 
 ## Agent Icon (value object)
 
-An SVG icon is absent, or one accepted SVG document stored exactly as received. Agent Icon and Service Icon name the owner-specific uses of this same value policy; neither is an independent asset. The existing public `ServiceIconSvg` base schema remains the shared contract reference (research R1).
+An SVG icon is absent, or one accepted SVG document stored exactly as received. Agent Icon and Service Icon name the owner-specific uses of this same value policy; neither is an independent asset. The proposed owner-neutral `IconSvg` schema is the shared contract base in both APIs. The retained `ServiceIconSvg` and `AgentIconSvg` names reference it; the end-user Agent members reference `IconSvg` directly (research R1).
 
 **Invariants** (enforced by `model.ValidateIconSVG` in `storage.Agent.validateFields`):
 
