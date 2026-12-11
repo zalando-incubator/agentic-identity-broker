@@ -10,7 +10,10 @@ Each entry records the decision, its rationale and the main alternatives. Entrie
 **Decision**: Instantiate the existing `internal/adapters/policy/opa` source a second time for token
 exchange. Rename its port types from `Impersonation*` to consumer-neutral `Policy*` names
 (`ports.PolicyInput`, `PolicyDecisionRef`, `PolicyRevision`, `PolicySource`, `PolicyAdmission`,
-`PolicyAdmissionError`, `PolicyNotReadyError`) and pass a consumer descriptor that owns the span
+`PolicyAdmissionError`, `PolicyNotReadyError`). Move `PolicySourceFactory` beside those contracts in
+`internal/ports/policy.go`, and extract the common raw engine validation to
+`ports.ValidateOPAEngine` beside `OPAEngineConfig`; both consumers call it rather than importing
+one another or duplicating the source/path/startup checks. Pass a consumer descriptor that owns the span
 name, instrument names, log event names and the decision-name attribute
 ([contracts/internal-contracts.md](contracts/internal-contracts.md)). The rename is a refactoring
 commit with no behavior change before feature work.
@@ -54,8 +57,16 @@ Helm gains `broker.tokenExchange.authorization.opa` and renders the `cel` block 
 (the chart default `cel.expression: "true"` would otherwise create a conflicting inactive block,
 CFG-001).
 
-**Rationale**: Mirrors `impersonation.ValidateOPAEngine` and the rule-key decode hook, so the
-validation discipline is identical (CFG-002, CFG-003).
+Omitted and explicit zero durations are equivalent in files, environment, CLI and programmatic
+configuration: zero selects the use-time default (`30s` startup, `100ms` evaluation), never an
+unbounded wait. Positive values must satisfy the inclusive ranges; negative and nonzero
+out-of-range values fail. Source precedence applies before defaulting, so explicit `0s` overrides
+a lower-priority nonzero value with the default. Inactive all-zero blocks remain empty.
+
+**Rationale**: Extract `impersonation.ValidateOPAEngine` to the consumer-neutral
+`ports.ValidateOPAEngine` and reuse it for both consumers with the existing rule-key decode hook;
+token-exchange validation adds its decision-reference/evaluation checks. This keeps the common
+validation discipline identical (CFG-002, CFG-003) without an impersonation dependency.
 
 **Alternatives**: Ignore placeholder keys (rejected by CFG-002); Viper defaults (would populate an
 inactive block, CFG-001); file/Helm only (contradicts Constitution Principle VII).
@@ -70,7 +81,7 @@ implementation. The CEL implementation keeps today's ordering exactly. The OPA p
 2. Normalize and resolve the resource. `invalid_target` and `resource_repository_unavailable`
    return immediately (no Service yet).
 3. Load the Agent, compare the AuthZEN agent anchor, verify the grant, resolve coverage,
-   capabilities and the canonical service IDs of the Grant Context. The first failure is kept as
+   capabilities and the canonical service IDs using the shared `projectGrantContext` function (R4). The first failure is kept as
    `held` (its error, diagnostic, `error_uri` and scope hint unchanged) and later steps are skipped.
 4. Build the input from the resolved values ([contracts/policy-input-decision.md](contracts/policy-input-decision.md)) and evaluate once on `source.Current()`.
 5. Fault → `server_error` (`opa_decision_invalid` or `opa_evaluation_failed`, stage
@@ -87,15 +98,18 @@ its category, diagnostic and recovery behavior for allowed callers.
 **Alternatives**: Evaluate before resolution (no service/agent/grant data); evaluate twice, before
 and after resolution (two decisions, contradicts "evaluates once").
 
-## R4 — Grant Context projection moves into resolution
+## R4 — One shared Grant Context projection with engine-specific timing
 
-**Decision**: The Grant Context projection (`AccessEvaluationService.project`, including the batch
-canonical-ID lookup) moves into `GrantResolver` and runs for the OPA path before the decision; its
-result is carried on `ResolvedGrant.GrantContext`. AuthZEN permits reuse that object, so the
-permit and `context.{principal,resource,grant,permission_sets,granted_capabilities}` are built from
-one projection. The CEL path keeps projecting in the evaluation service after resolution, so CEL
-behavior and the canonical-ID read count are unchanged. A canonical-ID lookup failure is a held
-failure (`resource_repository_unavailable`), and the five delegation members are then absent.
+**Decision**: Extract `AccessEvaluationService.project`, including its batch canonical-ID lookup,
+to one `projectGrantContext` function in `internal/domain/tokenexchange/grant_context.go`.
+Both engine paths call that function, never separate projections. OPA calls it inside
+`GrantResolver` before authorization and carries the result on `ResolvedGrant.GrantContext`;
+AuthZEN reuses that object. CEL calls the same function lazily in `AccessEvaluationService`
+after successful resolution; ordinary CEL exchange does not project. This preserves CEL ordering,
+errors and canonical-ID read counts while policy and permit share the same projection semantics.
+A canonical-ID lookup failure on OPA is held (`resource_repository_unavailable`), with all five
+delegation members absent. Test equal successful CEL/OPA permit projections and the held-failure
+matrix separately: ordering and caller-denial precedence intentionally differ (R3).
 
 **Rationale**: FR-008 requires the Grant Context vocabulary; SC-002 requires equal context across
 paths. One projection removes drift.
@@ -131,8 +145,8 @@ modified ([contracts/openapi-enduser-delta.yaml](contracts/openapi-enduser-delta
 
 **Rationale**: Spec FR-010, API-002–API-004. A separate schema variant leaves the existing
 `AccessEvaluationDenial` (with required `reason_user`) intact for CEL clients. 503 matches the
-resolution-failure status that gateways already apply. ExtProc maps any non-200 to 503 and a
-denial without `consent_url` to `invalid_response` (503), so it fails closed without change.
+resolution-failure status that gateways already apply. ExtProc recognition ships with this
+feature as Proposed D-EXTPROC/API-EXTPROC (R12), so policy denial is not misclassified as an outage.
 
 **Alternatives**: Reuse `AccessEvaluationDenial` and relax `reason_user` to optional (changes the
 existing schema for all clients); 500 for OPA faults (consistent with other dependency failures but
@@ -146,7 +160,14 @@ Under OPA they evaluate the same token-exchange decision with `input.type: "appr
 approval request's envelope, and `context` = `client_assertion`, `subject_token` (`{}` for sync),
 `request` (the existing CEL request map). A deny keeps the existing `401 unauthorized`
 ("client assertion not authorized"); a fault keeps the existing `503` approval error. The
-middleware receives a domain `tokenexchange.CallerPolicy` instead of the raw CEL evaluator.
+middleware receives only a narrow domain `ApprovalAuthorizer.Authorize(ctx, ApprovalAuthorizationRequest)`
+interface, not the raw CEL evaluator or caller-policy strategy. The domain approval authorizer owns
+credential validation, security-context identity finalization, human-subject rejection for create,
+principal/agent-ID extraction and the single selected-policy call. Sync validates the client
+assertion but resolves no human subject. No Service, Agent or grant lookup is introduced.
+The middleware only parses credential headers and transport facts, calls the authorizer and maps
+its typed outcome to the existing HTTP status/context identity. Wire the domain service in the
+builder; test validate → resolve identity → authorize ordering for CEL and OPA.
 
 **Rationale**: CFG-001 forbids a CEL block under OPA, so approvals would otherwise have no caller
 policy. One caller-policy owner per deployment; fail-closed behavior and response shapes are kept.
@@ -206,12 +227,27 @@ expected `context` document built from the fixture, and the policy allows only w
 
 **Alternatives**: Synthesize a token-endpoint envelope for evaluation (misdescribes the request).
 
-## R12 — Known downstream consequence: ExtProc denial parsing
+## R12 — ExtProc recognizes caller-policy denial (Proposed: D-EXTPROC, API-EXTPROC)
 
-**Decision**: No ExtProc change in this feature (spec Assumptions). ExtProc's grant-context
-resolver requires `reason_user.consent_url` in a denial, so a policy denial becomes
-`invalid_response` and fails closed with 503. Documented in the user guide; tasks request a
-follow-up issue to recognize `client_policy_denied` in ExtProc.
+**Decision**: Include the minimal ExtProc consumer change in this feature. An exact
+`decision:false`, `context.reason_admin.code:client_policy_denied` with no `reason_user` becomes
+a distinct `grantcontext.PolicyDeniedError`, not a consent denial or `invalid_response`.
+Do not cache it. Header-only and body-bearing paths return HTTP 403 with
+`{"error":"access_denied","error_description":"privileged client authorization failed"}`,
+`Cache-Control: no-store`, no `error_uri`, no `WWW-Authenticate` and no consent recovery, regardless
+of the concurrent exchange result. It has the same precedence as existing delegation denial,
+before resolution/exchange errors; no ExtProc OPA, approval lookup/consume, token mutation or
+upstream forwarding follows. Grant-context-disabled mode is unchanged. Existing grant denials
+still require an absolute consent URL; unknown/malformed no-consent denials still fail closed as
+`invalid_response`/503. Keep permit freshness, result binding and stale-fallback rules unchanged.
+Use existing bounded denial telemetry, specified in `contracts/observability.md`, without new
+signal names or exporting response payloads.
 
-**Alternatives**: Include a consent URL in policy denials (discloses agent consent location to a
-denied caller and contradicts SR-002).
+**Rationale**: A supported broker policy outcome must not look like infrastructure failure to its
+bundled consumer. This adds scope relative to the issue and changes ExtProc's external response,
+so both D-EXTPROC and API-EXTPROC require sign-off. Grant Decision now has three decision outcomes:
+permit, consent denial and caller-policy denial; request failures remain non-decisions.
+
+**Alternatives**: Keep ExtProc unchanged and defer recognition (misleading 503 for expected deny);
+return broker OPA caller denial as the existing CEL 403 (abandons the specified AuthZEN decision
+variant); add a consent URL (discloses consent location to a denied caller, contradicting SR-002).

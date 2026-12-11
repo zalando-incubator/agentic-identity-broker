@@ -16,7 +16,8 @@ configured under `token_exchange.authorization.opa` (restricted bootstrap or loc
 exact-rule admission, retained revisions, no policy-time networking).
 
 - **Refactor first.** Rename the impersonation-specific policy ports, adapter constructor and envelope
-  builder to consumer-neutral names; move the envelope into `internal/domain/policyenvelope`. No
+  builder to consumer-neutral names; move source factory and common engine validator into ports,
+  and the envelope into `internal/domain/policyenvelope`. No
   behavior or signal name changes ([internal contracts § 1](contracts/internal-contracts.md)).
 - **Decision after resolution.** `GrantResolver` delegates caller authorization to a `CallerPolicy`.
   The CEL policy keeps today's position. The OPA policy runs once after the resource, agent and
@@ -24,13 +25,19 @@ exact-rule admission, retained revisions, no policy-time networking).
   allow, so a denied caller learns nothing about grant state ([research R3](research.md#r3--decision-placement-and-held-back-failures)).
 - **Closed input.** `type: token_exchange`, the shared envelope, CEL-equivalent claim maps, the
   resolved `service` and `agent` with labels, and the Grant Context members when delegation
-  resolved, built by the same projection that produces the AuthZEN permit
+  resolved, built by one shared projector (eager OPA, lazy CEL) that produces the AuthZEN permit;
+  normalized `context.service.resource_uri` is always present and authoritative for the target
   ([contracts/policy-input-decision.md](contracts/policy-input-decision.md)).
 - **Outcomes.** Exchange: deny `403 access_denied` without `error_uri`, faults `500 server_error`.
   AuthZEN: deny `200 decision:false` with `client_policy_denied`, faults `503`; End-User API `2.4.0`
   ([contracts/openapi-enduser-delta.yaml](contracts/openapi-enduser-delta.yaml)).
+- **ExtProc consumer (Proposed D-EXTPROC/API-EXTPROC).** Recognize the exact no-consent policy
+  denial as an uncached terminal 403 on both paths, before resolution/exchange errors, with no
+  consent challenge, local policy, approvals or forwarding. Other malformed no-consent responses
+  remain 503; disabled mode and permit binding/freshness stay unchanged ([research R12](research.md#r12--extproc-recognizes-caller-policy-denial-proposed-d-extproc-api-extproc)).
 - **Approvals.** Under OPA the approval endpoints evaluate the same decision with
-  `type: approval` (Proposed D-APPROVAL, [research R7](research.md#r7--approval-endpoint-caller-authorization-proposed-d-approval)).
+  `type: approval` through a domain approval authorizer; middleware sees only an Authorize-only
+  interface (Proposed D-APPROVAL, [research R7](research.md#r7--approval-endpoint-caller-authorization-proposed-d-approval)).
 - **Operations.** Both engines gate `/ready` and are awaited concurrently with their own startup
   timeouts; token exchange gets its own span, metrics and log events
   ([contracts/observability.md](contracts/observability.md)).
@@ -46,7 +53,7 @@ exact-rule admission, retained revisions, no policy-time networking).
 **Storage**: PostgreSQL unchanged; no migration. Policy state is in memory per engine.
 **Testing**: Go `testing` + testify; Ginkgo/Gomega E2E with an in-process `httptest` bundle server and embedded PostgreSQL (`tests/postgrestest`); `go test -race` for revision swaps.
 **Target Platform**: Linux container (broker) in local, proxy and hybrid OAuth2 modes (token exchange is mode-independent).
-**Project Type**: Backend service (single Go module), Helm chart and documentation.
+**Project Type**: Broker and narrow ExtProc consumer change (single Go module), Helm chart and documentation.
 **Performance Goals**: Each decision completes or fails within `evaluation_timeout` (default 100 ms); no network on the request path; activation off the request path.
 **Constraints**: Fail closed; no claims or labels in telemetry; one revision per decision; no `internal/extproc` import; CEL behavior unchanged.
 **Scale/Scope**: One decision per request; governance data held twice per engine (OPA store and admitted snapshot).
@@ -70,9 +77,9 @@ code, approval, completed tasks or validation results. `tasks.md` tracks impleme
 - [x] **Helm Deployment Contract**: The broker chart deploys token exchange: `values.yaml`, `values.schema.json`, `templates/configmap.yaml` (render `cel` only for `type: cel`, `opa` only for `type: opa`) and the chart README.
 - [x] **API Design First**: [contracts/openapi-enduser-delta.yaml](contracts/openapi-enduser-delta.yaml) before implementation.
 - [x] **API Documentation**: `api/enduser/openapi.yaml` (`2.4.0`) and `docs/api/` rendering.
-- [x] **API Changes**: Registered as API-CFG, API-LEGACY, API-INPUT, API-EVAL-DENY, API-EVAL-FAULT, API-TOKEN-DOC, API-DIAG; implementation waits for sign-off.
+- [x] **API Changes**: Registered as API-CFG, API-LEGACY, API-INPUT, API-EVAL-DENY, API-EVAL-FAULT, API-TOKEN-DOC, API-DIAG, API-EXTPROC; implementation waits for sign-off.
 - [x] **Database Design**: N/A. No schema change.
-- [x] **E2E Acceptance Tests**: Every spec scenario (23) has one `It()` in `tests/e2e/opa_token_exchange_authorization_test.go`, written before implementation.
+- [x] **E2E Acceptance Tests**: Every spec scenario (24) has one `It()` in `tests/e2e/opa_token_exchange_authorization_test.go` (23 broker scenarios) or `tests/e2e/extproc/opa_token_exchange_denial_test.go` (Scenario 2.6), written before implementation.
 - [x] **E2E Test Mapping**: [Scenario Mapping](#scenario-mapping).
 - [x] **E2E Red Phase**: Tests assert real status codes, bodies, headers and captured signals.
 - [x] **Frontend Playwright E2E**: N/A. No UI change.
@@ -124,13 +131,17 @@ internal/domain/impersonation/        # uses policyenvelope and renamed ports
 internal/domain/tokenexchange/
 ├── caller_policy.go                  # NEW: CallerPolicy, CEL and OPA implementations
 ├── policy_input.go                   # NEW: token_exchange / approval context projection
+├── approval_authorizer.go             # NEW: domain validate/identity/authorize workflow
+├── grant_context.go                   # one projector, eager OPA / lazy CEL
 ├── grant_resolver.go                 # OPA ordering, held failures, GrantContext projection
 ├── evaluation.go                     # policy denial variant, 503 mapping, reuse projection
 ├── service.go                        # ValidateAuthorization; HTTP attributes pass-through
 └── diagnostic.go                     # descriptions cover both consumers
 internal/adapters/policy/opa/         # consumer descriptor; NewPolicySource
 internal/adapters/http/enduser/       # oauth2_token.go, authzen_evaluation.go
-internal/adapters/http/middleware/approval_auth.go
+internal/adapters/http/middleware/approval_auth.go # transport and typed error mapping only
+internal/extproc/grantcontext/        # distinct uncached PolicyDeniedError; permit behavior unchanged
+internal/extproc/server/grant_context.go # terminal policy-denial response on both paths
 internal/config/                      # loader decode hook, environment/flag bindings, validator
 cmd/agentic-identity-broker/root.go    # dotted configuration flags
 internal/app/builder.go               # wiring, AwaitStartup, EnduserReady, Shutdown
@@ -138,7 +149,8 @@ api/enduser/openapi.yaml
 charts/agentic-identity-broker/       # values, schema, configmap, README
 docs/configuration.md, docs/reference/token-exchange.md, docs/api/, docs/reference/telemetry.md
 examples/config/token-exchange-opa.yaml, examples/config/opa/token-exchange/
-ARCHITECTURE.md
+ARCHITECTURE.md, AGENTS.md              # glossary/flow and new ADR index; merged ADRs untouched
+tests/e2e/extproc/opa_token_exchange_denial_test.go # real broker + gRPC consumer, no containers
 tests/e2e/opa_token_exchange_authorization_test.go, tests/e2e/opa_token_exchange_harness_test.go
 tests/testdata/opa-envoy-input/       # shared vectors now also run against policyenvelope
 ```
@@ -175,7 +187,9 @@ the bundle-server pattern of `tests/e2e/opa_impersonation_harness_test.go`.
 **Framework**: Ginkgo/Gomega following [tests/e2e/AGENTS.md](../../tests/e2e/AGENTS.md).
 
 **Test Organization**: `Describe("OPA token-exchange authorization")` with one `Context` per user
-story and one `It` per acceptance scenario. Parameterized variants (decision variants in 3.1,
+story and one `It` per acceptance scenario. Scenario 2.6 uses the same feature/story hierarchy in
+`tests/e2e/extproc/opa_token_exchange_denial_test.go`, with the real broker and gRPC consumer.
+Parameterized variants (decision variants in 3.1,
 configuration errors in 4.4, bootstrap/built-in violations in 4.5) are table entries inside their
 named `It` with individual assertions.
 
@@ -194,6 +208,7 @@ named `It` with individual assertions.
 | 2.3 | `It("returns the grant denial and consent URL when the policy allows without a grant")` |
 | 2.4 | `It("denies evaluation for a policy keyed on the token endpoint path")` |
 | 2.5 | `It("authorizes approval create and sync with the approval input type")` |
+| 2.6 | `It("returns caller-policy denial without consent recovery through ExtProc on both request paths")` in `tests/e2e/extproc/opa_token_exchange_denial_test.go` |
 | 3.1 | `It("fails with opa_decision_invalid and 503 for every invalid decision variant")` |
 | 3.2 | `It("fails with opa_evaluation_failed and 503 for errors and timeouts without fallback")` |
 | 3.3 | `It("ends a canceled evaluation without token, permit or fallback")` |
@@ -211,13 +226,16 @@ Line numbers are filled in when the tests are written (Phase 2).
 
 **Red Phase Requirements**: Realistic assertions on statuses, bodies, headers, audit records and
 spans; no `XIt`, `PIt`, `Skip()` or placeholder failures; no "red phase" comments.
+All scenarios compile and execute. New behavior must fail semantically before implementation;
+Scenario 4.7 and already-working security/CEL regression variants may stay green. Never break
+existing behavior or manufacture a failure to satisfy the red checkpoint.
 
 **Test Data Strategy**: Fixtures for the shared cast (agent with labels and External ID, service
 with labels and resource, grant, permission set, capability), a trusted client-assertion issuer,
 and Rego/data bundles served by the in-process bundle server; local-bundle tests use a temp dir.
 
 **Test Execution Flow**: Write scenarios (red) in Phase 2 → implement per story → green with
-`just test-e2e-backend`.
+`just test-e2e-backend` and the container-free ExtProc command in T054 for Scenario 2.6.
 
 **Bootstrap Strategy**: Production `app.Builder` and dual servers via `tests/e2e/bootstrap/`; fresh
 database clone per test. Scenario 4.3 drives the managed engine with a bundle server that delays
@@ -230,16 +248,25 @@ helper that packs Rego and data into a tarball.
 
 - `internal/domain/policyenvelope`: shared Envoy vectors, header/form exclusions, malformed query.
 - `internal/domain/tokenexchange`: `ValidateAuthorization` (types, block exclusivity, ranges,
-  inclusive bounds and immediately-outside values); context projection (omitted optionals, `{}`
+  inclusive bounds and immediately-outside values, omitted/explicit-zero equivalence in every
+  source and programmatic construction with bounded effective deadlines); context projection (omitted optionals, `{}`
   labels, arrays, all five delegation members absent together, fresh maps); held-failure matrix
   for every post-service failure × {allow, deny, invalid, error}; CEL path ordering unchanged;
-  evaluation classification (policy denial, 503); approval input.
+  evaluation classification (policy denial, 503); one shared projector's successful CEL/OPA
+  parity with preserved lazy CEL query counts; domain approval validate/identity/authorize order.
+- `internal/extproc/grantcontext` and `internal/extproc/server`: exact policy-denial parsing,
+  noncaching, 403 body/headers without consent/challenge, precedence over concurrent exchange,
+  no local policy/approval/forwarding, malformed response and ordinary consent-denial regressions.
+  Scenario 2.6 has one container-free complete consumer `It` in
+  `tests/e2e/extproc/opa_token_exchange_denial_test.go` with header-only and body-bearing variants,
+  using the real broker and gRPC ExtProc harness. Together with the 23 broker `It` blocks it
+  preserves the 24-row one-to-one scenario mapping.
 - `internal/adapters/policy/opa`: consumer descriptor names, two concurrent engines, race test.
 - `internal/config`: decode hook (legacy and unknown keys named), validator, environment/flag/file precedence and inactive blocks; `cmd/agentic-identity-broker`: dotted flags and help.
 - `internal/app`: readiness conjunction, concurrent await, timeout of either engine.
 - Integration on embedded PostgreSQL: existing suites unchanged (`just test-integration-postgres`).
 
-**Coverage Goals**: All branches of the held-failure matrix and outcome mapping; 100% of spec scenarios in E2E.
+**Coverage Goals**: All branches of the held-failure matrix and outcome mapping; 100% of spec scenarios in E2E, including Scenario 2.6's ExtProc consumer variants.
 
 ## Complexity Tracking
 
@@ -249,6 +276,12 @@ helper that packs Rego and data into a tarball.
 | A second OPA engine instance with its own copy of bundle data | Independent policy ownership (FR-002, CFG-004) | A shared engine couples admission and revisions of two owners |
 | Resolution before authorization on the OPA path | Policies need service, agent and delegation; denial must not disclose grant state | Pre-resolution OPA would have no governance context |
 
+Supersession records live only in the new ADR and the root `AGENTS.md` index entry added during
+implementation (T001/T059); never edit the five merged ADRs to add back-references. The new ADR
+explicitly covers `048-authzen-delegation-pip` §§1–2 resolver steps, its prior “never more
+permissive” invariant and §4 consumer denial behavior. No accepted pre-existing middleware debt
+is carried forward: domain approval authorization is part of this design.
+
 ## Approval Items
 
 Every row is Proposed except ADR-TXOPA, whose draft has status Accepted and is accepted by merging
@@ -256,14 +289,15 @@ the PR. No approval is recorded by this plan. Details point at the authoritative
 
 | ID | Type | Decision | Details |
 | --- | --- | --- | --- |
-| ADR-TXOPA | ADR | ADR draft `20261211-131810-opa-token-exchange-authorization` (status Accepted; accepted by merge): OPA for third-party token exchange, AuthZEN and approval caller authorization; partly supersedes ADRs `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261208-173703-agent-label-opa-impersonation` | specs/20261211-123753-opa-token-exchange/adrs/20261211-131810-opa-token-exchange-authorization.md:1-155 |
-| API-CFG | API | Proposed: `token_exchange.authorization.type: opa` and the `opa.*` keys with defaults and inclusive ranges; file, environment, CLI and Helm with explicit flag > environment > file > use-time default precedence | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:9-49; specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:102-118 |
-| API-LEGACY | Decision | Proposed: the ignored placeholders `opa.policy_url`/`opa.policy_path` and every unknown `opa` key now fail startup naming the key (backward-incompatible for configs that set them) | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:51-63 |
-| API-INPUT | API | Proposed: closed policy input `type: token_exchange` with claim maps, resolved `service`/`agent` with labels, and all-or-nothing Grant Context members | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:28-53 |
+| ADR-TXOPA | ADR | ADR draft `20261211-131810-opa-token-exchange-authorization` (status Accepted; accepted by merge): OPA for third-party token exchange, AuthZEN and approval caller authorization; partly supersedes ADRs `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261208-173703-agent-label-opa-impersonation` | specs/20261211-123753-opa-token-exchange/adrs/20261211-131810-opa-token-exchange-authorization.md:1-188 |
+| API-CFG | API | Proposed: `token_exchange.authorization.type: opa` and the `opa.*` keys with omitted/explicit-zero use-time defaults and positive inclusive ranges; file, environment, CLI and Helm with explicit flag > environment > file > use-time default precedence | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:9-53; specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:106-125 |
+| API-LEGACY | Decision | Proposed: the ignored placeholders `opa.policy_url`/`opa.policy_path` and every unknown `opa` key now fail startup naming the key (backward-incompatible for configs that set them) | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:55-67 |
+| API-INPUT | API | Proposed: closed policy input `type: token_exchange` with claim maps, resolved `service`/`agent` with labels, always-present normalized service.resource_uri as target authority, and matching all-or-nothing Grant Context members | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:28-60 |
 | API-EVAL-DENY | API | Proposed: AuthZEN OPA deny is HTTP 200 `AccessEvaluationPolicyDenial` (`client_policy_denied`, no `reason_user`, `no-store`); End-User API 2.4.0 | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:9-41 |
 | API-EVAL-FAULT | API | Proposed: AuthZEN OPA invalid decision or evaluation failure is HTTP 503 with the existing `ErrorResponse` body, `no-store`, echoed `X-Request-ID` | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:43-61 |
 | API-TOKEN-DOC | API | Proposed: `/oauth2/token` under OPA returns `invalid_target` before policy, a deny as `403 access_denied` without `error_uri` hiding grant state, faults as `500 server_error`; no wire-format change | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:63-72 |
-| API-DIAG | API | Proposed: token-exchange span, metrics, log events and audit attributes; impersonation names unchanged; `opa_*` diagnostics also for third-party exchange | specs/20261211-123753-opa-token-exchange/contracts/observability.md:12-87 |
-| D-APPROVAL | Decision | Proposed: under OPA the approval endpoints authorize the gateway with the same decision and `input.type: approval`; deny 401, faults 503 (scope added relative to the issue) | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:87-99 |
-| D-ORDER | Decision | Proposed: on the OPA path the resource, agent and grant are resolved before authorization and post-service failures are held back; unauthorized callers cause repository reads that CEL avoids | specs/20261211-123753-opa-token-exchange/research.md:63-88 |
-| D-EXTPROC | Decision | Proposed: ExtProc stays unchanged; it treats a policy denial without `consent_url` as `invalid_response` and fails closed with 503; a follow-up issue tracks recognizing `client_policy_denied` | specs/20261211-123753-opa-token-exchange/research.md:209-217 |
+| API-DIAG | API | Proposed: token-exchange span, metrics, log events and audit attributes; impersonation names unchanged; `opa_*` diagnostics also for third-party exchange; ExtProc reuses bounded denial signals for the new outcome | specs/20261211-123753-opa-token-exchange/contracts/observability.md:12-103 |
+| D-APPROVAL | Decision | Proposed: under OPA the approval endpoints authorize the gateway with the same decision and `input.type: approval`; deny 401, faults 503 (scope added relative to the issue) | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:94-108 |
+| D-ORDER | Decision | Proposed: on the OPA path the resource, agent and grant are resolved before authorization and post-service failures are held back; unauthorized callers cause repository reads that CEL avoids | specs/20261211-123753-opa-token-exchange/research.md:74-99 |
+| D-EXTPROC | Decision | Proposed: add narrow ExtProc caller-policy denial recognition in this feature rather than defer it; distinct uncached denial with existing precedence, no new config/dependency and unchanged permit/disabled-mode controls (scope added relative to the issue) | specs/20261211-123753-opa-token-exchange/research.md:230-253 |
+| API-EXTPROC | API | Proposed: ExtProc returns terminal 403 access_denied for the exact broker client_policy_denied variant, no consent recovery/challenge, no-store, before resolution/exchange errors on both request paths | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:112-138 |

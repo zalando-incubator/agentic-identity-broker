@@ -75,6 +75,22 @@ A policy denial carries the observed `service_id`, and `agent_id`/`grant_id` whe
 resolved, in the internal audit only. Existing attributes keep their meaning. Approval
 authentication logs keep their current events.
 
+## ExtProc caller-policy denial (Proposed API-EXTPROC)
+
+Reuse existing denial signals and bounded values; no new instrument/span/event name:
+
+- Resolver observation: `authorization_denied` / `grant_context_denied`, never
+  `resolution_error` / `invalid_response`, for exact `PolicyDeniedError`.
+- Server diagnostic: `client_authorization` / `grant_context_denied`, with the existing
+  authorization-denied classification; the detail now includes caller-policy denials as well as
+  consent denials. Existing `extproc.grant_context.denied` at Info can carry the allowlisted
+  `grant_context.code: client_policy_denied`; this is the only additional code value.
+- Keep existing span/status and metric attribute sets; no new principal, credentials, labels,
+  consent URL, response body or policy-input attributes. Ordinary consent denials and malformed
+  response diagnostics remain unchanged. Update diagnostic descriptions and telemetry reference.
+- Parser/resolver/server telemetry tests assert this classification on both request paths, no
+  exported credential/label marker and no metric principal; no positive-cache entry for denial.
+
 ## Tests
 
 - Redaction: value/pointer `%s`, `%v`, `%+v`, `%#v`, `slog.Any` and JSON/text handlers render
