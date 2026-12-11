@@ -1,12 +1,13 @@
 ---
 title: "Permission sets"
-description: Living specification of how an administrator bundles provider scopes into named permission sets and declares which ones an agent needs. Every example on this page is checked against tests.
+description: Living specification of how an administrator bundles capabilities into named permission sets and declares which ones an agent needs. Every example on this page is checked against tests.
 ---
 
 # Permission sets
 
-A provider scope such as `repo:read` means little to most users. A **PermissionSet** gives a group
-of scopes a name and a description that a user can understand. This page describes how an
+A provider scope such as `repo:read` means little to most users. A **Capability** names one thing
+that an agent may do and lists the scopes that it needs. A **PermissionSet** bundles capabilities
+under a name and a description that a user can understand. This page describes how an
 administrator defines permission sets, attaches them to an **Agent**, and removes them, in the
 order an administrator meets the behavior.
 
@@ -36,11 +37,81 @@ a list of scope strings. The administrator also wants to say which permission se
 Each scenario behind this page creates its own data. For that reason, the names of permission sets
 and agents differ between the examples.
 
-## A permission set names a group of scopes
+## A permission set bundles capabilities
 
-A permission set has a name, a description, and a list of **ServiceScope** entries. Each entry
-pairs one service with scopes of that service. The administrator creates the set with one call.
-The broker returns the new UUID and says where the set lives: `example:permission-sets.define.create`
+A permission set does not list scopes. It lists capabilities, and the capabilities carry the
+scopes. The administrator therefore defines a capability first.
+
+### A capability carries the scopes
+
+A capability belongs to a **Capability Group**. The group is the administrator's catalogue unit
+and has no other effect. A capability has a canonical ID, a name, a description, the flag
+`read_only`, and one or more **Capability Service Scope** entries. Each entry pairs one service
+with scopes of that service. The administrator creates a group together with its capabilities.
+This is the first call of the scenario: `example:permission-sets.define.create`
+
+```http example="permission-sets.define.create"
+POST /api/capability-groups HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "name": "GitHub Read Access",
+  "description": "Capabilities of GitHub Read Access",
+  "capabilities": [
+    {
+      "canonical_id": "cap-aa0e8400-e29b-41d4-a716-446655440001",
+      "name": "GitHub Read Access",
+      "description": "Capability of GitHub Read Access",
+      "read_only": false,
+      "service_scopes": [
+        {
+          "service_id": "880e8400-e29b-41d4-a716-446655440010",
+          "scopes": ["repo:read", "user:email"]
+        }
+      ]
+    }
+  ]
+}
+
+HTTP/1.1 201 Created
+Location: /api/capability-groups/660e8400-e29b-41d4-a716-446655440001
+Content-Type: application/json
+
+{
+  "id": "660e8400-e29b-41d4-a716-446655440001",
+  "canonical_id": null,
+  "name": "GitHub Read Access",
+  "description": "Capabilities of GitHub Read Access",
+  "capabilities": [
+    {
+      "id": "990e8400-e29b-41d4-a716-446655440001",
+      "canonical_id": "cap-aa0e8400-e29b-41d4-a716-446655440001",
+      "name": "GitHub Read Access",
+      "description": "Capability of GitHub Read Access",
+      "read_only": false,
+      "service_scopes": [
+        {
+          "service_id": "880e8400-e29b-41d4-a716-446655440010",
+          "scopes": ["repo:read", "user:email"]
+        }
+      ]
+    }
+  ],
+  "created_at": "2026-10-30T09:00:00Z",
+  "updated_at": "2026-10-30T09:00:00Z"
+}
+```
+
+The scenario generates the canonical ID of the capability and uses one name for the group, the
+capability, and the permission set. An administrator would select a canonical ID such as
+`github-read-repositories`. The broker gives the capability a UUID of its own.
+
+### A permission set lists capability entries
+
+A permission set has a name, a description, and a list of **Capability Entry** values. Each entry
+names one capability and says whether it is `mandatory` or `optional`. The administrator creates
+the set with one call. The broker returns the new UUID and says where the set lives:
 
 ```http example="permission-sets.define.create"
 POST /api/permission-sets HTTP/1.1
@@ -50,10 +121,10 @@ Content-Type: application/json
 {
   "name": "GitHub Read Access",
   "description": "Read repository contents and user profile from GitHub",
-  "service_scopes": [
+  "capabilities": [
     {
-      "service_id": "880e8400-e29b-41d4-a716-446655440010",
-      "scopes": ["repo:read", "user:email"]
+      "capability_id": "cap-aa0e8400-e29b-41d4-a716-446655440001",
+      "requirement_type": "optional"
     }
   ]
 }
@@ -67,6 +138,13 @@ Content-Type: application/json
   "canonical_id": null,
   "name": "GitHub Read Access",
   "description": "Read repository contents and user profile from GitHub",
+  "capabilities": [
+    {
+      "capability_id": "990e8400-e29b-41d4-a716-446655440001",
+      "canonical_id": "cap-aa0e8400-e29b-41d4-a716-446655440001",
+      "requirement_type": "optional"
+    }
+  ],
   "service_scopes": [
     {
       "service_id": "880e8400-e29b-41d4-a716-446655440010",
@@ -79,16 +157,28 @@ Content-Type: application/json
 }
 ```
 
-Two details are worth noticing:
+Three details are worth noticing:
 
-- `Location` and `id` carry [the same new UUID](assert:permission-sets.define.create "response.headers.location.endsWith('/' + response.body.id)"). Agents refer to the permission set by this UUID.
-- The request gave no `requirement_type` for the service scope. The broker stored [`optional`](assert:permission-sets.define.create "response.body.service_scopes[0].requirement_type").
+- `Location` and `id` carry [the same new UUID](assert:permission-sets.define.create "response.headers.location.endsWith('/' + response.body.id) where request.path == '/api/permission-sets'"). Agents refer to the permission set by this UUID.
+- The request named the capability by its canonical ID. The response gives the UUID of the
+  capability in `capability_id` and its canonical ID in `canonical_id`.
+- The request carried no `service_scopes`. The response member with that name is deprecated. The
+  broker derives it from the capabilities of the set, so it shows the service and the scopes of
+  the one capability.
 
 A read by UUID returns [the same representation](assert:permission-sets.define.read "response.status == 200 && request.path.endsWith('/' + response.body.id) && response.body.name == 'PS for GET test' && response.body.description == 'Test permission set for GET' where request.method == 'GET'"). `example:permission-sets.define.read`
+In that scenario the capability has the one scope `repo:read` and the entry is optional. The read shows
+[1](assert:permission-sets.define.read "response.body.capabilities.size() where request.method == 'GET'") capability entry of the type
+[`optional`](assert:permission-sets.define.read "response.body.capabilities[0].requirement_type where request.method == 'GET'"). The derived `service_scopes` member shows the scope
+[`repo:read`](assert:permission-sets.define.read "response.body.service_scopes[0].scopes[0] where request.method == 'GET'") with the same type,
+[`optional`](assert:permission-sets.define.read "response.body.service_scopes[0].requirement_type where request.method == 'GET'").
 
-### A service scope must name a known service
+On this page, a permission set *covers* a service when one of its capabilities has scopes of that
+service.
 
-A permission set that names a service the broker does not know is refused, and [nothing is stored](assert:permission-sets.references.unresolved "response.body.items.size() == 1 && response.body.items[0].name != 'Unresolved Service Scope' where request.method == 'GET' && request.path == '/api/permission-sets/'"): `example:permission-sets.references.unresolved`
+### A permission set must name known capabilities
+
+A permission set that names a capability the broker does not know is refused: `example:permission-sets.references.unresolved`
 
 ```http example="permission-sets.references.unresolved"
 POST /api/permission-sets/ HTTP/1.1
@@ -96,12 +186,11 @@ X-Remote-User: admin@example.com
 Content-Type: application/json
 
 {
-  "name": "Unresolved Service Scope",
+  "name": "Unresolved Capability Reference",
   "description": "Must not persist",
-  "service_scopes": [
+  "capabilities": [
     {
-      "service_id": "missing-service",
-      "scopes": ["read"],
+      "capability_id": "missing-capability",
       "requirement_type": "mandatory"
     }
   ]
@@ -111,23 +200,34 @@ HTTP/1.1 400 Bad Request
 
 {
   "error": "validation failed",
-  "message": "service_scope[0]: invalid service_id: …"
+  "message": "capabilities[0]: unknown capability_id \"missing-capability\""
 }
 ```
+
+Nothing is stored. Before this call, the scenario created one permission set, and the list of
+permission sets still has
+[1](assert:permission-sets.references.unresolved "response.body.items.size() where request.method == 'GET' && request.path == '/api/permission-sets/'") entry.
+
+The same rule applies one level down. In the same scenario, a capability group whose capability
+names an unknown service is refused with
+[`400`](assert:permission-sets.references.unresolved "response.status where request.method == 'POST' && request.path == '/api/capability-groups/' && request.body.name == 'Unresolved Service Scope'"). The list of capability groups still has
+[1](assert:permission-sets.references.unresolved "response.body.items.size() where request.method == 'GET' && request.path == '/api/capability-groups/'") entry.
 
 ### An update replaces the definition
 
 The administrator changes a permission set with a `PUT` to its address. The request carries the
-complete definition: name, description, and service scopes. The response shows
+complete definition: name, description, and capability entries. In this scenario the set first
+includes a capability with the scope `repo:read`. The administrator defines a second capability
+with the scopes `repo:read` and `user:email` and puts it in the place of the first. The response shows
 [the new description](assert:permission-sets.define.update "response.body.description == request.body.description && response.body.description != 'Original description' where request.method == 'PUT'") and
-[the new scope list](assert:permission-sets.define.update "response.body.service_scopes[0].scopes == request.body.service_scopes[0].scopes && response.body.service_scopes[0].scopes.size() == 2 where request.method == 'PUT'") under
+[the capability that the request names](assert:permission-sets.define.update "response.body.capabilities.size() == 1 && response.body.capabilities[0].canonical_id == request.body.capabilities[0].capability_id where request.method == 'PUT'") under
 [the same UUID](assert:permission-sets.define.update "request.path.endsWith('/' + response.body.id) where request.method == 'PUT'"). `example:permission-sets.define.update`
 
 ### Finding the permission sets of one service
 
 Before the administrator changes the scopes of a service, the administrator wants to know which
-permission sets use that service. Suppose two sets exist: "GitHub PS" covers GitHub and "Google PS"
-covers Google. A list with the query
+permission sets cover that service. Suppose two sets exist: "GitHub PS" covers GitHub and
+"Google PS" covers Google. A list with the query
 [`service_id=880e8400-e29b-41d4-a716-446655440010`](assert:permission-sets.define.filter-by-service "request.query.service_id == response.body.items[0].service_scopes[0].service_id where request.method == 'GET'") returns
 [only](assert:permission-sets.define.filter-by-service "response.body.items.size() == 1 where request.method == 'GET'")
 "[GitHub PS](assert:permission-sets.define.filter-by-service "response.body.items[0].name where request.method == 'GET'")". `example:permission-sets.define.filter-by-service`
@@ -377,23 +477,30 @@ agent that declares it.
 This page covers the admin API only. These parts of the capability are specified but not shown
 here:
 
-- No acceptance scenario backs these rules, so the page does not state them as fact: a permission
-  set name is unique; a permission set has at least one service scope; a service requirement must
-  name a known service and only scopes of that service, and a service at most once; a third-party
-  service that a permission set covers cannot be deleted; a permission set that a user grant
-  refers to cannot be deleted; the coverage rule and the other agent rules also hold when an agent
-  is updated.
-- The `requirement_type` of a service scope and the `require_all_scopes` flag of a service
-  requirement. Their effect shows on the consent screen and in token exchange.
+- This page shows no scenario for these rules, so it does not state them as fact: a permission
+  set name is unique; a permission set has at least one capability entry and names each
+  capability at most once; a service requirement must name a known service and only scopes of
+  that service, and a service at most once; a third-party service that a capability names cannot
+  be deleted; a permission set that an active user grant refers to cannot be deleted; an update of
+  a permission set is refused when it would make an agent's declaration invalid; the coverage rule
+  and the other agent rules also hold when an agent is updated.
+- The other operations on capability groups: read, list, update, and delete, and the rules for
+  them. The `read_only` flag of a capability.
+- The optional `capabilities` list in an agent's `permission_sets` entry. It selects some of the
+  capabilities of the set for that agent.
+- The `requirement_type` of a capability entry and the `require_all_scopes` flag of a service
+  requirement. Their effect shows at consent and in token exchange.
 - Canonical IDs such as `github-read` as an alternative to UUIDs. See the "Resource identifiers"
   page.
 - The consent screen and what the user grants. See the "Consent and delegation" page.
-- How a token exchange resolves granted permission sets to scopes. See the "Token exchange" page.
+- How a token exchange resolves the granted capabilities to scopes. See the "Token exchange" page.
 
 ## Sources
 
-The behavior on this page was decided in `specs/019-permission-sets/spec.md` and
-`specs/011-agent-permission-requirements/spec.md`. The contract is `api/admin/openapi.yaml`.
+The behavior on this page was decided in `specs/019-permission-sets/spec.md`,
+`specs/011-agent-permission-requirements/spec.md`, and
+`specs/20261127-140720-capability-model/spec.md` with
+`adrs/20261127-190555-capability-model.md`. The contract is `api/admin/openapi.yaml`.
 The scenarios are in `tests/e2e/permission_sets_test.go`,
 `tests/e2e/agent_permission_requirements_test.go`, and
 `tests/e2e/canonical_resource_ids_test.go`.
