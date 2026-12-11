@@ -26,11 +26,12 @@ func createTestAgent(t *testing.T, adapter *Adapter) *storage.Agent {
 	repo := NewAgentRepository(adapter)
 	now := time.Now().UTC()
 	agent := &storage.Agent{
-		ClientID:    ptr.To(id.ClientID("cred-test-" + id.NewAgentID().String()[:8])),
-		DisplayName: "Credential Test Agent",
-		Description: "Agent for credential testing",
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ClientID:           ptr.To(id.ClientID("cred-test-" + id.NewAgentID().String()[:8])),
+		DisplayName:        "Credential Test Agent",
+		Description:        "Agent for credential testing",
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 	attachTestPermissionSet(t, adapter, agent)
 	err := repo.Create(context.Background(), agent)

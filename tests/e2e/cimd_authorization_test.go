@@ -129,13 +129,14 @@ var _ = Describe("CIMD Authorization", func() {
 			// Register agent with pre-registered CIMD client URI (FR-026).
 			now := time.Now()
 			agent = &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientURIs:     []string{clientURL},
-				DisplayName:    "CIMD Test Agent",
-				Description:    "E2E test agent for CIMD authorization",
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientURIs:         []string{clientURL},
+				DisplayName:        "CIMD Test Agent",
+				Description:        "E2E test agent for CIMD authorization",
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 
@@ -293,13 +294,14 @@ var _ = Describe("CIMD Authorization", func() {
 
 			now := time.Now()
 			agent := &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientURIs:     []string{clientURL},
-				DisplayName:    "Mismatch Agent",
-				Description:    "E2E test agent for CIMD mismatch scenario",
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientURIs:         []string{clientURL},
+				DisplayName:        "Mismatch Agent",
+				Description:        "E2E test agent for CIMD mismatch scenario",
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 
@@ -360,13 +362,14 @@ var _ = Describe("CIMD Authorization", func() {
 
 			now := time.Now()
 			agent := &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientURIs:     []string{clientURL},
-				DisplayName:    "Missing CIMD Agent",
-				Description:    "E2E test agent for CIMD 404 scenario",
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientURIs:         []string{clientURL},
+				DisplayName:        "Missing CIMD Agent",
+				Description:        "E2E test agent for CIMD 404 scenario",
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 
@@ -430,13 +433,14 @@ var _ = Describe("CIMD Authorization", func() {
 
 			now := time.Now()
 			agent := &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientURIs:     []string{clientURL},
-				DisplayName:    "Redirect Check Agent",
-				Description:    "E2E test agent for CIMD redirect URI validation",
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientURIs:         []string{clientURL},
+				DisplayName:        "Redirect Check Agent",
+				Description:        "E2E test agent for CIMD redirect URI validation",
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 
@@ -533,13 +537,14 @@ var _ = Describe("CIMD Authorization", func() {
 
 			now := time.Now()
 			agent := &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientURIs:     []string{clientURL},
-				DisplayName:    "Auth Method Agent",
-				Description:    "E2E test agent for non-public auth method rejection",
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientURIs:         []string{clientURL},
+				DisplayName:        "Auth Method Agent",
+				Description:        "E2E test agent for non-public auth method rejection",
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 
@@ -610,13 +615,14 @@ var _ = Describe("CIMD Authorization", func() {
 
 			now := time.Now()
 			agent := &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientURIs:     []string{clientURL},
-				DisplayName:    "Empty Redirects Agent",
-				Description:    "E2E test agent for empty redirect_uris scenario",
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientURIs:         []string{clientURL},
+				DisplayName:        "Empty Redirects Agent",
+				Description:        "E2E test agent for empty redirect_uris scenario",
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 
@@ -687,13 +693,14 @@ var _ = Describe("CIMD Authorization", func() {
 
 			now := time.Now()
 			agent := &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientURIs:     []string{clientURL},
-				DisplayName:    "Secret-Bearing Agent",
-				Description:    "E2E test agent for client_secret rejection",
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientURIs:         []string{clientURL},
+				DisplayName:        "Secret-Bearing Agent",
+				Description:        "E2E test agent for client_secret rejection",
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 
@@ -765,13 +772,14 @@ var _ = Describe("CIMD Authorization", func() {
 
 			now := time.Now()
 			agent := &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientURIs:     []string{clientURL},
-				DisplayName:    "Cross-Origin Agent",
-				Description:    "E2E test agent for cross-origin redirect_uri rejection",
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientURIs:         []string{clientURL},
+				DisplayName:        "Cross-Origin Agent",
+				Description:        "E2E test agent for cross-origin redirect_uri rejection",
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 
@@ -844,13 +852,14 @@ var _ = Describe("CIMD Authorization", func() {
 
 			now := time.Now()
 			agent = &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientURIs:     []string{clientURL},
-				DisplayName:    "Localhost Redirect Agent",
-				Description:    "E2E test agent for localhost redirect URI exception",
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientURIs:         []string{clientURL},
+				DisplayName:        "Localhost Redirect Agent",
+				Description:        "E2E test agent for localhost redirect URI exception",
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 
@@ -928,13 +937,14 @@ var _ = Describe("CIMD Authorization", func() {
 
 			now := time.Now()
 			agent = &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientURIs:     []string{clientURL},
-				DisplayName:    "Official Agent Name",
-				Description:    "E2E test agent for brand pin mismatch scenario",
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientURIs:         []string{clientURL},
+				DisplayName:        "Official Agent Name",
+				Description:        "E2E test agent for brand pin mismatch scenario",
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 
@@ -1009,13 +1019,14 @@ var _ = Describe("CIMD Authorization", func() {
 
 			now := time.Now()
 			agent := &storage.Agent{
-				ID:             id.NewAgentID(),
-				ClientURIs:     []string{clientURL},
-				DisplayName:    "Admin-Spoofing Agent",
-				Description:    "E2E test agent for built-in client_name blocklist",
-				CreatedAt:      now,
-				UpdatedAt:      now,
-				PermissionSets: fixtures.DefaultPermissionSets(),
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 id.NewAgentID(),
+				ClientURIs:         []string{clientURL},
+				DisplayName:        "Admin-Spoofing Agent",
+				Description:        "E2E test agent for built-in client_name blocklist",
+				CreatedAt:          now,
+				UpdatedAt:          now,
+				PermissionSets:     fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 

@@ -108,7 +108,33 @@ info:
     holds. The change is additive. Every other permit member, the denial codes, the consent API
     and the token-exchange response are unchanged.
 
-  version: 2.3.0
+    ## Capability Selection (End-User API 2.4.0)
+
+    Users can choose individual capabilities per permission set. The change is additive, and a
+    2.3.0 client keeps working unchanged.
+
+    - `GET /api/consent/agents/{agent-id}` returns the agent's `consent_granularity` and, per
+      permission set, the `capabilities` the agent may request. Requested-service coverage
+      lists `covering_capabilities` per covering permission set.
+    - Each value of the grant request's `granted_permission_sets` is either the array of
+      included service IDs or a `CapabilitySelection`: `{"intent": "full"}`,
+      `{"intent": "read_only"}` or `{"granted_capability_ids": [...]}`. One request uses one
+      form. Both forms are accepted for agents of either Consent Granularity.
+    - `{"intent": "full"}`, and a capability selection equal to every offered capability, store
+      Full intent: the grant follows capabilities the operator adds to the agent later.
+      `{"intent": "read_only"}` stores Read-only intent: the grant follows read-only
+      capabilities added later and never resolves to a write capability. The array form never
+      stores an intent.
+    - Grant responses carry `capability_selections`, the authoritative view of the grant: the
+      stored `intent`, if any, and the `resolved_capability_ids` it resolves to now. They also
+      carry `approval_required`, true when the grant authorizes nothing until the user approves
+      again.
+      `granted_permission_sets` stays a derived projection of included services.
+    - An invalid selection returns `400 invalid capability selection`.
+    - The token-exchange response, the AuthZEN permit and policy input are unchanged. The
+      permit lists the resolved capabilities of an intent entry, never the intent.
+
+  version: 2.4.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -418,6 +444,15 @@ paths:
         - Optional exact SVG source in `ServiceRequirementForUser.iconSvg`, not a logo URL
         - The OAuth2 permissions the agent can receive for the service, with human-readable descriptions. For a `require_all_scopes` requirement, this is the sorted, deduplicated union from this agent's assigned Permission Sets that cover that service.
 
+        **Capability Offers (2.4.0)**:
+
+        - `consent_granularity` selects the consent screen: `services` for the per-service screen,
+          `capabilities` for Read-only mode, presets and capability checkboxes. It does not change
+          what a grant means.
+        - Each `permission_sets` entry lists the `capabilities` this agent may request, in the
+          set's order, with group, read-only flag, effective requirement and the services each
+          needs. `service_scopes` stays a derived projection.
+
         **Use Cases**:
 
         - Display agent information before granting access
@@ -475,6 +510,7 @@ paths:
                         agentId: 550e8400-e29b-41d4-a716-446655440000
                         displayName: Data Analysis Assistant
                         description: Analyzes datasets using delegated services
+                      consent_granularity: services
                       services: []
                       requested_service_ids: [880e8400-e29b-41d4-a716-446655440010]
                       requested_service_coverage:
@@ -486,13 +522,20 @@ paths:
                             - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
                               supplied_required_scopes: [repo, "user:email"]
                               usability: unusable
+                              covering_capabilities:
+                                - capability_id: 9a7e0000-0000-4000-8000-000000000021
+                                  supplied_required_scopes: [repo, "user:email"]
                             - permission_set_id: 770e8400-e29b-41d4-a716-446655440003
                               supplied_required_scopes: [repo]
                               usability: unusable
+                              covering_capabilities:
+                                - capability_id: 9a7e0000-0000-4000-8000-000000000022
+                                  supplied_required_scopes: [repo]
                 agentWithServices:
                   summary: Agent with multiple services
                   value:
                     data:
+                      consent_granularity: services
                       requested_service_ids: []
                       requested_service_coverage: []
                       agent:
@@ -523,6 +566,46 @@ paths:
                             - name: write:repos
                               description: Write access to repositories
                           connectionStatus: not_connected
+                capabilityGranularity:
+                  summary: Agent in the capabilities Consent Granularity with capability offers (abbreviated)
+                  value:
+                    data:
+                      agent:
+                        agentId: 550e8400-e29b-41d4-a716-446655440000
+                        displayName: Workspace Assistant
+                        description: Manages your calendar, files and chat
+                      consent_granularity: capabilities
+                      services: []
+                      requested_service_ids: []
+                      requested_service_coverage: []
+                      permission_sets:
+                        - permission_set:
+                            id: 770e8400-e29b-41d4-a716-446655440001
+                            name: Google Workspace
+                            description: Calendar, Drive and Chat
+                            service_scopes:
+                              - service_id: 880e8400-e29b-41d4-a716-446655440010
+                                requirement_type: mandatory
+                          requirement_type: mandatory
+                          capabilities:
+                            - id: 9a7e0000-0000-4000-8000-000000000001
+                              name: View events
+                              description: See your calendars and events
+                              read_only: true
+                              requirement_type: mandatory
+                              group:
+                                id: 3f1c0000-0000-4000-8000-000000000001
+                                name: Calendar
+                              service_ids: [880e8400-e29b-41d4-a716-446655440010]
+                            - id: 9a7e0000-0000-4000-8000-000000000002
+                              name: Create and edit events
+                              description: Add events and change existing ones
+                              read_only: false
+                              requirement_type: optional
+                              group:
+                                id: 3f1c0000-0000-4000-8000-000000000001
+                                name: Calendar
+                              service_ids: [880e8400-e29b-41d4-a716-446655440010]
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -544,6 +627,10 @@ paths:
         - Agent ID
         - Valid until date (null = indefinite)
         - Delegated OAuth2 tokens (services and scopes)
+        - `capability_selections` (2.4.0): per granted set, its stored intent, if any, and the
+          capabilities it resolves to now
+        - `approval_required` (2.4.0): whether the grant needs a new approval before it
+          authorizes anything
         - Creation timestamp
         - Last update timestamp
 
@@ -585,6 +672,16 @@ paths:
                             - 880e8400-e29b-41d4-a716-446655440011
                           770e8400-e29b-41d4-a716-446655440002:
                             - 880e8400-e29b-41d4-a716-446655440012
+                        approval_required: false
+                        capability_selections:
+                          770e8400-e29b-41d4-a716-446655440001:
+                            intent: full
+                            resolved_capability_ids:
+                              - 9a7e0000-0000-4000-8000-000000000011
+                              - 9a7e0000-0000-4000-8000-000000000012
+                          770e8400-e29b-41d4-a716-446655440002:
+                            resolved_capability_ids:
+                              - 9a7e0000-0000-4000-8000-000000000013
                         created_at: "2025-12-18T10:00:00Z"
                         updated_at: "2025-12-18T10:00:00Z"
                 noGrants:
@@ -642,11 +739,36 @@ paths:
         - Requests without `session_token` are treated as direct consent-management operations (not authorization resumption)
         - Returns HTTP 201 with grant data only (no `redirect_url` field)
 
+        **Request Forms (2.4.0)**:
+
+        - Each value of `granted_permission_sets` is either an array of included service IDs or a
+          `CapabilitySelection` object. All values of one request use the same form; a mixed
+          request returns `400 invalid request`.
+        - `{"intent": "full"}` stores Full intent: every capability the agent's entry lists,
+          within the agent's service requirements, now and after later changes.
+        - `{"intent": "read_only"}` stores Read-only intent: the read-only capabilities among
+          those, now and after later changes. It never resolves to a write capability, even when
+          the Read-only and Full presets are equal. When a write capability is mandatory for the
+          agent, the Read-only preset (read-only plus mandatory capabilities) is stored as
+          explicit capability IDs instead. A write capability that becomes mandatory later
+          makes the grant unusable until the user approves again.
+        - `{"granted_capability_ids": [...]}` stores those capabilities. A selection equal to
+          every offered capability is stored as Full intent.
+        - The array form keeps its meaning and never stores an intent, even when it derives
+          every offered capability.
+        - Both forms are accepted for agents of either Consent Granularity.
+
         **Validation**:
 
         - All service IDs must exist and be available to the agent
         - All scopes must be valid for the specified services
         - At least one scope required per service
+        - A capability selection must be non-empty, have no duplicates, contain only offered
+          capabilities and include every capability mandatory for the agent. Otherwise the
+          request returns `400 invalid capability selection`, naming the permission set and the
+          capability, and the grant is unchanged.
+        - An object with both, neither or an unknown member, or an `intent` other than `full`
+          or `read_only`, returns `400 invalid request`.
         - Returns `400 Bad Request` with details if validation fails
         - When sealed requested services exist, each must be selected, cover required scopes and
           have a usable session for the submitted selection's effective provider scopes. This
@@ -702,6 +824,27 @@ paths:
                   granted_permission_sets:
                     770e8400-e29b-41d4-a716-446655440002:
                       - 880e8400-e29b-41d4-a716-446655440012
+              fullIntent:
+                summary: Approve a permission set at Full (stores Full intent)
+                value:
+                  granted_permission_sets:
+                    770e8400-e29b-41d4-a716-446655440001:
+                      intent: full
+              readOnlyIntent:
+                summary: Approve a permission set at Read-only (stores Read-only intent)
+                value:
+                  granted_permission_sets:
+                    770e8400-e29b-41d4-a716-446655440001:
+                      intent: read_only
+              explicitCapabilities:
+                summary: Approve selected capabilities of a permission set
+                value:
+                  granted_permission_sets:
+                    770e8400-e29b-41d4-a716-446655440001:
+                      granted_capability_ids:
+                        - 9a7e0000-0000-4000-8000-000000000001
+                        - 9a7e0000-0000-4000-8000-000000000004
+                        - 9a7e0000-0000-4000-8000-000000000007
               revokeGrant:
                 summary: Revoke grant (empty permission sets)
                 value:
@@ -728,6 +871,15 @@ paths:
                           - 880e8400-e29b-41d4-a716-446655440011
                         770e8400-e29b-41d4-a716-446655440002:
                           - 880e8400-e29b-41d4-a716-446655440012
+                      approval_required: false
+                      capability_selections:
+                        770e8400-e29b-41d4-a716-446655440001:
+                          resolved_capability_ids:
+                            - 9a7e0000-0000-4000-8000-000000000011
+                            - 9a7e0000-0000-4000-8000-000000000012
+                        770e8400-e29b-41d4-a716-446655440002:
+                          resolved_capability_ids:
+                            - 9a7e0000-0000-4000-8000-000000000013
                       created_at: "2025-12-19T10:00:00Z"
                       updated_at: "2025-12-19T10:00:00Z"
                 grantCreatedWithSessionToken:
@@ -741,6 +893,12 @@ paths:
                       granted_permission_sets:
                         770e8400-e29b-41d4-a716-446655440001:
                           - 880e8400-e29b-41d4-a716-446655440010
+                      approval_required: false
+                      capability_selections:
+                        770e8400-e29b-41d4-a716-446655440001:
+                          intent: full
+                          resolved_capability_ids:
+                            - 9a7e0000-0000-4000-8000-000000000011
                       created_at: "2025-12-19T10:00:00Z"
                       updated_at: "2025-12-19T10:00:00Z"
                     redirect_url: /oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&redirect_uri=https%3A%2F%2Fagent.example.com%2Fcb&response_type=code&state=abc123&session_token=SYNTHETIC_JWE
@@ -763,6 +921,16 @@ paths:
                   value:
                     error: invalid request
                     message: "grant validation failed: permission set <permission_set_id> is not declared by the agent"
+                invalidCapabilitySelection:
+                  summary: Capability selection omits a mandatory capability; the grant is unchanged
+                  value:
+                    error: invalid capability selection
+                    message: "permission set 770e8400-e29b-41d4-a716-446655440001: mandatory capability 9a7e0000-0000-4000-8000-000000000001 is not selected"
+                mixedRequestForms:
+                  summary: Request mixes the service-array and capability-selection forms
+                  value:
+                    error: invalid request
+                    message: "all granted_permission_sets values must use the same form"
                 requestedServiceNotSatisfied:
                   summary: Requested service is not covered or usable; no grant is written
                   value:
@@ -4145,12 +4313,20 @@ components:
           type: object
           required:
             - agent
+            - consent_granularity
             - services
             - requested_service_ids
             - requested_service_coverage
           properties:
             agent:
               $ref: "#/components/schemas/AgentDetail"
+            consent_granularity:
+              type: string
+              enum: [services, capabilities]
+              description: >
+                The agent's Consent Granularity. services shows the per-service consent screen;
+                capabilities shows Read-only mode, presets and capability checkboxes. It does not
+                change what a grant means.
             services:
               type: array
               items:
@@ -4238,25 +4414,44 @@ components:
             a service the agent's requirements leave out, is not listed.
           type: array
           items:
+            $ref: "#/components/schemas/CoveringPermissionSet"
+    CoveringPermissionSet:
+      type: object
+      required: [permission_set_id, supplied_required_scopes, usability]
+      properties:
+        permission_set_id:
+          type: string
+          format: uuid
+        supplied_required_scopes:
+          type: array
+          items:
+            type: string
+          description: Subset of required_scopes supplied by this candidate for the service.
+        usability:
+          allOf:
+            - $ref: "#/components/schemas/RequestedServiceUsability"
+          description: |
+            Usability for this candidate's effective provider-scope contribution against
+            the same verified snapshot as the baseline. Only explicit fixed-scope
+            requirements intersect with the required-scope ceiling; otherwise use the
+            full contribution. Raw permission-set scopes are not exposed.
+        covering_capabilities:
+          type: array
+          items:
             type: object
-            required: [permission_set_id, supplied_required_scopes, usability]
+            required: [capability_id, supplied_required_scopes]
             properties:
-              permission_set_id:
+              capability_id:
                 type: string
                 format: uuid
               supplied_required_scopes:
                 type: array
                 items:
                   type: string
-                description: Subset of required_scopes supplied by this candidate for the service.
-              usability:
-                allOf:
-                  - $ref: "#/components/schemas/RequestedServiceUsability"
-                description: |
-                  Usability for this candidate's effective provider-scope contribution against
-                  the same verified snapshot as the baseline. Only explicit fixed-scope
-                  requirements intersect with the required-scope ceiling; otherwise use the
-                  full contribution. Raw permission-set scopes are not exposed.
+          description: >
+            Offered capabilities of this set that need the requested service, with the
+            agent-required scopes each one supplies. On the capability screen, the Save gate
+            unions them over the checked capabilities.
     RequestedServiceUsability:
       type: string
       enum: [usable, missing, unusable, unavailable]
@@ -4377,6 +4572,49 @@ components:
             - optional
           description: Whether this permission set is mandatory or optional for the agent
           example: mandatory
+        capabilities:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/CapabilityOffer"
+          description: >
+            The capabilities this agent may request in this set, in the set's order: the agent's
+            effective capabilities, minus those that need a service outside the agent's service
+            requirements. The consent screen shows only these. Full is all of them.
+    CapabilityOffer:
+      type: object
+      required: [id, name, description, read_only, requirement_type, group, service_ids]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        read_only:
+          type: boolean
+          description: The operator's classification. The broker does not verify it against scopes.
+        requirement_type:
+          type: string
+          enum: [mandatory, optional]
+          description: Effective for this agent; mandatory if the set or the agent's entry says so.
+        group:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        service_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: uuid
+          description: Services this capability needs. The consent screen derives Connect Your Accounts from them.
     AvailableService:
       type: object
       required:
@@ -4399,6 +4637,8 @@ components:
         - principal
         - agent_id
         - granted_permission_sets
+        - capability_selections
+        - approval_required
         - created_at
         - updated_at
       properties:
@@ -4436,6 +4676,9 @@ components:
             "Map of granted permission sets. Keys are permission set UUIDs,
             values are arrays of service UUIDs included in that permission set grant.
 
+            A derived projection: the services of the granted capabilities per set, with intents
+            resolved. `capability_selections` is the authoritative view.
+
             Empty object `{}` is only allowed when revoking (POST endpoint).
 
             "
@@ -4445,6 +4688,42 @@ components:
               - 880e8400-e29b-41d4-a716-446655440011
             770e8400-e29b-41d4-a716-446655440002:
               - 880e8400-e29b-41d4-a716-446655440012
+        capability_selections:
+          type: object
+          additionalProperties:
+            type: object
+            required: [resolved_capability_ids]
+            properties:
+              intent:
+                type: string
+                enum: [full, read_only]
+                description: The stored intent. Absent when the set stores explicit capability IDs.
+              resolved_capability_ids:
+                type: array
+                items:
+                  type: string
+                  format: uuid
+                description: >
+                  The capabilities the grant holds now, with the intent resolved at read time, in
+                  set order. Derived; for an intent entry it is not what is stored, and clients
+                  send the `intent` back, not these IDs, to keep the approval.
+          description: >
+            Keys are granted permission set UUIDs. The authoritative view of the grant for both
+            Consent Granularities.
+          example:
+            770e8400-e29b-41d4-a716-446655440001:
+              resolved_capability_ids:
+                - 9a7e0000-0000-4000-8000-000000000001
+                - 9a7e0000-0000-4000-8000-000000000002
+                - 9a7e0000-0000-4000-8000-000000000004
+                - 9a7e0000-0000-4000-8000-000000000007
+        approval_required:
+          type: boolean
+          description: >
+            True when the grant no longer authorizes anything until the user approves again: it
+            names a permission set or capability the agent no longer declares, a capability that
+            no longer exists or that its set no longer includes, or it lacks a capability that is
+            now mandatory for the agent (2.4.0).
         created_at:
           type: string
           format: date-time
@@ -4476,13 +4755,24 @@ components:
         granted_permission_sets:
           type: object
           additionalProperties:
-            type: array
-            items:
-              type: string
-              format: uuid
+            oneOf:
+              - type: array
+                items:
+                  type: string
+                  format: uuid
+                description: >
+                  Included service IDs, sent by the services Consent Granularity. A service counts
+                  as required when a capability mandatory for the agent needs it, and including a
+                  service grants every listed capability whose services are all included. Never
+                  stored as an intent, even when the derived capabilities equal every offered
+                  capability.
+              - $ref: "#/components/schemas/CapabilitySelection"
           description:
             "Map of permission sets to grant to the agent. Keys are permission
-            set UUIDs, values are arrays of service UUIDs included in each permission set grant.
+            set UUIDs. Each value is either an array of service UUIDs included in that permission
+            set grant or a `CapabilitySelection`. All values of one request use the same form; a
+            request that mixes arrays and objects returns 400 invalid request. An optional set
+            without a key is not granted.
 
 
             **Special Case**: Empty object `{}` revokes the grant entirely
@@ -4496,6 +4786,9 @@ components:
             - Each permission set ID must exist and be assigned to the agent
 
             - Each service ID must be valid for the specified permission set
+
+            - A capability selection must be non-empty, unique, offered and include every
+            mandatory capability; otherwise 400 invalid capability selection
 
             "
           example:
@@ -4521,6 +4814,32 @@ components:
             - Expired grants are automatically filtered out in queries
             - Users can extend expiration by updating the grant
           example: "2026-06-01T00:00:00Z"
+    CapabilitySelection:
+      type: object
+      minProperties: 1
+      maxProperties: 1
+      additionalProperties: false
+      properties:
+        intent:
+          type: string
+          enum: [full, read_only]
+          description: >
+            `full` grants every capability the agent's entry lists, within the agent's service
+            requirements, now and after later changes (Full intent). `read_only` grants the
+            read-only capabilities among them, now and after later changes, and never a write
+            capability (Read-only intent); with a write capability mandatory for the agent, the
+            Read-only preset is stored as explicit capability IDs instead.
+        granted_capability_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: >
+            Explicit selection. It must include every capability mandatory for the agent and only
+            offered capabilities. A selection equal to all offered capabilities is stored as Full
+            intent. Either form is accepted for an agent of either Consent Granularity.
     CreateOrUpdateGrantResponse:
       type: object
       required:

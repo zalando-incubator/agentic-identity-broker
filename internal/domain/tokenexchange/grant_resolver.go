@@ -335,10 +335,10 @@ func authorizationRef(principal id.Principal, agentID id.AgentID, grant *storage
 	return ref
 }
 
-// resolveGrantCoverage resolves the grant's permission sets and capability definitions and
-// applies the shared servicescope coverage rule for the requested service (FR-011, FR-012).
-// A permission set or capability the agent no longer declares, and a granted capability its set
-// no longer includes or that has no definition, fail closed. Structural failures return an
+// resolveGrantCoverage resolves the grant through servicescope.ResolveGrant, replaces grant's
+// entries with the resolved ones, and applies the shared validity and coverage rules for the
+// requested service (FR-011, FR-012). A grant failing servicescope.ResolvedGrant.Validity fails
+// closed. Structural failures return an
 // error; coverage failures return their diagnostic detail.
 func (r *GrantResolver) resolveGrantCoverage(
 	ctx context.Context,
@@ -358,42 +358,28 @@ func (r *GrantResolver) resolveGrantCoverage(
 		return nil, nil, nil, DetailNone, undeclared(id.CapabilityID{})
 	}
 
-	psIDs := make([]id.PermissionSetID, len(grant.GrantedPermissionSets))
-	for i, entry := range grant.GrantedPermissionSets {
-		psIDs[i] = entry.PermissionSetID
-	}
-	resolvedSets, err := r.permissionSetService.GetByIDs(ctx, psIDs)
+	resolved, err := servicescope.ResolveGrant(ctx, r.permissionSetService, r.capabilities, agent, grant.GrantedPermissionSets)
 	if err != nil {
-		return nil, nil, nil, DetailNone, NewServerErrorWithCause("failed to resolve permission sets", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
+		return nil, nil, nil, DetailNone, NewServerErrorWithCause("failed to resolve grant", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
 	}
-	psIndex := make(map[id.PermissionSetID]*storage.PermissionSet, len(resolvedSets))
-	for _, ps := range resolvedSets {
-		psIndex[ps.ID] = ps
-	}
-	if capabilityID, found := servicescope.FirstUndeclaredCapability(agent, grant.GrantedPermissionSets, psIndex); found {
+	grant.GrantedPermissionSets = resolved.Entries()
+	switch failure, capabilityID := resolved.Validity(agent); failure {
+	case servicescope.GrantValid:
+	case servicescope.GrantPermissionSetUndeclared, servicescope.GrantCapabilityUndeclared:
 		return nil, nil, nil, DetailNone, undeclared(capabilityID)
-	}
-	defs, err := capability.Resolve(ctx, r.capabilities, capability.ReferencedIDs(resolvedSets, grant.GrantedPermissionSets))
-	if err != nil {
-		return nil, nil, nil, DetailNone, NewServerErrorWithCause("failed to resolve capabilities", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
-	}
-	if capabilityID, stale := servicescope.FirstStaleCapability(grant.GrantedPermissionSets, psIndex, defs); stale {
+	default:
 		return nil, nil, nil, DetailNone, missing(capabilityID)
 	}
+	psIndex, defs := resolved.Sets(), resolved.Definitions()
 
 	effectiveScopes := make(map[id.ServiceID][]string)
-	for _, entry := range grant.GrantedPermissionSets {
-		for _, serviceID := range capability.IncludedServices(entry.GrantedCapabilityIDs, defs) {
-			if _, seen := effectiveScopes[serviceID]; seen {
-				continue
-			}
-			if coverage := servicescope.Cover(agent, grant.GrantedPermissionSets, psIndex, defs, serviceID); coverage.Failure == servicescope.CoverageSatisfied {
-				effectiveScopes[serviceID] = coverage.EffectiveScopes
-			}
+	for _, serviceID := range resolved.IncludedServices() {
+		if coverage := servicescope.Cover(agent, resolved, serviceID); coverage.Failure == servicescope.CoverageSatisfied {
+			effectiveScopes[serviceID] = coverage.EffectiveScopes
 		}
 	}
 
-	switch servicescope.Cover(agent, grant.GrantedPermissionSets, psIndex, defs, requestedServiceID).Failure {
+	switch servicescope.Cover(agent, resolved, requestedServiceID).Failure {
 	case servicescope.CoverageSatisfied:
 		return effectiveScopes, psIndex, defs, DetailNone, nil
 	case servicescope.CoveragePermissionSetMissing:

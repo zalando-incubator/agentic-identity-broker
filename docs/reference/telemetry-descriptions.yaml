@@ -36,7 +36,6 @@ spans:
   storage.consume.tool_approval: Marks an approved tool approval with persistence `once` as consumed in PostgreSQL.
   storage.count.service_account: Counts the service accounts a third-party service holds.
   storage.count_active.signing_key: Counts the signing keys of a domain that are not removed.
-  storage.count_agents_by_principal_and_service.user_grant: Counts the agents whose grants from a principal include a service, including expired grants.
   storage.count_by_expiry.user_session: Counts the sessions by service, access token expiry and refresh token usability for the session health gauge. It runs at each metric export, in a new trace.
   storage.count_by_service.permission_set: Counts the permission sets that include a capability that needs a service.
   storage.count_by_service.user_session: Counts the sessions of a service.
@@ -70,7 +69,7 @@ spans:
   storage.delete.pkce_session: Deletes a PKCE session by its signature.
   storage.delete.service_account: Deletes a service account and its credential, optionally only at an expected version.
   storage.delete.signing_key: Removes a signing key of a domain. Removing the last active key, the current key or the key that signs now is a `conflict`.
-  storage.delete.thirdparty_provider: Deletes a third-party service that no agent service requirement and no active user grant references. Deleting a missing service succeeds.
+  storage.delete.thirdparty_provider: Deletes a third-party service that no agent service requirement and no capability references. Deleting a missing service succeeds.
   storage.delete.user_grant: Deletes a user grant by ID. Deleting a missing grant succeeds.
   storage.delete.user_session: Deletes a session by ID.
   storage.delete_by_agent.user_grant: Deletes the grants of an agent.
@@ -129,11 +128,11 @@ spans:
   storage.list_active.tool_approval: Lists the approvals and denials that are not consumed. A pending approval must not be expired, and a session-scoped one must belong to an active agent session.
   storage.list_active_by_principal.user_session: Lists the sessions of a principal that do not require reauthentication.
   storage.list_active_services_by_principal.user_session: Lists the services of the sessions of a principal that do not require reauthentication.
-  storage.list_agents_by_principal_and_service.user_grant: Lists the agents whose grants from a principal include a service, including expired grants.
   storage.list_by_permission_set.agent: Lists the agents that declare a permission set, for the check before a permission set update.
   storage.list_by_principal.user_session: Lists the sessions of a principal, including those that require reauthentication.
   storage.list_by_principal_and_agent.user_grant: Lists the grants of a principal and agent pair, including expired ones.
   storage.list_expiring.user_session: Lists one page of sessions for the session sweep, whose access token expires by a threshold and whose refresh token the provider has not rejected.
+  storage.list_including_expired_by_principal.user_grant: Lists every grant of a principal, including expired ones, for session dependency warnings.
   storage.list_permanent.tool_approval: Lists the permanent approvals and denials of a principal.
   storage.list_protected_resources.thirdparty_provider: Lists the protected resources of a third-party service, with the service version.
   storage.list_summaries_by_principal.user_session: Lists the sessions of a principal without their tokens.

@@ -21,6 +21,8 @@ import type { RequestedServiceResult } from './requestedServiceGate';
 export interface RequestedServiceEntry {
   result: RequestedServiceResult;
   coveringPermissionSetIds: string[];
+  /** Capability screen: the offered capabilities of each covering set that need the service */
+  coveringCapabilityIds?: Record<string, string[]>;
 }
 
 export interface PermissionSetsListProps {

@@ -1948,3 +1948,86 @@ func TestAgentsHandler_CapabilityLookupFailuresAreServerErrors(t *testing.T) {
 		})
 	}
 }
+
+// contracts/admin-api.md §§ 2, 5 (FR-014): consent_granularity is optional on writes, derived
+// when omitted, and required on responses.
+func TestAgentsHandler_ConsentGranularity(t *testing.T) {
+	withGranularity := func(body, value string) string {
+		return strings.TrimSuffix(body, "}") + `,"consent_granularity":` + value + `}`
+	}
+	granularity := func(t *testing.T, f agentCapabilityFixture, recorder *httptest.ResponseRecorder) string {
+		t.Helper()
+		value, ok := f.decode(recorder)["consent_granularity"].(string)
+		require.True(t, ok, "the response carries consent_granularity")
+		return value
+	}
+	listed := `[{"capability_id":"agent-write","requirement_type":"optional"}]`
+
+	t.Run("derived as services for a definition without capability lists", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		created := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Docs Helper", ""))
+		require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+		assert.Equal(t, "services", granularity(t, f, created))
+	})
+
+	t.Run("derived as capabilities for a definition with a capability list", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		created := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Workspace Assistant", listed))
+		require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+		assert.Equal(t, "capabilities", granularity(t, f, created))
+	})
+
+	t.Run("an explicit value is stored", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		created := f.do(http.MethodPost, "/api/agents", withGranularity(agentWithCapabilities("Ops Copilot", ""), `"capabilities"`))
+		require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+		assert.Equal(t, "capabilities", granularity(t, f, created))
+		got := f.do(http.MethodGet, "/api/agents/"+f.decode(created)["id"].(string), "")
+		require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+		assert.Equal(t, "capabilities", granularity(t, f, got))
+	})
+
+	t.Run("a replace that omits the member derives it again", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		created := f.do(http.MethodPost, "/api/agents", withGranularity(agentWithCapabilities("Docs Helper", ""), `"capabilities"`))
+		require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+		replaced := f.do(http.MethodPut, "/api/agents/"+f.decode(created)["id"].(string), agentWithCapabilities("Docs Helper", ""))
+		require.Equal(t, http.StatusOK, replaced.Code, replaced.Body.String())
+		assert.Equal(t, "services", granularity(t, f, replaced))
+	})
+
+	t.Run("a reconcile that omits the member derives it again", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		first := f.do(http.MethodPut, "/api/agents?external_id=registry", withGranularity(agentWithCapabilities("Docs Helper", ""), `"capabilities"`))
+		require.Contains(t, []int{http.StatusOK, http.StatusCreated}, first.Code, first.Body.String())
+		assert.Equal(t, "capabilities", granularity(t, f, first))
+		second := f.do(http.MethodPut, "/api/agents?external_id=registry", agentWithCapabilities("Docs Helper", ""))
+		require.Equal(t, http.StatusOK, second.Code, second.Body.String())
+		assert.Equal(t, "services", granularity(t, f, second))
+	})
+
+	for _, value := range []string{`null`, `"other"`, `true`} {
+		for _, operation := range []string{"POST", "PUT", "collection PUT"} {
+			t.Run(operation+" rejects "+value, func(t *testing.T) {
+				f := newAgentCapabilityFixture(t)
+				method, path := http.MethodPost, "/api/agents"
+				switch operation {
+				case "PUT":
+					created := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Existing", ""))
+					require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+					method, path = http.MethodPut, "/api/agents/"+f.decode(created)["id"].(string)
+				case "collection PUT":
+					method, path = http.MethodPut, "/api/agents?external_id=registry"
+				}
+				before := f.snapshot()
+
+				recorder := f.do(method, path, withGranularity(agentWithCapabilities("Invalid", ""), value))
+
+				require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+				assert.Equal(t, "validation failed", errorMessage(t, recorder).Error)
+				assert.Contains(t, errorMessage(t, recorder).Message, "consent_granularity")
+				assert.Equal(t, before, f.snapshot(), "nothing changes")
+			})
+		}
+	}
+}

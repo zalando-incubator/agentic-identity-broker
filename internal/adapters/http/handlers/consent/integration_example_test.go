@@ -121,6 +121,7 @@ func TestIntegration_GetAgentDetail(t *testing.T) {
 	govURL := "https://example.com/governance"
 	docsURL := "https://example.com/docs"
 	agent := &storage.Agent{
+		ConsentGranularity:   storage.ConsentGranularityServices,
 		ID:                   testAgentID,
 		ClientID:             ptr.To(id.ClientID("client-123")),
 		DisplayName:          "Example AI Agent",
@@ -190,13 +191,14 @@ func TestIntegration_GetAgentGrants(t *testing.T) {
 	testPermissionSetID := id.NewPermissionSetID()
 
 	agent := &storage.Agent{
-		ID:             testAgentID,
-		ClientID:       ptr.To(id.ClientID("client-456")),
-		DisplayName:    "Example Agent",
-		Description:    "An example agent",
-		CreatedAt:      time.Now(),
-		UpdatedAt:      time.Now(),
-		PermissionSets: testAgentPermissionSets(),
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 testAgentID,
+		ClientID:           ptr.To(id.ClientID("client-456")),
+		DisplayName:        "Example Agent",
+		Description:        "An example agent",
+		CreatedAt:          time.Now(),
+		UpdatedAt:          time.Now(),
+		PermissionSets:     testAgentPermissionSets(),
 	}
 	if err := agentRepo.Create(ctx, agent); err != nil {
 		t.Fatalf("failed to create agent: %v", err)
@@ -276,6 +278,7 @@ func TestIntegration_AgentDetailFlow(t *testing.T) {
 	docsURL := "https://docs.myagent.ai"
 	interfaceURL := "https://chat.myagent.ai"
 	agent := &storage.Agent{
+		ConsentGranularity:   storage.ConsentGranularityServices,
 		ID:                   testAgentID,
 		ClientID:             ptr.To(id.ClientID("client-789")),
 		DisplayName:          "MyAgent AI Assistant",

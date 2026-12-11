@@ -168,6 +168,7 @@ type AgentResponse struct {
 	RedirectURIs         []string                           `json:"redirect_uris,omitempty"`
 	AllowedScopes        []string                           `json:"allowed_scopes,omitempty"`
 	ClientURIs           []string                           `json:"client_uris,omitempty"`
+	ConsentGranularity   string                             `json:"consent_granularity"`
 	Metadata             *ObjectMetadataResponse            `json:"metadata,omitempty"`
 	CreatedAt            string                             `json:"created_at"`
 	UpdatedAt            string                             `json:"updated_at"`
@@ -223,6 +224,10 @@ func (h *AgentsHandler) ReconcileAgent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	consentGranularity, ok := h.requestConsentGranularity(w, r, body)
+	if !ok {
+		return
+	}
 	permissionSets, err := h.convertPermissionSetRequests(ctx, req.PermissionSets)
 	if err != nil {
 		h.writePermissionSetRequestError(w, r, "ReconcileAgent", err)
@@ -243,6 +248,7 @@ func (h *AgentsHandler) ReconcileAgent(w http.ResponseWriter, r *http.Request) {
 	rawExternal, externalPresent := fields["external_id"]
 	input := agents.ReconcileInput{CanonicalIDPresent: canonicalPresent, ExternalIDPresent: externalPresent, ExternalIDNull: externalPresent && bytes.Equal(rawExternal, []byte("null"))}
 	desired := req.toAgent(serviceReqs, permissionSets)
+	desired.ConsentGranularity = consentGranularity
 	desired.ObjectMetadata = metadata
 	httpmiddleware.FinalizeRequestSecurityContext(ctx)
 	agent, outcome, err := h.agentService.ReconcileByExternalID(ctx, selector, desired, input)
@@ -300,6 +306,10 @@ func (h *AgentsHandler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	consentGranularity, ok := h.requestConsentGranularity(w, r, body)
+	if !ok {
+		return
+	}
 
 	// Convert and validate permission sets (FR-006: fail fast before any repository calls)
 	permissionSets, err := h.convertPermissionSetRequests(ctx, req.PermissionSets)
@@ -325,6 +335,7 @@ func (h *AgentsHandler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	agent := req.toAgent(serviceReqs, permissionSets)
 	agent.ObjectMetadata = metadata
 	agent.CreatedAt = now
+	agent.ConsentGranularity = consentGranularity
 	agent.UpdatedAt = now
 
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
@@ -423,6 +434,10 @@ func (h *AgentsHandler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	consentGranularity, ok := h.requestConsentGranularity(w, r, body)
+	if !ok {
+		return
+	}
 
 	serviceReqs, err := h.convertServiceRequirements(ctx, req.ServiceRequirements)
 	if err != nil {
@@ -450,6 +465,7 @@ func (h *AgentsHandler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	agent := req.toAgent(serviceReqs, permissionSets)
 	agent.ObjectMetadata = metadata
 	agent.UpdatedAt = time.Now().UTC()
+	agent.ConsentGranularity = consentGranularity
 
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
 	if err := h.agentService.Update(ctx, parsedAgentID, agent, agents.UpdateInput{ClearClientID: clearClientID, CanonicalIDPresent: canonicalIDPresent}); err != nil {
@@ -528,13 +544,14 @@ func (h *AgentsHandler) ListAgents(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			h.logger.ErrorContext(ctx, "failed to convert agent to response", "agent_id", agent.ID, "error", err)
 			resp = AgentResponse{
-				ID:          agent.ID.String(),
-				CanonicalID: agent.CanonicalID,
-				ClientID:    clientIDToString(agent.ClientID),
-				DisplayName: agent.DisplayName,
-				Description: agent.Description,
-				CreatedAt:   agent.CreatedAt.UTC().Format(time.RFC3339),
-				UpdatedAt:   agent.UpdatedAt.UTC().Format(time.RFC3339),
+				ID:                 agent.ID.String(),
+				ConsentGranularity: string(agent.ConsentGranularity),
+				CanonicalID:        agent.CanonicalID,
+				ClientID:           clientIDToString(agent.ClientID),
+				DisplayName:        agent.DisplayName,
+				Description:        agent.Description,
+				CreatedAt:          agent.CreatedAt.UTC().Format(time.RFC3339),
+				UpdatedAt:          agent.UpdatedAt.UTC().Format(time.RFC3339),
 			}
 		}
 		responses[i] = resp
@@ -604,6 +621,7 @@ func (h *AgentsHandler) batchLoadServices(ctx context.Context, agents []*storage
 func (h *AgentsHandler) toResponseWithServiceMap(agent *storage.Agent, serviceMap map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity) (AgentResponse, error) {
 	resp := AgentResponse{
 		ID:                   agent.ID.String(),
+		ConsentGranularity:   string(agent.ConsentGranularity),
 		CanonicalID:          agent.CanonicalID,
 		ClientID:             clientIDToString(agent.ClientID),
 		ExternalID:           convertExternalIDToString(agent.ExternalID),
@@ -904,6 +922,27 @@ func clientIDToString(c *id.ClientID) *string {
 	}
 	s := c.String()
 	return &s
+}
+
+// requestConsentGranularity reads the optional consent_granularity member. Omitted is empty, so
+// the agents domain derives it; null and unknown values are 400 validation failed.
+func (h *AgentsHandler) requestConsentGranularity(w http.ResponseWriter, r *http.Request, body []byte) (storage.ConsentGranularity, bool) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return "", true
+	}
+	raw, present := fields["consent_granularity"]
+	if !present {
+		return "", true
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil || !storage.ConsentGranularity(value).Valid() {
+		message := fmt.Sprintf("consent_granularity must be %q or %q", storage.ConsentGranularityServices, storage.ConsentGranularityCapabilities)
+		h.logger.WarnContext(r.Context(), "consent_granularity validation failed", "error", errors.New(message))
+		h.writeError(r.Context(), w, http.StatusBadRequest, "validation failed", message)
+		return "", false
+	}
+	return storage.ConsentGranularity(value), true
 }
 
 // requestMetadata reads the metadata member. An omitted member is the empty

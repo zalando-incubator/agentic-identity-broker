@@ -49,7 +49,10 @@ web/src/
 
   components/
     consent/           DelegationCard, ServiceCard, ScopeList, GrantValidityControl,
-                       ServiceRequirementCard, GrantStatusBadge
+                       ServiceRequirementCard, GrantStatusBadge; PermissionSetsList and
+                       PermissionSetCard (services screen); CapabilitySetsList,
+                       CapabilitySetCard, DelegationSummary and capabilitySelection.ts
+                       (capabilities screen and delegation detail)
     approvals/         Tool-approval review components
     layout/            AppLayout, Header — page chrome
     sessions/          SessionCard, TerminationDialog — OAuth2 session management
@@ -59,7 +62,8 @@ web/src/
   design-system/       Shared components and tokens — governed by Constitution XI
     components/        Design system component library (8 categories):
       primitives/        Button, Badge, Avatar, Spinner, Divider
-      inputs/            TextInput, TextArea, Select, Checkbox, Radio, Switch, DatePicker
+      inputs/            TextInput, TextArea, Select, Checkbox, Radio, Switch, DatePicker,
+                         SegmentedControl
       data-display/      Card, Table, ScopeList, StatusIndicator
       layout/            AppLayout, Container, Stack, Grid, PageTransition
       navigation/        Tabs, Pagination, Breadcrumb
@@ -91,7 +95,9 @@ web/src/
 
   pages/               Route components (lazy-loaded with React.lazy)
     ConsentOverviewPage     /delegations — agent delegation list
-    AgentGrantDetailPage    /agents/:agentId — per-agent grants
+    AgentGrantDetailPage    /agents/:agentId — consent screen; Consent Granularity picks the
+                            services or capabilities screen
+    DelegationDetailPage    /delegations/:agentId — delegation detail of a capabilities agent
     ThirdPartySessionsPage  /sessions — session management
     ThirdPartySessionDetailPage /sessions/:service — one service's session (Virtual Service Scope page)
     ApprovalPage            /approvals/:id — tool-approval review

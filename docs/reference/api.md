@@ -72,7 +72,7 @@ human-readable strings. OAuth2 endpoints use RFC snake_case tokens.
 
 | Surface | Codes |
 |---|---|
-| End-user consent / session | `session_expired`, `invalid_permission_set`, `forbidden`, `invalid_state`, `service_id_mismatch`, `unauthorized`, `bad request`, `invalid request`, `invalid scopes`, `service not found` |
+| End-user consent / session | `session_expired`, `invalid_permission_set`, `forbidden`, `invalid_state`, `service_id_mismatch`, `unauthorized`, `bad request`, `invalid request`, `invalid capability selection`, `invalid scopes`, `service not found` |
 | Admin | `invalid request body`, `validation failed`, `agent not found`, `service not found`, `conflict`, `last_key`, `current_key` |
 | OAuth2 (`/oauth2/token`) | `invalid_request`, `invalid_client`, `invalid_grant`, `invalid_target`, `access_denied`, `server_error` |
 | OAuth2 authorize | `invalid_client`, `invalid_redirect_uri` |
@@ -103,6 +103,11 @@ The full request and response schemas for every endpoint below are in the
 | GET | `/api/consent/agents/{agent-id}/grants` | The user's grants for an agent. |
 | POST | `/api/consent/agents/{agent-id}/grants` | Create or update a grant; optionally resume an OAuth2 flow. |
 | DELETE | `/api/consent/agents/{agent-id}/grants` | Revoke all of the agent's permissions. |
+
+A grant request that selects capabilities returns `400 invalid capability selection` when a
+selection is empty, repeats a capability, contains one the agent cannot request, or omits one
+that is mandatory for the agent. The message names the permission set and the capability. See
+[Capability Selection](../api/enduser-api.md#capability-selection).
 
 ### Third-party sessions
 
@@ -144,6 +149,12 @@ Each admin endpoint requires `X-Remote-User`. The proxy enforces administrator p
 | PUT | `/api/agents/{agent-id}` | Update an agent. |
 | DELETE | `/api/agents/{agent-id}` | Delete an agent (irreversible). |
 
+Since Admin API 4.2.0, every agent response carries `consent_granularity`, `services` or
+`capabilities`, which selects the consent screen users see. Agent writes accept it optionally.
+When a create or replace omits it, the broker derives `capabilities` if any `permission_sets`
+entry lists `capabilities`, and `services` otherwise. `null` and other values return
+`400 validation failed`. The value does not change what a grant means.
+
 ### Services
 
 | Method | Path | Purpose |
@@ -152,7 +163,7 @@ Each admin endpoint requires `X-Remote-User`. The proxy enforces administrator p
 | POST | `/api/services` | Register a third-party OAuth2 service. |
 | GET | `/api/services/{service-id}` | Get a service (secret redacted). |
 | PUT | `/api/services/{service-id}` | Update a service. |
-| DELETE | `/api/services/{service-id}` | Delete a service (`409 conflict` if grants reference it or it holds a service account). |
+| DELETE | `/api/services/{service-id}` | Delete a service (`409 conflict` if a capability references it or it holds a service account). |
 | GET | `/api/services/{service-id}/discovery-status` | Read stored discovery status without contacting the provider. |
 | GET | `/api/services/{service-id}/protected-resources` | List the service's protected-resource URIs. |
 | POST | `/api/services/{service-id}/protected-resources` | Add one protected-resource URI. |

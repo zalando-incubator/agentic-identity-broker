@@ -88,6 +88,41 @@ export interface AgentDetail {
 
   /** Coverage and usability of each requested service */
   requested_service_coverage?: RequestedServiceCoverage[];
+
+  /** Which consent screen the agent uses; absent is treated as services */
+  consent_granularity?: ConsentGranularity;
+}
+
+export type ConsentGranularity = 'services' | 'capabilities';
+
+/** A capability this agent may request in a permission set (End-User API 2.4.0) */
+export interface CapabilityOffer {
+  id: string;
+  name: string;
+  description: string;
+  read_only: boolean;
+  /** Effective for this agent */
+  requirement_type: 'mandatory' | 'optional';
+  group: { id: string; name: string };
+  service_ids: string[];
+}
+
+/** A stored widening contract, resolved at read time */
+export type GrantIntent = 'full' | 'read_only';
+
+/** A granted set's stored intent, if any, and the capabilities it resolves to now */
+export interface CapabilitySelection {
+  intent?: GrantIntent;
+  resolved_capability_ids: string[];
+}
+
+/** One set's capability form in a grant request */
+export type CapabilitySelectionRequest = { intent: GrantIntent } | { granted_capability_ids: string[] };
+
+/** An offered capability of a covering set that needs the requested service */
+export interface CoveringCapability {
+  capability_id: string;
+  supplied_required_scopes: string[];
 }
 
 /** Session usability for a requested service or one candidate's contribution. */
@@ -100,6 +135,7 @@ export interface CoveringPermissionSet {
   supplied_required_scopes: string[];
   /** Usability of this set's effective provider-scope contribution */
   usability: RequestedServiceUsability;
+  covering_capabilities?: CoveringCapability[];
 }
 
 /** Coverage of one requested service (GET /api/consent/agents/{id}). */
@@ -178,6 +214,9 @@ export interface ResolvedPermissionSetEntry {
 
   /** Whether mandatory (locked) or optional (user-selectable) */
   requirement_type: 'mandatory' | 'optional';
+
+  /** Offered capabilities in set order */
+  capabilities?: CapabilityOffer[];
 }
 
 /**
@@ -197,6 +236,12 @@ export interface UserGrant {
 
   /** Granted permission sets: map of PS ID → included service IDs (positive-inclusion model) */
   granted_permission_sets: Record<string, string[]>;
+
+  /** Authoritative capability view per granted set */
+  capability_selections?: Record<string, CapabilitySelection>;
+
+  /** True when the grant authorizes nothing until the user approves again (End-User API 2.4.0) */
+  approval_required?: boolean;
 
   /** Optional expiration timestamp (null = indefinite) */
   valid_until?: string | null;
@@ -280,6 +325,7 @@ export interface GetAgentDetailResponse {
     requested_service_ids?: string[];
     requested_service_coverage?: RequestedServiceCoverage[];
     cimd_metadata?: CIMDMetadata | null;
+    consent_granularity?: ConsentGranularity;
   };
 }
 
@@ -295,12 +341,16 @@ export interface GetAgentGrantsResponse {
  * Request body for POST /api/consent/agents/{id}/grants (spec 019)
  */
 export interface CreateOrUpdateGrantRequest {
-  /** Granted permission sets: map of PS ID → included service IDs */
-  granted_permission_sets: Record<string, string[]>;
+  /** Either every value is the included service IDs, or every value is a capability selection */
+  granted_permission_sets: GrantedPermissionSetsRequest;
 
   /** Optional expiration timestamp (omit for indefinite) */
   valid_until?: string | null;
 }
+
+export type GrantedPermissionSetsRequest =
+  | Record<string, string[]>
+  | Record<string, CapabilitySelectionRequest>;
 
 /**
  * Response from POST /api/consent/agents/:agent-id/grants

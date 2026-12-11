@@ -41,14 +41,15 @@ var _ = Describe("CIMD Consent UI", func() {
 
 		now := time.Now()
 		cimdAgent = &storage.Agent{
-			ID:             id.NewAgentID(),
-			DisplayName:    "CIMD Test Agent",
-			Description:    "Test agent for CIMD consent UI scenarios",
-			ClientURIs:     []string{"https://cimd-example.com/client_metadata.json"},
-			RedirectURIs:   []string{"https://cimd-example.com/callback"},
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			DisplayName:        "CIMD Test Agent",
+			Description:        "Test agent for CIMD consent UI scenarios",
+			ClientURIs:         []string{"https://cimd-example.com/client_metadata.json"},
+			RedirectURIs:       []string{"https://cimd-example.com/callback"},
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(fixtures.SeedDefaultConsentData(ctx, GetTestStorage(), id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 		err := GetTestStorage().Agents().Create(ctx, cimdAgent)

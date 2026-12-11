@@ -43,6 +43,31 @@ describe('consent selection session storage', () => {
     expect(loadConsentState(emptied ?? '', serviceID, pathname)?.selections).toEqual({});
   });
 
+  it('keeps each granularity\'s selection across the login round trip', () => {
+    const services = saveConsentSelections({ 'permission-set-1': ['service-1'] }, serviceID, returnURL);
+    const capabilities = saveConsentSelections(undefined, serviceID, returnURL, {
+      'permission-set-1': ['capability-1', 'capability-2'],
+    });
+
+    const servicesState = loadConsentState(services ?? '', serviceID, pathname);
+    expect(servicesState?.selections).toEqual({ 'permission-set-1': ['service-1'] });
+    expect(servicesState?.capabilitySelections).toBeUndefined();
+
+    const capabilitiesState = loadConsentState(capabilities ?? '', serviceID, pathname);
+    expect(capabilitiesState?.selections).toBeUndefined();
+    expect(capabilitiesState?.capabilitySelections).toEqual({
+      'permission-set-1': ['capability-1', 'capability-2'],
+    });
+  });
+
+  it('keeps the read-only choice across the login round trip', () => {
+    const readOnly = saveConsentSelections(undefined, serviceID, returnURL, { 'permission-set-1': ['capability-1'] }, true);
+    const unset = saveConsentSelections(undefined, serviceID, returnURL, { 'permission-set-1': ['capability-1'] });
+
+    expect(loadConsentState(readOnly ?? '', serviceID, pathname)?.capabilityReadOnly).toBe(true);
+    expect(loadConsentState(unset ?? '', serviceID, pathname)?.capabilityReadOnly).toBeUndefined();
+  });
+
   it('stores a large selection map beneath a fixed-size UUID reference', () => {
     const stateID = saveConsentSelections(largeSelections, serviceID, returnURL);
 
@@ -131,6 +156,27 @@ describe('consent selection session storage', () => {
       JSON.stringify({
         expiresAt: testTime.getTime() + recordLifetimeMilliseconds,
         selections: { 'permission-set-1': ['service-1', 2] },
+        serviceID,
+        returnURL,
+      }),
+    ],
+    [
+      'a record with a non-string capability ID',
+      'd0000000-0000-4000-8000-000000000008',
+      JSON.stringify({
+        expiresAt: testTime.getTime() + recordLifetimeMilliseconds,
+        capabilitySelections: { 'permission-set-1': [{ intent: 'full' }] },
+        serviceID,
+        returnURL,
+      }),
+    ],
+    [
+      'a record with a non-boolean read-only choice',
+      'd0000000-0000-4000-8000-000000000009',
+      JSON.stringify({
+        expiresAt: testTime.getTime() + recordLifetimeMilliseconds,
+        capabilitySelections: { 'permission-set-1': ['capability-1'] },
+        capabilityReadOnly: 'yes',
         serviceID,
         returnURL,
       }),

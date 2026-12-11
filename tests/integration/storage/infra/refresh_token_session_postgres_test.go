@@ -19,8 +19,8 @@ func TestRefreshTokenSessionRepoConsent(t *testing.T) {
 	defer cleanupStore()
 	runRefreshTokenSessionConsentContract(t, func(t *testing.T) (ports.RefreshTokenSessionRepository, id.AgentID, id.AgentID) {
 		agentID, otherAgentID := id.NewAgentID(), id.NewAgentID()
-		pg.ExecuteSQL(t, dbName, fmt.Sprintf(`INSERT INTO agents (id, display_name, description)
-			VALUES ('%s', 'refresh agent', 'contract test'), ('%s', 'other agent', 'contract test')`, agentID, otherAgentID))
+		pg.ExecuteSQL(t, dbName, fmt.Sprintf(`INSERT INTO agents (id, display_name, description, consent_granularity)
+			VALUES ('%s', 'refresh agent', 'contract test', 'services'), ('%s', 'other agent', 'contract test', 'services')`, agentID, otherAgentID))
 		return store.RefreshTokenSessions(), agentID, otherAgentID
 	})
 }

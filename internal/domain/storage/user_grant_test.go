@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -291,4 +292,79 @@ func TestUserGrant_ValidateForCreate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGrantedPermissionSetEntry_Forms(t *testing.T) {
+	psID := id.NewPermissionSetID()
+	capID := id.NewCapabilityID()
+
+	tests := []struct {
+		name    string
+		entry   GrantedPermissionSetEntry
+		wantErr string
+	}{
+		{"explicit form", GrantedPermissionSetEntry{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capID}}, ""},
+		{"full intent", GrantedPermissionSetEntry{PermissionSetID: psID, Intent: GrantIntentFull}, ""},
+		{"read-only intent", GrantedPermissionSetEntry{PermissionSetID: psID, Intent: GrantIntentReadOnly}, ""},
+		{"intent with capability IDs", GrantedPermissionSetEntry{PermissionSetID: psID, Intent: GrantIntentReadOnly, GrantedCapabilityIDs: []id.CapabilityID{capID}},
+			"an intent entry must not list granted_capability_ids"},
+		{"intent with an empty list", GrantedPermissionSetEntry{PermissionSetID: psID, Intent: GrantIntentFull, GrantedCapabilityIDs: []id.CapabilityID{}}, ""},
+		{"unknown intent", GrantedPermissionSetEntry{PermissionSetID: psID, Intent: "write_only"}, `unknown intent "write_only"`},
+		{"neither form", GrantedPermissionSetEntry{PermissionSetID: psID}, "at least one granted_capability_id is required"},
+		{"intent without a permission set", GrantedPermissionSetEntry{Intent: GrantIntentFull}, "permission_set_id is required"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			grant := &UserGrant{
+				ID:                    id.NewGrantID(),
+				Principal:             id.Principal("user123@example.com"),
+				AgentID:               id.NewAgentID(),
+				GrantedPermissionSets: []GrantedPermissionSetEntry{tt.entry},
+			}
+			for _, validate := range []func() error{grant.Validate, grant.ValidateForCreate} {
+				err := validate()
+				if tt.wantErr == "" {
+					require.NoError(t, err)
+					continue
+				}
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestUserGrant_CopyKeepsIntent(t *testing.T) {
+	original := &UserGrant{
+		ID:        id.NewGrantID(),
+		Principal: id.Principal("user123@example.com"),
+		AgentID:   id.NewAgentID(),
+		GrantedPermissionSets: []GrantedPermissionSetEntry{
+			{PermissionSetID: id.NewPermissionSetID(), Intent: GrantIntentReadOnly},
+			{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}},
+		},
+	}
+
+	cp := original.Copy()
+
+	assert.Equal(t, original.GrantedPermissionSets, cp.GrantedPermissionSets)
+	assert.Equal(t, GrantIntentReadOnly, cp.GrantedPermissionSets[0].Intent)
+	assert.False(t, cp.GrantedPermissionSets[1].HasIntent())
+}
+
+func TestGrantedPermissionSetEntry_JSON(t *testing.T) {
+	psID := id.MustParsePermissionSetID("770e8400-e29b-41d4-a716-446655440001")
+	capID := id.MustParseCapabilityID("9a7e0000-0000-4000-8000-000000000001")
+
+	full, err := json.Marshal(GrantedPermissionSetEntry{PermissionSetID: psID, Intent: GrantIntentFull})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"permission_set_id":"770e8400-e29b-41d4-a716-446655440001","intent":"full"}`, string(full))
+
+	readOnly, err := json.Marshal(GrantedPermissionSetEntry{PermissionSetID: psID, Intent: GrantIntentReadOnly})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"permission_set_id":"770e8400-e29b-41d4-a716-446655440001","intent":"read_only"}`, string(readOnly))
+
+	explicit, err := json.Marshal(GrantedPermissionSetEntry{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{capID}})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"permission_set_id":"770e8400-e29b-41d4-a716-446655440001","granted_capability_ids":["9a7e0000-0000-4000-8000-000000000001"]}`, string(explicit))
 }

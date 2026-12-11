@@ -67,11 +67,9 @@ export function ConsentOverviewPage() {
     if (!isRevoking) setRevokingAgentId(null);
   };
 
-  /**
-   * Navigate to agent detail page when delegation card is clicked.
-   */
+  // The delegation detail sends agents in the services Consent Granularity on to the consent screen.
   const handleDelegationClick = (agentId: string) => {
-    navigate(`/agents/${agentId}`);
+    navigate(`/delegations/${agentId}`);
   };
 
   return (

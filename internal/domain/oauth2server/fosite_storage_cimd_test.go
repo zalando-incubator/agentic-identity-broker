@@ -13,7 +13,7 @@ import (
 
 func TestFositeStorage_GetClientPreservesCIMDAuthenticationMetadata(t *testing.T) {
 	const clientID = "https://client.example/metadata.json"
-	agent := &dstorage.Agent{ID: id.NewAgentID(), DisplayName: "CIMD Agent"}
+	agent := &dstorage.Agent{ID: id.NewAgentID(), DisplayName: "CIMD Agent", ConsentGranularity: dstorage.ConsentGranularityServices}
 	metadata := &ports.CIMDMetadataDTO{
 		ClientID:     clientID,
 		AuthMethod:   "private_key_jwt",

@@ -35,11 +35,12 @@ func createUserGrantTestAgent(t *testing.T, agentRepo *AgentRepository, label st
 
 	now := time.Now().UTC()
 	agent := &storage.Agent{
-		ClientID:    ptr.To(id.ClientID("grant-agent-" + label + "-" + id.NewAgentID().String()[:8])),
-		DisplayName: "Grant Test Agent " + label,
-		Description: "Test description",
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ClientID:           ptr.To(id.ClientID("grant-agent-" + label + "-" + id.NewAgentID().String()[:8])),
+		DisplayName:        "Grant Test Agent " + label,
+		Description:        "Test description",
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 	attachTestPermissionSet(t, agentRepo.adapter, agent)
 	require.NoError(t, agentRepo.Create(context.Background(), agent))
@@ -520,64 +521,42 @@ func TestUserGrantRepository(t *testing.T) {
 		})
 	})
 
-	t.Run("ListByPrincipalAndServiceID", func(t *testing.T) {
+	t.Run("ListIncludingExpiredByPrincipal", func(t *testing.T) {
 		principalA := id.Principal("list-principal-a@example.com")
 		principalB := id.Principal("list-principal-b@example.com")
-		targetServiceID := id.NewServiceID()
-		nonTargetServiceID := id.NewServiceID()
 		activeAgent := createUserGrantTestAgent(t, agentRepo, "list-active")
 		otherPrincipalAgent := createUserGrantTestAgent(t, agentRepo, "list-other-principal")
-		nonTargetAgent := createUserGrantTestAgent(t, agentRepo, "list-non-target")
 		expiredAgent := createUserGrantTestAgent(t, agentRepo, "list-expired")
 
-		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principalA, activeAgent.ID, newGrantedPermissionSetEntry(t, adapter, targetServiceID))))
-		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principalB, otherPrincipalAgent.ID, newGrantedPermissionSetEntry(t, adapter, targetServiceID))))
-		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principalA, nonTargetAgent.ID, newGrantedPermissionSetEntry(t, adapter, nonTargetServiceID))))
+		active := newUserGrant(principalA, activeAgent.ID, newGrantedPermissionSetEntry(t, adapter, id.NewServiceID()))
+		require.NoError(t, grantRepo.Create(ctx, active))
+		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principalB, otherPrincipalAgent.ID, newGrantedPermissionSetEntry(t, adapter, id.NewServiceID()))))
 
-		expiredEntry := newGrantedPermissionSetEntry(t, adapter, targetServiceID)
+		expiredEntry := newGrantedPermissionSetEntry(t, adapter, id.NewServiceID())
+		expiredID := id.NewGrantID()
 		pastTime := time.Now().Add(-time.Hour).UTC()
 		grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","granted_capability_ids":["%s"]}]`, expiredEntry.PermissionSetID, expiredEntry.GrantedCapabilityIDs[0])
 		_, err := adapter.db.ExecContext(ctx,
 			`INSERT INTO user_grants (id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
 			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
-			id.NewGrantID().String(), string(principalA), expiredAgent.ID.String(), pastTime, grantedPS, pastTime, pastTime,
+			expiredID.String(), string(principalA), expiredAgent.ID.String(), pastTime, grantedPS, pastTime, pastTime,
 		)
 		require.NoError(t, err)
 
-		agentIDs, err := grantRepo.ListByPrincipalAndServiceID(ctx, principalA, targetServiceID)
+		grants, err := grantRepo.ListIncludingExpiredByPrincipal(ctx, principalA)
 		require.NoError(t, err)
-		assert.ElementsMatch(t, []id.AgentID{activeAgent.ID, expiredAgent.ID}, agentIDs)
-		assert.NotContains(t, agentIDs, otherPrincipalAgent.ID)
-		assert.NotContains(t, agentIDs, nonTargetAgent.ID)
-	})
+		require.Len(t, grants, 2, "the principal's grants, the expired one included")
+		byID := map[id.GrantID]storage.UserGrant{}
+		for _, grant := range grants {
+			byID[grant.ID] = grant
+		}
+		assert.Equal(t, active.GrantedPermissionSets, byID[active.ID].GrantedPermissionSets)
+		assert.Equal(t, []storage.GrantedPermissionSetEntry{expiredEntry}, byID[expiredID].GrantedPermissionSets)
+		assert.Less(t, grants[0].AgentID.String(), grants[1].AgentID.String(), "ordered by agent ID")
 
-	t.Run("CountAgentsByPrincipalAndServiceID", func(t *testing.T) {
-		principalA := id.Principal("count-principal-a@example.com")
-		principalB := id.Principal("count-principal-b@example.com")
-		targetServiceID := id.NewServiceID()
-		nonTargetServiceID := id.NewServiceID()
-		activeAgent := createUserGrantTestAgent(t, agentRepo, "count-active")
-		otherPrincipalAgent := createUserGrantTestAgent(t, agentRepo, "count-other-principal")
-		nonTargetAgent := createUserGrantTestAgent(t, agentRepo, "count-non-target")
-		expiredAgent := createUserGrantTestAgent(t, agentRepo, "count-expired")
-
-		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principalA, activeAgent.ID, newGrantedPermissionSetEntry(t, adapter, targetServiceID))))
-		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principalB, otherPrincipalAgent.ID, newGrantedPermissionSetEntry(t, adapter, targetServiceID))))
-		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principalA, nonTargetAgent.ID, newGrantedPermissionSetEntry(t, adapter, nonTargetServiceID))))
-
-		expiredEntry := newGrantedPermissionSetEntry(t, adapter, targetServiceID)
-		pastTime := time.Now().Add(-time.Hour).UTC()
-		grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","granted_capability_ids":["%s"]}]`, expiredEntry.PermissionSetID, expiredEntry.GrantedCapabilityIDs[0])
-		_, err := adapter.db.ExecContext(ctx,
-			`INSERT INTO user_grants (id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
-			id.NewGrantID().String(), string(principalA), expiredAgent.ID.String(), pastTime, grantedPS, pastTime, pastTime,
-		)
+		none, err := grantRepo.ListIncludingExpiredByPrincipal(ctx, id.Principal("list-nobody@example.com"))
 		require.NoError(t, err)
-
-		count, err := grantRepo.CountAgentsByPrincipalAndServiceID(ctx, principalA, targetServiceID)
-		require.NoError(t, err)
-		assert.Equal(t, 2, count)
+		assert.Empty(t, none)
 	})
 }
 
@@ -777,64 +756,6 @@ func TestUserGrantRepositoryCapabilityReferences(t *testing.T) {
 		assert.Equal(t, []storage.GrantedPermissionSetEntry{entry}, stored.GrantedPermissionSets)
 	})
 
-	t.Run("service queries count an agent once when granted capabilities share a service", func(t *testing.T) {
-		principal := id.Principal("capability-shared-service@example.com")
-		serviceID := id.NewServiceID()
-		ensureTestService(t, adapter, serviceID)
-		psID := id.NewPermissionSetID()
-		seedPermissionSet(t, adapter, psID)
-		group := &storage.CapabilityGroup{Name: "Shared " + psID.String(), Description: "Two capabilities on one service", Capabilities: []storage.Capability{
-			{CanonicalID: "shared-read-" + psID.String(), Name: "Read", Description: "Read", ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: serviceID, Scopes: []string{"read"}}}},
-			{CanonicalID: "shared-write-" + psID.String(), Name: "Write", Description: "Write", ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: serviceID, Scopes: []string{"write"}}}},
-		}}
-		require.NoError(t, NewCapabilityRepository(adapter).Create(ctx, group))
-		entry := storage.GrantedPermissionSetEntry{PermissionSetID: psID, GrantedCapabilityIDs: []id.CapabilityID{group.Capabilities[0].ID, group.Capabilities[1].ID}}
-		agent := createUserGrantTestAgent(t, agentRepo, "capability-shared-service")
-		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principal, agent.ID, entry)))
-
-		agentIDs, err := grantRepo.ListByPrincipalAndServiceID(ctx, principal, serviceID)
-		require.NoError(t, err)
-		assert.Equal(t, []id.AgentID{agent.ID}, agentIDs)
-		count, err := grantRepo.CountAgentsByPrincipalAndServiceID(ctx, principal, serviceID)
-		require.NoError(t, err)
-		assert.Equal(t, 1, count)
-	})
-
-	t.Run("service queries include only services of granted capabilities", func(t *testing.T) {
-		principal := id.Principal("capability-services@example.com")
-		includedServiceID, excludedServiceID := id.NewServiceID(), id.NewServiceID()
-		entry := newGrantedPermissionSetEntry(t, adapter, includedServiceID, excludedServiceID)
-		entry.GrantedCapabilityIDs = entry.GrantedCapabilityIDs[:1]
-		agent := createUserGrantTestAgent(t, agentRepo, "capability-services")
-		require.NoError(t, grantRepo.Create(ctx, newUserGrant(principal, agent.ID, entry)))
-
-		agentIDs, err := grantRepo.ListByPrincipalAndServiceID(ctx, principal, includedServiceID)
-		require.NoError(t, err)
-		assert.Equal(t, []id.AgentID{agent.ID}, agentIDs)
-		count, err := grantRepo.CountAgentsByPrincipalAndServiceID(ctx, principal, includedServiceID)
-		require.NoError(t, err)
-		assert.Equal(t, 1, count)
-
-		agentIDs, err = grantRepo.ListByPrincipalAndServiceID(ctx, principal, excludedServiceID)
-		require.NoError(t, err)
-		assert.Empty(t, agentIDs, "a set capability the grant does not hold includes no service")
-		count, err = grantRepo.CountAgentsByPrincipalAndServiceID(ctx, principal, excludedServiceID)
-		require.NoError(t, err)
-		assert.Zero(t, count)
-
-		var services []id.ServiceID
-		rows, err := adapter.db.QueryContext(ctx, `SELECT service_id FROM user_grant_included_services WHERE permission_set_id = $1`, entry.PermissionSetID)
-		require.NoError(t, err)
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var serviceID id.ServiceID
-			require.NoError(t, rows.Scan(&serviceID))
-			services = append(services, serviceID)
-		}
-		require.NoError(t, rows.Err())
-		assert.Equal(t, []id.ServiceID{includedServiceID}, services)
-	})
-
 	t.Run("CountActiveGrantsReferencingCapability", func(t *testing.T) {
 		capabilityID := id.NewCapabilityID()
 		create := func(label string, entries ...storage.GrantedPermissionSetEntry) *storage.UserGrant {
@@ -863,5 +784,45 @@ func TestUserGrantRepositoryCapabilityReferences(t *testing.T) {
 		count, err = grantRepo.CountActiveGrantsReferencingCapability(ctx, capabilityID)
 		require.NoError(t, err)
 		assert.Equal(t, 2, count, "active grants holding the capability in any entry, expired ones excluded")
+	})
+}
+
+// newFullIntentAgent seeds a permission set holding one capability per service, an agent that
+// declares the set without a capability list, and returns the agent with a Full intent entry.
+func newFullIntentAgent(t *testing.T, adapter *Adapter, agentRepo *AgentRepository, label string, serviceIDs ...id.ServiceID) (*storage.Agent, storage.GrantedPermissionSetEntry) {
+	t.Helper()
+	explicit := newGrantedPermissionSetEntry(t, adapter, serviceIDs...)
+	for position, capabilityID := range explicit.GrantedCapabilityIDs {
+		_, err := adapter.db.ExecContext(context.Background(),
+			`INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type) VALUES ($1, $2, $3, 'optional')`,
+			explicit.PermissionSetID, capabilityID, position)
+		require.NoError(t, err)
+	}
+	now := time.Now().UTC()
+	agent := &storage.Agent{
+		ConsentGranularity: storage.ConsentGranularityServices,
+		DisplayName:        "Full intent agent " + label, Description: "Declares the set without a capability list",
+		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: explicit.PermissionSetID, RequirementType: storage.RequirementTypeMandatory}},
+		CreatedAt:      now, UpdatedAt: now,
+	}
+	require.NoError(t, agentRepo.Create(context.Background(), agent))
+	return agent, storage.GrantedPermissionSetEntry{PermissionSetID: explicit.PermissionSetID, Intent: storage.GrantIntentFull}
+}
+
+func TestUserGrantRepositoryFullIntent(t *testing.T) {
+	adapter, agentRepo, grantRepo, cleanup := setupUserGrantTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	t.Run("a Full entry round-trips without capability IDs", func(t *testing.T) {
+		agent, entry := newFullIntentAgent(t, adapter, agentRepo, "round-trip", id.NewServiceID())
+		grant := newUserGrant(id.Principal("full-round-trip@example.com"), agent.ID, entry)
+		require.NoError(t, grantRepo.Create(ctx, grant))
+		stored, err := grantRepo.Get(ctx, grant.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []storage.GrantedPermissionSetEntry{entry}, stored.GrantedPermissionSets)
+		var raw string
+		require.NoError(t, adapter.db.QueryRowContext(ctx, `SELECT granted_permission_sets::text FROM user_grants WHERE id = $1`, grant.ID).Scan(&raw))
+		assert.JSONEq(t, `[{"permission_set_id":"`+entry.PermissionSetID.String()+`","intent":"full"}]`, raw)
 	})
 }

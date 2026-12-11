@@ -40,7 +40,7 @@ func TestConsentRejectsInvalidSessionToken(t *testing.T) {
 					logger := slog.New(slog.NewJSONHandler(&logs, nil))
 					detail := NewAgentDetailHandler(&mockAgentDetailService{
 						getAgentConsentDetailFunc: func(context.Context, id.AgentID, id.Principal) (*consent.AgentConsentDetail, error) {
-							return &consent.AgentConsentDetail{Agent: &storage.Agent{ID: agentID}}, nil
+							return &consent.AgentConsentDetail{Agent: &storage.Agent{ID: agentID, ConsentGranularity: storage.ConsentGranularityServices}}, nil
 						},
 					}, logger, newTestSessionTokenValidator())
 					grant := NewGrantsHandler(&mockConsentService{
@@ -49,7 +49,7 @@ func TestConsentRejectsInvalidSessionToken(t *testing.T) {
 							return nil, nil
 						},
 					}, logger, newTestSessionTokenValidator())
-					req := newRequestWithPrincipal(method, "/api/consent/agents/"+agentID.String()+"?"+tc.query, user, GrantRequest{GrantedPermissionSets: map[string][]string{}})
+					req := newRequestWithPrincipal(method, "/api/consent/agents/"+agentID.String()+"?"+tc.query, user, GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})})
 					rctx := chi.NewRouteContext()
 					rctx.URLParams.Add("agent-id", agentID.String())
 					req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
@@ -105,7 +105,7 @@ func TestConsentAuditsAuthorizationSessionRejections(t *testing.T) {
 					logger := slog.New(slog.NewJSONHandler(&logs, nil))
 					detail := NewAgentDetailHandler(&mockAgentDetailService{
 						getAgentConsentDetailFunc: func(context.Context, id.AgentID, id.Principal) (*consent.AgentConsentDetail, error) {
-							return &consent.AgentConsentDetail{Agent: &storage.Agent{ID: agentID}}, nil
+							return &consent.AgentConsentDetail{Agent: &storage.Agent{ID: agentID, ConsentGranularity: storage.ConsentGranularityServices}}, nil
 						},
 					}, logger, newTestSessionTokenValidator())
 					grant := NewGrantsHandler(&mockConsentService{
@@ -114,7 +114,7 @@ func TestConsentAuditsAuthorizationSessionRejections(t *testing.T) {
 							return nil, nil
 						},
 					}, logger, newTestSessionTokenValidator())
-					req := newRequestWithPrincipal(method, "/api/consent/agents/"+agentID.String()+"?session_token="+url.QueryEscape(tc.token), user, GrantRequest{GrantedPermissionSets: map[string][]string{}})
+					req := newRequestWithPrincipal(method, "/api/consent/agents/"+agentID.String()+"?session_token="+url.QueryEscape(tc.token), user, GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})})
 					rctx := chi.NewRouteContext()
 					rctx.URLParams.Add("agent-id", agentID.String())
 					req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))

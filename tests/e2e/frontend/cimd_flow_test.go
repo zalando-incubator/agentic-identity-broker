@@ -53,13 +53,14 @@ var _ = Describe("CIMD Full Browser Authorization Flow", func() {
 		// 3. Register the CIMD agent in test storage.
 		now := time.Now()
 		cimdAgent := &storage.Agent{
-			ID:             id.NewAgentID(),
-			ClientURIs:     []string{cimdClientURL},
-			DisplayName:    "CIMD Browser Flow Agent",
-			Description:    "Agent for full browser CIMD authorization flow test",
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientURIs:         []string{cimdClientURL},
+			DisplayName:        "CIMD Browser Flow Agent",
+			Description:        "Agent for full browser CIMD authorization flow test",
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(fixtures.SeedDefaultConsentData(ctx, GetTestStorage(), id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 		Expect(GetTestStorage().Agents().Create(ctx, cimdAgent)).To(Succeed())
@@ -190,13 +191,14 @@ var _ = Describe("CIMD Loopback Warning Browser Flow", func() {
 
 		now := time.Now()
 		cimdAgent := &storage.Agent{
-			ID:             id.NewAgentID(),
-			ClientURIs:     []string{cimdClientURL},
-			DisplayName:    "CIMD Loopback Warning Agent",
-			Description:    "Agent for SC-005 loopback warning browser flow test",
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientURIs:         []string{cimdClientURL},
+			DisplayName:        "CIMD Loopback Warning Agent",
+			Description:        "Agent for SC-005 loopback warning browser flow test",
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(fixtures.SeedDefaultConsentData(ctx, GetTestStorage(), id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 		Expect(GetTestStorage().Agents().Create(ctx, cimdAgent)).To(Succeed())

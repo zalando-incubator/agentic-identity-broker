@@ -22,7 +22,7 @@ type fixture struct {
 
 func newFixture() fixture {
 	f := fixture{google: id.NewServiceID(), slack: id.NewServiceID(), github: id.NewServiceID()}
-	f.view = storage.Capability{ID: id.NewCapabilityID(), CanonicalID: "google-calendar-view",
+	f.view = storage.Capability{ID: id.NewCapabilityID(), CanonicalID: "google-calendar-view", ReadOnly: true,
 		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: f.google, Scopes: []string{"calendar.readonly"}}}}
 	f.edit = storage.Capability{ID: id.NewCapabilityID(), CanonicalID: "google-calendar-edit",
 		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: f.google, Scopes: []string{"calendar.events", "calendar.readonly"}}}}
@@ -228,4 +228,228 @@ func TestReferencedIDs(t *testing.T) {
 	ps := set(entry(f.view, mandatory), entry(f.edit, optional))
 	got := ReferencedIDs([]*storage.PermissionSet{ps, nil}, []storage.GrantedPermissionSetEntry{{GrantedCapabilityIDs: []id.CapabilityID{f.edit.ID, f.post.ID}}})
 	assert.Equal(t, []id.CapabilityID{f.view.ID, f.edit.ID, f.post.ID}, got)
+}
+
+func TestOffered(t *testing.T) {
+	f := newFixture()
+	ps := set(entry(f.view, mandatory), entry(f.edit, optional), entry(f.post, optional))
+	all := []EffectiveCapability{effective(f.view, mandatory), effective(f.edit, optional), effective(f.post, optional)}
+
+	tests := []struct {
+		name     string
+		services []id.ServiceID
+		want     []EffectiveCapability
+	}{
+		{"no service requirements keep every effective capability", nil, all},
+		{"capabilities needing an unrequired service are left out", []id.ServiceID{f.google},
+			[]EffectiveCapability{effective(f.view, mandatory), effective(f.edit, optional)}},
+		{"every needed service required", []id.ServiceID{f.google, f.slack}, all},
+		{"no needed service required", []id.ServiceID{f.github}, []EffectiveCapability{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agent := &storage.Agent{}
+			for _, serviceID := range tt.services {
+				agent.ServiceRequirements = append(agent.ServiceRequirements, storage.ServiceRequirement{ServiceID: serviceID})
+			}
+			got := Offered(agent, ps, storage.AgentPermissionSetEntry{PermissionSetID: ps.ID}, f.defs)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestValidateSelection(t *testing.T) {
+	f := newFixture()
+	offered := []EffectiveCapability{effective(f.view, mandatory), effective(f.edit, optional)}
+	other := id.NewCapabilityID()
+
+	tests := []struct {
+		name    string
+		ids     []id.CapabilityID
+		wantErr error
+		wantID  id.CapabilityID
+	}{
+		{"valid subset with every mandatory capability", []id.CapabilityID{f.view.ID}, nil, id.CapabilityID{}},
+		{"valid full selection in any order", []id.CapabilityID{f.edit.ID, f.view.ID}, nil, id.CapabilityID{}},
+		{"empty", nil, ErrEmptySelection, id.CapabilityID{}},
+		{"duplicate", []id.CapabilityID{f.view.ID, f.view.ID}, ErrDuplicateCapability, f.view.ID},
+		{"outside the offered capabilities", []id.CapabilityID{f.view.ID, other}, ErrCapabilityNotOffered, other},
+		{"capability needing a service outside the requirements is not offered", []id.CapabilityID{f.view.ID, f.post.ID}, ErrCapabilityNotOffered, f.post.ID},
+		{"missing mandatory", []id.CapabilityID{f.edit.ID}, ErrMandatoryCapabilityNotSelected, f.view.ID},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateSelection(offered, tt.ids)
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, tt.wantErr)
+			var selectionErr *SelectionError
+			require.ErrorAs(t, err, &selectionErr)
+			assert.Equal(t, tt.wantID, selectionErr.CapabilityID)
+		})
+	}
+}
+
+func TestEqualsOffered(t *testing.T) {
+	f := newFixture()
+	offered := []EffectiveCapability{effective(f.view, mandatory), effective(f.edit, optional)}
+
+	assert.True(t, EqualsOffered(offered, []id.CapabilityID{f.view.ID, f.edit.ID}))
+	assert.True(t, EqualsOffered(offered, []id.CapabilityID{f.edit.ID, f.view.ID}))
+	assert.False(t, EqualsOffered(offered, []id.CapabilityID{f.view.ID}))
+	assert.False(t, EqualsOffered(offered, []id.CapabilityID{f.view.ID, f.edit.ID, f.post.ID}))
+	assert.False(t, EqualsOffered(offered, []id.CapabilityID{f.view.ID, f.view.ID}))
+	assert.False(t, EqualsOffered(nil, nil))
+}
+
+func TestReadOnlyAndReadOnlyPreset(t *testing.T) {
+	f := newFixture()
+	unknown := effective(storage.Capability{ID: id.NewCapabilityID()}, optional)
+	offered := []EffectiveCapability{effective(f.edit, mandatory), effective(f.view, optional), effective(f.post, optional), unknown}
+
+	assert.Equal(t, []EffectiveCapability{effective(f.view, optional)}, ReadOnly(offered, f.defs))
+	assert.Equal(t, []EffectiveCapability{effective(f.edit, mandatory), effective(f.view, optional)}, ReadOnlyPreset(offered, f.defs))
+	assert.Empty(t, ReadOnly(nil, f.defs))
+}
+
+func TestMissingMandatory(t *testing.T) {
+	f := newFixture()
+	offered := []EffectiveCapability{effective(f.view, optional), effective(f.edit, mandatory), effective(f.post, mandatory)}
+
+	missing, ok := MissingMandatory(offered, []id.CapabilityID{f.view.ID})
+	assert.True(t, ok)
+	assert.Equal(t, f.edit.ID, missing)
+
+	missing, ok = MissingMandatory(offered, []id.CapabilityID{f.edit.ID, f.view.ID})
+	assert.True(t, ok)
+	assert.Equal(t, f.post.ID, missing)
+
+	_, ok = MissingMandatory(offered, []id.CapabilityID{f.post.ID, f.edit.ID})
+	assert.False(t, ok)
+}
+
+func TestResolveIntents(t *testing.T) {
+	f := newFixture()
+	calendar := set(entry(f.view, mandatory), entry(f.edit, optional), entry(f.post, optional))
+	undeclared := set(entry(f.view, optional))
+	sets := map[id.PermissionSetID]*storage.PermissionSet{calendar.ID: calendar, undeclared.ID: undeclared}
+	explicit := storage.GrantedPermissionSetEntry{PermissionSetID: calendar.ID, GrantedCapabilityIDs: []id.CapabilityID{f.edit.ID, f.view.ID}}
+	full := storage.GrantedPermissionSetEntry{PermissionSetID: calendar.ID, Intent: storage.GrantIntentFull}
+	readOnly := storage.GrantedPermissionSetEntry{PermissionSetID: calendar.ID, Intent: storage.GrantIntentReadOnly}
+
+	tests := []struct {
+		name    string
+		agent   *storage.Agent
+		entries []storage.GrantedPermissionSetEntry
+		want    []storage.GrantedPermissionSetEntry
+	}{
+		{"explicit entry is unchanged",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{explicit},
+			[]storage.GrantedPermissionSetEntry{explicit}},
+		{"full without an agent capability list resolves to the set in set order",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{full},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, Intent: storage.GrantIntentFull, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.edit.ID, f.post.ID}}}},
+		{"full with an agent capability list resolves to the listed capabilities",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID,
+				Capabilities: []storage.CapabilityEntry{entry(f.post, optional), entry(f.view, mandatory)}}}},
+			[]storage.GrantedPermissionSetEntry{full},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, Intent: storage.GrantIntentFull, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.post.ID}}}},
+		{"full within service requirements leaves out capabilities needing another service",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}},
+				ServiceRequirements: []storage.ServiceRequirement{{ServiceID: f.google}}},
+			[]storage.GrantedPermissionSetEntry{full},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, Intent: storage.GrantIntentFull, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.edit.ID}}}},
+		{"full for an undeclared set resolves to no capabilities",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: undeclared.ID, Intent: storage.GrantIntentFull}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: undeclared.ID, Intent: storage.GrantIntentFull, GrantedCapabilityIDs: []id.CapabilityID{}}}},
+		{"full for a missing set resolves to no capabilities",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: id.MustParsePermissionSetID("00000000-0000-4000-8000-000000000009"), Intent: storage.GrantIntentFull}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: id.MustParsePermissionSetID("00000000-0000-4000-8000-000000000009"), Intent: storage.GrantIntentFull, GrantedCapabilityIDs: []id.CapabilityID{}}}},
+		{"read-only resolves to the read-only offered capabilities",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{readOnly},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, Intent: storage.GrantIntentReadOnly, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}}}},
+		{"read-only never resolves to a mandatory write capability",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID,
+				Capabilities: []storage.CapabilityEntry{entry(f.view, optional), entry(f.edit, mandatory)}}}},
+			[]storage.GrantedPermissionSetEntry{readOnly},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, Intent: storage.GrantIntentReadOnly, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}}}},
+		{"read-only for an undeclared set resolves to no capabilities",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: undeclared.ID, Intent: storage.GrantIntentReadOnly}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: undeclared.ID, Intent: storage.GrantIntentReadOnly, GrantedCapabilityIDs: []id.CapabilityID{}}}},
+		{"an unknown intent resolves to no capabilities",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, Intent: "write_only"}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, Intent: "write_only", GrantedCapabilityIDs: []id.CapabilityID{}}}},
+		{"entry order is kept",
+			&storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}},
+			[]storage.GrantedPermissionSetEntry{{PermissionSetID: undeclared.ID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}}, full},
+			[]storage.GrantedPermissionSetEntry{
+				{PermissionSetID: undeclared.ID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}},
+				{PermissionSetID: calendar.ID, Intent: storage.GrantIntentFull, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID, f.edit.ID, f.post.ID}}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ResolveIntents(tt.agent, tt.entries, sets, f.defs)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestResolveIntentsDoesNotAliasStoredEntries(t *testing.T) {
+	f := newFixture()
+	calendar := set(entry(f.view, mandatory))
+	stored := []storage.GrantedPermissionSetEntry{{PermissionSetID: calendar.ID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}}}
+	agent := &storage.Agent{PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: calendar.ID}}}
+
+	resolved := ResolveIntents(agent, stored, map[id.PermissionSetID]*storage.PermissionSet{calendar.ID: calendar}, f.defs)
+	resolved[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
+
+	assert.Equal(t, f.view.ID, stored[0].GrantedCapabilityIDs[0])
+}
+
+func TestSelectionErrorNamesTheCapability(t *testing.T) {
+	capabilityID := id.MustParseCapabilityID("9a7e0000-0000-4000-8000-000000000001")
+	assert.Equal(t, "mandatory capability 9a7e0000-0000-4000-8000-000000000001 is not selected",
+		(&SelectionError{CapabilityID: capabilityID, Err: ErrMandatoryCapabilityNotSelected}).Error())
+	assert.Equal(t, "capability 9a7e0000-0000-4000-8000-000000000001 is not offered",
+		(&SelectionError{CapabilityID: capabilityID, Err: ErrCapabilityNotOffered}).Error())
+	assert.Equal(t, "capability 9a7e0000-0000-4000-8000-000000000001 is selected more than once",
+		(&SelectionError{CapabilityID: capabilityID, Err: ErrDuplicateCapability}).Error())
+	assert.Equal(t, "no capability is selected", (&SelectionError{Err: ErrEmptySelection}).Error())
+}
+
+func TestMissingMandatoryService(t *testing.T) {
+	f := newFixture()
+	offered := []EffectiveCapability{{CapabilityID: f.view.ID, RequirementType: optional}, {CapabilityID: f.post.ID, RequirementType: optional}}
+	agent := &storage.Agent{ServiceRequirements: []storage.ServiceRequirement{
+		{ServiceID: f.google, RequirementType: optional},
+		{ServiceID: f.slack, RequirementType: mandatory},
+		{ServiceID: f.github, RequirementType: mandatory},
+	}}
+
+	missing, found := MissingMandatoryService(agent, offered, []id.CapabilityID{f.view.ID}, f.defs)
+	require.True(t, found)
+	assert.Equal(t, f.slack, missing, "Slack is mandatory and the set offers a capability for it")
+
+	_, found = MissingMandatoryService(agent, offered, []id.CapabilityID{f.view.ID, f.post.ID}, f.defs)
+	assert.False(t, found, "GitHub is mandatory but the set offers nothing for it")
+
+	_, found = MissingMandatoryService(&storage.Agent{}, offered, []id.CapabilityID{f.view.ID}, f.defs)
+	assert.False(t, found, "an agent without requirements has no mandatory service")
+}
+
+func TestRequireDefinitions(t *testing.T) {
+	f := newFixture()
+	ps := set(storage.CapabilityEntry{CapabilityID: f.view.ID, RequirementType: optional})
+	require.NoError(t, RequireDefinitions([]*storage.PermissionSet{ps}, f.defs))
+	ps.Capabilities = append(ps.Capabilities, storage.CapabilityEntry{CapabilityID: id.NewCapabilityID(), RequirementType: optional})
+	require.ErrorIs(t, RequireDefinitions([]*storage.PermissionSet{ps}, f.defs), ErrDefinitionMissing)
 }

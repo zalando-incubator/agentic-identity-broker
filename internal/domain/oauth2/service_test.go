@@ -13,7 +13,6 @@ import (
 
 	"github.com/lestrrat-go/jwx/v4/jwk"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/sessiontoken"
@@ -257,42 +256,14 @@ func (m *MockGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 	return grants, nil
 }
 
-func (m *MockGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
-	agents := make(map[id.AgentID]bool)
+func (m *MockGrantRepository) ListIncludingExpiredByPrincipal(_ context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	var grants []storage.UserGrant
 	for _, grant := range m.grants {
-		if grant.Principal != principal {
-			continue
-		}
-		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions()) {
-				if svcID == serviceID {
-					agents[grant.AgentID] = true
-				}
-			}
+		if grant.Principal == principal {
+			grants = append(grants, *grant)
 		}
 	}
-	return len(agents), nil
-}
-
-func (m *MockGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
-	agents := make(map[id.AgentID]bool)
-	for _, grant := range m.grants {
-		if grant.Principal != principal {
-			continue
-		}
-		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions()) {
-				if svcID == serviceID {
-					agents[grant.AgentID] = true
-				}
-			}
-		}
-	}
-	var agentIDs []id.AgentID
-	for agentID := range agents {
-		agentIDs = append(agentIDs, agentID)
-	}
-	return agentIDs, nil
+	return grants, nil
 }
 
 func (m *MockGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
@@ -451,6 +422,44 @@ func TestService_HandleAuthorization(t *testing.T) {
 			},
 			principal:  id.NewPrincipal("user@example.com"),
 			wantAction: "proceed",
+		},
+		{
+			name: "grant lacking a capability now mandatory for the agent redirects to consent UI",
+			setupAgent: func(r *MockAgentRepository) {
+				setID := id.MustParsePermissionSetID("770e8400-e29b-41d4-a716-446655440061")
+				google, zoom := id.MustParseServiceID("880e8400-e29b-41d4-a716-446655440061"), id.MustParseServiceID("880e8400-e29b-41d4-a716-446655440062")
+				grantedEntry(setID, google, zoom)
+				agent := &storage.Agent{
+					ID:           testAgentID,
+					ClientID:     ptr.To(id.ClientID("client-1")),
+					DisplayName:  "Test Client",
+					RedirectURIs: []string{"https://client.example.com/callback"},
+					PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID, Capabilities: []storage.CapabilityEntry{
+						{CapabilityID: testCapabilities.ID(setID, google), RequirementType: storage.RequirementTypeOptional},
+						{CapabilityID: testCapabilities.ID(setID, zoom), RequirementType: storage.RequirementTypeMandatory},
+					}}},
+				}
+				_ = r.Create(context.Background(), agent)
+			},
+			setupGrant: func(r *MockGrantRepository) {
+				setID := id.MustParsePermissionSetID("770e8400-e29b-41d4-a716-446655440061")
+				grant := &storage.UserGrant{
+					ID:                    id.NewGrantID(),
+					Principal:             id.Principal("user@example.com"),
+					AgentID:               testAgentID,
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedEntry(setID, id.MustParseServiceID("880e8400-e29b-41d4-a716-446655440061"))},
+				}
+				_ = r.Create(context.Background(), grant)
+			},
+			authReq: &ports.AuthorizationRequest{
+				ClientID:     id.ClientID(testAgentID.String()),
+				RedirectURI:  "https://client.example.com/callback",
+				State:        "xyz123",
+				ResponseType: "code",
+				OriginalURL:  "https://broker.example.com/oauth2/authorize?client_id=" + testAgentID.String(),
+			},
+			principal:  id.NewPrincipal("user@example.com"),
+			wantAction: "redirect_to_consent",
 		},
 		{
 			name: "expired grant redirects to consent UI",

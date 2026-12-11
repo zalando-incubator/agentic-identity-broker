@@ -8,11 +8,36 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 )
 
+// GrantIntent is a stored widening contract of a grant entry, resolved at read time.
+type GrantIntent string
+
+const (
+	// GrantIntentFull resolves to every Offered Capability of the set.
+	GrantIntentFull GrantIntent = "full"
+	// GrantIntentReadOnly resolves to the read-only Offered Capabilities of the set. It never
+	// resolves to a write capability, so a write capability that becomes mandatory leaves the
+	// entry without it and the grant fails closed until the user approves again.
+	GrantIntentReadOnly GrantIntent = "read_only"
+)
+
+// Valid reports whether i is a known intent.
+func (i GrantIntent) Valid() bool {
+	return i == GrantIntentFull || i == GrantIntentReadOnly
+}
+
 // GrantedPermissionSetEntry pairs a granted permission set with the capabilities of that set
-// the grant holds. Included services are derived from the capabilities.
+// the grant holds, in exactly one of two forms: explicit capability IDs, or an Intent, which
+// resolves at read time (servicescope.ResolveGrant). Included services are derived from the
+// resolved capabilities.
 type GrantedPermissionSetEntry struct {
 	PermissionSetID      id.PermissionSetID `json:"permission_set_id"`
-	GrantedCapabilityIDs []id.CapabilityID  `json:"granted_capability_ids"`
+	GrantedCapabilityIDs []id.CapabilityID  `json:"granted_capability_ids,omitempty"`
+	Intent               GrantIntent        `json:"intent,omitempty"`
+}
+
+// HasIntent reports whether the entry stores an intent rather than explicit capability IDs.
+func (e GrantedPermissionSetEntry) HasIntent() bool {
+	return e.Intent != ""
 }
 
 // UserGrant represents a user delegating specific permissions to an agent
@@ -119,6 +144,7 @@ func (g *UserGrant) Copy() *UserGrant {
 			copy.GrantedPermissionSets[i] = GrantedPermissionSetEntry{
 				PermissionSetID:      entry.PermissionSetID,
 				GrantedCapabilityIDs: append([]id.CapabilityID(nil), entry.GrantedCapabilityIDs...),
+				Intent:               entry.Intent,
 			}
 		}
 	}
@@ -127,6 +153,15 @@ func (g *UserGrant) Copy() *UserGrant {
 }
 
 func (e GrantedPermissionSetEntry) validateCapabilities(index int) error {
+	if e.HasIntent() {
+		if !e.Intent.Valid() {
+			return fmt.Errorf("granted_permission_sets[%d]: unknown intent %q", index, e.Intent)
+		}
+		if len(e.GrantedCapabilityIDs) > 0 {
+			return fmt.Errorf("granted_permission_sets[%d]: an intent entry must not list granted_capability_ids", index)
+		}
+		return nil
+	}
 	if len(e.GrantedCapabilityIDs) == 0 {
 		return fmt.Errorf("granted_permission_sets[%d]: at least one granted_capability_id is required", index)
 	}

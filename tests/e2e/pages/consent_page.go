@@ -1687,3 +1687,282 @@ func (cp *ConsentPage) ClickSave(_ context.Context) error {
 func (cp *ConsentPage) TakeRequestedServiceScreenshot(ctx context.Context, name string) error {
 	return cp.TakeScreenshot(ctx, name)
 }
+
+// ===== Capability consent screen =====
+// These methods drive the capabilities Consent Granularity of
+// specs/20261127-103502-consent-capability-narrowing. The per-service screen keeps
+// ExcludePermissionSetService and IsPermissionSetServiceExcluded.
+
+const readOnlyModeLabel = "Read-only mode"
+
+func (cp *ConsentPage) permissionsCard() playwright.Locator {
+	return cp.page().GetByRole("region", playwright.PageGetByRoleOptions{Name: "Agent Permissions", Exact: playwright.Bool(true)})
+}
+
+func (cp *ConsentPage) readOnlyModeSwitch() playwright.Locator {
+	return cp.page().GetByRole("switch", playwright.PageGetByRoleOptions{Name: readOnlyModeLabel, Exact: playwright.Bool(true)})
+}
+
+func accessibleDescription(locator playwright.Locator) (string, error) {
+	description, err := locator.Evaluate(`el => (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
+		.map(id => document.getElementById(id)?.textContent?.trim() ?? '').filter(Boolean).join(' ')`, nil)
+	if err != nil {
+		return "", err
+	}
+	text, _ := description.(string)
+	return text, nil
+}
+
+// HasReadOnlyMode reports whether the capability screen's global Read-only mode switch is shown.
+func (cp *ConsentPage) HasReadOnlyMode(_ context.Context) (bool, error) {
+	heading := cp.page().GetByRole("heading", playwright.PageGetByRoleOptions{Name: "Agent Permissions", Level: playwright.Int(2), Exact: playwright.Bool(true)})
+	if err := heading.WaitFor(); err != nil {
+		return false, fmt.Errorf("agent permissions heading not found: %w", err)
+	}
+	count, err := cp.readOnlyModeSwitch().Count()
+	return count > 0, err
+}
+
+// ReadOnlyMode returns whether the global Read-only mode switch is on and its accessible
+// description, which is "Partly" when the selection is mixed.
+func (cp *ConsentPage) ReadOnlyMode(_ context.Context) (bool, string, error) {
+	toggle := cp.readOnlyModeSwitch()
+	checked, err := toggle.GetAttribute("aria-checked")
+	if err != nil {
+		return false, "", fmt.Errorf("failed to read Read-only mode switch: %w", err)
+	}
+	description, err := accessibleDescription(toggle)
+	if err != nil {
+		return false, "", fmt.Errorf("failed to read Read-only mode description: %w", err)
+	}
+	return checked == "true", description, nil
+}
+
+// SetReadOnlyMode switches Read-only mode on or off.
+func (cp *ConsentPage) SetReadOnlyMode(ctx context.Context, on bool) error {
+	current, _, err := cp.ReadOnlyMode(ctx)
+	if err != nil {
+		return err
+	}
+	if current == on {
+		return nil
+	}
+	return cp.readOnlyModeSwitch().Click()
+}
+
+// CapabilitySetNames returns the names of the permission set rows on the permissions card.
+func (cp *ConsentPage) CapabilitySetNames(_ context.Context) ([]string, error) {
+	return cp.permissionsCard().Locator("[data-testid^='permission-set-'] h3").AllInnerTexts()
+}
+
+func (cp *ConsentPage) presetControl(setName string) playwright.Locator {
+	return cp.permissionSetCard(setName).GetByRole("radiogroup", playwright.LocatorGetByRoleOptions{
+		Name: "Preset for " + setName, Exact: playwright.Bool(true),
+	})
+}
+
+// HasPresetControl reports whether a set row offers the Read-only / Full preset control. The
+// control is omitted when both presets are equal.
+func (cp *ConsentPage) HasPresetControl(_ context.Context, setName string) (bool, error) {
+	count, err := cp.presetControl(setName).Count()
+	return count > 0, err
+}
+
+// SetPreset chooses the "Read-only" or "Full" preset of a set row.
+func (cp *ConsentPage) SetPreset(_ context.Context, setName, preset string) error {
+	return cp.presetControl(setName).GetByRole("radio", playwright.LocatorGetByRoleOptions{
+		Name: preset, Exact: playwright.Bool(true),
+	}).Click()
+}
+
+// CapabilitySetState returns the derived state of a set row: "Custom" when the Custom badge is
+// shown, otherwise the checked preset ("Read-only" or "Full"), or empty when the row has no
+// preset control and no Custom badge.
+func (cp *ConsentPage) CapabilitySetState(_ context.Context, setName string) (string, error) {
+	row := cp.permissionSetCard(setName)
+	custom, err := row.GetByText("Custom", playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)}).Count()
+	if err != nil {
+		return "", fmt.Errorf("failed to read row state of %q: %w", setName, err)
+	}
+	if custom > 0 {
+		return "Custom", nil
+	}
+	checked := cp.presetControl(setName).Locator("[role='radio'][aria-checked='true']")
+	count, err := checked.Count()
+	if err != nil || count == 0 {
+		return "", err
+	}
+	text, err := checked.InnerText()
+	return strings.TrimSpace(text), err
+}
+
+// KeepsWriteAccess returns the row's explanation when it shows the Keeps write access badge,
+// or empty when it does not.
+func (cp *ConsentPage) KeepsWriteAccess(_ context.Context, setName string) (string, error) {
+	row := cp.permissionSetCard(setName)
+	count, err := row.GetByText("Keeps write access", playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)}).Count()
+	if err != nil || count == 0 {
+		return "", err
+	}
+	text, err := row.GetByText("is required in this set.").InnerText()
+	return strings.TrimSpace(text), err
+}
+
+func (cp *ConsentPage) capabilityDetailsButton(setName string) playwright.Locator {
+	return cp.permissionSetCard(setName).Locator("[data-accordion-button]")
+}
+
+// CapabilityDetailsToggle returns the visible label of a row's details control and whether the
+// details are expanded.
+func (cp *ConsentPage) CapabilityDetailsToggle(_ context.Context, setName string) (string, bool, error) {
+	button := cp.capabilityDetailsButton(setName)
+	text, err := button.InnerText()
+	if err != nil {
+		return "", false, fmt.Errorf("failed to read details control of %q: %w", setName, err)
+	}
+	expanded, err := button.GetAttribute("aria-expanded")
+	return strings.TrimSpace(text), expanded == "true", err
+}
+
+// ExpandCapabilities opens a row's capability list unless it is already open.
+func (cp *ConsentPage) ExpandCapabilities(ctx context.Context, setName string) error {
+	_, expanded, err := cp.CapabilityDetailsToggle(ctx, setName)
+	if err != nil || expanded {
+		return err
+	}
+	if err := cp.capabilityDetailsButton(setName).Click(); err != nil {
+		return fmt.Errorf("failed to expand capabilities of %q: %w", setName, err)
+	}
+	return cp.permissionSetCard(setName).GetByRole("checkbox").First().WaitFor()
+}
+
+// CapabilityGroups returns a row's capability group headings in order, each with the names of
+// its capabilities. The row must be expanded.
+func (cp *ConsentPage) CapabilityGroups(_ context.Context, setName string) ([]string, map[string][]string, error) {
+	headings := cp.permissionSetCard(setName).GetByRole("heading", playwright.LocatorGetByRoleOptions{Level: playwright.Int(4)})
+	names, err := headings.AllInnerTexts()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to read capability groups of %q: %w", setName, err)
+	}
+	capabilities := map[string][]string{}
+	for i, name := range names {
+		boxes, err := headings.Nth(i).Locator("xpath=..").GetByRole("checkbox").All()
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, box := range boxes {
+			label, err := box.Evaluate(`el => el.labels?.[0]?.textContent?.trim() ?? ''`, nil)
+			if err != nil {
+				return nil, nil, err
+			}
+			capabilities[name] = append(capabilities[name], label.(string))
+		}
+	}
+	return names, capabilities, nil
+}
+
+// CapabilityCheckbox describes one capability checkbox of an expanded row.
+type CapabilityCheckbox struct {
+	Checked     bool
+	Locked      bool
+	Description string
+}
+
+func (cp *ConsentPage) capabilityCheckbox(setName, capabilityName string) playwright.Locator {
+	return cp.permissionSetCard(setName).GetByRole("checkbox", playwright.LocatorGetByRoleOptions{
+		Name: capabilityName, Exact: playwright.Bool(true),
+	})
+}
+
+// Capability returns the state of a capability checkbox in an expanded row. A locked
+// capability is checked and disabled.
+func (cp *ConsentPage) Capability(_ context.Context, setName, capabilityName string) (CapabilityCheckbox, error) {
+	box := cp.capabilityCheckbox(setName, capabilityName)
+	checked, err := box.IsChecked()
+	if err != nil {
+		return CapabilityCheckbox{}, fmt.Errorf("failed to read capability %q of %q: %w", capabilityName, setName, err)
+	}
+	enabled, err := box.IsEnabled()
+	if err != nil {
+		return CapabilityCheckbox{}, err
+	}
+	description, err := accessibleDescription(box)
+	return CapabilityCheckbox{Checked: checked, Locked: checked && !enabled, Description: description}, err
+}
+
+// CheckedCapabilities returns the names of the checked capabilities of an expanded row.
+func (cp *ConsentPage) CheckedCapabilities(_ context.Context, setName string) ([]string, error) {
+	labels, err := cp.permissionSetCard(setName).Locator("input[type='checkbox']:checked").EvaluateAll(
+		`boxes => boxes.map(el => el.labels?.[0]?.textContent?.trim() ?? '')`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read checked capabilities of %q: %w", setName, err)
+	}
+	names := []string{}
+	for _, label := range labels.([]any) {
+		names = append(names, label.(string))
+	}
+	return names, nil
+}
+
+// AskedForCapabilities returns the names of the capabilities of an expanded row that carry the
+// Asked for badge of a requested service, in row order.
+func (cp *ConsentPage) AskedForCapabilities(_ context.Context, setName string) ([]string, error) {
+	labels, err := cp.permissionSetCard(setName).Locator("input[type='checkbox']").EvaluateAll(
+		`boxes => boxes
+			.filter(el => (el.getAttribute('aria-describedby') ?? '').split(' ')
+				.some(id => document.getElementById(id)?.textContent?.trim() === 'Asked for'))
+			.map(el => el.labels?.[0]?.textContent?.trim() ?? '')`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read Asked for capabilities of %q: %w", setName, err)
+	}
+	names := []string{}
+	for _, label := range labels.([]any) {
+		names = append(names, label.(string))
+	}
+	return names, nil
+}
+
+// SetCapability checks or unchecks a capability in an expanded row.
+func (cp *ConsentPage) SetCapability(_ context.Context, setName, capabilityName string, checked bool) error {
+	return cp.capabilityCheckbox(setName, capabilityName).SetChecked(checked)
+}
+
+// ConnectAccountServices returns the services listed under Connect Your Accounts.
+func (cp *ConsentPage) ConnectAccountServices(_ context.Context) ([]string, error) {
+	labels, err := cp.page().Locator("article[aria-label^='Service: ']").EvaluateAll(
+		`articles => articles.map(el => el.getAttribute('aria-label').slice('Service: '.length))`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read Connect Your Accounts services: %w", err)
+	}
+	names := []string{}
+	for _, label := range labels.([]any) {
+		names = append(names, label.(string))
+	}
+	return names, nil
+}
+
+// PermissionsCardText returns the visible text of the permissions card.
+func (cp *ConsentPage) PermissionsCardText(_ context.Context) (string, error) {
+	return cp.permissionsCard().InnerText()
+}
+
+// PermissionsCardElementsNamed counts the elements of the permissions card whose whole text is
+// name. Requested-service group headings never match, because they name the service in a
+// sentence.
+func (cp *ConsentPage) PermissionsCardElementsNamed(_ context.Context, name string) (int, error) {
+	count, err := cp.permissionsCard().GetByText(name, playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)}).Count()
+	if err != nil {
+		return 0, fmt.Errorf("failed to search the permissions card for %q: %w", name, err)
+	}
+	return count, nil
+}
+
+// OpenDelegationCard opens an agent's card in My Agent Delegations and waits until the
+// browser leaves the overview.
+func (cp *ConsentPage) OpenDelegationCard(ctx context.Context, agentName string) error {
+	heading := cp.page().GetByRole("heading", playwright.PageGetByRoleOptions{Name: agentName, Level: playwright.Int(3), Exact: playwright.Bool(true)})
+	if err := heading.Click(); err != nil {
+		return fmt.Errorf("failed to open delegation card of %q: %w", agentName, err)
+	}
+	return cp.WaitForURL(ctx, `/(agents|delegations)/[0-9a-f-]+$`)
+}

@@ -132,13 +132,14 @@ func newCIMDPrivateKeyJWTFixtureWithKeySetSettings(useProduction bool, minRefetc
 
 	now := time.Now()
 	fixture.agent = &domainstorage.Agent{
-		ID:             id.NewAgentID(),
-		ClientURIs:     []string{fixture.clientID},
-		DisplayName:    "Private Key JWT E2E Agent",
-		Description:    "E2E fixture for CIMD client assertion tests",
-		CreatedAt:      now,
-		UpdatedAt:      now,
-		PermissionSets: fixtures.DefaultPermissionSets(),
+		ConsentGranularity: domainstorage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		ClientURIs:         []string{fixture.clientID},
+		DisplayName:        "Private Key JWT E2E Agent",
+		Description:        "E2E fixture for CIMD client assertion tests",
+		CreatedAt:          now,
+		UpdatedAt:          now,
+		PermissionSets:     fixtures.DefaultPermissionSets(),
 	}
 	if err := fixtures.SeedDefaultConsentData(context.Background(), fixture.storage, id.Principal(fixtures.DefaultPrincipal().String())); err != nil {
 		return nil, fmt.Errorf("seed consent data: %w", err)
@@ -225,13 +226,14 @@ func mustClientPath(clientID string) string {
 func (f *cimdPrivateKeyJWTFixture) AddClient(clientID, redirectURI string) (*domainstorage.Agent, error) {
 	now := time.Now()
 	agent := &domainstorage.Agent{
-		ID:             id.NewAgentID(),
-		ClientURIs:     []string{clientID},
-		DisplayName:    "Additional Private Key JWT E2E Agent",
-		Description:    "Additional CIMD client for isolation scenarios",
-		CreatedAt:      now,
-		UpdatedAt:      now,
-		PermissionSets: fixtures.DefaultPermissionSets(),
+		ConsentGranularity: domainstorage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		ClientURIs:         []string{clientID},
+		DisplayName:        "Additional Private Key JWT E2E Agent",
+		Description:        "Additional CIMD client for isolation scenarios",
+		CreatedAt:          now,
+		UpdatedAt:          now,
+		PermissionSets:     fixtures.DefaultPermissionSets(),
 	}
 	if err := f.storage.Agents().Create(context.Background(), agent); err != nil {
 		return nil, fmt.Errorf("create additional CIMD agent: %w", err)

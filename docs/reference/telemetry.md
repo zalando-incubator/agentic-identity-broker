@@ -60,7 +60,6 @@ Error status: whether the span can end with status `Error`.
 | [`storage.consume.tool_approval`](#storageconsumetool_approval) | Client | `storage` | Yes | Marks an approved tool approval with persistence `once` as consumed in PostgreSQL. |
 | [`storage.count.service_account`](#storagecountservice_account) | Client | `storage` | Yes | Counts the service accounts a third-party service holds. |
 | [`storage.count_active.signing_key`](#storagecount_activesigning_key) | Client | `storage` | Yes | Counts the signing keys of a domain that are not removed. |
-| [`storage.count_agents_by_principal_and_service.user_grant`](#storagecount_agents_by_principal_and_serviceuser_grant) | Client | `storage` | Yes | Counts the agents whose grants from a principal include a service, including expired grants. |
 | [`storage.count_by_expiry.user_session`](#storagecount_by_expiryuser_session) | Client | `storage` | Yes | Counts the sessions by service, access token expiry and refresh token usability for the session health gauge. It runs at each metric export, in a new trace. |
 | [`storage.count_by_service.permission_set`](#storagecount_by_servicepermission_set) | Client | `storage` | Yes | Counts the permission sets that include a capability that needs a service. |
 | [`storage.count_by_service.user_session`](#storagecount_by_serviceuser_session) | Client | `storage` | Yes | Counts the sessions of a service. |
@@ -94,7 +93,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.delete.pkce_session`](#storagedeletepkce_session) | Client | `storage` | Yes | Deletes a PKCE session by its signature. |
 | [`storage.delete.service_account`](#storagedeleteservice_account) | Client | `storage` | Yes | Deletes a service account and its credential, optionally only at an expected version. |
 | [`storage.delete.signing_key`](#storagedeletesigning_key) | Client | `storage` | Yes | Removes a signing key of a domain. Removing the last active key, the current key or the key that signs now is a `conflict`. |
-| [`storage.delete.thirdparty_provider`](#storagedeletethirdparty_provider) | Client | `storage` | Yes | Deletes a third-party service that no agent service requirement and no active user grant references. Deleting a missing service succeeds. |
+| [`storage.delete.thirdparty_provider`](#storagedeletethirdparty_provider) | Client | `storage` | Yes | Deletes a third-party service that no agent service requirement and no capability references. Deleting a missing service succeeds. |
 | [`storage.delete.user_grant`](#storagedeleteuser_grant) | Client | `storage` | Yes | Deletes a user grant by ID. Deleting a missing grant succeeds. |
 | [`storage.delete.user_session`](#storagedeleteuser_session) | Client | `storage` | Yes | Deletes a session by ID. |
 | [`storage.delete_by_agent.user_grant`](#storagedelete_by_agentuser_grant) | Client | `storage` | Yes | Deletes the grants of an agent. |
@@ -153,11 +152,11 @@ Error status: whether the span can end with status `Error`.
 | [`storage.list_active.tool_approval`](#storagelist_activetool_approval) | Client | `storage` | Yes | Lists the approvals and denials that are not consumed. A pending approval must not be expired, and a session-scoped one must belong to an active agent session. |
 | [`storage.list_active_by_principal.user_session`](#storagelist_active_by_principaluser_session) | Client | `storage` | Yes | Lists the sessions of a principal that do not require reauthentication. |
 | [`storage.list_active_services_by_principal.user_session`](#storagelist_active_services_by_principaluser_session) | Client | `storage` | Yes | Lists the services of the sessions of a principal that do not require reauthentication. |
-| [`storage.list_agents_by_principal_and_service.user_grant`](#storagelist_agents_by_principal_and_serviceuser_grant) | Client | `storage` | Yes | Lists the agents whose grants from a principal include a service, including expired grants. |
 | [`storage.list_by_permission_set.agent`](#storagelist_by_permission_setagent) | Client | `storage` | Yes | Lists the agents that declare a permission set, for the check before a permission set update. |
 | [`storage.list_by_principal.user_session`](#storagelist_by_principaluser_session) | Client | `storage` | Yes | Lists the sessions of a principal, including those that require reauthentication. |
 | [`storage.list_by_principal_and_agent.user_grant`](#storagelist_by_principal_and_agentuser_grant) | Client | `storage` | Yes | Lists the grants of a principal and agent pair, including expired ones. |
 | [`storage.list_expiring.user_session`](#storagelist_expiringuser_session) | Client | `storage` | Yes | Lists one page of sessions for the session sweep, whose access token expires by a threshold and whose refresh token the provider has not rejected. |
+| [`storage.list_including_expired_by_principal.user_grant`](#storagelist_including_expired_by_principaluser_grant) | Client | `storage` | Yes | Lists every grant of a principal, including expired ones, for session dependency warnings. |
 | [`storage.list_permanent.tool_approval`](#storagelist_permanenttool_approval) | Client | `storage` | Yes | Lists the permanent approvals and denials of a principal. |
 | [`storage.list_protected_resources.thirdparty_provider`](#storagelist_protected_resourcesthirdparty_provider) | Client | `storage` | Yes | Lists the protected resources of a third-party service, with the service version. |
 | [`storage.list_summaries_by_principal.user_session`](#storagelist_summaries_by_principaluser_session) | Client | `storage` | Yes | Lists the sessions of a principal without their tokens. |
@@ -616,19 +615,6 @@ Started in `internal/adapters/storage/postgres/signing_key_repo.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
-### storage.count_agents_by_principal_and_service.user_grant
-
-Counts the agents whose grants from a principal include a service, including expired grants.
-
-Started in `internal/adapters/storage/postgres/user_grants.go`.
-
-| Attribute | Values |
-|---|---|
-| `db.operation` | `CountAgentsByPrincipalAndServiceID` |
-| `db.system` | `postgresql` |
-| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
-| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
-
 ### storage.count_by_expiry.user_session
 
 Counts the sessions by service, access token expiry and refresh token usability for the session health gauge. It runs at each metric export, in a new trace.
@@ -1060,7 +1046,7 @@ Started in `internal/adapters/storage/postgres/signing_key_repo.go`.
 
 ### storage.delete.thirdparty_provider
 
-Deletes a third-party service that no agent service requirement and no active user grant references. Deleting a missing service succeeds.
+Deletes a third-party service that no agent service requirement and no capability references. Deleting a missing service succeeds.
 
 Started in `internal/adapters/storage/postgres/thirdparty_provider.go`.
 
@@ -1825,19 +1811,6 @@ Started in `internal/adapters/storage/postgres/user_session.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
-### storage.list_agents_by_principal_and_service.user_grant
-
-Lists the agents whose grants from a principal include a service, including expired grants.
-
-Started in `internal/adapters/storage/postgres/user_grants.go`.
-
-| Attribute | Values |
-|---|---|
-| `db.operation` | `ListByPrincipalAndServiceID` |
-| `db.system` | `postgresql` |
-| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
-| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
-
 ### storage.list_by_permission_set.agent
 
 Lists the agents that declare a permission set, for the check before a permission set update.
@@ -1886,6 +1859,19 @@ Started in `internal/adapters/storage/postgres/user_session.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `ListExpiringSessions` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.list_including_expired_by_principal.user_grant
+
+Lists every grant of a principal, including expired ones, for session dependency warnings.
+
+Started in `internal/adapters/storage/postgres/user_grants.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `ListIncludingExpiredByPrincipal` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |

@@ -92,7 +92,8 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			principal := id.Principal("grant-race-owner")
 			agentID, psID, serviceID := id.NewAgentID(), id.NewPermissionSetID(), id.NewServiceID()
 			require.NoError(t, agents.Create(ctx, &storage.Agent{
-				ID: agentID, DisplayName: "PRIVATE_AGENT_PROFILE_SENTINEL", Description: "PRIVATE_AGENT_PROFILE_SENTINEL",
+				ConsentGranularity: storage.ConsentGranularityServices,
+				ID:                 agentID, DisplayName: "PRIVATE_AGENT_PROFILE_SENTINEL", Description: "PRIVATE_AGENT_PROFILE_SENTINEL",
 				PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeMandatory}},
 			}))
 			capabilities := capabilitytest.New()
@@ -118,7 +119,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				}
 				request := &consent.GrantRequest{
 					Principal: principal, AgentID: agentID, ValidUntil: &validity,
-					GrantedPermissionSets: []consent.ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}},
+					GrantedPermissionSets: []consent.SetGrantRequest{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}},
 				}
 				go func() {
 					grant, _, err := svc.GrantConsent(ctx, request)
@@ -204,7 +205,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			// Once racing writes finish, the same persisted submission is a genuine no-op.
 			_, _, err = svc.GrantConsent(ctx, &consent.GrantRequest{
 				Principal: principal, AgentID: agentID, ValidUntil: stored.ValidUntil,
-				GrantedPermissionSets: []consent.ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}},
+				GrantedPermissionSets: []consent.SetGrantRequest{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}},
 			})
 			require.NoError(t, err)
 			records, err = logs.Records()
@@ -328,7 +329,8 @@ func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, capabi
 	agents := newInMemoryAgentRepo()
 	operatorAgent := &storage.Agent{
 		ID: grant.AgentID, DisplayName: "Travel Assistant", Description: "Internal Agent description",
-		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: entry.PermissionSetID, RequirementType: storage.RequirementTypeMandatory}},
+		ConsentGranularity: storage.ConsentGranularityServices,
+		PermissionSets:     []storage.AgentPermissionSetEntry{{PermissionSetID: entry.PermissionSetID, RequirementType: storage.RequirementTypeMandatory}},
 	}
 	require.NoError(t, agents.Create(ctx, operatorAgent))
 	psRepo := newAuditMutablePermissionSetRepo()

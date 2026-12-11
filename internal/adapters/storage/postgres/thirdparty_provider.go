@@ -359,15 +359,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context,
 	return nil
 }
 
-const activeProviderGrantReferenceQuery = `
-	SELECT EXISTS(
-		SELECT 1
-		FROM user_grants ug
-		JOIN user_grant_included_services ugis ON ugis.grant_id = ug.id
-		WHERE ugis.service_id = $1::uuid
-		  AND (ug.valid_until IS NULL OR ug.valid_until > NOW())
-	)
-`
+// providerCapabilityReferenceQuery finds a capability scoped to the service. A grant reaches a
+// service only through such a capability, and a capability an active grant holds cannot be
+// deleted, so this also protects every service a grant relies on.
+const providerCapabilityReferenceQuery = `SELECT EXISTS(SELECT 1 FROM capability_service_scopes WHERE service_id = $1::uuid)`
 
 func (r *PostgresThirdpartyOAuth2ProviderRepository) Delete(ctx context.Context, serviceID id.ServiceID) (err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.delete.thirdparty_provider", "DeleteThirdpartyOAuth2Provider")
@@ -402,12 +397,12 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Delete(ctx context.Context,
 	if referenced {
 		return storage.NewStorageError("DeleteThirdpartyOAuth2Provider", storage.ErrorKindConflict, nil, "cannot delete provider: agent service requirements reference it")
 	}
-	var grantReferenced bool
-	if err := tx.QueryRowContext(execCtx, activeProviderGrantReferenceQuery, serviceID.String()).Scan(&grantReferenced); err != nil {
-		return providerStorageError("DeleteThirdpartyOAuth2Provider", err, "failed to check active user grant references")
+	var capabilityReferenced bool
+	if err := tx.QueryRowContext(execCtx, providerCapabilityReferenceQuery, serviceID.String()).Scan(&capabilityReferenced); err != nil {
+		return providerStorageError("DeleteThirdpartyOAuth2Provider", err, "failed to check capability references")
 	}
-	if grantReferenced {
-		return storage.NewStorageError("DeleteThirdpartyOAuth2Provider", storage.ErrorKindConflict, nil, "cannot delete provider: active user grants reference it")
+	if capabilityReferenced {
+		return storage.NewStorageError("DeleteThirdpartyOAuth2Provider", storage.ErrorKindConflict, nil, "cannot delete provider: capabilities reference it")
 	}
 	if _, err := tx.ExecContext(execCtx, `DELETE FROM thirdparty_oauth2_services WHERE id = $1`, serviceID); err != nil {
 		return providerStorageError("DeleteThirdpartyOAuth2Provider", err, "cannot delete provider: it is still referenced")

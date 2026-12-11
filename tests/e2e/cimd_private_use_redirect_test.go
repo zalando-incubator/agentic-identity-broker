@@ -65,14 +65,15 @@ var _ = Describe("CIMD Private-Use Redirect URIs", func() {
 
 		now := time.Now()
 		agent = &storage.Agent{
-			ID:             id.NewAgentID(),
-			ClientURIs:     []string{clientURL},
-			RedirectURIs:   agentRedirectURIs,
-			DisplayName:    "GitHub Copilot",
-			Description:    "GitHub Copilot Desktop",
-			PermissionSets: fixtures.DefaultPermissionSets(),
-			CreatedAt:      now,
-			UpdatedAt:      now,
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientURIs:         []string{clientURL},
+			RedirectURIs:       agentRedirectURIs,
+			DisplayName:        "GitHub Copilot",
+			Description:        "GitHub Copilot Desktop",
+			PermissionSets:     fixtures.DefaultPermissionSets(),
+			CreatedAt:          now,
+			UpdatedAt:          now,
 		}
 		Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 

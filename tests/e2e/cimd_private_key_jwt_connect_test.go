@@ -97,13 +97,14 @@ var _ = Describe("CIMD private_key_jwt client authentication", func() {
 
 		now := time.Now()
 		agent = &storage.Agent{
-			ID:             id.NewAgentID(),
-			ClientURIs:     []string{clientURL},
-			DisplayName:    "Private Key JWT Baseline Agent",
-			Description:    "E2E baseline for unauthenticated CIMD clients",
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientURIs:         []string{clientURL},
+			DisplayName:        "Private Key JWT Baseline Agent",
+			Description:        "E2E baseline for unauthenticated CIMD clients",
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
 

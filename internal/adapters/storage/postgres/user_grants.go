@@ -536,30 +536,45 @@ func (r *UserGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 	ctx, endSpan := startStorageSpan(ctx, "storage.list.user_grants_by_principal", "ListByPrincipal")
 	defer func() { endSpan(err) }()
 
+	return r.listByPrincipal(ctx, "ListByPrincipal", `
+		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
+		FROM user_grants
+		WHERE principal = $1
+		  AND (valid_until IS NULL OR valid_until > NOW())
+		ORDER BY updated_at DESC
+	`, principal)
+}
+
+// ListIncludingExpiredByPrincipal retrieves every grant of a principal, expired ones included,
+// ordered by agent ID. Returns empty slice if the principal has no grant (not an error).
+func (r *UserGrantRepository) ListIncludingExpiredByPrincipal(ctx context.Context, principal id.Principal) (_ []storage.UserGrant, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.list_including_expired_by_principal.user_grant", "ListIncludingExpiredByPrincipal")
+	defer func() { endSpan(err) }()
+
+	return r.listByPrincipal(ctx, "ListIncludingExpiredByPrincipal", `
+		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
+		FROM user_grants
+		WHERE principal = $1
+		ORDER BY agent_id
+	`, principal)
+}
+
+func (r *UserGrantRepository) listByPrincipal(ctx context.Context, operation, query string, principal id.Principal) ([]storage.UserGrant, error) {
 	if r.adapter.db == nil {
 		return nil, storage.NewStorageError(
-			"ListByPrincipal",
+			operation,
 			storage.ErrorKindConnection,
 			nil,
 			"database not initialized",
 		)
 	}
 
-	// Create context with timeout
 	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 
-	query := `
-		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
-		FROM user_grants
-		WHERE principal = $1
-		  AND (valid_until IS NULL OR valid_until > NOW())
-		ORDER BY updated_at DESC
-	`
-
 	rows, err := r.adapter.db.QueryContext(ctxTimeout, query, principal)
 	if err != nil {
-		return nil, r.handlePostgresError("ListByPrincipal", err)
+		return nil, r.handlePostgresError(operation, err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -580,7 +595,7 @@ func (r *UserGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 		)
 		if err != nil {
 			return nil, storage.NewStorageError(
-				"ListByPrincipal",
+				operation,
 				storage.ErrorKindUnknown,
 				err,
 				"failed to scan grant row",
@@ -589,7 +604,7 @@ func (r *UserGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 
 		if err := json.Unmarshal(permissionSetsJSON, &grant.GrantedPermissionSets); err != nil {
 			return nil, storage.NewStorageError(
-				"ListByPrincipal",
+				operation,
 				storage.ErrorKindUnknown,
 				err,
 				"failed to parse granted permission sets",
@@ -601,7 +616,7 @@ func (r *UserGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 
 	if err := rows.Err(); err != nil {
 		return nil, storage.NewStorageError(
-			"ListByPrincipal",
+			operation,
 			storage.ErrorKindUnknown,
 			err,
 			"error iterating grant rows",
@@ -609,103 +624,6 @@ func (r *UserGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 	}
 
 	return grants, nil
-}
-
-// CountAgentsByPrincipalAndServiceID counts distinct agents for the exact principal
-// whose GrantedPermissionSets include the given service. Expired grants are included for session dependency warnings.
-func (r *UserGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (_ int, err error) {
-	ctx, endSpan := startStorageSpan(ctx, "storage.count_agents_by_principal_and_service.user_grant", "CountAgentsByPrincipalAndServiceID")
-	defer func() { endSpan(err) }()
-
-	if r.adapter.db == nil {
-		return 0, storage.NewStorageError(
-			"CountAgentsByPrincipalAndServiceID",
-			storage.ErrorKindConnection,
-			nil,
-			"database not initialized",
-		)
-	}
-
-	query := `
-		SELECT COUNT(DISTINCT ug.agent_id)
-		FROM user_grants ug
-		JOIN user_grant_included_services ugis ON ugis.grant_id = ug.id
-		WHERE ug.principal = $1
-		  AND ugis.service_id = $2
-	`
-
-	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
-	defer cancel()
-
-	var count int
-	err = r.adapter.db.QueryRowContext(ctxTimeout, query, principal, serviceID).Scan(&count)
-	if err != nil {
-		return 0, r.handlePostgresError("CountAgentsByPrincipalAndServiceID", err)
-	}
-
-	return count, nil
-}
-
-// ListByPrincipalAndServiceID returns distinct agent IDs for the exact principal
-// whose GrantedPermissionSets include the given service. Expired grants are included for session dependency warnings.
-func (r *UserGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (_ []id.AgentID, err error) {
-	ctx, endSpan := startStorageSpan(ctx, "storage.list_agents_by_principal_and_service.user_grant", "ListByPrincipalAndServiceID")
-	defer func() { endSpan(err) }()
-
-	if r.adapter.db == nil {
-		return nil, storage.NewStorageError(
-			"ListByPrincipalAndServiceID",
-			storage.ErrorKindConnection,
-			nil,
-			"database not initialized",
-		)
-	}
-
-	query := `
-		SELECT DISTINCT ug.agent_id
-		FROM user_grants ug
-		JOIN user_grant_included_services ugis ON ugis.grant_id = ug.id
-		WHERE ug.principal = $1
-		  AND ugis.service_id = $2
-		ORDER BY ug.agent_id
-	`
-
-	// Create context with timeout
-	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
-	defer cancel()
-
-	rows, err := r.adapter.db.QueryContext(ctxTimeout, query, principal, serviceID)
-	if err != nil {
-		return nil, r.handlePostgresError("ListByPrincipalAndServiceID", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	var agentIDs []id.AgentID
-
-	for rows.Next() {
-		var agentID id.AgentID
-		err := rows.Scan(&agentID)
-		if err != nil {
-			return nil, storage.NewStorageError(
-				"ListByPrincipalAndServiceID",
-				storage.ErrorKindUnknown,
-				err,
-				"failed to scan agent ID row",
-			)
-		}
-		agentIDs = append(agentIDs, agentID)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, storage.NewStorageError(
-			"ListByPrincipalAndServiceID",
-			storage.ErrorKindUnknown,
-			err,
-			"error iterating agent ID rows",
-		)
-	}
-
-	return agentIDs, nil
 }
 
 // CountGrantsReferencingPermissionSet counts user grants whose granted_permission_sets JSONB
@@ -844,7 +762,8 @@ func (r *UserGrantRepository) handlePostgresError(operation string, err error) e
 }
 
 // CountActiveGrantsReferencingCapability counts active user grants whose granted_permission_sets
-// hold the capability in any entry.
+// list the capability in an entry's explicit granted_capability_ids; see the port for why intent
+// entries are not counted.
 func (r *UserGrantRepository) CountActiveGrantsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (_ int, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.count_referencing_capability.user_grant", "CountActiveGrantsReferencingCapability")
 	defer func() { endSpan(err) }()

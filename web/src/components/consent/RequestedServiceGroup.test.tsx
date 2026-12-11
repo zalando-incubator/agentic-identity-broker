@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RequestedServiceGroup } from './RequestedServiceGroup';
+import { CapabilitySetCard } from './CapabilitySetCard';
 import type { RequestedServiceResult } from './requestedServiceGate';
 
 const result = (overrides: Partial<RequestedServiceResult> = {}): RequestedServiceResult => ({
@@ -103,5 +104,62 @@ describe('RequestedServiceGroup', () => {
     expect(screen.queryByTestId('requested-service-row')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByText('Turn on at least one of these permission sets to allow it.')).not.toBeInTheDocument();
+  });
+});
+
+describe('RequestedServiceGroup on the capability screen', () => {
+  it('asks for capabilities marked Asked for and states whether the request is allowed', () => {
+    renderGroup({ unit: 'capability', result: result({ login: 'usable', selection: 'none' }) });
+    const group = screen.getByRole('group', { name: 'Data Analysis Assistant is asking for GitHub Production' });
+    expect(within(group).getByText('Turn on at least one capability marked Asked for to allow it.')).toBeInTheDocument();
+    expect(within(group).getByTestId('requested-service-selection')).toHaveTextContent('Not allowed yet');
+    expect(group).not.toHaveTextContent(/permission set/i);
+  });
+
+  it.each([
+    ['incomplete', 'More capabilities needed'],
+    ['on', 'Allowed'],
+  ] as const)('labels a %s capability selection', (selection, label) => {
+    renderGroup({ unit: 'capability', result: result({ login: 'usable', selection }) });
+    expect(screen.getByTestId('requested-service-selection')).toHaveTextContent(label);
+  });
+
+  it('names the requested service in the heading while the nested row names none', () => {
+    renderGroup({
+      children: [
+        <CapabilitySetCard
+          key="read"
+          entry={{
+            permission_set: {
+              id: 'read',
+              name: 'Code Review',
+              description: 'Review code changes',
+              service_scopes: [{ service_id: 'gh', requirement_type: 'optional' }],
+            },
+            requirement_type: 'optional',
+            capabilities: [
+              {
+                id: 'read-code',
+                name: 'Read code',
+                description: 'See repositories',
+                read_only: true,
+                requirement_type: 'optional',
+                group: { id: 'repositories', name: 'Repositories' },
+                service_ids: ['gh'],
+              },
+            ],
+          }}
+          selected={['read-code']}
+          onChange={vi.fn()}
+          onToggle={vi.fn()}
+        />,
+      ],
+    });
+    expect(
+      screen.getByRole('heading', { name: 'Data Analysis Assistant is asking for GitHub Production' }),
+    ).toBeInTheDocument();
+    const [row] = screen.getAllByTestId('requested-service-row');
+    expect(row).not.toHaveTextContent('GitHub Production');
+    expect(within(row).getByRole('switch', { name: 'Toggle Code Review' })).toBeChecked();
   });
 });

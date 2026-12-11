@@ -33,8 +33,8 @@ func TestResolveAgentIDByClientID_AmbiguousClientID(t *testing.T) {
 		PermissionSetID: id.NewPermissionSetID(),
 		RequirementType: storage.RequirementTypeMandatory,
 	}}
-	agent1 := &storage.Agent{ID: id.NewAgentID(), ClientID: ptr.To(shared), DisplayName: "A1", Description: "d"}
-	agent2 := &storage.Agent{ID: id.NewAgentID(), ClientID: ptr.To(shared), DisplayName: "A2", Description: "d"}
+	agent1 := &storage.Agent{ID: id.NewAgentID(), ClientID: ptr.To(shared), DisplayName: "A1", Description: "d", ConsentGranularity: storage.ConsentGranularityServices}
+	agent2 := &storage.Agent{ID: id.NewAgentID(), ClientID: ptr.To(shared), DisplayName: "A2", Description: "d", ConsentGranularity: storage.ConsentGranularityServices}
 	agent1.PermissionSets = permissionSets
 	agent2.PermissionSets = permissionSets
 	require.NoError(t, repo.Create(ctx, agent1))
@@ -59,7 +59,7 @@ func TestResolveAgentIDByClientID_UnambiguousClientID(t *testing.T) {
 	}}
 
 	agentID := id.NewAgentID()
-	agent := &storage.Agent{ID: agentID, ClientID: ptr.To(id.ClientID("unique-client")), DisplayName: "A", Description: "d"}
+	agent := &storage.Agent{ID: agentID, ClientID: ptr.To(id.ClientID("unique-client")), DisplayName: "A", Description: "d", ConsentGranularity: storage.ConsentGranularityServices}
 	agent.PermissionSets = permissionSets
 	require.NoError(t, repo.Create(ctx, agent))
 

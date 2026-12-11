@@ -30,11 +30,29 @@ import { RevokeGrantButton } from '@components/consent/RevokeGrantButton';
 import { CIMDSection } from '@components/consent/CIMDSection';
 import { GrantValidityControl } from '@components/consent/GrantValidityControl';
 import { PermissionSetsList } from '@components/consent/PermissionSetsList';
-import { evaluateRequestedServices } from '@components/consent/requestedServiceGate';
+import { CapabilitySetsList } from '@components/consent/CapabilitySetsList';
+import {
+  capabilityGrantRequest,
+  capabilitySelectionErrors,
+  initialCapabilitySelection,
+  initialReadOnlyMode,
+  normalizeCapabilitySelection,
+  servicesToConnect,
+  type CapabilitySelections,
+} from '@components/consent/capabilitySelection';
+import {
+  evaluateRequestedServices,
+  evaluateRequestedServicesByCapability,
+} from '@components/consent/requestedServiceGate';
+import { startServiceLogin, type PreservedSelection } from '@components/consent/serviceLogin';
 import { useAgentGrants, useToggleGrant, useUpdateValidity } from '@hooks';
-import { loadConsentState, saveConsentSelections } from '@services/storage/session';
-import { validateGrantRequest, isSafeRedirectUrl } from '../utils/validation';
-import type { ThirdpartyService } from '../types/consent';
+import { loadConsentState } from '@services/storage/session';
+import {
+  validateExpirationDate,
+  validateGrantRequest,
+  isSafeRedirectUrl,
+} from '../utils/validation';
+import type { GrantedPermissionSetsRequest, ThirdpartyService } from '../types/consent';
 import { scrollToError } from '../utils/scrollToError';
 
 /**
@@ -62,6 +80,8 @@ export function AgentGrantDetailPage() {
   const activeCallbackState =
     returnURL?.pathname === location.pathname ? callbackState : undefined;
   const restoredSelections = activeCallbackState?.selections;
+  const restoredCapabilitySelections = activeCallbackState?.capabilitySelections;
+  const restoredCapabilityReadOnly = activeCallbackState?.capabilityReadOnly;
   const sessionToken =
     (activeCallbackState
       ? returnURL?.searchParams.get('session_token')
@@ -101,6 +121,10 @@ export function AgentGrantDetailPage() {
     sessionExpired,
     refetch,
   } = useAgentGrants(resolvedAgentId, agentGrantOptions);
+
+  // The Consent Granularity selects the screen only (FR-016); agents without it keep the per-service screen.
+  const isCapabilityScreen = agent?.consent_granularity === 'capabilities';
+  const permissionSets = useMemo(() => agent?.permission_sets ?? [], [agent]);
 
   // A requested service the agent reaches only through permission sets has no requirement
   // entry. Its coverage carries the name and icon, so consent can name it and offer its Login.
@@ -154,6 +178,8 @@ export function AgentGrantDetailPage() {
   const [retainedSelection, setRetainedSelection] = useState<{
     agentId: string | undefined;
     selection: Record<string, string[]>;
+    capabilities: boolean;
+    readOnly?: boolean;
   } | null>(null);
   // The end date when a requested-service retry starts. Reloading replaces the grant the validity
   // controls initialize from, so the unsaved date is applied again after each reload.
@@ -161,10 +187,48 @@ export function AgentGrantDetailPage() {
     agentId: string | undefined;
     state: typeof validityState;
   } | null>(null);
+  // The live capability selection, kept per agent so that another agent's selection never applies.
+  const [capabilityState, setCapabilityState] = useState<{
+    agentId: string;
+    selection: CapabilitySelections;
+    readOnly: boolean;
+  } | null>(null);
+  const capabilitySelectionReported = capabilityState?.agentId === resolvedAgentId;
+  const retainedCapabilities =
+    retainedSelection?.agentId === resolvedAgentId && retainedSelection.capabilities
+      ? retainedSelection
+      : undefined;
+  // A selection kept across a login can predate a change to the offer, so it is fitted to it.
+  const initialCapabilities = useMemo(
+    () =>
+      retainedCapabilities?.selection ??
+      (restoredCapabilitySelections
+        ? normalizeCapabilitySelection(permissionSets, restoredCapabilitySelections)
+        : undefined) ??
+      initialCapabilitySelection(
+        permissionSets,
+        grants ? (grants.capability_selections ?? {}) : null,
+      ),
+    [retainedCapabilities, restoredCapabilitySelections, permissionSets, grants],
+  );
+  const initialReadOnly =
+    retainedCapabilities?.readOnly ??
+    (restoredCapabilitySelections ? restoredCapabilityReadOnly : undefined) ??
+    initialReadOnlyMode(initialCapabilities, grants?.capability_selections);
+  const liveCapabilitySelection =
+    capabilitySelectionReported && capabilityState ? capabilityState.selection : initialCapabilities;
+  const liveReadOnly =
+    capabilitySelectionReported && capabilityState ? capabilityState.readOnly : initialReadOnly;
+
   const handleRequestedServiceRetry = useCallback(async () => {
     setRetryingAgentId(resolvedAgentId);
-    if (selectionReported) {
-      setRetainedSelection({ agentId: resolvedAgentId, selection: perPsIncludedServiceIds });
+    if (isCapabilityScreen ? capabilitySelectionReported : selectionReported) {
+      setRetainedSelection({
+        agentId: resolvedAgentId,
+        selection: isCapabilityScreen ? liveCapabilitySelection : perPsIncludedServiceIds,
+        capabilities: isCapabilityScreen,
+        readOnly: isCapabilityScreen ? liveReadOnly : undefined,
+      });
     }
     setRetainedValidity({ agentId: resolvedAgentId, state: validityState });
     try {
@@ -172,7 +236,17 @@ export function AgentGrantDetailPage() {
     } finally {
       setRetryingAgentId(null);
     }
-  }, [refetch, resolvedAgentId, selectionReported, perPsIncludedServiceIds, validityState]);
+  }, [
+    refetch,
+    resolvedAgentId,
+    isCapabilityScreen,
+    capabilitySelectionReported,
+    liveCapabilitySelection,
+    liveReadOnly,
+    selectionReported,
+    perPsIncludedServiceIds,
+    validityState,
+  ]);
 
   useEffect(() => {
     if (retainedValidity?.agentId === resolvedAgentId) {
@@ -194,21 +268,32 @@ export function AgentGrantDetailPage() {
   };
 
   // Validate form
-  const validateForm = (grantedPS: Record<string, string[]>): boolean => {
+  const validateForm = (grantedPS: GrantedPermissionSetsRequest): boolean => {
     const errors: string[] = [];
 
-    // Require at least one PS for agents that declare permission sets (FR-014).
-    // An empty granted_permission_sets list is never valid for PS-using agents,
-    // even when all PSes are optional.
-    const requireAtLeastOneService = (agent?.permission_sets?.length ?? 0) > 0;
+    if (isCapabilityScreen) {
+      errors.push(
+        ...capabilitySelectionErrors(permissionSets, liveCapabilitySelection, mandatoryServiceNames),
+      );
+      const validUntil = getValidUntil();
+      const dateError = validUntil ? validateExpirationDate(new Date(validUntil)) : null;
+      if (dateError) {
+        errors.push(dateError);
+      }
+    } else {
+      // Require at least one PS for agents that declare permission sets (FR-014).
+      // An empty granted_permission_sets list is never valid for PS-using agents,
+      // even when all PSes are optional.
+      const requireAtLeastOneService = (agent?.permission_sets?.length ?? 0) > 0;
 
-    // Validate grant request
-    const grantErrors = validateGrantRequest({
-      grantedPermissionSets: grantedPS,
-      validUntil: getValidUntil(),
-      requireAtLeastOneService,
-    });
-    errors.push(...grantErrors);
+      // Validate grant request
+      const grantErrors = validateGrantRequest({
+        grantedPermissionSets: grantedPS as Record<string, string[]>,
+        validUntil: getValidUntil(),
+        requireAtLeastOneService,
+      });
+      errors.push(...grantErrors);
+    }
 
     // Validate validity
     const validityError = validateValidity();
@@ -230,7 +315,18 @@ export function AgentGrantDetailPage() {
 
   // Build structured granted_permission_sets from current selection.
   // Uses perPsIncludedServiceIds from PermissionSetsList for per-service inclusion (FR-011).
-  const buildGrantedPermissionSets = (): Record<string, string[]> => {
+  const buildGrantedPermissionSets = (): GrantedPermissionSetsRequest => {
+    // The capability screen posts Read-only or Full intent for a set at that preset and
+    // explicit IDs otherwise (FR-004).
+    if (isCapabilityScreen) {
+      return capabilityGrantRequest(
+        permissionSets,
+        liveCapabilitySelection,
+        grants?.capability_selections,
+        liveReadOnly,
+      );
+    }
+
     // perPsIncludedServiceIds is populated by PermissionSetsList on mount (including initial
     // grant hydration), so it is the single authoritative source for submission.
     if (selectionReported) {
@@ -306,51 +402,32 @@ export function AgentGrantDetailPage() {
 
   const handleServiceLogin = useCallback(
     (serviceId: string) => {
-      const currentUrl = new URL(window.location.href);
-      currentUrl.searchParams.delete('consent_state');
-      currentUrl.searchParams.delete('consent_state_id');
-      currentUrl.searchParams.delete('success');
-      currentUrl.searchParams.delete('service_id');
-      const redirectURI = `${currentUrl.origin}${currentUrl.pathname}`;
-
-      const hasSelections = selectionReported;
-      if (!hasSelections && !currentUrl.search && !currentUrl.hash) {
-        window.location.href = `/api/third-party/${serviceId}/oauth2/authorize?redirect_uri=${encodeURIComponent(redirectURI)}`;
-        return;
+      let preserved: PreservedSelection | undefined;
+      if (isCapabilityScreen) {
+        preserved = capabilitySelectionReported
+          ? { capabilitySelections: liveCapabilitySelection, capabilityReadOnly: liveReadOnly }
+          : undefined;
+      } else {
+        preserved = selectionReported ? { selections: perPsIncludedServiceIds } : undefined;
       }
-
-      const stateID = saveConsentSelections(
-        hasSelections ? perPsIncludedServiceIds : undefined,
-        serviceId,
-        currentUrl.toString(),
-      );
-      if (!stateID) {
+      if (!startServiceLogin(serviceId, preserved)) {
         showToast(
-          hasSelections
+          preserved
             ? 'Unable to preserve selections. Please try again.'
             : 'Unable to preserve the return page. Please try again.',
           'error',
         );
-        return;
       }
-
-      const form = document.createElement('form');
-      form.method = 'post';
-      form.action = `/api/third-party/${serviceId}/oauth2/authorize`;
-      form.style.display = 'none';
-      for (const [name, value] of Object.entries({
-        redirect_uri: redirectURI,
-        consent_state_id: stateID,
-      })) {
-        const input = document.createElement('input');
-        input.name = name;
-        input.value = value;
-        form.appendChild(input);
-      }
-      document.body.appendChild(form);
-      form.submit();
     },
-    [perPsIncludedServiceIds, selectionReported, showToast],
+    [
+      isCapabilityScreen,
+      capabilitySelectionReported,
+      liveCapabilitySelection,
+      liveReadOnly,
+      perPsIncludedServiceIds,
+      selectionReported,
+      showToast,
+    ],
   );
 
   // Handle full grant deletion (Revoke All Access button)
@@ -373,6 +450,11 @@ export function AgentGrantDetailPage() {
   const dynamicServiceIds = useMemo((): Set<string> | null => {
     if (!agent?.permission_sets || agent.permission_sets.length === 0) {
       return null; // No PS filtering — show all services
+    }
+
+    // Capability screen: exactly the services of the selected capabilities (FR-006)
+    if (isCapabilityScreen) {
+      return new Set(servicesToConnect(agent.permission_sets, liveCapabilitySelection));
     }
 
     // Use perPsIncludedServiceIds as the authoritative source when available (FR-009, FR-010)
@@ -401,7 +483,7 @@ export function AgentGrantDetailPage() {
         });
       });
     return serviceIds;
-  }, [agent, perPsIncludedServiceIds, selectionReported]);
+  }, [agent, isCapabilityScreen, liveCapabilitySelection, perPsIncludedServiceIds, selectionReported]);
 
   // Compute effective requirement types for service connections badges.
   // A service is effectively mandatory if SR.requirement_type=mandatory OR any currently-active PS
@@ -410,6 +492,16 @@ export function AgentGrantDetailPage() {
     const result = new Map<string, 'mandatory' | 'optional'>();
     for (const service of services) {
       result.set(service.serviceId, service.requirementType ?? 'optional');
+    }
+    if (isCapabilityScreen) {
+      for (const entry of permissionSets) {
+        if (entry.requirement_type !== 'mandatory') continue;
+        for (const capability of entry.capabilities ?? []) {
+          if (capability.requirement_type !== 'mandatory') continue;
+          capability.service_ids.forEach((id) => result.set(id, 'mandatory'));
+        }
+      }
+      return result;
     }
     // Use perPsIncludedServiceIds as authoritative source; fall back to mandatory PS IDs
     // before PermissionSetsList has mounted and emitted.
@@ -431,7 +523,7 @@ export function AgentGrantDetailPage() {
       }
     }
     return result;
-  }, [services, agent, perPsIncludedServiceIds, selectionReported]);
+  }, [services, agent, isCapabilityScreen, permissionSets, perPsIncludedServiceIds, selectionReported]);
 
   // FR-020: Approve button disabled until all displayed dynamic services have active sessions
   const isApproveDisabled = useMemo(() => {
@@ -467,16 +559,40 @@ export function AgentGrantDetailPage() {
     }
     return names;
   }, [services]);
+  // Services the agent's requirements make mandatory: a set that can supply one must keep it.
+  const mandatoryServiceNames = useMemo(() => {
+    const names: Record<string, string> = {};
+    for (const service of services) {
+      if (service.kind === 'requirement' && service.requirementType === 'mandatory') {
+        names[service.serviceId] = service.serviceName;
+      }
+    }
+    return names;
+  }, [services]);
   const requestedResults = useMemo(
     () =>
-      evaluateRequestedServices(
-        requestedCoverage,
-        selectionReported
-          ? perPsIncludedServiceIds
-          : (grants?.granted_permission_sets ?? {}),
-        serviceNames,
-      ),
-    [requestedCoverage, perPsIncludedServiceIds, selectionReported, grants, serviceNames],
+      isCapabilityScreen
+        ? evaluateRequestedServicesByCapability(
+            requestedCoverage,
+            liveCapabilitySelection,
+            serviceNames,
+          )
+        : evaluateRequestedServices(
+            requestedCoverage,
+            selectionReported
+              ? perPsIncludedServiceIds
+              : (grants?.granted_permission_sets ?? {}),
+            serviceNames,
+          ),
+    [
+      isCapabilityScreen,
+      requestedCoverage,
+      liveCapabilitySelection,
+      perPsIncludedServiceIds,
+      selectionReported,
+      grants,
+      serviceNames,
+    ],
   );
   const requestedServices = useMemo(
     () =>
@@ -484,6 +600,12 @@ export function AgentGrantDetailPage() {
         result: requestedResults[index],
         coveringPermissionSetIds: service.covering_permission_sets.map(
           (candidate) => candidate.permission_set_id,
+        ),
+        coveringCapabilityIds: Object.fromEntries(
+          service.covering_permission_sets.map((candidate) => [
+            candidate.permission_set_id,
+            (candidate.covering_capabilities ?? []).map((capability) => capability.capability_id),
+          ]),
         ),
       })),
     [requestedCoverage, requestedResults],
@@ -810,7 +932,27 @@ export function AgentGrantDetailPage() {
           </div>
 
           {/* Permission Sets section, with requested services grouping their covering sets */}
-          {((agent?.permission_sets?.length ?? 0) > 0 || requestedServices.length > 0) && (
+          {isCapabilityScreen &&
+            (permissionSets.length > 0 || requestedServices.length > 0) && (
+              <CapabilitySetsList
+                permissionSets={permissionSets}
+                initialSelection={initialCapabilities}
+                initialReadOnly={initialReadOnly}
+                agentName={agent.displayName}
+                requestedServices={requestedServices}
+                onRequestedServiceRetry={() => void handleRequestedServiceRetry()}
+                onSelectionChange={(selection, readOnly) => {
+                  setCapabilityState({ agentId: resolvedAgentId, selection, readOnly });
+                  setRetainedSelection((retained) =>
+                    retained?.agentId === resolvedAgentId && retained.capabilities
+                      ? { agentId: resolvedAgentId, selection, capabilities: true, readOnly }
+                      : retained,
+                  );
+                }}
+              />
+            )}
+          {!isCapabilityScreen &&
+            ((agent?.permission_sets?.length ?? 0) > 0 || requestedServices.length > 0) && (
             <PermissionSetsList
               permissionSets={agent.permission_sets ?? []}
               availableServices={services.map((s) => ({
@@ -823,8 +965,8 @@ export function AgentGrantDetailPage() {
               }))}
               serviceRequirements={agent.service_requirements}
               initialGrantedPermissionSets={
-                (retainedSelection?.agentId === resolvedAgentId
-                  ? retainedSelection?.selection
+                (retainedSelection?.agentId === resolvedAgentId && !retainedSelection.capabilities
+                  ? retainedSelection.selection
                   : undefined) ??
                 restoredSelections ??
                 grants?.granted_permission_sets ??
@@ -837,8 +979,8 @@ export function AgentGrantDetailPage() {
                 setPerPsIncludedServiceIds(perPsIncluded);
                 setSelectionReported(true);
                 setRetainedSelection((retained) =>
-                  retained?.agentId === resolvedAgentId
-                    ? { agentId: resolvedAgentId, selection: perPsIncluded }
+                  retained?.agentId === resolvedAgentId && !retained.capabilities
+                    ? { agentId: resolvedAgentId, selection: perPsIncluded, capabilities: false }
                     : retained,
                 );
               }}

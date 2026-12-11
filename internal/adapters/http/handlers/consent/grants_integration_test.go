@@ -94,10 +94,11 @@ func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
 
 	// Create agent
 	agent := &storage.Agent{
-		ID:          testAgentID,
-		ClientID:    ptr.To(id.ClientID("client-test")),
-		DisplayName: "Test Agent",
-		Description: "Integration test agent",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 testAgentID,
+		ClientID:           ptr.To(id.ClientID("client-test")),
+		DisplayName:        "Test Agent",
+		Description:        "Integration test agent",
 		PermissionSets: []storage.AgentPermissionSetEntry{
 			{PermissionSetID: permissionSetID1, RequirementType: storage.RequirementTypeOptional},
 			{PermissionSetID: permissionSetID2, RequirementType: storage.RequirementTypeOptional},
@@ -165,7 +166,7 @@ func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
 		psID := permissionSetID1
 		reqBody := GrantRequest{
 			ValidUntil:            &futureTime,
-			GrantedPermissionSets: map[string][]string{psID.String(): {githubServiceID.String()}},
+			GrantedPermissionSets: serviceSelections(map[string][]string{psID.String(): {githubServiceID.String()}}),
 		}
 
 		jsonBody, _ := json.Marshal(reqBody)
@@ -203,7 +204,7 @@ func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
 		futureTime := time.Now().Add(60 * 24 * time.Hour) // 60 days
 		reqBody := GrantRequest{
 			ValidUntil:            &futureTime,
-			GrantedPermissionSets: map[string][]string{permissionSetID1.String(): {githubServiceID.String()}, permissionSetID2.String(): {googleServiceID.String()}},
+			GrantedPermissionSets: serviceSelections(map[string][]string{permissionSetID1.String(): {githubServiceID.String()}, permissionSetID2.String(): {googleServiceID.String()}}),
 		}
 
 		jsonBody, _ := json.Marshal(reqBody)
@@ -240,11 +241,11 @@ func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
 
 		reqBody := GrantRequest{
 			ValidUntil: before.ValidUntil,
-			GrantedPermissionSets: map[string][]string{
+			GrantedPermissionSets: serviceSelections(map[string][]string{
 				permissionSetID1.String():        {githubServiceID.String()},
 				permissionSetID2.String():        {googleServiceID.String()},
 				id.NewPermissionSetID().String(): {githubServiceID.String()},
-			},
+			}),
 		}
 		jsonBody, err := json.Marshal(reqBody)
 		require.NoError(t, err)
@@ -328,10 +329,11 @@ func TestGrantsIntegration_SessionToken_CreateGrantWithRedirect(t *testing.T) {
 	originalURL := "https://agent.example.com/authorize?response_type=code"
 
 	agent := &storage.Agent{
-		ID:          agentID,
-		ClientID:    ptr.To(id.ClientID("client-test")),
-		DisplayName: "Test Agent",
-		Description: "Integration test agent",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 agentID,
+		ClientID:           ptr.To(id.ClientID("client-test")),
+		DisplayName:        "Test Agent",
+		Description:        "Integration test agent",
 		PermissionSets: []storage.AgentPermissionSetEntry{{
 			PermissionSetID: permissionSetID,
 			RequirementType: storage.RequirementTypeOptional,
@@ -370,7 +372,7 @@ func TestGrantsIntegration_SessionToken_CreateGrantWithRedirect(t *testing.T) {
 
 	reqBody := GrantRequest{
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: map[string][]string{permissionSetID.String(): {serviceID.String()}},
+		GrantedPermissionSets: serviceSelections(map[string][]string{permissionSetID.String(): {serviceID.String()}}),
 	}
 	jsonBody, marshalErr := json.Marshal(reqBody)
 	require.NoError(t, marshalErr)
@@ -414,10 +416,11 @@ func TestGrantsIntegration_OptionalOnlyAgent(t *testing.T) {
 	permissionSetID := id.NewPermissionSetID()
 
 	optionalAgent := &storage.Agent{
-		ID:          optionalAgentID,
-		ClientID:    ptr.To(id.ClientID("client-optional")),
-		DisplayName: "Optional-Only Agent",
-		Description: "Agent with only optional service requirements",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 optionalAgentID,
+		ClientID:           ptr.To(id.ClientID("client-optional")),
+		DisplayName:        "Optional-Only Agent",
+		Description:        "Agent with only optional service requirements",
 		ServiceRequirements: []storage.ServiceRequirement{
 			{
 				ServiceID:       optionalServiceID,
@@ -459,7 +462,7 @@ func TestGrantsIntegration_OptionalOnlyAgent(t *testing.T) {
 
 	t.Run("approve_optional_service", func(t *testing.T) {
 		reqBody := GrantRequest{
-			GrantedPermissionSets: map[string][]string{permissionSetID.String(): {optionalServiceID.String()}},
+			GrantedPermissionSets: serviceSelections(map[string][]string{permissionSetID.String(): {optionalServiceID.String()}}),
 		}
 
 		jsonBody, _ := json.Marshal(reqBody)
@@ -485,7 +488,7 @@ func TestGrantsIntegration_OptionalOnlyAgent(t *testing.T) {
 	// redirect_uri without session_token must be ignored — no redirect_url in response (SR-004, ADR 016).
 	t.Run("redirect_uri_without_session_token_is_ignored", func(t *testing.T) {
 		reqBody := GrantRequest{
-			GrantedPermissionSets: map[string][]string{permissionSetID.String(): {optionalServiceID.String()}},
+			GrantedPermissionSets: serviceSelections(map[string][]string{permissionSetID.String(): {optionalServiceID.String()}}),
 		}
 
 		jsonBody, _ := json.Marshal(reqBody)
@@ -523,10 +526,11 @@ func TestGrantsIntegration_Validation(t *testing.T) {
 
 	// Create agent
 	agent := &storage.Agent{
-		ID:          testAgentID,
-		ClientID:    ptr.To(id.ClientID("client-validate")),
-		DisplayName: "Validation Test Agent",
-		Description: "Test validation",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 testAgentID,
+		ClientID:           ptr.To(id.ClientID("client-validate")),
+		DisplayName:        "Validation Test Agent",
+		Description:        "Test validation",
 		PermissionSets: []storage.AgentPermissionSetEntry{{
 			PermissionSetID: permissionSetID,
 			RequirementType: storage.RequirementTypeOptional,
@@ -574,7 +578,7 @@ func TestGrantsIntegration_Validation(t *testing.T) {
 			name:    "invalid_permission_set_id",
 			agentID: testAgentID.String(),
 			reqBody: GrantRequest{
-				GrantedPermissionSets: map[string][]string{"not-a-valid-uuid": {id.NewServiceID().String()}},
+				GrantedPermissionSets: serviceSelections(map[string][]string{"not-a-valid-uuid": {id.NewServiceID().String()}}),
 			},
 			expectedStatus: http.StatusBadRequest,
 			expectedError:  "invalid request",
@@ -583,7 +587,7 @@ func TestGrantsIntegration_Validation(t *testing.T) {
 			name:    "nonexistent_agent",
 			agentID: id.NewAgentID().String(),
 			reqBody: GrantRequest{
-				GrantedPermissionSets: map[string][]string{id.NewPermissionSetID().String(): {service.ID.String()}},
+				GrantedPermissionSets: serviceSelections(map[string][]string{id.NewPermissionSetID().String(): {service.ID.String()}}),
 			},
 			expectedStatus: http.StatusNotFound,
 			expectedError:  "agent not found",
@@ -592,7 +596,7 @@ func TestGrantsIntegration_Validation(t *testing.T) {
 			name:    "valid_request",
 			agentID: testAgentID.String(),
 			reqBody: GrantRequest{
-				GrantedPermissionSets: map[string][]string{permissionSetID.String(): {service.ID.String()}},
+				GrantedPermissionSets: serviceSelections(map[string][]string{permissionSetID.String(): {service.ID.String()}}),
 			},
 			expectedStatus: http.StatusCreated,
 			expectedError:  "",
@@ -638,10 +642,11 @@ func TestGrantsIntegration_FR020_UnconnectedServices(t *testing.T) {
 	agentID := id.NewAgentID()
 	permissionSetID := id.NewPermissionSetID()
 	agent := &storage.Agent{
-		ID:          agentID,
-		ClientID:    ptr.To(id.ClientID("client-fr020")),
-		DisplayName: "FR-020 Test Agent",
-		Description: "Agent for FR-020 unconnected services test",
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 agentID,
+		ClientID:           ptr.To(id.ClientID("client-fr020")),
+		DisplayName:        "FR-020 Test Agent",
+		Description:        "Agent for FR-020 unconnected services test",
 		PermissionSets: []storage.AgentPermissionSetEntry{{
 			PermissionSetID: permissionSetID,
 			RequirementType: storage.RequirementTypeOptional,
@@ -658,7 +663,7 @@ func TestGrantsIntegration_FR020_UnconnectedServices(t *testing.T) {
 	t.Run("returns_400_when_included_service_has_no_active_session", func(t *testing.T) {
 		psID := permissionSetID
 		reqBody := GrantRequest{
-			GrantedPermissionSets: map[string][]string{psID.String(): {unconnectedServiceID.String()}},
+			GrantedPermissionSets: serviceSelections(map[string][]string{psID.String(): {unconnectedServiceID.String()}}),
 		}
 		jsonBody, _ := json.Marshal(reqBody)
 		req := httptest.NewRequest("POST", "/api/consent/agent/"+agentID.String()+"/grants", bytes.NewBuffer(jsonBody))
