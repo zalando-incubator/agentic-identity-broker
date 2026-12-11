@@ -1355,8 +1355,8 @@ grants without broadening any grant
 **Admin API 4.1.0 (issue #730)** is additive. Capability groups and each of their capabilities
 gain the optional `metadata` member. A group `POST` or `PUT` replaces every metadata value in
 full, a capability's rejection message starts with `capabilities[<index>]: `, and a
-capability-group body is at most 2 MiB. Capability metadata has no runtime effect and never
-appears in permission-set entries or the End-User API. Migration `058` adds the columns
+capability-group body keeps the 512 KiB limit of the other metadata writes. Capability metadata
+has no runtime effect and never appears in permission-set entries or the End-User API. Migration `058` adds the columns
 ([20261211-142229-capability-object-metadata](adrs/20261211-142229-capability-object-metadata.md)).
 
 ## 6. Deployment & Infrastructure
@@ -1485,7 +1485,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261208-173703-agent-label-opa-impersonation.md](adrs/20261208-173703-agent-label-opa-impersonation.md) | Accepted | Current target Agent labels in OPA impersonation input; annotations and authorization CEL unchanged. Partly supersedes `20261204-153127-agent-label-token-claims`, `20261127-130441-object-labels-annotations`, and `20261121-061324-opa-impersonation-authorization` |
 | [20261121-061324-opa-impersonation-authorization.md](adrs/20261121-061324-opa-impersonation-authorization.md) | Accepted | OPA selectable per impersonation rule in one shared engine with broker-admitted revisions. Partly supersedes ADRs 009, 031, 034, and 045 for OPA rules only |
 | [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md) | Accepted, partly superseded | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. The PostgreSQL container for Go tests is superseded by [20261210-160625-embedded-postgres-test-servers](adrs/20261210-160625-embedded-postgres-test-servers.md). |
-| [20261211-142229-capability-object-metadata.md](adrs/20261211-142229-capability-object-metadata.md) | Accepted | Labels and annotations on Capability Groups and Capabilities: per-capability strict decoding with indexed fixed messages, full replacement on group `POST` and `PUT`, 2 MiB group body, migration `058`, Admin API `4.1.0`, no runtime effect. Extends `20261127-130441-object-labels-annotations`; partly supersedes `20261127-190555-capability-model` |
+| [20261211-142229-capability-object-metadata.md](adrs/20261211-142229-capability-object-metadata.md) | Accepted | Labels and annotations on Capability Groups and Capabilities: per-capability strict decoding with indexed fixed messages, full replacement on group `POST` and `PUT`, shared 512 KiB body limit, migration `058`, Admin API `4.1.0`, no runtime effect. Extends `20261127-130441-object-labels-annotations`; partly supersedes `20261127-190555-capability-model` |
 | [20261210-160625-embedded-postgres-test-servers](adrs/20261210-160625-embedded-postgres-test-servers.md) | Accepted | Go tests start embedded PostgreSQL 17 from a prefetched local cache, without Docker, and fail when it cannot start. Partly supersedes `20261204-150000-postgres-only-storage` §4. |
 
 ## 11. Project Identification

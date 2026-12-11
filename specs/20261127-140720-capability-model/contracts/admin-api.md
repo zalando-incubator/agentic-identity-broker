@@ -171,7 +171,7 @@ AgentPermissionSetEntry:
   { "error": "validation failed", "message": "capabilities[1]: metadata.labels contains an invalid key" }
   ```
 
-- Body limit: a capability-group request body is at most 2 MiB (was 512 KiB). A larger body is `400 invalid request body`.
+- Body limit: a capability-group request body stays at most 512 KiB, the limit of Agent and Service Account writes. A larger body is `400 invalid request body`.
 - Responses omit `metadata` when both maps are empty and omit an empty map, as for the other resources. Permission-set capability entries, canonical references and End-User API responses do not carry capability metadata.
 
 ## Unchanged

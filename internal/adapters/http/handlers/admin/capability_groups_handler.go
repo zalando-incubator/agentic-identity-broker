@@ -225,14 +225,10 @@ func (h *CapabilityGroupsHandler) Delete(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// maxCapabilityGroupWriteBody bounds a group write. Every capability carries its own metadata, so
-// a group needs more room than the single-object 512 KiB cap.
-const maxCapabilityGroupWriteBody = 2 << 20
-
 var errCapabilitiesNotArray = errors.New("capabilities must be an array of objects")
 
 func (h *CapabilityGroupsHandler) decode(w http.ResponseWriter, r *http.Request) (*CapabilityGroupRequest, bool) {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCapabilityGroupWriteBody))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAgentWriteBody))
 	if err != nil {
 		h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request body", "request body exceeds limit or cannot be read")
 		return nil, false

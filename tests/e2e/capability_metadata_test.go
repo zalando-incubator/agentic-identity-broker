@@ -2,10 +2,12 @@ package e2e_test
 
 import (
 	"net/http"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 )
 
@@ -117,5 +119,27 @@ var _ = Describe("Capability Group and Capability Metadata", func() {
 				Expect(string(resp.Body)).NotTo(ContainSubstring(sentinel), "%s carries no capability metadata", name)
 			}
 		}
+	})
+
+	// Spec: US4.3 — specs/20261127-140720-capability-model/spec.md (User Story 4, Scenario US4.3)
+	It("audits capability group writes without metadata keys or values in any log, span or metric", func() {
+		broker := newClonedMetadataBroker()
+		suffix := id.NewCapabilityGroupID().String()
+		body := metadataCapabilityGroupBody(suffix, broker.serviceID, fixtures.SentinelMetadataJSON())
+		body = strings.Replace(body, `"read_only":true,`, `"read_only":true,"metadata":`+fixtures.SentinelMetadataJSON()+`,`, 1)
+		broker.telemetry.Logs.Reset()
+
+		created := broker.expectAdmin(http.MethodPost, "/api/capability-groups", body, http.StatusCreated)
+		want := map[string]any{"labels": stringMap(fixtures.SentinelLabels()), "annotations": stringMap(fixtures.SentinelAnnotations())}
+		Expect(created.body["metadata"]).To(Equal(want))
+		Expect(created.body["capabilities"].([]any)[0].(map[string]any)["metadata"]).To(Equal(want))
+		path := "/api/capability-groups/" + created.body["id"].(string)
+		broker.expectAdmin(http.MethodPut, path, body, http.StatusOK)
+		broker.expectAdmin(http.MethodDelete, path, "", http.StatusNoContent)
+
+		Expect(broker.auditRecords("capability.capability_group.created")).To(Equal(1))
+		Expect(broker.auditRecords("capability.capability_group.updated")).To(Equal(1))
+		Expect(broker.auditRecords("capability.capability_group.deleted")).To(Equal(1))
+		broker.expectNoSentinelLeaks()
 	})
 })

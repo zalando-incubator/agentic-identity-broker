@@ -1301,9 +1301,9 @@ curl -X PUT http://localhost:14000/api/services/company-platform/service-account
 
 The service account status read does not include `metadata`.
 
-Agent `PUT` requests and service account requests accept bodies up to 512 KiB, so they can carry
-the largest allowed annotations. Capability group requests accept bodies up to 2 MiB, because
-every capability carries its own metadata. A group whose metadata does not fit must be split.
+Agent `PUT` requests, service account requests and capability group requests accept bodies up to
+512 KiB, so they can carry the largest allowed annotations. In a capability group the limit covers
+the group and all its capabilities; split a group whose metadata does not fit.
 
 ### What metadata does not do
 

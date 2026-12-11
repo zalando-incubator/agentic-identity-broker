@@ -123,23 +123,24 @@ func TestCapabilityGroupsHandler_ObjectMetadataRejections(t *testing.T) {
 		}
 	})
 
-	t.Run("a group body larger than 512 KiB within the group limit is accepted", func(t *testing.T) {
-		large := `{"annotations":{"note":"` + strings.Repeat("a", 60000) + `"}}`
-		entries := make([]string, 10)
-		for i := range entries {
-			entries[i] = capabilityMetadataEntry(service, "", fmt.Sprintf("large-%d", i), large)
-		}
-		body := capabilityGroupMetadataBody(large, entries...)
-		require.Greater(t, len(body), 512*1024)
+	t.Run("a group body with the largest valid escaped annotations is accepted", func(t *testing.T) {
+		escaped := `{"annotations":{"note":"` + strings.Repeat(`\u0061`, 65536-len("note")) + `"}}`
+		body := capabilityGroupMetadataBody("", capabilityMetadataEntry(service, "", "escaped", escaped))
+		require.Greater(t, len(body), 384*1024)
 
 		created := h.do(http.MethodPost, "/api/capability-groups", body)
 
 		require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 	})
 
-	t.Run("a group body above the limit is rejected", func(t *testing.T) {
-		body := capabilityGroupMetadataBody(`{"annotations":{"note":"`+strings.Repeat("a", maxCapabilityGroupWriteBody)+`"}}`,
-			capabilityMetadataEntry(service, "", "oversized", ""))
+	t.Run("a group body above the 512 KiB limit shared with the other metadata writes is rejected", func(t *testing.T) {
+		large := `{"annotations":{"note":"` + strings.Repeat("a", 60000) + `"}}`
+		entries := make([]string, 10)
+		for i := range entries {
+			entries[i] = capabilityMetadataEntry(service, "", fmt.Sprintf("large-%d", i), large)
+		}
+		body := capabilityGroupMetadataBody(large, entries...)
+		require.Greater(t, len(body), maxAgentWriteBody)
 
 		recorder := h.do(http.MethodPost, "/api/capability-groups", body)
 
