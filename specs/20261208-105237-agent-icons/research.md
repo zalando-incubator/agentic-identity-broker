@@ -1,6 +1,6 @@
 # Research: Configurable Icons for Agents
 
-All Technical Context unknowns are resolved. Each entry gives the decision, the reason, and the alternatives considered. The [contract](contracts/agent-icons.md) and the [ADR draft](20261210-150016-agent-icons-image-mode.md) contain the resulting design.
+All Technical Context unknowns are resolved. Each entry gives the decision, the reason, and the alternatives considered. The [contract](contracts/agent-icons.md) and ADR [20261210-150016-agent-icons-image-mode](../../adrs/20261210-150016-agent-icons-image-mode.md) contain the resulting design.
 
 ## R1 — Acceptance policy
 
@@ -30,7 +30,7 @@ All Technical Context unknowns are resolved. Each entry gives the decision, the 
 ## R5 — Body size
 
 - **Decision**: Raise `maxAgentWriteBody` for Agent ID-addressed `PUT` and collection `PUT` from 512 KiB to 1 MiB. Leave `POST /api/agents`, which reads without a cap today, unchanged.
-- **Rationale**: Under `20261127-130441-object-labels-annotations`, the cap admits the fully escaped maximum annotation map (393,216 bytes). A fully escaped maximum icon needs another 393,216 bytes. 1 MiB leaves about 256 KiB for the remaining members. This partly supersedes the earlier ADR, so the ADR draft records it as a decision.
+- **Rationale**: Under `20261127-130441-object-labels-annotations`, the cap admits the fully escaped maximum annotation map (393,216 bytes). A fully escaped maximum icon needs another 393,216 bytes. 1 MiB leaves about 256 KiB for the remaining members. This partly supersedes the earlier ADR, so `20261210-150016-agent-icons-image-mode` records it as a decision.
 - **Alternatives**: Keep 512 KiB and document the limit (rejects some valid definitions). Remove the cap (removes an existing protection).
 
 ## R6 — End-user projections and names

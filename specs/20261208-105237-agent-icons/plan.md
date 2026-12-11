@@ -131,8 +131,8 @@ tests/integration/migrations/agent_icons_migration_test.go
 | Phase | Purpose | Required? |
 |-------|---------|-----------|
 | **Phase 0** | Behavior-preserving refactoring: rename `ValidateServiceIcon` → `ValidateIconSVG`, and extract `SvgIcon` from `ServiceIcon`. Existing tests pass unchanged | Included |
-| **Phase 1** | Setup: read the scoped `AGENTS.md` files and the design-system documents, and confirm migration slot `058` | Included |
-| **Phase 2** | Design preconditions: move the ADR to `adrs/`, add the glossary and architecture notes, publish OpenAPI and docs, and write the 13 E2E cases and the migration test (red) | **MANDATORY** |
+| **Phase 1** | Setup: first move the approved ADR draft to `adrs/` (retain it there if already moved), read the scoped `AGENTS.md` files and the design-system documents, and confirm migration slot `058` | Included |
+| **Phase 2** | Design preconditions: add the glossary and architecture notes, publish OpenAPI and docs, and write the 13 E2E cases before behavior; foundations then write the migration test before the migration | **MANDATORY** |
 | **Phase 2.7** | Entity boilerplate | Skipped: no new entity |
 | **Phase 2.5** | Foundations: domain field, validation, migration, repository columns | Included |
 | **Phase 3 (US1)** | Admin write and read semantics, three projections, and three SPA surfaces | Included |
