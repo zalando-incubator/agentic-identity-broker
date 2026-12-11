@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { CapabilitySetsList } from './CapabilitySetsList';
+import type { RequestedServiceEntry } from './PermissionSetsList';
+import type { RequestedServiceResult } from './requestedServiceGate';
 import type { CapabilityOffer, ResolvedPermissionSetEntry } from '../../types/consent';
 
 const cap = (
@@ -182,5 +184,68 @@ describe('CapabilitySetsList', () => {
       'Incident Timeline',
       'Slack Notifications',
     ]);
+  });
+
+  describe('when the agent asks for a service', () => {
+    const requested = (overrides: Partial<RequestedServiceResult> = {}): RequestedServiceEntry => ({
+      result: {
+        serviceId: 'github-production',
+        serviceName: 'GitHub Production',
+        satisfied: false,
+        login: 'usable',
+        selection: 'none',
+        missingScopes: [],
+        reason: '',
+        ...overrides,
+      },
+      coveringPermissionSetIds: ['github'],
+      coveringCapabilityIds: { github: ['write-repos'] },
+    });
+
+    it('opens the covering set and marks the capabilities that allow the request', () => {
+      render(
+        <CapabilitySetsList
+          permissionSets={sets}
+          initialSelection={{ github: ['read-repos'] }}
+          requestedServices={[requested()]}
+          agentName="Data Analysis Assistant"
+        />,
+      );
+      const asked = screen.getByRole('checkbox', { name: 'Update pull requests' });
+      expect(asked).not.toBeChecked();
+      expect(asked).toHaveAccessibleDescription(/Asked for/);
+      expect(screen.getByRole('checkbox', { name: 'Read repositories' })).not.toHaveAccessibleDescription(
+        /Asked for/,
+      );
+      expect(screen.getByText('Turn on at least one capability marked Asked for to allow it.')).toBeInTheDocument();
+    });
+
+    it('opens the covering set when the request stops being allowed after it rendered', () => {
+      const props = { permissionSets: sets, initialSelection: { github: ['read-repos', 'write-repos'] } };
+      const { rerender } = render(
+        <CapabilitySetsList {...props} requestedServices={[requested({ satisfied: true, selection: 'on' })]} />,
+      );
+      expect(screen.queryByRole('checkbox', { name: 'Update pull requests' })).not.toBeInTheDocument();
+
+      rerender(<CapabilitySetsList {...props} requestedServices={[requested()]} />);
+      expect(screen.getByRole('checkbox', { name: 'Update pull requests' })).toBeInTheDocument();
+
+      rerender(
+        <CapabilitySetsList {...props} requestedServices={[requested({ satisfied: true, selection: 'on' })]} />,
+      );
+      expect(screen.getByRole('checkbox', { name: 'Update pull requests' })).toBeInTheDocument();
+    });
+
+    it('keeps the covering set closed once the request is allowed', () => {
+      render(
+        <CapabilitySetsList
+          permissionSets={sets}
+          initialSelection={{ github: ['read-repos', 'write-repos'] }}
+          requestedServices={[requested({ satisfied: true, selection: 'on' })]}
+        />,
+      );
+      expect(screen.queryByRole('checkbox', { name: 'Update pull requests' })).not.toBeInTheDocument();
+      expect(screen.getByTestId('requested-service-selection')).toHaveTextContent('Allowed');
+    });
   });
 });

@@ -5,9 +5,10 @@
  * The row names the set, never a service or scope. An included set shows its Read-only / Full
  * preset control, a Custom badge when the selection matches neither preset, and an expandable
  * list of capability checkboxes under their group headings. Mandatory capabilities stay checked.
+ * Capabilities a requested service needs carry an Asked for badge, never the service's name.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Accordion } from '@design-system/components/advanced/Accordion';
 import { Avatar } from '@design-system/components/primitives/Avatar';
 import { Badge } from '@design-system/components/primitives/Badge';
@@ -37,6 +38,10 @@ export interface CapabilitySetCardProps {
   onChange: (ids: string[]) => void;
   /** Include toggle of an optional set */
   onToggle?: (included: boolean) => void;
+  /** Capabilities a requested service needs, marked Asked for */
+  askedFor?: string[];
+  /** Show the capability list when the set is included, as while a request is not yet allowed */
+  openDetails?: boolean;
   isFirst?: boolean;
   isLast?: boolean;
 }
@@ -52,6 +57,8 @@ export const CapabilitySetCard: React.FC<CapabilitySetCardProps> = ({
   selected,
   onChange,
   onToggle,
+  askedFor = [],
+  openDetails = false,
   isFirst = false,
   isLast = false,
 }) => {
@@ -61,9 +68,21 @@ export const CapabilitySetCard: React.FC<CapabilitySetCardProps> = ({
   const ids = selected ?? [];
   const preset = capabilityPreset(entry, ids);
   const keptWrites = isIncluded ? keepsWriteAccess(entry, ids) : [];
-  const [isExpanded, setIsExpanded] = useState(false);
-  const handleExpandedChange = useCallback((open: string[]) => setIsExpanded(open.length > 0), []);
+  const [isExpanded, setIsExpanded] = useState(openDetails);
+  const expandedRef = useRef(openDetails);
+  const handleExpandedChange = useCallback((open: string[]) => {
+    expandedRef.current = open.length > 0;
+    setIsExpanded(open.length > 0);
+  }, []);
+  // The accordion opens only on mount, so a request that becomes unmet after the row rendered
+  // remounts it open. A request that becomes met leaves the list as the user has it.
+  const [detailsMount, setDetailsMount] = useState(0);
+  useEffect(() => {
+    if (openDetails && !expandedRef.current) setDetailsMount((mount) => mount + 1);
+  }, [openDetails]);
   const checkboxId = (capabilityId: string) => `capability-${permissionSet.id}-${capabilityId}`;
+  const askedForId = (capabilityId: string) => `${checkboxId(capabilityId)}-asked-for`;
+  const detailsId = `capabilities-${permissionSet.id}`;
 
   const details = (
     <div className="space-y-4">
@@ -72,7 +91,9 @@ export const CapabilitySetCard: React.FC<CapabilitySetCardProps> = ({
           <h4 className="text-sm font-semibold text-trust">{group.name}</h4>
           {group.capabilities.map((capability) => {
             const locked = capability.requirement_type === 'mandatory';
-            return (
+            const checked = ids.includes(capability.id);
+            const asked = askedFor.includes(capability.id);
+            const checkbox = (
               <Checkbox
                 key={capability.id}
                 id={checkboxId(capability.id)}
@@ -82,12 +103,29 @@ export const CapabilitySetCard: React.FC<CapabilitySetCardProps> = ({
                     ? `Required by this agent. ${capability.description}`
                     : capability.description
                 }
-                checked={ids.includes(capability.id)}
+                aria-describedby={asked ? askedForId(capability.id) : undefined}
+                checked={checked}
                 disabled={locked}
                 onChange={(event) =>
                   onChange(toggleCapability(entry, ids, capability.id, event.target.checked))
                 }
               />
+            );
+            return asked ? (
+              <div key={capability.id} className="flex items-start justify-between gap-3">
+                {checkbox}
+                <Badge
+                  id={askedForId(capability.id)}
+                  variant={checked ? 'success' : 'warning'}
+                  size="sm"
+                  shape="rounded"
+                  className="flex-shrink-0"
+                >
+                  Asked for
+                </Badge>
+              </div>
+            ) : (
+              checkbox
             );
           })}
         </div>
@@ -160,11 +198,13 @@ export const CapabilitySetCard: React.FC<CapabilitySetCardProps> = ({
               )}
 
               <Accordion
+                key={detailsMount}
                 size="sm"
                 onChange={handleExpandedChange}
+                defaultOpen={openDetails ? detailsId : undefined}
                 items={[
                   {
-                    id: `capabilities-${permissionSet.id}`,
+                    id: detailsId,
                     title: isExpanded ? 'Hide details' : `Show what ${presetLabel[preset]} includes`,
                     content: details,
                   },

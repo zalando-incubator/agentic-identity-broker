@@ -269,7 +269,9 @@ export const Accordion = React.forwardRef<HTMLDivElement, AccordionProps>(
           const isOpen = openItems.has(item.id);
 
           return (
-            <Disclosure key={item.id} as="div">
+            // Headless UI keeps its own open state and sets aria-expanded from it, so it starts
+            // from the same state as openItems.
+            <Disclosure key={item.id} as="div" defaultOpen={isOpen}>
               {() => {
                 // Sync Disclosure open state with our controlled state
                 const isItemOpen = isOpen;

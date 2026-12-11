@@ -11,7 +11,11 @@
 import React, { useId } from 'react';
 import { Button } from '@design-system/components/primitives/Button';
 import type { RequestedServiceUsability } from '../../types/consent';
-import type { RequestedServiceResult, RequestedServiceSelection } from './requestedServiceGate';
+import type {
+  RequestedServiceResult,
+  RequestedServiceSelection,
+  RequestedServiceUnit,
+} from './requestedServiceGate';
 
 const loginLabel: Record<RequestedServiceUsability, string> = {
   usable: 'Connected',
@@ -20,10 +24,22 @@ const loginLabel: Record<RequestedServiceUsability, string> = {
   unavailable: "Can't check right now",
 };
 
-const selectionLabel: Record<RequestedServiceSelection, string> = {
-  none: 'No permission set on',
-  incomplete: 'More permission sets needed',
-  on: 'Permission set on',
+const selectionLabel: Record<RequestedServiceUnit, Record<RequestedServiceSelection, string>> = {
+  'permission set': {
+    none: 'No permission set on',
+    incomplete: 'More permission sets needed',
+    on: 'Permission set on',
+  },
+  capability: {
+    none: 'Not allowed yet',
+    incomplete: 'More capabilities needed',
+    on: 'Allowed',
+  },
+};
+
+const turnOnHint: Record<RequestedServiceUnit, string> = {
+  'permission set': 'Turn on at least one of these permission sets to allow it.',
+  capability: 'Turn on at least one capability marked Asked for to allow it.',
 };
 
 export interface RequestedServiceGroupProps {
@@ -34,6 +50,8 @@ export interface RequestedServiceGroupProps {
   /** Covering sets already shown under an earlier requested service */
   alsoAllowedBy: string[];
   onRetry: () => void;
+  /** What the user turns on: whole permission sets, or capabilities on the capability screen */
+  unit?: RequestedServiceUnit;
   /** Covering permission set rows nested under the header */
   children?: React.ReactNode;
 }
@@ -71,6 +89,7 @@ export const RequestedServiceGroup: React.FC<RequestedServiceGroupProps> = ({
   hasCoveringSets,
   alsoAllowedBy,
   onRetry,
+  unit = 'permission set',
   children,
 }) => {
   const titleId = useId();
@@ -101,7 +120,7 @@ export const RequestedServiceGroup: React.FC<RequestedServiceGroupProps> = ({
           <>
             {rows.length > 0 && (
               <p className="text-sm text-neutral-700">
-                Turn on at least one of these permission sets to allow it.
+                {turnOnHint[unit]}
               </p>
             )}
             {alsoAllowedBy.length > 0 && (
@@ -119,7 +138,7 @@ export const RequestedServiceGroup: React.FC<RequestedServiceGroupProps> = ({
                 />
                 <StatusCheck
                   met={selected}
-                  label={selectionLabel[result.selection]}
+                  label={selectionLabel[unit][result.selection]}
                   srPrefix="Selection: "
                   testId="requested-service-selection"
                 />

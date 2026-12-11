@@ -5,7 +5,8 @@
  * One Read-only mode switch narrows every included set to its read-only preset. ARIA switches
  * have no mixed state, so a Partly state shows the switch off with a visible badge that
  * describes it (aria-describedby). Rows group under requested services as on the per-service
- * screen; only those group headings name a service.
+ * screen; only those group headings name a service. Inside the rows, the capabilities a requested
+ * service needs are marked Asked for, and a set opens while its request is not yet allowed.
  */
 
 import React, { useEffect, useId, useRef, useState } from 'react';
@@ -90,6 +91,19 @@ export const CapabilitySetsList: React.FC<CapabilitySetsListProps> = ({
   });
   const ungroupedSets = orderedSets.filter((set) => !placed.has(set.permission_set.id));
 
+  // A covering capability is marked in every set that offers it; a set opens while a request it
+  // covers still lacks a checked covering capability.
+  const askedFor = new Map<string, Set<string>>();
+  const openForRequest = new Set<string>();
+  for (const { result, coveringCapabilityIds = {} } of requestedServices) {
+    for (const [setId, capabilityIds] of Object.entries(coveringCapabilityIds)) {
+      const marked = askedFor.get(setId) ?? new Set<string>();
+      capabilityIds.forEach((capabilityId) => marked.add(capabilityId));
+      askedFor.set(setId, marked);
+      if (result.selection !== 'on' && capabilityIds.length > 0) openForRequest.add(setId);
+    }
+  }
+
   const renderRow = (entry: ResolvedPermissionSetEntry, isFirst: boolean, isLast: boolean) => (
     <CapabilitySetCard
       key={entry.permission_set.id}
@@ -106,6 +120,8 @@ export const CapabilitySetsList: React.FC<CapabilitySetsListProps> = ({
               )
           : undefined
       }
+      askedFor={[...(askedFor.get(entry.permission_set.id) ?? [])]}
+      openDetails={openForRequest.has(entry.permission_set.id)}
       isFirst={isFirst}
       isLast={isLast}
     />
@@ -142,6 +158,7 @@ export const CapabilitySetsList: React.FC<CapabilitySetsListProps> = ({
               hasCoveringSets={group.offered.length > 0}
               alsoAllowedBy={group.alsoAllowedBy}
               onRetry={onRequestedServiceRetry}
+              unit="capability"
             >
               {group.rows.map((entry) => renderRow(entry, false, false))}
             </RequestedServiceGroup>
