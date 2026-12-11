@@ -102,7 +102,7 @@ fails. The two engines move independently; `/ready` is the conjunction.
 Existing entries change: **Policy/Data Revision** (per consumer engine, not only impersonation),
 **Impersonation OPA Engine** (one of two consumers), **Grant Context** (also the delegation members
 of token-exchange OPA input), **Object Metadata** (Service and Agent labels readable by the
-token-exchange OPA policy), **PermitResolver** (also returns a distinct caller-policy denial; preserves consent-denial semantics),
+token-exchange OPA policy; Capability Group and Capability metadata stay excluded), **PermitResolver** (also returns a distinct caller-policy denial; preserves consent-denial semantics),
 **Privileged Client** (the same authenticated intermediary across exchange, evaluation and approval),
 **CEL Authorization** (default implementation of Caller Policy, not the only selectable engine),
 **Policy Bootstrap** (the contained restricted bootstrap of either consumer's dedicated OPA engine),

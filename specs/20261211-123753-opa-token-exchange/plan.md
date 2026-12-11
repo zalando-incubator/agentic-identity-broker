@@ -55,7 +55,7 @@ exact-rule admission, retained revisions, no policy-time networking).
 **Target Platform**: Linux container (broker) in local, proxy and hybrid OAuth2 modes (token exchange is mode-independent).
 **Project Type**: Broker and narrow ExtProc consumer change (single Go module), Helm chart and documentation.
 **Performance Goals**: Each decision completes or fails within `evaluation_timeout` (default 100 ms); no network on the request path; activation off the request path.
-**Constraints**: Fail closed; no claims or labels in telemetry; one revision per decision; no `internal/extproc` import; CEL behavior unchanged.
+**Constraints**: Fail closed; no claims or labels in telemetry; one revision per decision; no `internal/extproc` import; CEL behavior unchanged. Base branch: `main` has since merged `20261211-142229-capability-object-metadata` (capability metadata, migration `058`) and the `portbypass`, `routingwiring` and `testcanfail` analyzers. Capability metadata stays out of policy input (§ 7 of that ADR); implementation merges `origin/main` before feature code so `just check` applies the analyzers.
 **Scale/Scope**: One decision per request; governance data held twice per engine (OPA store and admitted snapshot).
 
 No NEEDS CLARIFICATION remains; [research.md](research.md) resolves every design point.
@@ -94,7 +94,7 @@ code, approval, completed tasks or validation results. `tasks.md` tracks impleme
 - [x] **Zalando Guidelines**: New response variant is additive and opt-in; `2.4.0` minor version.
 - [x] **End-User Docs**: `docs/configuration.md`, `docs/reference/token-exchange.md`, `docs/api/`.
 - [x] **Migration Testing**: N/A.
-- [x] **Hexagonal Architecture**: Domain `CallerPolicy` depends on `ports.PolicySource`; the OPA adapter implements it; handlers pass transport facts only; wiring in the builder (Principle XII).
+- [x] **Hexagonal Architecture**: Domain `CallerPolicy` depends on `ports.PolicySource`; the OPA adapter implements it; handlers pass transport facts only; wiring in the builder (Principle XII). The `portbypass` and `routingwiring` analyzers merged on `main` (#728) enforce this: approval middleware and the token/evaluation handlers call only domain services, never a `//repolint:drivenport` repository, and routing constructs nothing.
 - [x] **Persistence Patterns**: N/A.
 - [x] **Coding Standards (XV)**: Observability contract per `OPENTELEMETRY.md` § 5.4; logs per `LOGGING.md`; `just telemetry-doc`.
 
@@ -289,7 +289,7 @@ the PR. No approval is recorded by this plan. Details point at the authoritative
 
 | ID | Type | Decision | Details |
 | --- | --- | --- | --- |
-| ADR-TXOPA | ADR | ADR draft `20261211-131810-opa-token-exchange-authorization` (status Accepted; accepted by merge): OPA for third-party token exchange, AuthZEN and approval caller authorization; partly supersedes ADRs `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261208-173703-agent-label-opa-impersonation` | specs/20261211-123753-opa-token-exchange/adrs/20261211-131810-opa-token-exchange-authorization.md:1-188 |
+| ADR-TXOPA | ADR | ADR draft `20261211-131810-opa-token-exchange-authorization` (status Accepted; accepted by merge): OPA for third-party token exchange, AuthZEN and approval caller authorization; partly supersedes ADRs `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261208-173703-agent-label-opa-impersonation` | specs/20261211-123753-opa-token-exchange/adrs/20261211-131810-opa-token-exchange-authorization.md:1-190 |
 | API-CFG | API | Proposed: `token_exchange.authorization.type: opa` and the `opa.*` keys with omitted/explicit-zero use-time defaults and positive inclusive ranges; file, environment, CLI and Helm with explicit flag > environment > file > use-time default precedence | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:9-53; specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:106-125 |
 | API-LEGACY | Decision | Proposed: the ignored placeholders `opa.policy_url`/`opa.policy_path` and every unknown `opa` key now fail startup naming the key (backward-incompatible for configs that set them) | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:55-67 |
 | API-INPUT | API | Proposed: closed policy input `type: token_exchange` with claim maps, resolved `service`/`agent` with labels, always-present normalized service.resource_uri as target authority, and matching all-or-nothing Grant Context members | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:28-60 |
