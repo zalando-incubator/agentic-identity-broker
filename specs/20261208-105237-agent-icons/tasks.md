@@ -268,6 +268,9 @@ Finish US2 fallback/recovery/removal, then US3 rejection/access/isolation, keepi
 - [X] T063 Keep Scenario 1.1 in the container-free backend suite by removing its historical Docker label; it only reopens storage and broker servers on embedded PostgreSQL. Scope: Constitution XIII; `20261210-160625-embedded-postgres-test-servers`.
 - [X] T064 Use the existing overview revoke page action in Scenario 2.2 while retaining its keyboard-reach, failed-image, dialog and cancellation assertions. Scope: FR-006; Constitution XIII.
 
+- [X] T065 Extend the historical External-ID migration compatibility up/down lists with the Agent icon migration so the current broker can still exercise the historical upgrade journeys. Preserve all snapshots and migration assertions. Scope: Constitution VIII/IX; T057 regression compatibility.
+- [X] T066 Isolate the page-transition animation in Agent detail unit tests while retaining all artwork, visibility and control assertions; actual animations remain covered by production browser journeys. Scope: Constitution VIII/XI; T057 deterministic feature tests.
+
 ### Additional Reanalysis Corrections
 
 - [X] T061 Correct I1 in `data-model.md:21` to prohibit non-whitespace text outside the root without tightening the shared validator's comment/declaration/DOCTYPE policy. Scope: SR-001–SR-002; reanalysis finding I1.

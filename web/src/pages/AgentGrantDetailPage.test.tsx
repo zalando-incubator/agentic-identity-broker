@@ -26,6 +26,10 @@ import type {
 vi.mock('../hooks/useAgentGrants');
 vi.mock('../hooks/useConsent');
 
+vi.mock('@components/ui/PageTransition', () => ({
+  PageTransition: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
 // Mock router params
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom');
