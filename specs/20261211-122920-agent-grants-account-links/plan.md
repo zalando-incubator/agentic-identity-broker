@@ -122,7 +122,7 @@ specs/20261211-122920-agent-grants-account-links/
 ├── adrs/
 │   └── 20261211-130600-agent-self-grants-and-service-account-links.md   # moved to adrs/ by the first task
 ├── checklists/requirements.md
-└── tasks.md             # /speckit-tasks (not created here)
+└── tasks.md             # dependency-ordered implementation and validation checklist
 ```
 
 ### Source code and documentation affected
@@ -189,7 +189,7 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
 |-------|---------|---------|
 | **Phase 0** | Pre-implementation refactoring | **Skip.** The changes extend existing types and repositories in place. |
 | **Phase 1** | Setup | Move the approved ADR into `adrs/` |
-| **Phase 2** | Design preconditions: domain model, config, API, DB, E2E, observability | **MANDATORY**: 2a glossary, 2b config (none), 2c OpenAPI 4.1.0, 2d migrations, 2f E2E red tests, 2g observability. 2e skipped: no UI |
+| **Phase 2** | Design preconditions: domain model, config, API, DB, E2E, observability | **MANDATORY**: 2a glossary, 2b config (none), 2c OpenAPI 4.1.0, 2d migration design and tests, 2f authored E2E assertions, 2g observability. 2e skipped: no UI |
 | **Phase 2.7** | Entity boilerplate | **Include.** It scaffolds the `AgentGrantRepository` port and adapter stubs and the `501` self-grant handler and routes, so the E2E tests compile against real routes |
 | **Phase 2.5** | Foundational infrastructure | Principal kind, version, the links table and the human-only repository contracts. Every story depends on them |
 | **Phase 3** | User Story 2: account links (P1) | Comes first because self-grant checks need links |
@@ -234,7 +234,7 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
 | 4.2 | `tests/e2e/principal_kind_isolation_test.go` | `It("shows and changes only human-kind grants and sessions in human flows")` |
 | 4.3 | `tests/e2e/principal_kind_isolation_test.go` | `It("keeps grants and sessions from before the upgrade as human")` |
 
-**Red phase**: The tests are written in Phase 2f against [contracts/admin-api.md](contracts/admin-api.md). They compile against the Phase 2.7 scaffold, and they fail on real status codes, ETags, bodies and stored state.
+**Red phase**: The tests are written in Phase 2f against [contracts/admin-api.md](contracts/admin-api.md). Phase 2.7 adds only compiling structure, and the HTTP lifecycle/link assertions run against the existing schema before Phase 2.5 introduces the production migrations. They fail on real status codes, ETags, bodies and stored state, not setup or compilation. Upgrade/kind-specific assertions become runnable with the foundational schema and are exercised before their corresponding behavior. Each migration, repository and domain behavior also follows its own test-first cycle; no recorded red-run evidence is required.
 
 **Test data**:
 

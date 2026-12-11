@@ -116,7 +116,7 @@ DROP TABLE agent_service_account_links;
 ALTER TABLE service_accounts DROP CONSTRAINT uq_service_accounts_id_service;
 ```
 
-Dropping links removes no access: before #473, no runtime path reads them. The rollback loses the administrators' account choices. The operator runbook states this.
+Dropping links removes no access: before #473, no runtime path reads them. The rollback loses the administrators' account choices. The admin guide at `docs/guides/manage-agents-and-services.md` states this consequence alongside the link-management guidance.
 
 ## Tests (`tests/integration/migrations/agent_grants_migration_test.go`)
 
