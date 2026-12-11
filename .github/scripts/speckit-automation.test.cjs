@@ -315,11 +315,19 @@ test("relabeling regenerates a closed Spec Kit PR only after its branch is delet
   };
   const deleted = fixture("issues", payload, { existing: [previous], branchMissing: true });
   assert.deepEqual(await route(deleted), { action: "specify", issue: 7, pr: 0, comment: 0 });
+  // A maintainer's own PR on the branch, closed without merging, is not the pipeline's and does not block it.
+  const contributor = { ...previous, user: { login: "contributor", type: "User" } };
+  for (const existing of [[contributor], [contributor, previous]]) {
+    assert.deepEqual(await route(fixture("issues", payload, { existing, branchMissing: true })),
+      { action: "specify", issue: 7, pr: 0, comment: 0 });
+  }
 
   for (const options of [
     { existing: [previous] },
     { existing: [{ ...previous, merged_at: "2026-10-20T14:23:11Z" }], branchMissing: true },
-    { existing: [{ ...previous, user: { login: "contributor", type: "User" } }], branchMissing: true },
+    { existing: [{ ...previous, user: { login: "contributor", type: "User" } }] },
+    { existing: [{ ...previous, user: { login: "contributor", type: "User" }, state: "open" }], branchMissing: true },
+    { existing: [{ ...previous, user: { login: "contributor", type: "User" }, merged_at: "2026-10-20T14:23:11Z" }], branchMissing: true },
     { existing: [{ ...previous, draft: false }], branchMissing: true },
     { existing: [{ ...previous, body: "Unrelated bot PR" }], branchMissing: true },
     { existing: [{ ...previous, head: { ...previous.head, repo: { full_name: "outsider/broker" } } }], branchMissing: true },
