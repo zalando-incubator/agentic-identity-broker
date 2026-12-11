@@ -90,6 +90,15 @@ for example when the old pod's request has finished or the grants are revoked:
 If a check fails, do not force a version. The database is not in the state a failed migration
 leaves it in; review the schema, or roll back by restoring the backup from step 1.1.
 
+### Upgrade ExtProc after the broker
+
+Upgrade ExtProc only after every broker pod runs the new version. In grant-context mode, the
+broker's AuthZEN permit now carries the required member `granted_capabilities`. An ExtProc of
+the previous version ignores it and keeps working. A new ExtProc rejects every permit without
+it and returns `503`, so it fails closed while it talks to a broker of the previous version.
+Deploy capability-based OPA policies, such as the sample tool map, together with the new
+ExtProc.
+
 ## 3. Verify
 
 1. The migration Job completed, and `schema_migrations` shows the new version as not dirty:

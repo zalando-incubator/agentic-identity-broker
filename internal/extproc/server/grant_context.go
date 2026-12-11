@@ -141,6 +141,10 @@ func contextInputFromGrantContext(result *grantcontext.Result, agentSessionID st
 		granted[ps.ID] = serviceIDs
 		permissionSets = append(permissionSets, authorization.PermissionSetContext{ID: ps.ID, CanonicalID: ps.CanonicalID, Services: services})
 	}
+	capabilities := make([]authorization.CapabilityContext, len(c.GrantedCapabilities))
+	for i, ref := range c.GrantedCapabilities {
+		capabilities[i] = authorization.CapabilityContext{ID: ref.ID, CanonicalID: ref.CanonicalID}
+	}
 	return authorization.ContextInput{
 		GrantedPermissionSetsAvailable: true,
 		GrantedPermissionSets:          granted,
@@ -149,8 +153,9 @@ func contextInputFromGrantContext(result *grantcontext.Result, agentSessionID st
 		Agent:                          &authorization.AgentContext{ID: c.Agent.ID, CanonicalID: c.Agent.CanonicalID},
 		Resource: &authorization.ResourceContext{ServiceID: c.Resource.ServiceID, CanonicalID: c.Resource.CanonicalID,
 			ResourceURI: c.Resource.ResourceURI, Scopes: copyStrings(c.Resource.Scopes)},
-		Grant:          &authorization.GrantContext{ID: c.Grant.ID, UpdatedAt: c.Grant.UpdatedAt, ValidUntil: c.Grant.ValidUntil},
-		PermissionSets: permissionSets,
+		Grant:               &authorization.GrantContext{ID: c.Grant.ID, UpdatedAt: c.Grant.UpdatedAt, ValidUntil: c.Grant.ValidUntil},
+		PermissionSets:      permissionSets,
+		GrantedCapabilities: capabilities,
 	}
 }
 

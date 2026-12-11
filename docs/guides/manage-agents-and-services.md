@@ -1031,6 +1031,10 @@ Before you upgrade, follow the [capability-model upgrade runbook](../operations/
 It covers the grants to revoke first, how to avoid errors from broker pods of the previous
 version during the rollout, and rollback.
 
+A gateway that uses grant context receives the new `granted_capabilities` permit member (see
+[capability-based policy](/docs/guides/token-exchange-gateway#capability-based-policy)). The
+runbook also gives the order in which to upgrade the broker and ExtProc.
+
 ## Register an agent
 
 An agent is the AI agent that requests delegated access. Create one with `POST /api/agents`.
