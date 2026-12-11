@@ -164,7 +164,7 @@ again. `example:consent-and-delegation.screen.optional-adds-providers`
 A permission set can cover more than one provider. A provider that the agent always needs is
 marked "required". A provider that is optional for the agent has its own switch inside the card,
 so Alice can keep the permission set and leave that provider out. `example:consent-and-delegation.screen.provider-switch`
-A permission set can also declare one of its providers as mandatory. That provider is then
+A capability of a permission set can also be mandatory. The provider that it needs is then
 marked "required" and has no switch once Alice turned the permission set on. `example:consent-and-delegation.screen.provider-locked-by-set`
 
 ![A required permission set with two providers. GitHub is marked required, and Slack has its own switch.](../../tests/e2e/screenshots/consent_permission_sets_mixed_sr_per_service_toggles.png)
@@ -255,8 +255,9 @@ HTTP/1.1 201 Created
 }
 ```
 
-The UserGrant holds the principal, the agent, and the chosen permission sets with their
-providers. It holds no tokens. The grant has
+The UserGrant holds the principal, the agent, and the chosen permission sets. For each set the
+broker stores the capabilities whose providers Alice included; the API shows them as providers.
+It holds no tokens. The grant has
 [no `valid_until` member](assert:consent-and-delegation.grant.record "!('valid_until' in response.body.data)") here, because Alice set no
 end date. When she sets one, the request carries it as `valid_until`, and so does the grant in
 the answer. `example:consent-and-delegation.grant.end-date` An end date in the past is refused with

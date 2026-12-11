@@ -28,7 +28,7 @@ through the admin API. The team wants the *Research Assistant* agent to read rep
 Before that can happen, the broker needs four facts about GitHub:
 
 - where GitHub's authorization and token endpoints are,
-- which scopes GitHub offers, so that a permission set such as `github-read` can bundle them,
+- which scopes GitHub offers, so that a capability can name them,
 - which API addresses GitHub's tokens are good for, so that a token exchange for
   `https://api.github.com` finds this service,
 - how the broker proves its own identity to GitHub.
@@ -98,8 +98,8 @@ Three details are worth noticing:
 `DELETE /api/services/…` removes a service and answers [`204`](assert:third-party-service-registration.service.delete "facts.status_deleted") No Content.
 When the store reports that other records still refer to the service, the answer is
 [`409`](assert:third-party-service-registration.service.delete "facts.status_in_use") Conflict. `example:third-party-service-registration.service.delete`
-The PostgreSQL store reports that for a service that an agent requires, that a permission set or
-an active grant names, or that has a user session, and it keeps the service. `example:third-party-service-registration.service.delete-in-use`
+The PostgreSQL store reports that for a service that an agent requires, that a capability needs, or
+that has a user session, and it keeps the service. `example:third-party-service-registration.service.delete-in-use`
 
 With `"enable_discovery": true` and no resource address, the broker reads the two endpoints from
 the issuer's metadata at `/.well-known/oauth-authorization-server`. `example:third-party-service-registration.discovery.manual-well-known`

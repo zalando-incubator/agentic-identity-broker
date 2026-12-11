@@ -99,10 +99,18 @@ Alice's grant covers the resource, so the answer is
         {"id": "660e8400-e29b-41d4-a716-446655440010", "canonical_id": "repo-api", "scopes": ["read:repo", "write:repo"]},
         {"id": "660e8400-e29b-41d4-a716-446655440011", "scopes": []}
       ]}
+    ],
+    "granted_capabilities": [
+      {"id": "9a7e0000-0000-4000-8000-000000000001", "canonical_id": "repo-reader-repo-api"},
+      {"id": "9a7e0000-0000-4000-8000-000000000002", "canonical_id": "repo-writer-repo-api"},
+      {"id": "9a7e0000-0000-4000-8000-000000000003", "canonical_id": "repo-writer-wiki"}
     ]
   }
 }
 ```
+
+`granted_capabilities` names each capability that the grant holds, by UUID and canonical ID. A
+capability always has a canonical ID. No scenario on this page reads this member.
 
 Five details are worth noticing:
 
@@ -231,7 +239,7 @@ What happens next depends on the request:
 
 The policy finds the Grant Context directly in `input.context`, next to the members that
 [Gateway policy authorization](gateway-policy-authorization.md) describes: `principal`, `agent`,
-`resource`, `grant`, and `permission_sets`. They have the shape shown in the permit above, except
+`resource`, `grant`, `permission_sets`, and `granted_capabilities`. They have the shape shown in the permit above, except
 that the permit's `subject.id` arrives as the string `principal`. There is no wrapper object and
 no second availability flag. `granted_permission_sets` and `granted_permission_sets_available`
 stay for existing policies, and their content now comes from the permit, not from the token
@@ -306,7 +314,7 @@ Three more rules keep the input honest:
 
 The resolver is off unless the operator turns it on. An ExtProc without a `grant_context` block
 makes [no discovery request and no evaluation request](assert:delegation-lookup.rollout.off-by-default "facts.authzen_requests == 0").
-Its policy input has none of the five
+Its policy input has none of the
 Grant Context members and keeps the permission sets from the token exchange. `example:delegation-lookup.rollout.off-by-default`
 
 ```yaml
@@ -356,7 +364,7 @@ A policy author who turns the resolver on can move a policy from `granted_permis
 
 ## Not yet on this page
 
-- Six more denial codes and further request failures (an expired subject token, malformed JSON,
+- Five more denial codes and further request failures (an expired subject token, malformed JSON,
   wrong member types) have tests. The page shows only the cases above.
 - A narrowed grant does not narrow a provider token that Alice has not renewed, and two
   simultaneous requests with different permits can end with one `503`. Scenarios cover both
@@ -370,6 +378,7 @@ A policy author who turns the resolver on can move a policy from `granted_permis
 
 The behavior on this page was decided in `specs/054-authzen-delegation-pip/spec.md`,
 `adrs/048-authzen-delegation-pip.md`, and `adrs/20261125-155107-compose-local-oauth-issuer.md`.
+The `granted_capabilities` member comes from `adrs/20261127-190555-capability-model.md`.
 The contract is `api/enduser/openapi.yaml`. The settings are in `docs/configuration.md` and
 `examples/config/extproc-grant-context.yaml`. The scenarios are in
 `tests/e2e/authzen_delegation_*_test.go`, `tests/e2e/grant_context_journey_test.go`, and

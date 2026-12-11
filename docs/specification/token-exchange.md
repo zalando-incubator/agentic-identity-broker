@@ -75,7 +75,7 @@ Four details are worth noticing:
 - `access_token` is the token that GitHub issued to Alice. The broker does not mint it.
 - The response [also has `expires_in`](assert:token-exchange.exchange.success "'expires_in' in response.body"), the remaining lifetime of that token in seconds.
 - `granted_permission_sets` repeats what Alice granted: each permission set, with the services
-  she included in it. Here it is
+  that its granted capabilities need. Here it is
   [one permission set](assert:token-exchange.exchange.success "response.body.granted_permission_sets.size() == 1") with
   [two services](assert:token-exchange.exchange.success "response.body.granted_permission_sets.all(k, response.body.granted_permission_sets[k].size() == 2)"), and GitHub is the second.
 - `principal` and `agent_id` tell the gateway whom the broker verified. A gateway needs them to
@@ -253,7 +253,7 @@ The answer is the same in two more situations:
 ### The scopes that the exchange needs
 
 The grant also decides which scopes the exchange needs at the service. The broker collects the
-scopes of the service from every permission set that Alice granted with the service included. If
+scopes of the service from every capability that the grant holds. If
 the agent's **ServiceRequirement** for the service names scopes, the broker keeps only those. `example:token-exchange.scope.union-within-requirement`
 It keeps all collected scopes when the requirement asks for all scopes or when the agent has no
 ServiceRequirements. `example:token-exchange.scope.no-limit`
