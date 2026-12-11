@@ -35,9 +35,11 @@ Rules:
 
 - No record contains the cursor, the `limit` value, a query parameter name or value, an event ID,
   or any stored attribute.
-- No record has a `principal` attribute. `ListHandler` calls `FinalizeRequestSecurityContext`
-  before logging `activity.read.failed` (matching the consent write handlers), so the context
-  handler adds the authenticated reader as `actor` rather than `anonymous`.
+- No record has a `principal` attribute. `SecurityContextMiddleware` finalizes the request
+  security context at the perimeter for `GET /api/me/activity`, so the context handler adds the
+  authenticated reader as `actor` rather than `anonymous` on `activity.read.failed`.
+  `ListHandler` also calls `FinalizeRequestSecurityContext` as an idempotent safeguard matching
+  the consent write handlers.
 - `activity read failed` has no `error` value. A storage error can quote a row. `error_kind` is
   the `storage.ErrorKind`, or `unknown`.
 - A rejected request (`400`), an unavailable result (`404`), and a successful read write no

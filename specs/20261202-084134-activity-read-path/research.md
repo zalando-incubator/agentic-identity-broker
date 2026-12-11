@@ -276,9 +276,11 @@ rule.
   is not defined.
 - `limit` must match `^[1-9][0-9]{0,2}$` (canonical decimal without a sign or leading zeros;
   FR-014). The service checks the range 1 to 100 and applies the default 50.
-- The service returns typed errors: `ErrInvalidLimit`, `ErrInvalidCursor`, `ErrUnavailable`. Any
-  other error calls `FinalizeRequestSecurityContext` so `actor` is the reader, logs
-  `activity.read.failed` with `error_kind`, and writes `500` with the generic body.
+- The service returns typed errors: `ErrInvalidLimit`, `ErrInvalidCursor`, `ErrUnavailable`. On
+  any other error, `SecurityContextMiddleware` has already captured the authenticated reader as
+  `actor` at the perimeter (`ListHandler` also calls `FinalizeRequestSecurityContext` as an
+  idempotent safeguard), and the handler logs `activity.read.failed` with `error_kind` and writes
+  `500` with the generic body.
 
 **Rationale**: `UserInfoHandler` for `/api/me` is in `handlers/consent`, whose package comment is
 "consent management APIs". Activity is not consent, and #538 will grow the handler. The handler

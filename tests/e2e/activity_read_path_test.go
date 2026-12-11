@@ -553,13 +553,17 @@ var _ = Describe("Activity read path", func() {
 		// Scenario US3.4 from specs/20261202-084134-activity-read-path/spec.md (User Story 3)
 		It("keeps isolation on every page and for a cursor of another user", func() {
 			first, _ := page(alice, "?limit=1")
+			Expect(first.Data).To(HaveLen(1))
 			seen := first.ids()
-			for cursor := first.NextCursor; cursor != ""; {
+			cursor := first.NextCursor
+			for range len(aliceIDs) - 1 {
+				Expect(cursor).NotTo(BeEmpty())
 				next, _ := page(alice, "?limit=1&cursor="+cursor)
 				Expect(next.Data).To(HaveLen(1))
 				seen = append(seen, next.ids()...)
 				cursor = next.NextCursor
 			}
+			Expect(cursor).To(BeEmpty())
 			Expect(seen).To(Equal(aliceIDs))
 
 			withAliceCursor, body := page(bob, "?cursor="+first.NextCursor)

@@ -14,16 +14,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	brokerhttp "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/activity"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
 const (
@@ -218,11 +220,18 @@ func TestListFailureIsGenericAndLogged(t *testing.T) {
 			var output bytes.Buffer
 			capture := &recordingHandler{}
 			logs := telemetry.NewContextHandler(telemetry.NewMultiHandler(slog.NewJSONHandler(&output, nil), capture))
-			request := authenticated("/api/me/activity?limit=2&cursor=" + exampleCursor)
-			holder := security.NewCaptureHolder(security.TransportCapture{TraceID: "0123456789abcdef0123456789abcdef"})
-			request = request.WithContext(security.WithCaptureHolder(request.Context(), holder))
-
-			recorder := serve(t, service, logs, request)
+			router := brokerhttp.NewHandler(brokerhttp.ServerConfig{
+				Name: "enduser",
+				Authentication: ports.AuthenticationConfig{
+					Preauth: ports.PreauthConfig{PrincipalHeaderName: "X-Remote-User"},
+				},
+			}, func(r chi.Router) {
+				r.Get("/api/me/activity", NewListHandler(service, slog.New(logs)).ServeHTTP)
+			}, slog.New(slog.DiscardHandler))
+			request := httptest.NewRequest(http.MethodGet, "/api/me/activity?limit=2&cursor="+exampleCursor, nil)
+			request.Header.Set("X-Remote-User", alice)
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
 
 			requireJSON(t, recorder, http.StatusInternalServerError, internalBody)
 			require.Len(t, service.requests, 1)
@@ -237,7 +246,7 @@ func TestListFailureIsGenericAndLogged(t *testing.T) {
 			assert.Equal(t, "activity.read.failed", entry["event"])
 			assert.Equal(t, test.wantKind, entry["error_kind"])
 			assert.Equal(t, alice, entry["actor"], "the authenticated reader is the actor")
-			assert.Equal(t, "0123456789abcdef0123456789abcdef", entry["trace_id"])
+			assert.Regexp(t, "^[0-9a-f]{32}$", entry["trace_id"])
 			for _, absent := range []string{"error", "principal", "cursor", "limit", "query"} {
 				assert.NotContains(t, entry, absent)
 			}
