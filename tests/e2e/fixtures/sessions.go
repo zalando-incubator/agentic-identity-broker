@@ -31,7 +31,17 @@ func GitHubSessionForPrincipal(principal string) *storage.UserSession {
 	}
 }
 
-// ExpiredGitHubSessionForPrincipal returns a GitHub session where the access token is expired.
+// DueGitHubSessionForPrincipal returns an active GitHub session whose one-hour access token was
+// stored an hour before expiry, so a sweep treats it as longer-lived than a short lookahead.
+func DueGitHubSessionForPrincipal(principal string, expiry time.Time) *storage.UserSession {
+	session := GitHubSessionForPrincipal(principal)
+	session.AccessTokenExpiresAt = &expiry
+	written := expiry.Add(-time.Hour)
+	session.InitiatedAt, session.CreatedAt, session.UpdatedAt = written, written, written
+	return session
+}
+
+// ExpiredGitHubSessionForPrincipal returns a GitHub session whose one-hour access token expired an hour ago.
 func ExpiredGitHubSessionForPrincipal(principal string) *storage.UserSession {
 	now := time.Now()
 	accessTokenExpired := now.Add(-1 * time.Hour)
@@ -51,7 +61,7 @@ func ExpiredGitHubSessionForPrincipal(principal string) *storage.UserSession {
 		},
 		InitiatedAt: now.Add(-2 * time.Hour),
 		CreatedAt:   now.Add(-2 * time.Hour),
-		UpdatedAt:   now.Add(-1 * time.Hour),
+		UpdatedAt:   now.Add(-2 * time.Hour),
 	}
 }
 

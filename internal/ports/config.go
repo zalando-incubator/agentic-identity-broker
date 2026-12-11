@@ -72,6 +72,10 @@ type TokenRefreshConfig struct {
 
 type TokenRefreshSweepConfig struct {
 	DefaultPageSize int `mapstructure:"default_page_size"`
+	// KeepAliveInterval is the admin sweep's keep-alive interval for sessions whose access token
+	// lived shorter than the sweep lookahead. Such a session comes due half to the full interval
+	// after its last refresh.
+	KeepAliveInterval time.Duration `mapstructure:"keep_alive_interval"`
 }
 
 // TokenRefreshHealthMetricsConfig controls the oauth2session.sessions gauge.

@@ -15,6 +15,12 @@
 - Q: Is `lookahead_duration` required or optional in the sweep request body? → A: Optional — omitting it uses the server-configured `token_refresh.lookahead_duration` default; callers may override it for wider ad-hoc sweeps.
 - Q: What HTTP status code should the sweep return when all per-session refreshes fail? → A: `200 OK` always when the sweep itself completed (even if every session failed); `5xx` is reserved for infrastructure failures such as database unavailability or handler panics.
 
+### Session 2026-12-07
+
+- Q: Should the sweep refresh a session whose access tokens live shorter than the lookahead on every run? → A: No ([#626](https://github.com/zalando-incubator/agentic-identity-broker/issues/626)). Such a token is due again on every run, and unless it outlives the schedule interval, the refresh does not keep it valid until the next run. The sweep refreshes such a session only when its last token write is older than its keep-alive interval. The interval lies between half and the full `token_refresh.sweep.keep_alive_interval` (default `24h`), fixed by the last byte of the session ID, so sessions refreshed in one run come due in different runs. This keeps the refresh token in use; exchanges refresh the access token on demand (FR-004). The lifetime is measured from the session's `updated_at`, so no migration is needed. See [20261207-224043-session-sweep-keep-alive](../../adrs/20261207-224043-session-sweep-keep-alive.md).
+- Q: Should the cutoff be a separate lifetime setting? → A: No. The lookahead already marks the tokens that every run would refresh again. With an hourly schedule and a two-hour lookahead, providers with one-hour tokens also move to the keep-alive interval; the first exchange after an idle period waits for one refresh.
+- Q: Should the keep-alive interval be set per service or in the request? → A: Neither. One broker setting covers the known refresh-token idle limits and needs no Admin API change.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Zero-Latency Token Exchange for Active Users (Priority: P1)
@@ -57,6 +63,8 @@ An operator (or a Kubernetes CronJob acting on behalf of operations) calls an ad
 
 The broker does not schedule sweeps or use a distributed lock. An operator schedules the endpoint. A row lock and a re-check of the latest session serialize concurrent refreshes across replicas. Refresh paths update existing rows only.
 
+A session whose access token lived shorter than the lookahead expires inside every run's window, so every run would refresh it again. The sweep refreshes such a session once per keep-alive interval, which keeps its refresh token in use.
+
 **Why this priority**: This covers the inactive session population that Story 1 and 2 cannot reach (no agent is actively requesting tokens for those users). It requires an admin API addition, which has higher coordination cost (API-first requirement) and more operational setup.
 
 **Independent Test**: Can be fully tested by seeding the database with sessions at various expiry states, calling the sweep endpoint, and verifying that only sessions within the threshold were refreshed and others were left unchanged.
@@ -68,6 +76,8 @@ The broker does not schedule sweeps or use a distributed lock. An operator sched
 5. **Given** a due session whose refresh token the provider has rejected and another refreshable session, **When** a sweep runs, **Then** the rejected session is not a candidate: it contributes to no count, no provider request, and no failure event, while the other session is refreshed (ADR 046).
 3. **Given** multiple broker replicas receive a sweep request for the same session, **When** both process it concurrently, **Then** the final stored session is valid. The row lock and re-check prevent duplicate upstream refreshes and partial updates.
 4. **Given** the sweep endpoint is called with `dry_run: true` in the request body, **When** there are sessions that would be refreshed, **Then** the response returns the count of sessions that would be refreshed but no actual refresh calls are made to upstream providers.
+6. **Given** a due session whose access token lived shorter than the lookahead and was refreshed within its keep-alive interval, and a due session whose access token lived longer than the lookahead, **When** a dry run and then a sweep run with that lookahead, **Then** the first session is not a candidate: it contributes to no count, no provider request, and no change, while the second is counted and refreshed.
+7. **Given** three sessions whose access tokens lived shorter than the lookahead, two last refreshed 18 hours ago with session IDs that give keep-alive intervals of about 12 and 24 hours, and one last refreshed 25 hours ago, **When** a sweep runs with the default 24-hour interval, **Then** it refreshes the first and the third and leaves the second unchanged, and an immediate second sweep evaluates no session.
 
 ---
 
@@ -78,6 +88,59 @@ The broker does not schedule sweeps or use a distributed lock. An operator sched
 - What happens when a session is deleted (user revoked consent) while a background refresh is in progress? The locked, update-only refresh MUST discard the result without re-creating the session.
 - What happens if the sweep lookahead window is set to a very large value covering all sessions? The sweep MUST paginate its database queries to avoid loading the entire `user_sessions` table into memory at once.
 - What happens if an access token has no expiry set (`access_token_expires_at IS NULL`)? The system treats it as perpetually valid — neither background refresh nor sweep will act on it.
+- What happens when a provider issues access tokens shorter than the sweep lookahead? The sweep refreshes each of its sessions once per keep-alive interval instead of on every run (FR-015). An exchange that finds the access token expiring within the refresh lookahead returns it and starts a background refresh (FR-002). One that finds it expired refreshes it on demand (FR-004).
+- What happens when another refresh renews a short-lived session after the sweep listed it? The locked re-check applies the same selection, finds the fresh write, and counts the candidate as skipped without a provider call.
+
+## Concrete Example Journeys
+
+### Journey 1 — An hourly sweep keeps short-lived sessions alive without refreshing them every run (User Story 3, Scenarios 6 and 7)
+
+**Cast**: An hourly CronJob calls the sweep with a two-hour lookahead through the authenticating admin proxy at `https://broker-admin.example.test`. Service `svc-metrics` issues 15-minute access tokens. Service `svc-calendar` issues 4-hour access tokens. The broker runs with the default keep-alive interval:
+
+```yaml
+token_refresh:
+  sweep:
+    keep_alive_interval: 24h   # keep-alive interval for sessions whose access token lived shorter than the lookahead
+```
+
+**Initial state on 2026-12-07 at 09:00Z**:
+
+| Session | Service | Last token write (`updated_at`) | Access token expiry | Last byte of session ID | Keep-alive interval |
+|---|---|---|---|---|---|
+| `u-7f3a` | `svc-metrics` | 2026-12-07T08:05Z (an exchange refreshed it) | 08:20Z | `00` | 24h |
+| `u-0b19` | `svc-metrics` | 2026-12-06T19:10Z | 2026-12-06T19:25Z | `ff` | 12h02m48.75s |
+| `u-3c21` | `svc-calendar` | 2026-12-07T06:30Z | 10:30Z | `42` | not used: the token lived 4h |
+
+**Step 1 — The 09:00Z run**
+
+```http
+POST /api/sessions/sweep HTTP/1.1
+Host: broker-admin.example.test
+Content-Type: application/json
+
+{"lookahead_duration":"PT2H","dry_run":false}
+```
+
+The sweep fixes `Now` = 09:00Z and the threshold 11:00Z.
+
+- `u-7f3a` lived 15 minutes, shorter than `PT2H`. Its last write at 08:05Z is within its 24-hour interval, so it is not a candidate.
+- `u-0b19` lived 15 minutes. Its last write at 2026-12-06T19:10Z is before 2026-12-06T20:57:11.25Z, which is `Now` minus its 12h02m48.75s interval, so the sweep refreshes it.
+- `u-3c21` lived 4 hours and expires at 10:30Z, before the threshold, so the sweep refreshes it as before.
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"refreshed":2,"skipped":0,"failed":0,"total_evaluated":2,"dry_run":false}
+```
+
+**Step 2 — The 10:00Z run**: `u-0b19` and `u-3c21` were written at 09:00Z. `u-0b19` is inside its interval again, and `u-3c21` now expires at 13:00Z, after the 12:00Z threshold. `u-7f3a` is still inside its interval. The response counts nothing:
+
+```json
+{"refreshed":0,"skipped":0,"failed":0,"total_evaluated":0,"dry_run":false}
+```
+
+**Step 3 — An agent uses `u-7f3a` at 10:12Z**: Its access token expired at 08:20Z, so the exchange refreshes it on demand (FR-004) and stores the new write time. If no agent used it, the 2026-12-08T09:00Z run would be the first whose `Now` minus 24 hours is at or after its 08:05Z write, and that run would refresh it.
 
 ## Requirements *(mandatory)*
 
@@ -97,6 +160,7 @@ The broker does not schedule sweeps or use a distributed lock. An operator sched
 - **FR-012**: The proactive refresh lookahead window MUST be configurable via the standard configuration port. The default value is `5m`.
 - **FR-013**: Sessions with no expiry set (`access_token_expires_at IS NULL`) MUST be excluded from both background proactive refresh and admin sweep processing.
 - **FR-014**: The database MUST have the named B-tree index `idx_user_sessions_access_token_expires_at` on `(access_token_expires_at, id)` to support the expiry-then-UUID sweep query.
+- **FR-015**: The sweep MUST fix one selection at its start: `Now`, the threshold `Now + lookahead`, the lookahead, and `token_refresh.sweep.keep_alive_interval`. A due session whose current access token lived shorter than the lookahead, from its last token write (`updated_at`) to its expiry, MUST be a candidate only when that write is at or before `Now` minus the session's keep-alive interval. The interval is `K - K*b/512` in whole microseconds, where `K` is the configured interval and `b` is the last byte of the session ID. The repository query, the dry run, and the locked re-check MUST apply the same rule.
 
 ### Domain Model
 
@@ -153,7 +217,7 @@ sequenceDiagram
     AdminAPI->>SessionSweepService: Sweep(lookaheadDuration, dryRun, pageSize)
 
     loop Pages of expiring sessions
-        SessionSweepService->>SessionRepository: ListExpiringSessions(threshold, cursor, pageSize)
+        SessionSweepService->>SessionRepository: ListExpiringSessions(selection, cursor, pageSize)
         SessionRepository-->>SessionSweepService: page of UserSessions
 
         loop Each session in page
@@ -184,6 +248,7 @@ sequenceDiagram
 - **`token_refresh.lookahead_duration`**: Duration, the time before access token expiry at which proactive background refresh is triggered. Default: `5m`.
 - **`token_refresh.background_workers`**: Integer, maximum number of concurrent background refresh goroutines per broker replica. Excess proactive refresh requests are dropped silently. Default: `10`.
 - **`token_refresh.sweep.default_page_size`**: Integer, number of sessions processed per page during an admin sweep. Default: `100`.
+- **`token_refresh.sweep.keep_alive_interval`**: Duration, the keep-alive interval for sessions whose access token lived shorter than the lookahead (FR-015). Such a session comes due half to the full interval after its last token write, and the next run refreshes it. Must be positive. Default: `24h`.
 
 **Example YAML Configuration**:
 ```yaml
@@ -192,6 +257,7 @@ token_refresh:
   background_workers: 10
   sweep:
     default_page_size: 100
+    keep_alive_interval: 24h
 ```
 
 **Configuration Location**: Will be added to `internal/ports/config.go` and `examples/config/third-party-oauth2.yaml`.
@@ -210,7 +276,7 @@ token_refresh:
   **Accepted named exception**: On 2026-10-12, the stakeholder amended ADR 039 in this unmerged feature PR to remove its guard requirement. The non-atomic exception still applies only to feature 029, migration `037`, and this named index. The separate migration image and Go runners execute directly without a shared preflight. A missing DOWN can remain unnoticed until after UP. Recovery MUST inspect `pg_index.indisvalid`, remove only an inspected invalid index, and repair a dirty version before retry. This is not atomic rollback.
   Before renumbering, PostgreSQL 15 lifecycle and interrupted-build recovery tests passed through direct Go runners. The direct v4.17.0 image applied, rolled back, and reapplied migration `036` against a disposable database (as migration `036`, before the `main` merge renumbered it to `037`). Normal-planner first, middle, and late page checks passed for SC-006.
 - **DB-002**: The existing `user_sessions` table structure MUST NOT change. Initial session creation keeps the existing upsert. Proactive, on-demand, and sweep refreshes MUST use the existing `UserSessionRefreshRepository.WithLockedSession` operation. The locked callback re-checks the current session and updates tokens only when the row still exists. A deleted session MUST NOT be re-created.
-- **DB-003**: A focused `UserSessionExpiryRepository` port MUST define `ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error)`. Both in-memory and PostgreSQL adapters MUST return non-NULL expiries at or before the fixed threshold in `(access_token_expires_at, id)` order. `SessionExpiryCursor{AccessTokenExpiresAt time.Time, ID id.SessionID}` starts on the first page only when the ID and expiry are both zero. A cursor with an ID continues strictly after its `(expiry, ID)` tuple, including a zero expiry. An expiry without an ID is invalid. A stored zero expiry is due like any expired token. `UserSessionRepository` remains unchanged.
+- **DB-003**: A focused `UserSessionExpiryRepository` port MUST define `ListExpiringSessions(ctx context.Context, selection storage.SessionSweepSelection, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error)`. The PostgreSQL adapter MUST return the non-NULL expiries at or before the selection's fixed threshold that FR-015 selects, in `(access_token_expires_at, id)` order. `SessionExpiryCursor{AccessTokenExpiresAt time.Time, ID id.SessionID}` starts on the first page only when the ID and expiry are both zero. A cursor with an ID continues strictly after its `(expiry, ID)` tuple, including a zero expiry. An expiry without an ID is invalid. A stored zero expiry is due like any expired token. `UserSessionRepository` remains unchanged.
 
 ### Non-Functional Requirements
 
@@ -230,6 +296,7 @@ token_refresh:
 
 - **UserSession**: Existing entity. The refresh feature reads and updates `EncryptedAccessToken`, `EncryptedRefreshToken`, `AccessTokenExpiresAt`, `RefreshRejectedAt`. No new fields required.
 - **SessionExpiryCursor**: Internal keyset value `{AccessTokenExpiresAt time.Time, ID id.SessionID}` for expiry-then-UUID sweep pages. It is not part of the admin API.
+- **SessionSweepSelection**: Internal value `{Now, Threshold time.Time; Lookahead, KeepAlive time.Duration}` fixed at sweep start. `Includes(session)` states FR-015, and `KeepAliveFor(sessionID)` returns one session's interval. It is not part of the admin API.
 - **SweepResult**: Value object representing the outcome of a sweep operation: `{Refreshed int, Skipped int, Failed int, TotalEvaluated int, DryRun bool}`.
 
 ## Success Criteria *(mandatory)*
@@ -242,6 +309,7 @@ token_refresh:
 - **SC-004**: The admin sweep processes each unique session ID at most once, even if a refreshed expiry moves forward within the window. Its summary satisfies `refreshed + skipped + failed = total_evaluated`; healthy sessions excluded by the repository query do not contribute.
 - **SC-005**: The admin sweep can be invoked concurrently from multiple broker replicas without producing corrupted session state — the final stored tokens are always consistent.
 - **SC-006**: With sparse due rows and normal PostgreSQL planner settings, first, middle, and late `ListExpiringSessions(...)` pages use the valid named two-key B-tree index `idx_user_sessions_access_token_expires_at` for `(access_token_expires_at, id)` keyset order. `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` must show that later pages do not rescan the full due set.
+- **SC-007**: A sweep refreshes a session whose access token lived shorter than the lookahead at most once per keep-alive interval of that session, measured from its last token write.
 
 ## Assumptions
 

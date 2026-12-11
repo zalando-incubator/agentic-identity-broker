@@ -376,6 +376,7 @@ See [Operating the ledger](https://github.com/zalando-incubator/agentic-identity
 | `token_refresh.lookahead_duration` | Go duration string | `5m` | Positive Go duration | No | `IDENTITY_BROKER_TOKEN_REFRESH_LOOKAHEAD_DURATION` | `--token_refresh.lookahead_duration` | Window before access-token expiry for background refresh. Set it shorter than the provider's access-token lifetime. |
 | `token_refresh.background_workers` | integer | `10` | 1–20 | No | `IDENTITY_BROKER_TOKEN_REFRESH_BACKGROUND_WORKERS` | `--token_refresh.background_workers` | Maximum concurrent background refreshes per replica. PostgreSQL separately limits all locked-session operations to 20 across background, on-demand, sweep, and reconnect traffic. |
 | `token_refresh.sweep.default_page_size` | integer | `100` | 1–1000 | No | `IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_DEFAULT_PAGE_SIZE` | `--token_refresh.sweep.default_page_size` | Number of candidates per admin sweep page when the request omits `page_size`. |
+| `token_refresh.sweep.keep_alive_interval` | Go duration string | `24h` | Positive Go duration | No | `IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_KEEP_ALIVE_INTERVAL` | `--token_refresh.sweep.keep_alive_interval` | Keep-alive interval for sessions whose access token lived shorter than the sweep lookahead. Each such session comes due half to the full interval after its last refresh, fixed by its ID, and the next sweep run refreshes it. |
 | `token_refresh.health_metrics.enabled` | bool | `true` | `true`, `false` | No | `IDENTITY_BROKER_TOKEN_REFRESH_HEALTH_METRICS_ENABLED` | `--token_refresh.health_metrics.enabled` | Publish the `oauth2session.sessions{service_id,expiry,refreshable}` gauge. Takes effect only when telemetry metrics are exported. |
 | `token_refresh.health_metrics.query_timeout` | Go duration string | `5s` | Positive Go duration | No | `IDENTITY_BROKER_TOKEN_REFRESH_HEALTH_METRICS_QUERY_TIMEOUT` | `--token_refresh.health_metrics.query_timeout` | Timeout of the per-export session count query, applied instead of `storage.timeouts.read`. A slower query reports no gauge data for that export cycle. |
 
@@ -853,14 +854,17 @@ token_refresh:
   background_workers: 10
   sweep:
     default_page_size: 100
+    keep_alive_interval: 24h
   health_metrics:
     enabled: true
     query_timeout: 5s
 ```
 
-The source order is CLI flags > environment variables > YAML file > defaults. The five flags use the exact names in the [reference table](#token-refresh-configuration).
+The source order is CLI flags > environment variables > YAML file > defaults. The six flags use the exact names in the [reference table](#token-refresh-configuration).
 
 Set `lookahead_duration` to less than the shortest access-token lifetime that your providers issue. Otherwise, every token exchange can submit a refresh while the token remains valid.
+
+A session whose access token lived shorter than the sweep's lookahead, from when the session was last connected or refreshed to its expiry, expires inside every sweep window. The sweep refreshes such a session only when that was at least its share of `sweep.keep_alive_interval` ago: between half and the full interval, fixed by the session ID, so sessions refreshed together come due in different runs. This keeps its refresh token in use. Exchanges refresh its access token when they need it. Set the interval, plus one sweep schedule period and a margin for missed or late runs, below the shortest time after which your providers expire an unused refresh token.
 
 Keep `background_workers` between 1 and 20 per replica. If all background slots are busy, the broker drops new submissions for other sessions and still returns the valid token.
 

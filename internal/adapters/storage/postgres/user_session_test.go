@@ -632,7 +632,7 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 		seedExpiryTestSession(t, adapter, serviceID, expiryTestID(3), &future)
 		seedExpiryTestSession(t, adapter, serviceID, expiryTestID(1), &threshold)
 		seedExpiryTestSession(t, adapter, serviceID, expiryTestID(2), &due)
-		page, err := repo.ListExpiringSessions(ctx, threshold, storage.SessionExpiryCursor{}, 10)
+		page, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), storage.SessionExpiryCursor{}, 10)
 		require.NoError(t, err)
 		assert.Equal(t, []id.SessionID{expiryTestID(2), expiryTestID(1)}, expirySessionIDs(page))
 	})
@@ -663,7 +663,7 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 			require.NoError(t, err)
 		}
 		expected := []id.SessionID{expiryTestID(2), expiryTestID(4), expiryTestID(3), expiryTestID(5), expiryTestID(1)}
-		all, err := repo.ListExpiringSessions(ctx, threshold, storage.SessionExpiryCursor{}, 1000)
+		all, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), storage.SessionExpiryCursor{}, 1000)
 		require.NoError(t, err)
 		require.Equal(t, expected, expirySessionIDs(all))
 		for _, pageSize := range []int{1, 2} {
@@ -671,14 +671,14 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 				var combined []id.SessionID
 				cursor := storage.SessionExpiryCursor{}
 				for len(combined) < len(expected) {
-					page, err := repo.ListExpiringSessions(ctx, threshold, cursor, pageSize)
+					page, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), cursor, pageSize)
 					require.NoError(t, err)
 					require.NotEmpty(t, page, "page ended before all due sessions were returned")
 					combined = append(combined, expirySessionIDs(page)...)
 					cursor = expiryCursor(page[len(page)-1])
 				}
 				assert.Equal(t, expected, combined)
-				last, err := repo.ListExpiringSessions(ctx, threshold, cursor, pageSize)
+				last, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), cursor, pageSize)
 				require.NoError(t, err)
 				assert.Empty(t, last)
 			})
@@ -698,7 +698,7 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 				seedExpiryTestSession(t, adapter, serviceID, expiryTestID(2), &early)
 				seedExpiryTestSession(t, adapter, serviceID, expiryTestID(3), &early)
 				seedExpiryTestSession(t, adapter, serviceID, expiryTestID(4), &threshold)
-				first, err := repo.ListExpiringSessions(ctx, threshold, storage.SessionExpiryCursor{}, 1)
+				first, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), storage.SessionExpiryCursor{}, 1)
 				require.NoError(t, err)
 				require.Equal(t, []id.SessionID{expiryTestID(2)}, expirySessionIDs(first))
 				if mutation == "delete" {
@@ -710,14 +710,14 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 				cursor := expiryCursor(first[0])
 				var remaining []id.SessionID
 				for range 3 {
-					page, err := repo.ListExpiringSessions(ctx, threshold, cursor, 1)
+					page, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), cursor, 1)
 					require.NoError(t, err)
 					require.Len(t, page, 1)
 					remaining = append(remaining, page[0].ID)
 					cursor = expiryCursor(page[0])
 				}
 				assert.Equal(t, []id.SessionID{expiryTestID(3), expiryTestID(1), expiryTestID(4)}, remaining)
-				last, err := repo.ListExpiringSessions(ctx, threshold, cursor, 1)
+				last, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), cursor, 1)
 				require.NoError(t, err)
 				assert.Empty(t, last)
 			})
@@ -735,12 +735,12 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 		seedExpiryTestSession(t, adapter, serviceID, expiryTestID(1), &early)
 		seedExpiryTestSession(t, adapter, serviceID, expiryTestID(3), &due)
 		seedExpiryTestSession(t, adapter, serviceID, expiryTestID(5), &late)
-		first, err := repo.ListExpiringSessions(ctx, threshold, storage.SessionExpiryCursor{}, 2)
+		first, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), storage.SessionExpiryCursor{}, 2)
 		require.NoError(t, err)
 		require.Equal(t, []id.SessionID{expiryTestID(1), expiryTestID(3)}, expirySessionIDs(first))
 		// UUID 4 is after the cursor's UUID 3 but its expiry is behind the tuple.
 		seedExpiryTestSession(t, adapter, serviceID, expiryTestID(4), &early)
-		second, err := repo.ListExpiringSessions(ctx, threshold, expiryCursor(first[1]), 2)
+		second, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), expiryCursor(first[1]), 2)
 		require.NoError(t, err)
 		assert.Equal(t, []id.SessionID{expiryTestID(5)}, expirySessionIDs(second))
 	})
@@ -749,7 +749,7 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 		repo := NewUserSessionRepository(&Adapter{})
 		for _, limit := range []int{-1, 0, 1001} {
 			t.Run(fmt.Sprintf("limit_%d", limit), func(t *testing.T) {
-				_, err := repo.ListExpiringSessions(ctx, threshold, storage.SessionExpiryCursor{}, limit)
+				_, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), storage.SessionExpiryCursor{}, limit)
 				require.Error(t, err, "limit %d must be rejected without a database connection", limit)
 				var validation *storage.StorageError
 				require.ErrorAs(t, err, &validation)
@@ -759,7 +759,7 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 		adapter, cleanup := setupUserSessionTestDB(t)
 		defer cleanup()
 		partialRepo := NewUserSessionRepository(adapter)
-		_, err := partialRepo.ListExpiringSessions(ctx, threshold, storage.SessionExpiryCursor{AccessTokenExpiresAt: due}, 1)
+		_, err := partialRepo.ListExpiringSessions(ctx, expiryOnly(threshold), storage.SessionExpiryCursor{AccessTokenExpiresAt: due}, 1)
 		require.Error(t, err, "expiry without a session ID must be rejected")
 		var validation *storage.StorageError
 		require.ErrorAs(t, err, &validation)
@@ -773,7 +773,7 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 		insertTestService(t, adapter, serviceID)
 		repo := NewUserSessionRepository(adapter)
 		original := seedExpiryTestSession(t, adapter, serviceID, expiryTestID(1), &due)
-		page, err := repo.ListExpiringSessions(ctx, threshold, storage.SessionExpiryCursor{}, 1)
+		page, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), storage.SessionExpiryCursor{}, 1)
 		require.NoError(t, err)
 		require.Len(t, page, 1)
 		assert.Equal(t, original.ID, page[0].ID)
@@ -809,7 +809,7 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 			seedExpiryTestSession(t, adapter, serviceID, sessionID, &due)
 		}
 		sort.Slice(ids, func(i, j int) bool { return bytes.Compare(ids[i][:], ids[j][:]) < 0 })
-		page, err := repo.ListExpiringSessions(ctx, threshold, storage.SessionExpiryCursor{}, len(ids))
+		page, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), storage.SessionExpiryCursor{}, len(ids))
 		require.NoError(t, err)
 		assert.Equal(t, ids, expirySessionIDs(page))
 	})
@@ -823,18 +823,112 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 		zero := time.Time{}
 		seedExpiryTestSession(t, adapter, serviceID, expiryTestID(2), &zero)
 		seedExpiryTestSession(t, adapter, serviceID, expiryTestID(1), &due)
-		first, err := repo.ListExpiringSessions(ctx, threshold, storage.SessionExpiryCursor{}, 1)
+		first, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), storage.SessionExpiryCursor{}, 1)
 		require.NoError(t, err)
 		require.Equal(t, []id.SessionID{expiryTestID(2)}, expirySessionIDs(first))
 		require.NotNil(t, first[0].AccessTokenExpiresAt)
 		assert.True(t, first[0].AccessTokenExpiresAt.IsZero())
-		second, err := repo.ListExpiringSessions(ctx, threshold, expiryCursor(first[0]), 1)
+		second, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), expiryCursor(first[0]), 1)
 		require.NoError(t, err)
 		assert.Equal(t, []id.SessionID{expiryTestID(1)}, expirySessionIDs(second))
-		last, err := repo.ListExpiringSessions(ctx, threshold, expiryCursor(second[0]), 1)
+		last, err := repo.ListExpiringSessions(ctx, expiryOnly(threshold), expiryCursor(second[0]), 1)
 		require.NoError(t, err)
 		assert.Empty(t, last)
 	})
+
+	t.Run("E9 short-lived sessions wait for their keep-alive interval", func(t *testing.T) {
+		adapter, cleanup := setupUserSessionTestDB(t)
+		defer cleanup()
+		serviceID := id.NewServiceID()
+		insertTestService(t, adapter, serviceID)
+		repo := NewUserSessionRepository(adapter)
+		now := threshold.Add(-2 * time.Hour)
+		selection := storage.SessionSweepSelection{Now: now, Threshold: threshold, Lookahead: 2 * time.Hour, KeepAlive: 24 * time.Hour}
+		var expected []*storage.UserSession
+		for i, item := range keepAliveExpiryCases {
+			sessionID := expiryTestID(i + 1)
+			sessionID[14], sessionID[15] = byte(i+1), item.lastByte
+			written := now.Add(-item.writtenAgo)
+			expiry := written.Add(item.lifetime)
+			// INSERT keeps the given updated_at; every UPDATE stamps NOW() through a trigger.
+			session := &storage.UserSession{
+				ID: sessionID, Principal: id.Principal(sessionID.String() + "@example.com"), ServiceID: serviceID,
+				EncryptedAccessToken: []byte{1}, EncryptedRefreshToken: []byte{2}, TokenType: "Bearer",
+				AccessTokenExpiresAt: &expiry, Scope: []string{"repo"}, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
+				InitiatedAt: written, CreatedAt: written, UpdatedAt: written,
+			}
+			require.NoError(t, repo.Create(ctx, session))
+			require.Equal(t, item.included, selection.Includes(session), item.name)
+			if item.included {
+				expected = append(expected, session)
+			}
+		}
+		sort.Slice(expected, func(i, j int) bool {
+			if order := expected[i].AccessTokenExpiresAt.Compare(*expected[j].AccessTokenExpiresAt); order != 0 {
+				return order < 0
+			}
+			return bytes.Compare(expected[i].ID[:], expected[j].ID[:]) < 0
+		})
+		page, err := repo.ListExpiringSessions(ctx, selection, storage.SessionExpiryCursor{}, 1000)
+		require.NoError(t, err)
+		assert.Equal(t, expirySessionIDs(expected), expirySessionIDs(page))
+		var combined []id.SessionID
+		cursor := storage.SessionExpiryCursor{}
+		for {
+			page, err := repo.ListExpiringSessions(ctx, selection, cursor, 1)
+			require.NoError(t, err)
+			if len(page) == 0 {
+				break
+			}
+			combined = append(combined, expirySessionIDs(page)...)
+			cursor = expiryCursor(page[0])
+		}
+		assert.Equal(t, expirySessionIDs(expected), combined)
+	})
+
+	t.Run("E9 a sub-microsecond lookahead lists what Includes selects", func(t *testing.T) {
+		adapter, cleanup := setupUserSessionTestDB(t)
+		defer cleanup()
+		serviceID := id.NewServiceID()
+		insertTestService(t, adapter, serviceID)
+		repo := NewUserSessionRepository(adapter)
+		now := threshold.Add(-2 * time.Hour)
+		selection := storage.SessionSweepSelection{Now: now, Threshold: threshold, Lookahead: 2*time.Hour + 500*time.Nanosecond, KeepAlive: 24 * time.Hour}
+		written := now.Add(-time.Hour)
+		expiry := written.Add(2 * time.Hour)
+		session := &storage.UserSession{
+			ID: expiryTestID(1), Principal: id.Principal(expiryTestID(1).String() + "@example.com"), ServiceID: serviceID,
+			EncryptedAccessToken: []byte{1}, EncryptedRefreshToken: []byte{2}, TokenType: "Bearer",
+			AccessTokenExpiresAt: &expiry, Scope: []string{"repo"}, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
+			InitiatedAt: written, CreatedAt: written, UpdatedAt: written,
+		}
+		require.NoError(t, repo.Create(ctx, session))
+		require.False(t, selection.Includes(session), "a token that lived 2h is shorter than the lookahead")
+		page, err := repo.ListExpiringSessions(ctx, selection, storage.SessionExpiryCursor{}, 10)
+		require.NoError(t, err)
+		assert.Empty(t, expirySessionIDs(page))
+	})
+}
+
+// keepAliveExpiryCases share one sweep: now, a PT2H lookahead and a 24h keep-alive interval.
+// lastByte spreads the interval: 0x00 keeps 24h, 0x80 gives 18h and 0xff about 12h03m.
+var keepAliveExpiryCases = []struct {
+	name       string
+	lastByte   byte
+	writtenAgo time.Duration
+	lifetime   time.Duration
+	included   bool
+}{
+	{name: "long-lived token due within the lookahead", writtenAgo: 3 * time.Hour, lifetime: 4 * time.Hour, included: true},
+	{name: "token that lived exactly the lookahead", writtenAgo: time.Hour, lifetime: 2 * time.Hour, included: true},
+	{name: "short-lived token refreshed recently", writtenAgo: 50 * time.Minute, lifetime: 15 * time.Minute},
+	{name: "token already expired when stored", writtenAgo: time.Hour, lifetime: -time.Minute},
+	{name: "short-lived token at its full interval", writtenAgo: 24 * time.Hour, lifetime: 15 * time.Minute, included: true},
+	{name: "short-lived token just inside its full interval", writtenAgo: 24*time.Hour - time.Microsecond, lifetime: 15 * time.Minute},
+	{name: "short-lived token at its 18h interval", lastByte: 0x80, writtenAgo: 18 * time.Hour, lifetime: time.Hour, included: true},
+	{name: "short-lived token just inside its 18h interval", lastByte: 0x80, writtenAgo: 18*time.Hour - time.Microsecond, lifetime: time.Hour},
+	{name: "short-lived token past its 12h interval", lastByte: 0xff, writtenAgo: 13 * time.Hour, lifetime: 15 * time.Minute, included: true},
+	{name: "short-lived token inside its 12h interval", lastByte: 0xff, writtenAgo: 12 * time.Hour, lifetime: 15 * time.Minute},
 }
 
 type expiryExplainPlan struct {
@@ -940,10 +1034,14 @@ func TestUserSessionExpiryQueryUsesValidIndex(t *testing.T) {
 		t.Run(page.name, func(t *testing.T) {
 			var raw []byte
 			query := listExpiringSessionsFirstPageQuery
-			args := []any{threshold, 2}
-			if !page.cursor.ID.IsZero() {
+			args := listExpiringSessionsArgs(storage.SessionSweepSelection{
+				Now: threshold.Add(-2 * time.Hour), Threshold: threshold, Lookahead: 2 * time.Hour, KeepAlive: 24 * time.Hour,
+			})
+			if page.cursor.ID.IsZero() {
+				args = append(args, 2)
+			} else {
 				query = listExpiringSessionsAfterCursorQuery
-				args = []any{threshold, page.cursor.AccessTokenExpiresAt, page.cursor.ID, 2}
+				args = append(args, page.cursor.AccessTokenExpiresAt, page.cursor.ID, 2)
 			}
 			require.NoError(t, adapter.db.GetContext(ctx, &raw, `EXPLAIN (FORMAT JSON) `+query, args...))
 			var explain []struct {
