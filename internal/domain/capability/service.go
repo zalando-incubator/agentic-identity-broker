@@ -53,6 +53,7 @@ const defaultCacheTTL = 60 * time.Second
 type Service struct {
 	groups       ports.CapabilityGroupRepository
 	capabilities ports.CapabilityRepository
+	grants       ports.UserGrantRepository
 	services     ServiceLookup
 	logger       *slog.Logger
 
@@ -64,13 +65,14 @@ type Service struct {
 }
 
 // NewService creates a capability service.
-func NewService(groups ports.CapabilityGroupRepository, capabilities ports.CapabilityRepository, services ServiceLookup, logger *slog.Logger) *Service {
-	if groups == nil || capabilities == nil || services == nil || logger == nil {
+func NewService(groups ports.CapabilityGroupRepository, capabilities ports.CapabilityRepository, grants ports.UserGrantRepository, services ServiceLookup, logger *slog.Logger) *Service {
+	if groups == nil || capabilities == nil || grants == nil || services == nil || logger == nil {
 		panic("capability.NewService: dependencies must not be nil")
 	}
 	return &Service{
 		groups:       groups,
 		capabilities: capabilities,
+		grants:       grants,
 		services:     services,
 		logger:       logger,
 		cache:        map[id.CapabilityID]cacheEntry{},
@@ -213,7 +215,8 @@ func (s *Service) Update(ctx context.Context, group *storage.CapabilityGroup) er
 	return nil
 }
 
-// Delete removes a group unless a permission set includes one of its capabilities.
+// Delete removes a group unless a permission set includes or an active grant holds one of its
+// capabilities.
 func (s *Service) Delete(ctx context.Context, groupID id.CapabilityGroupID) error {
 	const operation = "DeleteCapabilityGroup"
 	existing, err := s.groups.Get(ctx, groupID)
@@ -295,6 +298,13 @@ func (s *Service) checkUnreferenced(ctx context.Context, operation string, capab
 	}
 	if sets > 0 {
 		return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, fmt.Sprintf("capability %s is included by %d permission set(s)", capabilityID, sets))
+	}
+	grants, err := s.grants.CountActiveGrantsReferencingCapability(ctx, capabilityID)
+	if err != nil {
+		return fmt.Errorf("check grant references: %w", err)
+	}
+	if grants > 0 {
+		return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, fmt.Sprintf("capability %s is held by %d active grant(s)", capabilityID, grants))
 	}
 	return nil
 }

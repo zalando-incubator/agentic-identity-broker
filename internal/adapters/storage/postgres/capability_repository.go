@@ -130,8 +130,8 @@ func (r *CapabilityRepository) List(ctx context.Context) (_ []*storage.Capabilit
 }
 
 // Update replaces the group in a serializable transaction. Capabilities with a stored ID are
-// updated, new ones inserted, and omitted ones deleted unless a permission set includes them.
-// It tries up to three times on serialization failure.
+// updated, new ones inserted, and omitted ones deleted unless a permission set includes them
+// or an active grant holds them. It tries up to three times on serialization failure.
 func (r *CapabilityRepository) Update(ctx context.Context, group *storage.CapabilityGroup) (err error) {
 	const operation = "UpdateCapabilityGroup"
 	ctx, endSpan := startStorageSpan(ctx, "storage.update.capability_group", operation)
@@ -231,7 +231,8 @@ func (r *CapabilityRepository) updateInSerializableTx(ctx context.Context, group
 }
 
 // Delete removes the group and its capabilities in a serializable transaction unless a
-// permission set includes one of them. It tries up to three times on serialization failure. Deleting a missing group is false, nil.
+// permission set includes or an active grant holds one of them. It tries up to three times on
+// serialization failure. Deleting a missing group is false, nil.
 func (r *CapabilityRepository) Delete(ctx context.Context, groupID id.CapabilityGroupID) (_ bool, err error) {
 	const operation = "DeleteCapabilityGroup"
 	ctx, endSpan := startStorageSpan(ctx, "storage.delete.capability_group", operation)
@@ -543,6 +544,13 @@ func checkCapabilityUnreferenced(ctx context.Context, tx *sql.Tx, operation stri
 	}
 	if sets > 0 {
 		return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, fmt.Sprintf("capability %s is included by %d permission set(s)", capabilityID, sets))
+	}
+	var grants int
+	if err := tx.QueryRowContext(ctx, activeGrantCapabilityReferenceQuery, grantCapabilityFilter(capabilityID)).Scan(&grants); err != nil {
+		return capabilityStorageError(operation, err)
+	}
+	if grants > 0 {
+		return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, fmt.Sprintf("capability %s is held by %d active grant(s)", capabilityID, grants))
 	}
 	return nil
 }

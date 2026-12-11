@@ -483,3 +483,43 @@ func (r *metadataPermissionSetRepository) includes(capabilityID id.CapabilityID)
 	}
 	return count
 }
+
+// adminGrantRepository records grants so that capability removal sees the active grants that
+// hold a capability.
+type adminGrantRepository struct {
+	nopGrantRepo
+	grants []*storage.UserGrant
+}
+
+func (r *adminGrantRepository) Create(_ context.Context, grant *storage.UserGrant) error {
+	if grant.ID.IsZero() {
+		grant.ID = id.NewGrantID()
+	}
+	r.grants = append(r.grants, grant.Copy())
+	return nil
+}
+
+func (r *adminGrantRepository) Update(_ context.Context, grant *storage.UserGrant) error {
+	for i, existing := range r.grants {
+		if existing.ID == grant.ID {
+			r.grants[i] = grant.Copy()
+			return nil
+		}
+	}
+	return ports.ErrNotFound
+}
+
+func (r *adminGrantRepository) CountActiveGrantsReferencingCapability(_ context.Context, capabilityID id.CapabilityID) (int, error) {
+	count := 0
+	for _, grant := range r.grants {
+		if grant.ValidUntil != nil && !grant.ValidUntil.After(time.Now()) {
+			continue
+		}
+		if slices.ContainsFunc(grant.GrantedPermissionSets, func(entry storage.GrantedPermissionSetEntry) bool {
+			return slices.Contains(entry.GrantedCapabilityIDs, capabilityID)
+		}) {
+			count++
+		}
+	}
+	return count, nil
+}

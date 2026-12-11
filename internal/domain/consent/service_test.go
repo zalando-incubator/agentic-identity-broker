@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -41,9 +42,9 @@ func newTestService(
 	return NewService(agentRepo, providerService, grantRepo, sessionRepo, refreshRepo, psService, logger).WithCapabilities(testCapabilities)
 }
 
-// grantedServiceIDs returns the services the entry includes.
+// grantedServiceIDs returns the services the entry's granted capabilities need.
 func grantedServiceIDs(entry storage.GrantedPermissionSetEntry) []id.ServiceID {
-	return entry.IncludedServiceIDs
+	return capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions())
 }
 
 // testEncryption is a non-identity test double for EncryptionPort used in domain-layer
@@ -718,6 +719,22 @@ func (m *mockGrantRepo) CountGrantsReferencingPermissionSet(_ context.Context, p
 	for _, grant := range m.grants {
 		for _, entry := range grant.GrantedPermissionSets {
 			if entry.PermissionSetID == psID {
+				count++
+				break
+			}
+		}
+	}
+	return count, nil
+}
+
+func (m *mockGrantRepo) CountActiveGrantsReferencingCapability(_ context.Context, capabilityID id.CapabilityID) (int, error) {
+	count := 0
+	for _, grant := range m.grants {
+		if !grant.IsActive() {
+			continue
+		}
+		for _, entry := range grant.GrantedPermissionSets {
+			if slices.Contains(entry.GrantedCapabilityIDs, capabilityID) {
 				count++
 				break
 			}
@@ -2253,11 +2270,11 @@ func TestService_VerifyAgentAccessReturnsDefensiveFoundGrant(t *testing.T) {
 			assert.NotSame(t, stored.ValidUntil, grant.ValidUntil)
 			want := grant.Copy()
 			*stored.ValidUntil = stored.ValidUntil.Add(time.Hour)
-			stored.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+			stored.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 			stored.UpdatedAt = stored.UpdatedAt.Add(time.Hour)
 			assert.Equal(t, want, grant)
-			grant.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
-			assert.NotEqual(t, stored.GrantedPermissionSets[0].IncludedServiceIDs[0], grant.GrantedPermissionSets[0].IncludedServiceIDs[0])
+			grant.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
+			assert.NotEqual(t, stored.GrantedPermissionSets[0].GrantedCapabilityIDs[0], grant.GrantedPermissionSets[0].GrantedCapabilityIDs[0])
 			assert.Equal(t, 1, repo.findCalls)
 		})
 	}
@@ -2493,9 +2510,9 @@ func TestService_GrantConsentReturnsWinningUpsertMetadata(t *testing.T) {
 	assert.Equal(t, stored, grant)
 	assert.NotSame(t, repo.grants[winningID].ValidUntil, grant.ValidUntil)
 	*grant.ValidUntil = grant.ValidUntil.Add(time.Hour)
-	grant.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+	grant.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 	assert.Equal(t, validUntil, *repo.grants[winningID].ValidUntil)
-	assert.Equal(t, serviceID, repo.grants[winningID].GrantedPermissionSets[0].IncludedServiceIDs[0])
+	assert.Equal(t, testCapabilities.ID(psID, serviceID), repo.grants[winningID].GrantedPermissionSets[0].GrantedCapabilityIDs[0])
 }
 
 type grantAuditLogHandler struct {
@@ -2718,7 +2735,7 @@ func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 
 			// Render retained records only after every possible source has been mutated.
 			for _, grant := range []*storage.UserGrant{created, unchanged, stored, observed, updated, persisted, repo.grants[updated.ID]} {
-				grant.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+				grant.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 				if grant.ValidUntil != nil {
 					*grant.ValidUntil = grant.ValidUntil.Add(time.Hour)
 				}
@@ -2793,7 +2810,7 @@ func TestService_RevokeConsentAuditRetainsOnlyDefensiveOperationalSnapshot(t *te
 	require.NoError(t, svc.RevokeConsentForPrincipal(ctx, request.Principal, request.AgentID))
 	revocationFinished := time.Now()
 	require.NotNil(t, repo.deleted)
-	repo.deleted.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+	repo.deleted.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 	repo.deleted.UpdatedAt = time.Now()
 	repo.deleted.Principal = "PRIVATE_REPLACEMENT_OWNER_SENTINEL"
 	repo.deleted.ValidUntil = ptr.To(time.Now().Add(time.Hour))
@@ -2825,7 +2842,7 @@ func TestService_RevokeConsentAuditRetainsOnlyDefensiveOperationalSnapshot(t *te
 		map[string]any{"type": "agent", "id": before.AgentID.String(), "display_name": "PRIVATE_PROFILE_SENTINEL"},
 		map[string]any{"type": "permission_set", "id": before.GrantedPermissionSets[0].PermissionSetID.String(), "display_name": "Second set"},
 		map[string]any{"type": "permission_set", "id": before.GrantedPermissionSets[1].PermissionSetID.String(), "display_name": "First set"},
-		map[string]any{"type": "service", "id": before.GrantedPermissionSets[0].IncludedServiceIDs[0].String(), "display_name": "Calendar"},
+		map[string]any{"type": "service", "id": grantedServiceIDs(before.GrantedPermissionSets[0])[0].String(), "display_name": "Calendar"},
 	}, record["references"])
 	assert.NotContains(t, record, "actor")
 	assert.NotContains(t, record, "trace_id")
@@ -2916,11 +2933,6 @@ func newCapabilityConsentFixture() *capabilityConsentFixture {
 	return f
 }
 
-// granted returns the capabilities a stored entry of the fixture set holds.
-func (f *capabilityConsentFixture) granted(entry storage.GrantedPermissionSetEntry) []id.CapabilityID {
-	return capability.GrantedForIncludedServices(capability.Effective(f.set, f.agent.PermissionSets[0]), capability.Definitions(f.defs), entry.IncludedServiceIDs)
-}
-
 func (f *capabilityConsentFixture) service() *Service {
 	sessions := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{}}
 	for _, serviceID := range []id.ServiceID{f.serviceA, f.serviceB, f.serviceC} {
@@ -2961,8 +2973,8 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, grant.GrantedPermissionSets, 1)
 		assert.Equal(t, f.set.ID, grant.GrantedPermissionSets[0].PermissionSetID)
-		assert.Equal(t, []id.CapabilityID{f.read, f.write, f.audit}, f.granted(grant.GrantedPermissionSets[0]))
-		assert.Equal(t, grant, f.grants.grants[grant.ID], "the stored grant includes the requested services")
+		assert.Equal(t, []id.CapabilityID{f.read, f.write, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
+		assert.Equal(t, grant, f.grants.grants[grant.ID], "the stored grant holds the derived capabilities")
 	})
 
 	t.Run("omits a capability that needs an excluded service", func(t *testing.T) {
@@ -2970,7 +2982,7 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 		f := newCapabilityConsentFixture()
 		grant, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceC))
 		require.NoError(t, err)
-		assert.Equal(t, []id.CapabilityID{f.read, f.audit}, f.granted(grant.GrantedPermissionSets[0]),
+		assert.Equal(t, []id.CapabilityID{f.read, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs,
 			"write needs the excluded service B and is not granted")
 	})
 
@@ -2983,7 +2995,7 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 		}
 		grant, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB))
 		require.NoError(t, err, "consent ignored set services outside the requirements before capabilities existed (US2.3)")
-		assert.Equal(t, []id.CapabilityID{f.read, f.write}, f.granted(grant.GrantedPermissionSets[0]),
+		assert.Equal(t, []id.CapabilityID{f.read, f.write}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs,
 			"audit needs service C, which the agent does not require, so it is never granted")
 	})
 
@@ -2996,7 +3008,7 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 		}
 		grant, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB, f.serviceC))
 		require.NoError(t, err)
-		assert.Equal(t, []id.CapabilityID{f.write, f.audit}, f.granted(grant.GrantedPermissionSets[0]),
+		assert.Equal(t, []id.CapabilityID{f.write, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs,
 			"read is not effective for the agent, so including its service never grants it")
 	})
 
@@ -3054,4 +3066,76 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 			assert.Zero(t, f.grants.createCalls+f.grants.updateCalls)
 		})
 	}
+}
+
+func TestGrantMatchesRequestComparesCapabilityIDs(t *testing.T) {
+	t.Parallel()
+	setID := id.NewPermissionSetID()
+	serviceID := id.NewServiceID()
+	stored := id.NewCapabilityID()
+	grant := &storage.UserGrant{GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{stored}}}}
+	req := &GrantRequest{GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{serviceID}}}}
+
+	assert.True(t, grantMatchesRequest(grant, req, []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{stored}}}))
+	assert.False(t, grantMatchesRequest(grant, req, []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}}),
+		"the same included services yield different capabilities after the set changed")
+	assert.False(t, grantMatchesRequest(grant, req, []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{stored, id.NewCapabilityID()}}}))
+	assert.False(t, grantMatchesRequest(grant, req, []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{stored}}}))
+}
+
+func TestService_GrantConsentUpdatesGrantWhenDerivedCapabilitiesChange(t *testing.T) {
+	t.Parallel()
+	f := newCapabilityConsentFixture()
+	validUntil := time.Now().Add(time.Hour).UTC().Round(time.Second)
+	existingID := id.NewGrantID()
+	retired := id.NewCapabilityID()
+	f.grants.grants[existingID] = &storage.UserGrant{
+		ID: existingID, Principal: f.principal, AgentID: f.agent.ID, ValidUntil: &validUntil,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{retired, f.audit}}},
+	}
+	req := f.request(f.serviceA, f.serviceC)
+	req.ValidUntil = &validUntil
+
+	grant, err := f.service().GrantConsent(context.Background(), req)
+	require.NoError(t, err)
+	assert.Equal(t, 1, f.grants.updateCalls, "same services and validity but different capabilities is a change")
+	assert.Equal(t, []id.CapabilityID{f.read, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
+
+	unchanged, err := f.service().GrantConsent(context.Background(), req)
+	require.NoError(t, err)
+	assert.Equal(t, grant, unchanged)
+	assert.Equal(t, 1, f.grants.updateCalls, "matching capability IDs are a no-op")
+}
+
+// contracts/observability.md: grant audit events name granted capabilities by ID only.
+func TestService_GrantConsentAuditCarriesGrantedCapabilityIDs(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	repo := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}}
+	svc, request := newGrantAuditFixture(t, repo, slog.New(slog.NewJSONHandler(&logs, nil)))
+
+	grant, err := svc.GrantConsent(context.Background(), request)
+	require.NoError(t, err)
+
+	var record map[string]any
+	require.NoError(t, json.Unmarshal(logs.Bytes(), &record))
+	assert.Equal(t, "consent.grant.created", record["event"])
+	entries, ok := record["granted_permission_sets"].([]any)
+	require.True(t, ok, "granted_permission_sets is a list")
+	require.Len(t, entries, len(grant.GrantedPermissionSets))
+	for i, raw := range entries {
+		entry, ok := raw.(map[string]any)
+		require.True(t, ok)
+		want := make([]any, len(grant.GrantedPermissionSets[i].GrantedCapabilityIDs))
+		for j, capabilityID := range grant.GrantedPermissionSets[i].GrantedCapabilityIDs {
+			want[j] = capabilityID.String()
+		}
+		assert.Equal(t, map[string]any{
+			"permission_set_id":      grant.GrantedPermissionSets[i].PermissionSetID.String(),
+			"granted_capability_ids": want,
+		}, entry)
+	}
+	assert.NotContains(t, logs.String(), "included_service_ids")
+	assert.NotContains(t, logs.String(), "PRIVATE_TOKEN_SENTINEL", "no credential reaches the audit buffer")
+	assert.NotContains(t, logs.String(), "refresh")
 }

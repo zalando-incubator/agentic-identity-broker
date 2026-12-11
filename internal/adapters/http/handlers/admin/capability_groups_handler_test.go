@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,6 +18,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
 )
 
 // createNamedService creates a service with a canonical ID ("" for none) and the given client ID.
@@ -321,6 +323,20 @@ func TestCapabilityGroupsHandler_Update(t *testing.T) {
 		assert.Equal(t, group, h.decodeGroup(h.do(http.MethodGet, "/api/capability-groups/"+group.ID, "")))
 	})
 
+	t.Run("removing a capability that an active grant holds returns 409", func(t *testing.T) {
+		group := newGroup(t, "grant-held")
+		writeID, err := id.ParseCapabilityID(group.Capabilities[1].ID)
+		require.NoError(t, err)
+		require.NoError(t, h.grants.Create(context.Background(), &storage.UserGrant{
+			Principal: "user@example.com", AgentID: id.NewAgentID(),
+			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{writeID}}},
+		}))
+
+		recorder := put(group.ID, `{"name":"G","description":"G","capabilities":[`+strings.Replace(readBody(group.Capabilities[0].ID), "repo-read", "grant-held-read", 1)+`]}`)
+		require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+		assert.Contains(t, errorMessage(t, recorder).Message, "grant")
+	})
+
 	t.Run("an unknown group returns 404", func(t *testing.T) {
 		for _, ref := range []string{id.NewCapabilityGroupID().String(), "missing-group"} {
 			recorder := put(ref, `{"name":"G","description":"G","capabilities":[`+readBody("")+`]}`)
@@ -354,6 +370,25 @@ func TestCapabilityGroupsHandler_Delete(t *testing.T) {
 		recorder := h.do(http.MethodDelete, "/api/capability-groups/"+group.ID, "")
 		require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
 		assert.Equal(t, http.StatusOK, h.do(http.MethodGet, "/api/capability-groups/"+group.ID, "").Code)
+	})
+
+	t.Run("a capability held by an active grant returns 409 and an expired grant does not block", func(t *testing.T) {
+		group := newGroup(t, "granted")
+		capabilityID, err := id.ParseCapabilityID(group.Capabilities[0].ID)
+		require.NoError(t, err)
+		grant := &storage.UserGrant{
+			Principal: "user@example.com", AgentID: id.NewAgentID(),
+			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{capabilityID}}},
+		}
+		require.NoError(t, h.grants.Create(context.Background(), grant))
+
+		recorder := h.do(http.MethodDelete, "/api/capability-groups/"+group.ID, "")
+		require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+
+		grant.ValidUntil = ptr.To(time.Now().Add(-time.Hour))
+		require.NoError(t, h.grants.Update(context.Background(), grant))
+		recorder = h.do(http.MethodDelete, "/api/capability-groups/"+group.ID, "")
+		require.Equal(t, http.StatusNoContent, recorder.Code, recorder.Body.String())
 	})
 
 	t.Run("an unknown group returns 404", func(t *testing.T) {
@@ -393,7 +428,7 @@ func TestCapabilityGroupsHandler_StorageErrorMapping(t *testing.T) {
 			services := providerScopeValidatorFunc(func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 				return &model.ThirdpartyOAuth2ProviderEntity{}, nil
 			})
-			svc := capability.NewService(groups, repo, services, slog.New(slog.DiscardHandler))
+			svc := capability.NewService(groups, repo, &nopGrantRepo{}, services, slog.New(slog.DiscardHandler))
 			handler := NewCapabilityGroupsHandler(svc, canonicalServiceReferences{}, slog.New(slog.DiscardHandler))
 
 			list := httptest.NewRecorder()
@@ -452,7 +487,7 @@ func TestCapabilityGroupsHandler_ServiceResolutionFailureIsNotAClientError(t *te
 			services := providerScopeValidatorFunc(func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 				return &model.ThirdpartyOAuth2ProviderEntity{}, nil
 			})
-			svc := capability.NewService(repo, repo, services, slog.New(slog.DiscardHandler))
+			svc := capability.NewService(repo, repo, &nopGrantRepo{}, services, slog.New(slog.DiscardHandler))
 			handler := NewCapabilityGroupsHandler(svc, failingServiceReferences{err: tc.err}, slog.New(slog.DiscardHandler))
 
 			create := httptest.NewRecorder()
@@ -472,7 +507,7 @@ func TestCapabilityGroupsHandler_ServiceResolutionFailureIsNotAClientError(t *te
 
 func TestNewCapabilityGroupsHandler_RequiresDependencies(t *testing.T) {
 	repo := &adminCapabilityRepository{}
-	svc := capability.NewService(repo, repo, providerScopeValidatorFunc(func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	svc := capability.NewService(repo, repo, &nopGrantRepo{}, providerScopeValidatorFunc(func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 		return nil, nil
 	}), slog.New(slog.DiscardHandler))
 	logger := slog.New(slog.DiscardHandler)

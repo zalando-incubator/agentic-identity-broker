@@ -215,7 +215,7 @@ func EligibleServices(ctx context.Context, permissionSets PermissionSetLookup, c
 	if err != nil {
 		return nil, fmt.Errorf("resolve declared permission sets: %w", err)
 	}
-	defs, err := capability.Resolve(ctx, capabilities, capability.ReferencedIDs(sets))
+	defs, err := capability.Resolve(ctx, capabilities, capability.ReferencedIDs(sets, nil))
 	if err != nil {
 		return nil, err
 	}

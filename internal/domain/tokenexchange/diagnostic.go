@@ -157,15 +157,15 @@ const (
 	// DetailGrantEmpty means the user's grant for the agent has no permission set entries.
 	DetailGrantEmpty FailureDetail = "grant_empty"
 	// DetailGrantPermissionSetUndeclared means the grant references a permission set that the agent no longer
-	// declares.
+	// declares, or holds a capability that the agent's entry for that set no longer declares.
 	DetailGrantPermissionSetUndeclared FailureDetail = "grant_permission_set_undeclared"
-	// DetailGrantPermissionSetMissing means the grant references a permission set that no longer exists, even one
-	// unrelated to the requested service.
+	// DetailGrantPermissionSetMissing means the grant references a permission set or capability that no longer
+	// exists, or a capability its permission set no longer includes, even one unrelated to the requested service.
 	DetailGrantPermissionSetMissing FailureDetail = "grant_permission_set_missing"
 	// DetailGrantServiceOmitted means none of the grant's permission set entries includes the requested service.
 	DetailGrantServiceOmitted FailureDetail = "grant_service_omitted"
-	// DetailGrantServiceDefinitionMissing means the grant includes the requested service, but none of the
-	// capabilities that its included services grant needs that service.
+	// DetailGrantServiceDefinitionMissing is no longer emitted: a service included by a grant is always defined by one
+	// of its capabilities. It remains a recognized value so that existing consumers keep parsing it.
 	DetailGrantServiceDefinitionMissing FailureDetail = "grant_service_definition_missing"
 	// DetailGrantServiceRequirementExcluded means the grant covers the requested service, but the agent declares
 	// service requirements that do not list it, so check those requirements.

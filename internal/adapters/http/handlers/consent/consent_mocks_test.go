@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -27,11 +28,13 @@ func grantEntry(setID id.PermissionSetID, services ...id.ServiceID) storage.Gran
 	return testCapabilities.Grant(setID, services...)
 }
 
-// includedServices returns a grant's included services, as consent.Service.IncludedServices does.
+// includedServices derives a grant's included services from testCapabilities, as
+// consent.Service.IncludedServices does from the capability store.
 func includedServices(grant *storage.UserGrant) map[id.PermissionSetID][]id.ServiceID {
+	defs := testCapabilities.Definitions()
 	result := make(map[id.PermissionSetID][]id.ServiceID, len(grant.GrantedPermissionSets))
 	for _, entry := range grant.GrantedPermissionSets {
-		result[entry.PermissionSetID] = append([]id.ServiceID{}, entry.IncludedServiceIDs...)
+		result[entry.PermissionSetID] = capability.IncludedServices(entry.GrantedCapabilityIDs, defs)
 	}
 	return result
 }

@@ -1256,7 +1256,7 @@ Capability model (migrations `055`–`057`, [20261127-190555-capability-model](a
 - `capability_groups` owns `capabilities` (`ON DELETE CASCADE`). A capability's `canonical_id` is required and globally unique. `capability_service_scopes` holds one row per service of a capability, with its scopes as JSONB, `ON DELETE CASCADE` to the capability and `ON DELETE RESTRICT` to the service.
 - `permission_set_capabilities` replaces `permission_set_service_scopes`. It holds a set's ordered capability entries with their requirement type, `ON DELETE CASCADE` to the set and `ON DELETE RESTRICT` to the capability.
 - `agents.permission_sets[]` JSONB elements may carry `capabilities[]` (`{capability_id, requirement_type}`). `user_grants.granted_permission_sets[]` elements carry `granted_capability_ids[]` in place of `included_service_ids`.
-- The `user_grant_included_services` view derives each grant entry's included services from its granted capabilities. It is the only SQL form of that rule and stores nothing.
+- The `user_grant_included_services` view derives each grant entry's included services from its granted capabilities. It is the only SQL form of that rule and stores nothing. It has no `DISTINCT`, so PostgreSQL can apply a reader's principal filter inside it; readers deduplicate the rows themselves.
 
 Capability aggregate invariants:
 

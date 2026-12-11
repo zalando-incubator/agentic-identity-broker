@@ -177,7 +177,12 @@ func castAgent() *storage.Agent {
 	}
 }
 
-// entry includes services in a grant of setID, which grants the set's capabilities on them.
+// entry grants, per service, the set's capability on it; a pair the set does not define yields a
+// capability the set does not include.
 func entry(setID id.PermissionSetID, services ...id.ServiceID) storage.GrantedPermissionSetEntry {
-	return storage.GrantedPermissionSetEntry{PermissionSetID: setID, IncludedServiceIDs: append([]id.ServiceID{}, services...)}
+	granted := make([]id.CapabilityID, len(services))
+	for i, serviceID := range services {
+		granted[i] = capabilityFor(setID, serviceID)
+	}
+	return storage.GrantedPermissionSetEntry{PermissionSetID: setID, GrantedCapabilityIDs: granted}
 }

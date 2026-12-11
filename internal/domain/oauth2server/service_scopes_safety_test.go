@@ -110,7 +110,7 @@ func TestRefreshScopeSecurityRecordClassifications(t *testing.T) {
 			case "service_unresolved":
 				f.services.services[scopeGitHubID].ID = id.NewServiceID()
 			case "not_selected":
-				grant.GrantedPermissionSets[0].IncludedServiceIDs = nil
+				grant.GrantedPermissionSets[0].GrantedCapabilityIDs = nil
 				require.NoError(t, grants.Update(context.Background(), grant))
 			case "required_scopes_uncovered":
 				f.agent.ServiceRequirements[0].RequiredScopes = []string{"repo", "user:email"}

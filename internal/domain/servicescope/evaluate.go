@@ -104,11 +104,11 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 		if !ok {
 			continue
 		}
-		contribution, included, covers := candidateContribution(agent, set, declared, defs, serviceID)
+		contribution, granted, covers := candidateContribution(agent, set, declared, defs, serviceID)
 		// A set is a candidate only when coverage would accept it as the sole selection: a fixed
 		// requirement without matching scopes, or requirements that leave the service out, make
 		// it supply nothing.
-		if !covers || Cover(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: set.ID, IncludedServiceIDs: included}}, sets, defs, serviceID).Failure != CoverageSatisfied {
+		if !covers || Cover(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: set.ID, GrantedCapabilityIDs: granted}}, sets, defs, serviceID).Failure != CoverageSatisfied {
 			continue
 		}
 		supplied := []string{}
@@ -141,7 +141,7 @@ func Evaluate(agent *storage.Agent, selection []storage.GrantedPermissionSetEntr
 // needing serviceID, and the services of the agent's mandatory capabilities, as consent requires.
 // Like consent, it considers only capabilities whose services the agent's service requirements
 // allow. A set covers the service only when that consent would grant a capability needing it.
-func candidateContribution(agent *storage.Agent, set *storage.PermissionSet, declared storage.AgentPermissionSetEntry, defs capability.Definitions, serviceID id.ServiceID) (map[string]bool, []id.ServiceID, bool) {
+func candidateContribution(agent *storage.Agent, set *storage.PermissionSet, declared storage.AgentPermissionSetEntry, defs capability.Definitions, serviceID id.ServiceID) (map[string]bool, []id.CapabilityID, bool) {
 	effective := capability.EffectiveForAgent(agent, set, declared, defs)
 	included := []id.ServiceID{serviceID}
 	for _, candidate := range effective {
@@ -171,5 +171,5 @@ func candidateContribution(agent *storage.Agent, set *storage.PermissionSet, dec
 			contribution[value] = true
 		}
 	}
-	return contribution, included, covers
+	return contribution, granted, covers
 }

@@ -30,7 +30,7 @@ description: A pre-deployment, deployment, and post-deployment checklist for run
 ### Admin API 4.0.0 / capability-model upgrade
 
 - [ ] Follow the [capability-model upgrade runbook](./capability-model-upgrade.md). Revoke the grants its query returns before the migrations run.
-- [ ] Upgrade in a low-traffic window, or scale the broker to zero during the migration Job: broker pods of the previous version fail closed on permission-set requests until the rollout replaces them.
+- [ ] Upgrade in a low-traffic window, or scale the broker to zero during the migration Job: broker pods of the previous version fail closed on permission-set and grant requests until the rollout replaces them.
 - [ ] If a migration fails, follow the runbook's recovery: check the dirty version and the schema, force the previous version, then run the upgrade again.
 
 ## Deployment Steps

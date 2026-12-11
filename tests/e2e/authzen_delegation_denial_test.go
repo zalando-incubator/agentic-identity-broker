@@ -89,15 +89,18 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_service_omitted")
 	})
 
-	// Scenario US2.8 from specs/054-authzen-delegation-pip/spec.md
-	It("denies with grant_service_definition_missing", func() {
+	// Scenario US2.8 from specs/054-authzen-delegation-pip/spec.md, as changed by
+	// Scenario US3.4 from specs/20261127-140720-capability-model/spec.md: a granted
+	// capability that its set no longer includes is a stale grant, so the service is no longer
+	// reported as undefined.
+	It("denies with grant_permission_set_missing when the set no longer defines the granted service", func() {
 		f.Grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{fixtures.GrantEntry(f.Writer.ID, f.Wiki.ID, f.Repo.ID)}
 		f.SaveGrant()
 		f.Writer.Capabilities = []storagedomain.CapabilityEntry{
 			{CapabilityID: fixtures.CapabilityIDFor(f.Writer.ID, f.Wiki.ID), RequirementType: storagedomain.RequirementTypeOptional}}
 		Expect(fixtures.UpdatePermissionSet(context.Background(), f.Storage, f.Writer)).To(Succeed())
 		f.Boot(nil)
-		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_service_definition_missing")
+		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_permission_set_missing")
 	})
 
 	// Scenario US2.9 from specs/054-authzen-delegation-pip/spec.md

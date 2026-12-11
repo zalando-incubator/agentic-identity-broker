@@ -60,8 +60,8 @@ func TestEvaluate(t *testing.T) {
 		for _, serviceID := range []id.ServiceID{githubID, jiraID} {
 			outcome := Evaluate(agent, nil, sets, defs, serviceID, usable)
 			assert.True(t, slices.ContainsFunc(outcome.Candidates, func(candidate Candidate) bool { return candidate.PermissionSetID == pairSetID }), "service %s", serviceID)
-			assert.Equal(t, CoverageSatisfied, Cover(agent, []storage.GrantedPermissionSetEntry{entry(pairSetID, githubID, jiraID)}, sets, defs, serviceID).Failure,
-				"consent that includes both services grants the capability")
+			assert.Equal(t, CoverageSatisfied, Cover(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: pairSetID, GrantedCapabilityIDs: []id.CapabilityID{pairID}}}, sets, defs, serviceID).Failure,
+				"a grant of the capability covers both services")
 		}
 	})
 

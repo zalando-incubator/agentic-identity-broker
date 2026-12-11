@@ -55,6 +55,7 @@ type metadataHarness struct {
 	logs        *bytes.Buffer
 	agents      *metadataAgentRepository
 	sets        *metadataPermissionSetRepository
+	grants      *adminGrantRepository
 	groups      *adminCapabilityRepository
 	services    *adminProviderRepository
 	providers   *thirdparty.ThirdpartyOAuth2ProviderService
@@ -71,13 +72,13 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	setRepo := &metadataPermissionSetRepository{capabilities: capabilityRepo}
 	capabilityRepo.sets = setRepo
 	serviceRepo := newAdminProviderRepository()
-	grantRepo := &nopGrantRepo{}
+	grantRepo := &adminGrantRepository{}
 	providers := thirdparty.NewThirdpartyOAuth2ProviderService(serviceRepo,
 		countingEncryption{EncryptionPort: newTestEncryption(), calls: sideEffects},
 		countingBranchKeys{calls: sideEffects}, nil, false, logger).
 		WithCIMDPublicURL(testConfig().Server.EndUser.PublicURL).
 		WithCIMDKeyReadiness(readyCIMDKeyReadiness{})
-	capabilities := capability.NewService(capabilityRepo, capabilityRepo, providers, logger)
+	capabilities := capability.NewService(capabilityRepo, capabilityRepo, grantRepo, providers, logger)
 	sets := permissionset.NewPermissionSetService(setRepo, grantRepo, logger).WithCapabilities(capabilities, agentRepo)
 	t.Cleanup(sets.Close)
 	agentHandler := NewAgentsHandler(agents.NewService(agentRepo, providers, logger, true, sets).WithCapabilities(capabilities), providers, sets, logger).WithCapabilities(capabilities)
@@ -104,7 +105,7 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	router.Get("/api/capability-groups/{capability-group-id}", groupHandler.Get)
 	router.Put("/api/capability-groups/{capability-group-id}", groupHandler.Update)
 	router.Delete("/api/capability-groups/{capability-group-id}", groupHandler.Delete)
-	return &metadataHarness{t: t, router: router, logs: &logs, agents: agentRepo, sets: setRepo, groups: capabilityRepo, services: serviceRepo, providers: providers, sideEffects: sideEffects}
+	return &metadataHarness{t: t, router: router, logs: &logs, agents: agentRepo, sets: setRepo, grants: grantRepo, groups: capabilityRepo, services: serviceRepo, providers: providers, sideEffects: sideEffects}
 }
 
 func (h *metadataHarness) do(method, path, body string) *httptest.ResponseRecorder {

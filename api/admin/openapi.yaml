@@ -55,7 +55,7 @@ info:
       capability cannot change. A group `PUT` that renames a capability or adds or removes one of
       its services returns `400`; its scopes may change.
     - **Referential protection**: Removing a capability, or deleting its group, returns `409`
-      while a permission set includes it. A permission-set
+      while a permission set includes it or an active user grant holds it. A permission-set
       update returns `409` when it would invalidate an agent entry, newly leave an agent's
       service requirement without a covering capability, or newly leave a mandatory set that
       consent cannot grant the agent. An agent already in such a state does not block updates.
@@ -64,9 +64,9 @@ info:
       canonical ID.
     - **Unchanged**: Error envelopes, authentication, other resources and session sweep.
 
-    Upgrading the broker runs migrations `055` and `056`, which convert each permission set into a
-    capability group with one capability per former service scope. User grants keep their
-    included services, which now grant the capabilities that need them, so no grant gains access.
+    Upgrading the broker runs migrations `055`–`057`, which convert each permission set into a
+    capability group with one capability per former service scope and rewrites user grants to
+    the matching capabilities, so no grant gains access.
 
     ### Service Accounts (Admin API 3.1.0)
 
@@ -2525,7 +2525,7 @@ paths:
           and scopes may change, but its canonical ID and its set of services may not (`400`).
         - A capability without an `id` is created.
         - A stored capability that the request omits is deleted. This returns `409` while a
-          permission set includes it.
+          permission set includes it or an active user grant holds it.
 
         The validation rules of `POST` apply. An `id` that does not belong to this group is `400`.
         Nothing changes on `400` or `409`. Changed scopes take effect for token exchange within
@@ -2559,8 +2559,8 @@ paths:
           $ref: '#/components/responses/NotFoundError'
         '409':
           description: |
-            An omitted capability is included by a permission set, or a concurrent change
-            interfered
+            An omitted capability is included by a permission set or held by an active user grant,
+            or a concurrent change interfered
           content:
             application/json:
               schema:
@@ -2575,7 +2575,8 @@ paths:
         - CapabilityGroups
       description: |
         Deletes a capability group with its capabilities. Rejected with `409` while a permission
-        set includes any of its capabilities; nothing changes then.
+        set includes, or an active user grant holds, any of its capabilities; nothing changes then.
+        An expired grant does not block deletion.
       parameters:
         - $ref: '#/components/parameters/CapabilityGroupId'
       responses:
@@ -2584,7 +2585,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          description: A capability of the group is included by a permission set
+          description: A capability of the group is included by a permission set or held by an active user grant
           content:
             application/json:
               schema:

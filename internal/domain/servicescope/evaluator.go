@@ -60,7 +60,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, principal id.Principal, agent 
 			sets[set.ID] = set
 		}
 	}
-	defs, err := capability.Resolve(ctx, e.capabilities, capability.ReferencedIDs(resolved))
+	defs, err := capability.Resolve(ctx, e.capabilities, capability.ReferencedIDs(resolved, selection))
 	if err != nil {
 		return nil, err
 	}
