@@ -11,7 +11,8 @@ Read these sources before you change E2E tests:
 | `.specify/memory/constitution.md` — Principle XIII | Acceptance coverage, isolation, semantic assertions |
 | `ARCHITECTURE.md` — End-to-End Testing Architecture | Stable HTTP scenarios and production bootstrap |
 | `adrs/007-e2e-testing-with-ginkgo.md` | Accepted E2E architecture |
-| `adrs/20261204-150000-postgres-only-storage.md` | Shared PostgreSQL container and isolated database clones for backend and browser tests |
+| `adrs/20261204-150000-postgres-only-storage.md` | Isolated database clones for backend and browser tests |
+| `adrs/20261210-160625-embedded-postgres-test-servers.md` | Embedded PostgreSQL server for the suites, prefetch, and the `docker` label |
 | `tests/e2e/README.md` | Structure, commands, positive examples, and anti-patterns |
 | `tests/e2e/fixtures/README.md` | Fixture rules and categories |
 | `api/enduser/openapi.yaml`, `api/admin/openapi.yaml` | HTTP operation contracts |
@@ -49,7 +50,9 @@ tests/e2e/
     test_server.go                TestServer wrapper — AuthenticatedGET/POST, PublicGET
     server_factory.go             Builds production app.App via DI
     storage.go                    Clones migrated databases and opens production storage adapters
-    postgres_suite.go             Shared PostgreSQL container and worker connection setup
+    postgres_suite.go             Shared embedded PostgreSQL server and worker connection setup
+    postgres.go                   Database fixtures for storage-fault and migration scenarios
+    container.go                  Container runtime checks for agentgateway scenarios
     logger.go, telemetry.go       Quiet logging and telemetry helpers for parallel runs
     cimd.go                       CIMD-specific bootstrap helpers
     exchange_observer.go          Optional observer for TestServer client exchanges
@@ -80,10 +83,13 @@ tests/e2e/
 
 **Broker HTTP suite**: Assert HTTP contracts through `bootstrap.TestServer`, not routing or DI internals.
 On broker wiring changes, update the thin wrappers in `tests/e2e/bootstrap/`.
-The backend and browser suites each start one PostgreSQL container in `SynchronizedBeforeSuite`.
+The backend and browser suites each start one embedded PostgreSQL server in `SynchronizedBeforeSuite`. They need no Docker.
 The first worker applies all migrations to a template database and shares connection data with the other workers.
 Use `StorageFactory.NewTestStorage` to clone that template for each test. Close the server before `StorageFactory.CloseStorage` drops the clone.
-`SynchronizedAfterSuite` terminates the PostgreSQL container after all workers finish.
+`SynchronizedAfterSuite` stops the PostgreSQL server after all workers finish.
+Use `bootstrap.NewPostgresFixture` when a scenario changes its database to cause a storage fault. It clones the template on the suite server.
+Use `bootstrap.NewDedicatedPostgresFixture` only when a scenario needs server-wide state, such as the durable settings of the SC-004 measurement.
+If PostgreSQL cannot start, the suite fails. Do not add a skip for it.
 
 **ExtProc suite**: Reuse `tests/e2e/extproc/` bootstrap, fixtures, and helpers.
 Read `internal/extproc/AGENTS.md` for standalone architecture and contracts.
@@ -182,7 +188,7 @@ It sets the listener URL before production services initialize.
 
 ```bash
 just test-e2e-backend          # Backend functional suite
-just test-e2e-docker           # Agentgateway policy and six ledger acceptance scenarios
+just test-e2e-docker           # Agentgateway policy scenario
 just test-e2e-backend-coverage # Backend coverage report
 just test-e2e-backend-watch    # Backend watch mode
 just test-e2e-extproc          # ExtProc suite
@@ -192,26 +198,35 @@ ginkgo -v --label-filter="!performance && !docker" --focus="pattern" ./tests/e2e
 ```
 
 Use `just test-e2e-extproc` for the ExtProc suite. Some agentgateway scenarios require Docker.
-Use `just test-e2e-docker` for the backend agentgateway `oauthTokenExchange` policy scenario and all six domain-event ledger acceptance scenarios.
-The policy scenario uses a real agentgateway container and the production broker.
-The ledger scenarios use PostgreSQL and production bootstrap from `tests/e2e/domain_event_ledger_test.go`.
-They cover US1.1–US1.5 and US2.1 from `specs/20261118-125900-domain-event-ledger/spec.md`.
-The backend and browser suites require Docker, even without Docker-tagged scenarios.
+Use `just test-e2e-docker` for the backend agentgateway `oauthTokenExchange` policy scenario.
+It uses a real agentgateway container and the production broker. Use the `docker` label only for a scenario that starts a container.
 `AGENTGATEWAY_IMAGE` overrides the pinned agentgateway image.
-Default backend recipes exclude Docker-tagged scenarios.
+Default backend recipes exclude the Docker-tagged scenario.
+The six domain-event ledger acceptance scenarios in `tests/e2e/domain_event_ledger_test.go` run in `just test-e2e-backend`.
+They cover US1.1–US1.5 and US2.1 from `specs/20261118-125900-domain-event-ledger/spec.md`.
+The recipes that start PostgreSQL run `just postgres-prefetch` first. Before a direct Ginkgo run on a new machine, run it once.
+When the caller is `root`, set `TEST_POSTGRES_RUN_AS` to a non-root account name.
 
 Backend functional recipes build the frontend first. Before a direct Ginkgo run that needs frontend assets, run `just web-build`.
 `just test-e2e-performance` runs both measurements with one Ginkgo worker:
 
 - The warmed, local-mode, signed-subject 100-request SC-001 measurement from `tests/e2e/impersonation_test.go`.
-- The PostgreSQL-backed SC-004 ledger measurement from `tests/e2e/domain_event_ledger_performance_test.go`. It requires Docker.
+- The PostgreSQL-backed SC-004 ledger measurement from `tests/e2e/domain_event_ledger_performance_test.go`. It starts a PostgreSQL server of its own with default settings.
 
 SC-001 reports successes plus p95, maximum, and minimum duration.
 Record its verbose `SC-001: <ok>/100 succeeded; p95=<duration> max=<duration> min=<duration>` result in PR #464.
 SC-004 compares enabled and disabled revocation latency and verifies committed rows for every block.
-Follow `specs/20261118-125900-domain-event-ledger/plan.md` — SC-004 Measurement Protocol.
-Record the required environment, both p99 values, their difference, and both medians in the ledger PR description.
-Include failed runs.
+Do not run it on the E2E suite server, which sets `fsync=off`, `synchronous_commit=off`, and `full_page_writes=off`.
+Follow the cycle, block, row-assertion, and 5 ms gate steps in `specs/20261118-125900-domain-event-ledger/plan.md` — SC-004 Measurement Protocol, with this current environment record for the dedicated embedded PostgreSQL server:
+
+- Host or CI runner identity, CPU model and architecture, available CPU count, and memory.
+- Host OS, Go version, and `GOMAXPROCS`.
+- CPU and memory limits of the test process and its PostgreSQL child process (for example container or cgroup limits of the runner), or an explicit statement that no limits apply.
+- PostgreSQL server version, the `github.com/fergusstrange/embedded-postgres/v2` module version from `go.mod`, storage type, and non-default server configuration (durable defaults apply), excluding credentials.
+- Broker/database placement and connection path, pool configuration, and all five domain-event configuration values for each broker.
+
+Record this environment, both p99 values, their difference, and both medians in the PR description, including failed runs.
+Do not compare embedded-PostgreSQL runs directly with pre-`20261210-160625-embedded-postgres-test-servers` container runs.
 Functional recipes exclude both machine-sensitive measurements.
 
 ### Parallelism expectations

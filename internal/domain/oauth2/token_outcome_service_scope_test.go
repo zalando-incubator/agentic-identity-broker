@@ -41,7 +41,7 @@ func TestTokenOutcomeServiceStripsVirtualScopes(t *testing.T) {
 	agents := NewMockAgentRepository()
 	require.NoError(t, agents.Create(context.Background(), f.agent))
 	svc := NewTokenOutcomeService(proxy, nil, slog.New(slog.DiscardHandler)).WithServiceScopeStripping(requestedPublicURL).
-		WithServiceScopeValidation(agents, servicescope.NewResolver(f.services, requestedPermissionSets{}, requestedPublicURL))
+		WithServiceScopeValidation(agents, servicescope.NewResolver(f.services, requestedPermissionSets{}, testCapabilities, requestedPublicURL))
 	resolution, err := ports.NewTokenGrantResolution(f.agent.ID, ptr.To(id.ClientID("upstream-client")), storage.ProxyClient)
 	require.NoError(t, err)
 
@@ -143,7 +143,7 @@ func TestTokenOutcomeServiceValidatesBeforeForwarding(t *testing.T) {
 			proxy := &recordingTokenProxy{}
 			var logs bytes.Buffer
 			svc := NewTokenOutcomeService(proxy, nil, slog.New(slog.NewJSONHandler(&logs, nil))).WithServiceScopeStripping(requestedPublicURL).
-				WithServiceScopeValidation(agents, servicescope.NewResolver(services, permissions, requestedPublicURL))
+				WithServiceScopeValidation(agents, servicescope.NewResolver(services, permissions, testCapabilities, requestedPublicURL))
 			resolution, err := ports.NewTokenGrantResolution(f.agent.ID, ptr.To(id.ClientID("upstream-client")), storage.ProxyClient)
 			require.NoError(t, err)
 			form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"synthetic-refresh"}, "scope": {tc.scope}, "extension": {"a & b", "second"}, "access_token": {secrets[1]}, "subject_token": {secrets[2]}, "client_secret": {secrets[3]}, "client_assertion": {secrets[4]}, "code": {secrets[5]}, "code_verifier": {secrets[6]}, "state": {secrets[7]}, "session_token": {secrets[8]}}
@@ -205,7 +205,7 @@ func TestTokenOutcomeServiceMissingAgentFailsClosed(t *testing.T) {
 		services := &requestedServices{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}
 		proxy := &recordingTokenProxy{}
 		svc := NewTokenOutcomeService(proxy, nil, slog.New(slog.DiscardHandler)).WithServiceScopeStripping(requestedPublicURL).
-			WithServiceScopeValidation(agents, servicescope.NewResolver(services, requestedPermissionSets{}, requestedPublicURL))
+			WithServiceScopeValidation(agents, servicescope.NewResolver(services, requestedPermissionSets{}, testCapabilities, requestedPublicURL))
 		resolution, err := ports.NewTokenGrantResolution(id.NewAgentID(), ptr.To(id.ClientID("upstream-client")), storage.ProxyClient)
 		require.NoError(t, err)
 		_, failure, err := svc.Proxy(context.Background(), url.Values{"grant_type": {"refresh_token"}, "scope": {requestedGitHub}}, "", resolution)
@@ -228,7 +228,7 @@ func TestTokenOutcomeServiceRejectsVirtualScopesOnClientCredentials(t *testing.T
 		t.Run(scope, func(t *testing.T) {
 			proxy := &recordingTokenProxy{}
 			svc := NewTokenOutcomeService(proxy, nil, slog.New(slog.DiscardHandler)).WithServiceScopeStripping(requestedPublicURL).
-				WithServiceScopeValidation(agents, servicescope.NewResolver(f.services, requestedPermissionSets{}, requestedPublicURL))
+				WithServiceScopeValidation(agents, servicescope.NewResolver(f.services, requestedPermissionSets{}, testCapabilities, requestedPublicURL))
 			form := url.Values{"grant_type": {"client_credentials"}, "scope": {scope}}
 			_, failure, err := svc.Proxy(context.Background(), form, "application/x-www-form-urlencoded", resolution)
 			require.Error(t, err)

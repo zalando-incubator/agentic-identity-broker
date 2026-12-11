@@ -14,8 +14,10 @@ LDFLAGS := env_var_or_default("LDFLAGS", "-s -w")
 # internally-mirrored/allowed base image (see delivery.yaml).
 BASE_IMAGE := env_var_or_default("BASE_IMAGE", "alpine:3@sha256:5b02b42e375f7426f8d65c3af331ca05d9878f9989230354504e0b9dfd431f60")
 GO_FAST_TEST_PACKAGES := `go list -e ./... | grep -Ev '(/assets/docusaurus/build/|/specs/|/web/node_modules/|/tests/e2e$|/tests/e2e/frontend$|/tests/e2e/extproc$|/tests/integration($|/))' | tr '\n' ' '`
-INTEGRATION_INFRA_TEST_PACKAGES := "./cmd/agentic-identity-broker ./internal/config ./tests/integration/bootstrap/... ./tests/integration/infra/... ./tests/integration/migrations/... ./tests/integration/storage/infra/... ./internal/adapters/storage/postgres/..."
+INTEGRATION_POSTGRES_TEST_PACKAGES := "./cmd/agentic-identity-broker ./internal/config ./tests/postgrestest/... ./tests/integration/bootstrap/... ./tests/integration/migrations/... ./tests/integration/storage/infra/... ./internal/adapters/storage/postgres/..."
+INTEGRATION_INFRA_TEST_PACKAGES := "./tests/integration/infra/..."
 INTEGRATION_INFRA_PACKAGE_PROCS := env_var_or_default("INTEGRATION_INFRA_PACKAGE_PROCS", "2")
+INTEGRATION_POSTGRES_GO_TEST_ARGS := "-count=1 -tags=integration -p " + INTEGRATION_INFRA_PACKAGE_PROCS + " " + INTEGRATION_POSTGRES_TEST_PACKAGES
 INTEGRATION_INFRA_GO_TEST_ARGS := "-count=1 -tags=integration -p " + INTEGRATION_INFRA_PACKAGE_PROCS + " " + INTEGRATION_INFRA_TEST_PACKAGES
 GINKGO_FRONTEND_PROCS := env_var_or_default("GINKGO_FRONTEND_PROCS", "2")
 E2E_CAPTURE_SCREENSHOTS := env_var_or_default("E2E_CAPTURE_SCREENSHOTS", "false")
@@ -93,17 +95,17 @@ test-coverage-summary:
     go test -race -coverprofile=coverage/coverage.out -covermode=atomic {{GO_FAST_TEST_PACKAGES}}
     go tool cover -func=coverage/coverage.out
 
-# Run the backend E2E acceptance suite with Ginkgo and PostgreSQL in Docker
-test-e2e-backend: web-build
+# Run the backend E2E acceptance suite with Ginkgo and embedded PostgreSQL
+test-e2e-backend: web-build postgres-prefetch
     @echo "Running backend E2E suite..."
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs={{GINKGO_BACKEND_PROCS}} --label-filter="!performance && !docker" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
-# Run the agentgateway policy scenario and six ledger acceptance scenarios with Docker
-test-e2e-docker:
+# Run the agentgateway policy scenario, which needs Docker
+test-e2e-docker: postgres-prefetch
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs=1 --label-filter="docker" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
 # Run the SC-001 impersonation and SC-004 ledger measurements separately from functional E2E tests
-test-e2e-performance:
+test-e2e-performance: postgres-prefetch
     @echo "Running backend E2E performance measurement..."
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs=1 --label-filter="performance" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
@@ -145,13 +147,13 @@ living-docs *flags: web-build
     go run ./tools/livingdoc -evidence "$out/evidence" -report "$out/report.md" -status "$out/status.json" "${checker_flags[@]}" docs/specification/*.md
 
 # Run the backend E2E acceptance suite with coverage report
-test-e2e-backend-coverage: web-build
+test-e2e-backend-coverage: web-build postgres-prefetch
     @echo "Running backend E2E suite with coverage..."
     @mkdir -p coverage
     @if command -v ginkgo > /dev/null; then ginkgo -v --procs={{GINKGO_BACKEND_PROCS}} --label-filter="!performance && !docker" --cover --covermode=atomic --coverpkg=./internal/... --coverprofile=e2e-backend.out --output-dir=coverage ./tests/e2e/ && go tool cover -html=coverage/e2e-backend.out -o coverage/e2e-backend.html && echo "Backend E2E coverage report generated at coverage/e2e-backend.html"; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
 # Watch the backend E2E acceptance suite during development
-test-e2e-backend-watch: web-build
+test-e2e-backend-watch: web-build postgres-prefetch
     @echo "Watching backend E2E suite..."
     @if command -v ginkgo > /dev/null; then ginkgo watch -v --label-filter="!performance && !docker" ./tests/e2e/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
@@ -178,21 +180,21 @@ test-e2e-extproc-coverage:
         exit 1; \
     fi
 
-# Run the frontend E2E suite with a built bundle and PostgreSQL in Docker
-test-e2e-frontend: web-build
+# Run the frontend E2E suite with a built bundle and embedded PostgreSQL
+test-e2e-frontend: web-build postgres-prefetch
     #!/usr/bin/env bash
     set -euo pipefail
     E2E_FRONTEND_MODE=built E2E_CAPTURE_SCREENSHOTS={{E2E_CAPTURE_SCREENSHOTS}} ginkgo -v --procs={{GINKGO_FRONTEND_PROCS}} --output-interceptor-mode=none ./tests/e2e/frontend/
 
 # Run the frontend E2E acceptance suite against a Vite dev server
 # NOTE: Requires 'just web-dev' running in another terminal
-test-e2e-frontend-dev:
+test-e2e-frontend-dev: postgres-prefetch
     #!/usr/bin/env bash
     set -euo pipefail
     E2E_FRONTEND_MODE=dev E2E_CAPTURE_SCREENSHOTS={{E2E_CAPTURE_SCREENSHOTS}} ginkgo -v --procs={{GINKGO_FRONTEND_PROCS}} --output-interceptor-mode=none ./tests/e2e/frontend/
 
 # Run the frontend E2E acceptance suite with coverage report
-test-e2e-frontend-coverage: web-build
+test-e2e-frontend-coverage: web-build postgres-prefetch
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p coverage
@@ -209,7 +211,7 @@ test-e2e-coverage: test-e2e-backend-coverage test-e2e-extproc-coverage test-e2e-
     @echo "E2E coverage reports generated under coverage/"
 
 # Watch all E2E acceptance suites during development
-test-e2e-watch:
+test-e2e-watch: postgres-prefetch
     @echo "Watching backend, ExtProc, and frontend E2E suites..."
     @if command -v ginkgo > /dev/null; then E2E_FRONTEND_MODE=built ginkgo watch -v --label-filter="!performance && !docker" ./tests/e2e/ ./tests/e2e/extproc/ ./tests/e2e/frontend/; else echo "Error: ginkgo is not installed. Install it with: go install github.com/onsi/ginkgo/v2/ginkgo@latest"; exit 1; fi
 
@@ -248,7 +250,7 @@ deps:
     @echo "Verifying Go modules..."
     go mod verify
 
-# Run golangci-lint with the telemetrylint plugin, then check that each rule rejects its fixture
+# Run golangci-lint with the module plugins in .custom-gcl.yml, then check that each rule rejects its fixture
 lint:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -263,10 +265,16 @@ lint:
     "$linter" run ./...
     go run ./tools/lintrules -bin "$linter"
 
-# Run the lint plugin tests (tools/telemetrylint and tools/livingdoclint are separate Go modules)
+# Run the analyzer tests of each module plugin in .custom-gcl.yml (each is a separate Go module)
 lint-plugin-test:
-    cd tools/telemetrylint && go test -race ./...
-    cd tools/livingdoclint && go test -race ./...
+    #!/usr/bin/env bash
+    set -euo pipefail
+    plugins="$(bash scripts/lint-plugin-modules.sh)"
+    status=0
+    while IFS= read -r dir; do
+        (cd "$dir" && go test -race ./...) || status=1
+    done <<< "$plugins"
+    exit "$status"
 
 # Format Go code with gofmt
 fmt:
@@ -312,13 +320,18 @@ test-integration:
     @echo "Running self-contained integration suites..."
     go test -v ./tests/integration/...
 
-# Run infra-backed integration tests that require build tags and external infrastructure
-test-integration-infra:
-    @echo "Running infra-backed integration suites..."
-    go test -count=1 -tags=integration -p {{INTEGRATION_INFRA_PACKAGE_PROCS}} -v {{INTEGRATION_INFRA_TEST_PACKAGES}}
+# Run the integration tests that need only embedded PostgreSQL, without Docker
+test-integration-postgres: postgres-prefetch
+    @echo "Running PostgreSQL-backed integration suites..."
+    go test -v {{INTEGRATION_POSTGRES_GO_TEST_ARGS}}
 
-# Run both self-contained and infra-backed integration suites
-test-integration-all: test-integration test-integration-infra
+# Run the integration tests that need Docker for the AWS emulator
+test-integration-infra: postgres-prefetch
+    @echo "Running infra-backed integration suites..."
+    go test -v {{INTEGRATION_INFRA_GO_TEST_ARGS}}
+
+# Run the self-contained, PostgreSQL-backed, and infra-backed integration suites
+test-integration-all: test-integration test-integration-postgres test-integration-infra
     @echo "All integration suites completed"
 
 # Run the fast Go, web, CDK, and mock suites with independent JUnit reports
@@ -346,8 +359,14 @@ verify-unit-junit:
     (cd mocks/upstream-oauth2-server && go test -json ./internal/handlers/...) \
         > test-results/mock-oauth2-output.json 2> test-results/mock-oauth2-stderr.log &
     MOCK_OAUTH2_PID=$!
-    (cd tools/telemetrylint && go test -json -race ./... && cd ../livingdoclint && go test -json -race ./...) \
-        > test-results/lint-plugin-output.json 2> test-results/lint-plugin-stderr.log &
+    (
+        plugins="$(bash scripts/lint-plugin-modules.sh)" || exit 1
+        status=0
+        while IFS= read -r dir; do
+            (cd "$dir" && go test -json -race ./...) || status=1
+        done <<< "$plugins"
+        exit "$status"
+    ) > test-results/lint-plugin-output.json 2> test-results/lint-plugin-stderr.log &
     LINT_PLUGIN_PID=$!
     if [ "$WEB_INSTALL_EXIT" -eq 0 ]; then
         (cd web && npm test --silent -- --run --reporter=junit) \
@@ -426,13 +445,15 @@ verify-integration-junit:
     mkdir -p test-results
     rm -f test-results/integration-junit.xml
     SELF_CONTAINED_EXIT=0
+    POSTGRES_EXIT=0
     INFRA_EXIT=0
     just verify-integration-self-contained-junit || SELF_CONTAINED_EXIT=$?
+    just verify-integration-postgres-junit || POSTGRES_EXIT=$?
     just verify-integration-infra-junit || INFRA_EXIT=$?
 
     REPORT_FAILED=0
     reports=()
-    for report in test-results/integration-self-contained-junit.xml test-results/integration-infra-junit.xml; do
+    for report in test-results/integration-self-contained-junit.xml test-results/integration-postgres-junit.xml test-results/integration-infra-junit.xml; do
         if [ -s "$report" ]; then
             reports+=("$report")
         else
@@ -451,7 +472,7 @@ verify-integration-junit:
         echo "Missing JUnit report: test-results/integration-junit.xml" >&2
         REPORT_FAILED=1
     fi
-    if [ "$SELF_CONTAINED_EXIT" -ne 0 ] || [ "$INFRA_EXIT" -ne 0 ] || [ "$REPORT_FAILED" -ne 0 ]; then
+    if [ "$SELF_CONTAINED_EXIT" -ne 0 ] || [ "$POSTGRES_EXIT" -ne 0 ] || [ "$INFRA_EXIT" -ne 0 ] || [ "$REPORT_FAILED" -ne 0 ]; then
         exit 1
     fi
     echo "Integration JUnit report generated at test-results/integration-junit.xml"
@@ -459,8 +480,14 @@ verify-integration-junit:
 # Run the self-contained integration suites and generate a JUnit XML report
 verify-integration-self-contained-junit: (_integration-tier-junit "self-contained" "./tests/integration/...")
 
-# Run the container-backed integration suites and generate a JUnit XML report
-verify-integration-infra-junit: (_integration-tier-junit "infra" INTEGRATION_INFRA_GO_TEST_ARGS)
+# Run the PostgreSQL-backed integration suites and generate a JUnit XML report
+verify-integration-postgres-junit: (_clean-integration-tier-junit "postgres") postgres-prefetch (_integration-tier-junit "postgres" INTEGRATION_POSTGRES_GO_TEST_ARGS)
+
+# Run the Docker-backed integration suites and generate a JUnit XML report
+verify-integration-infra-junit: (_clean-integration-tier-junit "infra") postgres-prefetch (_integration-tier-junit "infra" INTEGRATION_INFRA_GO_TEST_ARGS)
+
+_clean-integration-tier-junit tier:
+    rm -f "test-results/integration-{{tier}}-output.json" "test-results/integration-{{tier}}-stderr.log" "test-results/integration-{{tier}}-junit.xml"
 
 _integration-tier-junit tier args:
     #!/usr/bin/env bash
@@ -494,13 +521,18 @@ _integration-tier-junit tier args:
     fi
 
 # Run the backend E2E acceptance suite and publish its reports
-verify-e2e-backend-junit: verify-e2e-backend-default-junit verify-e2e-docker-junit
+verify-e2e-backend-junit: _clean-e2e-backend-default-junit _clean-e2e-backend-docker-junit verify-e2e-backend-default-junit verify-e2e-docker-junit
 
-# Run the backend E2E suite without container-backed scenarios and publish its reports
-verify-e2e-backend-default-junit: _e2e-backend-web-build
+_clean-e2e-backend-default-junit:
+    rm -f test-results/e2e-backend-junit.xml test-results/e2e-backend.json test-results/e2e-backend.log
+
+_clean-e2e-backend-docker-junit:
+    rm -f test-results/e2e-backend-docker-junit.xml test-results/e2e-backend-docker.json test-results/e2e-backend-docker.log
+
+# Run the backend E2E suite without Docker-backed scenarios and publish its reports
+verify-e2e-backend-default-junit: _clean-e2e-backend-default-junit _e2e-backend-web-build postgres-prefetch
     #!/usr/bin/env bash
     set -euo pipefail
-    rm -f test-results/{e2e-backend-junit.xml,e2e-backend.json,e2e-backend.log}
     ginkgo run --procs={{GINKGO_BACKEND_PROCS}} --label-filter="!performance && !docker" \
         --timeout=20m --poll-progress-after=30s --show-node-events \
         --junit-report=test-results/e2e-backend-junit.xml --json-report=test-results/e2e-backend.json \
@@ -512,11 +544,10 @@ verify-e2e-backend-default-junit: _e2e-backend-web-build
         fi
     done
 
-# Run the container-backed backend E2E scenarios and publish their reports
-verify-e2e-docker-junit: _e2e-backend-web-build
+# Run the Docker-backed backend E2E scenarios and publish their reports
+verify-e2e-docker-junit: _clean-e2e-backend-docker-junit _e2e-backend-web-build postgres-prefetch
     #!/usr/bin/env bash
     set -euo pipefail
-    rm -f test-results/{e2e-backend-docker-junit.xml,e2e-backend-docker.json,e2e-backend-docker.log}
     ginkgo run --procs=1 --label-filter="docker" \
         --timeout=20m --poll-progress-after=30s --show-node-events \
         --junit-report=test-results/e2e-backend-docker-junit.xml --json-report=test-results/e2e-backend-docker.json \
@@ -551,12 +582,14 @@ verify-e2e-extproc-junit:
         fi
     done
 
+_clean-e2e-frontend-junit:
+    rm -f test-results/e2e-frontend-junit.xml test-results/e2e-frontend.json test-results/e2e-frontend.log test-results/e2e-frontend-web-build.log
+
 # Run the frontend E2E acceptance suite and publish its reports
-verify-e2e-frontend-junit:
+verify-e2e-frontend-junit: _clean-e2e-frontend-junit postgres-prefetch
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p test-results
-    rm -f test-results/{e2e-frontend-junit.xml,e2e-frontend.json,e2e-frontend.log,e2e-frontend-web-build.log}
     just web-build 2>&1 | tee test-results/e2e-frontend-web-build.log
     test -f web/dist/index.html
     E2E_FRONTEND_MODE=built E2E_CAPTURE_SCREENSHOTS={{E2E_CAPTURE_SCREENSHOTS}} \
@@ -580,6 +613,7 @@ verify-merge-junit:
     expected=(
         test-results/fast-junit.xml
         test-results/integration-self-contained-junit.xml
+        test-results/integration-postgres-junit.xml
         test-results/integration-infra-junit.xml
         test-results/e2e-backend-junit.xml
         test-results/e2e-extproc-junit.xml
@@ -909,6 +943,10 @@ compose-clean: compose-down-volumes
 # Print the PostgreSQL image pinned in build/docker/Dockerfile.postgres
 postgres-image:
     @sed -n 's/^FROM //p' build/docker/Dockerfile.postgres
+
+# Download embedded PostgreSQL and build its supervisor for the PostgreSQL-backed Go tests
+postgres-prefetch:
+    @go run ./tests/postgrestest/prefetch
 
 # Lint Helm chart for syntax and best practices
 helm-lint:

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sort"
 	"testing"
 	"time"
 
@@ -13,12 +14,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 type stubCanonicalIDs struct {
@@ -39,21 +42,37 @@ func (s *stubCanonicalIDs) CanonicalIDs(_ context.Context, ids []id.ServiceID) (
 }
 
 type evaluationFixture struct {
-	privateKey  *rsa.PrivateKey
-	keySet      jwk.Set
-	agent       *storagedomain.Agent
-	agentRepo   *singleAgentRepo
-	grant       *storagedomain.UserGrant
-	grantRepo   *MockGrantRepository
-	psRepo      *MockPermissionSetRepository
-	serviceRepo *MockServiceRepository
-	service     *model.ThirdpartyOAuth2ProviderEntity
-	otherSvcID  id.ServiceID
-	readerPSID  id.PermissionSetID
-	writerPSID  id.PermissionSetID
-	canonical   *stubCanonicalIDs
-	celExpr     string
-	now         time.Time
+	privateKey   *rsa.PrivateKey
+	keySet       jwk.Set
+	agent        *storagedomain.Agent
+	agentRepo    *singleAgentRepo
+	grant        *storagedomain.UserGrant
+	grantRepo    *MockGrantRepository
+	psRepo       *MockPermissionSetRepository
+	serviceRepo  *MockServiceRepository
+	service      *model.ThirdpartyOAuth2ProviderEntity
+	otherSvcID   id.ServiceID
+	readerPSID   id.PermissionSetID
+	writerPSID   id.PermissionSetID
+	canonical    *stubCanonicalIDs
+	capabilities capability.Resolver
+	celExpr      string
+	now          time.Time
+}
+
+// staticCapabilities resolves a fixed list of capability definitions.
+type staticCapabilities []storagedomain.Capability
+
+func (s staticCapabilities) GetByIDs(_ context.Context, ids []id.CapabilityID) ([]storagedomain.Capability, error) {
+	var result []storagedomain.Capability
+	for _, capabilityID := range ids {
+		for _, definition := range s {
+			if definition.ID == capabilityID {
+				result = append(result, definition.Copy())
+			}
+		}
+	}
+	return result, nil
 }
 
 const evaluationResource = "https://api.example.com/repos"
@@ -85,8 +104,8 @@ func newEvaluationFixture(t *testing.T) *evaluationFixture {
 		AgentID:   agentID,
 		Principal: id.Principal("alice@example.com"),
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
-			{PermissionSetID: writerPSID, IncludedServiceIDs: []id.ServiceID{otherSvcID, serviceID}},
-			{PermissionSetID: readerPSID, IncludedServiceIDs: []id.ServiceID{serviceID}},
+			testCapabilities.Grant(writerPSID, otherSvcID, serviceID),
+			testCapabilities.Grant(readerPSID, serviceID),
 		},
 		CreatedAt: now.Add(-time.Hour),
 		UpdatedAt: now.Add(-time.Minute),
@@ -107,21 +126,20 @@ func newEvaluationFixture(t *testing.T) *evaluationFixture {
 		grant:      grant,
 		grantRepo:  &MockGrantRepository{grant: grant},
 		psRepo: &MockPermissionSetRepository{psMap: map[id.PermissionSetID]*storagedomain.PermissionSet{
-			readerPSID: {ID: readerPSID, CanonicalID: ptr.To("repo-reader"), Name: "Reader", ServiceScopes: []storagedomain.ServiceScope{
-				{ServiceID: serviceID, Scopes: []string{"read:repo"}, RequirementType: storagedomain.RequirementTypeOptional},
-			}},
-			writerPSID: {ID: writerPSID, Name: "Writer", ServiceScopes: []storagedomain.ServiceScope{
-				{ServiceID: serviceID, Scopes: []string{"write:repo", "read:repo"}, RequirementType: storagedomain.RequirementTypeOptional},
-			}},
+			readerPSID: {ID: readerPSID, CanonicalID: ptr.To("repo-reader"), Name: "Reader", Capabilities: testCapabilities.Entries(readerPSID, capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: []string{"read:repo"}, RequirementType: storagedomain.RequirementTypeOptional})},
+			writerPSID: {ID: writerPSID, Name: "Writer", Capabilities: testCapabilities.Entries(writerPSID,
+				capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: []string{"write:repo", "read:repo"}, RequirementType: storagedomain.RequirementTypeOptional},
+				capabilitytest.ServiceScope{ServiceID: otherSvcID, Scopes: []string{}, RequirementType: storagedomain.RequirementTypeOptional})},
 		}},
-		serviceRepo: &MockServiceRepository{service: service},
-		service:     service,
-		otherSvcID:  otherSvcID,
-		readerPSID:  readerPSID,
-		writerPSID:  writerPSID,
-		canonical:   &stubCanonicalIDs{ids: map[id.ServiceID]string{serviceID: "repo-api"}},
-		celExpr:     "true",
-		now:         now,
+		serviceRepo:  &MockServiceRepository{service: service},
+		service:      service,
+		otherSvcID:   otherSvcID,
+		readerPSID:   readerPSID,
+		writerPSID:   writerPSID,
+		canonical:    &stubCanonicalIDs{ids: map[id.ServiceID]string{serviceID: "repo-api"}},
+		capabilities: testCapabilities,
+		celExpr:      "true",
+		now:          now,
 	}
 }
 
@@ -142,7 +160,7 @@ func (f *evaluationFixture) newService(t *testing.T) *AccessEvaluationService {
 	consentService := consent.NewService(f.agentRepo, providerService, f.grantRepo, nil, nil, nil, slog.Default())
 	resolver, err := NewGrantResolver(jwtValidator, celEvaluator, providerService, consentService, psService, f.agentRepo, "https://broker.example.com/")
 	require.NoError(t, err)
-	svc, err := NewAccessEvaluationService(resolver, f.canonical)
+	svc, err := NewAccessEvaluationService(resolver.WithCapabilities(f.capabilities), f.canonical)
 	require.NoError(t, err)
 	svc.now = func() time.Time { return f.now }
 	return svc
@@ -206,6 +224,15 @@ func TestAccessEvaluation_PermitProjectsCredentialFreeContext(t *testing.T) {
 	assert.Equal(t, 1, f.canonical.calls, "canonical IDs must be read in one batch")
 	assert.ElementsMatch(t, []id.ServiceID{f.otherSvcID, f.service.ID}, f.canonical.asked)
 
+	granted := []GrantEntityRef{
+		{ID: testCapabilities.ID(f.writerPSID, f.otherSvcID).String(), CanonicalID: "cap-" + f.writerPSID.String() + "-" + f.otherSvcID.String()},
+		{ID: testCapabilities.ID(f.writerPSID, f.service.ID).String(), CanonicalID: "cap-" + f.writerPSID.String() + "-" + f.service.ID.String()},
+		{ID: testCapabilities.ID(f.readerPSID, f.service.ID).String(), CanonicalID: "cap-" + f.readerPSID.String() + "-" + f.service.ID.String()},
+	}
+	sort.Slice(granted, func(i, j int) bool { return granted[i].CanonicalID < granted[j].CanonicalID })
+	grantedJSON, err := json.Marshal(granted)
+	require.NoError(t, err)
+
 	raw, err := json.Marshal(decision.Context)
 	require.NoError(t, err)
 	expected := `{
@@ -220,7 +247,8 @@ func TestAccessEvaluation_PermitProjectsCredentialFreeContext(t *testing.T) {
 				{"id": "` + f.service.ID.String() + `", "canonical_id": "repo-api", "scopes": ["read:repo", "write:repo"]}]},
 			{"id": "` + f.readerPSID.String() + `", "canonical_id": "repo-reader", "services": [
 				{"id": "` + f.service.ID.String() + `", "canonical_id": "repo-api", "scopes": ["read:repo"]}]}
-		]}`
+		],
+		"granted_capabilities": ` + string(grantedJSON) + `}`
 	assert.JSONEq(t, expected, string(raw))
 	assert.NotContains(t, string(raw), "null")
 	assert.Equal(t, SuccessDiagnostic(ExchangeThirdParty), decision.Diagnostic)
@@ -488,13 +516,17 @@ func TestAccessEvaluation_ClassifiesOutcomes(t *testing.T) {
 		{name: "missing permission set denies", setup: func(f *evaluationFixture) { delete(f.psRepo.psMap, f.readerPSID) },
 			kind: DecisionDeny, detail: DetailGrantPermissionSetMissing},
 		{name: "omitted service denies", setup: func(f *evaluationFixture) {
-			f.grant.GrantedPermissionSets = f.grant.GrantedPermissionSets[1:]
-			f.grant.GrantedPermissionSets[0].IncludedServiceIDs = []id.ServiceID{f.otherSvcID}
+			f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(f.writerPSID, f.otherSvcID)}
 		}, kind: DecisionDeny, detail: DetailGrantServiceOmitted},
-		{name: "missing service definition denies", setup: func(f *evaluationFixture) {
-			f.psRepo.psMap[f.readerPSID].ServiceScopes = nil
-			f.psRepo.psMap[f.writerPSID].ServiceScopes = nil
-		}, kind: DecisionDeny, detail: DetailGrantServiceDefinitionMissing},
+		{name: "capability removed from its set denies as missing", setup: func(f *evaluationFixture) {
+			f.psRepo.psMap[f.readerPSID].Capabilities = nil
+		}, kind: DecisionDeny, detail: DetailGrantPermissionSetMissing},
+		{name: "granted capability without a definition denies as missing", setup: func(f *evaluationFixture) {
+			undefined := id.NewCapabilityID()
+			f.psRepo.psMap[f.readerPSID].Capabilities = append(f.psRepo.psMap[f.readerPSID].Capabilities,
+				storagedomain.CapabilityEntry{CapabilityID: undefined, RequirementType: storagedomain.RequirementTypeOptional})
+			f.grant.GrantedPermissionSets[1].GrantedCapabilityIDs = append(f.grant.GrantedPermissionSets[1].GrantedCapabilityIDs, undefined)
+		}, kind: DecisionDeny, detail: DetailGrantPermissionSetMissing},
 		{name: "excluded service requirement denies", setup: func(f *evaluationFixture) {
 			f.agent.ServiceRequirements = f.agent.ServiceRequirements[1:]
 		}, kind: DecisionDeny, detail: DetailGrantServiceRequirementExcluded},
@@ -621,4 +653,70 @@ func TestAccessEvaluation_DecisionCarriesResolvedPrincipal(t *testing.T) {
 			assert.Equal(t, tt.principal, decision.Authorization.Principal)
 		})
 	}
+}
+
+// US3.3, FR-014, FR-015: the permit lists every granted capability once, across sets, sorted
+// bytewise by canonical ID, and each set's services are the union over its granted capabilities.
+func TestAccessEvaluation_PermitProjectsGrantedCapabilities(t *testing.T) {
+	t.Parallel()
+	f := newEvaluationFixture(t)
+	serviceID := f.service.ID
+	view := storagedomain.Capability{ID: id.NewCapabilityID(), CanonicalID: "repo-view", Name: "View",
+		ServiceScopes: []storagedomain.CapabilityServiceScope{{ServiceID: serviceID, Scopes: []string{"read:repo"}}}}
+	edit := storagedomain.Capability{ID: id.NewCapabilityID(), CanonicalID: "repo-edit", Name: "Edit",
+		ServiceScopes: []storagedomain.CapabilityServiceScope{{ServiceID: serviceID, Scopes: []string{"write:repo", "read:repo"}}}}
+	browse := storagedomain.Capability{ID: id.NewCapabilityID(), CanonicalID: "Other-browse", Name: "Browse",
+		ServiceScopes: []storagedomain.CapabilityServiceScope{{ServiceID: f.otherSvcID, Scopes: []string{"list"}}, {ServiceID: serviceID, Scopes: []string{"meta:repo"}}}}
+	f.capabilities = staticCapabilities{view, edit, browse}
+	entry := func(capabilityID id.CapabilityID) storagedomain.CapabilityEntry {
+		return storagedomain.CapabilityEntry{CapabilityID: capabilityID, RequirementType: storagedomain.RequirementTypeOptional}
+	}
+	f.psRepo.psMap[f.writerPSID].Capabilities = []storagedomain.CapabilityEntry{entry(view.ID), entry(edit.ID), entry(browse.ID)}
+	f.psRepo.psMap[f.readerPSID].Capabilities = []storagedomain.CapabilityEntry{entry(view.ID)}
+	f.grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{
+		{PermissionSetID: f.writerPSID, GrantedCapabilityIDs: []id.CapabilityID{view.ID, edit.ID, browse.ID}},
+		{PermissionSetID: f.readerPSID, GrantedCapabilityIDs: []id.CapabilityID{view.ID}},
+	}
+	f.agent.ServiceRequirements = nil
+
+	decision := f.newService(t).Evaluate(context.Background(), f.request(t), f.token(t, nil))
+
+	require.Equal(t, DecisionPermit, decision.Kind)
+	assert.Equal(t, []GrantEntityRef{
+		{ID: browse.ID.String(), CanonicalID: "Other-browse"},
+		{ID: edit.ID.String(), CanonicalID: "repo-edit"},
+		{ID: view.ID.String(), CanonicalID: "repo-view"},
+	}, decision.Context.GrantedCapabilities, "one entry per capability across sets, sorted bytewise by canonical ID")
+	assert.Equal(t, []string{"meta:repo", "read:repo", "write:repo"}, decision.Context.Resource.Scopes)
+	require.Len(t, decision.Context.PermissionSets, 2)
+	assert.Equal(t, []GrantService{
+		{ID: serviceID.String(), CanonicalID: "repo-api", Scopes: []string{"meta:repo", "read:repo", "write:repo"}},
+		{ID: f.otherSvcID.String(), Scopes: []string{"list"}},
+	}, decision.Context.PermissionSets[0].Services, "a set's services are the union over its granted capabilities")
+	assert.Equal(t, []GrantService{
+		{ID: serviceID.String(), CanonicalID: "repo-api", Scopes: []string{"read:repo"}},
+	}, decision.Context.PermissionSets[1].Services)
+}
+
+func TestAccessEvaluation_UngrantedCapabilityContributesNothing(t *testing.T) {
+	t.Parallel()
+	f := newEvaluationFixture(t)
+	f.psRepo.psMap[f.writerPSID].Capabilities = testCapabilities.Entries(f.writerPSID,
+		capabilitytest.ServiceScope{ServiceID: f.service.ID, Scopes: []string{"write:repo", "read:repo"}, RequirementType: storagedomain.RequirementTypeOptional},
+		capabilitytest.ServiceScope{ServiceID: f.otherSvcID, Scopes: []string{}, RequirementType: storagedomain.RequirementTypeOptional})
+	f.grant.GrantedPermissionSets[0] = testCapabilities.Grant(f.writerPSID, f.otherSvcID)
+
+	decision := f.newService(t).Evaluate(context.Background(), f.request(t), f.token(t, nil))
+
+	require.Equal(t, DecisionPermit, decision.Kind)
+	refs := make([]string, 0, len(decision.Context.GrantedCapabilities))
+	for _, ref := range decision.Context.GrantedCapabilities {
+		refs = append(refs, ref.ID)
+	}
+	assert.ElementsMatch(t, []string{
+		testCapabilities.ID(f.writerPSID, f.otherSvcID).String(),
+		testCapabilities.ID(f.readerPSID, f.service.ID).String(),
+	}, refs)
+	assert.NotContains(t, refs, testCapabilities.ID(f.writerPSID, f.service.ID).String())
+	assert.Equal(t, []GrantService{{ID: f.otherSvcID.String(), Scopes: []string{}}}, decision.Context.PermissionSets[0].Services)
 }

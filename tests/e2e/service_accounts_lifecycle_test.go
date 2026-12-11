@@ -215,7 +215,7 @@ var _ = Describe("Service accounts", func() {
 
 		Context("when concurrent writers address one account", func() {
 			// Scenario 7 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should answer 412 for a stale If-Match and carry out a current or absent one", Label("docker"), example("service-accounts.change.if-match"), func() {
+			It("should answer 412 for a stale If-Match and carry out a current or absent one", example("service-accounts.change.if-match"), func() {
 				withServiceAccountBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 					seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
 					createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
@@ -243,7 +243,7 @@ var _ = Describe("Service accounts", func() {
 
 		Context("when the service holds two accounts", func() {
 			// Scenario 9 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should refuse a rename to a name taken on the same service", Label("docker"), example("service-accounts.change.rename-taken"), func() {
+			It("should refuse a rename to a name taken on the same service", example("service-accounts.change.rename-taken"), func() {
 				withServiceAccountBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 					seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
 					createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
@@ -380,7 +380,7 @@ var _ = Describe("Service accounts", func() {
 
 		Context("when a service holds a service account", func() {
 			// Scenario 4 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 5)
-			It("should refuse deleting a service that holds an account and allow it after the last one is removed", Label("docker"), example("service-accounts.remove.service-kept"), func() {
+			It("should refuse deleting a service that holds an account and allow it after the last one is removed", example("service-accounts.remove.service-kept"), func() {
 				withServiceAccountBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 					service := seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
 					account := createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())

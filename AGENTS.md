@@ -34,6 +34,7 @@ Read the source that governs the change. The summaries here do not replace the c
 `coding-standards/LOGGING.md` | Structured logging: plumbing, record shape, levels, principals, permitted data. Read before you add or change a log call.
 `coding-standards/OPENTELEMETRY.md` | Traces and metrics: plumbing, span names and status, attribute keys, instruments, permitted data. Read before you add or change a span or metric.
 `.golangci.yml`, `tools/telemetrylint/` | Lint enforcement of both standards. Each standard's Lint Enforcement section lists which checklist items lint covers. The configuration also enables code-quality linters for production and test code, and `depguard` rules for the import boundaries in `internal/AGENTS.md`.
+`tools/repolint/` | Analyzers for repository rules that are not part of a coding standard. `just check` runs them. Each message starts with the analyzer name, gives the correction, and ends with the source of the rule.
 
 ### Section-Specific Agent Context
 
@@ -226,6 +227,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261202-083036 | `adrs/20261202-083036-service-put-keeps-stored-client-secret.md` | An eligible stored static confidential service keeps its encrypted client secret on PUT when the credential is absent and the client ID, issuer, and token endpoint stay the same. |
 | 20261208-173703 | `adrs/20261208-173703-agent-label-opa-impersonation.md` | Current target Agent labels in OPA impersonation input; annotations and authorization CEL unchanged; partly supersedes `20261204-153127-agent-label-token-claims`, `20261127-130441-object-labels-annotations`, and `20261121-061324-opa-impersonation-authorization` |
 | 20261204-153127 | `adrs/20261204-153127-agent-label-token-claims.md` | Agent labels in local token-claims CEL only, including impersonation targets; current-request snapshot, unchanged Admin writes/value-free audits; partially supersedes `20261127-130441-object-labels-annotations` |
+| 20261127-190555 | `adrs/20261127-190555-capability-model.md` | Capability groups and capabilities compose permission sets; agent entries tighten; grants store capability IDs; fail-closed exchange; required permit/OPA member `granted_capabilities` (partly supersedes `048-authzen-delegation-pip` §§ 4–5); migration `055`; Admin API 4.0.0, End-User API 2.3.0 |
 | 20261118-125900-domain-events-as-typed-log-records | `adrs/20261118-125900-domain-events-as-typed-log-records.md` | Typed audit records for selected domain events enter the ledger after commit |
 | 20261202-115313 | `adrs/20261202-115313-domain-event-references.md` | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records`. |
 | 20261106-141214 | `adrs/20261106-141214-service-session-recovery-return.md` | Service-page recovery return (`/sessions/<identifier>`); rejected sessions follow ADR 046 (Feature 055) |
@@ -234,7 +236,8 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261122-103452 | `adrs/20261122-103452-virtual-service-scopes-revision-2.md` | Optional `aib.tokenexchange.resource_metadata_url` challenge field; body-path grant-context denial adds the service-scope `insufficient_scope` challenge; local impersonation applies virtual-scope checks (agent subjects rejected) |
 | 20261116-182420 | `adrs/20261116-182420-living-documentation.md` | Living documentation checked against acceptance evidence |
 | 20261121-061324 | `adrs/20261121-061324-opa-impersonation-authorization.md` | OPA selectable per impersonation rule in one shared engine; broker-admitted revisions; restricted bootstrap and built-ins; no static binding checks on OPA rules; partly supersedes ADRs 009, 031, 034, 045 for OPA rules |
-| 20261204-150000 | `adrs/20261204-150000-postgres-only-storage.md` | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. |
+| 20261204-150000 | `adrs/20261204-150000-postgres-only-storage.md` | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. `20261210-160625-embedded-postgres-test-servers` supersedes the PostgreSQL container for Go tests. |
+| 20261210-160625 | `adrs/20261210-160625-embedded-postgres-test-servers.md` | Go tests start embedded PostgreSQL 17 through `tests/postgrestest` from a prefetched cache, without Docker; a start failure fails the test; `TEST_POSTGRES_RUN_AS` for `root` callers. Partly supersedes `20261204-150000-postgres-only-storage` §4. |
 
 ## Domain Glossary
 
@@ -254,7 +257,13 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Policy/Data Revision** | Immutable admitted snapshot of every configured bundle, with a broker `policy_admission_id` distinct from manifest labels; admitted only if every OPA rule's decision rule exists; one per request for all OPA rules. |
 | **Policy Bootstrap** | Contained OPA bootstrap file limited to `services`, `bundles`, `keys`, `labels`, and the `aib_bearer_token_file` plugin; no OPA-native local-file references. |
 | **ThirdpartyOAuth2Service** | External OAuth2 provider with credentials and scopes. |
-| **UserGrant** | User delegation of permission sets to an agent. One per user-agent pair. |
+| **Capability Group** | Aggregate root owning Capabilities; the operator's catalogue unit with no runtime meaning. |
+| **Capability** | One thing an agent may do: required, globally unique canonical ID (the policy key), `read_only` classification, and Capability Service Scopes; canonical ID and services are fixed at creation. |
+| **Capability Service Scope** | A Capability's `{service_id, scopes[]}`; scopes may be empty only for a scope-less service. Replaces the permission-set ServiceScope. |
+| **Capability Entry** | `{capability_id, requirement_type}` in a Permission Set or an agent's permission-set entry. |
+| **Effective Capability** | The agent entry's capability list, or every set entry when it lists none; mandatory if either entry says so. Owned by `capability.Effective`. |
+| **PermissionSet** | Bundle of Capability Entries that agents declare and users consent to; scopes per service are the union of its capabilities' scopes. |
+| **UserGrant** | User delegation of permission sets to an agent, storing explicit granted capability IDs per set. One per user-agent pair. |
 | **AuthorizationSessionClaims** | JWE-sealed authorization context with a 10-minute TTL. |
 | **UserSession** | Authenticated OAuth2 session with encrypted tokens. |
 | **Principal** | Authenticated user identity from the configured pre-authentication source. |
@@ -269,7 +278,7 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Local Key Set** | Validated JWK Set from an inline or file Key Set Source: public asymmetric keys only, unique `kid`, at most 1 MiB. Never published. |
 | **Trust Directory** | Directory `security.trust_material_dir`, the only place the broker reads key-set files, opened through `os.Root`. |
 | **Grant Decision** | AuthZEN evaluation outcome: permit with a Grant Context and ≤60 s freshness, consent denial with a grant detail and consent URL, or a request failure that is never a decision. |
-| **Grant Context** | Credential-free projection of an authorized delegation: principal, agent, resource and effective scopes, grant version and expiry, granted permission sets. Unset canonical IDs are omitted. |
+| **Grant Context** | Credential-free projection of an authorized delegation: principal, agent, resource and effective scopes, grant version and expiry, granted permission sets, and required `granted_capabilities` (`{id, canonical_id}`, sorted by canonical ID). Unset canonical IDs are omitted. |
 | **ExchangeResultBinding** | Permit principal, agent UUID, sorted, de-duplicated resource scope set and grant update instant that atomically first claimed an exchange-result handle. Exchange response identities must match the permit before claim; mismatch fails closed. Shared results cannot be rebound; new identities may carry identical provider bytes. This guarantees compatible reuse, not provider downscoping or exchange provenance, and is not IETF Token Binding proof of possession (ADR 048 §10). |
 | **PermitResolver** | ExtProc port and permit-cache implementation (`server.PermitResolver`, `grantcontext.PermitResolver`), distinct from the broker's invariant-enforcing `tokenexchange.GrantResolver`. The permit's wire `subject.id` becomes the principal for OPA. Enabled mode checks it against the exchange-response approval identity under ADR 036; it does not replace that identity. |
 | **PDP identifier** | AuthZEN `policy_decision_point`: the end-user public URL without a trailing slash, compared exactly by consumers before sending credentials. |
@@ -303,8 +312,10 @@ Use `just` as the command runner. Run `just --list` for the full listing.
 | `just build-all` | Backend + frontend build |
 | `just test-e2e` | All backend, ExtProc, and frontend E2E suites |
 | `just test-integration` | Default self-contained integration suites |
-| `just test-integration-infra` | Infra-backed integration suites (Docker required) |
-| `just test-integration-all` | Both integration layers |
+| `just test-integration-postgres` | Integration suites on embedded PostgreSQL (no Docker) |
+| `just test-integration-infra` | Integration suites that also need the AWS emulator (Docker required) |
+| `just test-integration-all` | All integration layers |
+| `just postgres-prefetch` | Download embedded PostgreSQL for the tests; the PostgreSQL-backed recipes run it first |
 | `just cdk-test` | CDK unit tests |
 | `just living-docs` | Check `docs/specification/` pages against the tests bound to their examples |
 | `just render-wireframes <spec.md>` | Render Wireloom wireframes in a spec to SVG (after `just install-tools`) |

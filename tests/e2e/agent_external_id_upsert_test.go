@@ -106,7 +106,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		Expect(err).To(Succeed())
 		canonical := "github-read"
 		permission.CanonicalID = &canonical
-		Expect(store.PermissionSets().Update(ctx, permission)).To(Succeed())
+		Expect(fixtures.UpdatePermissionSet(ctx, store, permission)).To(Succeed())
 		application, err := bootstrap.NewServerFactory(fixtures.LocalConfig(), logger).BuildApp(store)
 		Expect(err).To(Succeed())
 		server, err = bootstrap.NewAdminTestServer(application, logger)
@@ -142,7 +142,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US1.2 from specs/055-agent-external-id-upsert/spec.md
-		It("should return 200 with an unchanged representation and timestamps on replay", Label("docker"), example("agent-registration.reconcile.replay"), func() {
+		It("should return 200 with an unchanged representation and timestamps on replay", example("agent-registration.reconcile.replay"), func() {
 			withExternalIDBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 				definition["client_uris"] = []string{"https://agent.example/z.json", "https://agent.example/a.json"}
 				resp, err := helpers.ReconcileAgent(s, principal, selector, definition, "")
@@ -170,7 +170,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US1.3 from specs/055-agent-external-id-upsert/spec.md
-		It("should update the same agent and preserve its identity and creation time when the definition changes", Label("docker"), example("agent-registration.reconcile.update"), func() {
+		It("should update the same agent and preserve its identity and creation time when the definition changes", example("agent-registration.reconcile.update"), func() {
 			withExternalIDBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 				definition["display_name"] = "Research Assistant"
 				delete(definition, "client_uris")
@@ -219,7 +219,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US1.4 from specs/055-agent-external-id-upsert/spec.md
-		It("should create exactly one agent when two PostgreSQL brokers race on the first call", Label("docker"), example("agent-registration.reconcile.concurrent-first-call"), func() {
+		It("should create exactly one agent when two PostgreSQL brokers race on the first call", example("agent-registration.reconcile.concurrent-first-call"), func() {
 			withExternalIDPostgresBrokers(func(first, second *bootstrap.TestServer, st *storageadapter.Adapter) {
 				for _, calls := range []int{2, 10} {
 					key := id.ExternalID(id.NewAgentID().String())
@@ -541,7 +541,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 	})
 
-	Context("US3: upgrade safely without losing governed agents", Label("docker"), func() {
+	Context("US3: upgrade safely without losing governed agents", func() {
 		var (
 			postgres     *bootstrap.PostgresFixture
 			db           *sql.DB
@@ -556,9 +556,13 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			Expect(postgres.RecoverExternalIDMigration(ctx)).NotTo(Succeed())
 			db, err = sql.Open("pgx", postgres.ConnectionURL)
 			Expect(err).To(Succeed())
-			// Current repositories need the icon and metadata columns while the legacy broker is running.
+			// Current repositories need the icon and metadata columns and the capability tables while
+			// the legacy broker is running.
 			Expect(postgres.ApplyMigrationFile(ctx, "049_service_icon_svg.up.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "051_object_metadata.up.sql")).To(Succeed())
+			for _, file := range []string{"055_capability_catalogue.up.sql", "056_permission_set_capabilities.up.sql", "057_user_grant_capabilities.up.sql"} {
+				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
+			}
 			legacyStore = externalIDPostgresStorage(postgres)
 			legacyServer = externalIDAdminServer(legacyStore)
 			legacy = nil
@@ -590,11 +594,22 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			_, err := db.ExecContext(ctx, "UPDATE agents SET external_id=$1 WHERE id=$2", value, agent.ID)
 			Expect(err).To(Succeed())
 		}
+		// snapshot compares grants by the services each permission set entry includes, because
+		// migrations 056 and 057 store granted capabilities under new IDs each time it runs.
 		snapshot := func() string {
+			var withCapabilities bool
+			Expect(db.QueryRowContext(ctx, `SELECT to_regclass('user_grant_included_services') IS NOT NULL`).Scan(&withCapabilities)).To(Succeed())
+			included := `SELECT ug.id AS grant_id, (entry ->> 'permission_set_id')::uuid AS permission_set_id, included.service_id::uuid AS service_id
+				FROM user_grants ug
+				CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
+				CROSS JOIN LATERAL jsonb_array_elements_text(entry -> 'included_service_ids') AS included(service_id)`
+			if withCapabilities {
+				included = `SELECT grant_id, permission_set_id, service_id FROM user_grant_included_services`
+			}
 			var result string
-			err := db.QueryRowContext(ctx, `SELECT jsonb_build_object(
+			err := db.QueryRowContext(ctx, `WITH included AS (`+included+`) SELECT jsonb_build_object(
 				'agents',(SELECT jsonb_agg(jsonb_build_object('id',id,'external_id',external_id,'permission_sets',permission_sets,'service_requirements',service_requirements,'created_at',created_at,'updated_at',updated_at) ORDER BY id) FROM agents),
-				'grants',(SELECT jsonb_agg(jsonb_build_object('id',id,'agent_id',agent_id,'permission_sets',granted_permission_sets,'created_at',created_at,'updated_at',updated_at) ORDER BY id) FROM user_grants),
+				'grants',(SELECT jsonb_agg(jsonb_build_object('id',id,'agent_id',agent_id,'included',(SELECT jsonb_agg(jsonb_build_object('permission_set_id',i.permission_set_id,'service_id',i.service_id) ORDER BY i.permission_set_id,i.service_id) FROM included i WHERE i.grant_id=user_grants.id),'created_at',created_at,'updated_at',updated_at) ORDER BY id) FROM user_grants),
 				'uris',(SELECT jsonb_agg(jsonb_build_object('agent_id',agent_id,'client_uri',client_uri) ORDER BY agent_id,client_uri) FROM agent_client_uris))::text`).Scan(&result)
 			Expect(err).To(Succeed())
 			return result
@@ -652,6 +667,9 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			}
 			before := snapshot()
 			Expect(postgres.RecoverExternalIDMigration(ctx)).To(Succeed())
+			for _, file := range []string{"057_user_grant_capabilities.down.sql", "056_permission_set_capabilities.down.sql", "055_capability_catalogue.down.sql"} {
+				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
+			}
 			Expect(postgres.ApplyMigrationFile(ctx, "051_object_metadata.down.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "049_service_icon_svg.down.sql")).To(Succeed())
 			Expect(postgres.MigrateTo(0)).To(Succeed())
@@ -668,6 +686,9 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		It("should preserve agents and relationships across rollback and reapply", example("storage-and-encryption.migrations.external-id-rollback"), example("agent-registration.upgrade.rollback"), func() {
 			setID(legacy[2], nil)
 			before := snapshot()
+			for _, file := range []string{"057_user_grant_capabilities.down.sql", "056_permission_set_capabilities.down.sql", "055_capability_catalogue.down.sql"} {
+				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
+			}
 			Expect(postgres.ApplyMigrationFile(ctx, "051_object_metadata.down.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "049_service_icon_svg.down.sql")).To(Succeed())
 			Expect(postgres.MigrateTo(0)).To(Succeed())

@@ -415,3 +415,51 @@ func TestPrincipal_LogValue(t *testing.T) {
 		t.Fatalf("Principal LogValue() = %v (%s), want string %q", v, v.Kind(), "user@example.com")
 	}
 }
+
+func TestCapabilityGroupID_ParseRoundTripAndZero(t *testing.T) {
+	const raw = "9a7e0000-0000-4000-8000-000000000010"
+	parsed, err := ParseCapabilityGroupID(raw)
+	if err != nil || parsed.String() != raw || parsed.IsZero() {
+		t.Fatalf("ParseCapabilityGroupID(%q) = %v, %v", raw, parsed, err)
+	}
+	if _, err := ParseCapabilityGroupID("google-calendar"); err == nil {
+		t.Fatal("ParseCapabilityGroupID accepted a canonical ID")
+	}
+	if !(CapabilityGroupID{}).IsZero() {
+		t.Fatal("zero CapabilityGroupID does not report IsZero()")
+	}
+	encoded, err := json.Marshal(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded CapabilityGroupID
+	if err := json.Unmarshal(encoded, &decoded); err != nil || decoded != parsed {
+		t.Fatalf("JSON round-trip = %v, %v", decoded, err)
+	}
+}
+
+func TestCapabilityID_ParseRoundTripAndZero(t *testing.T) {
+	const raw = "9a7e0000-0000-4000-8000-000000000001"
+	parsed, err := ParseCapabilityID(raw)
+	if err != nil || parsed.String() != raw || parsed.IsZero() {
+		t.Fatalf("ParseCapabilityID(%q) = %v, %v", raw, parsed, err)
+	}
+	if _, err := ParseCapabilityID("google-calendar-view"); err == nil {
+		t.Fatal("ParseCapabilityID accepted a canonical ID")
+	}
+	if !(CapabilityID{}).IsZero() {
+		t.Fatal("zero CapabilityID does not report IsZero()")
+	}
+	encoded, err := json.Marshal(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded CapabilityID
+	if err := json.Unmarshal(encoded, &decoded); err != nil || decoded != parsed {
+		t.Fatalf("JSON round-trip = %v, %v", decoded, err)
+	}
+	var scanned CapabilityID
+	if err := scanned.Scan(raw); err != nil || scanned != parsed {
+		t.Fatalf("Scan = %v, %v", scanned, err)
+	}
+}

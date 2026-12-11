@@ -200,12 +200,6 @@ func TestPostgresAdapter_ContextCancellation(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// Integration tests with real PostgreSQL database
-// These tests are marked with build tag "integration" and require Docker
-// Run with: go test -tags=integration ./test/integration/storage/... (requires Docker)
-//
-// In CI, a missing container runtime must fail rather than mask infra coverage.
-
 func TestPostgresAdapter_FullLifecycle_Integration(t *testing.T) {
 	evidence.ForTest(t, "storage-and-encryption.backend.postgres")
 	sharedPostgres := testbootstrap.RequireSharedPostgres(t)

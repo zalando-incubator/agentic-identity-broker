@@ -6,15 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -544,7 +547,7 @@ func TestCreateAuditContainsOnlyDefensiveTypedDefinitions(t *testing.T) {
 		},
 	}
 	want := agent.Copy()
-	svc.permissionSets = coveredPermissionSets(agent.ServiceRequirements)
+	coverRequirements(svc, agent.ServiceRequirements)
 	require.NoError(t, svc.Create(ctx, agent))
 	require.Len(t, capture.records, 1)
 	assert.Equal(t, "agent created", capture.records[0].Message)
@@ -594,7 +597,7 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 	capture := &agentAuditCapture{}
 	svc := NewService(repo, &mockServiceReqValidator{}, slog.New(capture), true, nil)
 	ctx := context.WithValue(context.Background(), agentAuditContextKey{}, "operation-context")
-	svc.permissionSets = coveredPermissionSets(agent.ServiceRequirements)
+	coverRequirements(svc, agent.ServiceRequirements)
 	require.NoError(t, svc.Update(ctx, previous.ID, agent, UpdateInput{}))
 	assert.Equal(t, 1, writes)
 	require.Len(t, capture.records, 1)
@@ -716,4 +719,372 @@ func TestUpdateReplacesObjectMetadata(t *testing.T) {
 			assert.True(t, repo.agents[existing.ID].ObjectMetadata.Equal(tc.value))
 		})
 	}
+}
+
+// capabilitySets resolves the sets it holds and omits the others.
+type capabilitySets map[id.PermissionSetID]*storage.PermissionSet
+
+func (c capabilitySets) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+	result := []*storage.PermissionSet{}
+	for _, psID := range ids {
+		if set, ok := c[psID]; ok {
+			result = append(result, set.Copy())
+		}
+	}
+	return result, nil
+}
+
+// capabilityFixture is a set with a mandatory capability on service A and an optional one on
+// service B.
+type capabilityFixture struct {
+	catalog            *capabilitytest.Catalog
+	set                *storage.PermissionSet
+	serviceA, serviceB id.ServiceID
+	capA, capB         id.CapabilityID
+}
+
+func newCapabilityFixture() capabilityFixture {
+	f := capabilityFixture{catalog: capabilitytest.New(), serviceA: id.NewServiceID(), serviceB: id.NewServiceID()}
+	f.set = f.catalog.Set(id.NewPermissionSetID(), "Set",
+		capabilitytest.ServiceScope{ServiceID: f.serviceA, Scopes: []string{"a"}, RequirementType: storage.RequirementTypeMandatory},
+		capabilitytest.ServiceScope{ServiceID: f.serviceB, Scopes: []string{"b"}, RequirementType: storage.RequirementTypeOptional})
+	f.capA = f.catalog.ID(f.set.ID, f.serviceA)
+	f.capB = f.catalog.ID(f.set.ID, f.serviceB)
+	return f
+}
+
+func (f capabilityFixture) service(repo ports.AgentRepository) *Service {
+	return NewService(repo, &mockServiceReqValidator{}, slog.Default(), true, capabilitySets{f.set.ID: f.set}).WithCapabilities(f.catalog)
+}
+
+func (f capabilityFixture) entry(capabilities ...storage.CapabilityEntry) storage.AgentPermissionSetEntry {
+	return storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional, Capabilities: capabilities}
+}
+
+func listed(capabilityID id.CapabilityID, requirement storage.RequirementType) storage.CapabilityEntry {
+	return storage.CapabilityEntry{CapabilityID: capabilityID, RequirementType: requirement}
+}
+
+func requireValidationError(t *testing.T, err error, message string) {
+	t.Helper()
+	var storageErr *storage.StorageError
+	require.ErrorAs(t, err, &storageErr)
+	assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
+	assert.Contains(t, err.Error(), message)
+}
+
+// writeAgent applies candidate through operation against a repository that holds existing
+// under the external ID "registry" unless operation creates.
+func writeAgent(t *testing.T, svc *Service, repo *mockAgentRepo, existing, candidate *storage.Agent, operation string) (ReconcileOutcome, error) {
+	t.Helper()
+	repo.listByExternalIDFn = func(context.Context, id.ExternalID) ([]*storage.Agent, error) {
+		if operation == "reconcile create" {
+			return []*storage.Agent{}, nil
+		}
+		return []*storage.Agent{existing.Copy()}, nil
+	}
+	switch operation {
+	case "create":
+		return 0, svc.Create(context.Background(), candidate)
+	case "update":
+		return 0, svc.Update(context.Background(), existing.ID, candidate, UpdateInput{})
+	default:
+		_, outcome, err := svc.ReconcileByExternalID(context.Background(), "registry", candidate, ReconcileInput{})
+		return outcome, err
+	}
+}
+
+var agentWriteOperations = []string{"create", "update", "reconcile create", "reconcile update"}
+
+func TestWritesValidateCapabilityListsAgainstPermissionSet(t *testing.T) {
+	f := newCapabilityFixture()
+	unknownSet := id.NewPermissionSetID()
+	for _, tc := range []struct {
+		name    string
+		entries []storage.AgentPermissionSetEntry
+		reqs    []storage.ServiceRequirement
+		message string
+	}{
+		{name: "capability not in the set", entries: []storage.AgentPermissionSetEntry{f.entry(listed(id.NewCapabilityID(), storage.RequirementTypeMandatory))}, message: "is not in the permission set"},
+		{name: "relaxes a set-mandatory capability", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeOptional))}, message: "cannot be optional"},
+		{name: "relaxes one of several", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capB, storage.RequirementTypeOptional), listed(f.capA, storage.RequirementTypeOptional))}, message: "capabilities[1]"},
+		{name: "lists capabilities of an unresolved set", entries: []storage.AgentPermissionSetEntry{{PermissionSetID: unknownSet, RequirementType: storage.RequirementTypeOptional, Capabilities: []storage.CapabilityEntry{listed(f.capA, storage.RequirementTypeMandatory)}}}, message: "permission set does not exist"},
+		{name: "listed capabilities leave a requirement uncovered", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory))}, reqs: []storage.ServiceRequirement{{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeMandatory}}, message: "not covered by any permission set: [" + f.serviceB.String() + "]"},
+	} {
+		for _, operation := range agentWriteOperations {
+			t.Run(tc.name+"/"+operation, func(t *testing.T) {
+				repo := newMockAgentRepo()
+				existing := desiredAgent()
+				existing.ID = id.NewAgentID()
+				existing.ExternalID = ptr.To(id.ExternalID("registry"))
+				existing.PermissionSets = []storage.AgentPermissionSetEntry{f.entry()}
+				existing.PermissionSets[0].Capabilities = nil
+				repo.agents[existing.ID] = existing.Copy()
+				candidate := existing.Copy()
+				if operation == "create" {
+					candidate.ID = id.NewAgentID()
+					candidate.ExternalID = nil
+				}
+				candidate.PermissionSets = tc.entries
+				candidate.ServiceRequirements = tc.reqs
+				_, err := writeAgent(t, f.service(repo), repo, existing, candidate, operation)
+				requireValidationError(t, err, tc.message)
+				assert.Equal(t, map[id.AgentID]*storage.Agent{existing.ID: existing}, repo.agents)
+			})
+		}
+	}
+}
+
+func TestWritesAcceptCapabilityListsThatTightenTheSet(t *testing.T) {
+	f := newCapabilityFixture()
+	for _, tc := range []struct {
+		name    string
+		entries []storage.AgentPermissionSetEntry
+		reqs    []storage.ServiceRequirement
+	}{
+		{name: "every set capability", entries: []storage.AgentPermissionSetEntry{{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional}},
+			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}, {ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}},
+		{name: "subset restating mandatory", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory))},
+			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}}},
+		{name: "makes an optional capability mandatory", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capB, storage.RequirementTypeMandatory))},
+			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeMandatory}}},
+		{name: "keeps an optional capability optional", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory), listed(f.capB, storage.RequirementTypeOptional))}},
+	} {
+		for _, operation := range agentWriteOperations {
+			t.Run(tc.name+"/"+operation, func(t *testing.T) {
+				repo := newMockAgentRepo()
+				existing := desiredAgent()
+				existing.ID = id.NewAgentID()
+				existing.ExternalID = ptr.To(id.ExternalID("registry"))
+				existing.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional}}
+				repo.agents[existing.ID] = existing.Copy()
+				candidate := existing.Copy()
+				candidate.DisplayName = "Changed"
+				if operation == "create" {
+					candidate.ID = id.NewAgentID()
+					candidate.ExternalID = nil
+				}
+				candidate.PermissionSets = tc.entries
+				candidate.ServiceRequirements = tc.reqs
+				_, err := writeAgent(t, f.service(repo), repo, existing, candidate, operation)
+				require.NoError(t, err)
+				var stored *storage.Agent
+				for _, agent := range repo.agents {
+					if agent.DisplayName == "Changed" {
+						stored = agent
+					}
+				}
+				require.NotNil(t, stored)
+				assert.Equal(t, tc.entries, stored.PermissionSets)
+			})
+		}
+	}
+}
+
+func TestWritesRequireCapabilityResolverForCapabilityLists(t *testing.T) {
+	f := newCapabilityFixture()
+	repo := newMockAgentRepo()
+	agent := desiredAgent()
+	agent.PermissionSets = []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory))}
+	svc := NewService(repo, &mockServiceReqValidator{}, slog.Default(), true, capabilitySets{f.set.ID: f.set})
+	requireValidationError(t, svc.Create(context.Background(), agent), "capability resolvers are required")
+	assert.Empty(t, repo.agents)
+}
+
+func TestWritesCoverServiceRequirementsThroughCapabilities(t *testing.T) {
+	f := newCapabilityFixture()
+	twoServices := f.catalog.Set(id.NewPermissionSetID(), "Two services")
+	shared := id.NewCapabilityID()
+	sharedDefinition := storage.Capability{ID: shared, CanonicalID: "shared", Name: "Shared", Description: "Shared",
+		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: f.serviceA, Scopes: []string{"a"}}, {ServiceID: f.serviceB, Scopes: []string{"b"}}}}
+	twoServices.Capabilities = []storage.CapabilityEntry{{CapabilityID: shared, RequirementType: storage.RequirementTypeOptional}}
+	resolver := capability.NewDefinitions(append([]storage.Capability{sharedDefinition}, mapValues(f.catalog.Definitions())...))
+	both := []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}, {ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}
+
+	repo := newMockAgentRepo()
+	svc := NewService(repo, &mockServiceReqValidator{}, slog.Default(), true, capabilitySets{f.set.ID: f.set, twoServices.ID: twoServices}).WithCapabilities(definitionsResolver(resolver))
+	agent := desiredAgent()
+	agent.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: twoServices.ID, RequirementType: storage.RequirementTypeOptional}}
+	agent.ServiceRequirements = both
+	require.NoError(t, svc.Create(context.Background(), agent), "one capability on two services covers both requirements")
+
+	uncovered := desiredAgent()
+	uncovered.PermissionSets = []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory))}
+	uncovered.ServiceRequirements = both
+	requireValidationError(t, svc.Create(context.Background(), uncovered), "not covered by any permission set: ["+f.serviceB.String()+"]")
+
+	combined := desiredAgent()
+	combined.PermissionSets = []storage.AgentPermissionSetEntry{
+		f.entry(listed(f.capA, storage.RequirementTypeMandatory)),
+		{PermissionSetID: twoServices.ID, RequirementType: storage.RequirementTypeOptional},
+	}
+	combined.ServiceRequirements = both
+	require.NoError(t, svc.Create(context.Background(), combined), "another declared set covers the service the list leaves out")
+
+	onlyA := []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}}
+	notGrantable := desiredAgent()
+	notGrantable.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: twoServices.ID, RequirementType: storage.RequirementTypeOptional}}
+	notGrantable.ServiceRequirements = onlyA
+	requireValidationError(t, svc.Create(context.Background(), notGrantable), "not covered by any permission set: ["+f.serviceA.String()+"]")
+
+	mandatoryNotGrantable := desiredAgent()
+	mandatoryNotGrantable.PermissionSets = []storage.AgentPermissionSetEntry{
+		f.entry(listed(f.capA, storage.RequirementTypeMandatory)),
+		{PermissionSetID: twoServices.ID, RequirementType: storage.RequirementTypeMandatory},
+	}
+	mandatoryNotGrantable.ServiceRequirements = onlyA
+	requireValidationError(t, svc.Create(context.Background(), mandatoryNotGrantable),
+		"permission_sets[1]: mandatory permission set "+twoServices.ID.String()+" has no capability whose services are all among the service requirements")
+
+	optionalNotGrantable := mandatoryNotGrantable.Copy()
+	optionalNotGrantable.ID = id.NewAgentID()
+	optionalNotGrantable.PermissionSets[1].RequirementType = storage.RequirementTypeOptional
+	require.NoError(t, svc.Create(context.Background(), optionalNotGrantable), "an optional set without a grantable capability can be left out of consent")
+
+	missingDefinition := desiredAgent()
+	missingDefinition.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional}}
+	missingDefinition.ServiceRequirements = both
+	svc = NewService(repo, &mockServiceReqValidator{}, slog.Default(), true, capabilitySets{f.set.ID: f.set}).WithCapabilities(definitionsResolver{})
+	requireValidationError(t, svc.Create(context.Background(), missingDefinition), "not covered by any permission set")
+}
+
+type definitionsResolver capability.Definitions
+
+func (d definitionsResolver) GetByIDs(_ context.Context, ids []id.CapabilityID) ([]storage.Capability, error) {
+	result := []storage.Capability{}
+	for _, capabilityID := range ids {
+		if definition, ok := d[capabilityID]; ok {
+			result = append(result, definition.Copy())
+		}
+	}
+	return result, nil
+}
+
+func mapValues(defs capability.Definitions) []storage.Capability {
+	result := make([]storage.Capability, 0, len(defs))
+	for _, definition := range defs {
+		result = append(result, definition)
+	}
+	return result
+}
+
+func TestReconcileNoOpComparesCapabilityLists(t *testing.T) {
+	f := newCapabilityFixture()
+	stored := []storage.CapabilityEntry{listed(f.capA, storage.RequirementTypeMandatory), listed(f.capB, storage.RequirementTypeOptional)}
+	for _, tc := range []struct {
+		name    string
+		desired []storage.CapabilityEntry
+		want    ReconcileOutcome
+	}{
+		{name: "identical list", desired: slices.Clone(stored), want: ReconcileUnchanged},
+		{name: "tightened requirement", desired: []storage.CapabilityEntry{listed(f.capA, storage.RequirementTypeMandatory), listed(f.capB, storage.RequirementTypeMandatory)}, want: ReconcileUpdated},
+		{name: "shorter list", desired: []storage.CapabilityEntry{listed(f.capA, storage.RequirementTypeMandatory)}, want: ReconcileUpdated},
+		{name: "reordered list", desired: []storage.CapabilityEntry{listed(f.capB, storage.RequirementTypeOptional), listed(f.capA, storage.RequirementTypeMandatory)}, want: ReconcileUpdated},
+		{name: "list removed", desired: nil, want: ReconcileUpdated},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newMockAgentRepo()
+			existing := desiredAgent()
+			existing.ID = id.NewAgentID()
+			existing.ExternalID = ptr.To(id.ExternalID("registry"))
+			existing.PermissionSets = []storage.AgentPermissionSetEntry{f.entry(stored...)}
+			repo.agents[existing.ID] = existing.Copy()
+			updates := 0
+			repo.updateFn = func(_ context.Context, agent *storage.Agent) error {
+				updates++
+				repo.agents[agent.ID] = agent
+				return nil
+			}
+			candidate := existing.Copy()
+			candidate.ID = id.AgentID{}
+			candidate.PermissionSets[0].Capabilities = tc.desired
+			outcome, err := writeAgent(t, f.service(repo), repo, existing, candidate, "reconcile update")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, outcome)
+			if tc.want == ReconcileUnchanged {
+				assert.Zero(t, updates)
+				assert.Equal(t, existing, repo.agents[existing.ID])
+			} else {
+				assert.Equal(t, 1, updates)
+				assert.Equal(t, tc.desired, repo.agents[existing.ID].PermissionSets[0].Capabilities)
+			}
+		})
+	}
+}
+
+func TestReconcileNoOpTreatsEmptyAndAbsentListsAsDifferent(t *testing.T) {
+	a := storage.AgentPermissionSetEntry{PermissionSetID: id.NewPermissionSetID(), RequirementType: storage.RequirementTypeOptional}
+	b := a
+	b.Capabilities = []storage.CapabilityEntry{}
+	assert.False(t, equalPermissionSetEntry(a, b))
+	assert.True(t, equalPermissionSetEntry(a, a))
+	assert.True(t, equalPermissionSetEntry(b, b))
+}
+
+// refusingLock refuses every caller without running it, so an operation that returns
+// errLockRefused and leaves storage unchanged did all its reads and writes inside the lock.
+type refusingLock struct{ calls int }
+
+var errLockRefused = errors.New("capability model write lock refused")
+
+func (l *refusingLock) WithLock(context.Context, func(context.Context) error) error {
+	l.calls++
+	return errLockRefused
+}
+
+// FR-024: agent writes check and persist under the capability-model write lock.
+func TestServiceWritesRunUnderCapabilityModelWriteLock(t *testing.T) {
+	repo := newMockAgentRepo()
+	existing := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Existing", Description: "Existing", ExternalID: ptr.To(id.ExternalID("ops")), PermissionSets: testPermissionSets()}
+	repo.agents[existing.ID] = existing.Copy()
+	repo.listByExternalIDFn = func(context.Context, id.ExternalID) ([]*storage.Agent, error) {
+		return []*storage.Agent{existing.Copy()}, nil
+	}
+	lock := &refusingLock{}
+	svc := newTestService(repo, false).WithWriteLock(lock)
+
+	created := &storage.Agent{DisplayName: "New", Description: "New", PermissionSets: testPermissionSets()}
+	require.ErrorIs(t, svc.Create(context.Background(), created), errLockRefused)
+	updated := &storage.Agent{DisplayName: "Changed", Description: "Changed", PermissionSets: existing.PermissionSets}
+	require.ErrorIs(t, svc.Update(context.Background(), existing.ID, updated, UpdateInput{}), errLockRefused)
+	_, _, err := svc.ReconcileByExternalID(context.Background(), "ops", updated, ReconcileInput{})
+	require.ErrorIs(t, err, errLockRefused)
+
+	assert.Equal(t, 3, lock.calls)
+	require.Len(t, repo.agents, 1)
+	assert.Equal(t, "Existing", repo.agents[existing.ID].DisplayName)
+}
+
+// beforeLock runs before each locked callback, standing in for a write that commits while the
+// caller waits for the lock.
+type beforeLock struct{ commit func() }
+
+func (l beforeLock) WithLock(ctx context.Context, fn func(context.Context) error) error {
+	l.commit()
+	return fn(ctx)
+}
+
+// FR-024: a reconcile builds its candidate from the agent as stored once it holds the lock, so it
+// keeps a canonical_id that another write committed while it waited.
+func TestReconcileReadsAgentUnderCapabilityModelWriteLock(t *testing.T) {
+	repo := newMockAgentRepo()
+	existing := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Existing", Description: "Existing", ExternalID: ptr.To(id.ExternalID("ops")), PermissionSets: testPermissionSets()}
+	repo.agents[existing.ID] = existing.Copy()
+	repo.listByExternalIDFn = func(context.Context, id.ExternalID) ([]*storage.Agent, error) {
+		return []*storage.Agent{repo.agents[existing.ID].Copy()}, nil
+	}
+	svc := newTestService(repo, false).WithWriteLock(beforeLock{commit: func() {
+		renamed := repo.agents[existing.ID].Copy()
+		renamed.CanonicalID = ptr.To("ops-copilot")
+		repo.agents[existing.ID] = renamed
+	}})
+
+	desired := &storage.Agent{DisplayName: "Changed", Description: "Existing", PermissionSets: existing.PermissionSets}
+	agent, outcome, err := svc.ReconcileByExternalID(context.Background(), "ops", desired, ReconcileInput{})
+	require.NoError(t, err)
+	assert.Equal(t, ReconcileUpdated, outcome)
+	require.NotNil(t, agent.CanonicalID)
+	assert.Equal(t, "ops-copilot", *agent.CanonicalID)
+	require.NotNil(t, repo.agents[existing.ID].CanonicalID)
+	assert.Equal(t, "ops-copilot", *repo.agents[existing.ID].CanonicalID)
 }

@@ -141,7 +141,7 @@ var _ = Describe("Service accounts", func() {
 
 		Context("when a service already holds the canonical_id", func() {
 			// Scenario 5 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 1)
-			It("should refuse a taken canonical_id on the same service and accept it on another", Label("docker"), example("service-accounts.register.name-taken"), func() {
+			It("should refuse a taken canonical_id on the same service and accept it on another", example("service-accounts.register.name-taken"), func() {
 				withServiceAccountBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 					seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
 					other := seedServiceAccountService(st, "other-platform")

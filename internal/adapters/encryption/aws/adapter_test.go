@@ -224,13 +224,9 @@ func TestContextMismatchDetection(t *testing.T) {
 }
 
 // TestCancelledContextClassifiedAsKEKUnavailable verifies that a cancelled or
-// deadline-exceeded context is returned as ErrorKindKEKUnavailable — not as
-// ErrorKindContextMismatch.
-//
-// Regression guard: context.DeadlineExceeded and context.Canceled both produce
-// error strings that contain the word "context" (e.g. "context deadline exceeded").
-// Without the ctx.Err() guard these would be misclassified as AAD-mismatch errors,
-// signalling "do not retry" instead of "transient, retry after backoff".
+// deadline-exceeded context is returned as ErrorKindKEKUnavailable (transient,
+// retry after backoff) rather than falling through to SDK error classification
+// or a generic encryption/decryption failure.
 func TestCancelledContextClassifiedAsKEKUnavailable(t *testing.T) {
 	const testKEK = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
 	adapter, _, err := NewAWSEncryption(testKEK, "", 0, slog.New(slog.DiscardHandler))

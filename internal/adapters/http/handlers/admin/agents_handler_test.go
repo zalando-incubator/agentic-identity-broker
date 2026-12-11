@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
@@ -111,7 +113,7 @@ func newAgentsHandlerForTest(mockRepo *MockAgentRepository, mockServiceRepo *Moc
 	providerSvc := thirdparty.NewThirdpartyOAuth2ProviderService(mockServiceRepo, newTestEncryption(), &encryptionnoop.BranchKeyManager{}, nil, false, logger)
 	// Use multiAgentEnabled=true so existing CRUD tests don't need ExistsOtherWithClientID expectations.
 	// T033 tests use newAgentsHandlerForTestWithMultiAgent with explicit flags.
-	agentSvc := agents.NewService(mockRepo, providerSvc, logger, true, handlerCoverage(coveredServices))
+	agentSvc := agents.NewService(mockRepo, providerSvc, logger, true, handlerCoverage(coveredServices)).WithCapabilities(testCapabilities)
 	return NewAgentsHandler(agentSvc, providerSvc, nil, logger)
 }
 
@@ -1215,7 +1217,7 @@ func newAgentsHandlerForFR019Test(
 	logger *slog.Logger,
 ) *AgentsHandler {
 	svc := thirdparty.NewThirdpartyOAuth2ProviderService(mockServiceRepo, newTestEncryption(), &encryptionnoop.BranchKeyManager{}, nil, false, logger)
-	agentSvc := agents.NewService(mockRepo, svc, logger, true, mockPS)
+	agentSvc := agents.NewService(mockRepo, svc, logger, true, mockPS).WithCapabilities(testCapabilities)
 	return NewAgentsHandler(agentSvc, svc, mockPS, logger)
 }
 
@@ -1251,9 +1253,9 @@ func TestAgentsHandler_FR019_CoverageInvariant(t *testing.T) {
 			{
 				ID:   psID1,
 				Name: "PS1",
-				ServiceScopes: []storage.ServiceScope{
-					{ServiceID: serviceBID, Scopes: []string{"write"}},
-				},
+				Capabilities: testCapabilities.Entries(psID1,
+					capabilitytest.ServiceScope{ServiceID: serviceBID, Scopes: []string{"write"}},
+				),
 			},
 		}, nil)
 
@@ -1303,9 +1305,9 @@ func TestAgentsHandler_FR019_CoverageInvariant(t *testing.T) {
 			{
 				ID:   psID1,
 				Name: "PS1",
-				ServiceScopes: []storage.ServiceScope{
-					{ServiceID: serviceAID, Scopes: []string{"read"}},
-				},
+				Capabilities: testCapabilities.Entries(psID1,
+					capabilitytest.ServiceScope{ServiceID: serviceAID, Scopes: []string{"read"}},
+				),
 			},
 		}, nil)
 
@@ -1348,10 +1350,10 @@ func TestAgentsHandler_FR019_CoverageInvariant(t *testing.T) {
 		mockPS.On("ValidateIDs", mock.Anything, mock.Anything).Return(nil)
 		mockPS.On("GetByIDs", mock.Anything, mock.Anything).Return([]*storage.PermissionSet{{
 			ID: psID1,
-			ServiceScopes: []storage.ServiceScope{{
+			Capabilities: testCapabilities.Entries(psID1, capabilitytest.ServiceScope{
 				ServiceID:       serviceAID,
 				RequirementType: storage.RequirementTypeMandatory,
-			}},
+			}),
 		}}, nil)
 		mockRepo.On("Create", mock.Anything, mock.MatchedBy(func(agent *storage.Agent) bool {
 			return len(agent.ServiceRequirements) == 1 && len(agent.ServiceRequirements[0].RequiredScopes) == 0
@@ -1397,9 +1399,9 @@ func TestAgentsHandler_FR019_CoverageInvariant(t *testing.T) {
 			{
 				ID:   psID1,
 				Name: "PS1",
-				ServiceScopes: []storage.ServiceScope{
-					{ServiceID: serviceBID, Scopes: []string{"write"}},
-				},
+				Capabilities: testCapabilities.Entries(psID1,
+					capabilitytest.ServiceScope{ServiceID: serviceBID, Scopes: []string{"write"}},
+				),
 			},
 		}, nil)
 
@@ -1672,7 +1674,7 @@ func newAgentsHandlerWithCanonicalPermissionSets(agentRepo *MockAgentRepository,
 	agents.PermissionSetResolver
 }) *AgentsHandler {
 	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(serviceRepo, newTestEncryption(), &encryptionnoop.BranchKeyManager{}, nil, false, slog.Default())
-	agentService := agents.NewService(agentRepo, providerService, slog.Default(), true, permissionSets)
+	agentService := agents.NewService(agentRepo, providerService, slog.Default(), true, permissionSets).WithCapabilities(testCapabilities)
 	return NewAgentsHandler(agentService, providerService, permissionSets, slog.Default())
 }
 
@@ -1682,7 +1684,7 @@ func TestAgentsHandler_ResolvesCanonicalReferencesBeforeCreate(t *testing.T) {
 	serviceCanonicalID := "canonical-service"
 	permissionSetCanonicalID := "canonical-permission-set"
 	service := &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID, DisplayName: "Service"}
-	permissionSet := &storage.PermissionSet{ID: permissionSetID, ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID}}}
+	permissionSet := testCapabilities.Set(permissionSetID, "Canonical", capabilitytest.ServiceScope{ServiceID: serviceID})
 
 	for _, tc := range []struct {
 		name       string
@@ -1761,4 +1763,193 @@ func TestAgentsHandler_CanonicalPresentationRendersNestedReferencesSelectively(t
 	assert.Contains(t, writer.Header().Get("Vary"), "Prefer")
 	agentRepo.AssertExpectations(t)
 	serviceRepo.AssertExpectations(t)
+}
+
+// agentCapabilityFixture holds a harness with a permission set whose "agent-read" capability is
+// mandatory and "agent-write" optional, both on one service.
+type agentCapabilityFixture struct {
+	*metadataHarness
+	setID, readID, writeID string
+}
+
+func newAgentCapabilityFixture(t *testing.T) agentCapabilityFixture {
+	t.Helper()
+	h := newMetadataHarness(t)
+	h.createNamedService("agent-service", "agent-service-client")
+	group := h.createGroup(`{"name":"Agent","description":"Agent","capabilities":[` +
+		`{"canonical_id":"agent-read","name":"Read","description":"Read","read_only":true,"service_scopes":[{"service_id":"agent-service","scopes":["read"]}]},` +
+		`{"canonical_id":"agent-write","name":"Write","description":"Write","read_only":false,"service_scopes":[{"service_id":"agent-service","scopes":["read"]}]}]}`)
+	set := h.do(http.MethodPost, "/api/permission-sets", `{"canonical_id":"agent-set","name":"Agent set","description":"Agent set","capabilities":[`+
+		`{"capability_id":"agent-read","requirement_type":"mandatory"},{"capability_id":"agent-write","requirement_type":"optional"}]}`)
+	require.Equal(t, http.StatusCreated, set.Code, set.Body.String())
+	return agentCapabilityFixture{metadataHarness: h, setID: h.decode(set)["id"].(string), readID: group.Capabilities[0].ID, writeID: group.Capabilities[1].ID}
+}
+
+func agentWithCapabilities(displayName, capabilities string) string {
+	entry := `{"permission_set_id":"agent-set","requirement_type":"optional"`
+	if capabilities != "" {
+		entry += `,"capabilities":` + capabilities
+	}
+	return `{"display_name":"` + displayName + `","description":"Definition","permission_sets":[` + entry + `}]}`
+}
+
+func TestAgentsHandler_PermissionSetCapabilities(t *testing.T) {
+	t.Run("stores a tightened subset given by UUID and canonical capability IDs", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		created := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Tightened",
+			`[{"capability_id":"agent-write","requirement_type":"mandatory"},{"capability_id":"`+f.readID+`","requirement_type":"mandatory"}]`))
+		require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+		var response AgentResponse
+		require.NoError(t, json.Unmarshal(created.Body.Bytes(), &response))
+		require.Len(t, response.PermissionSets, 1)
+		assert.Equal(t, []AgentCapabilityEntryResponse{
+			{CapabilityID: f.writeID, RequirementType: "mandatory"},
+			{CapabilityID: f.readID, RequirementType: "mandatory"},
+		}, response.PermissionSets[0].Capabilities)
+
+		agentID, err := id.ParseAgentID(response.ID)
+		require.NoError(t, err)
+		stored, err := f.agents.Get(context.Background(), agentID)
+		require.NoError(t, err)
+		writeID, err := id.ParseCapabilityID(f.writeID)
+		require.NoError(t, err)
+		readID, err := id.ParseCapabilityID(f.readID)
+		require.NoError(t, err)
+		assert.Equal(t, []storage.CapabilityEntry{
+			{CapabilityID: writeID, RequirementType: storage.RequirementTypeMandatory},
+			{CapabilityID: readID, RequirementType: storage.RequirementTypeMandatory},
+		}, stored.PermissionSets[0].Capabilities)
+
+		req := httptest.NewRequest(http.MethodGet, "/api/agents/"+response.ID, nil)
+		req.Header.Set("Prefer", "reference-id=canonical")
+		got := httptest.NewRecorder()
+		f.router.ServeHTTP(got, req)
+		require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+		var canonical AgentResponse
+		require.NoError(t, json.Unmarshal(got.Body.Bytes(), &canonical))
+		assert.Equal(t, "agent-set", canonical.PermissionSets[0].PermissionSetID)
+		assert.Equal(t, []AgentCapabilityEntryResponse{
+			{CapabilityID: "agent-write", RequirementType: "mandatory"},
+			{CapabilityID: "agent-read", RequirementType: "mandatory"},
+		}, canonical.PermissionSets[0].Capabilities)
+		assert.Equal(t, "reference-id=canonical", got.Header().Get("Preference-Applied"))
+	})
+
+	t.Run("an entry without capabilities stays without them in responses", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		created := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Whole set", ""))
+		require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+		var raw struct {
+			PermissionSets []map[string]json.RawMessage `json:"permission_sets"`
+		}
+		require.NoError(t, json.Unmarshal(created.Body.Bytes(), &raw))
+		require.Len(t, raw.PermissionSets, 1)
+		assert.NotContains(t, raw.PermissionSets[0], "capabilities")
+	})
+
+	for _, tc := range []struct {
+		name         string
+		capabilities func(f agentCapabilityFixture) string
+		message      string
+	}{
+		{name: "empty capability list", capabilities: func(agentCapabilityFixture) string { return `[]` }, message: "at least one entry"},
+		{name: "null capability list", capabilities: func(agentCapabilityFixture) string { return `null` }, message: "capabilities must not be null"},
+		{name: "capability outside the set", capabilities: func(agentCapabilityFixture) string {
+			return `[{"capability_id":"read-unknown","requirement_type":"mandatory"}]`
+		}, message: "unknown capability_id"},
+		{name: "relaxing a mandatory capability", capabilities: func(agentCapabilityFixture) string {
+			return `[{"capability_id":"agent-read","requirement_type":"optional"}]`
+		}, message: "cannot be optional"},
+		{name: "duplicate capability", capabilities: func(f agentCapabilityFixture) string {
+			return `[{"capability_id":"agent-write","requirement_type":"optional"},{"capability_id":"` + f.writeID + `","requirement_type":"mandatory"}]`
+		}, message: "duplicate"},
+		{name: "invalid requirement type", capabilities: func(agentCapabilityFixture) string {
+			return `[{"capability_id":"agent-write","requirement_type":"sometimes"}]`
+		}, message: "requirement_type"},
+	} {
+		for _, operation := range []string{"POST", "PUT", "collection PUT"} {
+			t.Run(operation+" "+tc.name+" returns 400", func(t *testing.T) {
+				f := newAgentCapabilityFixture(t)
+				method, path := http.MethodPost, "/api/agents"
+				switch operation {
+				case "PUT":
+					created := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Existing", ""))
+					require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+					method, path = http.MethodPut, "/api/agents/"+f.decode(created)["id"].(string)
+				case "collection PUT":
+					method, path = http.MethodPut, "/api/agents?external_id=registry"
+				}
+				before := f.snapshot()
+
+				recorder := f.do(method, path, agentWithCapabilities("Invalid", tc.capabilities(f)))
+
+				require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+				assert.Contains(t, errorMessage(t, recorder).Message, tc.message)
+				assert.Equal(t, before, f.snapshot(), "nothing changes")
+			})
+		}
+	}
+
+	t.Run("a capability of another set is rejected", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		f.createGroup(`{"name":"Other","description":"Other","capabilities":[{"canonical_id":"other-read","name":"Read","description":"Read","read_only":true,"service_scopes":[{"service_id":"agent-service","scopes":["read"]}]}]}`)
+		recorder := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Foreign", `[{"capability_id":"other-read","requirement_type":"mandatory"}]`))
+		require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+		assert.Contains(t, errorMessage(t, recorder).Message, "not in the permission set")
+	})
+
+	t.Run("a set update that drops an agent-listed capability returns 409", func(t *testing.T) {
+		f := newAgentCapabilityFixture(t)
+		created := f.do(http.MethodPost, "/api/agents", agentWithCapabilities("Lister", `[{"capability_id":"agent-write","requirement_type":"optional"}]`))
+		require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+
+		recorder := f.do(http.MethodPut, "/api/permission-sets/agent-set", `{"canonical_id":"agent-set","name":"Agent set","description":"Agent set","capabilities":[{"capability_id":"agent-read","requirement_type":"mandatory"}]}`)
+		require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+
+		recorder = f.do(http.MethodPut, "/api/permission-sets/agent-set", `{"canonical_id":"agent-set","name":"Agent set renamed","description":"Agent set","capabilities":[{"capability_id":"agent-read","requirement_type":"mandatory"},{"capability_id":"agent-write","requirement_type":"optional"}]}`)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	})
+}
+
+func TestAgentsHandler_CapabilityLookupFailuresAreServerErrors(t *testing.T) {
+	outage := storage.NewStorageError("ResolveCapabilityCanonicalID", storage.ErrorKindConnection, nil, "connection refused")
+	for _, tc := range []struct {
+		name       string
+		resolveErr error
+		status     int
+	}{
+		{name: "unknown canonical reference", resolveErr: storage.NewStorageError("ResolveCapabilityCanonicalID", storage.ErrorKindNotFound, nil, "capability not found"), status: http.StatusBadRequest},
+		{name: "reference lookup outage", resolveErr: outage, status: http.StatusInternalServerError},
+		{name: "reference lookup timeout", resolveErr: storage.NewStorageError("ResolveCapabilityCanonicalID", storage.ErrorKindTimeout, nil, "connection refused"), status: http.StatusGatewayTimeout},
+		{name: "non-storage reference lookup failure", resolveErr: errors.New("connection refused"), status: http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agentRepo := new(MockAgentRepository)
+			handler := newAgentsHandlerForTest(agentRepo, new(MockProviderRepository), slog.New(slog.DiscardHandler)).
+				WithCapabilities(failingCapabilityReferences{CapabilityReferences: permissionSetCapabilities.service, resolveErr: tc.resolveErr})
+			body := `{"display_name":"Agent","description":"Agent","permission_sets":[{"permission_set_id":"` + id.NewPermissionSetID().String() +
+				`","requirement_type":"optional","capabilities":[{"capability_id":"repo-read","requirement_type":"optional"}]}]}`
+			agentID := id.NewAgentID().String()
+			for operation, call := range map[string]func(http.ResponseWriter){
+				"create": func(w http.ResponseWriter) {
+					handler.CreateAgent(w, httptest.NewRequest(http.MethodPost, "/api/agents", strings.NewReader(body)))
+				},
+				"update": func(w http.ResponseWriter) {
+					handler.UpdateAgent(w, withURLParam(httptest.NewRequest(http.MethodPut, "/api/agents/"+agentID, strings.NewReader(body)), "agent-id", agentID))
+				},
+				"reconcile": func(w http.ResponseWriter) {
+					handler.ReconcileAgent(w, httptest.NewRequest(http.MethodPut, "/api/agents?external_id=registry", strings.NewReader(body)))
+				},
+			} {
+				w := httptest.NewRecorder()
+				call(w)
+				assert.Equal(t, tc.status, w.Code, "%s: %s", operation, w.Body.String())
+				if tc.status != http.StatusBadRequest {
+					assert.NotContains(t, w.Body.String(), "connection refused", operation)
+				}
+			}
+			agentRepo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+			agentRepo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
+		})
+	}
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
@@ -56,7 +55,7 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	var pgBytes []byte
 	var err error
 	suitePostgres, pgBytes, err = bootstrap.StartSharedPostgresSuite(context.Background())
-	Expect(err).NotTo(HaveOccurred(), "start shared PostgreSQL container for backend E2E suite")
+	Expect(err).NotTo(HaveOccurred(), "start shared PostgreSQL server for backend E2E suite")
 	payload, err := json.Marshal(e2eSuiteBootstrapData{
 		UpstreamURL: suiteUpstream.URL(),
 		Postgres:    pgBytes,
@@ -75,9 +74,7 @@ var _ = SynchronizedAfterSuite(func() {
 	_ = os.Unsetenv(e2eUpstreamBaseURLEnv)
 }, func() {
 	if suitePostgres != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = suitePostgres.Close(ctx)
+		_ = suitePostgres.Close()
 	}
 	if suiteUpstream != nil {
 		suiteUpstream.Close()

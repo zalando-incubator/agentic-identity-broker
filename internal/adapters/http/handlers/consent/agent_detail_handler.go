@@ -346,8 +346,8 @@ func (h *AgentDetailHandler) buildResponse(ctx context.Context, detail *consent.
 			h.logger.WarnContext(ctx, "resolved permission set entry has no permission set, omitting")
 			continue
 		}
-		serviceScopes := make([]ServiceScopeInfo, 0, len(entry.PermissionSet.ServiceScopes))
-		for _, ss := range entry.PermissionSet.ServiceScopes {
+		serviceScopes := make([]ServiceScopeInfo, 0, len(entry.Services))
+		for _, ss := range entry.Services {
 			serviceScopes = append(serviceScopes, ServiceScopeInfo{
 				ServiceID:       ss.ServiceID.String(),
 				RequirementType: string(ss.RequirementType),
@@ -381,7 +381,7 @@ func (h *AgentDetailHandler) buildResponse(ctx context.Context, detail *consent.
 			if entry.PermissionSet == nil {
 				continue
 			}
-			for _, ss := range entry.PermissionSet.ServiceScopes {
+			for _, ss := range entry.Services {
 				key := ss.ServiceID.String()
 				if _, exists := seen[key]; !exists {
 					seen[key] = struct{}{}

@@ -332,6 +332,51 @@ func TestBuildOPAInput_PreservesAgentSessionContext(t *testing.T) {
 	assert.Equal(t, "mcp-session", evidence.Fact(t, "session_id", mcpInput["session_id"]))
 }
 
+func TestBuildOPAInput_GrantedCapabilitiesSerializeOnEveryPath(t *testing.T) {
+	contextInput := authorization.ContextInput{
+		GrantedPermissionSetsAvailable: true,
+		GrantedPermissionSets:          map[string][]string{"ps-uuid": {"svc-uuid"}},
+		GrantedCapabilities: []authorization.CapabilityContext{
+			{ID: "cap-browse-uuid", CanonicalID: "repo-browse"},
+			{ID: "cap-read-uuid", CanonicalID: "repo-read"},
+		},
+	}
+	const want = `{"granted_permission_sets_available":true,"granted_permission_sets":{"ps-uuid":["svc-uuid"]},` +
+		`"granted_capabilities":[{"id":"cap-browse-uuid","canonical_id":"repo-browse"},{"id":"cap-read-uuid","canonical_id":"repo-read"}]}`
+	headers := map[string]string{":method": "POST", ":path": "/mcp", ":scheme": "https", ":authority": "example.com"}
+
+	single := mustMarshal(t, map[string]any{"jsonrpc": "2.0", "method": "tools/call", "id": 1, "params": map[string]any{"name": "list_files"}})
+	batchEntry := []byte(`{"jsonrpc":"2.0","method":"tools/call","id":2,"params":{"name":"read_file"}}`)
+	builder, err := authorization.NewInputBuilder("mcp", headers, testTargetServerName, contextInput)
+	require.NoError(t, err)
+	headerOnly, err := authorization.BuildOPAInputHeadersOnlyWithContext("mcp", headers, testTargetServerName, contextInput)
+	require.NoError(t, err)
+
+	inputs := map[string]authorization.OPAInput{"header-only": headerOnly}
+	for name, body := range map[string][]byte{"body": single, "batch entry": batchEntry} {
+		var parsed any
+		require.NoError(t, json.Unmarshal(body, &parsed))
+		inputs[name], err = builder.Build(body, parsed)
+		require.NoError(t, err)
+	}
+	for name, input := range inputs {
+		t.Run(name, func(t *testing.T) {
+			raw, err := json.Marshal(input["context"])
+			require.NoError(t, err)
+			assert.JSONEq(t, want, string(raw))
+		})
+	}
+}
+
+func TestBuildOPAInput_GrantedCapabilitiesOmittedWhenUnset(t *testing.T) {
+	headers := map[string]string{":method": "GET", ":path": "/mcp", ":scheme": "https", ":authority": "example.com"}
+	input, err := authorization.BuildOPAInputHeadersOnlyWithContext("mcp", headers, testTargetServerName, authorization.ContextInput{AgentSessionID: "s"})
+	require.NoError(t, err)
+	raw, err := json.Marshal(input["context"])
+	require.NoError(t, err)
+	assert.Equal(t, `{"granted_permission_sets_available":false,"agent_session_id":"s"}`, string(raw))
+}
+
 func mustMarshal(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -25,6 +27,8 @@ type Service struct {
 	repo              ports.AgentRepository
 	providerService   ServiceRequirementValidator
 	permissionSets    PermissionSetResolver
+	capabilities      capability.Resolver
+	writeLock         ports.CapabilityModelWriteLock
 	logger            *slog.Logger
 	multiAgentEnabled bool
 }
@@ -35,6 +39,8 @@ type ServiceRequirementValidator interface {
 	ValidateServiceRequirements(ctx context.Context, reqs []storage.ServiceRequirement) error
 }
 
+// PermissionSetResolver loads the permission sets an agent declares. Agent writes check coverage
+// against it under the capability-model write lock, so it must read storage, not a cache.
 type PermissionSetResolver interface {
 	GetByIDs(context.Context, []id.PermissionSetID) ([]*storage.PermissionSet, error)
 }
@@ -59,6 +65,20 @@ func NewService(
 	}
 }
 
+// WithCapabilities sets the capability resolver used for capability-list validation and
+// service-requirement coverage.
+func (s *Service) WithCapabilities(capabilities capability.Resolver) *Service {
+	s.capabilities = capabilities
+	return s
+}
+
+// WithWriteLock serializes agent writes with permission-set, capability and grant writes, so the
+// coverage and capability-list checks hold for the state each write commits against.
+func (s *Service) WithWriteLock(lock ports.CapabilityModelWriteLock) *Service {
+	s.writeLock = lock
+	return s
+}
+
 // ResolveID accepts a UUID or a type-scoped canonical ID.
 func (s *Service) ResolveID(ctx context.Context, value string) (id.AgentID, error) {
 	if parsed, err := id.ParseAgentID(value); err == nil {
@@ -79,6 +99,12 @@ func (s *Service) ResolveID(ctx context.Context, value string) (id.AgentID, erro
 // upstream client_id (local-minting or CIMD agents). When multiAgentEnabled is false,
 // client_id uniqueness is enforced for agents that have one.
 func (s *Service) Create(ctx context.Context, agent *storage.Agent) error {
+	return ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
+		return s.create(ctx, agent)
+	})
+}
+
+func (s *Service) create(ctx context.Context, agent *storage.Agent) error {
 	if agent.ID.IsZero() {
 		agent.ID = id.NewAgentID()
 	}
@@ -87,7 +113,7 @@ func (s *Service) Create(ctx context.Context, agent *storage.Agent) error {
 		return storage.NewStorageError("Create", storage.ErrorKindValidation, err, err.Error())
 	}
 
-	if err := s.validateServiceRequirementsCoverage(ctx, agent.ServiceRequirements, agent.PermissionSets); err != nil {
+	if err := s.validatePermissionSetCapabilities(ctx, agent); err != nil {
 		return err
 	}
 	if err := s.providerService.ValidateServiceRequirements(ctx, agent.ServiceRequirements); err != nil {
@@ -123,16 +149,18 @@ type UpdateInput struct {
 
 // Update validates and persists the effective definition, preserving omitted identities (ADR 017).
 func (s *Service) Update(ctx context.Context, agentID id.AgentID, agent *storage.Agent, input UpdateInput) error {
-	existing, err := s.repo.Get(ctx, agentID)
-	if err != nil {
-		return err
-	}
-	candidate, err := s.updateCandidate(ctx, existing, agent, input)
-	if err != nil {
-		return err
-	}
-	*agent = *candidate
-	return s.persistUpdate(ctx, existing, agent)
+	return ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
+		existing, err := s.repo.Get(ctx, agentID)
+		if err != nil {
+			return err
+		}
+		candidate, err := s.updateCandidate(ctx, existing, agent, input)
+		if err != nil {
+			return err
+		}
+		*agent = *candidate
+		return s.persistUpdate(ctx, existing, agent)
+	})
 }
 
 func (s *Service) updateCandidate(ctx context.Context, existing, desired *storage.Agent, input UpdateInput) (*storage.Agent, error) {
@@ -153,7 +181,7 @@ func (s *Service) updateCandidate(ctx context.Context, existing, desired *storag
 		return nil, storage.NewStorageError("Update", storage.ErrorKindValidation, err, err.Error())
 	}
 
-	if err := s.validateServiceRequirementsCoverage(ctx, agent.ServiceRequirements, agent.PermissionSets); err != nil {
+	if err := s.validatePermissionSetCapabilities(ctx, agent); err != nil {
 		return nil, err
 	}
 	if err := s.providerService.ValidateServiceRequirements(ctx, agent.ServiceRequirements); err != nil {
@@ -259,42 +287,72 @@ func invalidExternalID(message string) error {
 }
 
 // FR-019 requires every service requirement to be covered by a declared permission set.
-func (s *Service) validateServiceRequirementsCoverage(ctx context.Context, serviceReqs []storage.ServiceRequirement, psEntries []storage.AgentPermissionSetEntry) error {
-	if len(serviceReqs) == 0 {
+// validatePermissionSetCapabilities checks each agent capability list against its resolved set
+// (FR-005: a subset of the set that never relaxes a mandatory capability) and that the
+// declared sets' effective capabilities cover every service requirement.
+func (s *Service) validatePermissionSetCapabilities(ctx context.Context, agent *storage.Agent) error {
+	const operation = "ValidateAgent"
+	listsCapabilities := slices.ContainsFunc(agent.PermissionSets, func(entry storage.AgentPermissionSetEntry) bool { return entry.Capabilities != nil })
+	if len(agent.ServiceRequirements) == 0 && !listsCapabilities {
 		return nil
 	}
-
-	if s.permissionSets == nil {
-		return storage.NewStorageError("ValidateAgent", storage.ErrorKindValidation, nil, "permission set resolver is required for service coverage")
+	if s.permissionSets == nil || s.capabilities == nil {
+		return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "permission set and capability resolvers are required for capability validation")
 	}
-	psIDs := make([]id.PermissionSetID, len(psEntries))
-	for i, e := range psEntries {
-		psIDs[i] = e.PermissionSetID
+	psIDs := make([]id.PermissionSetID, len(agent.PermissionSets))
+	for i, entry := range agent.PermissionSets {
+		psIDs[i] = entry.PermissionSetID
 	}
-
 	resolvedSets, err := s.permissionSets.GetByIDs(ctx, psIDs)
 	if err != nil {
-		return fmt.Errorf("failed to resolve permission sets for coverage check: %w", err)
+		return fmt.Errorf("failed to resolve permission sets for capability validation: %w", err)
+	}
+	sets := make(map[id.PermissionSetID]*storage.PermissionSet, len(resolvedSets))
+	for _, set := range resolvedSets {
+		sets[set.ID] = set
 	}
 
-	coveredServiceIDs := make(map[id.ServiceID]bool)
-	for _, ps := range resolvedSets {
-		for _, ss := range ps.ServiceScopes {
-			coveredServiceIDs[ss.ServiceID] = true
+	for i, entry := range agent.PermissionSets {
+		if entry.Capabilities == nil {
+			continue
+		}
+		set, ok := sets[entry.PermissionSetID]
+		if !ok {
+			return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, fmt.Sprintf("permission_sets[%d]: permission set does not exist", i))
+		}
+		for j, listed := range entry.Capabilities {
+			index := slices.IndexFunc(set.Capabilities, func(setEntry storage.CapabilityEntry) bool { return setEntry.CapabilityID == listed.CapabilityID })
+			if index < 0 {
+				return storage.NewStorageError(operation, storage.ErrorKindValidation, nil,
+					fmt.Sprintf("permission_sets[%d].capabilities[%d]: capability %s is not in the permission set", i, j, listed.CapabilityID))
+			}
+			if set.Capabilities[index].RequirementType.IsMandatory() && !listed.RequirementType.IsMandatory() {
+				return storage.NewStorageError(operation, storage.ErrorKindValidation, nil,
+					fmt.Sprintf("permission_sets[%d].capabilities[%d]: capability %s is mandatory in the permission set and cannot be optional", i, j, listed.CapabilityID))
+			}
 		}
 	}
 
-	var uncoveredIDs []string
-	for _, sr := range serviceReqs {
-		if !coveredServiceIDs[sr.ServiceID] {
-			uncoveredIDs = append(uncoveredIDs, sr.ServiceID.String())
+	if len(agent.ServiceRequirements) == 0 {
+		return nil
+	}
+	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolvedSets, nil))
+	if err != nil {
+		return err
+	}
+	uncovered := capability.UncoveredRequirements(agent, sets, defs)
+	if len(uncovered) > 0 {
+		uncoveredIDs := make([]string, len(uncovered))
+		for i, serviceID := range uncovered {
+			uncoveredIDs[i] = serviceID.String()
 		}
+		return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, fmt.Sprintf("service_requirements reference services not covered by any permission set: %v", uncoveredIDs))
 	}
-
-	if len(uncoveredIDs) > 0 {
-		return storage.NewStorageError("ValidateAgent", storage.ErrorKindValidation, nil, fmt.Sprintf("service_requirements reference services not covered by any permission set: %v", uncoveredIDs))
+	if ungrantable := capability.UngrantableMandatorySets(agent, sets, defs); len(ungrantable) > 0 {
+		index := slices.IndexFunc(agent.PermissionSets, func(entry storage.AgentPermissionSetEntry) bool { return entry.PermissionSetID == ungrantable[0] })
+		return storage.NewStorageError(operation, storage.ErrorKindValidation, nil,
+			fmt.Sprintf("permission_sets[%d]: mandatory permission set %s has no capability whose services are all among the service requirements, so consent could never grant it", index, ungrantable[0]))
 	}
-
 	return nil
 }
 

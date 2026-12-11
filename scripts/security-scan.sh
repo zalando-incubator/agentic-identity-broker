@@ -56,6 +56,7 @@ modules=(
     mocks/sample-agent
     mocks/third-party-service
     mocks/upstream-oauth2-server
+    tools/repolint
     tools/telemetrylint
     tools/livingdoclint
 )
@@ -63,9 +64,7 @@ modules=(
 # govulncheck has no ignore file. Each entry names a module, a called advisory it may
 # report, and the UTC date the exception ends. Every entry needs an osv-scanner.toml
 # entry for the same advisory that records the reason.
-govulncheck_exceptions=(
-    "mocks/sample-agent GO-2026-6911 2026-12-31"
-)
+govulncheck_exceptions=()
 
 run_govulncheck() {
     local module="$1" output status today id excepted entry entry_module entry_id entry_until
@@ -128,6 +127,7 @@ lockfiles=(
     mocks/sample-agent/go.mod
     mocks/third-party-service/go.mod
     mocks/upstream-oauth2-server/go.mod
+    tools/repolint/go.mod
     tools/telemetrylint/go.mod
     tools/livingdoclint/go.mod
     web/package-lock.json

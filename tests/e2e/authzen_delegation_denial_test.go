@@ -10,6 +10,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 )
 
 // Each denial row changes one condition of the known valid delegation before the broker
@@ -66,18 +67,14 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 			ID:          missing,
 			Name:        "Transient Permission Set",
 			Description: "Deleted out of band to test missing permission set denial",
-			ServiceScopes: []storagedomain.ServiceScope{{
-				ServiceID:       f.Repo.ID,
-				Scopes:          []string{"read:repo"},
-				RequirementType: storagedomain.RequirementTypeOptional,
-			}},
 		}
-		Expect(f.Storage.PermissionSets().Create(context.Background(), missingPS)).To(Succeed())
+		Expect(fixtures.SeedPermissionSet(context.Background(), f.Storage, missingPS, fixtures.SetService{
+			ServiceID: f.Repo.ID, Scopes: []string{"read:repo"}, RequirementType: storagedomain.RequirementTypeOptional,
+		})).To(Succeed())
 		f.Agent.PermissionSets = append(f.Agent.PermissionSets, storagedomain.AgentPermissionSetEntry{
 			PermissionSetID: missing, RequirementType: storagedomain.RequirementTypeOptional})
 		f.SaveAgent()
-		f.Grant.GrantedPermissionSets = append(f.Grant.GrantedPermissionSets, storagedomain.GrantedPermissionSetEntry{
-			PermissionSetID: missing, IncludedServiceIDs: []id.ServiceID{f.Repo.ID}})
+		f.Grant.GrantedPermissionSets = append(f.Grant.GrantedPermissionSets, fixtures.GrantEntry(missing, f.Repo.ID))
 		f.SaveGrant()
 		Expect(bootstrap.ExecSQL(context.Background(), f.Storage, "DELETE FROM permission_sets WHERE id = $1", missing.String())).To(Succeed())
 		f.Boot(nil)
@@ -86,23 +83,24 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 
 	// Scenario US2.7 from specs/054-authzen-delegation-pip/spec.md
 	It("denies with grant_service_omitted", example("delegation-lookup.denial.service-omitted"), func() {
-		f.Grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{
-			{PermissionSetID: f.Writer.ID, IncludedServiceIDs: []id.ServiceID{f.Wiki.ID}}}
+		f.Grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{fixtures.GrantEntry(f.Writer.ID, f.Wiki.ID)}
 		f.SaveGrant()
 		f.Boot(nil)
 		f.ExpectDenialExample(f.Evaluate(authzenRepoResource, nil), "grant_service_omitted")
 	})
 
-	// Scenario US2.8 from specs/054-authzen-delegation-pip/spec.md
-	It("denies with grant_service_definition_missing", func() {
-		f.Grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{
-			{PermissionSetID: f.Writer.ID, IncludedServiceIDs: []id.ServiceID{f.Wiki.ID, f.Repo.ID}}}
+	// Scenario US2.8 from specs/054-authzen-delegation-pip/spec.md, as changed by
+	// Scenario US3.4 from specs/20261127-140720-capability-model/spec.md: a granted
+	// capability that its set no longer includes is a stale grant, so the service is no longer
+	// reported as undefined.
+	It("denies with grant_permission_set_missing when the set no longer defines the granted service", func() {
+		f.Grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{fixtures.GrantEntry(f.Writer.ID, f.Wiki.ID, f.Repo.ID)}
 		f.SaveGrant()
-		f.Writer.ServiceScopes = []storagedomain.ServiceScope{
-			{ServiceID: f.Wiki.ID, Scopes: []string{"read:wiki"}, RequirementType: storagedomain.RequirementTypeOptional}}
-		Expect(f.Storage.PermissionSets().Update(context.Background(), f.Writer)).To(Succeed())
+		f.Writer.Capabilities = []storagedomain.CapabilityEntry{
+			{CapabilityID: fixtures.CapabilityIDFor(f.Writer.ID, f.Wiki.ID), RequirementType: storagedomain.RequirementTypeOptional}}
+		Expect(fixtures.UpdatePermissionSet(context.Background(), f.Storage, f.Writer)).To(Succeed())
 		f.Boot(nil)
-		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_service_definition_missing")
+		f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_permission_set_missing")
 	})
 
 	// Scenario US2.9 from specs/054-authzen-delegation-pip/spec.md

@@ -186,7 +186,7 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	var pgBytes []byte
 	var err error
 	frontendSuitePostgres, pgBytes, err = bootstrap.StartSharedPostgresSuite(context.Background())
-	Expect(err).NotTo(HaveOccurred(), "start shared PostgreSQL container for frontend E2E suite")
+	Expect(err).NotTo(HaveOccurred(), "start shared PostgreSQL server for frontend E2E suite")
 	payload, err := json.Marshal(frontendSuiteBootstrapData{
 		Mode:     mode,
 		Postgres: pgBytes,
@@ -441,9 +441,7 @@ var _ = SynchronizedAfterSuite(func() {
 	suiteCtx.Logger.Info("Frontend E2E suite completed")
 }, func() {
 	if frontendSuitePostgres != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = frontendSuitePostgres.Close(ctx)
+		_ = frontendSuitePostgres.Close()
 	}
 })
 

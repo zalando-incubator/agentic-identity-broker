@@ -55,16 +55,15 @@ func selPreservationService(svcID id.ServiceID, displayName, clientID, issuerURI
 	return svc
 }
 
-func selPreservationPermissionSet(psID id.PermissionSetID, name, description string, scopes []storage.ServiceScope) *storage.PermissionSet {
+func seedSelPreservationPermissionSet(ctx context.Context, psID id.PermissionSetID, name, description string, services []fixtures.SetService) {
 	now := time.Now()
-	return &storage.PermissionSet{
-		ID:            psID,
-		Name:          name,
-		Description:   description,
-		ServiceScopes: scopes,
-		CreatedAt:     now,
-		UpdatedAt:     now,
-	}
+	Expect(fixtures.SeedPermissionSet(ctx, GetTestStorage(), &storage.PermissionSet{
+		ID:          psID,
+		Name:        name,
+		Description: description,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}, services...)).To(Succeed())
 }
 
 func selectOptionalPermissionSet(ctx context.Context, consentPage *pages.ConsentPage) {
@@ -85,15 +84,14 @@ func addLargeActiveSelectionMap(ctx context.Context, agent *storage.Agent) {
 	permissionSets := make([]storage.AgentPermissionSetEntry, selectionPreservationLargeSelectionCount)
 	for index := range permissionSets {
 		permissionSetID := id.NewPermissionSetID()
-		permissionSet := selPreservationPermissionSet(
+		seedSelPreservationPermissionSet(ctx,
 			permissionSetID,
 			fmt.Sprintf("Large Selection %d", index),
 			"Ensures the current-tab selection map exceeds the legacy URL transport limit",
-			[]storage.ServiceScope{
+			[]fixtures.SetService{
 				{ServiceID: selGoogleServiceID, Scopes: []string{"calendar"}, RequirementType: storage.RequirementTypeOptional},
 			},
 		)
-		Expect(GetTestStorage().PermissionSets().Create(ctx, permissionSet)).To(Succeed())
 		permissionSets[index] = storage.AgentPermissionSetEntry{
 			PermissionSetID: permissionSetID,
 			RequirementType: storage.RequirementTypeMandatory,
@@ -131,21 +129,19 @@ var _ = Describe("Selection Preservation Across OAuth2 Redirect", func() {
 			Expect(GetTestStorage().Services().Create(ctx, svc)).To(Succeed())
 		}
 
-		mandatoryPS := selPreservationPermissionSet(
+		seedSelPreservationPermissionSet(ctx,
 			selMandatoryPSID, "Code Access", "Access to code repositories",
-			[]storage.ServiceScope{
+			[]fixtures.SetService{
 				{ServiceID: selGitHubServiceID, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional},
 			},
 		)
-		optionalPS := selPreservationPermissionSet(
+		seedSelPreservationPermissionSet(ctx,
 			selOptionalPSID, "Productivity Suite", "Access to productivity services",
-			[]storage.ServiceScope{
+			[]fixtures.SetService{
 				{ServiceID: selGoogleServiceID, Scopes: []string{"calendar"}, RequirementType: storage.RequirementTypeOptional},
 				{ServiceID: selSlackServiceID, Scopes: []string{"chat:write"}, RequirementType: storage.RequirementTypeOptional},
 			},
 		)
-		Expect(GetTestStorage().PermissionSets().Create(ctx, mandatoryPS)).To(Succeed())
-		Expect(GetTestStorage().PermissionSets().Create(ctx, optionalPS)).To(Succeed())
 
 		agent := fixtures.ValidAgent()
 		testAgentID = agent.ID.String()

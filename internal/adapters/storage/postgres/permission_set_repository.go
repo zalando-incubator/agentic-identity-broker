@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/lib/pq"
 
@@ -27,8 +28,8 @@ func NewPermissionSetRepository(adapter *Adapter) *PermissionSetRepository {
 	}
 }
 
-// Create stores a new permission set with its service scopes.
-// Uses a transaction to insert into both permission_sets and permission_set_service_scopes.
+// Create stores a new permission set with its capability entries.
+// Uses a transaction to insert into both permission_sets and permission_set_capabilities.
 func (r *PermissionSetRepository) Create(ctx context.Context, ps *storage.PermissionSet) (err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.create.permission_set", "CreatePermissionSet")
 	defer func() { endSpan(err) }()
@@ -58,15 +59,14 @@ func (r *PermissionSetRepository) Create(ctx context.Context, ps *storage.Permis
 		return r.handlePostgresError("CreatePermissionSet", err)
 	}
 
-	// Insert service scopes
-	if err := r.insertServiceScopes(ctxTimeout, tx, ps.ID, ps.ServiceScopes); err != nil {
+	if err := r.insertCapabilities(ctxTimeout, tx, ps.ID, ps.Capabilities); err != nil {
 		return err
 	}
 
 	return tx.Commit()
 }
 
-// Get retrieves a permission set by ID, including its service scopes.
+// Get retrieves a permission set by ID, including its capability entries.
 func (r *PermissionSetRepository) Get(ctx context.Context, psID id.PermissionSetID) (_ *storage.PermissionSet, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.get.permission_set", "GetPermissionSet")
 	defer func() { endSpan(err) }()
@@ -94,11 +94,11 @@ func (r *PermissionSetRepository) Get(ctx context.Context, psID id.PermissionSet
 		return nil, err
 	}
 
-	scopes, err := r.loadServiceScopes(ctxTimeout, ps.ID)
+	entries, err := r.loadCapabilitiesBatch(ctxTimeout, []id.PermissionSetID{ps.ID})
 	if err != nil {
 		return nil, err
 	}
-	ps.ServiceScopes = scopes
+	ps.Capabilities = entries[ps.ID]
 
 	return ps.Copy(), nil
 }
@@ -205,17 +205,17 @@ func (r *PermissionSetRepository) GetByIDs(ctx context.Context, ids []id.Permiss
 		return results, nil
 	}
 
-	// Batch-load all service scopes in a single query and group by permission set ID.
+	// Batch-load all capability entries in a single query and group by permission set ID.
 	collectedIDs := make([]id.PermissionSetID, len(results))
 	for i, ps := range results {
 		collectedIDs[i] = ps.ID
 	}
-	scopesByPS, err := r.loadServiceScopesBatch(ctxTimeout, collectedIDs)
+	entriesByPS, err := r.loadCapabilitiesBatch(ctxTimeout, collectedIDs)
 	if err != nil {
 		return nil, err
 	}
 	for _, ps := range results {
-		ps.ServiceScopes = scopesByPS[ps.ID]
+		ps.Capabilities = entriesByPS[ps.ID]
 	}
 
 	copied := make([]*storage.PermissionSet, len(results))
@@ -225,9 +225,10 @@ func (r *PermissionSetRepository) GetByIDs(ctx context.Context, ids []id.Permiss
 	return copied, nil
 }
 
-// Update replaces a permission set's fields and service scopes.
-// Uses a transaction: updates the parent row and replaces all service scope rows.
-func (r *PermissionSetRepository) Update(ctx context.Context, ps *storage.PermissionSet) (err error) {
+// Update replaces a permission set's fields and capability entries in a serializable
+// transaction that first checks the agents declaring the set still match expected. It tries
+// up to three times on serialization failure (PG code 40001).
+func (r *PermissionSetRepository) Update(ctx context.Context, ps *storage.PermissionSet, expected []storage.AgentReference) (err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.update.permission_set", "UpdatePermissionSet")
 	defer func() { endSpan(err) }()
 
@@ -238,11 +239,27 @@ func (r *PermissionSetRepository) Update(ctx context.Context, ps *storage.Permis
 	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
 
-	tx, err := r.adapter.db.BeginTx(ctxTimeout, nil)
+	const maxRetries = 3
+	for range maxRetries {
+		err = r.updateInSerializableTx(ctxTimeout, ps, expected)
+		var pgErr *pgconn.PgError
+		if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "40001" {
+			return err
+		}
+	}
+	return err
+}
+
+func (r *PermissionSetRepository) updateInSerializableTx(ctxTimeout context.Context, ps *storage.PermissionSet, expected []storage.AgentReference) error {
+	tx, err := r.adapter.db.BeginTx(ctxTimeout, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return r.handlePostgresError("UpdatePermissionSet", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if err := r.checkAgentReferences(ctxTimeout, tx, ps.ID, expected); err != nil {
+		return err
+	}
 
 	labels, annotations, err := marshalObjectMetadata(ps.ObjectMetadata)
 	if err != nil {
@@ -267,17 +284,62 @@ func (r *PermissionSetRepository) Update(ctx context.Context, ps *storage.Permis
 		return storage.NewStorageError("UpdatePermissionSet", storage.ErrorKindNotFound, ports.ErrNotFound, "permission set not found")
 	}
 
-	// Delete existing scopes and re-insert
-	_, err = tx.ExecContext(ctxTimeout, `DELETE FROM permission_set_service_scopes WHERE permission_set_id = $1`, ps.ID)
+	_, err = tx.ExecContext(ctxTimeout, `DELETE FROM permission_set_capabilities WHERE permission_set_id = $1`, ps.ID)
 	if err != nil {
 		return r.handlePostgresError("UpdatePermissionSet", err)
 	}
 
-	if err := r.insertServiceScopes(ctxTimeout, tx, ps.ID, ps.ServiceScopes); err != nil {
+	if err := r.insertCapabilities(ctxTimeout, tx, ps.ID, ps.Capabilities); err != nil {
 		return err
 	}
 
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return r.handlePostgresError("UpdatePermissionSet", err)
+	}
+	return nil
+}
+
+// checkAgentReferences returns ErrorKindConflict when the agents that declare psID differ
+// from expected by ID or updated_at.
+func (r *PermissionSetRepository) checkAgentReferences(ctx context.Context, tx *sql.Tx, psID id.PermissionSetID, expected []storage.AgentReference) error {
+	jsonFilter, err := json.Marshal([]map[string]string{{"permission_set_id": psID.String()}})
+	if err != nil {
+		return storage.NewStorageError("UpdatePermissionSet", storage.ErrorKindUnknown, err, "failed to build JSONB filter")
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, updated_at FROM agents WHERE permission_sets @> $1::jsonb`, jsonFilter)
+	if err != nil {
+		return r.handlePostgresError("UpdatePermissionSet", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	want := make(map[id.AgentID]storage.AgentReference, len(expected))
+	for _, reference := range expected {
+		want[reference.AgentID] = reference
+	}
+	matched := 0
+	for rows.Next() {
+		var agentID id.AgentID
+		var updatedAt time.Time
+		if err := rows.Scan(&agentID, &updatedAt); err != nil {
+			return storage.NewStorageError("UpdatePermissionSet", storage.ErrorKindUnknown, err, "failed to scan agent reference")
+		}
+		reference, ok := want[agentID]
+		if !ok || !reference.UpdatedAt.Equal(updatedAt) {
+			return agentReferencesChanged()
+		}
+		matched++
+	}
+	if err := rows.Err(); err != nil {
+		return r.handlePostgresError("UpdatePermissionSet", err)
+	}
+	if matched != len(want) {
+		return agentReferencesChanged()
+	}
+	return nil
+}
+
+func agentReferencesChanged() error {
+	return storage.NewStorageError("UpdatePermissionSet", storage.ErrorKindConflict, nil, "agents referencing the permission set changed during the update")
 }
 
 // Delete removes a permission set by ID. Idempotent: returns false if the permission
@@ -347,7 +409,7 @@ func (r *PermissionSetRepository) deleteInSerializableTx(ctx context.Context, ps
 			fmt.Sprintf("cannot delete permission set: %d user grant(s) reference it", grantCount))
 	}
 
-	// CASCADE on FK will remove permission_set_service_scopes rows
+	// CASCADE on FK will remove permission_set_capabilities rows
 	result, err := tx.ExecContext(ctx, `DELETE FROM permission_sets WHERE id = $1`, psID)
 	if err != nil {
 		return false, r.handlePostgresError("DeletePermissionSet", err)
@@ -385,8 +447,9 @@ func (r *PermissionSetRepository) List(ctx context.Context, serviceID id.Service
 		query := `
 			SELECT DISTINCT ps.id, ps.canonical_id, ps.name, ps.description, ps.labels, ps.annotations, ps.created_at, ps.updated_at
 			FROM permission_sets ps
-			JOIN permission_set_service_scopes psss ON psss.permission_set_id = ps.id
-			WHERE psss.service_id = $1
+			JOIN permission_set_capabilities psc ON psc.permission_set_id = ps.id
+			JOIN capability_service_scopes css ON css.capability_id = psc.capability_id
+			WHERE css.service_id = $1
 			ORDER BY ps.name
 		`
 		rows, err = r.adapter.db.QueryContext(ctxTimeout, query, serviceID)
@@ -423,12 +486,12 @@ func (r *PermissionSetRepository) List(ctx context.Context, serviceID id.Service
 	for i, ps := range results {
 		collectedIDs[i] = ps.ID
 	}
-	scopesByPS, err := r.loadServiceScopesBatch(ctxTimeout, collectedIDs)
+	entriesByPS, err := r.loadCapabilitiesBatch(ctxTimeout, collectedIDs)
 	if err != nil {
 		return nil, err
 	}
 	for _, ps := range results {
-		ps.ServiceScopes = scopesByPS[ps.ID]
+		ps.Capabilities = entriesByPS[ps.ID]
 	}
 
 	copied := make([]*storage.PermissionSet, len(results))
@@ -469,7 +532,7 @@ func (r *PermissionSetRepository) CountAgentsReferencingPermissionSet(ctx contex
 	return count, nil
 }
 
-// CountPermissionSetsForService counts permission sets containing a scope for the given service.
+// CountPermissionSetsForService counts permission sets that include a capability needing the service.
 func (r *PermissionSetRepository) CountPermissionSetsForService(ctx context.Context, serviceID id.ServiceID) (_ int, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.count_by_service.permission_set", "CountPermissionSetsForService")
 	defer func() { endSpan(err) }()
@@ -482,9 +545,10 @@ func (r *PermissionSetRepository) CountPermissionSetsForService(ctx context.Cont
 	defer cancel()
 
 	query := `
-		SELECT COUNT(DISTINCT permission_set_id)
-		FROM permission_set_service_scopes
-		WHERE service_id = $1
+		SELECT COUNT(DISTINCT psc.permission_set_id)
+		FROM permission_set_capabilities psc
+		JOIN capability_service_scopes css ON css.capability_id = psc.capability_id
+		WHERE css.service_id = $1
 	`
 
 	var count int
@@ -496,104 +560,47 @@ func (r *PermissionSetRepository) CountPermissionSetsForService(ctx context.Cont
 	return count, nil
 }
 
-// insertServiceScopes inserts service scope rows within a transaction.
-func (r *PermissionSetRepository) insertServiceScopes(ctx context.Context, tx *sql.Tx, psID id.PermissionSetID, scopes []storage.ServiceScope) error {
-	if len(scopes) == 0 {
-		return nil
-	}
-
+// insertCapabilities inserts capability entry rows in list order within a transaction.
+func (r *PermissionSetRepository) insertCapabilities(ctx context.Context, tx *sql.Tx, psID id.PermissionSetID, entries []storage.CapabilityEntry) error {
 	query := `
-		INSERT INTO permission_set_service_scopes (permission_set_id, service_id, scopes, requirement_type)
+		INSERT INTO permission_set_capabilities (permission_set_id, capability_id, position, requirement_type)
 		VALUES ($1, $2, $3, $4)
 	`
-
-	for _, ss := range scopes {
-		scopesJSON, err := json.Marshal(ss.Scopes)
-		if err != nil {
-			return storage.NewStorageError("InsertServiceScopes", storage.ErrorKindUnknown, err, "failed to marshal scopes")
-		}
-		_, err = tx.ExecContext(ctx, query, psID, ss.ServiceID, scopesJSON, ss.RequirementType)
-		if err != nil {
-			return r.handlePostgresError("InsertServiceScopes", err)
+	for position, entry := range entries {
+		if _, err := tx.ExecContext(ctx, query, psID, entry.CapabilityID, position, entry.RequirementType); err != nil {
+			return r.handlePostgresError("InsertPermissionSetCapabilities", err)
 		}
 	}
-
 	return nil
 }
 
-// loadServiceScopesBatch loads service scopes for multiple permission sets in a single query.
-// Returns a map from permission set ID to its service scopes.
-func (r *PermissionSetRepository) loadServiceScopesBatch(ctx context.Context, psIDs []id.PermissionSetID) (map[id.PermissionSetID][]storage.ServiceScope, error) {
-	idStrings := make([]string, len(psIDs))
-	for i, psID := range psIDs {
-		idStrings[i] = psID.String()
-	}
-
+// loadCapabilitiesBatch loads capability entries for permission sets in one query, in order.
+func (r *PermissionSetRepository) loadCapabilitiesBatch(ctx context.Context, psIDs []id.PermissionSetID) (map[id.PermissionSetID][]storage.CapabilityEntry, error) {
 	query := `
-		SELECT permission_set_id, service_id, scopes, requirement_type
-		FROM permission_set_service_scopes
+		SELECT permission_set_id, capability_id, requirement_type
+		FROM permission_set_capabilities
 		WHERE permission_set_id = ANY($1::uuid[])
+		ORDER BY permission_set_id, position
 	`
-
-	rows, err := r.adapter.db.QueryContext(ctx, query, pq.Array(idStrings))
+	rows, err := r.adapter.db.QueryContext(ctx, query, pq.Array(psIDs))
 	if err != nil {
-		return nil, r.handlePostgresError("LoadServiceScopesBatch", err)
+		return nil, r.handlePostgresError("LoadPermissionSetCapabilities", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	result := make(map[id.PermissionSetID][]storage.ServiceScope)
+	result := make(map[id.PermissionSetID][]storage.CapabilityEntry)
 	for rows.Next() {
 		var psID id.PermissionSetID
-		var ss storage.ServiceScope
-		var scopesJSON []byte
-		if err := rows.Scan(&psID, &ss.ServiceID, &scopesJSON, &ss.RequirementType); err != nil {
-			return nil, storage.NewStorageError("LoadServiceScopesBatch", storage.ErrorKindUnknown, err, "failed to scan service scope row")
+		var entry storage.CapabilityEntry
+		if err := rows.Scan(&psID, &entry.CapabilityID, &entry.RequirementType); err != nil {
+			return nil, storage.NewStorageError("LoadPermissionSetCapabilities", storage.ErrorKindUnknown, err, "failed to scan capability entry row")
 		}
-		if err := json.Unmarshal(scopesJSON, &ss.Scopes); err != nil {
-			return nil, storage.NewStorageError("LoadServiceScopesBatch", storage.ErrorKindUnknown, err, "failed to unmarshal scopes")
-		}
-		result[psID] = append(result[psID], ss)
+		result[psID] = append(result[psID], entry)
 	}
-
 	if err := rows.Err(); err != nil {
-		return nil, storage.NewStorageError("LoadServiceScopesBatch", storage.ErrorKindUnknown, err, "error iterating service scope rows")
+		return nil, storage.NewStorageError("LoadPermissionSetCapabilities", storage.ErrorKindUnknown, err, "error iterating capability entry rows")
 	}
-
 	return result, nil
-}
-
-// loadServiceScopes loads all service scopes for a permission set.
-func (r *PermissionSetRepository) loadServiceScopes(ctx context.Context, psID id.PermissionSetID) ([]storage.ServiceScope, error) {
-	query := `
-		SELECT service_id, scopes, requirement_type
-		FROM permission_set_service_scopes
-		WHERE permission_set_id = $1
-	`
-
-	rows, err := r.adapter.db.QueryContext(ctx, query, psID)
-	if err != nil {
-		return nil, r.handlePostgresError("LoadServiceScopes", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	var scopes []storage.ServiceScope
-	for rows.Next() {
-		var ss storage.ServiceScope
-		var scopesJSON []byte
-		if err := rows.Scan(&ss.ServiceID, &scopesJSON, &ss.RequirementType); err != nil {
-			return nil, storage.NewStorageError("LoadServiceScopes", storage.ErrorKindUnknown, err, "failed to scan service scope row")
-		}
-		if err := json.Unmarshal(scopesJSON, &ss.Scopes); err != nil {
-			return nil, storage.NewStorageError("LoadServiceScopes", storage.ErrorKindUnknown, err, "failed to unmarshal scopes")
-		}
-		scopes = append(scopes, ss)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, storage.NewStorageError("LoadServiceScopes", storage.ErrorKindUnknown, err, "error iterating service scope rows")
-	}
-
-	return scopes, nil
 }
 
 // handlePostgresError converts PostgreSQL errors to StorageError.
@@ -603,8 +610,8 @@ func (r *PermissionSetRepository) handlePostgresError(operation string, err erro
 		switch pgErr.Code {
 		case "23505": // unique_violation
 			return storage.NewStorageError(operation, storage.ErrorKindConflict, err, fmt.Sprintf("conflict: %s", pgErr.Detail))
-		case "23503": // foreign_key_violation — referenced service_id does not exist
-			return storage.NewStorageError(operation, storage.ErrorKindValidation, err, fmt.Sprintf("referenced service_id does not exist: %s", pgErr.Detail))
+		case "23503": // foreign_key_violation — referenced capability does not exist
+			return storage.NewStorageError(operation, storage.ErrorKindValidation, err, fmt.Sprintf("referenced capability does not exist: %s", pgErr.Detail))
 		}
 	}
 

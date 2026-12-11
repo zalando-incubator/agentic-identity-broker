@@ -69,6 +69,10 @@ func permitDecision() tokenexchange.GrantDecision {
 			Resource:       tokenexchange.GrantResource{ServiceID: "880e8400-e29b-41d4-a716-446655440010", ResourceURI: "https://api.example.com/repos", Scopes: []string{}},
 			Grant:          tokenexchange.GrantDetails{ID: "990e8400-e29b-41d4-a716-446655440020", UpdatedAt: "2026-10-26T09:59:00Z"},
 			PermissionSets: []tokenexchange.GrantPermissionSet{{ID: "770e8400-e29b-41d4-a716-446655440001", Services: []tokenexchange.GrantService{}}},
+			GrantedCapabilities: []tokenexchange.GrantEntityRef{
+				{ID: "9a7e0000-0000-4000-8000-000000000002", CanonicalID: "google-calendar-edit"},
+				{ID: "9a7e0000-0000-4000-8000-000000000001", CanonicalID: "google-calendar-view"},
+			},
 		},
 		Diagnostic: tokenexchange.SuccessDiagnostic(tokenexchange.ExchangeThirdParty),
 	}
@@ -158,6 +162,10 @@ func TestAuthZENEvaluation_Permit(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	assert.Equal(t, true, body["decision"])
 	assert.Equal(t, "alice@example.com", body["context"].(map[string]any)["subject"].(map[string]any)["id"])
+	capabilities, err := json.Marshal(body["context"].(map[string]any)["granted_capabilities"])
+	require.NoError(t, err)
+	assert.JSONEq(t, `[{"id":"9a7e0000-0000-4000-8000-000000000002","canonical_id":"google-calendar-edit"},
+		{"id":"9a7e0000-0000-4000-8000-000000000001","canonical_id":"google-calendar-view"}]`, string(capabilities))
 	for _, output := range []string{rec.Body.String(), logs} {
 		assert.NotContains(t, output, evalSubjectMarker)
 		assert.NotContains(t, output, evalAssertionMarker)
