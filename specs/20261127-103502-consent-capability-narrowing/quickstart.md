@@ -25,13 +25,13 @@ Expected:
 - **SPA**: the `capabilitySelection.ts` table tests (presets, Custom, Partly, Keeps write access, services to connect) and the `SegmentedControl` tests pass.
 - **Storybook**: `npm --prefix web run storybook` shows `Design System/Inputs/SegmentedControl` with no a11y addon violations.
 
-## 2. Migration `058` against PostgreSQL
+## 2. Migration `059` against PostgreSQL
 
 ```bash
 go test -count=1 -tags=integration ./tests/integration/migrations/... -run 'TestMigration05[89]'
 ```
 
-Expected: every test in [contracts/migration-058.md](contracts/migration-058.md) and [contracts/migration-059.md](contracts/migration-059.md) passes, including the `059` Go/SQL parity test and the refused `058` down migration.
+Expected: every test in [contracts/migration-059.md](contracts/migration-059.md) and [contracts/migration-060.md](contracts/migration-060.md) passes, including the `060` Go/SQL parity test and the refused `059` down migration.
 
 ## 3. Backend and ExtProc acceptance
 

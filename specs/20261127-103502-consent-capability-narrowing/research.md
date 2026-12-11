@@ -49,7 +49,7 @@
 
 ## R3. SQL readers of included services (FR-011, DB-001)
 
-**Decision**: Migration `058_user_grant_intent` drops the view `user_grant_included_services`. Its three readers stop deriving services in SQL:
+**Decision**: Migration `059_user_grant_intent` drops the view `user_grant_included_services`. Its three readers stop deriving services in SQL:
 
 - the dependent agents of a session (`CountAgentsByPrincipalAndServiceID`, `ListByPrincipalAndServiceID`) are resolved in the OAuth2 session service. It lists the user's grants, expired ones included, with `ListIncludingExpiredByPrincipal`, loads their agents, permission sets and capabilities in one batched lookup each, and resolves every grant with `servicescope.NewResolvedGrant`;
 - the service-deletion guard in `postgres/thirdparty_provider.go` refuses a service any capability is scoped to.
@@ -62,7 +62,7 @@
 
 ## R4. Down migration (DB-001)
 
-**Decision**: `058` down refuses, with `RAISE EXCEPTION` and a count-only message, when any `user_grants.granted_permission_sets` element has `"full": true`. Otherwise it restores the `057` view.
+**Decision**: `059` down refuses, with `RAISE EXCEPTION` and a count-only message, when any `user_grants.granted_permission_sets` element has `"full": true`. Otherwise it restores the `057` view.
 
 **Rationale**: This rule came from planning, not from a clarification answer, so it is decision D2 and needs explicit approval. Converting intent to its current resolution would freeze a widening contract into a fixed list, and dropping the entry would narrow. Either would silently change a grant, so the down migration refuses, as capability-model D6 does for unrepresentable data. The remediation (revoke the affected grants, or have users approve again) goes in the upgrade notes.
 
@@ -165,7 +165,7 @@ The included services that later checks need (`ValidateSubmission`, `validateReq
 - the fail-closed rule for a missing mandatory capability (R7);
 - end-user API 2.4.0, the permanently kept service-array form with the capability views as the authoritative ones, and the mixing rule (R5);
 - the new SPA route `/delegations/:agentId`, added to the canonical routes of ADR `035-root-mounted-spa`, and that My Agent Delegations opens it for `capabilities` agents and `/agents/:agentId` for `services` agents (R10);
-- the per-agent Consent Granularity, its derivation rule, Admin API 4.1.0, migration `059` and FR-015 (R16);
+- the per-agent Consent Granularity, its derivation rule, Admin API 4.2.0, migration `060` and FR-015 (R16);
 - the guarded down migration (R4);
 - the consent-screen claims bound to the capability model's gateway-enforcement assumption (SR-002).
 
@@ -191,7 +191,7 @@ It extends ADR `20261127-190555-capability-model` and supersedes it in part: the
 - A rejected selection is not logged, matching other consent validation failures.
 - FR-012 failures use the existing grant-authorization diagnostic with `capability_id`.
 - `agents.agent.created` and `.updated` gain `consent_granularity`, and `.updated` gains `previous_observed_consent_granularity` (R16).
-- No new span, span attribute or metric. Migrations `058` and `059` add no repository method.
+- No new span, span attribute or metric. Migrations `059` and `060` add no repository method.
 
 ## R14. Configuration
 
@@ -211,9 +211,9 @@ It extends ADR `20261127-190555-capability-model` and supersedes it in part: the
 
 **Decision**:
 
-- **Storage**: `storage.Agent` gains `ConsentGranularity` (`services` | `capabilities`), stored in a new required column `agents.consent_granularity` with a `CHECK`. Migration `059_agent_consent_granularity` adds it, sets existing rows with the rule below and adds the constraint, in one transaction. Down drops the column. Both adapters store the field, and the postgres agent queries list the column explicitly.
+- **Storage**: `storage.Agent` gains `ConsentGranularity` (`services` | `capabilities`), stored in a new required column `agents.consent_granularity` with a `CHECK`. Migration `060_agent_consent_granularity` adds it, sets existing rows with the rule below and adds the constraint, in one transaction. Down drops the column. Both adapters store the field, and the postgres agent queries list the column explicitly.
 - **Derivation rule** (`agents` domain, pure): `capabilities` when any `AgentPermissionSetEntry.Capabilities` is non-empty, otherwise `services`. It is applied when the field is omitted on `POST /api/agents`, `PUT /api/agents/{agent-id}` and the external-ID reconcile `PUT /api/agents`. That matches the replace semantics of other optional members, which are reset when omitted. `null` and unknown values are `400 validation failed`. The reconcile no-op comparison includes the stored value.
-- **Exposure**: Admin API 4.0.0 → 4.1.0, additive: `consent_granularity` is optional on writes and required on `Agent` responses. The end-user agent detail gains the required `consent_granularity` member (2.4.0).
+- **Exposure**: Admin API 4.2.0 → 4.2.0, additive: `consent_granularity` is optional on writes and required on `Agent` responses. The end-user agent detail gains the required `consent_granularity` member (2.4.0).
 - **Grant meaning**: the granularity chooses the screen only. Both grant forms stay accepted for every agent (FR-009). Only the capability form can produce Full intent (FR-015), so an approval on the per-service screen never widens later. The stored `full` flag therefore records whether a capability-granularity Full approval happened, and no per-grant granularity field is needed.
 - **SPA**: `AgentGrantDetailPage` branches on the granularity: `services` renders today's components, and `capabilities` renders this feature's. `DelegationCard` links to `/delegations/:agentId` for `capabilities` and to `/agents/:agentId` for `services`. Switching granularity needs no grant change, because the capability screen rebuilds any grant from `capability_selections` and the per-service screen from `granted_permission_sets`, which both responses carry.
 - **Switching back to `services`**: allowed without a warning or block (clarification 2026-12-05). Approving again on the per-service screen can include capabilities that the user withheld on the capability screen. Choosing the granularity is the operator's responsibility, and the agent audit record attributes the switch.

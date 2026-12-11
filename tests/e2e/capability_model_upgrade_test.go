@@ -157,7 +157,7 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 		_, err = db.ExecContext(ctx, journey2LegacySet)
 		Expect(err).NotTo(HaveOccurred())
-		// The current agent repository writes consent_granularity, which migration 059 adds, so the
+		// The current agent repository writes consent_granularity, which migration 060 adds, so the
 		// agent is seeded as the 053 schema stores it.
 		permissionSets, err := json.Marshal(agent.PermissionSets)
 		Expect(err).NotTo(HaveOccurred())

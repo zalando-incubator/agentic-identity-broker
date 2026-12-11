@@ -1,4 +1,4 @@
--- Migration 059: store each agent's Consent Granularity. Existing agents get the value
+-- Migration 060: store each agent's Consent Granularity. Existing agents get the value
 -- agents.DeriveConsentGranularity derives: capabilities when any permission-set entry lists
 -- capabilities, otherwise services.
 ALTER TABLE agents ADD COLUMN consent_granularity TEXT;

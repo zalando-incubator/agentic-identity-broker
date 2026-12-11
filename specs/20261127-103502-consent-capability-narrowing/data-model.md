@@ -22,7 +22,7 @@ Existing rows have no `intent` member and stay explicit (clarification 2026-12-0
 |---|---|---|---|
 | `ConsentGranularity` | `storage.ConsentGranularity` | `consent_granularity` / `agents.consent_granularity` | **New.** Required, one of `services` and `capabilities` (database `CHECK`). Set as given when supplied; derived by `agents.DeriveConsentGranularity` in the agents domain service when omitted on create or replace, and rejected by both repositories when missing (plan.md R7); `null` or another value is `400 validation failed` (FR-014). Selects the consent screen only and never changes grant meaning (FR-016) |
 
-`agents.DeriveConsentGranularity(entries []AgentPermissionSetEntry)` is pure: `capabilities` when any entry's `Capabilities` is non-empty, otherwise `services`. Migration `059` applies the same rule to existing rows (DB-002). `Agent.Copy` copies the field, and the reconcile no-op comparison includes it.
+`agents.DeriveConsentGranularity(entries []AgentPermissionSetEntry)` is pure: `capabilities` when any entry's `Capabilities` is non-empty, otherwise `services`. Migration `060` applies the same rule to existing rows (DB-002). `Agent.Copy` copies the field, and the reconcile no-op comparison includes it.
 
 ## Selection (domain input, `internal/domain/consent`)
 
@@ -90,9 +90,9 @@ stateDiagram-v2
   Custom --> Full: selection equals Full preset
 ```
 
-## PostgreSQL (migrations `058_user_grant_intent` and `059_agent_consent_granularity`)
+## PostgreSQL (migrations `059_user_grant_intent` and `060_agent_consent_granularity`)
 
-`059` adds `agents.consent_granularity` ([contracts/migration-059.md](contracts/migration-059.md)). `058` changes no table. It drops the view `user_grant_included_services`, so `servicescope.ResolveGrant` is the only resolver of included services. The SQL and the down guard are in [contracts/migration-058.md](contracts/migration-058.md).
+`060` adds `agents.consent_granularity` ([contracts/migration-060.md](contracts/migration-060.md)). `059` changes no table. It drops the view `user_grant_included_services`, so `servicescope.ResolveGrant` is the only resolver of included services. The SQL and the down guard are in [contracts/migration-059.md](contracts/migration-059.md).
 
 ## Error mapping
 

@@ -12,7 +12,7 @@ description: "Task list for read-only mode and capability-level consent"
 **Tests**: Per Constitution Principle VIII, automated tests are mandatory and written first. Each implementation phase starts with its tests. E2E tests for every acceptance scenario are written in Phase 2f.
 
 **Organization**: Tasks are grouped by user story. US1–US3 are P1 and US4–US6 are P2.
-The shared backend is foundational, because every story reads or writes it: Full intent storage and resolution, selection validation, read models, End-User API 2.4.0, and the agent's Consent Granularity with Admin API 4.1.0.
+The shared backend is foundational, because every story reads or writes it: Full intent storage and resolution, selection validation, read models, End-User API 2.4.0, and the agent's Consent Granularity with Admin API 4.2.0.
 The story phases then add the capability screen, enforcement checks, the delegation detail, the fail-closed rule and the per-agent rollout.
 
 ## Format: `[ID] [P?] [Story] Description`
@@ -74,9 +74,9 @@ The story phases then add the capability screen, enforcement checks, the delegat
       - the FR-012 fail-closed rule;
       - End-User API 2.4.0, with the permanently kept service-array form, the capability views as the authoritative ones, and the mixing rule;
       - the SPA route `/delegations/:agentId` as an addition to the canonical routes of ADR `035-root-mounted-spa`, opened for `capabilities` agents only;
-      - the per-agent Consent Granularity, its derivation rule, Admin API 4.1.0, migration `059`, and FR-015;
+      - the per-agent Consent Granularity, its derivation rule, Admin API 4.2.0, migration `060`, and FR-015;
       - that switching an agent back to `services` is the operator's responsibility, with no warning or block, although approving again there can include capabilities the user withheld;
-      - the guarded `058` down migration, with its remediation (revoke affected grants or have users approve again) as upgrade notes;
+      - the guarded `059` down migration, with its remediation (revoke affected grants or have users approve again) as upgrade notes;
       - the SR-002 bound on consent-screen claims;
       - that `{"full": true}` and a Full-equal capability list both store Full intent while the included-service form never does (FR-015), the one place where the request form decides whether a grant widens later.
       Keep the word "narrow" out of the ADR's terms, because the glossary reserves Narrowing for Service Accounts.
@@ -91,7 +91,7 @@ The story phases then add the capability screen, enforcement checks, the delegat
       - revise Capability: `read_only` stays unverified, but Read-only Mode now acts on it, and Read-only Mode withholds optional write capabilities only, so mandatory ones that write stay granted;
       - add the agent's Consent Granularity to the agent description;
       - describe the replaced `user_grant_included_services` view;
-      - set the End-User API version to 2.4.0 and the Admin API version to 4.1.0.
+      - set the End-User API version to 2.4.0 and the Admin API version to 4.2.0.
       (data-model.md § Glossary, plan.md § Constitution Check)
 - [X] T006 [P] Update the root `AGENTS.md`: add the new ADR row to the ADR Decision Index by its full file stem, and add or revise the Domain Glossary rows to match T005 (Principle V; AGENTS.md ADR naming rule)
 - [X] T007 Document the invariants in the ADR from T004:
@@ -126,9 +126,9 @@ The story phases then add the capability screen, enforcement checks, the delegat
       - the required `UserGrant.capability_selections`;
       - the `400 invalid capability selection` error with its example.
       (API-001, API-003, FR-008–FR-010, FR-015, FR-016, D1)
-- [X] T010 [P] Update `api/admin/openapi.yaml` from `4.0.0` to `4.1.0` per [contracts/admin-api.md](contracts/admin-api.md): the `ConsentGranularity` schema, the optional member on `AgentCreateRequest` and `AgentUpdateRequest`, the required member on `Agent`, the row in the reconcile `PUT /api/agents` field policy table, the `PUT /api/agents/{agent-id}` update semantics, and the two Journey 5 examples (FR-014, API-002, D10)
+- [X] T010 [P] Update `api/admin/openapi.yaml` from `4.0.0` to `4.2.0` per [contracts/admin-api.md](contracts/admin-api.md): the `ConsentGranularity` schema, the optional member on `AgentCreateRequest` and `AgentUpdateRequest`, the required member on `Agent`, the row in the reconcile `PUT /api/agents` field policy table, the `PUT /api/agents/{agent-id}` update semantics, and the two Journey 5 examples (FR-014, API-002, D10)
 - [X] T011 [P] Update `docs/api/enduser-api.md` with a 2.4.0 section: `consent_granularity` in the agent detail, capability offers, both request forms and the mixing rule, FR-015, `capability_selections`, `covering_capabilities`, and the two `400` rows (API-001, contracts/enduser-api.md §§ 1–3)
-- [X] T012 [P] Add the `invalid capability selection` error value and the Admin API 4.1.0 agent member `consent_granularity` to `docs/reference/api.md` (contracts/enduser-api.md § 2, contracts/admin-api.md)
+- [X] T012 [P] Add the `invalid capability selection` error value and the Admin API 4.2.0 agent member `consent_granularity` to `docs/reference/api.md` (contracts/enduser-api.md § 2, contracts/admin-api.md)
 - [X] T013 [P] Change `tests/integration/incremental_authorization_contract_test.go` to assert `info.version` `2.4.0` (contracts/enduser-api.md § 5)
 - [X] T014 [P] Create `internal/adapters/http/handlers/consent/capability_selection_shapes_test.go`, replacing the capability-model pin in `capability_shapes_test.go` that grant responses never carry capability IDs. It asserts:
       - the 2.4.0 key sets of `UserGrant` (with `capability_selections`), the agent detail (with `consent_granularity`), `CapabilityOffer` and `CoveringPermissionSet`;
@@ -143,28 +143,28 @@ The story phases then add the capability screen, enforcement checks, the delegat
       (contracts/admin-api.md §§ 2, 5, FR-014; `data-model.md` `Agent.ConsentGranularity`)
 - [X] T016 Obtain and record stakeholder confirmation of D1–D11 in plan.md § Stakeholder decisions and the PR description. Spec FR-001 and SC-002 already state the D4 exception for requested-service group headings. If D4 is not approved, remove that exception from FR-001 and SC-002, the heading from T082 and T086, and the allowance from T030 before Phase 2.5 starts. Likewise, spec FR-003, FR-008, FR-011 and the Domain Model already bound Full by the agent's service requirements (D2); if D2 is not approved, revise them, data-model.md § Pure rules and T040 together (Principles IV, X; research R9; plan.md gate)
 
-**Checkpoint**: OpenAPI 2.4.0 and Admin 4.1.0 designed, contract tests red, D1–D11 confirmed.
+**Checkpoint**: OpenAPI 2.4.0 and Admin 4.2.0 designed, contract tests red, D1–D11 confirmed.
 
 ### Phase 2d: Database Design [MANDATORY]
 
 **Constitution Reference**: Principle IX
 
-- [X] T017 Create `migrations/058_user_grant_intent.up.sql` and `.down.sql` per [contracts/migration-058.md](contracts/migration-058.md):
+- [X] T017 Create `migrations/059_user_grant_intent.up.sql` and `.down.sql` per [contracts/migration-059.md](contracts/migration-059.md):
       - up replaces `user_grant_included_services` with the two-branch view and rewrites no data;
       - down raises a count-only exception while any `granted_permission_sets` element has `"full": true`, and otherwise restores the `057` view exactly;
       - both are atomic, with no `-- migrate:no-transaction` and explicit columns.
       (DB-001, FR-004, FR-011, research R3, R4, D2; `data-model.md` `GrantedPermissionSetEntry.Full`)
 - [X] T018 [P] Write `tests/integration/migrations/grant_intent_migration_test.go` with:
-      - `TestMigration058KeepsExplicitGrants`;
-      - `TestMigration058ViewResolvesFullIntent`, a Go/SQL parity test against `capability.IncludedServices(capability.ResolveGrantEntries(…))` for an entry with a capability list, one without, service requirements that exclude a capability's service, an undeclared set, and a capability added to a set whose agent entry lists none (US5.5);
-      - `TestMigration058DownRefusesFullIntent`;
-      - `TestMigration058DownUpRoundTrip`.
-      (contracts/migration-058.md § Integration tests, DB-001)
-- [X] T019 Create `migrations/059_agent_consent_granularity.up.sql` and `.down.sql` per [contracts/migration-059.md](contracts/migration-059.md): add the column, backfill it with the derivation rule, then set `NOT NULL` and the `CHECK`. Down drops the column. Both are atomic (DB-002, FR-014, D10; `data-model.md` `Agent.ConsentGranularity`)
-- [X] T020 [P] Write `tests/integration/migrations/agent_consent_granularity_migration_test.go` with `TestMigration059DerivesExistingAgents` (Go/SQL parity against `agents.DeriveConsentGranularity`), `TestMigration059RejectsUnknownValues` and `TestMigration059DownUpRoundTrip` (contracts/migration-059.md § Integration tests, DB-002)
-- [X] T021 [P] Document the schema changes in the ADR from T004 and the `ARCHITECTURE.md` storage section from T005: the `full` JSONB member, the replaced view, the refusing `058` down migration, and the `agents.consent_granularity` column (DB-001, DB-002, research R1, R16)
+      - `TestMigration059KeepsExplicitGrants`;
+      - `TestMigration059ViewResolvesFullIntent`, a Go/SQL parity test against `capability.IncludedServices(capability.ResolveGrantEntries(…))` for an entry with a capability list, one without, service requirements that exclude a capability's service, an undeclared set, and a capability added to a set whose agent entry lists none (US5.5);
+      - `TestMigration059DownRefusesFullIntent`;
+      - `TestMigration059DownUpRoundTrip`.
+      (contracts/migration-059.md § Integration tests, DB-001)
+- [X] T019 Create `migrations/060_agent_consent_granularity.up.sql` and `.down.sql` per [contracts/migration-060.md](contracts/migration-060.md): add the column, backfill it with the derivation rule, then set `NOT NULL` and the `CHECK`. Down drops the column. Both are atomic (DB-002, FR-014, D10; `data-model.md` `Agent.ConsentGranularity`)
+- [X] T020 [P] Write `tests/integration/migrations/agent_consent_granularity_migration_test.go` with `TestMigration060DerivesExistingAgents` (Go/SQL parity against `agents.DeriveConsentGranularity`), `TestMigration060RejectsUnknownValues` and `TestMigration060DownUpRoundTrip` (contracts/migration-060.md § Integration tests, DB-002)
+- [X] T021 [P] Document the schema changes in the ADR from T004 and the `ARCHITECTURE.md` storage section from T005: the `full` JSONB member, the replaced view, the refusing `059` down migration, and the `agents.consent_granularity` column (DB-001, DB-002, research R1, R16)
 
-**Checkpoint**: Migrations `058` and `059` written and their tests red.
+**Checkpoint**: Migrations `059` and `060` written and their tests red.
 
 ### Phase 2e: Frontend/Design System Review [MANDATORY IF FRONTEND]
 
@@ -215,7 +215,7 @@ The story phases then add the capability screen, enforcement checks, the delegat
 - [X] T032 [P] Confirm that every existing Playwright test in `tests/e2e/frontend/` that drives the consent screen stays valid unchanged, including `permission_sets_frontend_test.go`, `selection_preservation_test.go`, `service_icons_test.go`, `revoke_grant_flow_test.go`, `consent_flow_test.go`, `incremental_authorization_test.go`, `cimd_consent_test.go`, `cimd_flow_test.go` and `csrf_grant_save_test.go`. They use agents without capability lists, so they derive `services`. Where a fixture lists capabilities, set `consent_granularity: services` explicitly instead of rewriting the test (research R15, D7)
 - [X] T033 Review spec § Concrete Example Journeys against the scenarios and contracts:
       - each journey links its scenarios;
-      - the HTTP exchanges match End-User 2.4.0 and Admin 4.1.0;
+      - the HTTP exchanges match End-User 2.4.0 and Admin 4.2.0;
       - the Journey 1 and Journey 2 policy inputs match API-002;
       - `just render-wireframes specs/20261127-103502-consent-capability-narrowing/spec.md` reproduces `wireframes/state-{a,b,c,d,e}*.svg`.
       (Principle XIV)
@@ -293,12 +293,12 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
       - `ErrInvalidCapabilitySelection` maps to `400 invalid capability selection`;
       - `capability_selections`, `capabilities[]` and `consent_granularity` are rendered.
 - [X] T049 [P] Add a Full-intent case to `internal/adapters/storage/memory/user_grants_test.go` for `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` (FR-011, research R3)
-- [X] T050 [P] Add Full-intent cases to `internal/adapters/storage/postgres/user_grants_test.go` and `thirdparty_provider_test.go` (contracts/migration-058.md, research R3):
+- [X] T050 [P] Add Full-intent cases to `internal/adapters/storage/postgres/user_grants_test.go` and `thirdparty_provider_test.go` (contracts/migration-059.md, research R3):
       - a `full` round-trip case;
       - `CountAgentsByPrincipalAndServiceID`;
       - `ListByPrincipalAndServiceID`;
       - the dependent-agents query of `thirdparty_provider.go`.
-- [X] T051 [P] Add `consent_granularity` round-trip cases through `Create`, `Update` and every read path to `internal/adapters/storage/memory/agent_repository_test.go` and `internal/adapters/storage/postgres/agent_repository_test.go` (contracts/migration-059.md, DB-002; `data-model.md` `Agent.ConsentGranularity`)
+- [X] T051 [P] Add `consent_granularity` round-trip cases through `Create`, `Update` and every read path to `internal/adapters/storage/memory/agent_repository_test.go` and `internal/adapters/storage/postgres/agent_repository_test.go` (contracts/migration-060.md, DB-002; `data-model.md` `Agent.ConsentGranularity`)
 
 ### Implementation
 
@@ -331,7 +331,7 @@ Skipped (plan.md, Implementation Phase Overview). The feature adds no entity, po
       - `just test`;
       - `go test -count=1 -tags=integration ./tests/integration/migrations/... -run 'TestMigration05[89]'`.
 
-**Checkpoint**: Full intent is stored and resolved by every reader in Go and SQL. Every agent has a stored Consent Granularity. The 2.4.0 and 4.1.0 backends accept and validate their inputs. The US2.4 E2E passes.
+**Checkpoint**: Full intent is stored and resolved by every reader in Go and SQL. Every agent has a stored Consent Granularity. The 2.4.0 and 4.2.0 backends accept and validate their inputs. The US2.4 E2E passes.
 
 ---
 
@@ -527,7 +527,7 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 
 - [X] T153 [R1] Write failing tests, then replace `GrantedPermissionSetEntry.Full` with `Intent storage.GrantIntent` (`full`, `read_only`) in `internal/domain/storage/user_grant.go`; add `capability.ReadOnly`, `capability.ReadOnlyPreset` and `capability.ResolveIntents` in `internal/domain/capability/rules.go`; store Read-only intent in `consent.grantedEntries`, or the Read-only preset explicitly when a write capability is mandatory
 - [X] T154 [R1] Change End-User API 2.4.0 in place (`api/enduser/openapi.yaml`, `docs/api/enduser-api.md`, contracts/enduser-api.md): request `{"intent": "full" | "read_only"}`, response `capability_selections` with `intent` and `resolved_capability_ids`; update `internal/adapters/http/handlers/consent/grants_handler.go` and its tests
-- [X] T155 [R1] Rewrite migration `058_user_grant_intent` (renamed from `058_user_grant_full_intent`) so the view resolves both intents, the down guard counts intent entries, and `tests/integration/migrations/grant_intent_migration_test.go` checks parity for a Read-only intent grant
+- [X] T155 [R1] Rewrite migration `059_user_grant_intent` (renamed from `058_user_grant_full_intent`) so the view resolves both intents, the down guard counts intent entries, and `tests/integration/migrations/grant_intent_migration_test.go` checks parity for a Read-only intent grant
 - [X] T156 [R1] SPA: send Read-only intent for a set at its read-only preset (also for equal presets while Read-only mode is on or the stored grant holds Read-only intent), Full intent at Full, explicit IDs otherwise; show the stored intent as the preset and the Read-only note on the delegation detail (`web/src/components/consent/capabilitySelection.ts`, `DelegationSummary.tsx`, `AgentGrantDetailPage.tsx`, `web/src/types/consent.ts`) with Vitest coverage
 - [X] T157 [R3] Add `servicescope.ResolveGrant`, `NewResolvedGrant` and `ResolvedGrant` (`internal/domain/servicescope/resolved_grant.go`); make `Cover` and `Evaluate` accept only a `ResolvedGrant`; switch token exchange, `consent.CheckConsent`, `consent.Service` read paths, `servicescope.Evaluator` and the memory adapter to it
 - [X] T158 [R5] Add `ResolvedGrant.Validity` with one check order and use it in token exchange, coverage and `CheckConsent`; test that a missing mandatory capability invalidates every set of the grant
@@ -536,7 +536,7 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 - [X] T161 [R6] Add `tests/e2e/capability_authorize_journey_test.go`: OAuth2 authorize → code → token for Full intent (also after widening), custom and Read-only intent grants; consent redirect after a write capability becomes mandatory and after Full intent widens to unconnected Zoom
 - [X] T162 [R6] Send the Playwright Read-only grant of US1.2 through the ExtProc gateway in `tests/e2e/frontend/capability_selection_test.go`: a read tool is forwarded, a write tool is denied
 - [X] T163 [R2, R4, R5] Update the ADR (Supersedes in part of § 1/`057`, decisions 1, 2, 4, 5, 7, 8, invariants, alternatives), spec (clarifications 2026-12-07, FR-004, FR-008, FR-011–FR-013, FR-015), plan.md, data-model.md, contracts, `ARCHITECTURE.md`, `AGENTS.md` and `docs/concepts/delegation-and-consent.md`
-- [X] T164 [R3] Drop `user_grant_included_services` in migration `058` instead of resolving intents in SQL: replace `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` with `UserGrantRepository.ListIncludingExpiredByPrincipal` and resolution in `internal/domain/oauth2session/dependent_agents.go`, guard service deletion on `capability_service_scopes`, and update the migration tests, contracts, research R3, the ADR and `ARCHITECTURE.md`
+- [X] T164 [R3] Drop `user_grant_included_services` in migration `059` instead of resolving intents in SQL: replace `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` with `UserGrantRepository.ListIncludingExpiredByPrincipal` and resolution in `internal/domain/oauth2session/dependent_agents.go`, guard service deletion on `capability_service_scopes`, and update the migration tests, contracts, research R3, the ADR and `ARCHITECTURE.md`
 - [X] T165 [R9] Mark covering capabilities **Asked for** in requested-service groups on the capability screen, open a covering set while its request is unmet, word the group status and Save reason by capability without scopes (`CapabilitySetCard.tsx`, `CapabilitySetsList.tsx`, `RequestedServiceGroup.tsx`, `requestedServiceGate.ts`), keep the accordion's `aria-expanded` in step with `defaultOpen`, and add US1.6 with Vitest, Playwright and the `consent_capabilities_requested_service_*` screenshots
 
 ---
@@ -550,9 +550,9 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 - [X] T115 Verify every task traces to an approved requirement, scenario, plan decision or binding constraint (Feature Scope)
 - [X] T116 Verify Read-only Mode, Capability Preset, Full Intent and Consent Granularity are in the `ARCHITECTURE.md` glossary, and the revised terms match the root `AGENTS.md` glossary (Principle V)
 - [X] T117 Verify there is no configuration change, so no `examples/config/` or `examples/config/README.md` entry is needed, and the PR records it (Principle VII)
-- [X] T118 Verify `api/enduser/openapi.yaml` 2.4.0 and `api/admin/openapi.yaml` 4.1.0 document every change of contracts/enduser-api.md and contracts/admin-api.md (Principles IV, X)
+- [X] T118 Verify `api/enduser/openapi.yaml` 2.4.0 and `api/admin/openapi.yaml` 4.2.0 document every change of contracts/enduser-api.md and contracts/admin-api.md (Principles IV, X)
 - [ ] T119 Verify the PR references the stakeholder confirmation of D1–D11 (Principle X)
-- [X] T120 Verify migrations `058` and `059` and their design are documented (Principle IX)
+- [X] T120 Verify migrations `059` and `060` and their design are documented (Principle IX)
 - [X] T121 Verify the design-system review was completed and `SegmentedControl` is the only new universal component (Principle XI)
 - [X] T122 Verify spec.md links concrete journeys for every user-facing flow, with HTTP exchanges, Wireloom sources, rendered SVGs and policy inputs matching the contracts (Principle XIV)
 - [X] T123 Verify E2E tests exist in `tests/e2e/` for US1.1–US6.5, were written before implementation with realistic expectations, and contain no placeholder failures, `XIt`/`PIt`/`Skip()` or red-phase comments (Principle XIII). Note: the backend and Playwright scenarios were written after the backend implementation.
@@ -565,8 +565,8 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 - [X] T126 Verify unrelated remediation is excluded and user-approved issue URLs appear only under Future Work
 
 **API & Documentation** (Principles IV, X):
-- [X] T127 [P] Verify the handlers match OpenAPI 2.4.0 and Admin 4.1.0 exactly, including every `400` row (contract tests T014 and T015 pass)
-- [X] T128 [P] Verify `docs/api/enduser-api.md` and `docs/reference/api.md` describe 2.4.0 and 4.1.0
+- [X] T127 [P] Verify the handlers match OpenAPI 2.4.0 and Admin 4.2.0 exactly, including every `400` row (contract tests T014 and T015 pass)
+- [X] T128 [P] Verify `docs/api/enduser-api.md` and `docs/reference/api.md` describe 2.4.0 and 4.2.0
 
 **Architecture & Documentation** (Principle II):
 - [X] T129 Verify `ARCHITECTURE.md` reflects the grant entry shape, the agent's Consent Granularity, the view and both API versions
@@ -576,8 +576,8 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 - [X] T131 [P] Verify that no broker or ExtProc configuration and no Helm value changed
 
 **Database & Persistence** (Principle IX):
-- [X] T132 [P] Verify migrations `058` and `059` follow sequential numbering after `057`, are atomic in both directions, and list explicit columns
-- [X] T133 [P] Verify the migration integration tests pass (apply, refused `058` down, round trips, both Go/SQL parity tests)
+- [X] T132 [P] Verify migrations `059` and `060` follow sequential numbering after `058`, are atomic in both directions, and list explicit columns
+- [X] T133 [P] Verify the migration integration tests pass (apply, refused `059` down, round trips, both Go/SQL parity tests)
 - [X] T134 [P] Verify the PostgreSQL repository paths for the view, the `full` member and `consent_granularity` are integration-tested, and the memory adapters match them
 
 **Security** (Principles I, III):
@@ -679,7 +679,7 @@ Task: "T101 CheckConsent, oauth2 and impersonation tests"
 
 1. Commit the Phase 0 refactor on its own.
 2. Complete the Phase 2 design, including stakeholder confirmation (T016).
-3. Build the Phase 2.5 backend: storage, resolution, Consent Granularity, selection, and the 2.4.0 and 4.1.0 handlers.
+3. Build the Phase 2.5 backend: storage, resolution, Consent Granularity, selection, and the 2.4.0 and 4.2.0 handlers.
 4. Build Phase 3 (US1): Read-only mode for `capabilities` agents, with `services` agents unchanged. Stop and validate US1.1–US1.5.
 
 ### Incremental Delivery
