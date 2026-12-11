@@ -3,6 +3,7 @@ package activity
 import (
 	"encoding/base64"
 	"encoding/binary"
+	"math"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -44,11 +45,11 @@ func parseCursor(value string) (position, bool) {
 	if err != nil || len(raw) != cursorBytes || raw[0] != cursorVersion {
 		return position{}, false
 	}
-	micros := int64(binary.BigEndian.Uint64(raw[cursorInstantOffset:cursorIDOffset]))
-	if micros < 0 {
+	micros := binary.BigEndian.Uint64(raw[cursorInstantOffset:cursorIDOffset])
+	if micros > math.MaxInt64 {
 		return position{}, false
 	}
-	parsed := position{OccurredAt: time.UnixMicro(micros).UTC()}
+	parsed := position{OccurredAt: time.UnixMicro(int64(micros)).UTC()}
 	copy(parsed.ID[:], raw[cursorIDOffset:])
 	return parsed, true
 }
