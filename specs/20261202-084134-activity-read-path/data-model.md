@@ -165,6 +165,8 @@ occurrence and disappears when retention deletes it.
 
 ## Volume
 
-One event type, well below one event for each user and day. A page reads at most 101 rows. The
+One event type, well below one event for each user and day. A page returns at most 101 rows from
+storage. The event filter is a residual filter on the principal index scan, so the scan can
+examine more rows for a user who has rows that are not eligible (research R14). The
 estimate of the ledger feature, about 4.5 million rows in 90 days after later events are
 onboarded, does not change the cost of a page, which follows the principal index in order.

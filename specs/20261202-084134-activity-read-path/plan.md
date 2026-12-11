@@ -29,7 +29,7 @@ The feature adds no migration, no configuration key, no dependency, and no UI.
 **Target Platform**: Linux server (broker Deployment). ExtProc is not changed.
 **Project Type**: single (Go backend). No frontend change.
 **Performance Goals**: No latency gate ([research R14](./research.md#r14--performance)). One request makes one indexed storage read.
-**Constraints**: A response holds at most 100 entries. A page reads at most 101 rows. The read never joins a transaction. Activity is served only while the ledger is enabled and the principal policy is declared owner-matchable; otherwise `404`.
+**Constraints**: A response holds at most 100 entries. A page returns at most 101 rows from storage; the scan can examine more (research R14). The read never joins a transaction. Activity is served only while the ledger is enabled and the principal policy is declared owner-matchable; otherwise `404`.
 **Scale/Scope**: One event type, well below one event for each user and day ([data-model.md](./data-model.md#volume))
 
 No item is marked NEEDS CLARIFICATION. [research.md](./research.md) resolves every design question

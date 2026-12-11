@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"math"
+	"math/big"
 	"slices"
 	"testing"
 	"time"
@@ -218,15 +219,27 @@ func TestDomainEventOwnerReaderOrderPositionAndLimit(t *testing.T) {
 	})
 
 	t.Run("position at a row that no longer exists", func(t *testing.T) {
-		removed := ordered[4]
+		carol := "carol@example.com"
+		var own []id.DomainEventID
+		for offset := range 3 {
+			instant := ownerReaderInstant.Add(time.Duration(offset) * time.Minute)
+			own = append(own, appendOwnerEvent(t, store, ownerReaderEvent, &carol, nil, instant, nil))
+		}
+		slices.Reverse(own)
+		removed := own[1]
 		result, err := db.ExecContext(t.Context(), `DELETE FROM domain_events WHERE id = $1`, removed)
 		require.NoError(t, err)
 		affected, err := result.RowsAffected()
 		require.NoError(t, err)
 		require.EqualValues(t, 1, affected)
-		position := &ports.DomainEventPosition{OccurredAt: instants[removed], ID: removed}
-		require.Equal(t, ordered[5:], ownerRecordIDs(list(t, position, 100)))
-		require.Equal(t, slices.Concat(ordered[:4], ordered[5:]), ownerRecordIDs(list(t, nil, 100)))
+		query := ownerQuery(carol)
+		records, err := store.DomainEventOwners().ListByPrincipal(t.Context(), query)
+		require.NoError(t, err)
+		require.Equal(t, []id.DomainEventID{own[0], own[2]}, ownerRecordIDs(records))
+		query.Before = &ports.DomainEventPosition{OccurredAt: ownerReaderInstant.Add(time.Minute), ID: removed}
+		records, err = store.DomainEventOwners().ListByPrincipal(t.Context(), query)
+		require.NoError(t, err)
+		require.Equal(t, []id.DomainEventID{own[2]}, ownerRecordIDs(records))
 	})
 }
 
@@ -283,7 +296,7 @@ func TestDomainEventOwnerReaderDecodesAttributes(t *testing.T) {
 	require.Empty(t, records[1].Attributes)
 	want := map[string]any{
 		"agent_id": "0f9d4c2e-1111-4222-8333-444455556666",
-		"nested":   map[string]any{"items": []any{"original", map[string]any{"count": float64(2)}}},
+		"nested":   map[string]any{"items": []any{"original", map[string]any{"count": json.Number("2")}}},
 		"nothing":  nil,
 	}
 	require.Equal(t, want, records[0].Attributes)
@@ -294,6 +307,26 @@ func TestDomainEventOwnerReaderDecodesAttributes(t *testing.T) {
 	again := read(t)
 	require.Equal(t, want, again[0].Attributes)
 	require.Empty(t, again[1].Attributes)
+}
+
+func TestDomainEventOwnerReaderKeepsNumbersExact(t *testing.T) {
+	store, _ := newDomainEventStorage(t)
+	alice := "alice@example.com"
+	// float64 cannot hold the first value exactly and cannot hold the second value at all.
+	appendOwnerEvent(t, store, ownerReaderEvent, &alice, nil, ownerReaderInstant, map[string]any{
+		"beyond_float_precision": json.Number("9007199254740993"),
+		"beyond_float_range":     json.Number("1e309"),
+	})
+
+	records, err := store.DomainEventOwners().ListByPrincipal(t.Context(), ownerQuery(alice))
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	require.Equal(t, json.Number("9007199254740993"), records[0].Attributes["beyond_float_precision"])
+	stored, isNumber := records[0].Attributes["beyond_float_range"].(json.Number)
+	require.True(t, isNumber, "%T", records[0].Attributes["beyond_float_range"])
+	got, parsed := new(big.Int).SetString(stored.String(), 10)
+	require.True(t, parsed, stored.String())
+	require.Zero(t, new(big.Int).Exp(big.NewInt(10), big.NewInt(309), nil).Cmp(got), stored.String())
 }
 
 func TestDomainEventOwnerReaderHonorsReadTimeout(t *testing.T) {
@@ -459,7 +492,7 @@ func TestDomainEventOwnerReaderQueryPlan(t *testing.T) {
 			})
 			require.NotNil(t, scan, "the plan must scan %s: %s", indexName, raw)
 			assert.Contains(t, scan.IndexCond, "principal = ", "the scan is bound to one owner: %s", raw)
-			assert.InDelta(t, limit, scan.ActualRows, 0, "the scan stops at the limit: %s", raw)
+			assert.InDelta(t, limit, scan.ActualRows, 0, "the scan returns no row beyond the limit: %s", raw)
 			if page.cursor {
 				assert.Contains(t, scan.IndexCond, "ROW(occurred_at, id) < ROW(", "a cursor page seeks past the cursor position: %s", raw)
 			}

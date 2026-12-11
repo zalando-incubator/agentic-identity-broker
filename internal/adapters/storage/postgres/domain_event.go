@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"database/sql/driver"
 	"encoding/json"
@@ -242,7 +243,10 @@ func (a *Adapter) ListByPrincipal(ctx context.Context, query ports.DomainEventOw
 		if err := rows.Scan(&record.ID, &record.Event, &record.OccurredAt, &document); err != nil {
 			return nil, domainEventStorageError(operation, err, "failed to scan domain event")
 		}
-		if err := json.Unmarshal(document, &record.Attributes); err != nil {
+		// json.Number keeps a stored number that float64 cannot hold.
+		decoder := json.NewDecoder(bytes.NewReader(document))
+		decoder.UseNumber()
+		if err := decoder.Decode(&record.Attributes); err != nil {
 			return nil, storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "failed to decode domain event attributes")
 		}
 		if record.Attributes == nil {

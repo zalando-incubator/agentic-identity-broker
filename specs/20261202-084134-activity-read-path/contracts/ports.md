@@ -51,7 +51,8 @@ Contract:
   `occurred_at` values are whole microseconds. A `Before.OccurredAt` with a sub-microsecond
   remainder is rejected as a validation error, because no stored position has one (research R7).
 - `Attributes` is decoded from the stored document. A stored empty document gives an empty,
-  non-nil map.
+  non-nil map. A stored number is a `json.Number`, so a number that `float64` cannot hold keeps
+  its value and does not fail the page.
 - All errors are `storage.StorageError` values. The read uses the configured read timeout.
 - The method never joins a transaction that `ctx` carries.
 

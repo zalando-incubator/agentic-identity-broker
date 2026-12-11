@@ -114,6 +114,7 @@ type DomainEventOwnerRecord struct {
 	ID         id.DomainEventID
 	Event      string
 	OccurredAt time.Time
+	// Attributes holds each stored number as a json.Number.
 	Attributes map[string]any
 }
 
