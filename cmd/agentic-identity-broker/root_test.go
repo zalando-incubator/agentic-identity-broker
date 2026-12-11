@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/config"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jwk"
 	"github.com/lestrrat-go/jwx/v4/jwt"
@@ -294,6 +295,7 @@ func setBrokerConfigPath(t *testing.T, path string) {
 }
 
 func TestRunRejectsMalformedConfiguration(t *testing.T) {
+	evidence.ForTest(t, "configuration.startup.malformed-yaml")
 	path := filepath.Join(t.TempDir(), "broker.yaml")
 	if err := os.WriteFile(path, []byte("server: ["), 0o600); err != nil {
 		t.Fatal(err)
@@ -301,19 +303,20 @@ func TestRunRejectsMalformedConfiguration(t *testing.T) {
 	setBrokerConfigPath(t, path)
 
 	err := run(rootCmd, nil)
-	if err == nil || !strings.Contains(err.Error(), "failed to load configuration") || !strings.Contains(err.Error(), "valid YAML syntax") {
-		t.Fatalf("expected malformed YAML to prevent startup, got %v", err)
-	}
+	require.Error(t, err, "expected malformed YAML to prevent startup")
+	require.Contains(t, evidence.Fact(t, "error_message", err.Error()), "failed to load configuration")
+	require.Contains(t, err.Error(), "valid YAML syntax")
 }
 
 func TestRunRejectsInvalidServerPort(t *testing.T) {
+	evidence.ForTest(t, "configuration.startup.invalid-value")
 	adminPort := freeBrokerPort(t)
 	setBrokerConfigPath(t, writeBrokerConfig(t, -1, adminPort))
 
 	err := run(rootCmd, nil)
-	if err == nil || !strings.Contains(err.Error(), "failed to load configuration") || !strings.Contains(err.Error(), "server.enduser.port") {
-		t.Fatalf("expected invalid end-user port validation error, got %v", err)
-	}
+	require.Error(t, err, "expected invalid end-user port validation error")
+	require.Contains(t, evidence.Fact(t, "error_message", err.Error()), "failed to load configuration")
+	require.Contains(t, err.Error(), "server.enduser.port")
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", adminPort))
 	if err != nil {
 		t.Fatalf("invalid configuration bound the admin port: %v", err)
@@ -359,6 +362,8 @@ func waitForBrokerHealth(t *testing.T, done <-chan struct{}, runErr *error, clie
 }
 
 func TestRunServesBothPortsAndShutsDownOnSIGTERM(t *testing.T) {
+	evidence.ForTest(t, "deployment.servers.two-ports")
+	evidence.ForTest(t, "deployment.shutdown.sigterm")
 	useFakeCLIStorage(t)
 	enduserPort := freeBrokerPort(t)
 	adminPort := freeBrokerPort(t)
@@ -449,6 +454,7 @@ func TestRunServesBothPortsAndShutsDownOnSIGTERM(t *testing.T) {
 }
 
 func TestRunAtomicBindFailure(t *testing.T) {
+	evidence.ForTest(t, "deployment.startup.all-or-nothing")
 	for _, occupiedServer := range []string{"enduser", "admin"} {
 		t.Run(occupiedServer, func(t *testing.T) {
 			useFakeCLIStorage(t)
@@ -469,8 +475,11 @@ func TestRunAtomicBindFailure(t *testing.T) {
 			}
 			setBrokerConfigPath(t, writeBrokerConfig(t, enduserPort, adminPort))
 			err = run(rootCmd, nil)
-			if err == nil || !strings.Contains(err.Error(), occupiedServer+" server bind failed") {
-				t.Fatalf("expected %s bind error, got %v", occupiedServer, err)
+			require.Error(t, err)
+			if occupiedServer == "admin" {
+				require.Contains(t, evidence.Fact(t, "admin_bind_error", err.Error()), "admin server bind failed")
+			} else {
+				require.Contains(t, evidence.Fact(t, "enduser_bind_error", err.Error()), "enduser server bind failed")
 			}
 			listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", peerPort))
 			if err != nil {

@@ -135,7 +135,7 @@ var _ = Describe("Incremental Authorization Service Session Page", func() {
 
 	Context("when a known service has no session", func() {
 		// US2 S1 from specs/055-incremental-service-authorization/spec.md.
-		It("shows the service with no session and returns to the same page after provider sign-in", func() {
+		It("shows the service with no session and returns to the same page after provider sign-in", example("third-party-sessions.service-page.connect"), func() {
 			for _, identifier := range []string{"github", service.ID.String()} {
 				before := len(provider.GetTokenRequests())
 				data := detail(identifier)
@@ -164,7 +164,7 @@ var _ = Describe("Incremental Authorization Service Session Page", func() {
 		})
 
 		// US2 S3 from specs/055-incremental-service-authorization/spec.md.
-		It("requires authentication and returns not found for an unknown service", func() {
+		It("requires authentication and returns not found for an unknown service", example("third-party-sessions.service-page.unknown"), func() {
 			for _, identifier := range []string{"github", service.ID.String(), "unknown-service", id.NewServiceID().String()} {
 				response, err := server.PublicGET("/api/third-party/sessions/" + identifier)
 				Expect(err).NotTo(HaveOccurred())
@@ -184,7 +184,7 @@ var _ = Describe("Incremental Authorization Service Session Page", func() {
 		})
 
 		// US2 S4 from specs/055-incremental-service-authorization/spec.md.
-		It("returns from the recovery link to the service page and the next exchange succeeds without agent authorization", func() {
+		It("returns from the recovery link to the service page and the next exchange succeeds without agent authorization", example("third-party-sessions.service-page.recovery-link"), func() {
 			ctx := context.Background()
 			grant, err := store.UserGrants().FindByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
 			Expect(err).NotTo(HaveOccurred())

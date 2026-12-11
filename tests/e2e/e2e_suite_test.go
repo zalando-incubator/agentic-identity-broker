@@ -8,6 +8,8 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/livingdoc"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -23,6 +25,16 @@ type e2eSuiteBootstrapData struct {
 	UpstreamURL string          `json:"upstream_url"`
 	Postgres    json.RawMessage `json:"postgres"`
 }
+
+var _ = livingdoc.Record(func(record func(evidence.Exchange)) {
+	bootstrap.ObserveHTTPExchanges(func(observed bootstrap.ObservedExchange) {
+		record(livingdoc.HTTPExchange(observed.Request, observed.RequestBody, observed.Response, observed.ResponseBody))
+	})
+})
+
+func example(id string) Labels { return livingdoc.Example(id) }
+
+func fact[T any](name string, value T) T { return livingdoc.Fact(name, value) }
 
 func TestE2E(t *testing.T) {
 	RegisterFailHandler(Fail)

@@ -234,7 +234,7 @@ var _ = Describe("Service icons", func() {
 		BeforeEach(func() { usePostgres = true })
 
 		// US1.1 from specs/20261118-224349-configure-service-icons/spec.md (User Story 1).
-		It("should retain exact SVG source after a PostgreSQL-backed broker restart", func() {
+		It("should retain exact SVG source after a PostgreSQL-backed broker restart", example("third-party-service-registration.icons.kept-after-restart"), func() {
 			By("returning the exact document through Admin creation, detail and listing")
 			Expect(createdService["icon_svg"]).To(Equal(originalSVG))
 			beforeService, beforeETag := readService()
@@ -269,7 +269,7 @@ var _ = Describe("Service icons", func() {
 
 	Context("when an operator replaces a configured icon", func() {
 		// US1.2 from specs/20261118-224349-configure-service-icons/spec.md (User Story 1).
-		It("should replace the icon without changing service identity grants sessions or OAuth settings", func() {
+		It("should replace the icon without changing service identity grants sessions or OAuth settings", example("third-party-service-registration.icons.replace"), func() {
 			beforeService, _ := readService()
 			Expect(beforeService["icon_svg"]).To(Equal(originalSVG))
 			beforeGrants := readGrants()
@@ -308,7 +308,7 @@ var _ = Describe("Service icons", func() {
 
 	Context("when icon-bearing JSON requires an end-user principal", func() {
 		// US2.4 from specs/20261118-224349-configure-service-icons/spec.md (User Story 2).
-		It("should protect every icon delivery response and preserve ownership and rejected-write atomicity", func() {
+		It("should protect every icon delivery response and preserve ownership and rejected-write atomicity", example("third-party-service-registration.icons.protected"), func() {
 			By("proving every delivery path returns source for its authenticated owner")
 			expectCurrentViews(originalSVG)
 			Expect(refreshSession()).To(HaveKeyWithValue("service_icon_svg", originalSVG))
@@ -323,7 +323,7 @@ var _ = Describe("Service icons", func() {
 				response, err := enduser.DirectRequest(route.method, route.path, "", nil, nil)
 				Expect(err).NotTo(HaveOccurred())
 				expectNoIconSource(response)
-				Expect(response.StatusCode).To(Equal(http.StatusUnauthorized), "%s %s", route.method, route.path)
+				Expect(fact("anonymous_status", response.StatusCode)).To(Equal(http.StatusUnauthorized), "%s %s", route.method, route.path)
 			}
 
 			By("keeping another authenticated user's sessions and grants separate")

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -125,6 +126,7 @@ func TestTokenEndpointUnsupportedMethodTelemetryIsBounded(t *testing.T) {
 }
 
 func TestHealthEndpointIsNotTraced(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.traces.health-not-traced")
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	previous := otel.GetTracerProvider()

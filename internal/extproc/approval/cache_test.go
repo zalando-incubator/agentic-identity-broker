@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval/toolpattern"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func approvedRecord(id, toolPattern string, params map[string]string, persistence string, decidedAt time.Time) Record {
@@ -27,6 +28,7 @@ func approvedRecord(id, toolPattern string, params map[string]string, persistenc
 }
 
 func TestCacheStopsMatchingAfterMaxStaleness(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.max-staleness")
 	identity := Identity{Principal: "alice", AgentID: "agent"}
 	cache := NewCache(time.Minute, 50*time.Millisecond, slog.New(slog.DiscardHandler))
 	cache.Replace([]Pair{{
@@ -78,6 +80,7 @@ func TestCacheMatchFiltersScopeAndMissingDecisionTime(t *testing.T) {
 }
 
 func TestCacheMatchesSharedVectors(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.match-vectors")
 	now := time.Now().UTC()
 	identity := Identity{Principal: "alice", AgentID: "agent"}
 	for _, vector := range toolpattern.MatchVectors() {
@@ -95,6 +98,7 @@ func TestCacheMatchesSharedVectors(t *testing.T) {
 }
 
 func TestCacheUsesPrecedenceVectors(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.precedence")
 	identity := Identity{Principal: "alice", AgentID: "agent"}
 	for _, vector := range precedenceVectors() {
 		t.Run(vector.Name, func(t *testing.T) {
@@ -294,6 +298,7 @@ func TestParseSyncVersion(t *testing.T) {
 }
 
 func TestCacheEvictsInactiveSessionsAndIdlePairs(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.idle-eviction")
 	idleTTL := time.Minute
 	now := time.Now().UTC()
 	cache := NewCache(idleTTL, time.Minute, slog.New(slog.DiscardHandler))

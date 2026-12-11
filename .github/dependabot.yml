@@ -14,6 +14,7 @@ updates:
       - "/mocks/*"
       - "/tools/repolint"
       - "/tools/telemetrylint"
+      - "/tools/livingdoclint"
     schedule:
       interval: "monthly"
       day: "monday"

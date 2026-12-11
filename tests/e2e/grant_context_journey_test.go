@@ -360,10 +360,21 @@ func expectGrantContextDenied(resp *extprocv3.ProcessingResponse, consentURL str
 	Expect(body["error_uri"]).To(Equal(consentURL))
 }
 
+// expectGrantContextDeniedExample is expectGrantContextDenied for a scenario that carries an
+// example. It records the status and the error code as facts.
+func expectGrantContextDeniedExample(resp *extprocv3.ProcessingResponse, consentURL string) {
+	status, body := immediateJSON(resp)
+	Expect(fact("denied_status", status)).To(Equal(uint32(http.StatusForbidden)))
+	Expect(fact("denied_error", body["error"])).To(Equal("access_denied"))
+	Expect(body["error_description"]).To(HavePrefix("delegation denied: "))
+	Expect(body["error_uri"]).To(Equal(consentURL))
+}
+
+// Only a scenario that carries an example calls expectGrantContextUnavailable: it records facts.
 func expectGrantContextUnavailable(resp *extprocv3.ProcessingResponse) {
 	status, body := immediateJSON(resp)
-	Expect(status).To(Equal(uint32(http.StatusServiceUnavailable)))
-	Expect(body).To(Equal(map[string]string{"error": "service_unavailable", "error_description": "grant context unavailable"}))
+	Expect(fact("unavailable_status", status)).To(Equal(uint32(http.StatusServiceUnavailable)))
+	Expect(fact("unavailable_body", body)).To(Equal(map[string]string{"error": "service_unavailable", "error_description": "grant context unavailable"}))
 }
 
 var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func() {
@@ -387,7 +398,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 		})
 
 		// Scenario US3.1 from specs/054-authzen-delegation-pip/spec.md
-		It("resolves concurrently with exchange and gives body policy the documented direct context members", func() {
+		It("resolves concurrently with exchange and gives body policy the documented direct context members", example("delegation-lookup.resolver.body-path"), func() {
 			grant, err := j.broker.Storage.UserGrants().FindByPrincipalAndAgent(context.Background(), j.broker.Principal, j.broker.Agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			headersResp, bodyResp := j.BodyCallWith(authzenRepoResource, map[string]string{
@@ -449,7 +460,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 				headersResp, bodyResp = extprochelpers.SendHeadersAndBody(context.Background(), mismatch.journey.client,
 					mismatch.journey.request(http.MethodPost, false, authzenRepoResource, nil), toolBody)
 				status, responseBody := immediateJSON(headersResp)
-				Expect(status).To(Equal(uint32(http.StatusServiceUnavailable)), mismatch.field)
+				Expect(fact("mismatch_status", status)).To(Equal(uint32(http.StatusServiceUnavailable)), mismatch.field)
 				Expect(responseBody).To(Equal(map[string]string{"error": "service_unavailable", "error_description": "exchange result binding unavailable"}), mismatch.field)
 				Expect(extprochelpers.ExtractMutatedAuthorizationHeader(headersResp)).To(BeEmpty(), mismatch.field)
 				Expect(bodyResp).To(BeNil(), "an exchange %s mismatch must fail before body policy or approval", mismatch.field)
@@ -468,19 +479,19 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 		})
 
 		// Scenario US3.2 from specs/054-authzen-delegation-pip/spec.md
-		It("resolves before header-only policy with the same direct members and exchanges only after allow", func() {
+		It("resolves before header-only policy with the same direct members and exchanges only after allow", example("delegation-lookup.resolver.header-only"), func() {
 			resp := j.HeaderOnly(authzenRepoResource, nil)
 			Expect(extprochelpers.ExtractMutatedAuthorizationHeader(resp)).To(HavePrefix("Bearer "), "header-only policy allowed, then exchange ran")
 			Expect(j.broker.EvaluationCount()).To(Equal(1))
 		})
 
 		// Scenario US3.3 from specs/054-authzen-delegation-pip/spec.md
-		It("returns 403 access_denied with the consent URL before policy", func() {
+		It("returns 403 access_denied with the consent URL before policy", example("delegation-lookup.resolver.denial"), func() {
 			Expect(j.broker.Storage.UserGrants().Delete(context.Background(), j.broker.Grant.ID)).To(Succeed())
 			headersResp, bodyResp := j.BodyCall(authzenRepoResource)
 			Expect(bodyResp).To(BeNil())
-			expectGrantContextDenied(headersResp, j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
-			expectGrantContextDenied(j.HeaderOnly(authzenRepoResource, nil), j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
+			expectGrantContextDeniedExample(headersResp, j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
+			expectGrantContextDeniedExample(j.HeaderOnly(authzenRepoResource, nil), j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
 		})
 
 		// Scenario US4 S6 from specs/055-incremental-service-authorization/spec.md
@@ -529,7 +540,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 			})
 
 			// Scenario US3.8 from specs/054-authzen-delegation-pip/spec.md
-			It("makes the same canonical-ID policy decision across different UUIDs on both paths with permit-derived permission-set inputs", func() {
+			It("makes the same canonical-ID policy decision across different UUIDs on both paths with permit-derived permission-set inputs", example("delegation-lookup.resolver.canonical-policy"), func() {
 				Expect(second.broker.Agent.ID).NotTo(Equal(j.broker.Agent.ID))
 				Expect(second.broker.Repo.ID).NotTo(Equal(j.broker.Repo.ID))
 				Expect(second.broker.Reader.ID).NotTo(Equal(j.broker.Reader.ID))
@@ -542,19 +553,19 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 
 				_, bodyResp := withoutReaderCanonicalID.BodyCall(authzenRepoResource)
 				status, body := immediateJSON(bodyResp)
-				Expect(status).To(Equal(uint32(http.StatusForbidden)), "the policy keys on canonical IDs, not UUIDs")
+				Expect(fact("status_without_canonical_id", status)).To(Equal(uint32(http.StatusForbidden)), "the policy keys on canonical IDs, not UUIDs")
 				Expect(body["error_description"]).To(ContainSubstring("delegation does not cover repo-api"))
 			})
 		})
 
 		// Scenario US3.9 from specs/054-authzen-delegation-pip/spec.md
-		It("denies a header-only request by policy without calling exchange", func() {
+		It("denies a header-only request by policy without calling exchange", example("delegation-lookup.resolver.policy-denies"), func() {
 			resp := j.HeaderOnly(authzenRepoResource, map[string]string{"x-policy-deny": "true"})
 			status, body := immediateJSON(resp)
-			Expect(status).To(Equal(uint32(http.StatusForbidden)))
+			Expect(fact("status", status)).To(Equal(uint32(http.StatusForbidden)))
 			Expect(body["error_description"]).To(ContainSubstring("header requested a policy denial"))
 			Expect(j.broker.EvaluationCount()).To(Equal(1))
-			Expect(j.broker.ExchangeCount()).To(BeZero(), "no exchange after a policy denial")
+			Expect(fact("exchange_count", j.broker.ExchangeCount())).To(BeZero(), "no exchange after a policy denial")
 		})
 	})
 
@@ -566,7 +577,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 		})
 
 		// Scenario US3.4 from specs/054-authzen-delegation-pip/spec.md
-		It("re-resolves after permit freshness lapses and denies a revoked grant despite a cached token", func() {
+		It("re-resolves after permit freshness lapses and denies a revoked grant despite a cached token", example("delegation-lookup.resolver.revocation"), func() {
 			Expect(forwarded(j.BodyCall(authzenRepoResource))).To(BeTrue())
 			evaluationsBeforeRevocation := j.broker.EvaluationCount()
 			j.broker.RevokeGrant()
@@ -576,12 +587,12 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 				return extprochelpers.ExtractImmediateResponseStatus(headersResp)
 			}, 5*time.Second, 200*time.Millisecond).Should(Equal(uint32(http.StatusForbidden)))
 			Expect(bodyResp).To(BeNil())
-			expectGrantContextDenied(headersResp, j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
+			expectGrantContextDeniedExample(headersResp, j.broker.Enduser.BaseURL()+"/agents/"+j.broker.Agent.ID.String())
 			Expect(j.broker.EvaluationCount()).To(BeNumerically(">", evaluationsBeforeRevocation), "the denial comes from a new broker evaluation after the revocation")
 		})
 
 		// Scenario US3.7 from specs/054-authzen-delegation-pip/spec.md
-		It("isolates the cache per subject and resource and honors max_staleness", func() {
+		It("isolates the cache per subject and resource and honors max_staleness", example("delegation-lookup.resolver.cache-isolation"), func() {
 			original := j.broker.SubjectToken
 			var warmedAt, lastPairRequestDone time.Time
 			reusedInsideCap := false
@@ -636,7 +647,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 		})
 
 		// Scenario US3.5 from specs/054-authzen-delegation-pip/spec.md
-		It("re-consults after consent immediately and preserves the body exchange cooldown", func() {
+		It("re-consults after consent immediately and preserves the body exchange cooldown", example("delegation-lookup.resolver.denial-not-cached"), func() {
 			consentURL := j.broker.Enduser.BaseURL() + "/agents/" + j.broker.Agent.ID.String()
 			j.broker.RevokeGrant()
 			expectGrantContextDenied(j.HeaderOnly(authzenRepoResource, nil), consentURL)
@@ -679,7 +690,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 		})
 
 		// Scenario US3.6 from specs/054-authzen-delegation-pip/spec.md
-		It("fails closed when the broker is unavailable after permit expiry", func() {
+		It("fails closed when the broker is unavailable after permit expiry", example("delegation-lookup.resolver.broker-unavailable"), func() {
 			Expect(forwarded(j.BodyCall(authzenRepoResource))).To(BeTrue())
 			j.broker.Enduser.CloseListener()
 			Eventually(func() uint32 {
@@ -701,7 +712,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 		})
 
 		// Scenario US3.10 from specs/054-authzen-delegation-pip/spec.md
-		It("blocks forwarding when exchange fails despite a permitted delegation", func() {
+		It("blocks forwarding when exchange fails despite a permitted delegation", example("delegation-lookup.resolver.exchange-fails"), func() {
 			headersResp, bodyResp := j.BodyCall(authzenRepoResource)
 			Expect(bodyResp).To(BeNil())
 			expectSessionRecovery(j, headersResp)
@@ -732,7 +743,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 			})
 
 			// Scenario US3.11 from specs/054-authzen-delegation-pip/spec.md
-			It("forwards the reauthorized reader token on the first request after permit expiry", func() {
+			It("forwards the reauthorized reader token on the first request after permit expiry", example("delegation-lookup.resolver.narrowed-grant"), func() {
 				for _, variant := range reauthorized {
 					j, headerOnly := variant.journey, variant.headerOnly
 					headers, body := j.bindingCall(headerOnly, "read:repo write:repo", "")
@@ -914,13 +925,13 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 		})
 
 		// Scenario US4.5 from specs/054-authzen-delegation-pip/spec.md
-		It("discovers from the token endpoint origin by default and uses the advertised endpoint", func() {
+		It("discovers from the token endpoint origin by default and uses the advertised endpoint", example("delegation-lookup.rollout.default-target"), func() {
 			Expect(j.env.PolicyDecisionPoint).To(Equal(pdp.server.URL), "the default PDP is the token endpoint origin")
 			Expect(strings.HasSuffix(j.broker.Config.Server.EndUser.PublicURL, "/")).To(BeFalse())
 			Expect(forwarded(j.BodyCall(authzenRepoResource))).To(BeTrue())
 			Expect(j.broker.EvaluationCount()).To(Equal(1))
 			Expect(pdp.advertised.Load()).To(Equal(int32(1)), "evaluation uses the advertised endpoint")
-			Expect(pdp.defaultPath.Load()).To(BeZero(), "evaluation never falls back to the default path")
+			Expect(fact("default_path_evaluations", pdp.defaultPath.Load())).To(BeZero(), "evaluation never falls back to the default path")
 		})
 	})
 })

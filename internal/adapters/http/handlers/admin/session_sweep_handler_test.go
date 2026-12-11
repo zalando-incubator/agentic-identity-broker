@@ -18,6 +18,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -200,6 +201,7 @@ func TestSessionSweepHandlerAuditsServiceReportedEffectiveControls(t *testing.T)
 }
 
 func TestSessionSweepHandlerRequiresOperator(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.sweep.no-operator")
 	fake := &fakeSessionSweeper{sweep: func(_ context.Context, _ oauth2session.SweepRequest) (oauth2session.SweepResult, error) {
 		t.Fatal("unauthenticated request reached session sweep")
 		return oauth2session.SweepResult{}, nil
@@ -208,13 +210,14 @@ func TestSessionSweepHandlerRequiresOperator(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.Sweep(w, sweepRequest(`{"lookahead_duration":"PT5M"}`, ""))
 
-	require.Equal(t, http.StatusInternalServerError, w.Code)
+	require.Equal(t, http.StatusInternalServerError, evidence.Fact(t, "status", w.Code))
 	assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
-	assert.JSONEq(t, `{"error":"server_misconfiguration","message":"operator principal required for session sweep"}`, w.Body.String())
+	assert.JSONEq(t, `{"error":"server_misconfiguration","message":"operator principal required for session sweep"}`, evidence.Fact(t, "body", w.Body.String()))
 	assert.Empty(t, fake.calls)
 }
 
 func TestSessionSweepHandlerRejectsInvalidPayloads(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.sweep.invalid-request")
 	tests := []struct {
 		name, body, message string
 	}{
@@ -245,11 +248,11 @@ func TestSessionSweepHandlerRejectsInvalidPayloads(t *testing.T) {
 			w := httptest.NewRecorder()
 			NewSessionSweepHandler(fake, sweepTestLogger(&logs)).Sweep(w, sweepRequest(tt.body, "operator@example.test"))
 
-			require.Equal(t, http.StatusBadRequest, w.Code)
+			require.Equal(t, http.StatusBadRequest, evidence.Fact(t, "status", w.Code))
 			assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
 			var body ErrorResponse
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-			assert.Equal(t, "invalid request body", body.Error)
+			assert.Equal(t, "invalid request body", evidence.Fact(t, "error", body.Error))
 			if tt.message != "" {
 				assert.Contains(t, body.Message, tt.message)
 			}

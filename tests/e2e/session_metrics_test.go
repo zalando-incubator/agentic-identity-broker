@@ -243,7 +243,7 @@ var _ = Describe("Session Metrics", func() {
 
 		Describe("User Story 2: session health per service", func() {
 			// US2-S1 from specs/053-session-auto-refresh/spec.md
-			It("reports one value per service and series that sums to the stored sessions", func() {
+			It("reports one value per service and series that sums to the stored sessions", example("third-party-sessions.metrics.health-per-service"), func() {
 				seed(fixtures.HealthJourneySessions(time.Now(), calendar, tickets)...)
 				boot()
 				counts, _ := sessionHealthCounts(reader)
@@ -305,7 +305,7 @@ var _ = Describe("Session Metrics", func() {
 			})
 
 			// US2-S9 from specs/053-session-auto-refresh/spec.md
-			It("exports only service_id, expiry, and refreshable attributes", func() {
+			It("exports only service_id, expiry, and refreshable attributes", example("observability-and-audit.metrics.session-health-attributes"), func() {
 				seed(fixtures.HealthJourneySessions(time.Now(), calendar, tickets)...)
 				boot()
 				_, attributes := sessionHealthCounts(reader)
@@ -315,14 +315,14 @@ var _ = Describe("Session Metrics", func() {
 					for _, kv := range set.ToSlice() {
 						keys = append(keys, string(kv.Key))
 					}
-					Expect(keys).To(ConsistOf("service_id", "expiry", "refreshable"))
+					Expect(fact("attribute_keys", keys)).To(ConsistOf("service_id", "expiry", "refreshable"))
 				}
 			})
 		})
 
 		Describe("User Story 3: sweep runs in metrics", func() {
 			// US3-S1 from specs/053-session-auto-refresh/spec.md
-			It("records a completed run with its dry_run value in the duration histogram", func() {
+			It("records a completed run with its dry_run value in the duration histogram", example("third-party-sessions.metrics.sweep-runs"), func() {
 				due := fixtures.GitHubSessionForPrincipal(fixtures.DefaultPrincipal().String())
 				soon := time.Now().Add(2 * time.Minute)
 				due.AccessTokenExpiresAt = &soon
@@ -330,11 +330,11 @@ var _ = Describe("Session Metrics", func() {
 				boot()
 				Expect(sweepStatus(admin, fixtures.AdminPrincipal().String(), `{"lookahead_duration":"PT10M"}`)).To(Equal(http.StatusOK))
 				Expect(sweepStatus(admin, fixtures.AdminPrincipal().String(), `{"lookahead_duration":"PT10M","dry_run":true}`)).To(Equal(http.StatusOK))
-				Expect(sweepDurationCounts(reader)).To(Equal(map[string]uint64{"completed/false": 1, "completed/true": 1}))
+				Expect(fact("sweep_runs", sweepDurationCounts(reader))).To(Equal(map[string]uint64{"completed/false": 1, "completed/true": 1}))
 			})
 
 			// US3-S3 from specs/053-session-auto-refresh/spec.md
-			It("increments the skipped counter for already-refreshed or deleted candidates", func() {
+			It("increments the skipped counter for already-refreshed or deleted candidates", example("third-party-sessions.sweep.skipped"), func() {
 				now := time.Now()
 				principals := []string{fixtures.DefaultPrincipal().String(), fixtures.AnotherPrincipal().String(), fixtures.AdminPrincipal().String()}
 				for i, principal := range principals {
@@ -379,14 +379,14 @@ var _ = Describe("Session Metrics", func() {
 				Expect(result.err).NotTo(HaveOccurred())
 				Expect(result.status).To(Equal(http.StatusOK))
 				Expect(result.body).To(HaveKeyWithValue("refreshed", BeNumerically("==", 1)))
-				Expect(result.body).To(HaveKeyWithValue("skipped", BeNumerically("==", 2)))
-				Expect(sweepSkippedTotal(reader)).To(Equal(int64(2)))
+				Expect(fact("sweep_answer", result.body)).To(HaveKeyWithValue("skipped", BeNumerically("==", 2)))
+				Expect(fact("skipped_counter", sweepSkippedTotal(reader))).To(Equal(int64(2)))
 			})
 		})
 
 		Describe("User Story 4: refresh outcomes per service", func() {
 			// US4-S1 from specs/053-session-auto-refresh/spec.md
-			It("counts sweep refreshes and failures under their service and failure detail", func() {
+			It("counts sweep refreshes and failures under their service and failure detail", example("observability-and-audit.metrics.refresh-outcomes"), example("third-party-sessions.metrics.refresh-outcomes"), func() {
 				now := time.Now()
 				due := fixtures.GitHubSessionForPrincipal(fixtures.DefaultPrincipal().String())
 				soon := now.Add(2 * time.Minute)
@@ -394,8 +394,8 @@ var _ = Describe("Session Metrics", func() {
 				seed(due, fixtures.ExpiredWithoutRefreshSession("norefresh@example.com", tickets, now))
 				boot()
 				Expect(sweepStatus(admin, fixtures.AdminPrincipal().String(), `{"lookahead_duration":"PT10M"}`)).To(Equal(http.StatusOK))
-				Expect(refreshCounts(reader, "oauth2session.sweep.refreshed")).To(Equal(map[string]int64{calendar.String() + "/": 1}))
-				Expect(refreshCounts(reader, "oauth2session.sweep.failed")).To(Equal(map[string]int64{tickets.String() + "/access_token_expired": 1}))
+				Expect(fact("sweep_refreshed", refreshCounts(reader, "oauth2session.sweep.refreshed"))).To(Equal(map[string]int64{calendar.String() + "/": 1}))
+				Expect(fact("sweep_failed", refreshCounts(reader, "oauth2session.sweep.failed"))).To(Equal(map[string]int64{tickets.String() + "/access_token_expired": 1}))
 			})
 
 			// US4-S3 from specs/053-session-auto-refresh/spec.md
@@ -451,7 +451,7 @@ var _ = Describe("Session Metrics", func() {
 				})
 
 				// US4-S2 from specs/053-session-auto-refresh/spec.md
-				It("counts the background refresh under its service and the failure with its detail", func() {
+				It("counts the background refresh under its service and the failure with its detail", example("third-party-sessions.metrics.background-refresh"), func() {
 					body := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)
 					Expect(body).To(HaveKey("access_token"))
 					Eventually(func() map[string]int64 { return refreshCounts(reader, "oauth2session.proactive_refresh.failed") }).
@@ -510,7 +510,7 @@ var _ = Describe("Session Metrics", func() {
 		})
 
 		// US2-S7 from specs/053-session-auto-refresh/spec.md
-		It("reports no points and logs a warning when the query fails, then recovers", func() {
+		It("reports no points and logs a warning when the query fails, then recovers", example("observability-and-audit.metrics.health-query-failure"), func() {
 			seed(fixtures.HealthJourneySessions(time.Now(), calendar, tickets)...)
 			boot()
 			unlock := lockSessions()
@@ -525,7 +525,7 @@ var _ = Describe("Session Metrics", func() {
 		})
 
 		// US2-S8 from specs/053-session-auto-refresh/spec.md
-		It("issues no health query when health metrics are disabled", func() {
+		It("issues no health query when health metrics are disabled", example("observability-and-audit.metrics.health-disabled"), func() {
 			config.TokenRefresh.HealthMetrics.Enabled = false
 			seed(fixtures.HealthJourneySessions(time.Now(), calendar, tickets)...)
 			boot()
@@ -549,7 +549,7 @@ var _ = Describe("Session Metrics", func() {
 		})
 
 		// US3-S2 from specs/053-session-auto-refresh/spec.md
-		It("records rejected, aborted, and canceled runs under their outcome and no completed run", func() {
+		It("records rejected, aborted, and canceled runs under their outcome and no completed run", example("third-party-sessions.metrics.sweep-outcomes"), func() {
 			due := fixtures.GitHubSessionForPrincipal(fixtures.DefaultPrincipal().String())
 			soon := time.Now().Add(2 * time.Minute)
 			due.AccessTokenExpiresAt = &soon

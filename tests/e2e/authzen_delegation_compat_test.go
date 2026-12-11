@@ -27,7 +27,7 @@ var _ = Describe("Token exchange compatibility during the AuthZEN deprecation wi
 	})
 
 	// Scenario US4.6 from specs/054-authzen-delegation-pip/spec.md
-	It("keeps principal, agent_id, and deprecated granted_permission_sets on exchange", func() {
+	It("keeps principal, agent_id, and deprecated granted_permission_sets on exchange", example("delegation-lookup.rollout.exchange-fields"), func() {
 		status, body := f.Exchange(authzenRepoResource)
 
 		Expect(status).To(Equal(http.StatusOK))
@@ -40,7 +40,7 @@ var _ = Describe("Token exchange compatibility during the AuthZEN deprecation wi
 
 		document := enduserOpenAPI()
 		properties := document["components"].(map[string]any)["schemas"].(map[string]any)["TokenExchangeResponse"].(map[string]any)["properties"].(map[string]any)
-		Expect(properties["granted_permission_sets"]).To(HaveKeyWithValue("deprecated", true))
+		Expect(fact("granted_permission_sets_schema", properties["granted_permission_sets"])).To(HaveKeyWithValue("deprecated", true))
 		Expect(properties["principal"]).NotTo(HaveKey("deprecated"))
 		Expect(properties["agent_id"]).NotTo(HaveKey("deprecated"))
 	})

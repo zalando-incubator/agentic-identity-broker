@@ -161,7 +161,7 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 	})
 
 	// Scenario 2: Mandatory permission set card (locked, pre-selected, no checkbox)
-	It("should display mandatory permission set card as locked and pre-selected", func() {
+	It("should display mandatory permission set card as locked and pre-selected", example("consent-and-delegation.screen.mandatory-locked"), func() {
 		err := consentPage.NavigateToAgent(ctx, testAgentID)
 		Expect(err).NotTo(HaveOccurred(), "Failed to navigate to consent page")
 
@@ -235,7 +235,7 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 	})
 
 	// Scenario 5: Dynamic service connections update when optional PS toggled on/off
-	It("should update service connections section when optional PS is toggled", func() {
+	It("should update service connections section when optional PS is toggled", example("consent-and-delegation.screen.optional-adds-providers"), func() {
 		err := consentPage.NavigateToAgent(ctx, testAgentID)
 		Expect(err).NotTo(HaveOccurred(), "Failed to navigate to consent page")
 
@@ -314,7 +314,7 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 	})
 
 	// Scenario 7: Approve button disabled until all displayed services connected
-	It("should disable approve button when mandatory services are not connected", func() {
+	It("should disable approve button when mandatory services are not connected", example("consent-and-delegation.screen.approve-disabled"), func() {
 		err := consentPage.NavigateToAgent(ctx, testAgentID)
 		Expect(err).NotTo(HaveOccurred(), "Failed to navigate to consent page")
 
@@ -350,7 +350,7 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 	})
 
 	// Scenario 8: Save action enabled when all services connected
-	It("should enable Save when all mandatory services are connected", func() {
+	It("should enable Save when all mandatory services are connected", example("consent-and-delegation.screen.existing-grant"), func() {
 		principal := fixtures.DefaultPrincipal().String()
 
 		// Create user session for GitHub (the mandatory service)
@@ -732,7 +732,7 @@ var _ = Describe("Permission Sets - Mixed Service Requirements", func() {
 		GetLogger().Info("Test passed: Mixed SR types correctly displayed within PS card")
 	})
 
-	It("should show per-service toggles for optional SR services within mandatory PS", func() {
+	It("should show per-service toggles for optional SR services within mandatory PS", example("consent-and-delegation.screen.provider-switch"), func() {
 		err := consentPage.NavigateToAgent(ctx, testAgentID)
 		Expect(err).NotTo(HaveOccurred(), "Failed to navigate to consent page")
 
@@ -888,7 +888,7 @@ var _ = Describe("Permission Sets - ServiceScope requirement_type overrides opti
 		Expect(consentPage.TakeScreenshot(ctx, "consent_service_scope_req_type_ps_deselected")).NotTo(HaveOccurred())
 	})
 
-	It("should lock Google Workspace as required inside PS card when optional PS is selected", func() {
+	It("should lock Google Workspace as required inside PS card when optional PS is selected", example("consent-and-delegation.screen.provider-locked-by-set"), func() {
 		err := consentPage.NavigateToAgent(ctx, testAgentID)
 		Expect(err).NotTo(HaveOccurred(), "Failed to navigate to consent page")
 

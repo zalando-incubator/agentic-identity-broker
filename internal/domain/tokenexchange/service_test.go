@@ -32,6 +32,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // testCapabilities defines the capabilities of every fixture permission set in this package,
@@ -1112,6 +1113,7 @@ func TestResolveEffectiveScopes_SRCeiling(t *testing.T) {
 }
 
 func TestResolveEffectiveScopes_RequireAllScopes(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.scope.no-limit")
 	t.Parallel()
 
 	svcA := id.NewServiceID()
@@ -1194,6 +1196,7 @@ func TestResolveEffectiveScopes_PerServiceInclusion(t *testing.T) {
 
 // TestResolveEffectiveScopes_MultiPSCrossScopeCeiling tests scope union with SR ceiling across multiple PSets
 func TestResolveEffectiveScopes_MultiPSCrossScopeCeiling(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.scope.union-within-requirement")
 	t.Parallel()
 
 	svcA := id.NewServiceID()
@@ -1294,6 +1297,7 @@ func TestResolveEffectiveScopes_NonSRServiceExcluded(t *testing.T) {
 }
 
 func TestResolveEffectiveScopes_EmptySRCeiling_UsesPS(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.scope.no-limit")
 	t.Parallel()
 
 	// Agent with no service requirements — srCeiling will be empty.
@@ -2444,6 +2448,7 @@ func TestExchange_FinalizesSecurityContextWithoutDuplicatingCallingPeer(t *testi
 // privileged-client policy DENIES the exchange, the request SecurityContext must still be
 // finalized so downstream audit logging retains actor + calling_peer on this failure path.
 func TestExchange_FinalizesSecurityContextWhenAuthorizationDenied(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.policy.denied")
 	t.Parallel()
 
 	privateKey, keySet := generateTestRSAKeySet(t)
@@ -2493,7 +2498,7 @@ func TestExchange_FinalizesSecurityContextWhenAuthorizationDenied(t *testing.T) 
 	assert.Nil(t, resp)
 	tokenErr, ok := err.(*TokenExchangeError)
 	require.True(t, ok, "error must be *TokenExchangeError, got %T: %v", err, err)
-	assert.Equal(t, "access_denied", tokenErr.Code(),
+	assert.Equal(t, "access_denied", evidence.Fact(t, "error", tokenErr.Code()),
 		"CEL privileged-client denial must surface as access_denied")
 
 	sc, ok := holder.Finalized()
@@ -2541,6 +2546,9 @@ func TestExchange_AuthorizationContext(t *testing.T) {
 		}, wantDetail: DetailSessionScopeInsufficient, wantCode: "invalid_grant", wantStatus: http.StatusBadRequest, wantGrant: true, wantSessionCalls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.wantDetail == DetailSessionScopeInsufficient {
+				evidence.ForTest(t, "token-exchange.scope.session-insufficient")
+			}
 			t.Parallel()
 			future := time.Now().Add(time.Hour)
 			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
@@ -2584,8 +2592,8 @@ func TestExchange_AuthorizationContext(t *testing.T) {
 				var tokenErr *TokenExchangeError
 				require.ErrorAs(t, err, &tokenErr)
 				assert.Equal(t, tc.wantDetail, tokenErr.Diagnostic().Detail())
-				assert.Equal(t, tc.wantCode, tokenErr.Code())
-				assert.Equal(t, tc.wantStatus, tokenErr.HTTPStatus())
+				assert.Equal(t, tc.wantCode, evidence.Fact(t, "error", tokenErr.Code()))
+				assert.Equal(t, tc.wantStatus, evidence.Fact(t, "status", tokenErr.HTTPStatus()))
 				assert.Equal(t, ServiceRef{ID: fixture.serviceID}, tokenErr.Service())
 				if tc.wantCode == "invalid_grant" {
 					assert.Equal(t, "https://broker.example.com/api/third-party/"+fixture.serviceID.String()+"/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2F"+fixture.serviceID.String(), tokenErr.ErrorURI())

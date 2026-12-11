@@ -31,6 +31,7 @@ import (
 
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/server"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // eventuallyTimeout is the extra buffer added to resetTimeout when waiting for
@@ -91,6 +92,7 @@ func TestCircuitBreaker_OpensAfterMaxFailures(t *testing.T) {
 
 // Open circuit rejects calls immediately without hitting the backend.
 func TestCircuitBreaker_OpenCircuit_RejectsImmediately(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.circuit-breaker.opens")
 	var backendCalls int64
 
 	exchServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -123,7 +125,7 @@ func TestCircuitBreaker_OpenCircuit_RejectsImmediately(t *testing.T) {
 		require.ErrorIs(t, err, server.ErrCircuitOpen)
 	}
 
-	assert.Equal(t, callsAfterTrip, atomic.LoadInt64(&backendCalls),
+	assert.Equal(t, evidence.Fact(t, "broker_calls_when_opened", callsAfterTrip), evidence.Fact(t, "broker_calls_after_open", atomic.LoadInt64(&backendCalls)),
 		"no backend calls should be made while circuit is open")
 }
 
@@ -133,6 +135,7 @@ func TestCircuitBreaker_OpenCircuit_RejectsImmediately(t *testing.T) {
 
 // After reset_timeout, a successful probe closes the circuit.
 func TestCircuitBreaker_HalfOpen_SuccessfulProbe_ClosesCircuit(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.circuit-breaker.recovers")
 	mocks := newMockServers()
 	defer mocks.Close()
 
@@ -189,6 +192,7 @@ func TestCircuitBreaker_HalfOpen_SuccessfulProbe_ClosesCircuit(t *testing.T) {
 
 // After reset_timeout, a failed probe re-opens the circuit.
 func TestCircuitBreaker_HalfOpen_FailedProbe_ReopensCircuit(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.circuit-breaker.probe-fails")
 	mocks := newMockServers()
 	defer mocks.Close()
 
@@ -235,6 +239,7 @@ func TestCircuitBreaker_HalfOpen_FailedProbe_ReopensCircuit(t *testing.T) {
 
 // Cached tokens are returned even when the circuit is open.
 func TestCircuitBreaker_CacheHit_BypassesCircuitBreaker(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.circuit-breaker.cached-token-served")
 	mocks := newMockServers()
 	defer mocks.Close()
 
@@ -390,6 +395,7 @@ func TestCircuitBreaker_ConcurrentAccess_RaceFree(t *testing.T) {
 
 // ErrCircuitOpen from exchanger → 503 ImmediateResponse with appropriate body.
 func TestServer_Process_CircuitOpen_Returns503(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.circuit-breaker.response")
 	exchanger := &mockExchanger{
 		exchangeFunc: func(_ context.Context, _, _ string) (server.ExchangeResult, error) {
 			return server.ExchangeResult{}, server.ErrCircuitOpen
@@ -404,11 +410,11 @@ func TestServer_Process_CircuitOpen_Returns503(t *testing.T) {
 	immResp, ok := resp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	require.True(t, ok, "circuit open must produce an ImmediateResponse")
 	assert.Equal(t, int32(httpv3.StatusCode_ServiceUnavailable),
-		int32(immResp.ImmediateResponse.Status.Code),
+		evidence.Fact(t, "status", int32(immResp.ImmediateResponse.Status.Code)),
 		"circuit open must return HTTP 503")
-	assert.Equal(t, `{"error":"service_unavailable","error_description":"circuit breaker is open"}`, string(immResp.ImmediateResponse.Body))
+	assert.Equal(t, `{"error":"service_unavailable","error_description":"circuit breaker is open"}`, evidence.Fact(t, "body", string(immResp.ImmediateResponse.Body)))
 	assert.Equal(t, "application/json", headerMutationValue(immResp.ImmediateResponse.Headers, "content-type"))
-	assert.Empty(t, headerMutationValue(immResp.ImmediateResponse.Headers, "authorization"), "open circuit must not mutate authorization")
+	assert.Empty(t, evidence.Fact(t, "authorization_header", headerMutationValue(immResp.ImmediateResponse.Headers, "authorization")), "open circuit must not mutate authorization")
 	assert.Empty(t, headerMutationValue(immResp.ImmediateResponse.Headers, "www-authenticate"))
 }
 
@@ -419,6 +425,7 @@ func TestServer_Process_CircuitOpen_Returns503(t *testing.T) {
 // 4xx broker errors (e.g., invalid subject token → 400/401) are client errors and must
 // NOT count towards the circuit breaker failure threshold. Only 5xx server errors trip it.
 func TestCircuitBreaker_4xxErrors_DoNotTripCircuit(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.circuit-breaker.client-errors-ignored")
 	mocks := newMockServers()
 	defer mocks.Close()
 
@@ -562,6 +569,7 @@ func TestIsServerError(t *testing.T) {
 // When circuit_breaker.enabled is false, exchanges bypass the circuit breaker.
 // Backend failures never trigger ErrCircuitOpen.
 func TestCircuitBreaker_Disabled_NeverTrips(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.circuit-breaker.disabled")
 	mocks := newMockServers()
 	defer mocks.Close()
 

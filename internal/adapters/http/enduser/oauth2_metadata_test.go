@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -57,6 +58,7 @@ func TestOAuth2MetadataHandler_ServeHTTP_SuccessfulMetadata(t *testing.T) {
 }
 
 func TestMetadataEndpoints_SeparateOAuthIssuerAndAuthZENPDP(t *testing.T) {
+	evidence.ForTest(t, "delegation-lookup.discovery.separate-issuer")
 	const publicURL = "http://aib.localhost:3000"
 	const issuer = "http://localhost:3000"
 	svc := oauth2.NewAuthorizationService(

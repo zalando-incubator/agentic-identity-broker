@@ -58,6 +58,7 @@ modules=(
     mocks/upstream-oauth2-server
     tools/repolint
     tools/telemetrylint
+    tools/livingdoclint
 )
 
 # govulncheck has no ignore file. Each entry names a module, a called advisory it may
@@ -128,6 +129,7 @@ lockfiles=(
     mocks/upstream-oauth2-server/go.mod
     tools/repolint/go.mod
     tools/telemetrylint/go.mod
+    tools/livingdoclint/go.mod
     web/package-lock.json
     assets/docusaurus/package-lock.json
     tools/wireloom/package-lock.json

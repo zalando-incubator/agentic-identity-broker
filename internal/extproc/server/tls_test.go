@@ -25,6 +25,7 @@ import (
 
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/server"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // ---------------------------------------------------------------------------
@@ -73,6 +74,7 @@ func TestTokenExchanger_TLS_ExchangeTimeout_SetOnHTTPClient(t *testing.T) {
 
 // Spec: FR-019 — InsecureSkipVerify allows connecting to servers with self-signed certs
 func TestTokenExchanger_TLS_InsecureSkipVerify_ConnectsToSelfSignedServer(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.tls.insecure-skip-verify")
 	// Create HTTPS test servers (self-signed cert — would fail normal TLS verification)
 	tlsClientCredsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -134,6 +136,7 @@ func TestTokenExchanger_TLS_InsecureSkipVerify_ConnectsToSelfSignedServer(t *tes
 
 // Spec: FR-019 — Without InsecureSkipVerify, self-signed cert causes connection failure
 func TestTokenExchanger_TLS_NoInsecureSkipVerify_SelfSignedFails(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.tls.untrusted-certificate")
 	// TLS server with self-signed cert — normal TLS verification MUST reject this
 	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -180,6 +183,7 @@ func TestTokenExchanger_TLS_NoInsecureSkipVerify_SelfSignedFails(t *testing.T) {
 
 // Spec: FR-019 — CaBundlePath loads a custom CA certificate
 func TestTokenExchanger_TLS_CaBundlePath_AllowsCustomCA(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.tls.ca-bundle")
 	// Create HTTPS test server
 	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -300,6 +304,7 @@ func TestTokenExchanger_TLS_CaBundlePath_WrongCA_Fails(t *testing.T) {
 
 // Spec: FR-019 — CaBundlePath pointing to nonexistent file returns error at startup
 func TestTokenExchanger_TLS_CaBundlePath_NonexistentFile_FailsFast(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.tls.missing-ca-bundle")
 	mocks := newMockServers()
 	defer mocks.Close()
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -93,6 +94,7 @@ func validTestConfig() *ports.Config {
 }
 
 func TestValidateLogLevel(t *testing.T) {
+	evidence.ForTest(t, "configuration.log.level")
 	tests := []struct {
 		name    string
 		level   ports.LogLevel
@@ -110,14 +112,31 @@ func TestValidateLogLevel(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := validateLogLevel(tt.level)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("validateLogLevel() error = %v, wantErr %v", err, tt.wantErr)
+			rejected := err != nil
+			switch tt.name {
+			case "valid debug":
+				assert.Equal(t, tt.wantErr, evidence.Fact(t, "debug_rejected", rejected))
+			case "valid info":
+				assert.Equal(t, tt.wantErr, evidence.Fact(t, "info_rejected", rejected))
+			case "valid warn":
+				assert.Equal(t, tt.wantErr, evidence.Fact(t, "warn_rejected", rejected))
+			case "valid error":
+				assert.Equal(t, tt.wantErr, evidence.Fact(t, "error_rejected", rejected))
+			case "invalid verbose":
+				assert.Equal(t, tt.wantErr, evidence.Fact(t, "verbose_rejected", rejected))
+			case "invalid empty":
+				assert.Equal(t, tt.wantErr, evidence.Fact(t, "empty_rejected", rejected))
+			case "invalid trace":
+				assert.Equal(t, tt.wantErr, evidence.Fact(t, "trace_rejected", rejected))
+			default:
+				assert.Equal(t, tt.wantErr, rejected)
 			}
 		})
 	}
 }
 
 func TestValidateLogFormat(t *testing.T) {
+	evidence.ForTest(t, "configuration.log.format")
 	tests := []struct {
 		name    string
 		format  ports.LogFormat
@@ -132,8 +151,16 @@ func TestValidateLogFormat(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := validateLogFormat(tt.format)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("validateLogFormat() error = %v, wantErr %v", err, tt.wantErr)
+			rejected := err != nil
+			switch tt.name {
+			case "valid text":
+				assert.Equal(t, tt.wantErr, evidence.Fact(t, "text_rejected", rejected))
+			case "valid json":
+				assert.Equal(t, tt.wantErr, evidence.Fact(t, "json_rejected", rejected))
+			case "invalid xml":
+				assert.Equal(t, tt.wantErr, evidence.Fact(t, "xml_rejected", rejected))
+			default:
+				assert.Equal(t, tt.wantErr, rejected)
 			}
 		})
 	}
@@ -578,6 +605,7 @@ func TestValidate_WithJWTConfig(t *testing.T) {
 }
 
 func TestValidateTelemetryConfig(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.telemetry.invalid-configuration")
 	// valid base config used as the starting point for each test case;
 	// only the field under test is changed so that exactly one rule fires at a time.
 	validEnabled := func() ports.TelemetryConfig {

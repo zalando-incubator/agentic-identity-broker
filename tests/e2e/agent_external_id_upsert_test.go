@@ -127,7 +127,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 
 	Context("US1: reconcile an agent in one retry-safe call", func() {
 		// Scenario US1.1 from specs/055-agent-external-id-upsert/spec.md
-		It("should create the agent with 201 and a UUID Location when no agent holds the external ID", func() {
+		It("should create the agent with 201 and a UUID Location when no agent holds the external ID", example("agent-registration.reconcile.create"), func() {
 			resp, err := helpers.ReconcileAgent(server, principal, selector, definition, "")
 			Expect(err).To(Succeed())
 			body := readObject(resp, http.StatusCreated)
@@ -142,7 +142,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US1.2 from specs/055-agent-external-id-upsert/spec.md
-		It("should return 200 with an unchanged representation and timestamps on replay", func() {
+		It("should return 200 with an unchanged representation and timestamps on replay", example("agent-registration.reconcile.replay"), func() {
 			withExternalIDBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 				definition["client_uris"] = []string{"https://agent.example/z.json", "https://agent.example/a.json"}
 				resp, err := helpers.ReconcileAgent(s, principal, selector, definition, "")
@@ -170,7 +170,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US1.3 from specs/055-agent-external-id-upsert/spec.md
-		It("should update the same agent and preserve its identity and creation time when the definition changes", func() {
+		It("should update the same agent and preserve its identity and creation time when the definition changes", example("agent-registration.reconcile.update"), func() {
 			withExternalIDBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 				definition["display_name"] = "Research Assistant"
 				delete(definition, "client_uris")
@@ -219,7 +219,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US1.4 from specs/055-agent-external-id-upsert/spec.md
-		It("should create exactly one agent when two PostgreSQL brokers race on the first call", func() {
+		It("should create exactly one agent when two PostgreSQL brokers race on the first call", example("agent-registration.reconcile.concurrent-first-call"), func() {
 			withExternalIDPostgresBrokers(func(first, second *bootstrap.TestServer, st *storageadapter.Adapter) {
 				for _, calls := range []int{2, 10} {
 					key := id.ExternalID(id.NewAgentID().String())
@@ -299,7 +299,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			})
 
 			// Scenario US1.5 from specs/055-agent-external-id-upsert/spec.md
-			It("should preserve identities and clear metadata and collections when optional fields are omitted", func() {
+			It("should preserve identities and clear metadata and collections when optional fields are omitted", example("agent-registration.reconcile.full-replacement"), func() {
 				before := selected.Copy()
 				body := put(definition, http.StatusOK)
 				actual := stored(selected.ID)
@@ -373,7 +373,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US2.1 from specs/055-agent-external-id-upsert/spec.md
-		It("should reject POST with an external ID held by another agent", func() {
+		It("should reject POST with an external ID held by another agent", example("agent-registration.external-id.unique"), func() {
 			before := stored(selected.ID)
 			definition["external_id"] = selector
 			body := write(http.MethodPost, "/api/agents", definition, http.StatusConflict)
@@ -384,7 +384,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US2.2 from specs/055-agent-external-id-upsert/spec.md
-		It("should reject an ID-addressed update to another agent's external ID", func() {
+		It("should reject an ID-addressed update to another agent's external ID", example("agent-registration.external-id.unique-on-update"), func() {
 			beforeSelected, beforeOther := stored(selected.ID), stored(other.ID)
 			definition["external_id"] = selector
 			for _, address := range []string{other.ID.String(), *other.CanonicalID} {
@@ -397,7 +397,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US2.3 from specs/055-agent-external-id-upsert/spec.md
-		It("should allow an agent to keep its own external ID on update", func() {
+		It("should allow an agent to keep its own external ID on update", example("agent-registration.by-uuid.update"), func() {
 			definition["external_id"] = selector
 			definition["display_name"] = "Research Assistant v2"
 			body := write(http.MethodPut, "/api/agents/"+selected.ID.String(), definition, http.StatusOK)
@@ -425,7 +425,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US2.5 from specs/055-agent-external-id-upsert/spec.md
-		It("should reject a body external ID that differs from, empties, or nulls the selector", func() {
+		It("should reject a body external ID that differs from, empties, or nulls the selector", example("agent-registration.reconcile.selector-mismatch"), func() {
 			beforeSelected, beforeOther := stored(selected.ID), stored(other.ID)
 			for _, bodyID := range []any{*other.ExternalID, "", nil} {
 				definition["external_id"] = bodyID
@@ -458,7 +458,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US2.7 from specs/055-agent-external-id-upsert/spec.md
-		It("should return 409 for canonical and client ID conflicts on both branches", func() {
+		It("should return 409 for canonical and client ID conflicts on both branches", example("resource-identifiers.assign.unique"), func() {
 			clientID := id.ClientID("analyst-upstream")
 			other.ClientID = &clientID
 			Expect(store.Agents().Update(ctx, other)).To(Succeed())
@@ -524,7 +524,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US2.8 from specs/055-agent-external-id-upsert/spec.md
-		It("should allow many agents without an external ID and reject the empty string", func() {
+		It("should allow many agents without an external ID and reject the empty string", example("agent-registration.by-uuid.create"), func() {
 			before := stored(selected.ID)
 			for i := 0; i < 3; i++ {
 				delete(definition, "external_id")
@@ -633,7 +633,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			Expect(dirty).To(BeTrue())
 		}
 		// Scenario US3.1 from specs/055-agent-external-id-upsert/spec.md
-		It("should block the migration on duplicates and report the value and agent IDs", func() {
+		It("should block the migration on duplicates and report the value and agent IDs", example("storage-and-encryption.migrations.external-id-blocked"), example("agent-registration.upgrade.blocked-on-duplicates"), func() {
 			setID(legacy[0], string(selector))
 			setID(legacy[1], string(selector))
 			expectBlocked(legacy[0], legacy[1])
@@ -642,14 +642,14 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			Expect(readObject(resp, http.StatusOK)["external_id"]).To(Equal(string(selector)))
 		})
 		// Scenario US3.2 from specs/055-agent-external-id-upsert/spec.md
-		It("should block the migration on empty values and report both categories", func() {
+		It("should block the migration on empty values and report both categories", example("storage-and-encryption.migrations.external-id-empty"), example("agent-registration.upgrade.blocked-on-empty"), func() {
 			setID(legacy[0], string(selector))
 			setID(legacy[1], string(selector))
 			setID(legacy[2], "")
 			expectBlocked(legacy...)
 		})
 		// Scenario US3.3 from specs/055-agent-external-id-upsert/spec.md
-		It("should succeed after deliberate remediation and then enforce uniqueness", func() {
+		It("should succeed after deliberate remediation and then enforce uniqueness", example("storage-and-encryption.migrations.external-id-remediated"), example("agent-registration.upgrade.remediated"), func() {
 			setID(legacy[0], string(selector))
 			setID(legacy[1], string(selector))
 			setID(legacy[2], "")
@@ -683,7 +683,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			Expect(snapshot()).To(Equal(before))
 		})
 		// Scenario US3.4 from specs/055-agent-external-id-upsert/spec.md
-		It("should preserve agents and relationships across rollback and reapply", func() {
+		It("should preserve agents and relationships across rollback and reapply", example("storage-and-encryption.migrations.external-id-rollback"), example("agent-registration.upgrade.rollback"), func() {
 			setID(legacy[2], nil)
 			before := snapshot()
 			for _, file := range []string{"057_user_grant_capabilities.down.sql", "056_permission_set_capabilities.down.sql", "055_capability_catalogue.down.sql"} {
@@ -722,7 +722,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		BeforeEach(seedSelected)
 
 		// Scenario US4.1 from specs/055-agent-external-id-upsert/spec.md
-		It("should return an empty or one-element array for a valid filter", func() {
+		It("should return an empty or one-element array for a valid filter", example("agent-registration.external-id.lookup"), func() {
 			before := stored(selected.ID)
 			Expect(readList(filterPath(selector))).To(ConsistOf(HaveKeyWithValue("id", selected.ID.String())))
 			for _, value := range []id.ExternalID{"urn:example:missing", id.ExternalID(strings.ToUpper(string(selector))), id.ExternalID(" " + string(selector)), id.ExternalID(selected.ID.String()), id.ExternalID(*selected.CanonicalID)} {
@@ -732,7 +732,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		})
 
 		// Scenario US4.2 from specs/055-agent-external-id-upsert/spec.md
-		It("should keep the empty-filter 400 and the unfiltered list", func() {
+		It("should keep the empty-filter 400 and the unfiltered list", example("agent-registration.by-uuid.list"), func() {
 			resp, err := server.AuthenticatedGET("/api/agents?external_id=", principal)
 			Expect(err).To(Succeed())
 			Expect(readObject(resp, http.StatusBadRequest)).To(HaveKeyWithValue("error", "invalid external_id"))

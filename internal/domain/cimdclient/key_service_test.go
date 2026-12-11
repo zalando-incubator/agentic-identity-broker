@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jwk"
 	"github.com/stretchr/testify/assert"
@@ -312,6 +313,7 @@ func TestKeyService_PromoteKeyActivatesImmediately(t *testing.T) {
 }
 
 func TestKeyService_DeleteKeyPreservesCIMDLifecycleGuards(t *testing.T) {
+	evidence.ForTest(t, "broker-credentials-at-third-party-services.cimd.key-delete-guards")
 	ctx := context.Background()
 
 	t.Run("last active key", func(t *testing.T) {
@@ -392,6 +394,7 @@ func TestKeyService_RetiredCIMDKeyIsNoLongerPublished(t *testing.T) {
 }
 
 func TestKeyService_LifecycleAuditRecordsAreCredentialFree(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.audit.cimd-key-lifecycle")
 	ctx := context.Background()
 	var logOutput bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logOutput, nil))
@@ -420,7 +423,7 @@ func TestKeyService_LifecycleAuditRecordsAreCredentialFree(t *testing.T) {
 	}
 
 	records := cimdLifecycleAuditRecords(t, logs)
-	require.Len(t, records, 7)
+	require.Len(t, evidence.Fact(t, "lifecycle_records", records), 7)
 	assertCIMDKeyLifecycleAuditRecord(t, records, first.KID.String(), "generate", "success", "cimd.client_key.generated")
 	assertCIMDKeyLifecycleAuditRecord(t, records, second.KID.String(), "generate", "success", "cimd.client_key.generated")
 	assertCIMDKeyLifecycleAuditRecord(t, records, first.KID.String(), "promote", "success", "cimd.client_key.promoted")

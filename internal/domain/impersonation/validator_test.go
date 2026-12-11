@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func compactJWT(t *testing.T, header, payload map[string]any) string {
@@ -131,6 +132,7 @@ func TestSignedValidator(t *testing.T) {
 		assert.Equal(t, "subject", claims["sub"])
 	})
 	t.Run("requires absent audience", func(t *testing.T) {
+		evidence.ForTest(t, "impersonation.audience-absent.rejects-aud")
 		withoutAudience := signedValidationTokenWithoutAudience(t, jwa.ES256(), signingKey, issuer, time.Now().Add(time.Hour), time.Now().Add(-time.Minute))
 		claims, err := validator.validateWithoutAudience(context.Background(), withoutAudience)
 		require.NoError(t, err)

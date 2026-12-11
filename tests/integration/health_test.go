@@ -12,13 +12,16 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	httpAdapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // TestHealthEndpoint tests the health endpoint format and responses
 func TestHealthEndpoint(t *testing.T) {
+	evidence.ForTest(t, "deployment.health.response")
 	// Create logger for tests
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
@@ -60,9 +63,7 @@ func TestHealthEndpoint(t *testing.T) {
 
 		// Check content type
 		contentType := resp.Header.Get("Content-Type")
-		if contentType != "application/json" {
-			t.Errorf("Expected Content-Type 'application/json', got '%s'", contentType)
-		}
+		assert.Equal(t, "application/json", evidence.Fact(t, "content_type", contentType))
 
 		// Decode response
 		var health httpAdapter.HealthResponse

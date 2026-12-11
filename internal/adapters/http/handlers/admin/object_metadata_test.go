@@ -8,6 +8,8 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func TestDecodeRequestMetadataPresence(t *testing.T) {
@@ -43,6 +45,7 @@ func TestDecodeRequestMetadataPresence(t *testing.T) {
 }
 
 func TestDecodeRequestMetadataRejections(t *testing.T) {
+	evidence.ForTest(t, "agent-registration.metadata.single-member")
 	const sentinel = "zz-sentinel"
 	cases := []struct {
 		name string

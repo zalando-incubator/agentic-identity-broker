@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -46,6 +47,7 @@ func TestDomainEventsConfigurationDefaults(t *testing.T) {
 }
 
 func TestDomainEventsConfigurationBounds(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.ledger.configuration-bounds")
 	// Contract: write timeout "100ms to 10s", period "24h to 8760h",
 	// interval "1s to 24h", and batch size "1 to 10000", all inclusive.
 	for _, enabled := range []bool{false, true} {

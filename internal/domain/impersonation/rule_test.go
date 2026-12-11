@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func TestRuleSubjectCategories(t *testing.T) {
@@ -75,6 +76,7 @@ func TestOPADecisionDefaultsApplyAtUse(t *testing.T) {
 }
 
 func TestCompileRuleSkipsCELBindingChecksForOPARules(t *testing.T) {
+	evidence.ForTest(t, "impersonation.opa.no-static-binding-checks")
 	jwks := func(ports.TrustedTokenIssuerConfig) (tokenexchange.JWKSProvider, error) {
 		return stubJWKSProvider{}, nil
 	}

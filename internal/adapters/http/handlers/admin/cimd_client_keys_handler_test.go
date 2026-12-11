@@ -16,6 +16,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -294,6 +295,7 @@ func TestCIMDClientKeysHandler_Promote(t *testing.T) {
 }
 
 func TestCIMDClientKeysHandler_Remove(t *testing.T) {
+	evidence.ForTest(t, "broker-credentials-at-third-party-services.cimd.key-delete-guards")
 	t.Run("removes a retired CIMD key without disclosing lifecycle credentials", func(t *testing.T) {
 		keys := &MockCIMDClientKeyLifecycle{}
 		kid := id.NewKeyID("retired-cimd-key")
@@ -341,10 +343,17 @@ func TestCIMDClientKeysHandler_Remove(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.Remove(w, withCIMDKeyPrincipal(newCIMDClientKeyRequest(http.MethodDelete, "/api/cimd-client-keys/"+kid.String(), kid.String(), ``), "operator@example.com"))
 
-			require.Equal(t, http.StatusConflict, w.Code)
+			require.Equal(t, http.StatusConflict, evidence.Fact(t, "delete_guard_status", w.Code))
 			var response ErrorResponse
 			require.NoError(t, json.NewDecoder(w.Body).Decode(&response))
-			assert.Equal(t, tc.wantError, response.Error)
+			switch tc.name {
+			case "last active key":
+				assert.Equal(t, tc.wantError, evidence.Fact(t, "last_key_error", response.Error))
+			case "current key":
+				assert.Equal(t, tc.wantError, evidence.Fact(t, "current_key_error", response.Error))
+			default:
+				assert.Equal(t, tc.wantError, response.Error)
+			}
 			assertCIMDKeyDisclosureFree(t, w.Body.String())
 			assertCIMDKeyLifecycleAudit(t, audit.String(), "operator@example.com", kid.String(), "remove", "rejected", "cimd.admin_client_key.remove_rejected")
 			keys.AssertExpectations(t)

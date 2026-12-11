@@ -37,6 +37,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/storagefake"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1836,6 +1837,7 @@ func TestProxyOAuth2ConfigUpstreamTimeout(t *testing.T) {
 // TestBuilder_CIMDKeyStartupReadiness checks key bootstrap and hosted identity
 // validation for persisted CIMD services in each OAuth server mode.
 func TestBuilder_CIMDKeyStartupReadiness(t *testing.T) {
+	evidence.ForTest(t, "broker-credentials-at-third-party-services.cimd.startup")
 	const cimdAuthMethod = model.TokenEndpointAuthMethodPrivateKeyJWT
 
 	type modeCase struct {

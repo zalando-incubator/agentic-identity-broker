@@ -62,7 +62,7 @@ var _ = Describe("Capability Consent", func() {
 		})
 
 		// Spec: US2.4 — specs/20261127-140720-capability-model/spec.md (User Story 2, Scenario US2.4)
-		It("shows a service as required when a mandatory capability needs it and grants its optional capabilities with it", func() {
+		It("shows a service as required when a mandatory capability needs it and grants its optional capabilities with it", example("consent-and-delegation.capabilities.required-provider"), func() {
 			googleID := env.google.ID.String()
 			resp := env.userRequest(http.MethodGet, "/api/consent/agents/"+agentID.String(), nil)
 			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
@@ -123,7 +123,7 @@ var _ = Describe("Capability Consent", func() {
 		})
 
 		// Spec: US2.5 — specs/20261127-140720-capability-model/spec.md (User Story 2, Scenario US2.5)
-		It("rejects an included service that yields no capability and grants a two-service capability when both services are included", func() {
+		It("rejects an included service that yields no capability and grants a two-service capability when both services are included", example("consent-and-delegation.capabilities.provider-without-capability"), func() {
 			googleID, slackID := env.google.ID.String(), env.slack.ID.String()
 			resp := env.consent(agentID, map[string][]string{setID: {slackID}})
 			Expect(resp.Status).To(Equal(http.StatusBadRequest), string(resp.Body))

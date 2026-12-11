@@ -17,6 +17,7 @@ import (
 	dstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // newTestProvider creates a Provider with storage fakes and test encryption.
@@ -403,6 +404,7 @@ func TestProvider_HandleAuthorize(t *testing.T) {
 	})
 
 	t.Run("disallowed scope is rejected when allowed scopes are configured", func(t *testing.T) {
+		evidence.ForTest(t, "token-issuance-and-refresh.authorization-code.scope-limit")
 		provider, agentRepo, _ := newTestProvider(t)
 		agent, _, _ := setupTestCredentials(t, provider, agentRepo)
 		agent.RedirectURIs = []string{"http://localhost:3000/callback"}
@@ -425,6 +427,7 @@ func TestProvider_HandleAuthorize(t *testing.T) {
 	})
 
 	t.Run("missing code_challenge rejected", func(t *testing.T) {
+		evidence.ForTest(t, "token-issuance-and-refresh.authorization-code.pkce-required-error")
 		provider, agentRepo, _ := newTestProvider(t)
 		agent, _, _ := setupTestCredentials(t, provider, agentRepo)
 		agent.RedirectURIs = []string{"http://localhost:8080/callback"}
@@ -631,6 +634,7 @@ func TestProvider_RefreshTokens(t *testing.T) {
 	})
 
 	t.Run("cimd client without refresh_token grant gets no refresh token", func(t *testing.T) {
+		evidence.ForTest(t, "token-issuance-and-refresh.refresh.grant-type-not-declared")
 		codeRepo := &testCodeRepo{}
 		refreshRepo := &testRefreshRepo{}
 		credRepo := &testCredentialRepo{}
@@ -802,6 +806,7 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 	})
 
 	t.Run("code replay rejected", func(t *testing.T) {
+		evidence.ForTest(t, "token-issuance-and-refresh.authorization-code.code-replay-error")
 		provider, agentRepo, _ := newTestProvider(t)
 		agent, _, plaintext := setupTestCredentials(t, provider, agentRepo)
 		agent.RedirectURIs = []string{"http://localhost:8080/callback"}
@@ -857,6 +862,7 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 		{name: "expired code from unfiltered repository rejects", lifetime: -time.Minute, unfiltered: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			evidence.ForTest(t, "token-issuance-and-refresh.authorization-code.expired-code")
 			provider, agentRepo, _ := newTestProvider(t)
 			agent, _, plaintext := setupTestCredentials(t, provider, agentRepo)
 			agent.RedirectURIs = []string{"http://localhost:8080/callback"}
@@ -902,7 +908,7 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 				require.ErrorIs(t, err, ErrInvalidGrant)
 				var oauthErr *RFC6749Error
 				require.ErrorAs(t, err, &oauthErr)
-				assert.Equal(t, "invalid_grant", oauthErr.Code())
+				assert.Equal(t, "invalid_grant", evidence.Fact(t, "expired_code_error", oauthErr.Code()))
 				assert.Equal(t, 400, oauthErr.HTTPStatus())
 				assert.Nil(t, resp)
 			}
@@ -1018,6 +1024,7 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 	})
 
 	t.Run("PKCE mismatch rejected", func(t *testing.T) {
+		evidence.ForTest(t, "token-issuance-and-refresh.authorization-code.wrong-verifier-error")
 		provider, agentRepo, _ := newTestProvider(t)
 		agent, _, plaintext := setupTestCredentials(t, provider, agentRepo)
 		agent.RedirectURIs = []string{"http://localhost:8080/callback"}
@@ -1182,7 +1189,7 @@ func TestProvider_AccessToken_ClaimsAndSignature(t *testing.T) {
 
 		sub, ok := tok.Subject()
 		require.True(t, ok, "sub must be present")
-		assert.Equal(t, wantSub, sub)
+		assert.Equal(t, wantSub, evidence.Fact(t, "token_sub", sub))
 
 		iat, ok := tok.IssuedAt()
 		require.True(t, ok, "iat must be present")
@@ -1217,6 +1224,7 @@ func TestProvider_AccessToken_ClaimsAndSignature(t *testing.T) {
 	})
 
 	t.Run("authorization_code flow", func(t *testing.T) {
+		evidence.ForTest(t, "token-issuance-and-refresh.claims.standard-authorization-code")
 		provider, agentRepo, svc := newTestProvider(t)
 		agent, _, plaintext := setupTestCredentials(t, provider, agentRepo)
 		agent.RedirectURIs = []string{"http://localhost:8080/callback"}

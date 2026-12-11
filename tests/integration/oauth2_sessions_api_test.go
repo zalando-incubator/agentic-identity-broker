@@ -34,6 +34,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func TestListSessions_Success(t *testing.T) {
@@ -450,6 +451,7 @@ func TestAuthorizeEndpoint_InvalidRedirectURI(t *testing.T) {
 }
 
 func TestAuthorizeEndpoint_VerifyAuthorizationURL(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.connect.authorization-request")
 	ctx := context.Background()
 	sessionRepo := newInMemorySessionRepo()
 	serviceRepo := newInMemoryProviderRepo()
@@ -674,6 +676,7 @@ func TestCallbackEndpoint_MissingPrincipal(t *testing.T) {
 }
 
 func TestCallbackEndpoint_InvalidStateToken(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.connect.invalid-state")
 	sessionRepo := newInMemorySessionRepo()
 	serviceRepo := newInMemoryProviderRepo()
 	grantRepo := newInMemoryGrantRepo()
@@ -706,7 +709,7 @@ func TestCallbackEndpoint_InvalidStateToken(t *testing.T) {
 
 	location := w.Header().Get("Location")
 	assert.True(t, strings.HasPrefix(location, "/sessions?"), "unexpected callback redirect: %s", location)
-	assert.Contains(t, location, "error=invalid_state")
+	assert.Contains(t, evidence.Fact(t, "location", location), "error=invalid_state")
 }
 
 func TestCallbackEndpoint_ExpiredStateToken(t *testing.T) {
@@ -749,6 +752,7 @@ func TestCallbackEndpoint_PrincipalMismatch(t *testing.T) {
 }
 
 func TestCallbackEndpoint_OAuth2Error(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.connect.provider-denies")
 	tests := []struct {
 		name      string
 		error     string
@@ -811,11 +815,15 @@ func TestCallbackEndpoint_OAuth2Error(t *testing.T) {
 
 			location := w.Header().Get("Location")
 			assert.True(t, strings.HasPrefix(location, "/sessions?"), "unexpected callback redirect: %s", location)
-			assert.Contains(t, location, "error="+tt.error)
+			if tt.error == "access_denied" {
+				assert.Contains(t, evidence.Fact(t, "access_denied_location", location), "error="+tt.error)
+			} else {
+				assert.Contains(t, location, "error="+tt.error)
+			}
 			assert.NotContains(t, location, url.QueryEscape(tt.errorDesc), "provider-controlled descriptions must not reach the redirect")
 			parsed, err := url.Parse(location)
 			require.NoError(t, err)
-			assert.Equal(t, "Authorization failed - please try again", parsed.Query().Get("error_description"))
+			assert.Equal(t, "Authorization failed - please try again", evidence.Fact(t, "error_description", parsed.Query().Get("error_description")))
 		})
 	}
 }
@@ -1332,6 +1340,7 @@ func TestDeleteSession_VerifiesTokensDeleted(t *testing.T) {
 }
 
 func TestRefreshSession_ReturnsRefreshedSummary(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.refresh.manual")
 	ctx := context.Background()
 	sessionRepo := newInMemorySessionRepo()
 	serviceRepo := newInMemoryProviderRepo()
@@ -1438,6 +1447,7 @@ func TestRefreshSession_ReturnsNotFoundWhenSessionDoesntExist(t *testing.T) {
 }
 
 func TestRefreshSession_ReturnsConflictWhenRefreshTokenUnavailable(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.refresh.manual-unavailable")
 	ctx := context.Background()
 	sessionRepo := newInMemorySessionRepo()
 	serviceRepo := newInMemoryProviderRepo()
@@ -1476,11 +1486,12 @@ func TestRefreshSession_ReturnsConflictWhenRefreshTokenUnavailable(t *testing.T)
 
 	router.ServeHTTP(w, req)
 
-	require.Equal(t, http.StatusConflict, w.Code)
-	assert.Contains(t, w.Body.String(), "refresh_unavailable")
+	require.Equal(t, http.StatusConflict, evidence.Fact(t, "status", w.Code))
+	assert.Contains(t, evidence.Fact(t, "body", w.Body.String()), "refresh_unavailable")
 }
 
 func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.rejection.api-state")
 	ctx := context.Background()
 	sessionRepo := newInMemorySessionRepo()
 	serviceRepo := newInMemoryProviderRepo()
@@ -1537,10 +1548,10 @@ func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testi
 
 	router.ServeHTTP(w, req)
 
-	require.Equal(t, http.StatusConflict, w.Code)
+	require.Equal(t, http.StatusConflict, evidence.Fact(t, "status", w.Code))
 	var body map[string]string
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.Equal(t, "refresh_rejected", body["error"])
+	assert.Equal(t, "refresh_rejected", evidence.Fact(t, "error", body["error"]))
 	assert.Equal(t, "refresh token rejected by provider; reauthentication required", body["message"])
 
 	listReq := httptest.NewRequest(http.MethodGet, "/api/third-party/sessions", nil)
@@ -1555,7 +1566,7 @@ func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testi
 	}
 	require.NoError(t, json.Unmarshal(listW.Body.Bytes(), &listed))
 	require.Len(t, listed.Data.Sessions, 1)
-	assert.Equal(t, true, listed.Data.Sessions[0]["requires_reauthentication"])
+	assert.Equal(t, true, evidence.Fact(t, "requires_reauthentication", listed.Data.Sessions[0]["requires_reauthentication"]))
 	assert.Equal(t, true, listed.Data.Sessions[0]["is_expired"], "the deprecated alias mirrors requires_reauthentication")
 	assert.Equal(t, false, listed.Data.Sessions[0]["access_token_expired"])
 	assert.Equal(t, true, listed.Data.Sessions[0]["has_refresh_token"])
@@ -1722,6 +1733,7 @@ func TestGetSession_ReturnsUnauthorizedWhenXRemoteUserMissing(t *testing.T) {
 }
 
 func TestGetSession_ReturnsNotFoundWhenSessionBelongsToAnotherPrincipal(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.sessions.other-user")
 	ctx := context.Background()
 	router, sessionRepo := newSessionTestRouter(t)
 	serviceID := id.NewServiceID()
@@ -1907,7 +1919,7 @@ func seedOtherPrincipalSessionAndGrants(
 
 func assertSessionError(t *testing.T, w *httptest.ResponseRecorder, status int, expectedError string) {
 	t.Helper()
-	require.Equal(t, status, w.Code)
+	require.Equal(t, status, evidence.Fact(t, "status", w.Code))
 	var resp map[string]string
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, expectedError, resp["error"])

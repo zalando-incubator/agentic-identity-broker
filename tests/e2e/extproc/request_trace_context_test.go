@@ -18,6 +18,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/helpers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/livingdoc"
 )
 
 type traceLogCapture struct {
@@ -156,7 +157,7 @@ var _ = Describe("Request Trace Context", func() {
 
 	Context("US4 S1 — propagated trace_id", func() {
 		// Scenario 4.1 from specs/033-request-security-context/spec.md
-		It("reuses an inbound traceparent across the OPA-disabled and OPA-enabled paths", func() {
+		It("reuses an inbound traceparent across the OPA-disabled and OPA-enabled paths", example("observability-and-audit.extproc.log-trace-id"), func() {
 			const traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
 			const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 
@@ -214,7 +215,7 @@ var _ = Describe("Request Trace Context", func() {
 
 	Context("US4 S3 — actor and optional calling_peer semantics", func() {
 		// Scenario 4.3 from specs/033-request-security-context/spec.md
-		It("records actor=anonymous and omits calling_peer consistently across the OPA-disabled and OPA-enabled paths", func() {
+		It("records actor=anonymous and omits calling_peer consistently across the OPA-disabled and OPA-enabled paths", example("observability-and-audit.extproc.anonymous-actor"), func() {
 			directEnv, directClient, directConn, directLogs := startDirectTraceEnvironment()
 			defer directConn.Close() //nolint:errcheck // test cleanup
 			defer directEnv.Stop()
@@ -224,9 +225,9 @@ var _ = Describe("Request Trace Context", func() {
 				return findTraceRecord(directLogs.records(), directSuccessMessage)
 			}).ShouldNot(BeNil())
 			directRecord := findTraceRecord(directLogs.records(), directSuccessMessage)
-			Expect(fieldString(directRecord, "actor")).To(Equal("anonymous"))
+			Expect(livingdoc.Fact("actor", fieldString(directRecord, "actor"))).To(Equal("anonymous"))
 			_, directHasCallingPeer := directRecord["calling_peer"]
-			Expect(directHasCallingPeer).To(BeFalse())
+			Expect(livingdoc.Fact("has_calling_peer", directHasCallingPeer)).To(BeFalse())
 
 			opaEnv, opaClient, opaConn, opaLogs := startOPATraceEnvironment()
 			defer opaConn.Close() //nolint:errcheck // test cleanup
@@ -237,9 +238,9 @@ var _ = Describe("Request Trace Context", func() {
 				return findTraceRecord(opaLogs.records(), opaSuccessMessage)
 			}).ShouldNot(BeNil())
 			opaRecord := findTraceRecord(opaLogs.records(), opaSuccessMessage)
-			Expect(fieldString(opaRecord, "actor")).To(Equal("anonymous"))
+			Expect(livingdoc.Fact("actor", fieldString(opaRecord, "actor"))).To(Equal("anonymous"))
 			_, opaHasCallingPeer := opaRecord["calling_peer"]
-			Expect(opaHasCallingPeer).To(BeFalse())
+			Expect(livingdoc.Fact("has_calling_peer", opaHasCallingPeer)).To(BeFalse())
 		})
 	})
 })

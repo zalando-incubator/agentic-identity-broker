@@ -42,7 +42,7 @@ var _ = Describe("Incremental Service Authorization Operator Guide", func() {
 
 	Context("when an operator follows the published recovery guide", func() {
 		// US4 S4 from specs/055-incremental-service-authorization/spec.md.
-		It("documents the initial challenge, metadata variant, recovery paths, bounded retries, and mode limits, and discovery omits virtual scopes", func() {
+		It("documents the initial challenge, metadata variant, recovery paths, bounded retries, and mode limits, and discovery omits virtual scopes", example("consent-and-delegation.one-more-service.not-advertised"), func() {
 			response, err := journey.enduser.PublicGET("/.well-known/oauth-authorization-server")
 			Expect(err).NotTo(HaveOccurred())
 			Expect(response.StatusCode).To(Equal(http.StatusOK))

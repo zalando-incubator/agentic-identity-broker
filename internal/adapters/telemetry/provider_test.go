@@ -26,6 +26,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -488,6 +489,7 @@ func TestNewProvider_HTTPDefaultPathRegression(t *testing.T) {
 // Correlated application logs must reach the OTLP /v1/logs endpoint with the configured
 // service.name and the trace/span IDs of the active span.
 func TestNewProvider_HTTPLogsDeliverCorrelatedRecords(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.telemetry.log-export")
 	saveAndRestoreGlobalProviders(t)
 
 	requests := make(chan *collogpb.ExportLogsServiceRequest, 4)
@@ -580,6 +582,7 @@ func TestRegisterPropagators_AllSupported(t *testing.T) {
 }
 
 func TestRegisterPropagators_UnknownSkipped(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.telemetry.unknown-propagator")
 	prevProp := otel.GetTextMapPropagator()
 	t.Cleanup(func() { otel.SetTextMapPropagator(prevProp) })
 

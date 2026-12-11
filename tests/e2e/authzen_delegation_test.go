@@ -48,7 +48,7 @@ var _ = Describe("AuthZEN delegation evaluation", Label("authzen-delegation"), f
 		})
 
 		// Scenario US1.1 from specs/054-authzen-delegation-pip/spec.md
-		It("publishes the PDP identifier and evaluation endpoint from the public URL", func() {
+		It("publishes the PDP identifier and evaluation endpoint from the public URL", example("delegation-lookup.discovery.document"), func() {
 			resp, err := helpers.GetAuthZENConfiguration(&http.Client{}, f.Enduser.BaseURL())
 			Expect(err).NotTo(HaveOccurred())
 			Expect(resp.StatusCode).To(Equal(http.StatusOK))
@@ -60,18 +60,18 @@ var _ = Describe("AuthZEN delegation evaluation", Label("authzen-delegation"), f
 		})
 
 		// Scenario US1.2 from specs/054-authzen-delegation-pip/spec.md
-		It("permits with the same context with a matching anchor, without context.agent, and without context", func() {
+		It("permits with the same context with a matching anchor, without context.agent, and without context", example("delegation-lookup.permit.context"), func() {
 			anchored := f.Evaluate(authzenRepoResource, map[string]any{"agent": f.Agent.ID.String()})
 			withoutAgent := f.Evaluate(authzenRepoResource, map[string]any{})
 			withoutContext := f.Evaluate(authzenRepoResource, nil)
 
-			expected := permitContext(withoutContext)
+			expected := permitContextExample(withoutContext)
 			Expect(permitContext(anchored)).To(Equal(expected))
 			Expect(permitContext(withoutAgent)).To(Equal(expected))
 			Expect(expected["agent"]).To(Equal(map[string]any{"id": f.Agent.ID.String(), "canonical_id": "data-assistant"}))
 			Expect(expected["subject"]).To(Equal(map[string]any{"id": "alice@example.com"}))
 			for _, resp := range []*helpers.AuthZENResponse{anchored, withoutAgent, withoutContext} {
-				Expect(maxAgeOf(resp)).To(Equal(60), "a grant without expiry gets the full freshness bound")
+				Expect(fact("max_age", maxAgeOf(resp))).To(Equal(60), "a grant without expiry gets the full freshness bound")
 				f.ExpectEvaluationIdentity(resp, f.Principal.String(), "authzen-gateway", true)
 			}
 			equalPeer := f.SignAssertionFor(f.Principal.String(), time.Now().Add(time.Hour))
@@ -84,7 +84,7 @@ var _ = Describe("AuthZEN delegation evaluation", Label("authzen-delegation"), f
 		})
 
 		// Scenario US1.3 from specs/054-authzen-delegation-pip/spec.md
-		It("permits without a provider session while exchange returns its session error", func() {
+		It("permits without a provider session while exchange returns its session error", example("delegation-lookup.permit.no-provider-session"), func() {
 			permitContext(f.Evaluate(authzenRepoResource, nil))
 			status, body := f.Exchange(authzenRepoResource)
 			Expect(status).To(Equal(http.StatusBadRequest))
@@ -93,9 +93,9 @@ var _ = Describe("AuthZEN delegation evaluation", Label("authzen-delegation"), f
 		})
 
 		// Scenario US1.4 from specs/054-authzen-delegation-pip/spec.md
-		It("reports only ceiling-capped effective scopes in resource.scopes", func() {
+		It("reports only ceiling-capped effective scopes in resource.scopes", example("delegation-lookup.permit.effective-scopes"), func() {
 			resource := permitContext(f.Evaluate(authzenRepoResource, nil))["resource"].(map[string]any)
-			Expect(resource["scopes"]).To(Equal([]any{"read:repo"}))
+			Expect(fact("resource_scopes", resource["scopes"])).To(Equal([]any{"read:repo"}))
 			f.SeedSession(f.Repo, []string{"read:repo"})
 			status, body := f.Exchange(authzenRepoResource)
 			Expect(status).To(Equal(http.StatusOK))
@@ -103,7 +103,7 @@ var _ = Describe("AuthZEN delegation evaluation", Label("authzen-delegation"), f
 		})
 
 		// Scenario US1.5 from specs/054-authzen-delegation-pip/spec.md
-		It("resolves an equivalent resource URI to the same service and decision as exchange", func() {
+		It("resolves an equivalent resource URI to the same service and decision as exchange", example("delegation-lookup.permit.equivalent-resource"), func() {
 			canonical := permitContext(f.Evaluate(authzenRepoResource, nil))
 			equivalent := permitContext(f.Evaluate(authzenRepoResource+"/", nil))
 			Expect(equivalent).To(Equal(canonical))
@@ -114,7 +114,7 @@ var _ = Describe("AuthZEN delegation evaluation", Label("authzen-delegation"), f
 		})
 
 		// Scenario US1.6 from specs/054-authzen-delegation-pip/spec.md
-		It("bounds max-age by grant expiry and denies with grant_expired at expiry", func() {
+		It("bounds max-age by grant expiry and denies with grant_expired at expiry", example("delegation-lookup.permit.freshness"), func() {
 			validUntil := time.Now().UTC().Add(15 * time.Second).Truncate(time.Second)
 			f.Grant.ValidUntil = &validUntil
 			f.SaveGrant()
@@ -123,22 +123,22 @@ var _ = Describe("AuthZEN delegation evaluation", Label("authzen-delegation"), f
 			Expect(permitContext(resp)["grant"]).To(HaveKeyWithValue("valid_until", validUntil.UTC().Format(time.RFC3339)))
 
 			Expect(bootstrap.SetGrantValidUntil(context.Background(), f.Storage, f.Grant.ID, time.Now().UTC().Add(-time.Second))).To(Succeed())
-			f.ExpectDenial(f.Evaluate(authzenRepoResource, nil), "grant_expired")
+			f.ExpectDenialExample(f.Evaluate(authzenRepoResource, nil), "grant_expired")
 		})
 
 		// Scenario US1.8 from specs/054-authzen-delegation-pip/spec.md
-		It("omits unset canonical_id fields everywhere and keeps configured ones", func() {
+		It("omits unset canonical_id fields everywhere and keeps configured ones", example("delegation-lookup.permit.canonical-ids"), func() {
 			ctx := permitContext(f.Evaluate(authzenRepoResource, nil))
 			Expect(ctx["resource"]).To(HaveKeyWithValue("canonical_id", "repo-api"))
-			Expect(ctx["grant"]).NotTo(HaveKey("valid_until"))
+			Expect(fact("grant", ctx["grant"])).NotTo(HaveKey("valid_until"))
 			sets := ctx["permission_sets"].([]any)
 			Expect(sets).To(HaveLen(2))
 			reader, writer := sets[0].(map[string]any), sets[1].(map[string]any)
 			Expect(reader).To(HaveKeyWithValue("canonical_id", "repo-reader"))
-			Expect(writer).NotTo(HaveKey("canonical_id"))
+			Expect(fact("set_without_canonical_id", writer)).NotTo(HaveKey("canonical_id"))
 			services := writer["services"].([]any)
 			Expect(services[0]).To(Equal(map[string]any{"id": f.Repo.ID.String(), "canonical_id": "repo-api", "scopes": []any{"read:repo", "write:repo"}}))
-			Expect(services[1]).To(Equal(map[string]any{"id": f.Wiki.ID.String(), "scopes": []any{}}), "unset canonical IDs are omitted, never null or replaced")
+			Expect(fact("service_without_canonical_id", services[1])).To(Equal(map[string]any{"id": f.Wiki.ID.String(), "scopes": []any{}}), "unset canonical IDs are omitted, never null or replaced")
 
 			f.Agent.CanonicalID = nil
 			f.SaveAgent()
@@ -156,14 +156,14 @@ var _ = Describe("AuthZEN delegation evaluation", Label("authzen-delegation"), f
 		})
 
 		// Scenario US1.7 from specs/054-authzen-delegation-pip/spec.md
-		It("serves neither route without token exchange and both routes once it is configured", func() {
+		It("serves neither route without token exchange and both routes once it is configured", example("delegation-lookup.discovery.requires-token-exchange"), func() {
 			discovery, err := helpers.GetAuthZENConfiguration(&http.Client{}, data.Enduser.BaseURL())
 			Expect(err).NotTo(HaveOccurred())
-			Expect(discovery.StatusCode).To(Equal(http.StatusNotFound))
+			Expect(fact("discovery_status", discovery.StatusCode)).To(Equal(http.StatusNotFound))
 			evaluation, err := helpers.DoAuthZENEvaluation(&http.Client{}, data.Enduser.BaseURL(), data.ClientAssertion, "",
 				helpers.AuthZENEvaluationBody(data.SubjectToken, authzenRepoResource, nil))
 			Expect(err).NotTo(HaveOccurred())
-			Expect(evaluation.StatusCode).To(Equal(http.StatusNotFound))
+			Expect(fact("evaluation_status", evaluation.StatusCode)).To(Equal(http.StatusNotFound))
 			Expect(evaluation.Raw).NotTo(ContainSubstring("<html"))
 
 			data.Boot(nil)

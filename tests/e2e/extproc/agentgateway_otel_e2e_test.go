@@ -234,7 +234,7 @@ var _ = Describe("Agentgateway Telemetry Integration", Ordered, func() {
 	//
 	// The MCP client is created within this It block with a known traceparent,
 	// so all trace assertions are scoped to this specific request flow.
-	It("should propagate trace context end-to-end: client → agentgateway → ExtProc → broker", NodeTimeout(time.Minute), func(ctx SpecContext) {
+	It("should propagate trace context end-to-end: client → agentgateway → ExtProc → broker", example("observability-and-audit.extproc.gateway-container"), NodeTimeout(time.Minute), func(ctx SpecContext) {
 		// Create MCP client with a known traceparent injected on every HTTP request.
 		traceparent := fmt.Sprintf("00-%s-%s-01", otelAgentgwTraceID, otelAgentgwSpanID)
 		mcpCl, err := client.NewStreamableHttpClient(

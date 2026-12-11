@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -82,6 +83,7 @@ func TestNewAdapter_EmptyConnectionURL(t *testing.T) {
 }
 
 func TestNewAdapter_DefaultTimeouts(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.backend.timeout-defaults")
 	config := &ports.StorageConfig{
 		Backend: "postgres",
 		Postgres: ports.PostgresConfig{
@@ -98,8 +100,8 @@ func TestNewAdapter_DefaultTimeouts(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, adapter)
 	// Verify defaults were set
-	assert.Equal(t, 5*time.Second, adapter.timeouts.Read)
-	assert.Equal(t, 10*time.Second, adapter.timeouts.Write)
+	assert.Equal(t, 5*time.Second, evidence.Fact(t, "read_timeout", adapter.timeouts.Read))
+	assert.Equal(t, 10*time.Second, evidence.Fact(t, "write_timeout", adapter.timeouts.Write))
 }
 
 // Note: Full integration tests with real database would be in test/integration/storage/postgres_test.go

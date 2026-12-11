@@ -238,18 +238,18 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 		Context("with signed subjects", func() {
 			BeforeEach(func() { boot(labelConfig(false), false) })
 			// US2.1 from specs/20261204-153127-agent-label-token-claims/spec.md
-			It("should use target labels for a delegated signed human subject", func() {
+			It("should use target labels for a delegated signed human subject", example("token-issuance-and-refresh.claims.target-labels"), func() {
 				assertLabelToken("user-1", false)
 			})
 			// US2.3 from specs/20261204-153127-agent-label-token-claims/spec.md
-			It("should use target labels for a signed self-agent subject", func() {
+			It("should use target labels for a signed self-agent subject", example("token-issuance-and-refresh.claims.target-labels-agent-subject"), func() {
 				assertLabelToken(target.ID.String(), false)
 			})
 		})
 		Context("with explicitly unverified subjects", func() {
 			BeforeEach(func() { boot(labelConfig(true), false) })
 			// US2.2 from specs/20261204-153127-agent-label-token-claims/spec.md
-			It("should use target labels for a delegated unverified human subject", func() {
+			It("should use target labels for a delegated unverified human subject", example("token-issuance-and-refresh.claims.target-labels-unverified"), func() {
 				assertLabelToken("user-1", true)
 			})
 			// US2.4 from specs/20261204-153127-agent-label-token-claims/spec.md
@@ -262,7 +262,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 	Context("signed self-agent credentials", func() {
 		BeforeEach(func() { boot(configFor([]string{"agent"}), false) })
 		// US1.1 from specs/054-agent-subject-impersonation/spec.md
-		It("issues an attributable signed target token without creating human state", func() {
+		It("issues an attributable signed target token without creating human state", example("impersonation.agent-subject.issue"), func() {
 			assertNoState(target.ID.String())
 			claims := decodeJWTClaims(mint(target.ID.String()))
 			Expect(claims["sub"]).To(Equal(target.ID.String()))
@@ -325,7 +325,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			return form
 		}
 
-		It("issues an agent token only when the predicate binds subject_token.sub and the target is a registered agent", func() {
+		It("issues an agent token only when the predicate binds subject_token.sub and the target is a registered agent", example("impersonation.agent-subject.unsigned"), func() {
 			boot(unsignedRule("client_assertion.sub == 'gateway-prod' && subject_token.sub in ['"+target.ID.String()+"']"), false)
 			status, body := post(unsignedRequest(target.ID.String(), target.ID.String()))
 			Expect(status).To(Equal(http.StatusOK), "%v", body)
@@ -351,7 +351,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 
 	Context("category eligibility and human consent", func() {
 		// US2.1 from specs/054-agent-subject-impersonation/spec.md
-		It("enforces all six category-rule combinations, including same-text delegation", func() {
+		It("enforces all six category-rule combinations, including same-text delegation", example("impersonation.agent-subject.categories"), func() {
 			seedGrant("alice@example.com", false)
 			seedHumanSession("alice@example.com")
 			seedGrant(target.ID.String(), false)
@@ -388,7 +388,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			assertDenied(requestFor("alice@example.com"), true)
 		})
 		// US2.4 from specs/054-agent-subject-impersonation/spec.md
-		It("keeps omission human-only but rejects signed exact-target collisions", func() {
+		It("keeps omission human-only but rejects signed exact-target collisions", example("impersonation.agent-subject.human-only-rule"), func() {
 			boot(configFor(nil), false)
 			assertDenied(requestFor("alice@example.com"), true)
 			seedGrant("expired@example.com", true)
@@ -401,7 +401,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			assertDenied(requestFor(target.ID.String()), false)
 		})
 		// US2.6 from specs/054-agent-subject-impersonation/spec.md
-		It("denies a signed subject naming a different registered agent without human fallback", func() {
+		It("denies a signed subject naming a different registered agent without human fallback", example("impersonation.agent-subject.other-agent"), func() {
 			for _, categories := range [][]string{nil, {"human"}, {"human", "agent"}} {
 				boot(configFor(categories), false)
 				seedGrant(other.ID.String(), false)
@@ -428,7 +428,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			assertDenied(form, false)
 		})
 		// US2.5 from specs/054-agent-subject-impersonation/spec.md
-		It("rejects invalid category values and YAML shapes before accepting traffic", func() {
+		It("rejects invalid category values and YAML shapes before accepting traffic", example("impersonation.config.subject-categories"), func() {
 			for _, categories := range [][]string{{}, {"machine"}, {"Human"}, {"human", "human"}, {"agent", "human", "agent"}} {
 				_, err := bootstrap.NewServerFactory(configFor(categories), bootstrap.TestLogger(slog.LevelInfo)).BuildApp(store)
 				Expect(err).To(HaveOccurred(), "categories=%v", categories)
@@ -491,7 +491,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			Expect(body).NotTo(HaveKey("access_token"))
 		})
 		// US3.3 from specs/054-agent-subject-impersonation/spec.md
-		It("fails closed on runtime authorization errors without consent recovery", func() {
+		It("fails closed on runtime authorization errors without consent recovery", example("impersonation.rules.predicate-error"), func() {
 			cfg := configFor([]string{"agent"})
 			cfg.OAuth2AuthServer.Impersonation.Rules[0].Authorization.CEL.Expression = "subject_token.missing == request.agent_id"
 			boot(cfg, false)
@@ -665,18 +665,18 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(storedSession).To(Equal(session))
 			},
-			Entry("default detector rejects", "", rejected, false),
+			Entry("default detector rejects", example("impersonation.agent-subject.no-third-party-exchange"), "", rejected, false),
 			Entry("default detector rejects despite same-text human state", "", rejected, true),
-			Entry("compliant replacement rejects", compliantDetector, rejected, false),
+			Entry("compliant replacement rejects", example("impersonation.agent-subject.detector-replacement"), compliantDetector, rejected, false),
 			Entry("compliant replacement rejects despite same-text human state", compliantDetector, rejected, true),
-			Entry("non-matching replacement continues to grant checks", nonMatchingDetector, continued, false),
+			Entry("non-matching replacement continues to grant checks", example("impersonation.agent-subject.detector-non-matching"), nonMatchingDetector, continued, false),
 			Entry("non-matching replacement continues to same-text human state", nonMatchingDetector, continued, true),
-			Entry("detector failure fails closed", failingDetector, failed, false),
+			Entry("detector failure fails closed", example("impersonation.agent-subject.detector-failure"), failingDetector, failed, false),
 			Entry("detector failure fails closed despite same-text human state", failingDetector, failed, true),
 		)
 
 		// US3.5 from specs/054-agent-subject-impersonation/spec.md
-		It("rejects agent-subject tokens on approval endpoints without creating approvals", func() {
+		It("rejects agent-subject tokens on approval endpoints without creating approvals", example("impersonation.agent-subject.no-approvals"), func() {
 			boot(configure(""), false)
 			agentToken := mint(target.ID.String())
 			gateway := sign("gateway-prod", fixtures.ImpersonationAudience)
@@ -710,7 +710,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			Expect(resp.StatusCode).To(Equal(http.StatusCreated), "a human subject token still creates approvals")
 		})
 
-		It("rejects a replacement detector that does not reference subject_token.sub at startup", func() {
+		It("rejects a replacement detector that does not reference subject_token.sub at startup", example("impersonation.agent-subject.detector-must-bind"), func() {
 			for _, expression := range []string{"false", "true", "subject_token.azp == subject_token.agent_id"} {
 				_, err := bootstrap.NewServerFactory(configure(expression), bootstrap.TestLogger(slog.LevelInfo)).BuildApp(store)
 				Expect(err).To(HaveOccurred(), "expression=%s", expression)

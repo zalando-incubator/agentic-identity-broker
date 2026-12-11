@@ -98,12 +98,12 @@ var _ = Describe("Third-Party CIMD Metadata", func() {
 		})
 
 		// US2-S2 from specs/046-cimd-upstream-client/spec.md
-		It("should publish the required callback and authentication fields", Label("cimd-upstream-client"), func() {
+		It("should publish the required callback and authentication fields", Label("cimd-upstream-client"), example("broker-credentials-at-third-party-services.cimd.document"), func() {
 			response := getBrokerDocument(fixtures.CIMDClientIDURL(cimdService.ID))
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			document := decodeJSON[map[string]any](response)
 
-			Expect(document).To(HaveLen(7))
+			Expect(fact("document", document)).To(HaveLen(7))
 			Expect(document).To(HaveKeyWithValue("redirect_uris", []any{fixtures.CIMDCallbackURL(cimdService.ID)}))
 			Expect(document).To(HaveKeyWithValue("grant_types", []any{"authorization_code", "refresh_token"}))
 			Expect(document).To(HaveKeyWithValue("response_types", []any{"code"}))
@@ -113,7 +113,7 @@ var _ = Describe("Third-Party CIMD Metadata", func() {
 		})
 
 		// US2-S3 from specs/046-cimd-upstream-client/spec.md
-		It("should expose only public metadata and JWK material", Label("cimd-upstream-client"), func() {
+		It("should expose only public metadata and JWK material", Label("cimd-upstream-client"), example("broker-credentials-at-third-party-services.cimd.key-set"), func() {
 			metadataResponse := getBrokerDocument(fixtures.CIMDClientIDURL(cimdService.ID))
 			Expect(metadataResponse.StatusCode).To(Equal(http.StatusOK))
 			metadata := decodeJSON[map[string]any](metadataResponse)
@@ -135,9 +135,9 @@ var _ = Describe("Third-Party CIMD Metadata", func() {
 				publicKey, ok := key.(map[string]any)
 				Expect(ok).To(BeTrue())
 				Expect(publicKey).To(HaveKeyWithValue("kty", "EC"))
-				Expect(publicKey).To(HaveKeyWithValue("crv", "P-256"))
-				Expect(publicKey).To(HaveKeyWithValue("alg", "ES256"))
-				Expect(publicKey).To(HaveKeyWithValue("use", "sig"))
+				Expect(fact("key_curve", publicKey["crv"])).To(Equal("P-256"))
+				Expect(fact("key_algorithm", publicKey["alg"])).To(Equal("ES256"))
+				Expect(fact("key_use", publicKey["use"])).To(Equal("sig"))
 				Expect(publicKey).To(HaveKey("kid"))
 				Expect(publicKey).To(HaveKey("x"))
 				Expect(publicKey).To(HaveKey("y"))
@@ -262,7 +262,7 @@ var _ = Describe("Third-Party CIMD Metadata", func() {
 		})
 
 		// US2-S7 from specs/046-cimd-upstream-client/spec.md
-		It("should publish disjoint CIMD and token key identifiers", Label("cimd-upstream-client"), func() {
+		It("should publish disjoint CIMD and token key identifiers", Label("cimd-upstream-client"), example("broker-credentials-at-third-party-services.cimd.key-set-separate"), func() {
 			cimdResponse := getBrokerDocument(fixtures.CIMDJWKSURL(cimdService.ID))
 			Expect(cimdResponse.StatusCode).To(Equal(http.StatusOK))
 			cimdJWKS := decodeJSON[map[string]any](cimdResponse)

@@ -22,6 +22,7 @@ import (
 
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/server"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // ---------------------------------------------------------------------------
@@ -131,6 +132,7 @@ func TestTokenExchanger_CacheHit_ReturnsClonedGrantedPermissionSets(t *testing.T
 
 // Spec: FR-018 — Cache TTL respects max_ttl cap even when expires_in is larger
 func TestTokenExchanger_Cache_MaxTTLCap_AppliedCorrectly(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.cache.max-lifetime")
 	mocks := newMockServers()
 	defer mocks.Close()
 
@@ -507,6 +509,7 @@ func TestTokenExchanger_Eviction_ValidEntries_NotEvicted(t *testing.T) {
 
 // Spec: FR-006 — Background goroutine refreshes client assertion before expiry
 func TestTokenExchanger_AssertionRefresh_BackgroundRefresh_KeepsAssertionFresh(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.broker-auth.background-renewal")
 	var assertionCallCount int64
 
 	// Custom client credentials server that counts assertion refreshes.
@@ -829,6 +832,7 @@ func TestTokenExchanger_Cache_ExpiredSuccessRevealsSameTokenReAuth(t *testing.T)
 // to prevent tight retry loops from hammering the broker. Within the cooldown window,
 // repeated calls return the cached re-auth error without calling the broker.
 func TestTokenExchanger_ReAuthCooldown_PreventsRepeatedBrokerCalls(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.reauth.cooldown")
 	mocks := newMockServers()
 	defer mocks.Close()
 
@@ -858,12 +862,13 @@ func TestTokenExchanger_ReAuthCooldown_PreventsRepeatedBrokerCalls(t *testing.T)
 		assert.Equal(t, "https://idp.example.com/reauth", brokerErr.ErrorURI)
 	}
 
-	assert.Equal(t, callsAfterFirst, mocks.exchangeCalls,
+	assert.Equal(t, evidence.Fact(t, "broker_calls_after_first", callsAfterFirst), evidence.Fact(t, "broker_calls_after_cooldown", mocks.exchangeCalls),
 		"broker must not be called during the re-auth cooldown window")
 }
 
 // Stale fallback is bounded by the reported lifetime, not the shorter fresh cache window.
 func TestTokenExchanger_ExpiredCache_TransientError_ServesStaleToken(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.cache.outage-fallback")
 	mocks := newMockServers()
 	defer mocks.Close()
 	synctest.Test(t, func(t *testing.T) {
@@ -891,7 +896,7 @@ func TestTokenExchanger_ExpiredCache_TransientError_ServesStaleToken(t *testing.
 		_, err = exchanger.Exchange(context.Background(), subject, resource)
 		var brokerErr *server.BrokerExchangeError
 		require.ErrorAs(t, err, &brokerErr)
-		assert.Equal(t, http.StatusServiceUnavailable, brokerErr.StatusCode)
+		assert.Equal(t, http.StatusServiceUnavailable, evidence.Fact(t, "failure_status", brokerErr.StatusCode))
 		assert.Equal(t, calls+3, mocks.exchangeCalls, "stale fallback must end after the fixed 65-second deadline")
 	})
 }
@@ -932,6 +937,7 @@ func TestTokenExchanger_ExpiredCache_429_ServesStaleToken(t *testing.T) {
 // Spec: When the token cache expires and the broker returns an authoritative 4xx rejection
 // without error_uri, Exchange must propagate the error — not serve the stale cached token.
 func TestTokenExchanger_ExpiredCache_AuthoritativeError_PropagatesError(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.cache.rejection-not-masked")
 	mocks := newMockServers()
 	defer mocks.Close()
 
@@ -959,7 +965,7 @@ func TestTokenExchanger_ExpiredCache_AuthoritativeError_PropagatesError(t *testi
 		require.Error(t, err, "authoritative 4xx at expiry must propagate — not serve stale")
 		var brokerErr *server.BrokerExchangeError
 		require.ErrorAs(t, err, &brokerErr)
-		assert.Equal(t, http.StatusForbidden, brokerErr.StatusCode)
+		assert.Equal(t, http.StatusForbidden, evidence.Fact(t, "propagated_status", brokerErr.StatusCode))
 	})
 }
 

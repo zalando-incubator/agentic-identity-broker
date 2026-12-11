@@ -53,7 +53,7 @@ var _ = Describe("CIMD Response Caching", func() {
 	// When a second authorization request arrives within the TTL,
 	// Then the CIMD server receives only one HTTP request (cache hit).
 	Describe("when two authorization requests arrive for the same client_id within TTL", func() {
-		It("fetches the CIMD document only once (cache hit on second request)", func() {
+		It("fetches the CIMD document only once (cache hit on second request)", example("client-registration-and-authentication.fetch.cache-hit"), func() {
 			const fakeHost = "cimd-e2e-cache.test.invalid"
 			var fetchCount int64
 
@@ -110,7 +110,7 @@ var _ = Describe("CIMD Response Caching", func() {
 			resp2, err := server.AuthenticatedGET(authorizeURL, fixtures.DefaultPrincipal().String())
 			Expect(err).ToNot(HaveOccurred())
 			_ = resp2.Body.Close()
-			Expect(atomic.LoadInt64(&fetchCount)).To(Equal(int64(1)), "second request within TTL must not trigger a second CIMD fetch")
+			Expect(fact("fetches_after_second_request", atomic.LoadInt64(&fetchCount))).To(Equal(int64(1)), "second request within TTL must not trigger a second CIMD fetch")
 		})
 	})
 
@@ -119,7 +119,7 @@ var _ = Describe("CIMD Response Caching", func() {
 	// When a second authorization request arrives immediately,
 	// Then the CIMD server is called again (failed fetch is not cached).
 	Describe("when the CIMD server returns a non-200 error response", func() {
-		It("does not cache failed fetches and retries on the next request", func() {
+		It("does not cache failed fetches and retries on the next request", example("client-registration-and-authentication.fetch.failure-not-cached"), func() {
 			const fakeHost = "cimd-e2e-cache-error.test.invalid"
 			var fetchCount int64
 
@@ -173,7 +173,7 @@ var _ = Describe("CIMD Response Caching", func() {
 			Expect(err).ToNot(HaveOccurred())
 			_ = resp2.Body.Close()
 			Expect(resp2.StatusCode).To(Equal(http.StatusInternalServerError))
-			Expect(atomic.LoadInt64(&fetchCount)).To(Equal(int64(2)), "failed fetch must not be cached — second request must retry")
+			Expect(fact("fetches_after_second_request", atomic.LoadInt64(&fetchCount))).To(Equal(int64(2)), "failed fetch must not be cached — second request must retry")
 		})
 	})
 
@@ -182,7 +182,7 @@ var _ = Describe("CIMD Response Caching", func() {
 	// When a second request arrives within maxTTL,
 	// Then it is served from cache (TTL is clamped to operator maxTTL, not rejected).
 	Describe("when the CIMD document's Cache-Control max-age exceeds operator maxTTL", func() {
-		It("clamps the TTL to operator maxTTL and still serves from cache", func() {
+		It("clamps the TTL to operator maxTTL and still serves from cache", example("client-registration-and-authentication.fetch.cache-lifetime-clamped"), func() {
 			const fakeHost = "cimd-e2e-cache-clamp.test.invalid"
 			var fetchCount int64
 
@@ -240,7 +240,7 @@ var _ = Describe("CIMD Response Caching", func() {
 			resp2, err := server.AuthenticatedGET(authorizeURL, fixtures.DefaultPrincipal().String())
 			Expect(err).ToNot(HaveOccurred())
 			_ = resp2.Body.Close()
-			Expect(atomic.LoadInt64(&fetchCount)).To(Equal(int64(1)),
+			Expect(fact("fetches_after_second_request", atomic.LoadInt64(&fetchCount))).To(Equal(int64(1)),
 				"document should be served from cache with TTL clamped to operator maxTTL (1h)")
 		})
 	})
@@ -250,7 +250,7 @@ var _ = Describe("CIMD Response Caching", func() {
 	// When a new authorization request arrives after TTL expiry,
 	// Then the CIMD server is called again (cache miss after expiry).
 	Describe("when the cached CIMD entry has expired", func() {
-		It("re-fetches the document after TTL expiry", func() {
+		It("re-fetches the document after TTL expiry", example("client-registration-and-authentication.fetch.cache-expiry"), func() {
 			const fakeHost = "cimd-e2e-cache-expiry.test.invalid"
 			var fetchCount int64
 

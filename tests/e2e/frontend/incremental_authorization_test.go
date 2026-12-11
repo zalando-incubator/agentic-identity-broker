@@ -107,7 +107,7 @@ var _ = Describe("Incremental Service Authorization UI", func() {
 		})
 
 		// US1 S4 from specs/055-incremental-service-authorization/spec.md.
-		It("lets the user choose covering sets, log in, and save without auto-selecting other optional sets, then the retried call succeeds", func() {
+		It("lets the user choose covering sets, log in, and save without auto-selecting other optional sets, then the retried call succeeds", example("consent-and-delegation.one-more-service.screen"), func() {
 			Expect(exchange()).To(Equal(http.StatusForbidden))
 			sessionToken := authorizeToConsent("openid " + githubScope())
 			consentPage := pages.NewConsentPage(GetTestPage(), server.BaseURL())
@@ -208,7 +208,7 @@ var _ = Describe("Incremental Service Authorization UI", func() {
 		})
 
 		// US2 S2 from specs/055-incremental-service-authorization/spec.md.
-		It("shows the active session, refreshes it, and terminates it back to the no-session state", func() {
+		It("shows the active session, refreshes it, and terminates it back to the no-session state", example("third-party-sessions.service-page.screen"), func() {
 			sessionsPage := pages.NewSessionsPage(GetTestPage(), server.BaseURL())
 			Expect(sessionsPage.NavigateToServiceSession(ctx, "github", "GitHub Production")).To(Succeed())
 			status, err := sessionsPage.ServiceSessionStatus(ctx)

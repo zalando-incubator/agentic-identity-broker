@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/stretchr/testify/assert"
@@ -25,6 +26,7 @@ func (d *discardWriter) Write(p []byte) (n int, err error) { return len(p), nil 
 // TestCELEvaluator_NewCELEvaluator_CompileErrors tests that invalid CEL expressions
 // are detected at construction time (fail-fast).
 func TestCELEvaluator_NewCELEvaluator_CompileErrors(t *testing.T) {
+	evidence.ForTest(t, "end-user-authentication.configuration.invalid-expression")
 	tests := []struct {
 		name        string
 		config      CELEvaluatorConfig
@@ -184,6 +186,7 @@ func TestCELEvaluator_ExtractClaims_StringExtraction(t *testing.T) {
 // for optional fields are treated as nil (with warning log), while non-string principal
 // results cause authentication failure.
 func TestCELEvaluator_ExtractClaims_NonStringHandling(t *testing.T) {
+	evidence.ForTest(t, "end-user-authentication.profile.non-text")
 	t.Run("non-string principal causes error", func(t *testing.T) {
 		// Configure principal expression that returns an integer
 		config := CELEvaluatorConfig{

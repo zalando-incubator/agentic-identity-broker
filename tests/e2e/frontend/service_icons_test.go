@@ -441,7 +441,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 		BeforeEach(func() { j.seed([]string{j.visuals[0], j.visuals[0]}) })
 
 		// US1.3 from specs/20261118-224349-configure-service-icons/spec.md (User Story 1).
-		It("should preserve an omitted icon and restore original fallbacks after explicit null [US1.3]", func() {
+		It("should preserve an omitted icon and restore original fallbacks after explicit null [US1.3]", example("third-party-service-registration.icons.omit-keeps-null-clears"), func() {
 			sources := []string{j.visuals[0], j.visuals[0]}
 			j.open(sources)
 			j.expectAll(sources)
@@ -462,7 +462,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 		})
 
 		// US1.4 from specs/20261118-224349-configure-service-icons/spec.md (User Story 1).
-		It("should reject URL path and empty icon writes atomically without fetching them [US1.4]", func() {
+		It("should reject URL path and empty icon writes atomically without fetching them [US1.4]", example("third-party-service-registration.icons.not-a-document"), func() {
 			sources := []string{j.visuals[0], j.visuals[0]}
 			j.open(sources)
 			before := j.adminJSON(http.MethodGet, "/api/services/"+j.services[0].ID, nil, http.StatusOK)
@@ -491,7 +491,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 		})
 
 		// US2.3 from specs/20261118-224349-configure-service-icons/spec.md (User Story 2).
-		It("should reject named active constructs atomically and isolate accepted external references [US2.3]", func() {
+		It("should reject named active constructs atomically and isolate accepted external references [US2.3]", example("third-party-service-registration.icons.active-content"), func() {
 			sources := []string{j.visuals[0], j.visuals[0]}
 			j.open(sources)
 			before := j.adminJSON(http.MethodGet, "/api/services/"+j.services[0].ID, nil, http.StatusOK)
@@ -558,7 +558,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 		})
 
 		// US3.2 from specs/20261118-224349-configure-service-icons/spec.md (User Story 3).
-		It("should retain original fallbacks and working controls after deterministic image errors [US3.2]", func() {
+		It("should retain original fallbacks and working controls after deterministic image errors [US3.2]", example("third-party-service-registration.icons.broken-image"), func() {
 			sources := []string{j.visuals[0], j.visuals[0]}
 			j.open(sources)
 			j.failConnected(sources)
@@ -781,7 +781,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 		BeforeEach(func() { j.seed(j.visuals) })
 
 		// US2.1 from specs/20261118-224349-configure-service-icons/spec.md (User Story 2).
-		It("should round-trip and decode original visual SVGs as isolated images while remote avatars render [US2.1]", func() {
+		It("should round-trip and decode original visual SVGs as isolated images while remote avatars render [US2.1]", example("third-party-service-registration.icons.shown-as-image"), func() {
 			for index, source := range j.visuals {
 				j.expectAdminSource(index, source)
 			}
@@ -808,7 +808,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 		BeforeEach(func() { j.seed([]string{"", ""}) })
 
 		// US3.1 from specs/20261118-224349-configure-service-icons/spec.md (User Story 3).
-		It("should preserve initials name-only session identities and existing actions without an icon [US3.1]", func() {
+		It("should preserve initials name-only session identities and existing actions without an icon [US3.1]", example("third-party-service-registration.icons.no-icon"), func() {
 			sources := []string{"", ""}
 			j.open(sources)
 			j.expectAll(sources)

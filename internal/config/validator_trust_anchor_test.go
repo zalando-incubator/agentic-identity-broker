@@ -10,6 +10,7 @@ import (
 	domconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 const (
@@ -24,7 +25,7 @@ func requireConfigError(t *testing.T, err error, field, value, expected string) 
 	require.ErrorAs(t, err, &configErr, "expected *ConfigError, got %T: %v", err, err)
 	assert.Equal(t, field, configErr.Field)
 	assert.Equal(t, value, configErr.Value)
-	assert.Equal(t, expected, configErr.Expected)
+	assert.Equal(t, expected, evidence.Fact(t, "config_error_expected", configErr.Expected))
 	assert.NotContains(t, err.Error(), trustAnchorTestKeySet)
 	assert.NotContains(t, err.Error(), "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU")
 }
@@ -161,15 +162,23 @@ func TestValidateJWTKeySourcesOnBothServers(t *testing.T) {
 			both.JWKSFile = testTrustDir + "/mesh.json"
 			requireConfigError(t, validateJWTConfig(both, prefix, security), prefix, testTrustDir+"/mesh.json",
 				"only one of jwks_uri, jwks, jwks_file may be set (found: jwks_uri, jwks_file)")
+		})
+	}
+}
 
-			none := signedJWT()
-			requireConfigError(t, validateJWTConfig(none, prefix, security), prefix+".jwks_uri", "",
+func TestValidateJWTRequiresAKeySource(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.jwt.no-key-source")
+	security := &ports.SecurityConfig{TrustMaterialDir: testTrustDir}
+	for _, prefix := range []string{"server.enduser.authentication.jwt", "server.admin.authentication.jwt"} {
+		t.Run(prefix, func(t *testing.T) {
+			requireConfigError(t, validateJWTConfig(signedJWT(), prefix, security), prefix+".jwks_uri", "",
 				"one of jwks_uri, jwks, or jwks_file (required when verification is 'jwks')")
 		})
 	}
 }
 
 func TestValidateTrustMaterialDir(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.trust-directory.root")
 	for _, dir := range []string{"trust", "/", "/etc/.."} {
 		t.Run(dir, func(t *testing.T) {
 			cfg := validTestConfig()

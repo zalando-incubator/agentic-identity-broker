@@ -238,7 +238,7 @@ var _ = Describe("Hybrid Mode Token Exchange Validation", func() {
 	}
 
 	// Scenario 1.5 from specs/032-aggregated-jwks/spec.md
-	It("should accept upstream-issued subject tokens in hybrid mode", func() {
+	It("should accept upstream-issued subject tokens in hybrid mode", example("trust-anchors.remote.upstream-keys"), example("token-exchange.subject.hybrid-upstream"), func() {
 		resp := postTokenExchange(tokenFixtures.SubjectToken, tokenFixtures.ClientAssertion)
 		defer func() { _ = resp.Body.Close() }()
 
@@ -250,7 +250,7 @@ var _ = Describe("Hybrid Mode Token Exchange Validation", func() {
 	})
 
 	// Scenario 1.4 from specs/032-aggregated-jwks/spec.md
-	It("should accept locally-issued subject tokens in hybrid mode", func() {
+	It("should accept locally-issued subject tokens in hybrid mode", example("token-exchange.subject.hybrid-local"), func() {
 		localSubjectToken := mintLocalSubjectToken()
 
 		resp := postTokenExchange(localSubjectToken, tokenFixtures.ClientAssertion)
@@ -264,7 +264,7 @@ var _ = Describe("Hybrid Mode Token Exchange Validation", func() {
 	})
 
 	// Scenario US1-S5 from specs/013-token-exchange/spec.md
-	It("should reject locally-issued client assertions in hybrid mode", func() {
+	It("should reject locally-issued client assertions in hybrid mode", example("token-exchange.gateway.hybrid-local-assertion-rejected"), func() {
 		localClientAssertion := mintLocalSubjectToken()
 
 		resp := postTokenExchange(tokenFixtures.SubjectToken, localClientAssertion)
@@ -392,7 +392,7 @@ var _ = Describe("Token Exchange Client-Assertion JWKS Override", func() {
 	}
 
 	// Scenario US7-S3 from specs/013-token-exchange/spec.md
-	It("uses the explicit client-assertion JWKS when the issuer equals the upstream", func() {
+	It("uses the explicit client-assertion JWKS when the issuer equals the upstream", example("token-exchange.gateway.dedicated-keys"), func() {
 		now := time.Now()
 		assertion, err := mockJWKS.SignJWT(map[string]any{
 			"sub": "test-gateway",

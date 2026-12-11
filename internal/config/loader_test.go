@@ -14,12 +14,14 @@ import (
 	domainconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestConfigurationDefaults(t *testing.T) {
+	evidence.ForTest(t, "end-user-authentication.configuration.method-required")
 	// Set valid JWESigningKey for all tests
 
 	t.Run("missing authentication config fails validation", func(t *testing.T) {
@@ -30,7 +32,7 @@ func TestConfigurationDefaults(t *testing.T) {
 		_, err := loader.GetConfig(context.Background())
 
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "authentication")
+		assert.Contains(t, evidence.Fact(t, "load_error", err.Error()), "authentication")
 	})
 
 	t.Run("custom principal header name from environment variable", func(t *testing.T) {
@@ -80,6 +82,7 @@ func TestDefaultServerConfig(t *testing.T) {
 }
 
 func TestConfigurationPrecedence(t *testing.T) {
+	evidence.ForTest(t, "end-user-authentication.configuration.per-server")
 	t.Run("environment variable sets principal header", func(t *testing.T) {
 		t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", generateBase64EncodedString(t, 32))
 		t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", generateBase64EncodedString(t, 32))
@@ -106,8 +109,8 @@ func TestConfigurationPrecedence(t *testing.T) {
 		cfg, err := loader.GetConfig(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, "X-User-Header", cfg.Server.EndUser.Authentication.Preauth.PrincipalHeaderName)
-		assert.Equal(t, "X-Admin-Header", cfg.Server.Admin.Authentication.Preauth.PrincipalHeaderName)
+		assert.Equal(t, "X-User-Header", evidence.Fact(t, "enduser_principal_header", cfg.Server.EndUser.Authentication.Preauth.PrincipalHeaderName))
+		assert.Equal(t, "X-Admin-Header", evidence.Fact(t, "admin_principal_header", cfg.Server.Admin.Authentication.Preauth.PrincipalHeaderName))
 	})
 }
 
@@ -472,12 +475,13 @@ func TestConfigLoader_UpstreamTimeout(t *testing.T) {
 		_, err := loader.GetConfig(context.Background())
 
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "upstream_timeout")
+		assert.Contains(t, evidence.Fact(t, "error_message", err.Error()), "upstream_timeout")
 		assert.Contains(t, err.Error(), "duration")
 		assert.NotContains(t, err.Error(), `field "config"`)
 	}
 
 	t.Run("bare numeric YAML upstream timeout is rejected", func(t *testing.T) {
+		evidence.ForTest(t, "configuration.validation.duration-string")
 		assertLoaderRejectsInvalidUpstreamTimeout(t, "30")
 	})
 
@@ -753,6 +757,7 @@ func TestConfigLoaderRejectsNestedTelemetryMaps(t *testing.T) {
 }
 
 func TestConfigLoaderTelemetryMapInterpolation(t *testing.T) {
+	evidence.ForTest(t, "configuration.substitution.resolved")
 	tests := []struct {
 		name      string
 		namespace string
@@ -780,9 +785,14 @@ func TestConfigLoaderTelemetryMapInterpolation(t *testing.T) {
 			cfg, err := NewLoader().GetConfig(context.Background())
 
 			require.NoError(t, err)
-			assert.Equal(t, map[string]string{
+			wantAttributes := map[string]string{
 				"service": "broker", "service.namespace": tt.namespace, "service.namespace.region": "eu",
-			}, cfg.Telemetry.ResourceAttributes)
+			}
+			if tt.namespace == "production" {
+				assert.Equal(t, wantAttributes, evidence.Fact(t, "resource_attributes", cfg.Telemetry.ResourceAttributes))
+			} else {
+				assert.Equal(t, wantAttributes, cfg.Telemetry.ResourceAttributes)
+			}
 			assert.Equal(t, map[string]string{
 				"x.vendor.token": "Bearer " + tt.token, "x.vendor.region": "eu",
 			}, cfg.Telemetry.Exporter.Headers)
@@ -896,6 +906,7 @@ server:
 }
 
 func TestConfigLoaderCLIFlagsPreservePublicNames(t *testing.T) {
+	evidence.ForTest(t, "configuration.flags.recorded-as-source")
 	setMinimalConfigEnv(t)
 	setConfigYAML(t, "{}\n")
 	cmd := &cobra.Command{Use: "test"}
@@ -932,13 +943,14 @@ func TestConfigLoaderCLIFlagsPreservePublicNames(t *testing.T) {
 		assert.ElementsMatch(t, []string{
 			"log.level", "log.format", "server.enduser.port", "server.enduser.bind",
 			"server.admin.port", "server.admin.bind", "server.shutdown.timeout",
-		}, source.Keys)
+		}, evidence.Fact(t, "cli_source_keys", source.Keys))
 		return
 	}
 	t.Fatal("CLI source not found")
 }
 
 func TestConfigLoaderFalseAndZeroOverrides(t *testing.T) {
+	evidence.ForTest(t, "configuration.precedence.false-and-zero")
 	tests := []struct {
 		name        string
 		yaml        string
@@ -979,14 +991,15 @@ func TestConfigLoaderFalseAndZeroOverrides(t *testing.T) {
 			cfg, err := loader.GetConfig(context.Background())
 
 			require.NoError(t, err)
-			assert.False(t, cfg.RequestContext.Trace.ResponseEnabled)
-			assert.Zero(t, cfg.Telemetry.Traces.SamplingRate)
+			assert.False(t, evidence.Fact(t, "response_enabled", cfg.RequestContext.Trace.ResponseEnabled))
+			assert.Zero(t, evidence.Fact(t, "sampling_rate", cfg.Telemetry.Traces.SamplingRate))
 		})
 	}
 }
 
 func TestConfigLoaderSourceMetadataRemainsDotReadable(t *testing.T) {
 	t.Run("YAML keys preserve readable structural and literal dots", func(t *testing.T) {
+		evidence.ForTest(t, "configuration.summary.yaml-keys")
 		setMinimalConfigEnv(t)
 		setConfigYAML(t, `log:
   level: warn
@@ -1010,7 +1023,7 @@ telemetry:
 			if source.Type != ports.SourceTypeYAML {
 				continue
 			}
-			assert.Contains(t, source.Keys, "log.level")
+			assert.Contains(t, evidence.Fact(t, "yaml_source_keys", source.Keys), "log.level")
 			assert.Contains(t, source.Keys, "server.enduser.port")
 			assert.Contains(t, source.Keys, "telemetry.resource_attributes.service.namespace")
 			assert.Contains(t, source.Keys, "telemetry.exporter.headers.x.vendor.token")
@@ -1020,6 +1033,7 @@ telemetry:
 	})
 
 	t.Run("env file paths use internal delimiter and readable metadata", func(t *testing.T) {
+		evidence.ForTest(t, "configuration.env-file.loaded")
 		t.Setenv("IDENTITY_BROKER_LOG_LEVEL", "")
 		t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_PORT", "")
 		t.Setenv("CUSTOM_VALUE", "")
@@ -1030,14 +1044,14 @@ telemetry:
 		require.NoError(t, loader.loadEnvFile(envPath))
 		var cfg ports.Config
 		require.NoError(t, loader.v.Unmarshal(&cfg))
-		assert.Equal(t, "debug", string(cfg.Log.Level))
-		assert.Equal(t, 8200, cfg.Server.EndUser.Port)
+		assert.Equal(t, "debug", evidence.Fact(t, "log_level", string(cfg.Log.Level)))
+		assert.Equal(t, 8200, evidence.Fact(t, "enduser_port", cfg.Server.EndUser.Port))
 		assert.Equal(t, "ordinary", loader.v.GetString(configutil.Key("custom", "value")))
 		for _, source := range loader.GetSources() {
 			if source.Type != ports.SourceTypeEnvFile {
 				continue
 			}
-			assert.ElementsMatch(t, []string{"log.level", "server.enduser.port", "custom.value"}, source.Keys)
+			assert.ElementsMatch(t, []string{"log.level", "server.enduser.port", "custom.value"}, evidence.Fact(t, "env_file_source_keys", source.Keys))
 			return
 		}
 		t.Fatal("env file source not found")
@@ -1249,6 +1263,7 @@ func TestThirdPartyOAuth2ClientNameConfiguration(t *testing.T) {
 	})
 
 	t.Run("missing name does not block configuration", func(t *testing.T) {
+		evidence.ForTest(t, "configuration.yaml.optional")
 		setMinimalConfigEnv(t)
 		t.Setenv("IDENTITY_BROKER_CONFIG_PATH", filepath.Join(t.TempDir(), "absent.yaml"))
 		t.Setenv(envName, "")

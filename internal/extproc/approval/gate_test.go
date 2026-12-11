@@ -17,6 +17,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 type readCall struct {
@@ -134,6 +136,7 @@ func TestGateServesCachedApprovalWithoutBrokerRoundTrip(t *testing.T) {
 }
 
 func TestGatePermanentDenialBlocksToolUntilRevoked(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.permanent-denial")
 	tests := []struct {
 		name     string
 		cached   bool
@@ -180,6 +183,7 @@ func TestGatePermanentDenialBlocksToolUntilRevoked(t *testing.T) {
 }
 
 func TestGateDenialDoesNotBlockOtherScopes(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.denial-scope")
 	tests := []struct {
 		name        string
 		identity    Identity
@@ -208,6 +212,7 @@ func TestGateDenialDoesNotBlockOtherScopes(t *testing.T) {
 }
 
 func TestGateRefreshesAuthoritativelyWhenCacheIsStale(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.stale-cache")
 	invocation := testInvocation()
 	cache := NewCache(time.Minute, 50*time.Millisecond, slog.New(slog.DiscardHandler))
 	cache.Replace([]Pair{{
@@ -289,13 +294,14 @@ func TestGateFailsClosedWhenDependenciesOrRefreshAreUnavailable(t *testing.T) {
 }
 
 func TestGateMapsRateLimitToRetryReason(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.gateway.rate-limited")
 	broker := &brokerStub{createErr: &StatusError{Operation: "create", StatusCode: http.StatusTooManyRequests}}
 
 	outcome := NewGate(NewCache(time.Minute, time.Minute, slog.New(slog.DiscardHandler)), broker, slog.New(slog.DiscardHandler)).Evaluate(context.Background(), testInvocation())
 
-	require.False(t, outcome.Proceed)
+	require.False(t, evidence.Fact(t, "proceed", outcome.Proceed))
 	require.Empty(t, outcome.URL)
-	require.Equal(t, "approval could not be initiated — broker rate limit; retry shortly", outcome.Reason)
+	require.Equal(t, "approval could not be initiated — broker rate limit; retry shortly", evidence.Fact(t, "reason", outcome.Reason))
 }
 
 func TestGateCreatesOnlyAfterConfirmedMiss(t *testing.T) {

@@ -12,13 +12,16 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/stretchr/testify/assert"
 	"golang.org/x/sync/errgroup"
 
 	httpAdapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // TestServerStartup tests basic dual-server startup and health endpoints
 func TestServerStartup(t *testing.T) {
+	evidence.ForTest(t, "deployment.health.each-server")
 	// Create logger for tests
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
@@ -87,18 +90,14 @@ func TestServerStartup(t *testing.T) {
 		}
 		defer func() { _ = resp.Body.Close() }()
 
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("Expected status 200, got %d", resp.StatusCode)
-		}
+		assert.Equal(t, http.StatusOK, evidence.Fact(t, "status", resp.StatusCode))
 
 		var health httpAdapter.HealthResponse
 		if err := json.NewDecoder(resp.Body).Decode(&health); err != nil {
 			t.Fatalf("Failed to decode health response: %v", err)
 		}
 
-		if health.Status != "healthy" {
-			t.Errorf("Expected status 'healthy', got '%s'", health.Status)
-		}
+		assert.Equal(t, "healthy", evidence.Fact(t, "health_status", health.Status))
 	})
 
 	// Test admin server health endpoint
@@ -109,18 +108,14 @@ func TestServerStartup(t *testing.T) {
 		}
 		defer func() { _ = resp.Body.Close() }()
 
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("Expected status 200, got %d", resp.StatusCode)
-		}
+		assert.Equal(t, http.StatusOK, evidence.Fact(t, "status", resp.StatusCode))
 
 		var health httpAdapter.HealthResponse
 		if err := json.NewDecoder(resp.Body).Decode(&health); err != nil {
 			t.Fatalf("Failed to decode health response: %v", err)
 		}
 
-		if health.Status != "healthy" {
-			t.Errorf("Expected status 'healthy', got '%s'", health.Status)
-		}
+		assert.Equal(t, "healthy", evidence.Fact(t, "health_status", health.Status))
 	})
 
 	// Shutdown servers gracefully
@@ -143,6 +138,7 @@ func TestServerStartup(t *testing.T) {
 
 // TestPortConnectivity tests IPv4 and IPv6 connectivity
 func TestPortConnectivity(t *testing.T) {
+	evidence.ForTest(t, "deployment.servers.bind-address")
 	// Create logger for tests
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
 

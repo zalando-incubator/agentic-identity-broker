@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // Journey 2 of specs/20261127-140720-capability-model: ops-tools with mandatory GitHub and
@@ -90,6 +91,7 @@ func queryRows(t *testing.T, f *MigrationTestFramework, query string) [][]string
 }
 
 func TestCapabilityMigrationsConvertsSetsAndGrantsWithoutBroadening(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.capability-grant-scopes")
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	seedJourney2(t, f)
@@ -113,7 +115,7 @@ func TestCapabilityMigrationsConvertsSetsAndGrantsWithoutBroadening(t *testing.T
 		{"55000000-0000-0000-0000-000000000011-55000000-0000-0000-0000-000000000003", "Jira", "false", "[]", "optional", "0"},
 		{"ops-tools-github-production", "GitHub", "false", `["repo:read"]`, "mandatory", "0"},
 		{"ops-tools-slack", "Slack", "false", `["chat:write", "channels:read"]`, "optional", "1"},
-	}, capabilities)
+	}, evidence.Fact(t, "capabilities", capabilities))
 
 	grantCapabilities := queryRows(t, f, `
 		SELECT g.id::text, string_agg(c.canonical_id, ',' ORDER BY cap.ordinality)
@@ -126,11 +128,11 @@ func TestCapabilityMigrationsConvertsSetsAndGrantsWithoutBroadening(t *testing.T
 	assert.Equal(t, [][]string{
 		{"55000000-0000-0000-0000-000000000030", "ops-tools-github-production"},
 		{"55000000-0000-0000-0000-000000000031", "ops-tools-slack,ops-tools-github-production"},
-	}, grantCapabilities)
+	}, evidence.Fact(t, "grant_capabilities", grantCapabilities))
 
 	legacyKeys, err := f.QuerySQL(t, `SELECT COUNT(*) FROM user_grants, jsonb_array_elements(granted_permission_sets) e WHERE e ? 'included_service_ids'`)
 	require.NoError(t, err)
-	assert.Equal(t, "0", legacyKeys)
+	assert.Equal(t, "0", evidence.Fact(t, "legacy_grant_entries", legacyKeys))
 
 	updatedAfter, err := f.QuerySQL(t, `SELECT jsonb_agg(updated_at ORDER BY id)::text FROM user_grants`)
 	require.NoError(t, err)
@@ -154,7 +156,7 @@ func TestCapabilityMigrationsConvertsSetsAndGrantsWithoutBroadening(t *testing.T
 
 	exists, err := f.TableExists(t, "permission_set_service_scopes")
 	require.NoError(t, err)
-	assert.False(t, exists)
+	assert.False(t, evidence.Fact(t, "old_table_exists", exists))
 }
 
 func TestCapabilityMigrationsGeneratedCanonicalIDsAreValidAndUnique(t *testing.T) {
@@ -281,6 +283,7 @@ func TestCapabilityMigrationsAvoidTakenFallbackIDs(t *testing.T) {
 }
 
 func TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.capability-up-blocked")
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	seedJourney2(t, f)
@@ -293,7 +296,7 @@ func TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition(t *testing.T)
 
 	err = f.Up(t, 57)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "revoke those grants")
+	assert.Contains(t, evidence.Fact(t, "error_message", err.Error()), "revoke those grants")
 	assert.NotContains(t, err.Error(), "carol@example.com")
 
 	assertDirtyAt(t, f, 56)
@@ -301,17 +304,17 @@ func TestCapabilityMigrationsAbortsOnGrantServiceWithoutDefinition(t *testing.T)
 	require.NoError(t, f.Force(t, 55))
 	version, dirty, err := f.Version(t)
 	require.NoError(t, err)
-	assert.Equal(t, uint(55), version, "migration 056 aborts before converting any permission set")
+	assert.Equal(t, uint(55), evidence.Fact(t, "schema_version_after_reset", version), "migration 056 aborts before converting any permission set")
 	assert.False(t, dirty)
 	after, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
 	exists, err := f.TableExists(t, "permission_set_capabilities")
 	require.NoError(t, err)
-	assert.False(t, exists)
+	assert.False(t, evidence.Fact(t, "new_table_exists", exists))
 	exists, err = f.TableExists(t, "permission_set_service_scopes")
 	require.NoError(t, err)
-	assert.True(t, exists)
+	assert.True(t, evidence.Fact(t, "old_table_exists", exists))
 }
 
 func TestCapabilityMigrationsAbortsOnPartlyCoveredGrantService(t *testing.T) {
@@ -400,8 +403,8 @@ func assertDirtyAt(t *testing.T, f *MigrationTestFramework, version uint) {
 	t.Helper()
 	got, dirty, err := f.Version(t)
 	require.NoError(t, err)
-	assert.Equal(t, version, got)
-	assert.True(t, dirty)
+	assert.Equal(t, version, evidence.Fact(t, "schema_version", got))
+	assert.True(t, evidence.Fact(t, "schema_dirty", dirty))
 }
 
 func assertRunbookCheck(t *testing.T, f *MigrationTestFramework, query string) {
@@ -550,6 +553,7 @@ func TestCapabilityMigrationsDownRefusesUnrepresentableData(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			evidence.ForTest(t, "storage-and-encryption.migrations.capability-down-refused")
 			f := NewMigrationTestFramework(t)
 			defer f.Cleanup(t)
 			seedJourney2(t, f)
@@ -566,7 +570,7 @@ func TestCapabilityMigrationsDownRefusesUnrepresentableData(t *testing.T) {
 
 			err = f.Down(t, refused-1)
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), tt.message)
+			assert.Contains(t, evidence.Fact(t, "error_message", err.Error()), tt.message)
 
 			// The refused down migration leaves the version below it dirty.
 			assertDirtyAt(t, f, refused-1)
@@ -577,7 +581,7 @@ func TestCapabilityMigrationsDownRefusesUnrepresentableData(t *testing.T) {
 			assert.Equal(t, before, after)
 			exists, err := f.TableExists(t, "capabilities")
 			require.NoError(t, err)
-			assert.True(t, exists)
+			assert.True(t, evidence.Fact(t, "capabilities_table_exists", exists))
 			exists, err = f.TableExists(t, "permission_set_service_scopes")
 			require.NoError(t, err)
 			assert.False(t, exists)

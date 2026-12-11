@@ -7,11 +7,13 @@ import (
 	"testing"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestTelemetryResourceExcludesProcessCredentials(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.telemetry.resource-attributes")
 	const secret = "SENTINEL_PROCESS_ARGUMENT_SECRET"
 	previousArgs := os.Args
 	os.Args = []string{"broker", "--client-secret=" + secret, "--token-endpoint=https://provider.example/" + secret}

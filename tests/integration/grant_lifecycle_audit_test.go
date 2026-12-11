@@ -28,6 +28,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // Force both consent requests to observe absence before the repository upsert.
@@ -72,6 +73,7 @@ func (r *absentGrantLookupBarrier) Create(ctx context.Context, grant *storage.Us
 }
 
 func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.audit.grant-records")
 	for _, identical := range []bool{false, true} {
 		name := "distinct submissions"
 		if identical {
@@ -161,7 +163,11 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			assert.Equal(t, committed[0].CreatedAt, stored.CreatedAt)
 			all, err := grants.ListByPrincipalAndAgent(ctx, principal, agentID)
 			require.NoError(t, err)
-			require.Len(t, all, 1)
+			if identical {
+				require.Len(t, all, 1)
+			} else {
+				require.Len(t, evidence.Fact(t, "stored_grants", all), 1)
+			}
 			records, err := logs.Records()
 			require.NoError(t, err)
 			require.Len(t, records, 2)
@@ -197,7 +203,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				assert.NotContains(t, record, "trace_id")
 			}
 			assert.Empty(t, expectedByEvent, "each successful write must be observed exactly once")
-			assert.Equal(t, map[string]int{"consent.grant.created": 1, "consent.grant.updated": 1}, events)
+			assert.Equal(t, map[string]int{"consent.grant.created": 1, "consent.grant.updated": 1}, evidence.Fact(t, "events", events))
 			assert.NotContains(t, logs.Raw(), "PRIVATE_AGENT_PROFILE_SENTINEL")
 			assert.NotContains(t, logs.Raw(), "PRIVATE_PS_DESCRIPTION_SENTINEL")
 
@@ -209,7 +215,11 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			require.NoError(t, err)
 			records, err = logs.Records()
 			require.NoError(t, err)
-			assert.Len(t, records, 2)
+			if identical {
+				assert.Len(t, records, 2)
+			} else {
+				assert.Len(t, evidence.Fact(t, "records_after_later_submission", records), 2)
+			}
 		})
 	}
 }
@@ -242,6 +252,7 @@ func (r grantAuditRefreshRepo) RevokeByPrincipalAndAgent(context.Context, id.Pri
 }
 
 func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.ledger.same-as-audit-record")
 	for _, tc := range []struct {
 		name       string
 		cleanupErr error

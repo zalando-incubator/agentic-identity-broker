@@ -211,13 +211,13 @@ var _ = Describe("Proactive Token Refresh", func() {
 			})
 
 			// US1-S1 from specs/029-proactive-token-refresh/spec.md
-			It("should drop a saturated refresh without delaying due or healthy exchanges", func() {
+			It("should drop a saturated refresh without delaying due or healthy exchanges", example("third-party-sessions.refresh.background-limit"), func() {
 				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, first, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
 				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, second, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
 				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, healthy, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
 				Eventually(func() []map[string]any { return proactiveEvents(logs, "session.oauth2.proactive_refresh_dropped") }).Should(HaveLen(1))
 				event := proactiveEvents(logs, "session.oauth2.proactive_refresh_dropped")[0]
-				Expect(event).To(HaveKeyWithValue("level", "WARN"))
+				Expect(fact("dropped_event", event)).To(HaveKeyWithValue("level", "WARN"))
 				Expect(event).To(HaveKeyWithValue("session_id", storedSession(second).ID.String()))
 				Expect(event).To(HaveKeyWithValue("service_id", serviceID.String()))
 				Eventually(func() int { return len(upstream.GetTokenRequests()) }).Should(Equal(1))
@@ -238,7 +238,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 			})
 
 			// US1-S2 from specs/029-proactive-token-refresh/spec.md
-			It("should return the old token before committing background renewal", func() {
+			It("should return the old token before committing background renewal", example("third-party-sessions.refresh.near-expiry"), example("token-exchange.refresh.near-expiry"), func() {
 				original := storedSession(principal)
 				oldExpiry := *original.AccessTokenExpiresAt
 				Expect(proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)["access_token"]).To(Equal("github-token-xyz"))
@@ -334,7 +334,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 			BeforeEach(func() { seedSession(fixtures.ExpiredGitHubSessionForPrincipal(principal)) })
 
 			// US2-S1 from specs/029-proactive-token-refresh/spec.md
-			It("should synchronously renew once and log success after persistence", func() {
+			It("should synchronously renew once and log success after persistence", example("third-party-sessions.refresh.expired"), func() {
 				body := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)
 				Expect(body["access_token"]).To(Equal("renewed-github-token"))
 				Expect(upstream.GetTokenRequests()).To(HaveLen(1))
@@ -344,7 +344,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 				Expect(events).To(HaveLen(1))
 				Expect(events[0]).To(HaveKeyWithValue("level", "INFO"))
 				Expect(events[0]).To(HaveKeyWithValue("session_id", current.ID.String()))
-				Expect(events[0]).To(HaveKeyWithValue("triggered_by", "on-demand"))
+				Expect(fact("refresh_event", events[0])).To(HaveKeyWithValue("triggered_by", "on-demand"))
 				Expect(events[0]).To(HaveKeyWithValue("principal", principal))
 			})
 		})
@@ -353,7 +353,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 			BeforeEach(func() { seedSession(fixtures.FullyExpiredSessionForPrincipal(principal, serviceID.String())) })
 
 			// US2-S2 from specs/029-proactive-token-refresh/spec.md
-			It("should require reauthentication without contacting the provider", func() {
+			It("should require reauthentication without contacting the provider", example("third-party-sessions.rejection.remembered"), func() {
 				before := storedSession(principal)
 				oldAccess := bytes.Clone(before.EncryptedAccessToken)
 				oldRefresh := bytes.Clone(before.EncryptedRefreshToken)
@@ -375,7 +375,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 			})
 
 			// US2-S3 from specs/029-proactive-token-refresh/spec.md
-			It("should require reauthentication and preserve encrypted session tokens", func() {
+			It("should require reauthentication and preserve encrypted session tokens", example("third-party-sessions.rejection.observed"), func() {
 				before := storedSession(principal)
 				access, refresh := bytes.Clone(before.EncryptedAccessToken), bytes.Clone(before.EncryptedRefreshToken)
 				expiry := *before.AccessTokenExpiresAt
@@ -426,7 +426,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 			})
 
 			// US3-S1 from specs/029-proactive-token-refresh/spec.md
-			It("should paginate only due sessions and exclude healthy and timeless rows", func() {
+			It("should paginate only due sessions and exclude healthy and timeless rows", example("third-party-sessions.sweep.due-sessions"), func() {
 				oldDue := bytes.Clone(storedSession(due).EncryptedAccessToken)
 				healthyExpiry := *storedSession(healthy).AccessTokenExpiresAt
 				healthyRefresh := bytes.Clone(storedSession(healthy).EncryptedRefreshToken)
@@ -481,7 +481,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 			})
 
 			// US3-S2 from specs/029-proactive-token-refresh/spec.md
-			It("should count unrefreshable sessions as failures and continue the sweep", func() {
+			It("should count unrefreshable sessions as failures and continue the sweep", example("third-party-sessions.sweep.no-refresh-token"), func() {
 				oldFailedRefresh := bytes.Clone(storedSession(failed).EncryptedRefreshToken)
 				oldFailedExpiry := *storedSession(failed).AccessTokenExpiresAt
 				oldFailed := bytes.Clone(storedSession(failed).EncryptedAccessToken)
@@ -500,7 +500,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 				Expect(*storedSession(failed).AccessTokenExpiresAt).To(Equal(oldFailedExpiry))
 				Expect(storedSession(failed).EncryptedAccessToken).To(Equal(oldFailed))
 				failures := proactiveEvents(logs, "session.oauth2.refresh_failed")
-				Expect(failures).To(HaveLen(2))
+				Expect(fact("refresh_failed_events", failures)).To(HaveLen(2))
 				for _, event := range failures {
 					Expect(event).To(HaveKeyWithValue("principal", failed))
 					Expect(event).To(HaveKeyWithValue("actor", fixtures.AdminPrincipal().String()))
@@ -538,7 +538,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 			})
 
 			// US3-S5 from specs/029-proactive-token-refresh/spec.md
-			It("should not treat a rejected session as a sweep candidate", func() {
+			It("should not treat a rejected session as a sweep candidate", example("third-party-sessions.sweep.rejected-skipped"), func() {
 				before := storedSession(rejected)
 				oldAccess := bytes.Clone(before.EncryptedAccessToken)
 				oldRefresh := bytes.Clone(before.EncryptedRefreshToken)
@@ -578,7 +578,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 			})
 
 			// US3-S3 from specs/029-proactive-token-refresh/spec.md
-			It("should refresh a shared session only once across concurrent replicas", func() {
+			It("should refresh a shared session only once across concurrent replicas", example("third-party-sessions.sweep.two-replicas"), func() {
 				// Check the route before the first replica waits on the provider gate.
 				preview := proactiveSweepBody(proactiveSweep(admin, `{"lookahead_duration":"PT10M","dry_run":true}`))
 				Expect(preview).To(Equal(proactiveSweepSummary{Refreshed: 1, TotalEvaluated: 1, DryRun: true}))
@@ -592,7 +592,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 				Eventually(first).Should(Receive(&firstResult))
 				Eventually(second).Should(Receive(&secondResult))
 				one, two := proactiveSweepBody(firstResult), proactiveSweepBody(secondResult)
-				Expect(one.Refreshed + two.Refreshed).To(Equal(1))
+				Expect(fact("refreshed_by_both_replicas", one.Refreshed+two.Refreshed)).To(Equal(1))
 				Expect(upstream.GetTokenRequests()).To(HaveLen(1))
 				Expect(storedSession(principal).EncryptedAccessToken).NotTo(Equal(original))
 				body := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)
@@ -617,7 +617,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 			})
 
 			// US3-S4 from specs/029-proactive-token-refresh/spec.md
-			It("should count due sessions without provider calls or writes", func() {
+			It("should count due sessions without provider calls or writes", example("third-party-sessions.sweep.dry-run"), func() {
 				principals := []string{first, second, healthy}
 				before := make(map[string]storagedomain.UserSession, len(principals))
 				for _, principal := range principals {

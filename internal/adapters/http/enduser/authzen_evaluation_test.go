@@ -23,6 +23,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 const (
@@ -460,6 +461,7 @@ func TestAuthZENEvaluation_UnknownMembersCannotChangeDomainInputs(t *testing.T) 
 }
 
 func TestAuthZENEvaluation_IgnoresUnknownMembersAndPassesAnchor(t *testing.T) {
+	evidence.ForTest(t, "delegation-lookup.request.unknown-members")
 	t.Parallel()
 	anchor := id.NewAgentID().String()
 	body := `{"subject":{"type":"urn:ietf:params:oauth:token-type:jwt","id":"s","properties":{"department":"x"}},

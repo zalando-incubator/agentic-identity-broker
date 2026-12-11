@@ -1,19 +1,21 @@
 name: Deploy documentation
 
+# CI calls this workflow on main after the job "Living specification", so that the
+# badges of the published pages show the verdicts of the same commit. A manual
+# run deploys without verdicts.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "docs/**"
-      - "api/**"
-      - "assets/docusaurus/**"
-      - ".github/workflows/docs.yml"
+  workflow_call:
+    inputs:
+      living-docs-verdicts:
+        description: Read the verdicts from the artifact living-docs-report of the calling run
+        type: boolean
+        default: false
   workflow_dispatch:
-
-# Allow only one concurrent deployment.
-concurrency:
-  group: pages
-  cancel-in-progress: false
+    inputs:
+      living-docs-verdicts:
+        description: Not available in a manual run; leave off
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,6 +39,14 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: assets/docusaurus/package-lock.json
+      # Without the artifact the site still builds; badges then show no verdict.
+      - name: Download living documentation verdicts
+        if: inputs.living-docs-verdicts
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: living-docs-report
+          path: test-results/living-docs
       - run: npm ci
       - run: npm run build
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # noqa: E501
@@ -46,6 +56,10 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # Allow only one concurrent deployment.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write

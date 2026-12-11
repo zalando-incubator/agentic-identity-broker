@@ -19,6 +19,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -315,6 +316,7 @@ func TestGetValidAccessToken_UnusableRefreshTokenDoesNotAdmitBackgroundWork(t *t
 }
 
 func TestBackgroundRefresh_CreatesRootSpanLinkedToSubmittingRequest(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.spans.background-refresh")
 	session := backgroundSession(id.NewServiceID(), "linked-user")
 	service, _, _ := newBackgroundFixture(t, session)
 	service.httpClient.Transport = operationTransport(func(_ *http.Request) (*http.Response, error) {
@@ -875,6 +877,7 @@ func TestBackgroundRefresh_OnDemandJoinReportsSynchronousFailure(t *testing.T) {
 }
 
 func TestBackgroundRefresh_CloseDrainsCommittedTokenBeforeCancelingAndRejectsLateWork(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.refresh.shutdown")
 	session := backgroundSession(id.NewServiceID(), "drain-user")
 	service, store, _ := newBackgroundFixture(t, session)
 	committing := make(chan struct{}, 1)
@@ -920,6 +923,7 @@ func TestBackgroundRefresh_CloseDrainsCommittedTokenBeforeCancelingAndRejectsLat
 }
 
 func TestBackgroundRefresh_CloseDeadlineCancelsActiveRequest(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.refresh.shutdown-deadline")
 	session := backgroundSession(id.NewServiceID(), "deadline-user")
 	service, store, _ := newBackgroundFixture(t, session)
 	started := make(chan struct{}, 1)

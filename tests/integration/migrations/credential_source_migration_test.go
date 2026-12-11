@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // Snapshot complete persisted rows, excluding only columns introduced by 040.
@@ -326,6 +328,7 @@ func TestMigration040CredentialSourceGuardedDownPreservesSchemaAndDirtyMetadata(
 }
 
 func TestMigration041CredentialSourceInvalidLegacyRowRollsBackValidation(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.credential-source-blocked")
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	require.NoError(t, f.Up(t, 39))
@@ -339,8 +342,8 @@ func TestMigration041CredentialSourceInvalidLegacyRowRollsBackValidation(t *test
 	require.Error(t, f.Up(t, 41))
 	version, dirty, err := f.Version(t)
 	require.NoError(t, err)
-	assert.Equal(t, uint(41), version)
-	assert.True(t, dirty)
+	assert.Equal(t, uint(41), evidence.Fact(t, "schema_version", version))
+	assert.True(t, evidence.Fact(t, "schema_dirty", dirty))
 	require.Equal(t, schema, credentialMigrationSchema(t, f))
 	require.Equal(t, data, credentialMigrationFullData(t, f))
 	for _, column := range []string{"credential_source", "credential_source_transitioned"} {
@@ -357,6 +360,6 @@ func TestMigration041CredentialSourceInvalidLegacyRowRollsBackValidation(t *test
 	require.NoError(t, f.Up(t, 41))
 	version, dirty, err = f.Version(t)
 	require.NoError(t, err)
-	assert.Equal(t, uint(41), version)
-	assert.False(t, dirty)
+	assert.Equal(t, uint(41), evidence.Fact(t, "schema_version_after_repair", version))
+	assert.False(t, evidence.Fact(t, "schema_dirty_after_repair", dirty))
 }

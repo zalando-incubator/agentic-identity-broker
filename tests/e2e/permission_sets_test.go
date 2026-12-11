@@ -215,7 +215,7 @@ var _ = Describe("Permission Sets (019)", func() {
 
 	Describe("US1: Admin Manages Permission Sets", func() {
 		// US1.S1 from specs/019-permission-sets/spec.md
-		It("creates a permission set and returns its generated ID", func() {
+		It("creates a permission set and returns its generated ID", example("permission-sets.define.create"), func() {
 			// US1.S1
 			body := map[string]interface{}{
 				"name":        "GitHub Read Access",
@@ -242,7 +242,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US1.S2 from specs/019-permission-sets/spec.md
-		It("returns name, description, and capability entries for GET by ID", func() {
+		It("returns name, description, and capability entries for GET by ID", example("permission-sets.define.read"), func() {
 			// US1.S2
 			// Create first
 			createBody := map[string]interface{}{
@@ -285,7 +285,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US1.S3 from specs/019-permission-sets/spec.md
-		It("reflects updated values after PUT with modified scopes", func() {
+		It("reflects updated values after PUT with modified scopes", example("permission-sets.define.update"), func() {
 			// US1.S3
 			createBody := map[string]interface{}{
 				"name":        "PS for PUT test",
@@ -338,7 +338,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US1.S4 from specs/019-permission-sets/spec.md
-		It("removes the permission set and returns 404 on subsequent GET", func() {
+		It("removes the permission set and returns 404 on subsequent GET", example("permission-sets.delete.unused"), func() {
 			// US1.S4
 			createBody := map[string]interface{}{
 				"name":        "PS to delete",
@@ -377,7 +377,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US1.S5 from specs/019-permission-sets/spec.md
-		It("rejects DELETE with 409 when permission set is referenced by an agent", func() {
+		It("rejects DELETE with 409 when permission set is referenced by an agent", example("permission-sets.delete.referenced-by-agent"), func() {
 			// US1.S5
 			createBody := map[string]interface{}{
 				"name":        "PS referenced by agent",
@@ -428,7 +428,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US1.S6 from specs/019-permission-sets/spec.md
-		It("filters permission set list by service_id", func() {
+		It("filters permission set list by service_id", example("permission-sets.define.filter-by-service"), func() {
 			// US1.S6
 			// Create two permission sets: one for GitHub, one for Google
 			psGitHub := map[string]interface{}{
@@ -551,7 +551,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US2.S1 from specs/019-permission-sets/spec.md
-		It("renders mandatory sets locked and optional sets togglable on consent screen", func() {
+		It("renders mandatory sets locked and optional sets togglable on consent screen", example("consent-and-delegation.consent-screen.permission-sets"), func() {
 			// US2.S1 — consent-info returns permission_sets with correct requirement_type
 			resp, err := enduserServer.AuthenticatedGET(
 				fmt.Sprintf("/api/consent/agents/%s", agentID),
@@ -611,7 +611,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US2.S3 from specs/019-permission-sets/spec.md
-		It("omits connect button for service with an active session", func() {
+		It("omits connect button for service with an active session", example("consent-and-delegation.consent-screen.connected-providers"), func() {
 			// US2.S3 — active_session_service_ids includes the service when the user has an active session
 			// Seed an active session for the GitHub service.
 			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
@@ -836,7 +836,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US3.S1 from specs/019-permission-sets/spec.md
-		It("persists agent permission_sets list in declaration order", func() {
+		It("persists agent permission_sets list in declaration order", example("permission-sets.agent.declaration-order"), func() {
 			// US3.S1
 			// Create second PS
 			r2, err := adminServer.DirectRequest(
@@ -883,7 +883,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US3.S2 from specs/019-permission-sets/spec.md
-		It("rejects agent registration with non-existent permission_set_id with 400", func() {
+		It("rejects agent registration with non-existent permission_set_id with 400", example("permission-sets.agent.unknown-permission-set"), func() {
 			// US3.S2
 			nonExistentID := "ffffffff-ffff-ffff-ffff-ffffffffffff"
 			agentBody := map[string]interface{}{
@@ -946,7 +946,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US3.S4 from specs/019-permission-sets/spec.md
-		It("returns service_requirements and permission_sets independently in agent response", func() {
+		It("returns service_requirements and permission_sets independently in agent response", example("permission-sets.agent.independent-fields"), func() {
 			// US3.S4
 			agentBody := map[string]interface{}{
 				"client_id":    "agent-both-fields",
@@ -982,7 +982,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US3.S5 from specs/019-permission-sets/spec.md
-		It("rejects agent creation when SR service_id is not covered by any PS with 400 — FR-019", func() {
+		It("rejects agent creation when SR service_id is not covered by any PS with 400 — FR-019", example("permission-sets.coverage.uncovered-service"), func() {
 			// US3.S5 — FR-019 coverage invariant
 			// Create a second service ID not covered by validPSID
 			uncoveredServiceID := googleServiceID
@@ -1110,7 +1110,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		// (create response and get response). Token exchange with granted_permission_sets
 		// in the response (US4.S2) requires a signed JWT client assertion and is covered
 		// at unit level by TestResolveEffectiveScopes_SRCeiling (T046).
-		It("stores granted_permission_sets in UserGrant on consent submission", func() {
+		It("stores granted_permission_sets in UserGrant on consent submission", example("consent-and-delegation.grant.record"), func() {
 			// FR-020: Seed active sessions for both services.
 			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
 			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleServiceID))).To(Succeed())
@@ -1238,7 +1238,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US4.S3 from specs/019-permission-sets/spec.md
-		It("upserts UserGrant with new granted_permission_sets on re-consent", func() {
+		It("upserts UserGrant with new granted_permission_sets on re-consent", example("consent-and-delegation.grant.one-per-user-and-agent"), func() {
 			// US4.S3
 			// FR-020: Seed active sessions for both services before any grant submission.
 			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
@@ -1346,7 +1346,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			})
 
 			// US4.S5 from specs/019-permission-sets/spec.md
-			It("redirects to consent when an included optional service session was deleted", func() {
+			It("redirects to consent when an included optional service session was deleted", example("consent-and-delegation.reconsent.missing-provider-session"), func() {
 				Expect(testStorage.UserSessions().DeleteByPrincipalAndService(context.Background(), id.Principal(userPrincipal), id.MustParseServiceID(googleServiceID))).To(Succeed())
 
 				expectConsent(authorize())
@@ -1361,7 +1361,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			})
 
 			// US4.S6 from specs/019-permission-sets/spec.md
-			It("proceeds after the user deselects the disconnected optional service on consent", func() {
+			It("proceeds after the user deselects the disconnected optional service on consent", example("consent-and-delegation.reconsent.deselect-provider"), func() {
 				Expect(testStorage.UserSessions().DeleteByPrincipalAndService(context.Background(), id.Principal(userPrincipal), id.MustParseServiceID(googleServiceID))).To(Succeed())
 				consentURL, err := url.Parse(authorize())
 				Expect(err).ToNot(HaveOccurred())
@@ -1653,7 +1653,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// Edge case: empty permission set submission rejected for agents with mandatory PSes
-		It("rejects grant submission with empty granted_permission_sets when agent has mandatory PSes", func() {
+		It("rejects grant submission with empty granted_permission_sets when agent has mandatory PSes", example("consent-and-delegation.grant.mandatory-required"), func() {
 			// Edge case: submitting an empty granted_permission_sets map is rejected (422)
 			// when the agent has mandatory permission set requirements.
 			// Create a PS and agent for this test
@@ -1732,7 +1732,7 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 		})
 
 		// Spec: US1.3 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.3)
-		It("stores a permission set composed of capability entries, derives the deprecated service_scopes and rejects empty or duplicate requests", func() {
+		It("stores a permission set composed of capability entries, derives the deprecated service_scopes and rejects empty or duplicate requests", example("permission-sets.define.compose"), func() {
 			viewID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarView)
 			editID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarEdit)
 			body := fixtures.CalendarSetBody()
@@ -1840,7 +1840,7 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 		})
 
 		// Spec: US1.6 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.6)
-		It("refuses with 409 a set update that invalidates an agent entry or its service coverage and allows dropping a capability only grants reference", func() {
+		It("refuses with 409 a set update that invalidates an agent entry or its service coverage and allows dropping a capability only grants reference", example("permission-sets.define.update-conflict"), func() {
 			update := func(set fixtures.PermissionSetResponseBody, entries ...fixtures.CapabilityEntryBody) capabilityResponse {
 				body := fixtures.PermissionSetBody{Name: set.Name, Description: set.Description, Capabilities: entries}
 				if set.CanonicalID != nil {
