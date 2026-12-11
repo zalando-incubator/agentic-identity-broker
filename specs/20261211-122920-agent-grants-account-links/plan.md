@@ -187,7 +187,7 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
    - `ServiceAccountService` is wired with the link checker.
 4. **User Story 1, self-grant**:
    - Add the pure selection rules (research R5), `AgentGrantRepository` and the lifecycle/selection portions of `consent.AgentGrantService` (research R7).
-   - Test and implement the prerequisite one-snapshot ceiling-reader adapter before wiring it into the service (tasks T042/T046 before T049). Its selected-service validation is the next increment, not a stub dependency for the lifecycle checkpoint.
+   - Test and implement the prerequisite one-snapshot ceiling-reader adapter before wiring it into the service (tasks T046/T051 before T054). Its selected-service validation is the next increment, not a stub dependency for the lifecycle checkpoint.
    - Add the handler and routes. This increment is not deliverable until US3's write-time checks and US4's isolation validation are complete.
 5. **User Story 3, write-time checks**: Compose existing selected-entry `ServiceView`, use the storage-backed capability resolver and the already implemented one-snapshot ceiling reader, validate every linked account's kind (unsupported kinds fail closed), then call `CeilingContains`, treating its error as a refusal. All existing capability-model writers also use storage-backed definitions for locked checks, with distinct cached runtime readers; human pre-lock provider/session checks and bounded rechecking stay unchanged. Keep raw feedback scopes distinct from `servicescope.Cover` runtime caps. Prove that valid agent/link/ceiling/capability changes are never refused because of a stored Agent Grant.
 6. **User Story 4, isolation**: Add the repository and E2E tests for same-text identities, no human side effects, and the dependency allow-list test from research R3. Reuse shared declaration/mandatory-set checks in human and agent callers without changing human errors or omission behavior.
@@ -197,7 +197,7 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
 
 | Phase | Purpose | Applies |
 |-------|---------|---------|
-| **Phase 0** | Required pre-implementation refactoring | **Include.** T080 extracts shared declaration/mandatory-set checks for human consent with existing behavior/tests unchanged; commit separately after ADR relocation and Phase 2 approval/contract preconditions, before feature code in this PR. |
+| **Phase 0** | Required pre-implementation refactoring | **Include.** T017 extracts shared declaration/mandatory-set checks for human consent with existing behavior/tests unchanged; commit separately after ADR relocation and Phase 2 approval/contract preconditions, before feature code in this PR. |
 | **Phase 1** | Setup | Move the approved ADR into `adrs/` first; perform Phase 2 design preconditions and Phase 0 before feature code |
 | **Phase 2** | Design preconditions: domain model, config, API, DB, E2E, observability | **MANDATORY**: 2a glossary, 2b config (none), 2c OpenAPI 4.1.0, 2d migration design and tests, 2f authored E2E assertions, 2g observability. 2e skipped: no UI |
 | **Phase 2.7** | Entity boilerplate | **Include.** It scaffolds the `AgentGrantRepository` port and adapter stubs and the `501` self-grant handler and routes, so the E2E tests compile against real routes |
@@ -250,7 +250,7 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
 
 - **New fixture**: `tests/e2e/fixtures/agent_self_grant.go` holds the spec's shared cast: the Platform service, the triage account, the Reader and Operator sets, and the Read, Write and Drive-read capabilities. It seeds them through the Admin API.
 - **Changed fixture**: `fixtures/sessions.go` gains `SeedAgentKindSession`, a test-only SQL helper naming an existing Agent's canonical UUID under the production owner FK/check. No API creates agent-kind sessions before #473.
-- **Pre-upgrade data**: Scenario 4.3 uses `bootstrap.NewPostgresFixtureAtVersion(ctx, 57)` to seed/read pre-upgrade rows, then closes every old fixture server/job before migration and starts only kind-aware production servers after 058–060. T083 adds compatible restart and guarded down-to-057 rollback checks (research R18).
+- **Pre-upgrade data**: Scenario 4.3 uses `bootstrap.NewPostgresFixtureAtVersion(ctx, 57)` to seed/read pre-upgrade rows, then closes every old fixture server/job before migration and starts only kind-aware production servers after 058–060. T008 adds compatible restart and guarded down-to-057 rollback checks (research R18).
 
 **Bootstrap**: The tests use the production `app.Builder`. No mock upstream is needed, because no provider call happens.
 
@@ -283,7 +283,7 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
   - links replace, cascade and map foreign-key violations;
   - `IsLinked`.
 
-**Increment checkpoints**: US2/T040 makes Scenarios 2.1, 2.2, 2.4 and 2.5 green. Scenario 2.3 is authored early but stays runnable and expected red until US1/T050 supplies a real self-grant; US3/T059 verifies all US1–US3 scenarios without skips or assertion changes.
+**Increment checkpoints**: US2/T044 makes Scenarios 2.1, 2.2, 2.4 and 2.5 green. Scenario 2.3 is authored early but stays runnable and expected red until US1/T055 supplies a real self-grant; US3/T064 verifies all US1–US3 scenarios without skips or assertion changes.
 
 **Coverage goals**: 100% of acceptance scenarios, every new repository method, and every human-kind query filter.
 
