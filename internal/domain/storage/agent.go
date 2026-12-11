@@ -50,6 +50,7 @@ type Agent struct {
 	ExternalID           *id.ExternalID            `json:"external_id,omitempty" db:"external_id"`
 	DisplayName          string                    `json:"display_name" db:"display_name"`
 	Description          string                    `json:"description" db:"description"`
+	IconSVG              *string                   `json:"-" db:"icon_svg"`
 	GovernanceURL        *string                   `json:"governance_url,omitempty" db:"governance_url"`
 	UserDocumentationURL *string                   `json:"user_documentation_url,omitempty" db:"user_documentation_url"`
 	AgentInterfaceURL    *string                   `json:"agent_interface_url,omitempty" db:"agent_interface_url"`
@@ -72,6 +73,9 @@ func (a *Agent) validateFields() error {
 		return err
 	}
 	if err := a.ObjectMetadata.Validate(); err != nil {
+		return err
+	}
+	if err := model.ValidateIconSVG(a.IconSVG); err != nil {
 		return err
 	}
 
@@ -238,6 +242,10 @@ func (a *Agent) Copy() *Agent {
 	if a.CanonicalID != nil {
 		canonicalID := *a.CanonicalID
 		copy.CanonicalID = &canonicalID
+	}
+	if a.IconSVG != nil {
+		iconSVG := *a.IconSVG
+		copy.IconSVG = &iconSVG
 	}
 
 	if a.ClientID != nil {
