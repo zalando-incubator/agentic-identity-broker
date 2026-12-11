@@ -380,6 +380,8 @@ test("phase jobs wait for announce, and the container tests wait for the re-revi
   for (const job of phaseJobs) assert.ok(waits(job), `${job} must wait for announce`);
   // Passing container tests can mark the PR ready, after which the re-review's proposal could not be published.
   assert.ok(jobs.tests.needs.includes("rereview"), "tests must wait for rereview");
+  // In a planning run, the proposals job accepts the commit remediation pushed only after remediation finished.
+  assert.ok(jobs.proposals.needs.includes("remediate"), "proposals must wait for remediate");
 });
 
 test("only Specify-created PRs are managed, whatever their body claims", async (t) => {
@@ -2071,6 +2073,37 @@ test("remediation applies the plan review of the same run alongside the analysis
   assert.equal((await prepared(architectureReview(items, { id: 22, run: "99/1" }))).review, undefined);
   assert.equal((await prepared(architectureReview(items, { id: 22, head: "b".repeat(40) }))).review, undefined);
   assert.equal((await prepared()).review, undefined);
+});
+
+test("a planning run accepts the commit remediation pushed after its plan review; other reviews fail closed", async () => {
+  const items = [item("F1", { bucket: "auto" }), item("F2"), item("F3", { bucket: "question", question: "Why?" })];
+  const remediatedHead = { head: { ref: "speckit/issue-7", sha: "b".repeat(40), repo: { full_name: "example/broker" } } };
+  const moved = (event, extra = []) => fixture("issue_comment", commandEvent(command(event)),
+    { comments: [architectureReview(items), ...extra], pr: remediatedHead });
+
+  const planning = moved("/speckit-plan", [proposalComment({}, { id: 30 })]);
+  assert.deepEqual(await publishProposals({ ...planning, review: "22", remediable: false, remediated: true }),
+    { comment_id: "", recommendation: "DISCUSS", questions: 1, remediable: false });
+  assert.deepEqual(planning.deleted, [30]);
+  assert.equal(planning.created.length, 0);
+
+  const forced = moved("/speckit-plan");
+  assert.equal((await publishProposals({ ...forced, review: "22", remediable: true, remediated: true })).remediable, false);
+  assert.equal(forced.created.length, 0);
+
+  const foreign = fixture("issue_comment", commandEvent(command("/speckit-plan")),
+    { comments: [architectureReview(items, { run: "99/1" })], pr: remediatedHead });
+  await assert.rejects(publishProposals({ ...foreign, review: "22", remediable: false, remediated: true }), /provenance/);
+  const unmanaged = fixture("issue_comment", commandEvent(command("/speckit-plan")),
+    { comments: [architectureReview(items)], pr: { ...remediatedHead, draft: false } });
+  await assert.rejects(publishProposals({ ...unmanaged, review: "22", remediable: false, remediated: true }), /managed draft PR/);
+
+  for (const [event, remediable] of [["/architecture-review", false], ["/architecture-review", true], ["/speckit-implement", true]]) {
+    const f = moved(event, [proposalComment({}, { id: 30 })]);
+    await assert.rejects(publishProposals({ ...f, review: "22", remediable }), /changed while it was reviewed/, event);
+    assert.deepEqual(f.deleted, []);
+    assert.equal(f.created.length, 0);
+  }
 });
 
 test("planning applies the plan review's findings; a standalone plan review leaves them to /speckit-plan", async () => {

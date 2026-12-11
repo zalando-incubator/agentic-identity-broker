@@ -691,8 +691,9 @@ jobs:
 
   # The proposal comment: a maintainer ticks items and Apply, and the pipeline applies them in a new run.
   # A plan review publishes none; it only withdraws a stale proposal and reports its recommendation.
+  # In a planning run, remediation has already applied the plan review and pushed past the commit it reviewed.
   proposals:
-    needs: [route, planreview, review, reviewed, fix, rereview]
+    needs: [route, planreview, remediate, review, reviewed, fix, rereview]
     if: >-
       always() && (needs.rereview.result == 'success' || needs.planreview.result == 'success' ||
         (needs.reviewed.result == 'success' && needs.fix.result == 'skipped'))
@@ -732,6 +733,8 @@ jobs:
             ${{ needs.rereview.result == 'success' && needs.rereview.outputs.comment_id ||
             needs.planreview.result == 'success' && needs.planreview.outputs.comment_id || needs.review.outputs.comment_id }}
           REVIEW_REMEDIABLE: ${{ needs.rereview.result == 'success' || needs.reviewed.outputs.remediable == 'true' }}
+          REVIEW_REMEDIATED: >-
+            ${{ needs.rereview.result != 'success' && needs.planreview.result == 'success' && needs.remediate.result == 'success' }}
         with:
           github-token: ${{ steps.app.outputs.token }}
           script: |
@@ -739,6 +742,7 @@ jobs:
             try {
               const result = await publishProposals({
                 github, context, review: process.env.REVIEW_COMMENT, remediable: process.env.REVIEW_REMEDIABLE === 'true',
+                remediated: process.env.REVIEW_REMEDIATED === 'true',
               });
               for (const [key, value] of Object.entries(result)) core.setOutput(key, String(value));
             } catch (error) {
