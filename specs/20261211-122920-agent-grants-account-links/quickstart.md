@@ -21,7 +21,7 @@ just test
 Expected:
 
 - Table-driven `capability.AgentGrantSelection` and selected-entry `ServiceView` composition tests pass. They cover `EffectiveForAgent` service exclusions, mandatory/optional combinations, raw-union deduplication and the deliberate difference from runtime `servicescope.Cover`. No duplicate MandatoryServices/ScopesByService rule is introduced.
-- The `model.ServiceAccount.CeilingContains` tests pass: literal containment for `jwt_bearer`, `drive` not containing `drive.readonly`, colon scopes literal, and an unknown kind failing closed.
+- The `model.ServiceAccount.CeilingContains` tests pass: literal containment for `jwt_bearer`, `drive` not containing `drive.readonly`, colon scopes literal, and an unknown or empty kind returning `ErrServiceAccountKindUnsupported` even for empty required scopes. A self-grant write with a linked unsupported-kind account answers `400` naming the service, including for a scope-less service.
 - The `consent.AgentGrantService`, `agents.Service` link, and service-account link-protection tests pass. They include the audit key-set assertions of contracts/observability.md.
 - The AgentGrantService dependency allow-list test rejects human-state/ledger dependencies, including service-owned helper dependencies. Both human consent and AgentGrantSelection use the shared declared/mandatory-set checks while keeping their distinct omission semantics.
 - Every capability-model writer's locked validation uses the storage-backed resolver; ordinary read/runtime paths retain the TTL cache. Stale-cache regressions cover agent, permission-set, capability-group and human/self-grant writers.

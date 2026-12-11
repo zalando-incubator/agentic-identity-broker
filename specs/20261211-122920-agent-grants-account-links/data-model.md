@@ -71,9 +71,10 @@ The handler renders `granted_permission_sets` and `valid_until`.
 
 ### ServiceAccount (behavior added, `internal/domain/model/service_account.go`)
 
-- **New method**: `CeilingContains(required []string) []string` returns the required scopes that the ceiling does not contain, under the grammar of `Kind`:
-  - `jwt_bearer` uses literal set containment.
-  - Any other kind returns all required scopes, so it fails closed.
+- **New method**: `CeilingContains(required []string) (missing []string, err error)` returns the required scopes that the ceiling does not contain, under the grammar of `Kind`:
+  - `jwt_bearer` uses literal set containment, with a `nil` error.
+  - Any other kind, including the empty string, returns `nil` missing scopes and an error wrapping the new sentinel `model.ErrServiceAccountKindUnsupported`, whatever `required` holds. An empty `required` (a scope-less service) never turns an unsupported kind into success, so a caller can never mistake the result for containment.
+- **Independent kind check**: the self-grant write validates the kind of every linked account in the ceiling snapshot with `model.ValidateServiceAccountKind` before selection and containment (research R7 step 2.1, R8). It applies to every linked account, whether or not its service appears in the selected-set view, is scope-less or is mandatory. A failure refuses the write with `400` naming the service and changes nothing. Link writes do not check the kind: a link grants nothing before #473, and FR-015 keeps link changes possible.
 - **Deletion**: refused while `agent_service_account_links` references the account (`ServiceAccountLinkChecker.IsLinked` check, then the `RESTRICT` key). Internal checker/null-checker types, fields and sentinel use link terminology, with no binding-name compatibility aliases.
 
 ## Relationships
@@ -154,7 +155,7 @@ Each port stays within the constitution's limit of 5–7 methods.
 | Services that need a link | Mandatory service rows of existing `capability.ServiceView`, evaluated only on selected-set granted effective entries | `consent.AgentGrantService` |
 | Uncapped per-service write-time scope union | `capability.ServiceView` over those entries; merge/deduplicate its rows (R5) | `consent.AgentGrantService` only; not runtime authorization |
 | Runtime effective scope coverage | `servicescope.Cover`, including agent required-scope caps (unchanged) | Existing human consumers and future #473; never substitute the uncapped write-time view |
-| Ceiling containment by kind | `model.ServiceAccount.CeilingContains` | `consent.AgentGrantService` |
+| Ceiling containment by kind; unsupported kinds fail closed | `model.ServiceAccount.CeilingContains`, `model.ValidateServiceAccountKind` | `consent.AgentGrantService` |
 | Link ownership (account belongs to service) | `agents.Service` and the composite foreign key | Agent create, update and reconcile |
 
 ## State transitions
@@ -190,6 +191,7 @@ linked --account rename--> linked (same UUID)
 | The capability is outside the set's effective agent entry | names the set and capability | 400 |
 | A granted set is empty after mandatory filling | `select at least one capability for permission set <uuid>` | 400 |
 | A mandatory capability's service is unlinked | `mandatory capability requires an account link for service <uuid>` | 400 |
+| A linked account's kind is not supported by this release | `linked service account for service <uuid> has an unsupported kind` | 400 |
 | The scope union exceeds the linked ceiling | `granted scopes exceed account ceiling for service <uuid>` | 400 |
 | `valid_until` is not after now | `valid_until must be in the future` | 400 |
 | `If-Match` is weak or malformed | `invalid If-Match` | 400 |

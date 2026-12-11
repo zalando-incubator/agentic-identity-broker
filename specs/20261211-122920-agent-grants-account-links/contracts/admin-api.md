@@ -116,6 +116,8 @@ paths:
         - a granted set would hold no capability;
         - a capability that is mandatory in a granted set needs a service the agent has no
           `service_account_links` entry for;
+        - a linked account has a kind that this release does not support, whether or not
+          the granted capabilities need its service (the message names the service);
         - for a linked service, the scopes the granted capabilities need there are not all in
           the linked account's ceiling (literal comparison for `jwt_bearer`; all scopes needed by
           the selected capabilities are checked, even if the agent's required scopes are narrower);
@@ -307,6 +309,8 @@ components:
           examples:
             missing_link:
               value: {error: validation failed, message: mandatory capability requires an account link for service 880e8400-e29b-41d4-a716-446655440010}
+            unsupported_account_kind:
+              value: {error: validation failed, message: linked service account for service 880e8400-e29b-41d4-a716-446655440010 has an unsupported kind}
             ceiling:
               value: {error: validation failed, message: granted scopes exceed account ceiling for service 880e8400-e29b-41d4-a716-446655440010}
             empty_set:

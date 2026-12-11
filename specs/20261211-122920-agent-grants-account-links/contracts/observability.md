@@ -40,7 +40,7 @@ A reconciliation replay that changes nothing writes no record, as today. `agents
 
 `service.service_account.deleted` is unchanged. A delete refused because of a link writes no audit record. The existing write-failure diagnostic (`logWriteFailure`) records it at `Warn` with the storage error kind `conflict`.
 
-Validation refusals of a self-grant write are logged once at `Warn` by the handler, with the constant message `agent grant write rejected` and keys `agent_id` and `reason`. `reason` is a closed set: `undeclared_permission_set`, `ineligible_capability`, `duplicate_reference`, `unknown_reference`, `empty_permission_set`, `missing_account_link`, `ceiling_exceeded`, `invalid_expiry`, `version_mismatch`. The record has no `event` key, because it is a diagnostic.
+Validation refusals of a self-grant write are logged once at `Warn` by the handler, with the constant message `agent grant write rejected` and keys `agent_id` and `reason`. `reason` is a closed set: `undeclared_permission_set`, `ineligible_capability`, `duplicate_reference`, `unknown_reference`, `empty_permission_set`, `missing_account_link`, `unsupported_account_kind`, `ceiling_exceeded`, `invalid_expiry`, `version_mismatch`. The record has no `event` key, because it is a diagnostic.
 
 ## 2. Data rules
 
