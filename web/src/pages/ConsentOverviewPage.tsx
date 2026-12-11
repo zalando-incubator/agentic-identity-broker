@@ -67,19 +67,9 @@ export function ConsentOverviewPage() {
     if (!isRevoking) setRevokingAgentId(null);
   };
 
-  /**
-   * Open the delegation detail for agents in the capabilities Consent Granularity and the
-   * consent screen otherwise. The delegation list does not carry the granularity, so it is read
-   * from the cached agent detail; when that fails the consent screen still opens.
-   */
-  const handleDelegationClick = async (agentId: string) => {
-    let granularity: string | undefined;
-    try {
-      granularity = (await consentApi.getAgentDetail(agentId)).agent.consent_granularity;
-    } catch {
-      granularity = undefined;
-    }
-    navigate(granularity === 'capabilities' ? `/delegations/${agentId}` : `/agents/${agentId}`);
+  // The delegation detail sends agents in the services Consent Granularity on to the consent screen.
+  const handleDelegationClick = (agentId: string) => {
+    navigate(`/delegations/${agentId}`);
   };
 
   return (
@@ -150,7 +140,7 @@ export function ConsentOverviewPage() {
                 {delegations.length > 0 && (
                   <DelegationList
                     delegations={delegations}
-                    onDelegationClick={(agentId) => void handleDelegationClick(agentId)}
+                    onDelegationClick={handleDelegationClick}
                     onRevoke={handleRevoke}
                   />
                 )}

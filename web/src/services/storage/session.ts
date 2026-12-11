@@ -13,6 +13,8 @@ interface StoredConsentSelections {
   // Absent when the user had not changed the selection; an empty map is an explicit choice.
   selections?: ConsentSelections;
   capabilitySelections?: CapabilityConsentSelections;
+  // Read-only Mode as the user left it; absent when the user had not chosen.
+  capabilityReadOnly?: boolean;
   serviceID: string;
   returnURL: string;
 }
@@ -51,7 +53,9 @@ function isStoredConsentSelections(
     typeof record.returnURL === 'string' &&
     (record.selections === undefined || isConsentSelections(record.selections)) &&
     (record.capabilitySelections === undefined ||
-      isConsentSelections(record.capabilitySelections))
+      isConsentSelections(record.capabilitySelections)) &&
+    (record.capabilityReadOnly === undefined ||
+      typeof record.capabilityReadOnly === 'boolean')
   );
 }
 
@@ -92,6 +96,7 @@ export function saveConsentSelections(
   serviceID: string,
   returnURL: string,
   capabilitySelections?: CapabilityConsentSelections,
+  capabilityReadOnly?: boolean,
 ): string | undefined {
   const storage = getSessionStorage();
   if (!storage) {
@@ -109,6 +114,7 @@ export function saveConsentSelections(
         expiresAt: now + consentStateLifetimeMilliseconds,
         selections,
         capabilitySelections,
+        capabilityReadOnly,
         serviceID,
         returnURL,
       }),
