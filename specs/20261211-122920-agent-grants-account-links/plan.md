@@ -180,9 +180,10 @@ tests/e2e/fixtures/agent_self_grant.go (new), sessions.go       # cast from the 
    - The agents handler encodes and decodes the member.
    - `ServiceAccountService` is wired with the link checker.
 4. **User Story 1, self-grant**:
-   - Add the pure selection rules (research R5), `AgentGrantRepository` and `consent.AgentGrantService` (research R7).
-   - Add the handler and routes.
-5. **User Story 3, write-time checks**: Compose existing selected-entry `ServiceView`, use the storage-backed capability resolver and one-snapshot ceiling reader, then call `CeilingContains`. Keep raw feedback scopes distinct from `servicescope.Cover` runtime caps. Prove that valid agent/link/ceiling/capability changes are never refused because of a stored Agent Grant.
+   - Add the pure selection rules (research R5), `AgentGrantRepository` and the lifecycle/selection portions of `consent.AgentGrantService` (research R7).
+   - Test and implement the prerequisite one-snapshot ceiling-reader adapter before wiring it into the service (tasks T042/T046 before T049). Its selected-service validation is the next increment, not a stub dependency for the lifecycle checkpoint.
+   - Add the handler and routes. This increment is not deliverable until US3's write-time checks and US4's isolation validation are complete.
+5. **User Story 3, write-time checks**: Compose existing selected-entry `ServiceView`, use the storage-backed capability resolver and the already implemented one-snapshot ceiling reader, then call `CeilingContains`. Keep raw feedback scopes distinct from `servicescope.Cover` runtime caps. Prove that valid agent/link/ceiling/capability changes are never refused because of a stored Agent Grant.
 6. **User Story 4, isolation**: Add the repository and E2E tests for same-text identities, and for the absence of human side effects on self-grant deletion.
 7. **Documentation**: ARCHITECTURE.md, AGENTS.md, the admin guide, the telemetry reference, and moving the ADR into `adrs/`.
 
