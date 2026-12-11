@@ -26,6 +26,8 @@ export interface UserInfo {
  * Returned by GET /api/consent/agents
  */
 export interface AgentDelegation {
+  iconSvg?: string | null;
+
   /** Unique agent identifier */
   agentId: string;
 
@@ -50,6 +52,8 @@ export interface AgentDelegation {
  * Returned by GET /api/consent/agents/{id} (unified response)
  */
 export interface AgentDetail {
+  iconSvg?: string | null;
+
   /** Unique agent identifier */
   agentId: string;
 
@@ -263,6 +267,7 @@ export interface GetAgentDetailResponse {
       client_id?: string;
       client_uris?: string[];
       display_name: string;
+      icon_svg?: string | null;
       description: string;
       governance_url?: string;
       user_documentation_url?: string;

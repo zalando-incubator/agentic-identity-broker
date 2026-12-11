@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter, MemoryRouter, Routes, Route } from 'react-router-dom';
 import { AgentGrantDetailPage } from './AgentGrantDetailPage';
 import { ToastProvider } from '../components/ui/Toast';
@@ -118,6 +118,64 @@ describe('AgentGrantDetailPage', () => {
       error: null,
       refetch: vi.fn(),
     });
+  });
+
+  it.each([undefined, null])('keeps the 80px initial tile, name and controls for absent icon %s', async (iconSvg) => {
+    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue({
+      agent: { ...mockAgent, logoUrl: undefined, iconSvg },
+      services: [], cimdMeta: null, grants: mockGrant,
+      loading: false, error: null, refetch: vi.fn(),
+    });
+    render(<RouterWrapper><AgentGrantDetailPage /></RouterWrapper>);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible());
+
+    expect(screen.getByText('R').parentElement).toHaveClass('w-20', 'h-20', 'rounded-lg');
+    expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.queryByAltText('')).not.toBeInTheDocument();
+  });
+
+  it('renders exact decorative Agent artwork at 80px and keeps links and grant controls', async () => {
+    const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="9000" height="1"><text>Å &amp; 雲</text></svg>';
+    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue({
+      agent: { ...mockAgent, logoUrl: undefined, iconSvg },
+      services: [], cimdMeta: null, grants: mockGrant,
+      loading: false, error: null, refetch: vi.fn(),
+    });
+    render(<RouterWrapper><AgentGrantDetailPage /></RouterWrapper>);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible());
+
+    const image = screen.getByAltText('');
+    expect(image).toHaveAttribute('src', 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg));
+    expect(image.parentElement).toHaveClass('w-20', 'h-20');
+    expect(screen.getByText('R').parentElement).toHaveClass('rounded-lg');
+    fireEvent.load(image);
+    expect(image).toBeVisible();
+    expect(image.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(image).toHaveProperty('tabIndex', -1);
+    expect(screen.queryByRole('img', { name: /Research Assistant/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible();
+    expect(screen.getByRole('link', { name: /Governance/ })).toHaveAttribute('href', mockAgent.governanceUrl);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'End Date' })).toBeVisible();
+  });
+
+  it.each([undefined, null])('drops previous header artwork on a fresh read without source %s', async (iconSvg) => {
+    const state = {
+      agent: { ...mockAgent, logoUrl: undefined, iconSvg: '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h8v8z"/></svg>' },
+      services: [], cimdMeta: null, grants: mockGrant,
+      loading: false, error: null, refetch: vi.fn(),
+    };
+    const hook = vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue(state);
+    const { rerender } = render(<RouterWrapper><AgentGrantDetailPage /></RouterWrapper>);
+    fireEvent.load(screen.getByAltText(''));
+
+    hook.mockReturnValue({ ...state, agent: { ...mockAgent, logoUrl: undefined, iconSvg } });
+    rerender(<RouterWrapper><AgentGrantDetailPage /></RouterWrapper>);
+
+    expect(screen.queryByAltText('')).not.toBeInTheDocument();
+    expect(screen.getByText('R')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible();
   });
 
   it('displays loading state with skeletons', () => {
