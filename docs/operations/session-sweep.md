@@ -8,7 +8,7 @@ If the access token has expired, the exchange waits for an on-demand refresh bef
 
 A sweep selects all sessions due within the lookahead window, including sessions with active exchanges. It also reaches inactive sessions that do not trigger background refresh. Sessions without a recorded access-token expiry are not included.
 
-A session whose access token lived shorter than the lookahead, from its last refresh to its expiry, would be due again on every run, whether or not a refresh keeps it valid until the next one. The sweep refreshes such a session only when its last refresh is older than its share of `token_refresh.sweep.keep_alive_interval` (default `24h`). Each session's share lies between half and the full interval and is fixed by its ID, so sessions refreshed in one run come due in different runs. This keeps the refresh token in use; exchanges refresh the access token when they need it. The broker itself does not schedule sweeps. Run them on demand, enable the [chart-managed schedule](#use-the-chart-managed-schedule), or schedule them with another external job.
+A session whose access token lived shorter than the lookahead, from when the session was last connected or refreshed to its expiry, would be due again on every run, whether or not a refresh keeps it valid until the next one. The sweep refreshes such a session only when that was at least its share of `token_refresh.sweep.keep_alive_interval` (default `24h`) ago. Each session's share lies between half and the full interval and is fixed by its ID, so sessions refreshed in one run come due in different runs. This keeps the refresh token in use; exchanges refresh the access token when they need it. The broker itself does not schedule sweeps. Run them on demand, enable the [chart-managed schedule](#use-the-chart-managed-schedule), or schedule them with another external job.
 
 ## Before you run a sweep
 
@@ -214,7 +214,7 @@ sum by (service_id, failure_detail) (
 )
 ```
 
-A replica creates each counter series, and the histogram's count series, on its first event for those attributes. The first exported value already includes that event. Backends that ignore the OTLP start time use it as the baseline, so `increase()` and `rate()` miss it. A service that starts failing can then show no failures until a sweep runs on the same replica again. In such a backend, subtract the value from an hour ago and count a series that did not exist then from zero:
+A replica creates each counter series, and the histogram's count series, on its first event for those attributes. The first exported value already includes that event. Backends that ignore the OTLP start time use it as the baseline, so `increase()` and `rate()` miss it. A service that starts failing can then show no failures until a sweep runs on the same replica again. After a rollout, the completed-sweep alert can fire although sweeps complete, when each run lands on a replica that has not completed one before. In such a backend, subtract the value from the start of the window and count a series that did not exist then from zero:
 
 ```promql
 # Sweep failures per service and reason over the last hour, including new series
@@ -222,6 +222,13 @@ sum by (service_id, failure_detail) (
   max_over_time(oauth2session_sweep_failed_total[1h])
     - (oauth2session_sweep_failed_total offset 1h or max_over_time(oauth2session_sweep_failed_total[1h]) * 0)
 )
+
+# No completed real sweep in three hours, including new series
+(sum(
+  max_over_time(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])
+    - (oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"} offset 3h
+       or max_over_time(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h]) * 0)
+) or vector(0)) == 0
 ```
 
 If your cluster runs kube-state-metrics, the CronJob status gives a second signal that does not depend on the broker:
