@@ -70,6 +70,10 @@ func start(cache string, settings map[string]string) (*Server, error) {
 		return nil, err
 	}
 
+	// initdb takes the time zone of the machine; tests run in UTC like the PostgreSQL image.
+	parameters := map[string]string{"TimeZone": "UTC"}
+	maps.Copy(parameters, settings)
+
 	config := embeddedpostgres.DefaultConfig().
 		Version(distribution).
 		Port(0).
@@ -80,7 +84,7 @@ func start(cache string, settings map[string]string) (*Server, error) {
 		Encoding("UTF8").
 		Provider(cachedDistribution{cacheDir: cache}).
 		Supervisor(supervisor).
-		StartParameters(maps.Clone(settings))
+		StartParameters(parameters)
 	if identity != nil {
 		config = config.RunAs(*identity)
 	}

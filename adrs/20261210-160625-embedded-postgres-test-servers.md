@@ -46,7 +46,7 @@ The spike ran in a Linux amd64 container as `root`, with no Docker daemon.
 
 - `tests/postgrestest` selects PostgreSQL 17 explicitly. After the start, it reads `server_version_num` and fails if the major version is not 17.
 - A test in `tests/postgrestest` fails if the embedded major version, the image in `build/docker/Dockerfile.postgres`, the Helm chart's `postgresql.operator.version`, and the grants client image differ. The `tests/postgresimage` package is removed.
-- The cluster uses locale `C` and encoding `UTF8` on every platform.
+- The cluster uses locale `C`, encoding `UTF8`, and time zone `UTC` on every platform.
 - The E2E suites keep `max_connections=400`, `fsync=off`, `synchronous_commit=off`, and `full_page_writes=off`. Integration packages use the PostgreSQL defaults.
 
 ### 3. Tests do not use the network
@@ -100,6 +100,7 @@ The spike ran in a Linux amd64 container as `root`, with no Docker daemon.
 ### Negative
 
 - The test PostgreSQL build is not the Alpine image that Compose and the Helm validation use. The major version is the same, but the minor version, the C library, and the build options can differ.
+- The PostgreSQL archives come from [theseus-rs/postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries). The module pins them by SHA-256 in its own source, so a module update can change the PostgreSQL build, and our diff shows only `go.mod` and `go.sum`.
 - A new machine needs one `just postgres-prefetch` with network access. The recipes that depend on it do this automatically.
 - A `root` caller must supply a non-root account.
 - The module supports Linux and macOS on amd64 and arm64, and Windows on amd64. Tests on another platform cannot start PostgreSQL.
