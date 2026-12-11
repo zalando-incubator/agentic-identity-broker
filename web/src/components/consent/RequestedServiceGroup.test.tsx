@@ -108,6 +108,22 @@ describe('RequestedServiceGroup', () => {
 });
 
 describe('RequestedServiceGroup on the capability screen', () => {
+  it('asks for capabilities marked Asked for and states whether the request is allowed', () => {
+    renderGroup({ unit: 'capability', result: result({ login: 'usable', selection: 'none' }) });
+    const group = screen.getByRole('group', { name: 'Data Analysis Assistant is asking for GitHub Production' });
+    expect(within(group).getByText('Turn on at least one capability marked Asked for to allow it.')).toBeInTheDocument();
+    expect(within(group).getByTestId('requested-service-selection')).toHaveTextContent('Not allowed yet');
+    expect(group).not.toHaveTextContent(/permission set/i);
+  });
+
+  it.each([
+    ['incomplete', 'More capabilities needed'],
+    ['on', 'Allowed'],
+  ] as const)('labels a %s capability selection', (selection, label) => {
+    renderGroup({ unit: 'capability', result: result({ login: 'usable', selection }) });
+    expect(screen.getByTestId('requested-service-selection')).toHaveTextContent(label);
+  });
+
   it('names the requested service in the heading while the nested row names none', () => {
     renderGroup({
       children: [

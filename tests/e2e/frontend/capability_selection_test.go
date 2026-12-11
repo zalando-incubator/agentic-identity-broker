@@ -402,6 +402,68 @@ func (s *capabilityScreen) expectNoServiceOrScope(services []*model.ThirdpartyOA
 	}
 }
 
+// opsCast is the Ops Copilot cast of Journey 3: GitHub Production, PagerDuty and Slack with
+// their capability groups and sets, and the agent declaring GitHub Repositories as mandatory.
+type opsCast struct {
+	agent                    *capabilityAgent
+	sets                     map[string]fixtures.PermissionSetResponseBody
+	github, pagerDuty, slack *model.ThirdpartyOAuth2ProviderEntity
+}
+
+func (s *capabilityScreen) opsCopilot() opsCast {
+	GinkgoHelper()
+	cast := opsCast{
+		github:    fixtures.OpsGitHubService(GetMockUpstream().URL()),
+		pagerDuty: fixtures.PagerDutyService(GetMockUpstream().URL()),
+		slack:     fixtures.SlackService(GetMockUpstream().URL()),
+		sets:      map[string]fixtures.PermissionSetResponseBody{},
+	}
+	for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{cast.github, cast.pagerDuty, cast.slack} {
+		s.createService(service)
+	}
+	for _, body := range fixtures.OpsGroupBodies(cast.github.ID.String(), cast.pagerDuty.ID.String(), cast.slack.ID.String()) {
+		s.groups[body.CanonicalID] = s.createGroup(body)
+	}
+	for _, body := range fixtures.OpsSetBodies() {
+		cast.sets[body.CanonicalID] = s.createSet(body)
+	}
+	cast.agent = s.createAgent(fixtures.AgentBody{
+		ClientID: "ops-copilot-" + id.NewAgentID().String()[:8], ConsentGranularity: "capabilities",
+		DisplayName: "Ops Copilot", Description: "Triages incidents across GitHub, PagerDuty and Slack",
+		RedirectURIs: []string{"https://client.example.com/cb"},
+		PermissionSets: []fixtures.AgentPermissionSetBody{
+			{PermissionSetID: cast.sets["github-repositories"].ID, RequirementType: "mandatory"},
+			{PermissionSetID: cast.sets["incident-timeline"].ID, RequirementType: "optional"},
+			{PermissionSetID: cast.sets["slack-notifications"].ID, RequirementType: "optional"},
+		},
+		ServiceRequirements: []fixtures.AgentServiceRequirementBody{
+			{ServiceID: cast.github.ID.String(), RequirementType: "optional", RequiredScopes: []string{fixtures.GitHubReadScope, fixtures.GitHubRepoScope}},
+			{ServiceID: cast.pagerDuty.ID.String(), RequirementType: "optional", RequiredScopes: []string{fixtures.PagerDutyReadScope, fixtures.PagerDutyWriteScope}},
+			{ServiceID: cast.slack.ID.String(), RequirementType: "optional", RequiredScopes: []string{fixtures.SlackChatWriteScope}},
+		},
+	})
+	return cast
+}
+
+// authorizeToConsent sends the browser user's OAuth2 authorize request for agent with scope and
+// returns the session token of the consent-page redirect.
+func (s *capabilityScreen) authorizeToConsent(agent *capabilityAgent, scope string) string {
+	GinkgoHelper()
+	response, err := s.broker.AuthenticatedGET("/oauth2/authorize?"+url.Values{
+		"response_type": {"code"}, "client_id": {agent.ID},
+		"redirect_uri": {"https://client.example.com/cb"}, "state": {"requested-capabilities"}, "scope": {scope},
+	}.Encode(), s.principal)
+	Expect(err).NotTo(HaveOccurred())
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(response.StatusCode).To(Equal(http.StatusFound), string(body))
+	location, err := helpers.ExtractRedirectURL(response)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(location.Path).To(Equal("/agents/" + agent.ID))
+	return location.Query().Get("session_token")
+}
+
 func (s *capabilityScreen) approveOnScreen() {
 	GinkgoHelper()
 	Expect(s.consent.ExpectGrantSuccess(func() error { return s.consent.SubmitConsent(s.ctx) })).To(Succeed())
@@ -654,37 +716,12 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 		)
 
 		BeforeEach(func() {
-			github = fixtures.OpsGitHubService(GetMockUpstream().URL())
-			pagerDuty = fixtures.PagerDutyService(GetMockUpstream().URL())
-			slack = fixtures.SlackService(GetMockUpstream().URL())
+			cast := s.opsCopilot()
+			agent, ops = cast.agent, cast.sets
+			github, pagerDuty, slack = cast.github, cast.pagerDuty, cast.slack
 			opsServiceEntities = []*model.ThirdpartyOAuth2ProviderEntity{github, pagerDuty, slack}
-			for _, service := range opsServiceEntities {
-				s.createService(service)
-			}
-			for _, body := range fixtures.OpsGroupBodies(github.ID.String(), pagerDuty.ID.String(), slack.ID.String()) {
-				group := s.createGroup(body)
-				s.groups[body.CanonicalID] = group
-			}
 			readRepositories = s.capabilityIDs(fixtures.CapabilityGitHubRepoRead)[0]
 			viewIncidents = s.capabilityIDs(fixtures.CapabilityPagerDutyView)[0]
-			ops = map[string]fixtures.PermissionSetResponseBody{}
-			for _, body := range fixtures.OpsSetBodies() {
-				ops[body.CanonicalID] = s.createSet(body)
-			}
-			agent = s.createAgent(fixtures.AgentBody{
-				ClientID: "ops-copilot-" + id.NewAgentID().String()[:8], ConsentGranularity: "capabilities",
-				DisplayName: "Ops Copilot", Description: "Triages incidents across GitHub, PagerDuty and Slack",
-				PermissionSets: []fixtures.AgentPermissionSetBody{
-					{PermissionSetID: ops["github-repositories"].ID, RequirementType: "mandatory"},
-					{PermissionSetID: ops["incident-timeline"].ID, RequirementType: "optional"},
-					{PermissionSetID: ops["slack-notifications"].ID, RequirementType: "optional"},
-				},
-				ServiceRequirements: []fixtures.AgentServiceRequirementBody{
-					{ServiceID: github.ID.String(), RequirementType: "optional", RequiredScopes: []string{fixtures.GitHubReadScope, fixtures.GitHubRepoScope}},
-					{ServiceID: pagerDuty.ID.String(), RequirementType: "optional", RequiredScopes: []string{fixtures.PagerDutyReadScope, fixtures.PagerDutyWriteScope}},
-					{ServiceID: slack.ID.String(), RequirementType: "optional", RequiredScopes: []string{fixtures.SlackChatWriteScope}},
-				},
-			})
 			s.seedSession(github, fixtures.GitHubReadScope, fixtures.GitHubRepoScope)
 			Expect(s.consent.NavigateToAgent(s.ctx, agent.ID)).To(Succeed())
 			Expect(s.consent.SetReadOnlyMode(s.ctx, true)).To(Succeed())
@@ -731,6 +768,55 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 			}), "the grant has no entry for Slack Notifications, and Incident Timeline, whose presets are equal, keeps Read-only intent")
 			slackDecision := s.evaluate(agent, slack.ProtectedResources[0])
 			Expect(slackDecision.Body).To(HaveKeyWithValue("decision", false), "the broker requests no Slack scopes for this grant: %s", slackDecision.Raw)
+		})
+	})
+
+	Context("when Ops Copilot asks for GitHub Production after Alice approved it in Read-only mode", func() {
+		var (
+			agent  *capabilityAgent
+			ops    map[string]fixtures.PermissionSetResponseBody
+			github *model.ThirdpartyOAuth2ProviderEntity
+		)
+
+		BeforeEach(func() {
+			cast := s.opsCopilot()
+			agent, ops, github = cast.agent, cast.sets, cast.github
+			s.seedSession(github, fixtures.GitHubReadScope, fixtures.GitHubRepoScope)
+			s.approve(agent, map[string]any{ops["github-repositories"].ID: map[string]any{"intent": "read_only"}})
+			sessionToken := s.authorizeToConsent(agent, "openid "+s.broker.BaseURL()+"/sessions/github-production")
+			Expect(s.consent.NavigateToAgentWithSessionToken(s.ctx, agent.ID, sessionToken)).To(Succeed())
+			Expect(s.consent.WaitForRequestedService(s.ctx, "GitHub Production")).To(Succeed())
+		})
+
+		// Scenario US1.6 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 1)
+		It("opens the covering set, marks the capabilities that allow the request and names no scope", func() {
+			Expect(s.consent.IsRequestedCandidate(s.ctx, "GitHub Repositories")).To(BeTrue())
+			Expect(s.consent.RequestedServiceStatus(s.ctx, "GitHub Production")).To(Equal("Connected"))
+			Expect(s.consent.RequestedServiceSelection(s.ctx, "GitHub Production")).To(Equal("More capabilities needed"))
+			_, expanded := s.details("GitHub Repositories")
+			Expect(expanded).To(BeTrue(), "a covering set opens while the request is not allowed")
+			Expect(s.consent.AskedForCapabilities(s.ctx, "GitHub Repositories")).To(Equal([]string{"Read repositories", "Write repositories"}))
+			Expect(s.consent.CheckedCapabilities(s.ctx, "GitHub Repositories")).To(Equal([]string{"Read repositories"}))
+			Expect(s.consent.IsSaveButtonEnabled(s.ctx)).To(BeFalse())
+			Expect(s.consent.SaveDisabledReason(s.ctx)).To(Equal("To save: turn on more capabilities marked Asked for under GitHub Production."))
+			card, err := s.consent.PermissionsCardText(s.ctx)
+			Expect(err).NotTo(HaveOccurred())
+			for _, scope := range []string{fixtures.GitHubReadScope, fixtures.GitHubRepoScope} {
+				Expect(card).NotTo(MatchRegexp(`(^|\s)`+regexp.QuoteMeta(scope)+`(\s|$)`), "the permissions card names scope %q", scope)
+			}
+			Expect(s.consent.TakeRequestedServiceScreenshot(s.ctx, "consent_capabilities_requested_service_needs_capability")).To(Succeed())
+
+			Expect(s.consent.SetCapability(s.ctx, "GitHub Repositories", "Write repositories", true)).To(Succeed())
+			Eventually(func() (string, error) {
+				return s.consent.RequestedServiceSelection(s.ctx, "GitHub Production")
+			}).Should(Equal("Allowed"))
+			Eventually(func() (bool, error) { return s.consent.IsSaveButtonEnabled(s.ctx) }).Should(BeTrue())
+			Expect(s.consent.TakeRequestedServiceScreenshot(s.ctx, "consent_capabilities_requested_service_ready")).To(Succeed())
+
+			Expect(s.consent.ClickSave(s.ctx)).To(Succeed())
+			Eventually(func() string {
+				return s.selections(agent)[ops["github-repositories"].ID].Intent
+			}, 10*time.Second, 100*time.Millisecond).Should(Equal("full"), "the set at its Full preset is stored as Full intent")
 		})
 	})
 

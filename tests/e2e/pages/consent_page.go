@@ -1904,6 +1904,24 @@ func (cp *ConsentPage) CheckedCapabilities(_ context.Context, setName string) ([
 	return names, nil
 }
 
+// AskedForCapabilities returns the names of the capabilities of an expanded row that carry the
+// Asked for badge of a requested service, in row order.
+func (cp *ConsentPage) AskedForCapabilities(_ context.Context, setName string) ([]string, error) {
+	labels, err := cp.permissionSetCard(setName).Locator("input[type='checkbox']").EvaluateAll(
+		`boxes => boxes
+			.filter(el => (el.getAttribute('aria-describedby') ?? '').split(' ')
+				.some(id => document.getElementById(id)?.textContent?.trim() === 'Asked for'))
+			.map(el => el.labels?.[0]?.textContent?.trim() ?? '')`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read Asked for capabilities of %q: %w", setName, err)
+	}
+	names := []string{}
+	for _, label := range labels.([]any) {
+		names = append(names, label.(string))
+	}
+	return names, nil
+}
+
 // SetCapability checks or unchecks a capability in an expanded row.
 func (cp *ConsentPage) SetCapability(_ context.Context, setName, capabilityName string, checked bool) error {
 	return cp.capabilityCheckbox(setName, capabilityName).SetChecked(checked)

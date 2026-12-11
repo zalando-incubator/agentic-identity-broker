@@ -601,6 +601,12 @@ export function AgentGrantDetailPage() {
         coveringPermissionSetIds: service.covering_permission_sets.map(
           (candidate) => candidate.permission_set_id,
         ),
+        coveringCapabilityIds: Object.fromEntries(
+          service.covering_permission_sets.map((candidate) => [
+            candidate.permission_set_id,
+            (candidate.covering_capabilities ?? []).map((capability) => capability.capability_id),
+          ]),
+        ),
       })),
     [requestedCoverage, requestedResults],
   );

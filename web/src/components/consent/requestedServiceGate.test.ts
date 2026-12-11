@@ -155,7 +155,7 @@ describe('evaluateRequestedServicesByCapability', () => {
     expect(partial.selection).toBe('incomplete');
     expect(partial.missingScopes).toEqual(['user:email']);
     expect(partial.reason).toBe(
-      'To save: turn on capabilities that together give GitHub Production user:email.',
+      'To save: turn on more capabilities marked Asked for under GitHub Production.',
     );
 
     const [complementary] = evaluateRequestedServicesByCapability(
@@ -174,7 +174,20 @@ describe('evaluateRequestedServicesByCapability', () => {
       names,
     );
     expect(result.selection).toBe('none');
-    expect(result.reason).toBe('To save: turn on a capability that allows GitHub Production.');
+    expect(result.reason).toBe(
+      'To save: turn on a capability marked Asked for under GitHub Production.',
+    );
+  });
+
+  it('names the capability step after the login step without scopes', () => {
+    const [result] = evaluateRequestedServicesByCapability(
+      [capabilityCoverage({ usability: 'missing' })],
+      {},
+      names,
+    );
+    expect(result.reason).toBe(
+      'To save: log in to GitHub Production under Connect Your Accounts and turn on a capability marked Asked for under GitHub Production.',
+    );
   });
 
   it('requires the selected candidates to be usable', () => {

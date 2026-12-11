@@ -8,7 +8,8 @@
  * re-evaluates the submitted selection afresh on Save.
  *
  * The per-service screen counts a covering set once it includes the service. The capability
- * screen counts only the checked covering capabilities of included sets (research R9).
+ * screen counts only the checked covering capabilities of included sets (research R9), and its
+ * sentences point to the capabilities marked Asked for rather than to scopes.
  */
 
 import type {
@@ -34,7 +35,8 @@ export interface RequestedServiceResult {
 
 const loginPrecedence: RequestedServiceUsability[] = ['unavailable', 'missing', 'unusable'];
 
-type Unit = 'permission set' | 'capability';
+/** What the user turns on to allow a requested service */
+export type RequestedServiceUnit = 'permission set' | 'capability';
 
 /** The required scopes a covering set supplies under the selection, or undefined when it supplies none */
 type Contribution = (
@@ -75,7 +77,7 @@ export function evaluateRequestedServicesByCapability(
 function evaluate(
   coverage: RequestedServiceCoverage[],
   serviceNames: Record<string, string>,
-  unit: Unit,
+  unit: RequestedServiceUnit,
   contribution: Contribution,
 ): RequestedServiceResult[] {
   return coverage.map((service) => {
@@ -118,7 +120,7 @@ function unmetSentence(
   login: RequestedServiceUsability,
   selection: RequestedServiceSelection,
   missingScopes: string[],
-  unit: Unit,
+  unit: RequestedServiceUnit,
 ): string {
   if (service.covering_permission_sets.length === 0) {
     return `To save: ask an administrator to add a permission set that allows ${name}.`;
@@ -129,11 +131,17 @@ function unmetSentence(
   } else if (login === 'unavailable') {
     steps.push(`retry the ${name} check`);
   }
-  if (selection === 'none') {
-    steps.push(`turn on a ${unit} that allows ${steps.length > 0 ? 'it' : name}`);
+  if (unit === 'capability') {
+    // The capability screen marks the covering capabilities instead of naming scopes (FR-001).
+    if (selection === 'none') {
+      steps.push(`turn on a capability marked Asked for under ${name}`);
+    } else if (selection === 'incomplete') {
+      steps.push(`turn on more capabilities marked Asked for under ${name}`);
+    }
+  } else if (selection === 'none') {
+    steps.push(`turn on a permission set that allows ${steps.length > 0 ? 'it' : name}`);
   } else if (selection === 'incomplete') {
-    const units = unit === 'capability' ? 'capabilities' : 'permission sets';
-    steps.push(`turn on ${units} that together give ${name} ${missingScopes.join(', ')}`);
+    steps.push(`turn on permission sets that together give ${name} ${missingScopes.join(', ')}`);
   }
   return `To save: ${steps.join(' and ')}.`;
 }

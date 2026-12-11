@@ -291,3 +291,75 @@ describe('AgentGrantDetailPage — requested services', () => {
     expect(saveReason()).toBe('To save: ask an administrator to add a permission set that allows GitHub Production.');
   });
 });
+
+// Requested services on the capability screen (specs/20261127-103502-consent-capability-narrowing,
+// research R9).
+describe('AgentGrantDetailPage — requested services on the capability screen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(consentApi.getUserInfo).mockResolvedValue({ principal: 'alice@example.com', displayName: 'Alice', pictureUrl: '' });
+    vi.mocked(consentApi.getAgentDelegations).mockResolvedValue([]);
+  });
+
+  const capability = (id: string, name: string, readOnly: boolean) => ({
+    id,
+    name,
+    description: `${name} in repositories`,
+    read_only: readOnly,
+    requirement_type: 'optional' as const,
+    group: { id: 'repositories', name: 'Repositories' },
+    service_ids: [github],
+  });
+
+  const renderCapabilityScreen = async () => {
+    const detail = agent({
+      service_id: github,
+      display_name: 'GitHub Production',
+      required_scopes: ['repo'],
+      usability: 'usable',
+      covering_permission_sets: [
+        {
+          permission_set_id: 'repo',
+          supplied_required_scopes: ['repo'],
+          usability: 'usable',
+          covering_capabilities: [{ capability_id: 'triage-issues', supplied_required_scopes: ['repo'] }],
+        },
+      ],
+    });
+    detail.consent_granularity = 'capabilities';
+    detail.permission_sets = [
+      {
+        ...permissionSet('repo', 'Repository Work', github, 'optional'),
+        capabilities: [capability('read-code', 'Read code', true), capability('triage-issues', 'Triage issues', false)],
+      },
+    ];
+    detail.service_requirements = [{ service_id: github, requirement_type: 'optional' }];
+    detail.active_session_service_ids = [github];
+    load(detail, {
+      grant: {
+        ...grant,
+        granted_permission_sets: { repo: [github] },
+        capability_selections: { repo: { intent: 'read_only', resolved_capability_ids: ['read-code'] } },
+      },
+    });
+    await renderPage();
+  };
+
+  it('opens the covering set, marks the capability that allows the request and names no scope', async () => {
+    const user = userEvent.setup();
+    await renderCapabilityScreen();
+    const group = screen.getByRole('group', { name: 'Data Analysis Assistant is asking for GitHub Production' });
+    expect(within(group).getByTestId('requested-service-selection')).toHaveTextContent('Not allowed yet');
+    const asked = within(group).getByRole('checkbox', { name: 'Triage issues' });
+    expect(asked).not.toBeChecked();
+    expect(asked).toHaveAccessibleDescription(/Asked for/);
+    expect(within(group).getByRole('checkbox', { name: 'Read code' })).not.toHaveAccessibleDescription(/Asked for/);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(saveReason()).toBe('To save: turn on a capability marked Asked for under GitHub Production.');
+    expect(saveReason()).not.toContain('repo');
+
+    await user.click(asked);
+    expect(within(group).getByTestId('requested-service-selection')).toHaveTextContent('Allowed');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+});

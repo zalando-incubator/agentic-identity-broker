@@ -537,6 +537,7 @@ The granularity itself (field, derivation, migration, Admin API, SPA branch and 
 - [X] T162 [R6] Send the Playwright Read-only grant of US1.2 through the ExtProc gateway in `tests/e2e/frontend/capability_selection_test.go`: a read tool is forwarded, a write tool is denied
 - [X] T163 [R2, R4, R5] Update the ADR (Supersedes in part of § 1/`057`, decisions 1, 2, 4, 5, 7, 8, invariants, alternatives), spec (clarifications 2026-12-07, FR-004, FR-008, FR-011–FR-013, FR-015), plan.md, data-model.md, contracts, `ARCHITECTURE.md`, `AGENTS.md` and `docs/concepts/delegation-and-consent.md`
 - [X] T164 [R3] Drop `user_grant_included_services` in migration `058` instead of resolving intents in SQL: replace `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` with `UserGrantRepository.ListIncludingExpiredByPrincipal` and resolution in `internal/domain/oauth2session/dependent_agents.go`, guard service deletion on `capability_service_scopes`, and update the migration tests, contracts, research R3, the ADR and `ARCHITECTURE.md`
+- [X] T165 [R9] Mark covering capabilities **Asked for** in requested-service groups on the capability screen, open a covering set while its request is unmet, word the group status and Save reason by capability without scopes (`CapabilitySetCard.tsx`, `CapabilitySetsList.tsx`, `RequestedServiceGroup.tsx`, `requestedServiceGate.ts`), keep the accordion's `aria-expanded` in step with `defaultOpen`, and add US1.6 with Vitest, Playwright and the `consent_capabilities_requested_service_*` screenshots
 
 ---
 
