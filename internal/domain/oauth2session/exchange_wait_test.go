@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -214,9 +216,41 @@ func TestExchangeWait_RejectionRequiresReauthentication(t *testing.T) {
 	})
 }
 
+// US1-S6: a rejection that another replica records while this exchange waits also requires
+// re-authentication, although the locked re-check skips the provider call.
+func TestExchangeWait_RejectionRecordedElsewhereRequiresReauthentication(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		session := backgroundSession(id.NewServiceID(), "rejected-elsewhere-user")
+		service, store, _, pool := newExchangeWaitFixture(t, 3*time.Second, 1, session)
+		var requests atomic.Int32
+		service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+			requests.Add(1)
+			return operationTokenResponse(http.StatusOK, renewedTokenResponse), nil
+		})
+		find := service.sessionRepo.(operationSessionRepository).find
+		service.sessionRepo = operationSessionRepository{find: func(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error) {
+			current, err := find(ctx, principal, serviceID)
+			record := store.record(principal, serviceID)
+			record.mu.Lock()
+			rejectedAt := time.Now()
+			record.session.RefreshRejectedAt = &rejectedAt
+			record.mu.Unlock()
+			return current, err
+		}}
+
+		current, token, err := service.GetValidAccessToken(context.Background(), session.Principal, session.ServiceID)
+		require.ErrorIs(t, err, ErrRefreshRejected)
+		assert.Nil(t, current)
+		assert.Empty(t, token)
+		require.NoError(t, pool.Close(context.Background()))
+		assert.Zero(t, requests.Load())
+	})
+}
+
 // FR-002: a wait of zero returns the current token at once and refreshes in the background.
 func TestExchangeWait_ZeroWaitRefreshesInBackground(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		reader := backgroundMetrics(t)
 		session := backgroundSession(id.NewServiceID(), "background-user")
 		service, store, _, pool := newExchangeWaitFixture(t, 0, 1, session)
 		gate := make(chan struct{})
@@ -233,7 +267,54 @@ func TestExchangeWait_ZeroWaitRefreshesInBackground(t *testing.T) {
 		close(gate)
 		require.NoError(t, pool.Close(context.Background()))
 		assert.Equal(t, []byte("sealed:renewed-access"), storedSessionFor(t, store, session).EncryptedAccessToken)
+		assertBackgroundMetrics(t, reader, map[string]int64{
+			"oauth2session.proactive_refresh.triggered":    1,
+			"oauth2session.proactive_refresh.wait_expired": 0,
+		})
 	})
+}
+
+// FR-002: only a token exchange waits. A service-scope check submits the refresh and returns at once.
+func TestExchangeWait_ServiceScopeCheckDoesNotWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reader := backgroundMetrics(t)
+		session := backgroundSession(id.NewServiceID(), "scope-check-user")
+		service, store, _, pool := newExchangeWaitFixture(t, 3*time.Second, 1, session)
+		gate := make(chan struct{})
+		service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+			<-gate
+			return operationTokenResponse(http.StatusOK, renewedTokenResponse), nil
+		})
+
+		started := time.Now()
+		snapshot := service.ServiceSessionSnapshot(context.Background(), session.Principal, session.ServiceID)
+		assert.Equal(t, servicescope.UsabilityUsable, snapshot.Usability)
+		assert.Zero(t, time.Since(started))
+		close(gate)
+		require.NoError(t, pool.Close(context.Background()))
+		assert.Equal(t, []byte("sealed:renewed-access"), storedSessionFor(t, store, session).EncryptedAccessToken)
+		assertBackgroundMetrics(t, reader, map[string]int64{
+			"oauth2session.proactive_refresh.triggered":    1,
+			"oauth2session.proactive_refresh.wait_expired": 0,
+		})
+	})
+}
+
+// FR-002: the configured wait reaches the service, and 0 turns the wait off.
+func TestExchangeWait_ConfigFromPortsKeepsTheConfiguredWait(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		configured time.Duration
+		want       time.Duration
+	}{
+		{"configured", 1500 * time.Millisecond, 1500 * time.Millisecond},
+		{"zero turns the wait off", 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := NewConfigFromPorts(ports.ThirdPartyOAuth2Config{}, ports.TokenRefreshConfig{ExchangeWait: tc.configured}, "https://broker.example.com/")
+			assert.Equal(t, tc.want, config.RefreshExchangeWait)
+		})
+	}
 }
 
 // A caller that gives up stops waiting; the refresh still commits.

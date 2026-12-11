@@ -330,7 +330,9 @@ var _ = Describe("Proactive Token Refresh", func() {
 					original := storedSession(principal)
 					started := time.Now()
 					body := proactiveExchangeBody(proactiveExchange(enduser, proactiveExchangeForm(upstream, principal, agent)), http.StatusOK)
-					Expect(time.Since(started)).To(BeNumerically(">=", 300*time.Millisecond))
+					elapsed := time.Since(started)
+					Expect(elapsed).To(BeNumerically(">=", 300*time.Millisecond))
+					Expect(elapsed).To(BeNumerically("<", 2*time.Second), "the exchange waited longer than the configured wait")
 					Expect(body).To(HaveKeyWithValue("access_token", "github-token-xyz"))
 					Expect(body).To(HaveKeyWithValue("expires_in", BeNumerically("==", 0)))
 					Expect(storedSession(principal).EncryptedAccessToken).To(Equal(original.EncryptedAccessToken))
@@ -411,9 +413,12 @@ var _ = Describe("Proactive Token Refresh", func() {
 					header := extprochelpers.ExtractMutatedAuthorizationHeader(extprochelpers.SendRequestHeaders(ctx, client, request))
 					Expect(header).To(HavePrefix("Bearer "))
 					token := strings.TrimPrefix(header, "Bearer ")
-					Expect(upstream.IsInvalidated(token)).To(BeFalse(), "request %d forwarded the invalidated token %q", i, token)
 					forwarded = append(forwarded, token)
+					// The pause stands in for the upstream call that carries the token. A refresh
+					// that invalidates the token meanwhile, such as one started by this exchange
+					// in the background, would make that call fail.
 					time.Sleep(100 * time.Millisecond)
+					Expect(upstream.IsInvalidated(token)).To(BeFalse(), "request %d forwarded a token that was invalidated while in use: %q", i, token)
 				}
 				Expect(forwarded).To(ContainElement("github-token-xyz"))
 				Expect(forwarded).To(ContainElement("renewed-github-token-1"))

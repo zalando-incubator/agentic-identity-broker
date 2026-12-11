@@ -133,7 +133,8 @@ func (p *backgroundRefresher) refresh(key string, pending *pendingRefresh, princ
 	span.SetAttributes(attribute.String("oauth2.refresh.triggered_by", string(RefreshTriggerBackground)))
 	refreshCtx, cancel := p.service.refreshOperationContext(spanCtx)
 	defer cancel()
-	// Counted here rather than in submit, so the canonical ID lookup stays off the exchange path.
+	// Counted here rather than in submit, so the canonical ID lookup runs in the refresh. Only an
+	// exchange that waits for the refresh also waits for the lookup.
 	serviceAttr := p.service.lookupServiceIDAttribute(refreshCtx, serviceID)
 	p.triggered.Add(refreshCtx, 1, metric.WithAttributes(p.trigger, serviceAttr))
 
