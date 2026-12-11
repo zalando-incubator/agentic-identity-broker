@@ -57,7 +57,7 @@ The five delegation members are the Grant Context of
 `specs/054-authzen-delegation-pip/contracts/extproc-grant-context.md` § 4 with the capability-model
 addition, built by the same projection that produces the AuthZEN permit (R4). No other member
 (annotations, `service_account`, `actor_token`, `subject_unverified`, availability flags,
-compatibility permission-set maps) is added.
+compatibility permission-set maps, Capability Group/Capability Object Metadata, which `20261211-142229-capability-object-metadata` § 7 keeps out of policy input) is added.
 
 ## 3. Decision
 

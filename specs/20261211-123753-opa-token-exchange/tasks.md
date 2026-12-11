@@ -14,7 +14,7 @@ Before implementing a sign-off-dependent task, check the supplied approval again
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-- [ ] T001 Verify the supplied approval covers ADR-TXOPA, then move `adrs/20261211-131810-opa-token-exchange-authorization.md` from this feature into repository `adrs/20261211-131810-opa-token-exchange-authorization.md`, retaining Status Accepted and repairing its destination-relative links; record only the approval actually supplied by the workflow (Principle II; `plan.md:285-303`, ADR draft `adrs/20261211-131810-opa-token-exchange-authorization.md:1-188`). Do not alter already merged ADRs, including supersession back-references. Add the new decision to the root `AGENTS.md` ADR index and record all superseded clauses in the new ADR instead (F3).
+- [ ] T001 Verify the supplied approval covers ADR-TXOPA, then move `adrs/20261211-131810-opa-token-exchange-authorization.md` from this feature into repository `adrs/20261211-131810-opa-token-exchange-authorization.md`, retaining Status Accepted and repairing its destination-relative links; record only the approval actually supplied by the workflow (Principle II; `plan.md:285-303`, ADR draft `adrs/20261211-131810-opa-token-exchange-authorization.md:1-190`). Do not alter already merged ADRs, including supersession back-references. Add the new decision to the root `AGENTS.md` ADR index and record all superseded clauses in the new ADR instead (F3). Before any feature code, merge the already-fetched `origin/main` into the branch with a merge commit (no rebase) so `20261211-142229-capability-object-metadata` and the `portbypass`, `routingwiring` and `testcanfail` analyzers apply (`plan.md:58`).
 
 ## Phase 0: Pre-implementation Refactoring
 

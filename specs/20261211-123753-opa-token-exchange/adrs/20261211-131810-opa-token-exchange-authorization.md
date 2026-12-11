@@ -78,7 +78,8 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    `external_id`, `labels`), and — only when grant and coverage resolved — `principal`, `resource`,
    `grant`, `permission_sets` and `granted_capabilities` in the Grant Context vocabulary of ADR
    `048-authzen-delegation-pip` and ADR `20261127-190555-capability-model`. No annotation, service
-   account, actor token or compatibility member is added. Labels come from the resolved broker
+   account, actor token, compatibility member or Capability Group/Capability Object Metadata is
+   added; capability metadata keeps `20261211-142229-capability-object-metadata` § 7. Labels come from the resolved broker
    objects; Admin writers of Agents and Services become trusted inputs to label-based policy.
    `context.service.{id,resource_uri}` authoritatively identifies the resolved target, including
    when delegation is absent. When present, `context.resource.{service_id,resource_uri}` must
@@ -185,4 +186,5 @@ state to a policy, however, must not let a denied caller learn whether a grant e
 - Feature: `specs/20261211-123753-opa-token-exchange/` (spec, plan, research, contracts).
 - `009-cel-for-authorization-policies`, `028-opa-extproc-authorization`, `048-authzen-delegation-pip`,
   `20261121-061324-opa-impersonation-authorization`, `20261127-130441-object-labels-annotations`,
-  `20261127-190555-capability-model`, `20261208-173703-agent-label-opa-impersonation`.
+  `20261127-190555-capability-model`, `20261208-173703-agent-label-opa-impersonation`,
+  `20261211-142229-capability-object-metadata` (not superseded).
