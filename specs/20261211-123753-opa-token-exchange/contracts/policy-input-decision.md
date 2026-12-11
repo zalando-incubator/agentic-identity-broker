@@ -15,6 +15,7 @@ Built by `internal/domain/policyenvelope` from the actual HTTP request. Identica
 | Member | Value |
 | --- | --- |
 | `type` | `token_exchange` for `POST /oauth2/token` and `POST /access/v1/evaluation`; `approval` for the approval endpoints (§ 5) |
+| `operation` | Broker-set `exchange` for `POST /oauth2/token`, `evaluation` for `POST /access/v1/evaluation`; present only for `type: token_exchange`, never copied from caller data; absent for approval and impersonation |
 | `version` | `{"ext_authz": "v3", "encoding": "protojson"}` |
 | `attributes.request.http` | `method`, `path`, `protocol`, `headers` (lower-cased, repeated values joined with `", "`, without `authorization`, `proxy-authorization`, `cookie` and pseudo-headers); `host` and `scheme` from `server.enduser.public_url` |
 | `parsed_path` | Path segments, percent-decoded |
@@ -23,7 +24,15 @@ Built by `internal/domain/policyenvelope` from the actual HTTP request. Identica
 | `truncated_body` | `false` |
 
 The envelope is informational. It describes the real endpoint, so it differs between exchange
-and evaluation; policies decide on `context` (R11).
+and evaluation. For parity policies decide on `context` (R11); operation-specific policies use the
+broker-set `operation`, not inferred paths. The token-exchange domain adds this member, not the
+shared impersonation envelope builder.
+
+**Decision authority (Proposed D-AUTHORITY)**: Evaluation authorizes only the delegation permit;
+exchange authorizes only token issuance. Neither allow overrides the other's denial or fault.
+ExtProc requires an unexpired permit plus a successful identity-compatible exchange and all its
+remaining controls before forwarding. Both divergence directions must fail closed; an evaluation
+permit is not proof that exchange will allow, and a successful exchange is not a delegation permit.
 
 ## 2. `context` for `type: token_exchange`
 
@@ -45,6 +54,15 @@ and evaluation; policies decide on `context` (R11).
 found and unexpired, coverage was satisfied and the canonical service IDs were read. Otherwise all
 five members are absent together, even if part of the grant was loaded. Optional members are
 omitted when unset, never `null` or `""`. Every evaluation receives freshly built maps.
+
+**Freshness (Proposed D-FRESHNESS)**: Use each request's existing Service/Agent lookup snapshot:
+writes completed before the lookup are visible, later racing writes may affect only later requests.
+Pin `source.Current()` once per decision; policy/data cannot mix inside it, but no atomic snapshot
+with the separate object lookups or across requests is promised, nor an in-flight wall-clock bound.
+Managed updates follow polling/admission; local updates require restart. ExtProc may reuse an
+already-issued permit until its original expiry (at most 60 seconds), even after a denying revision
+or label update; retain cache keys and ExchangeResultBinding, with no admission ID or new label cache.
+Issued tokens are not revoked by these changes.
 
 **Resource authority**: `context.service.id` and its always-present normalized `resource_uri` are
 authoritative for the resolved target, even when delegation fails. When present,
@@ -89,11 +107,16 @@ failure held) → one decision → held failure or success.
 | Allow, delegation resolved | Exchange continues to session lookup, refresh and scope checks | Existing permit; `context` is the same Grant Context object |
 
 A disconnected caller has no response guarantee. No outcome invokes CEL authorization or reads
-provider credentials before an allow.
+provider credentials before an allow. Unregistered-resource responses intentionally disclose
+registration to credential-validated callers before policy (Proposed D-ORDER); only post-Service
+agent/delegation failures are hidden, not resource existence.
 
 ## 5. `type: approval` (approval endpoints, Proposed D-APPROVAL)
 
-Envelope as in § 1 for the approval request. `context` holds exactly:
+Envelope as in § 1 for the approval request, additionally excluding `x-client-assertion`
+case-insensitively before projection: approval create carries its gateway JWT there. Perform this
+in the token-exchange domain projection, preserving the shared impersonation builder's behavior.
+Neither credential header nor the JSON body reaches policy. `operation` is absent. `context` holds exactly:
 
 | Member | Value |
 | --- | --- |
@@ -106,6 +129,10 @@ authorized"); invalid and failure are the existing `503 service_unavailable`. No
 delegation member is resolved for this type. A domain approval authorizer owns validation,
 security identity finalization, human/agent-ID extraction and the selected-policy call; HTTP
 middleware only parses headers/transport facts, installs the returned identity and maps errors.
+Approval consume is not `type: approval` policy input: the same domain authorizer handles
+`approval_consume` using subject-token-only human authentication, with no client assertion,
+CallerPolicy call or new resolution. Existing principal ownership enforcement and 401/403/503
+outcomes are unchanged (`018-approval-endpoint-auth-boundaries` decision 3).
 
 ## 6. Example policy (documentation and E2E fixture)
 

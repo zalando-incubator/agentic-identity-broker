@@ -20,7 +20,11 @@ paths:
         denial is returned as `decision: false` with `reason_admin.code: client_policy_denied` and
         no `reason_user`, and hides any agent, grant or coverage failure. An invalid decision or a
         failed, timed-out or canceled evaluation returns 503 and never a decision. With `cel`,
-        caller denial stays the 403 below.
+        caller denial stays the 403 below. The broker sets `operation: evaluation` here and
+        `operation: exchange` on token exchange. Each decision authorizes only its own operation;
+        neither allow overrides the other's denial or fault. Consumers require both a valid permit
+        and a successful compatible exchange. Existing permits retain their original freshness
+        (at most 60 seconds), including after policy admission or a label update.
       responses:
         "200":
           content:
@@ -71,6 +75,21 @@ paths:
         caller receives the agent, grant or coverage error, including its `error_uri`. An invalid
         decision or a failed, timed-out or canceled evaluation returns `500 server_error`.
 
+  /api/approvals:
+    get:
+      description: |
+        (Replaces the existing description, including the CEL-only authentication sentence.)
+        Returns all active approvals grouped by (principal, agent) pair.
+        Supports long-poll via If-None-Match + X-Long-Poll-Timeout headers.
+        Auth: client assertion only, signature-verified with the token-exchange client-assertion
+        trust anchor, then authorized by the selected token-exchange caller policy (CEL expression
+        by default, or the OPA decision when token_exchange.authorization.type is opa).
+        Under OPA the domain authorizer uses input.type approval and request.grant_type
+        approval_sync, with empty subject_token claims. No subject token is required because this
+        is a gateway control-plane sync channel rather than a user-facing operation.
+        A caller-policy denial keeps the existing 401 unauthorized response; policy unavailability
+        keeps the existing 503. Authorization precedes state access and the long-poll wait.
+
 components:
   securitySchemes:
     ClientAssertion:
@@ -105,9 +124,10 @@ components:
                   type: string
                   enum: [client_policy_denied]
 
-# Approval endpoints (/approvals and approval sync): no wire change. Under OPA a policy deny keeps
+# Approval create/sync (/api/approvals): no wire change. Under OPA a policy deny keeps
 # the existing 401 `unauthorized` ("client assertion not authorized") and a fault keeps the existing
-# 503 approval error; only the ClientAssertion scheme description above changes.
+# 503 approval error. Update both the ClientAssertion scheme and sync operation descriptions.
+# Consume remains subject-token-only with no caller-policy call.
 
 # Proposed API-EXTPROC / D-EXTPROC: downstream immediate response, not a broker HTTP path.
 x-extproc-policy-denial:

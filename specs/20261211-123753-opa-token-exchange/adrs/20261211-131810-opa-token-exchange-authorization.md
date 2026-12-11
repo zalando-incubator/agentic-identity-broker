@@ -8,6 +8,7 @@
 - [`20261121-061324-opa-impersonation-authorization`](20261121-061324-opa-impersonation-authorization.md), decision 1: "OPA is not available for third-party exchange" and the startup rejection of `token_exchange.authorization.type: opa`; decision 1's statement that reserved OPA declarations are retained (the two `token_exchange.authorization.opa` placeholders now fail startup). Its engine, revision, built-in, input-envelope and fail-closed decisions are reused unchanged.
 - [`048-authzen-delegation-pip`](048-authzen-delegation-pip.md), §§ 1–2: for OPA deployments, replace the shared resolver's caller-before-resource steps with decision 4's service-first/held-failure order and replace the CEL-only caller authorization. The § 2 invariant that evaluation is “never more permissive” than exchange becomes context-only parity for equivalent empty-scope requests; actual endpoint envelopes can diverge (decision 5). Caller-policy denial becomes a decision, not a 403 request failure. § 4: ExtProc additionally recognizes that denial without consent recovery and returns decision 6's terminal 403; existing consent-denial/error precedence extends to this variant. CEL ordering and responses, permit freshness, token binding, stale-fallback and disabled-mode semantics are unchanged.
 - [`20261127-130441-object-labels-annotations`](20261127-130441-object-labels-annotations.md), "No runtime effect and no telemetry": for Service and Agent labels in the token-exchange OPA input only.
+- [`20261204-153127-agent-label-token-claims`](20261204-153127-agent-label-token-claims.md), decision 3: the exclusion of Service labels and the unchanged third-party exchange/AuthZEN OPA behavior, for Service and Agent labels in this token-exchange OPA input only. Annotations, other entities' labels, claims/extraction CEL and unrelated consumers remain unchanged.
 - [`20261208-173703-agent-label-opa-impersonation`](20261208-173703-agent-label-opa-impersonation.md), decision 1: "AuthZEN ... and approvals remain unchanged", for the token-exchange OPA input only.
 
 ## Context
@@ -69,9 +70,16 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    after successful CEL resolution in Access Evaluation, never ordinary CEL exchange. This
    preserves CEL errors and canonical-ID query counts. Tests require successful projection parity
    and the full held-failure/outcome matrix; no separate policy-only projection is allowed.
+   Returning `invalid_target` before OPA deliberately lets credential-validated callers distinguish
+   registered from unregistered resources, unlike CEL's caller-before-resource ordering. Registration
+   is not confidential to those callers; human delegation and post-Service Agent state remain
+   hidden on deny. This trade-off preserves always-present authoritative Service input and Scenario
+   1.5; the alternative is to hold unknown targets too and make Service optional for every policy.
 5. **Closed input.** `input.type` is `token_exchange`. The envelope is the impersonation envelope
    (Envoy `version`, HTTP metadata of the actual endpoint, `parsed_path`, `parsed_query`, form-only
    `parsed_body` without credential fields, `truncated_body: false`, no credential headers).
+   A broker-set top-level `operation` is `exchange` or `evaluation`, never sourced from caller
+   headers, query, form or JSON; approval and impersonation inputs do not gain it.
    `context` holds the CEL-equivalent `client_assertion`, `subject_token` and `request` maps,
    `subject_category: "human"`, the always-present resolved `service` (`id`, optional
    `canonical_id`, normalized `resource_uri`, `labels`), the `agent` when loaded (`id`, optional `canonical_id` and
@@ -87,7 +95,20 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    envelope resource values are informational only, never target authorities. Context-only parity
    applies under unchanged state/revision and equal credentials/resource/empty scope; policies
    using actual endpoint envelopes can intentionally differ, replacing the prior unconditional
-   “never more permissive” invariant without permitting a gateway to bypass either control.
+   “never more permissive” invariant. Each decision authorizes only its operation: evaluation
+   authorizes the delegation permit and exchange authorizes issuance; neither allow overrides
+   the other's deny/fault. ExtProc needs both an unexpired permit and a successful identity-compatible
+   exchange plus remaining controls before forwarding. Test both divergence directions, not only
+   exchange-allow/evaluation-deny. Restoring unconditional parity would restrict endpoint-aware
+   policies and is rejected in favor of explicit operation authority.
+   Labels use the current request's existing object lookup snapshots: writes completed before each
+   lookup are visible; racing later writes may affect only later requests. One current admitted
+   policy revision is pinned per decision, with no atomic snapshot across object lookups/admission
+   or across requests and no in-flight wall-clock freshness promise. Existing ExtProc permits may
+   be reused until their original expiry (at most 60 seconds), even after a denying revision or label
+   write. Retain cache keys and ExchangeResultBinding without admission IDs; adding IDs or disabling
+   reuse would change the established consumer contract. No separate label cache or issued-token
+   revocation is introduced. This bounded staleness is intentional, not instantaneous revocation.
 6. **Outcomes.** A valid decision is exactly one object whose `action` is `allow` or `deny`; other
    members are ignored and never exported. Exchange: `deny` is `403 access_denied` with diagnostic
    `client_authorization/client_policy_denied` and no `error_uri`; an undefined, malformed or
@@ -115,6 +136,10 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    owns validate → finalize verified security identity → reject agent subjects for create →
    extract principal/agent ID → authorize; sync validates only its client assertion. Middleware
    receives an Authorize-only interface and only parses transport facts and maps typed outcomes.
+   The same authorizer owns `approval_consume`: subject-token-only human validation/extraction,
+   no client assertion or caller-policy call; ownership remains in the approval mutation service.
+   Existing consume 401/403/503 outcomes and `018-approval-endpoint-auth-boundaries` decision 3
+   remain unchanged; an unknown operation fails closed, never defaults to consume.
 8. **Credential-free observability per consumer.** Impersonation span, metric and log names stay
    unchanged. The token-exchange engine emits its own span (`tokenexchange.token_exchange.opa_evaluate`),
    metrics (`tokenexchange.token_exchange_opa.*`) and lifecycle log events
@@ -129,14 +154,16 @@ state to a policy, however, must not let a denied caller learn whether a grant e
 - Governance teams can authorize exchanges by Service and Agent labels, External ID and bundled
   catalogue data, without broker releases or policy-time network calls.
 - Exchange and AuthZEN evaluation run the same decision on the same `context`, so a gateway sees
-  consistent outcomes when it uses both, and a denied caller cannot probe delegation state.
+  consistent outcomes for context-only policies; operation-aware policies may differ, and a denied
+  caller cannot probe delegation state. Neither allow overrides the other operation's denial.
 - Impersonation and token-exchange policy owners deploy independently.
 
 ### Negative
 
 - With `opa`, an exchange resolves the Service, Agent and grant before the caller is authorized.
   Unauthorized callers cause repository reads that CEL would have prevented. No constant-time or
-  rate guarantee is added.
+  rate guarantee is added. Credential-validated callers also learn resource registration before OPA;
+  that accepted disclosure does not include grant state.
 - AuthZEN evaluation under `opa` adds a third decision outcome, caller-policy denial without
   `reason_user`. ExtProc recognition ships in this feature: policy denial becomes a nonrecoverable
   403 rather than an invalid-response 503. This expands scope and its external contract, requires
@@ -144,6 +171,8 @@ state to a policy, however, must not let a denied caller learn whether a grant e
 - Policies that condition on the envelope (`parsed_path`, body) diverge between exchange and
   evaluation by design; only `context` is equivalent. Documentation tells authors to decide on
   `context`.
+- A cached ExtProc permit can outlive a newly denying policy revision or label write by its remaining
+  lifetime, at most 60 seconds; admission is not immediate revocation of cached permits or tokens.
 - A second engine doubles bundle memory and download traffic when both consumers load the same
   data. Sharing is deliberately not offered.
 - Deployments that set the ignored placeholders `policy_url` or `policy_path` stop starting until
@@ -186,5 +215,6 @@ state to a policy, however, must not let a denied caller learn whether a grant e
 - Feature: `specs/20261211-123753-opa-token-exchange/` (spec, plan, research, contracts).
 - `009-cel-for-authorization-policies`, `028-opa-extproc-authorization`, `048-authzen-delegation-pip`,
   `20261121-061324-opa-impersonation-authorization`, `20261127-130441-object-labels-annotations`,
-  `20261127-190555-capability-model`, `20261208-173703-agent-label-opa-impersonation`,
+  `20261127-190555-capability-model`, `20261204-153127-agent-label-token-claims`,
+  `20261208-173703-agent-label-opa-impersonation`,
   `20261211-142229-capability-object-metadata` (not superseded).

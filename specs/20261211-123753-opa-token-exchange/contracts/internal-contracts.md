@@ -31,6 +31,11 @@ impersonation text while token-exchange errors stay value-free. The common valid
 relative field errors using a consumer-neutral ports error type. Rule/decision checks remain in
 their consumer, not a second copy of the engine validator.
 
+Both `ports.PolicySource` and `ports.PolicyRevision` are driven ports. Put the literal
+`//repolint:drivenport` directive on its own line in each package-level interface's doc comment
+in `internal/ports/policy.go`; retain the marks through renames and verify `portbypass` recognizes
+both. The source factory is not a driven-port interface.
+
 ## 2. Consumer descriptor (`internal/adapters/policy/opa`)
 
 ```go
@@ -64,6 +69,7 @@ type CallerPolicy interface {
 
 type CallerPolicyInput struct {
     Type            string // "token_exchange" | "approval"
+    Operation       string // "exchange" | "evaluation" for token_exchange; empty for approval
     HTTP            policyenvelope.RequestAttributes
     ClientClaims    map[string]any
     SubjectClaims   map[string]any
@@ -91,7 +97,11 @@ type PolicyDecisionRecord struct {
   validates the config, applies defaults, creates the source with an admission that requires the
   single decision, and exposes `AwaitReady(ctx)`, `Ready()`, `Close(ctx)` for the app.
 
-`GrantResolutionRequest` gains `HTTP policyenvelope.RequestAttributes`. `ResolvedGrant` gains
+`GrantResolutionRequest` gains `HTTP policyenvelope.RequestAttributes` and `Operation`.
+The domain exchange entry point sets `exchange`; AccessEvaluationService sets `evaluation` before
+calling the shared resolver. The token-exchange projection carries it to CallerPolicyInput and
+rejects missing/unknown operations for OPA rather than inferring them from untrusted HTTP fields;
+CEL ignores this new member. `ResolvedGrant` gains
 `GrantContext *GrantContext` (OPA path) and `PolicyDecision PolicyDecisionRecord`. Diagnostic
 observations of every outcome after authorization carry the `PolicyDecisionRecord` for audit.
 
@@ -109,15 +119,20 @@ type ApprovalAuthorizer interface {
 }
 ```
 
-`ApprovalAuthorizationRequest` carries operation (`approval_create`/`approval_sync`), parsed raw
+`ApprovalAuthorizationRequest` carries operation (`approval_create`/`approval_sync`/`approval_consume`), parsed raw
 credential strings and HTTP facts; credentials remain sensitive and never enter telemetry or the
-policy envelope. `ApprovalIdentity` carries the existing authenticated principal/agent context.
+policy envelope. For approval create, the domain input projection also excludes `x-client-assertion`
+case-insensitively before shared envelope construction; leave impersonation's behavior unchanged. `ApprovalIdentity` carries the existing authenticated principal/agent context.
 The service depends on focused JWT validation/extraction ports and `CallerPolicy`; it owns
-validate → finalize verified security identity → reject agent subject (create) → extract human
-principal/agent ID → authorize once. Sync has no subject token. All validation/identity failures
-precede policy. It builds `Type: "approval"` itself, performs no Service/Agent/grant lookup, and
-returns typed authentication/denial/unavailability errors. Both engines preserve existing
-security controls and HTTP outcomes. The HTTP-facing interface has no engine/lifecycle methods.
+validate → finalize verified security identity → reject agent subject (create/consume) → extract human
+principal/agent ID → authorize once for create/sync. Sync has no subject token. Consume validates
+only its subject token using create's human-subject validation/extraction path, returns the existing
+principal identity, and never requires a client assertion or calls CallerPolicy. Ownership checks
+remain in the approval mutation service. All validation/identity failures precede policy. For
+create/sync it builds `Type: "approval"` itself. No operation performs a Service/Agent/grant lookup;
+typed authentication, agent-subject denial and unavailability errors preserve existing 401/403/503
+outcomes for both engines. Reject an unknown internal operation rather than defaulting to consume.
+The HTTP-facing interface has no engine/lifecycle methods.
 
 ## 4. App wiring (`internal/app/builder.go`)
 
@@ -138,10 +153,17 @@ security controls and HTTP outcomes. The HTTP-facing interface has no engine/lif
 
 - `oauth2_token.go` sets `TokenExchangeRequest.HTTP` from the request (method, path, raw query,
   protocol, content type, headers, raw form) as it does for impersonation.
-- `authzen_evaluation.go` sets the same attributes (content type JSON, no form); writes
-  `AccessEvaluationPolicyDenial` for a deny with detail `client_policy_denied`, and status 503 for
-  `opa_decision_invalid`/`opa_evaluation_failed`.
-- `middleware/approval_auth.go` parses credential headers and transport facts, calls only
+- `AccessEvaluationService` classifies OPA caller denial as `DecisionPolicyDeny` and OPA invalid
+  decision/evaluation failure as `DecisionRequestFailure` with `Status: 503`. It alone interprets
+  the resolver's typed diagnostics; held failures retain their existing classification after allow.
+- `authzen_evaluation.go` sets the same attributes (content type JSON, no form) and the domain
+  evaluation request selects `Operation: "evaluation"`; ordinary exchange selects `"exchange"`.
+  The HTTP handler switches only on `decision.Kind`: permit, consent denial, policy denial, or
+  request failure. It writes `AccessEvaluationPolicyDenial` for `DecisionPolicyDeny` and uses the
+  domain-supplied `decision.Status` for request failures, with the generic error body. It never
+  branches on `Detail`, diagnostic codes, policy engine or error strings.
+- For create, sync and consume, `middleware/approval_auth.go` parses credential headers and transport facts, calls only
   `ApprovalAuthorizer.Authorize`, installs the returned identity in request context, and maps
-  typed authentication/denial to existing 401 and unavailability to existing 503. It contains no
+  typed authentication/caller denial to existing 401, agent-subject rejection to existing 403 and
+  unavailability to existing 503. Consume uses `approval_consume`, subject token only, no policy. It contains no
   validation, extraction, subject classification, resolution or selected-policy workflow.

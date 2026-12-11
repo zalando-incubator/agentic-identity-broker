@@ -26,6 +26,7 @@ exact-rule admission, retained revisions, no policy-time networking).
 - **Closed input.** `type: token_exchange`, the shared envelope, CEL-equivalent claim maps, the
   resolved `service` and `agent` with labels, and the Grant Context members when delegation
   resolved, built by one shared projector (eager OPA, lazy CEL) that produces the AuthZEN permit;
+  broker-set top-level `operation: exchange|evaluation` distinguishes the two operations;
   normalized `context.service.resource_uri` is always present and authoritative for the target
   ([contracts/policy-input-decision.md](contracts/policy-input-decision.md)).
 - **Outcomes.** Exchange: deny `403 access_denied` without `error_uri`, faults `500 server_error`.
@@ -37,14 +38,21 @@ exact-rule admission, retained revisions, no policy-time networking).
   remain 503; disabled mode and permit binding/freshness stay unchanged ([research R12](research.md#r12--extproc-recognizes-caller-policy-denial-proposed-d-extproc-api-extproc)).
 - **Approvals.** Under OPA the approval endpoints evaluate the same decision with
   `type: approval` through a domain approval authorizer; middleware sees only an Authorize-only
-  interface (Proposed D-APPROVAL, [research R7](research.md#r7--approval-endpoint-caller-authorization-proposed-d-approval)).
+  interface; the same authorizer handles consume's unchanged subject-only/no-policy authentication
+  (Proposed D-APPROVAL, [research R7](research.md#r7--approval-endpoint-caller-authorization-proposed-d-approval)).
 - **Operations.** Both engines gate `/ready` and are awaited concurrently with their own startup
   timeouts; token exchange gets its own span, metrics and log events
   ([contracts/observability.md](contracts/observability.md)).
 - **Governance.** ADR draft [adrs/20261211-131810-opa-token-exchange-authorization.md](adrs/20261211-131810-opa-token-exchange-authorization.md)
   partly supersedes `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`,
-  `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations` and
+  `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`,
+  `20261204-153127-agent-label-token-claims` decision 3 and
   `20261208-173703-agent-label-opa-impersonation` for this consumer only.
+- **Decision authority and freshness (Proposed D-AUTHORITY/D-FRESHNESS).** Evaluation authorizes
+  its permit; exchange authorizes issuance. ExtProc needs both, never an allow overriding the
+  other's deny/fault. Labels and admitted revisions are current-request snapshots at separate
+  instants, not an atomic shared snapshot. Cached permits retain their original ≤60s expiry even
+  after denying policy/label updates; no cache-key or binding change ([research R11](research.md#r11--parity-operation-authority-and-freshness)).
 
 ## Technical Context
 
@@ -253,10 +261,14 @@ helper that packs Rego and data into a tarball.
   labels, arrays, all five delegation members absent together, fresh maps); held-failure matrix
   for every post-service failure × {allow, deny, invalid, error}; CEL path ordering unchanged;
   evaluation classification (policy denial, 503); one shared projector's successful CEL/OPA
-  parity with preserved lazy CEL query counts; domain approval validate/identity/authorize order.
+  parity with preserved lazy CEL query counts; domain approval validate/identity/authorize order,
+  consume subject-only/no-policy regressions and AuthZEN handler kind-only serialization. Controlled
+  lookup/admission barriers verify current-request snapshots without claiming cross-object atomicity.
 - `internal/extproc/grantcontext` and `internal/extproc/server`: exact policy-denial parsing,
   noncaching, 403 body/headers without consent/challenge, precedence over concurrent exchange,
-  no local policy/approval/forwarding, malformed response and ordinary consent-denial regressions.
+  no local policy/approval/forwarding, malformed response and ordinary consent-denial regressions;
+  both divergence directions and controlled-clock reuse of a pre-update permit only until original
+  expiry (≤60s), then fresh evaluation denial with unchanged binding/cache keys.
   Scenario 2.6 has one container-free complete consumer `It` in
   `tests/e2e/extproc/opa_token_exchange_denial_test.go` with header-only and body-bearing variants,
   using the real broker and gRPC ExtProc harness. Together with the 23 broker `It` blocks it
@@ -272,12 +284,12 @@ helper that packs Rego and data into a tarball.
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |-----------|------------|-------------------------------------|
-| Superseding ADR for parts of `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261208-173703-agent-label-opa-impersonation` (ADR-TXOPA) | Issue #458 asks for OPA on token exchange with service/agent context, which these ADRs exclude | Amending accepted ADRs in place is forbidden (Principle II) |
+| Superseding ADR for parts of `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261204-153127-agent-label-token-claims`, `20261208-173703-agent-label-opa-impersonation` (ADR-TXOPA) | Issue #458 asks for OPA on token exchange with service/agent context, which these ADRs exclude | Amending accepted ADRs in place is forbidden (Principle II) |
 | A second OPA engine instance with its own copy of bundle data | Independent policy ownership (FR-002, CFG-004) | A shared engine couples admission and revisions of two owners |
 | Resolution before authorization on the OPA path | Policies need service, agent and delegation; denial must not disclose grant state | Pre-resolution OPA would have no governance context |
 
 Supersession records live only in the new ADR and the root `AGENTS.md` index entry added during
-implementation (T001/T059); never edit the five merged ADRs to add back-references. The new ADR
+implementation (T001/T059); never edit the six merged ADRs to add back-references. The new ADR
 explicitly covers `048-authzen-delegation-pip` §§1–2 resolver steps, its prior “never more
 permissive” invariant and §4 consumer denial behavior. No accepted pre-existing middleware debt
 is carried forward: domain approval authorization is part of this design.
@@ -289,15 +301,17 @@ the PR. No approval is recorded by this plan. Details point at the authoritative
 
 | ID | Type | Decision | Details |
 | --- | --- | --- | --- |
-| ADR-TXOPA | ADR | ADR draft `20261211-131810-opa-token-exchange-authorization` (status Accepted; accepted by merge): OPA for third-party token exchange, AuthZEN and approval caller authorization; partly supersedes ADRs `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261208-173703-agent-label-opa-impersonation` | specs/20261211-123753-opa-token-exchange/adrs/20261211-131810-opa-token-exchange-authorization.md:1-190 |
+| ADR-TXOPA | ADR | ADR draft `20261211-131810-opa-token-exchange-authorization` (status Accepted; accepted by merge): OPA for third-party token exchange, AuthZEN and approval caller authorization; partly supersedes ADRs `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261204-153127-agent-label-token-claims` decision 3, `20261208-173703-agent-label-opa-impersonation` | specs/20261211-123753-opa-token-exchange/adrs/20261211-131810-opa-token-exchange-authorization.md:1-220 |
 | API-CFG | API | Proposed: `token_exchange.authorization.type: opa` and the `opa.*` keys with omitted/explicit-zero use-time defaults and positive inclusive ranges; file, environment, CLI and Helm with explicit flag > environment > file > use-time default precedence | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:9-53; specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:106-125 |
 | API-LEGACY | Decision | Proposed: the ignored placeholders `opa.policy_url`/`opa.policy_path` and every unknown `opa` key now fail startup naming the key (backward-incompatible for configs that set them) | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:55-67 |
-| API-INPUT | API | Proposed: closed policy input `type: token_exchange` with claim maps, resolved `service`/`agent` with labels, always-present normalized service.resource_uri as target authority, and matching all-or-nothing Grant Context members | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:28-60 |
-| API-EVAL-DENY | API | Proposed: AuthZEN OPA deny is HTTP 200 `AccessEvaluationPolicyDenial` (`client_policy_denied`, no `reason_user`, `no-store`); End-User API 2.4.0 | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:9-41 |
-| API-EVAL-FAULT | API | Proposed: AuthZEN OPA invalid decision or evaluation failure is HTTP 503 with the existing `ErrorResponse` body, `no-store`, echoed `X-Request-ID` | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:43-61 |
-| API-TOKEN-DOC | API | Proposed: `/oauth2/token` under OPA returns `invalid_target` before policy, a deny as `403 access_denied` without `error_uri` hiding grant state, faults as `500 server_error`; no wire-format change | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:63-72 |
+| API-INPUT | API | Proposed: closed policy input `type: token_exchange`, broker-set top-level `operation: exchange\|evaluation` (absent on approval/impersonation), with claim maps, resolved `service`/`agent` with labels, always-present normalized service.resource_uri as target authority, and matching all-or-nothing Grant Context members | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:10-78 |
+| API-EVAL-DENY | API | Proposed: AuthZEN OPA deny is HTTP 200 `AccessEvaluationPolicyDenial` (`client_policy_denied`, no `reason_user`, `no-store`); End-User API 2.4.0 | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:9-45 |
+| API-EVAL-FAULT | API | Proposed: AuthZEN OPA invalid decision or evaluation failure is HTTP 503 with the existing `ErrorResponse` body, `no-store`, echoed `X-Request-ID` | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:47-65 |
+| API-TOKEN-DOC | API | Proposed: `/oauth2/token` under OPA returns `invalid_target` before policy, a deny as `403 access_denied` without `error_uri` hiding grant state, faults as `500 server_error`; no wire-format change | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:67-76 |
 | API-DIAG | API | Proposed: token-exchange span, metrics, log events and audit attributes; impersonation names unchanged; `opa_*` diagnostics also for third-party exchange; ExtProc reuses bounded denial signals for the new outcome | specs/20261211-123753-opa-token-exchange/contracts/observability.md:12-103 |
-| D-APPROVAL | Decision | Proposed: under OPA the approval endpoints authorize the gateway with the same decision and `input.type: approval`; deny 401, faults 503 (scope added relative to the issue) | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:94-108 |
-| D-ORDER | Decision | Proposed: on the OPA path the resource, agent and grant are resolved before authorization and post-service failures are held back; unauthorized callers cause repository reads that CEL avoids | specs/20261211-123753-opa-token-exchange/research.md:74-99 |
-| D-EXTPROC | Decision | Proposed: add narrow ExtProc caller-policy denial recognition in this feature rather than defer it; distinct uncached denial with existing precedence, no new config/dependency and unchanged permit/disabled-mode controls (scope added relative to the issue) | specs/20261211-123753-opa-token-exchange/research.md:230-253 |
-| API-EXTPROC | API | Proposed: ExtProc returns terminal 403 access_denied for the exact broker client_policy_denied variant, no consent recovery/challenge, no-store, before resolution/exchange errors on both request paths | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:112-138 |
+| D-APPROVAL | Decision | Proposed: under OPA the approval endpoints authorize the gateway with the same decision and `input.type: approval`; deny 401, faults 503 (scope added relative to the issue) | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:114-135 |
+| D-ORDER | Decision | Proposed: on the OPA path resolve resource before authorization, disclosing registration to credential-validated callers unlike CEL; accept registration as nonconfidential, keep authoritative Service input, hold post-Service agent/grant failures; unauthorized callers cause repository reads | specs/20261211-123753-opa-token-exchange/research.md:74-109 |
+| D-FRESHNESS | Decision | Proposed: use current-request label lookup snapshots and one current admitted revision per decision, with no atomic cross-object/revision snapshot; retain original ExtProc permit expiry (≤60s) after denying policy or label updates, unchanged cache keys and ExchangeResultBinding, no immediate token revocation | specs/20261211-123753-opa-token-exchange/research.md:248-257 |
+| D-AUTHORITY | Decision | Proposed: each decision authorizes only its own operation; ExtProc requires both an unexpired evaluation permit and a successful compatible exchange, neither allow overrides a deny/fault; explicit broker-set operation permits intentional divergence in either direction | specs/20261211-123753-opa-token-exchange/research.md:238-246 |
+| D-EXTPROC | Decision | Proposed: add narrow ExtProc caller-policy denial recognition in this feature rather than defer it; distinct uncached denial with existing precedence, no new config/dependency and unchanged permit/disabled-mode controls (scope added relative to the issue) | specs/20261211-123753-opa-token-exchange/research.md:268-291 |
+| API-EXTPROC | API | Proposed: ExtProc returns terminal 403 access_denied for the exact broker client_policy_denied variant, no consent recovery/challenge, no-store, before resolution/exchange errors on both request paths | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:132-158 |
