@@ -47,10 +47,12 @@ Register it in the `## Approval Items` section of `plan.md` as a table row
 `| ID | Type | Decision | Details |`, where Details is the `path:line` of the
 authoritative text. An answer that the clarify phase chooses itself is signed
 off through the clarification comment instead, so it needs no approval item.
-Keep ADR drafts in
-`context.feature` with status Proposed. Never mark an ADR Accepted or record an
-approval yourself. The maintainer approves with a 👍 on the pipeline's approval
-comment, and implementation records that approval. Never edit an ADR under
+Keep ADR drafts in `context.feature`. Unlike other approval items, ADRs are
+never Proposed: give every ADR draft the status `Accepted`. The pull request
+is the proposal, and merging it accepts the ADR under Principle II. Register
+each ADR draft as an approval item. The maintainer approves with a 👍 on the
+pipeline's approval comment before implementation moves the draft into
+`adrs/`. Never record an approval yourself, and never edit an ADR under
 `adrs/` that exists on the default branch.
 
 Report `blocked` only when no option satisfies both the constitution and the
@@ -114,8 +116,7 @@ answers, and change one only when `context.command` directs it.
 
 Run `/speckit-tasks` to completion. Cover every buildable requirement and its
 acceptance tests, design work, TDD sequence, and compliance gates. Include a
-first task that records the maintainer's approval in each approved ADR and moves
-the ADR drafts into `adrs/`. Fix inconsistencies that you find in other feature
+first task that moves the approved ADR drafts into `adrs/`. Fix inconsistencies that you find in other feature
 artifacts. Do not analyze or implement in this session.
 
 ## analyze and reanalyze
@@ -136,8 +137,8 @@ repository root and inside `context.feature`, `adrs/`, or `api/`. Check every
 line range with `grep -n` or `sed -n`. A title states the decision as the
 artifacts record it. Never put open work or finding IDs in a title; report a
 gap as a finding. A consequential change missing from `## Approval Items` is a
-MEDIUM finding. An ADR draft marked Accepted without a cited maintainer approval
-is a HIGH finding. The need for sign-off is not a finding by itself.
+MEDIUM finding. An ADR draft with a status other than `Accepted`, or one missing
+from `## Approval Items`, is a HIGH finding. The need for sign-off is not a finding by itself.
 
 ## remediate
 
@@ -164,8 +165,8 @@ in your report, with what you changed or why you left it.
 
 `context.approval` is the maintainer's sign-off: the approval comment URL, the
 approving maintainers, and the time of each approval. It covers exactly the
-items in that comment. Record it in each approved ADR's Status line as
-`Accepted (approved by <login> on <date>: <url>)`. Implement only the API
+items in that comment. Keep each approved ADR's Status line as `Accepted`;
+merging the pull request accepts it. Implement only the API
 changes, ADRs, and decisions that it covers. Keep `spec.md` and `plan.md`
 unchanged so that a later run can resume under the same approval.
 
@@ -203,9 +204,9 @@ guidance. It cannot remove or skip tasks, change scope, or reduce validation.
 The workflow runs `just install-tools` before this session, including browsers
 and their system dependencies. Run it again only when the feature changes tool
 versions. The sandbox has no root access, so a missing system dependency is a
-blocker to report, not something to work around. Run `just check`, the
-smallest matching `just` test suites, and the feature's complete E2E
-acceptance journeys. When the feature requires the full verification gate,
+blocker to report, not something to work around. Run `just check` and the
+smallest matching `just` test suites that need no container. When the feature
+requires the full verification gate,
 run every recipe of `just verify` that needs no container. In place of
 `just security`, run `bash "$SECURITY_SCAN_SCRIPT" .` from the repository
 root: the workflow prepared the default branch's scan with prebuilt scanners
@@ -214,8 +215,19 @@ Resolve failures caused by the change, and mark only completed tasks `[X]`.
 When tasks call for follow-up issues, follow the follow-up issue rules
 below and reference each issue in the tasks it covers.
 
-The sandbox has no Docker, by design. Do not run or try to enable
-container-backed suites, such as `just test-integration-infra` and
+PostgreSQL-backed suites need no container. Go tests start an embedded
+PostgreSQL server, and the workflow ran `just postgres-prefetch` before this
+session. Run the matching ones in the sandbox, such as
+`just test-integration-postgres`, `just test-e2e-backend`, and
+`just test-e2e-frontend`, and report them as validated only after they pass.
+A test that cannot start PostgreSQL fails and never skips. If the failure
+names `just postgres-prefetch`, run that recipe once. If it still fails,
+report the failure as a blocker. If the checked-out PR head predates embedded
+PostgreSQL (no `tests/postgrestest/` directory), defer the PostgreSQL-backed
+suites to the container tests just like other container suites.
+
+The sandbox has no Docker, by design. Do not run or try to enable the suites
+that start other containers, such as `just test-integration-infra` and
 `just test-e2e-docker`, and never report their absence as a blocker. The
 container tests run them on the pushed commit after a completed phase, and a
 failure starts a repair run with their reports. Write container-backed tests

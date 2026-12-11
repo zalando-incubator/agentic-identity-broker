@@ -1,3 +1,5 @@
+//go:build integration
+
 package config_test
 
 import (
@@ -19,6 +21,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	bootstrap.ClearSharedPostgres()
+	os.Exit(code)
+}
 
 func credentialRuntimeOptions(t *testing.T, providerURL, mode, source string, bindings any) bootstrap.CredentialServerOptions {
 	t.Helper()
@@ -169,10 +177,19 @@ func TestCredentialFilesRuntimeUnavailableAndFIFOPathsDoNotBlockStartupOrMetadat
 	if os.Getenv("AIB_CREDENTIAL_RUNTIME_FIFO_CHILD") != "1" {
 		binary, err := os.Executable()
 		require.NoError(t, err)
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		env := append([]string(nil), os.Environ()...)
+		if os.Getenv("E2E_SHARED_POSTGRES_JSON") == "" {
+			pgCtx, pgCancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer pgCancel()
+			suite, pgData, pgErr := bootstrap.StartSharedPostgresSuite(pgCtx)
+			require.NoError(t, pgErr, "start shared PostgreSQL suite before FIFO watchdog")
+			t.Cleanup(func() { _ = suite.Close() })
+			env = append(env, "E2E_SHARED_POSTGRES_JSON="+string(pgData))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		command := exec.CommandContext(ctx, binary, "-test.run=^TestCredentialFilesRuntimeUnavailableAndFIFOPathsDoNotBlockStartupOrMetadata$", "-test.count=1", "-test.timeout=20s")
-		command.Env = append(os.Environ(), "AIB_CREDENTIAL_RUNTIME_FIFO_CHILD=1")
+		command := exec.CommandContext(ctx, binary, "-test.run=^TestCredentialFilesRuntimeUnavailableAndFIFOPathsDoNotBlockStartupOrMetadata$", "-test.count=1", "-test.timeout=90s")
+		command.Env = append(env, "AIB_CREDENTIAL_RUNTIME_FIFO_CHILD=1")
 		output, err := command.CombinedOutput()
 		require.NoError(t, ctx.Err(), "unused credential files blocked startup: %s", output)
 		require.NoError(t, err, "isolated production bootstrap failed: %s", output)

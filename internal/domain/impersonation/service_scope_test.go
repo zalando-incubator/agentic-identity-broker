@@ -2,6 +2,7 @@ package impersonation
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 const scopePublicURL = "https://broker.example.com"
@@ -73,19 +75,27 @@ func (s scopePermissionSets) GetByIDs(_ context.Context, ids []id.PermissionSetI
 	if s.err != nil {
 		return nil, s.err
 	}
-	sets := map[id.PermissionSetID]*storage.PermissionSet{
-		scopeGithubSetID:  {ID: scopeGithubSetID, ServiceScopes: []storage.ServiceScope{{ServiceID: scopeGithubID, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional}}},
-		scopeJiraSetID:    {ID: scopeJiraSetID, ServiceScopes: []storage.ServiceScope{{ServiceID: scopeJiraID, Scopes: []string{"read:jira-work"}, RequirementType: storage.RequirementTypeOptional}}},
-		scopeRetiredSetID: {ID: scopeRetiredSetID, ServiceScopes: []storage.ServiceScope{{ServiceID: scopeGithubID, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional}}},
-	}
 	var result []*storage.PermissionSet
 	for _, setID := range ids {
-		if set, ok := sets[setID]; ok {
-			result = append(result, set)
+		if set, ok := scopeSets[setID]; ok {
+			copied := *set
+			copied.Capabilities = slices.Clone(set.Capabilities)
+			result = append(result, &copied)
 		}
 	}
 	return result, nil
 }
+
+// scopeCatalog defines one capability per (permission set, service) pair, the shape migration
+// 055 produces.
+var (
+	scopeCatalog = capabilitytest.New()
+	scopeSets    = map[id.PermissionSetID]*storage.PermissionSet{
+		scopeGithubSetID:  scopeCatalog.Set(scopeGithubSetID, "GitHub", capabilitytest.ServiceScope{ServiceID: scopeGithubID, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional}),
+		scopeJiraSetID:    scopeCatalog.Set(scopeJiraSetID, "Jira", capabilitytest.ServiceScope{ServiceID: scopeJiraID, Scopes: []string{"read:jira-work"}, RequirementType: storage.RequirementTypeOptional}),
+		scopeRetiredSetID: scopeCatalog.Set(scopeRetiredSetID, "Retired", capabilitytest.ServiceScope{ServiceID: scopeGithubID, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional}),
+	}
+)
 
 type scopeSessions map[id.ServiceID]servicescope.SessionSnapshot
 
@@ -113,7 +123,7 @@ func scopeTarget() *Target {
 
 // githubOnlySelection grants GitHub but not Jira.
 func githubOnlySelection() []storage.GrantedPermissionSetEntry {
-	return []storage.GrantedPermissionSetEntry{{PermissionSetID: scopeGithubSetID, IncludedServiceIDs: []id.ServiceID{scopeGithubID}}}
+	return []storage.GrantedPermissionSetEntry{scopeCatalog.Grant(scopeGithubSetID, scopeGithubID)}
 }
 
 func usableGithub() scopeSessions {
@@ -160,12 +170,12 @@ func (f serviceScopeFixture) impersonate(t *testing.T, scope string) serviceScop
 	verifier := &recordingConsentChecker{selection: f.selection}
 	svc, err := NewService(cfg, func(ports.TrustedTokenIssuerConfig) (tokenexchange.JWKSProvider, error) {
 		return configurableJWKSProvider{set: keySet}, nil
-	}, stubAgentRepository{}, issuer, 0, nil, verifier, scopePublicURL+"/")
+	}, stubAgentRepository{}, issuer, 0, nil, verifier, scopePublicURL+"/", nil, "")
 	require.NoError(t, err)
 	if !f.unconfigured {
 		svc.WithServiceScopes(
-			servicescope.NewResolver(f.services, f.permissionSets, scopePublicURL),
-			servicescope.NewEvaluator(f.permissionSets, f.sessions),
+			servicescope.NewResolver(f.services, f.permissionSets, scopeCatalog, scopePublicURL),
+			servicescope.NewEvaluator(f.permissionSets, scopeCatalog, f.sessions),
 		)
 	}
 	target := scopeTarget()
@@ -239,7 +249,7 @@ func TestImpersonate_VirtualServiceScopes(t *testing.T) {
 	}
 
 	t.Run("rejects a grant selecting a permission set the agent no longer declares", func(t *testing.T) {
-		selection := []storage.GrantedPermissionSetEntry{{PermissionSetID: scopeRetiredSetID, IncludedServiceIDs: []id.ServiceID{scopeGithubID}}}
+		selection := []storage.GrantedPermissionSetEntry{scopeCatalog.Grant(scopeRetiredSetID, scopeGithubID)}
 		result := serviceScopeFixture{selection: selection}.impersonate(t, github)
 		_ = requireRefused(t, result, tokenexchange.InvalidScopeError)
 	})

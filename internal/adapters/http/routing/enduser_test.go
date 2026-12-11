@@ -18,7 +18,6 @@ import (
 	httpadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http"
 	enduserhttp "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/enduser"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/routing"
-	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/app"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -27,6 +26,7 @@ import (
 	domainstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 )
@@ -207,41 +207,28 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 	staticPath := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(staticPath, "index.html"), []byte("<!doctype html><title>test</title>"), 0o600))
 
-	cfg := fixtures.DefaultOAuth2Config()
-
-	storage, err := storageadapter.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, storage.Close(context.Background()))
-	})
-
+	cfg := routingTestConfig()
 	testAgent := fixtures.ValidAgent()
-	require.NoError(t, storage.Agents().Create(context.Background(), testAgent))
-	require.NoError(t, storage.Services().Create(context.Background(), &model.ThirdpartyOAuth2ProviderEntity{
-		ID: fixtures.PlaceholderServiceID, DisplayName: "Router test provider", ClientID: "router-test-client",
-		Secret: model.NewEncryptedSecret([]byte("opaque-credential")), IssuerURI: "https://provider.example.test",
-	}))
-	require.NoError(t, storage.PermissionSets().Create(context.Background(), &domainstorage.PermissionSet{
-		ID:          fixtures.PlaceholderPermissionSetID,
-		Name:        "Router Permission Set",
-		Description: "Permission set for consent route tests",
-		ServiceScopes: []domainstorage.ServiceScope{{
-			ServiceID:       fixtures.PlaceholderServiceID,
-			RequirementType: domainstorage.RequirementTypeOptional,
-		}},
-	}))
-	require.NoError(t, storage.UserSessions().Create(context.Background(), &domainstorage.UserSession{
-		ID:                   id.NewSessionID(),
-		Principal:            id.Principal("user@example.com"),
-		ServiceID:            fixtures.PlaceholderServiceID,
-		EncryptedAccessToken: []byte("opaque-test-token"),
-		TokenType:            "Bearer",
-		EncryptionContext:    domainstorage.EncryptionContext{ServiceID: fixtures.PlaceholderServiceID},
-	}))
+	store := newRoutingStorage(t, routingStorageSeed{
+		agent: testAgent,
+		provider: &model.ThirdpartyOAuth2ProviderEntity{
+			ID: fixtures.PlaceholderServiceID, DisplayName: "Router test provider", ClientID: "router-test-client",
+			Secret: model.NewEncryptedSecret([]byte("opaque-credential")), IssuerURI: "https://provider.example.test",
+		},
+		set: placeholderPermissionSet("Router Permission Set", "Permission set for consent route tests"),
+		session: &domainstorage.UserSession{
+			ID:                   id.NewSessionID(),
+			Principal:            id.Principal("user@example.com"),
+			ServiceID:            fixtures.PlaceholderServiceID,
+			EncryptedAccessToken: []byte("opaque-test-token"),
+			TokenType:            "Bearer",
+			EncryptionContext:    domainstorage.EncryptionContext{ServiceID: fixtures.PlaceholderServiceID},
+		},
+	})
 
 	application, err := app.NewBuilder().
 		WithConfig(cfg).
-		WithStorage(storage).
+		WithStorage(store).
 		WithLogger(logger).
 		WithStaticWebResourcesPath(staticPath).
 		WithJWKSPublisher(&mockJWKSPublisher{}).
@@ -270,6 +257,17 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 	)
 
 	return router, testAgent.ID.String()
+}
+
+// placeholderPermissionSet returns the placeholder permission set with one optional
+// capability on the placeholder service, defined in routingCapabilities.
+func placeholderPermissionSet(name, description string) *domainstorage.PermissionSet {
+	permissionSet := routingCapabilities.Set(fixtures.PlaceholderPermissionSetID, name, capabilitytest.ServiceScope{
+		ServiceID:       fixtures.PlaceholderServiceID,
+		RequirementType: domainstorage.RequirementTypeOptional,
+	})
+	permissionSet.Description = description
+	return permissionSet
 }
 
 func newGrantRequest(t *testing.T, agentID string) *http.Request {

@@ -22,11 +22,18 @@ finding text and file links, then the code it points to.
   and `AGENTS.md`. Write or extend tests first where the finding is about
   behavior or coverage. Never weaken, skip, or delete a test to resolve a
   finding.
-- Run `just check`, the smallest matching `just` test suites, and the
-  feature's complete E2E acceptance journeys. Resolve failures caused by the
-  change. The workflow runs `just install-tools` before this session.
-- The sandbox has no Docker, by design. Do not run or try to enable
-  container-backed suites, such as `just test-integration-infra` and
+- Run `just check` and the smallest matching `just` test suites that need no
+  container. Resolve failures caused by the change. The workflow runs
+  `just install-tools` and `just postgres-prefetch` before this session.
+- PostgreSQL-backed suites need no container, because Go tests start an
+  embedded PostgreSQL server. Run the matching ones in the sandbox, such as
+  `just test-integration-postgres`, `just test-e2e-backend`, and
+  `just test-e2e-frontend`. A test that cannot start PostgreSQL fails and
+  never skips. If the checked-out PR head predates embedded PostgreSQL (no
+  `tests/postgrestest/` directory), defer the PostgreSQL-backed suites to the
+  container tests just like other container suites.
+- The sandbox has no Docker, by design. Do not run or try to enable the suites
+  that start other containers, such as `just test-integration-infra` and
   `just test-e2e-docker`, and never report their absence as a blocker. The
   container tests run them on the pushed commit after a completed phase, and a
   failure starts a repair run with their reports. List those suites in the
@@ -55,8 +62,8 @@ selected proposal ids, the approving maintainer, and the time of the
 approval. The maintainer's ticks are the sign-off for exactly the listed
 items, including the API changes, ADR changes, and consequential decisions
 each `change` describes. Apply the recommended `change` of each item, not its
-`alternative`. Record an ADR that an item accepts or revises with the Status
-line `Accepted (approved by <login> on <date>: <proposal url>)`. Keep
+`alternative`. Give an ADR that an item adds or revises the Status line
+`Accepted`; merging the pull request accepts it. Keep
 `spec.md` and `plan.md` consistent with the applied changes, recording each
 requirement change under Clarifications with the proposal URL as its reason.
 Add a ticked task to `tasks.md` for each item you resolve. Leave an item that

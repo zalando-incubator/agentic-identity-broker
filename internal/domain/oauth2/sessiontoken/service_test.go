@@ -244,6 +244,13 @@ func TestRequestedServiceClaimsSurviveSealing(t *testing.T) {
 	require.ErrorIs(t, err, ports.ErrSessionAgentMismatch)
 	_, err = svc.ValidateAuthorizationSessionToken(token, agentID, id.NewPrincipal("mallory@example.com"))
 	require.ErrorIs(t, err, ports.ErrSessionPrincipalMismatch)
-	_, err = svc.ValidateAuthorizationSessionToken(token[:len(token)-2]+"xx", agentID, principal)
+	// Flip a full-data character of the base64url GCM tag (not the final char, whose low 4 bits are ignored on decode).
+	tampered := []byte(token)
+	if tampered[len(tampered)-2] == 'A' {
+		tampered[len(tampered)-2] = 'B'
+	} else {
+		tampered[len(tampered)-2] = 'A'
+	}
+	_, err = svc.ValidateAuthorizationSessionToken(string(tampered), agentID, principal)
 	assert.ErrorIs(t, err, ports.ErrSessionInvalidToken)
 }

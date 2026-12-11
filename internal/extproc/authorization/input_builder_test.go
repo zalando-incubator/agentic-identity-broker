@@ -3,6 +3,8 @@ package authorization_test
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -327,6 +329,51 @@ func TestBuildOPAInput_PreservesAgentSessionContext(t *testing.T) {
 	assert.Equal(t, "mcp-session", mcpInput["session_id"])
 }
 
+func TestBuildOPAInput_GrantedCapabilitiesSerializeOnEveryPath(t *testing.T) {
+	contextInput := authorization.ContextInput{
+		GrantedPermissionSetsAvailable: true,
+		GrantedPermissionSets:          map[string][]string{"ps-uuid": {"svc-uuid"}},
+		GrantedCapabilities: []authorization.CapabilityContext{
+			{ID: "cap-browse-uuid", CanonicalID: "repo-browse"},
+			{ID: "cap-read-uuid", CanonicalID: "repo-read"},
+		},
+	}
+	const want = `{"granted_permission_sets_available":true,"granted_permission_sets":{"ps-uuid":["svc-uuid"]},` +
+		`"granted_capabilities":[{"id":"cap-browse-uuid","canonical_id":"repo-browse"},{"id":"cap-read-uuid","canonical_id":"repo-read"}]}`
+	headers := map[string]string{":method": "POST", ":path": "/mcp", ":scheme": "https", ":authority": "example.com"}
+
+	single := mustMarshal(t, map[string]any{"jsonrpc": "2.0", "method": "tools/call", "id": 1, "params": map[string]any{"name": "list_files"}})
+	batchEntry := []byte(`{"jsonrpc":"2.0","method":"tools/call","id":2,"params":{"name":"read_file"}}`)
+	builder, err := authorization.NewInputBuilder("mcp", headers, testTargetServerName, contextInput)
+	require.NoError(t, err)
+	headerOnly, err := authorization.BuildOPAInputHeadersOnlyWithContext("mcp", headers, testTargetServerName, contextInput)
+	require.NoError(t, err)
+
+	inputs := map[string]authorization.OPAInput{"header-only": headerOnly}
+	for name, body := range map[string][]byte{"body": single, "batch entry": batchEntry} {
+		var parsed any
+		require.NoError(t, json.Unmarshal(body, &parsed))
+		inputs[name], err = builder.Build(body, parsed)
+		require.NoError(t, err)
+	}
+	for name, input := range inputs {
+		t.Run(name, func(t *testing.T) {
+			raw, err := json.Marshal(input["context"])
+			require.NoError(t, err)
+			assert.JSONEq(t, want, string(raw))
+		})
+	}
+}
+
+func TestBuildOPAInput_GrantedCapabilitiesOmittedWhenUnset(t *testing.T) {
+	headers := map[string]string{":method": "GET", ":path": "/mcp", ":scheme": "https", ":authority": "example.com"}
+	input, err := authorization.BuildOPAInputHeadersOnlyWithContext("mcp", headers, testTargetServerName, authorization.ContextInput{AgentSessionID: "s"})
+	require.NoError(t, err)
+	raw, err := json.Marshal(input["context"])
+	require.NoError(t, err)
+	assert.Equal(t, `{"granted_permission_sets_available":false,"agent_session_id":"s"}`, string(raw))
+}
+
 func mustMarshal(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)
@@ -456,4 +503,53 @@ func TestBuildOPAInputHeadersOnlyWithContext_CarriesSuppliedContext(t *testing.T
 	require.NoError(t, err)
 	assert.Equal(t, supplied, input["context"])
 	assert.Equal(t, "mcp_headers_only", input["type"])
+}
+
+// envoyInputVector is a shared broker/ExtProc vector in tests/testdata/opa-envoy-input. ExtProc
+// keeps every header and the query string in path; the broker's exclusions apply only there.
+type envoyInputVector struct {
+	Name    string `json:"name"`
+	Request struct {
+		Method   string            `json:"method"`
+		Path     string            `json:"path"`
+		RawQuery string            `json:"raw_query"`
+		Headers  map[string]string `json:"headers"`
+	} `json:"request"`
+	Expected     map[string]any    `json:"expected"`
+	ExpectedPath map[string]string `json:"expected_path"`
+}
+
+func TestBuildOPAInput_MatchesSharedEnvoyVectors(t *testing.T) {
+	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "tests", "testdata", "opa-envoy-input", "*.json"))
+	require.NoError(t, err)
+	require.Len(t, paths, 4)
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		var vector envoyInputVector
+		require.NoError(t, json.Unmarshal(raw, &vector))
+		t.Run(vector.Name, func(t *testing.T) {
+			headers := map[string]string{":method": vector.Request.Method, ":path": vector.Request.Path}
+			if vector.Request.RawQuery != "" {
+				headers[":path"] += "?" + vector.Request.RawQuery
+			}
+			for name, value := range vector.Request.Headers {
+				headers[name] = value
+			}
+			input, err := authorization.BuildOPAInputHeadersOnly("http", headers, "")
+			require.NoError(t, err)
+			encoded, err := json.Marshal(input)
+			require.NoError(t, err)
+			var document map[string]any
+			require.NoError(t, json.Unmarshal(encoded, &document))
+			http := document["attributes"].(map[string]any)["request"].(map[string]any)["http"].(map[string]any)
+
+			want := vector.Expected["attributes.request.http"].(map[string]any)
+			assert.Equal(t, want["method"], http["method"])
+			assert.Equal(t, want["headers"], http["headers"])
+			assert.Equal(t, vector.ExpectedPath["extproc"], http["path"])
+			assert.Equal(t, vector.Expected["parsed_path"], document["parsed_path"])
+			assert.Equal(t, vector.Expected["parsed_query"], document["parsed_query"])
+		})
+	}
 }

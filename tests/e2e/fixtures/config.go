@@ -11,7 +11,7 @@ import (
 
 // DefaultOAuth2Config returns a minimal valid OAuth2 authorization server configuration.
 // Uses safe defaults suitable for E2E testing:
-// - In-memory storage backend
+// - PostgreSQL storage backend (connection URL overridden by E2E bootstrap per cloned database)
 // - Upstream issuer: E2E_UPSTREAM_BASE_URL or http://127.0.0.1:19000
 // - Upstream authorize endpoint: <upstream>/authorize
 // - Upstream token endpoint: <upstream>/token
@@ -58,10 +58,13 @@ func DefaultOAuth2Config() *ports.Config {
 			},
 		},
 		Storage: ports.StorageConfig{
-			Backend: "memory",
+			Backend: "postgres",
+			Postgres: ports.PostgresConfig{
+				ConnectionURL: "postgres://127.0.0.1:5432/testdb?sslmode=disable",
+			},
 			Timeouts: ports.StorageTimeouts{
 				Read:  5 * time.Second,
-				Write: 5 * time.Second,
+				Write: 10 * time.Second,
 			},
 		},
 		OAuth2AuthServer: ports.OAuth2AuthServerConfig{
@@ -200,16 +203,6 @@ func OAuth2ConfigWithLogLevel(level string) *ports.Config {
 func OAuth2ConfigWithPublicURL(publicURL string) *ports.Config {
 	config := DefaultOAuth2Config()
 	config.Server.EndUser.PublicURL = publicURL
-	return config
-}
-
-// OAuth2ConfigWithStorage returns a config with custom storage backend.
-// Useful for testing with different storage backends (not typically used in E2E, but available).
-// Backend: specified by caller (e.g., "memory" or "postgres")
-// All other settings match DefaultOAuth2Config().
-func OAuth2ConfigWithStorage(backend string) *ports.Config {
-	config := DefaultOAuth2Config()
-	config.Storage.Backend = backend
 	return config
 }
 
@@ -529,7 +522,7 @@ func OAuth2ConfigWithCIMDKeySetInterval(upstreamURL string, minRefetch time.Dura
 }
 
 // LocalConfig returns a config for local mode E2E testing.
-// Uses in-memory storage and encryption, with a test issuer URI.
+// Uses PostgreSQL storage and in-memory encryption, with a test issuer URI.
 // Upstream OAuth2 fields are cleared (not needed in local mode).
 func LocalConfig() *ports.Config {
 	config := DefaultOAuth2Config()
@@ -590,7 +583,8 @@ func CredentialConfigurationDocument(providerURL string, credentialFiles any, en
 			"shutdown": map[string]any{"timeout": "2s"},
 		},
 		"storage": map[string]any{
-			"backend":  "memory",
+			"backend":  "postgres",
+			"postgres": map[string]any{"connection_url": "postgres://127.0.0.1:5432/testdb?sslmode=disable"},
 			"timeouts": map[string]any{"read": "2s", "write": "2s"},
 		},
 		"third_party_oauth2": map[string]any{

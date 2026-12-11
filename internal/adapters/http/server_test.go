@@ -70,3 +70,25 @@ func TestNewHandlerAllowsWriteDeadlineLiftThroughAdminMiddleware(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	require.Equal(t, "deadline lifted", string(body))
 }
+
+func TestServerShutdownBeforeServeStopsALaterServe(t *testing.T) {
+	server := NewServer(ServerConfig{Name: "enduser"}, func(chi.Router) {}, slog.New(slog.DiscardHandler))
+	require.NoError(t, server.Shutdown(context.Background(), time.Second))
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	address := listener.Addr().String()
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(context.Background(), listener) }()
+
+	select {
+	case err := <-served:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve after Shutdown did not return")
+	}
+	require.Equal(t, ports.HealthStateShuttingDown, server.HealthStatus())
+	rebound, err := net.Listen("tcp", address)
+	require.NoError(t, err, "Serve released the listener")
+	require.NoError(t, rebound.Close())
+}

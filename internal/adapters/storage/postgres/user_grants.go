@@ -129,10 +129,10 @@ func (r *UserGrantRepository) Create(ctx context.Context, grant *storage.UserGra
 		candidateID,
 		grant.Principal,
 		grant.AgentID,
-		grant.ValidUntil,
+		utcTimePtr(grant.ValidUntil),
 		permissionSetsJSON,
-		grant.CreatedAt,
-		grant.UpdatedAt,
+		grant.CreatedAt.UTC(),
+		grant.UpdatedAt.UTC(),
 	).Scan(&returnedID, &returnedCreatedAt, &returnedUpdatedAt, &returnedValidUntil)
 
 	if err != nil {
@@ -278,9 +278,9 @@ func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGra
 		ctxTimeout,
 		query,
 		grant.ID,
-		grant.ValidUntil,
+		utcTimePtr(grant.ValidUntil),
 		permissionSetsJSON,
-		grant.UpdatedAt,
+		grant.UpdatedAt.UTC(),
 	).Scan(&returnedCreatedAt, &returnedUpdatedAt, &returnedValidUntil)
 
 	if err != nil {
@@ -314,6 +314,14 @@ func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGra
 	grant.ValidUntil = returnedValidUntil
 
 	return nil
+}
+
+func utcTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
 }
 
 // Delete deletes a user grant by ID.
@@ -620,17 +628,17 @@ func (r *UserGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Con
 
 	query := `
 		SELECT COUNT(DISTINCT ug.agent_id)
-		FROM user_grants ug,
-		     jsonb_array_elements(ug.granted_permission_sets) AS entry
+		FROM user_grants ug
+		JOIN user_grant_included_services ugis ON ugis.grant_id = ug.id
 		WHERE ug.principal = $1
-		  AND entry->'included_service_ids' @> to_jsonb($2::text)
+		  AND ugis.service_id = $2
 	`
 
 	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 
 	var count int
-	err = r.adapter.db.QueryRowContext(ctxTimeout, query, principal, serviceID.String()).Scan(&count)
+	err = r.adapter.db.QueryRowContext(ctxTimeout, query, principal, serviceID).Scan(&count)
 	if err != nil {
 		return 0, r.handlePostgresError("CountAgentsByPrincipalAndServiceID", err)
 	}
@@ -655,10 +663,10 @@ func (r *UserGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, p
 
 	query := `
 		SELECT DISTINCT ug.agent_id
-		FROM user_grants ug,
-		     jsonb_array_elements(ug.granted_permission_sets) AS entry
+		FROM user_grants ug
+		JOIN user_grant_included_services ugis ON ugis.grant_id = ug.id
 		WHERE ug.principal = $1
-		  AND entry->'included_service_ids' @> to_jsonb($2::text)
+		  AND ugis.service_id = $2
 		ORDER BY ug.agent_id
 	`
 
@@ -666,7 +674,7 @@ func (r *UserGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, p
 	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 
-	rows, err := r.adapter.db.QueryContext(ctxTimeout, query, principal, serviceID.String())
+	rows, err := r.adapter.db.QueryContext(ctxTimeout, query, principal, serviceID)
 	if err != nil {
 		return nil, r.handlePostgresError("ListByPrincipalAndServiceID", err)
 	}
@@ -833,4 +841,35 @@ func (r *UserGrantRepository) handlePostgresError(operation string, err error) e
 		err,
 		"PostgreSQL operation failed",
 	)
+}
+
+// CountActiveGrantsReferencingCapability counts active user grants whose granted_permission_sets
+// hold the capability in any entry.
+func (r *UserGrantRepository) CountActiveGrantsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (_ int, err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.count_referencing_capability.user_grant", "CountActiveGrantsReferencingCapability")
+	defer func() { endSpan(err) }()
+
+	if r.adapter.db == nil {
+		return 0, storage.NewStorageError("CountActiveGrantsReferencingCapability", storage.ErrorKindConnection, nil, "database not initialized")
+	}
+
+	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
+	defer cancel()
+
+	var count int
+	err = r.adapter.db.QueryRowContext(ctxTimeout, activeGrantCapabilityReferenceQuery, grantCapabilityFilter(capabilityID)).Scan(&count)
+	if err != nil {
+		return 0, r.handlePostgresError("CountActiveGrantsReferencingCapability", err)
+	}
+	return count, nil
+}
+
+const activeGrantCapabilityReferenceQuery = `
+	SELECT COUNT(*) FROM user_grants
+	WHERE granted_permission_sets @> $1::jsonb
+	  AND (valid_until IS NULL OR valid_until > NOW())
+`
+
+func grantCapabilityFilter(capabilityID id.CapabilityID) string {
+	return `[{"granted_capability_ids":["` + capabilityID.String() + `"]}]`
 }

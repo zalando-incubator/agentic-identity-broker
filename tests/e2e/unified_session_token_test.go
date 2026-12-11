@@ -98,6 +98,7 @@ var _ = Describe("Unified Session Token State Transport", func() {
 		var agent *storage.Agent
 
 		BeforeEach(func() {
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 			now := time.Now()
 			agent = &storage.Agent{
 				ID:             id.NewAgentID(),
@@ -208,7 +209,10 @@ var _ = Describe("Unified Session Token State Transport", func() {
 
 		BeforeEach(func() {
 			// Proxy agent uses the default proxy mode config
-			proxyStorage, _ = storageFactory.NewTestStorage()
+			var err error
+			proxyStorage, err = storageFactory.NewTestStorage()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), proxyStorage)).To(Succeed())
 			proxyCfg := fixtures.DefaultOAuth2Config()
 			proxyFactory := bootstrap.NewServerFactory(proxyCfg, logger)
 			appInstance, err := proxyFactory.BuildApp(proxyStorage)
@@ -281,6 +285,7 @@ var _ = Describe("Unified Session Token State Transport", func() {
 		var agent *storage.Agent
 
 		BeforeEach(func() {
+			Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 			now := time.Now()
 			agent = &storage.Agent{
 				ID:             id.NewAgentID(),
@@ -292,7 +297,6 @@ var _ = Describe("Unified Session Token State Transport", func() {
 				PermissionSets: fixtures.DefaultPermissionSets(),
 			}
 			Expect(testStorage.Agents().Create(context.Background(), agent)).To(Succeed())
-			Expect(fixtures.SeedDefaultConsentData(context.Background(), testStorage, id.Principal(fixtures.DefaultPrincipal().String()))).To(Succeed())
 
 			// Register broker credentials so the issue_token code issuer can authenticate this client.
 			resp, err := helpers.HTTPClient().Post(adminServer.BaseURL()+"/api/agents/"+agent.ID.String()+"/client-credentials", "application/json", nil)

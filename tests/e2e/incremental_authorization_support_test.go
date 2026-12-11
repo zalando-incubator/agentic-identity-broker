@@ -80,9 +80,10 @@ func newIncrementalJourney(mode string, configure func(*incrementalJourney)) *in
 	}
 
 	var err error
-	journey.store, err = bootstrap.NewStorageFactory(logger).NewTestStorage()
+	storageFactory := bootstrap.NewStorageFactory(logger)
+	journey.store, err = storageFactory.NewTestStorage()
 	Expect(err).NotTo(HaveOccurred())
-	DeferCleanup(func() { Expect(journey.store.Close(context.Background())).To(Succeed()) })
+	DeferCleanup(func() { Expect(storageFactory.CloseStorage(journey.store)).To(Succeed()) })
 	ctx := context.Background()
 	journey.cast, err = fixtures.SeedIncrementalCast(ctx, journey.store, journey.principal, journey.provider.URL())
 	Expect(err).NotTo(HaveOccurred())
@@ -259,8 +260,14 @@ func (j *incrementalJourney) submit(sessionToken string, selection map[id.Permis
 func (j *incrementalJourney) grantSelection(sets ...*storagedomain.PermissionSet) map[id.PermissionSetID][]id.ServiceID {
 	selection := map[id.PermissionSetID][]id.ServiceID{}
 	for _, set := range sets {
-		for _, scope := range set.ServiceScopes {
-			selection[set.ID] = append(selection[set.ID], scope.ServiceID)
+		capabilityIDs := make([]id.CapabilityID, len(set.Capabilities))
+		for i, entry := range set.Capabilities {
+			capabilityIDs[i] = entry.CapabilityID
+		}
+		capabilities, err := j.store.Capabilities().GetByIDs(context.Background(), capabilityIDs)
+		Expect(err).NotTo(HaveOccurred())
+		for _, capability := range capabilities {
+			selection[set.ID] = append(selection[set.ID], capability.ServiceIDs()...)
 		}
 	}
 	return selection

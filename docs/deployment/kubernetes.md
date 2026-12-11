@@ -6,7 +6,7 @@ This guide explains how to deploy the Agentic Identity Broker with Helm.
 
 The Helm chart supports these deployment patterns:
 
-- **In-memory storage** for evaluation and testing
+- **PostgreSQL storage** (sole supported backend) via external database or operator
 - **External PostgreSQL** for an existing production database
 - **Zalando PostgreSQL Operator** for database provisioning
 - **Dual Ingress** for separate end-user and admin API access
@@ -24,27 +24,15 @@ Before deployment, make sure that you have:
 
 ## Quick Start
 
-### 1. Deploy with in-memory storage for evaluation
+### 1. Choose a PostgreSQL deployment mode
 
-Use this mode for evaluation and development:
+All Helm deployments require PostgreSQL (`storage.type: postgres`). Enable either
+`postgresql.external.enabled=true` (section 2 below) or `postgresql.operator.enabled=true`, or
+supply `IDENTITY_BROKER_STORAGE_POSTGRES_URL` through `broker.extraEnv` and run migrations
+separately.
+The chart fails to render without one of these PostgreSQL sources.
 
-```bash
-# Install the chart
-helm install broker ./charts/agentic-identity-broker
-
-# Check deployment status
-kubectl get pods -l app.kubernetes.io/name=agentic-identity-broker
-
-# Access via port-forward
-kubectl port-forward svc/broker-agentic-identity-broker 8000:8000
-
-# Test health endpoint
-curl http://localhost:8000/health
-```
-
-:::warning
-In-memory storage loses data when a pod restarts. Do not use it in production.
-:::
+For a local evaluation without Kubernetes, use Docker Compose (`just compose-up-detached`).
 
 ### 2. Deploy with External PostgreSQL (Production)
 
@@ -329,6 +317,9 @@ kubectl apply -f manifests.yaml
 
 ## Upgrading
 
+A release that relied on the old in-memory storage default must configure a PostgreSQL source
+before it upgrades. Otherwise `helm upgrade` fails and leaves the release unchanged.
+
 ### Upgrade Chart Version
 
 ```bash
@@ -344,7 +335,10 @@ helm upgrade broker ./charts/agentic-identity-broker -f values-production.yaml
 1. The migration Job starts as a Helm pre-upgrade hook.
 2. The migration user updates the database schema.
 3. Broker pods update one at a time.
-4. Health checks keep the service available during the upgrade.
+4. Health checks keep the service available during the upgrade, unless a migration changes data
+   that pods of the previous version read. Those pods then fail closed until the rollout replaces
+   them. The capability-model upgrade does this; see the
+   [capability-model upgrade runbook](../operations/capability-model-upgrade.md).
 
 ### Rollback
 
@@ -365,7 +359,7 @@ helm history broker
 The broker exposes health endpoints:
 
 - **Liveness**: `GET /health` on port 8000
-- **Readiness**: `GET /health` on port 8000
+- **Readiness**: `GET /ready` on port 8000. It reports `starting` until an `impersonation.opa` engine admits its first policy revision.
 
 ### Logs
 

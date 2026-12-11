@@ -7,3 +7,6 @@ plugins:
   - module: github.com/agentic-identity-broker/agentic-identity-broker/tools/telemetrylint
     import: github.com/agentic-identity-broker/agentic-identity-broker/tools/telemetrylint
     path: ./tools/telemetrylint
+  - module: github.com/agentic-identity-broker/agentic-identity-broker/tools/repolint
+    import: github.com/agentic-identity-broker/agentic-identity-broker/tools/repolint
+    path: ./tools/repolint

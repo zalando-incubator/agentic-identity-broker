@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
-	storagememory "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/memory"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
@@ -47,6 +47,7 @@ var _ = Describe("OAuth2 Authorization Endpoint", func() {
 		var err error
 		testStorage, err = storageFactory.NewTestStorage()
 		Expect(err).ToNot(HaveOccurred())
+		Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 		// Create server factory and build application
 		serverFactory = bootstrap.NewServerFactory(config, logger)
@@ -181,6 +182,7 @@ var _ = Describe("OAuth2 Authorization Endpoint", func() {
 			grant := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"read", "write"})
 			err = testStorage.UserGrants().Create(context.Background(), grant)
 			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderPermissionSet(context.Background(), testStorage, fixtures.GitHubService().ID)).To(Succeed())
 			Expect(fixtures.SeedGrantSessions(context.Background(), testStorage, grant)).To(Succeed())
 		})
 
@@ -229,13 +231,11 @@ var _ = Describe("OAuth2 Authorization Endpoint", func() {
 			err := testStorage.Agents().Create(context.Background(), agent)
 			Expect(err).ToNot(HaveOccurred())
 
-			// Create expired grant using test method that bypasses validation
-			expiredGrant := fixtures.ExpiredGrant(fixtures.DefaultPrincipal().String(), agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"read", "write"})
-			memRepo, ok := testStorage.UserGrants().(*storagememory.UserGrantRepository)
-			if !ok {
-				Skip("Test requires memory storage for CreateTestGrant method")
-			}
-			err = memRepo.CreateTestGrant(context.Background(), expiredGrant)
+			// Seed an active grant via production storage, then backdate valid_until in PostgreSQL.
+			expiredGrant := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"read", "write"})
+			err = testStorage.UserGrants().Create(context.Background(), expiredGrant)
+			Expect(err).ToNot(HaveOccurred())
+			err = bootstrap.SetGrantValidUntil(context.Background(), testStorage, expiredGrant.ID, time.Now().Add(-time.Hour))
 			Expect(err).ToNot(HaveOccurred())
 		})
 
@@ -296,6 +296,7 @@ var _ = Describe("OAuth2 Authorization Endpoint", func() {
 			grant := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"read", "write"})
 			err = testStorage.UserGrants().Create(context.Background(), grant)
 			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderPermissionSet(context.Background(), testStorage, fixtures.GitHubService().ID)).To(Succeed())
 			Expect(fixtures.SeedGrantSessions(context.Background(), testStorage, grant)).To(Succeed())
 		})
 
@@ -367,6 +368,7 @@ var _ = Describe("OAuth2 Authorization Endpoint", func() {
 				grant := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"read", "write"})
 				err := testStorage.UserGrants().Create(context.Background(), grant)
 				Expect(err).ToNot(HaveOccurred())
+				Expect(fixtures.SeedPlaceholderPermissionSet(context.Background(), testStorage, fixtures.GitHubService().ID)).To(Succeed())
 				Expect(fixtures.SeedGrantSessions(context.Background(), testStorage, grant)).To(Succeed())
 			})
 
@@ -410,6 +412,7 @@ var _ = Describe("OAuth2 Authorization Endpoint", func() {
 			grantDefault := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"read", "write"})
 			err = testStorage.UserGrants().Create(context.Background(), grantDefault)
 			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderPermissionSet(context.Background(), testStorage, fixtures.GitHubService().ID)).To(Succeed())
 			Expect(fixtures.SeedGrantSessions(context.Background(), testStorage, grantDefault)).To(Succeed())
 
 			// Another principal has no grant

@@ -60,7 +60,13 @@ func TestAuthorizeContinuationFailureContract(t *testing.T) {
 				token, err := tokens.Create(claims)
 				require.NoError(t, err)
 				if variant == "forged" {
-					token = token[:len(token)-2] + "xx"
+					tampered := []byte(token)
+					if tampered[len(tampered)-2] == 'A' {
+						tampered[len(tampered)-2] = 'B'
+					} else {
+						tampered[len(tampered)-2] = 'A'
+					}
+					token = string(tampered)
 				}
 				if variant == "malformed" || variant == "unregistered callback" {
 					token = "synthetic-malformed-JWE"
@@ -79,7 +85,7 @@ func TestAuthorizeContinuationFailureContract(t *testing.T) {
 				var logs bytes.Buffer
 				logger := slog.New(slog.NewJSONHandler(&logs, nil))
 				svc := oauth2.NewAuthorizationService(newMockGrantRepo(), &noopSessionRepository{}, oauth2.NewAgentClientResolver(agents, slog.New(slog.DiscardHandler)), &oauth2.OAuth2Config{ModeStrategy: oauth2.NewProxyModeStrategy(), PublicURL: "https://broker.example.com", UpstreamAuthorizeEndpoint: "https://upstream.invalid/authorize"}, logger, tokens).
-					WithRequestedServices(servicescope.NewResolver(&proxyScopeService{service: service}, proxyScopePermissions{}, "https://broker.example.com"), nil)
+					WithRequestedServices(servicescope.NewResolver(&proxyScopeService{service: service}, proxyScopePermissions{}, testCapabilities, "https://broker.example.com"), nil)
 				proceed := &captureProceedStrategy{}
 				handler := &OAuth2AuthorizeHandler{Service: svc, ProceedHandler: proceed}
 				requestURI := "/oauth2/authorize?" + query.Encode()

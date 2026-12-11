@@ -3,6 +3,7 @@
 All paths in this file are relative to the repository root. Run commands from the repository root.
 
 Read `tests/AGENTS.md` for the test architecture and governing sources.
+Read `adrs/20261204-150000-postgres-only-storage.md` and `adrs/20261210-160625-embedded-postgres-test-servers.md` for the PostgreSQL test architecture.
 Read the suite helpers before you add infrastructure-backed tests.
 Use `tests/integration/storage/README.md` for storage coverage and runtime troubleshooting.
 
@@ -11,21 +12,27 @@ Use `tests/integration/storage/README.md` for storage coverage and runtime troub
 Use standard `go test` with testify assertions. Use `require` for fatal assertions and `assert` for nonfatal assertions.
 Organize related cases with `t.Run`.
 
-Self-contained tests use in-memory adapters, `httptest`, or local configuration and chart tooling.
-Container-backed tests require the `integration` build tag and a compatible Docker runtime.
-The infra recipe includes PostgreSQL repository tests under `internal/adapters/storage/postgres/`.
+Self-contained tests use focused port fakes, `httptest`, or local configuration and chart tooling. Keep these tests Docker-free.
+PostgreSQL-backed tests require the `integration` build tag. They start embedded PostgreSQL through `tests/postgrestest` and need no Docker.
+The PostgreSQL recipe includes the repository tests under `internal/adapters/storage/postgres/` and the credential-file tests under `cmd/agentic-identity-broker` and `internal/config`.
+Only `tests/integration/infra/` needs Docker, for the AWS emulator.
 
 ```bash
 go test -v ./tests/integration/...
+just postgres-prefetch
 go test -count=1 -tags=integration -p 2 -v ./tests/integration/bootstrap/... \
-  ./tests/integration/infra/... \
   ./tests/integration/migrations/... \
   ./tests/integration/storage/infra/... \
   ./internal/adapters/storage/postgres/...
+go test -count=1 -tags=integration -v ./tests/integration/infra/...
 just test-integration
+just test-integration-postgres
 just test-integration-infra
 just test-integration-all
 ```
+
+`just postgres-prefetch` fills the local PostgreSQL cache. The recipes run it first. A direct `go test` run needs it once for each machine.
+When the caller is `root`, set `TEST_POSTGRES_RUN_AS` to a non-root account name.
 
 Use `-count=1` for live infrastructure coverage. A cached success must not bypass the runtime requirement.
 `INTEGRATION_INFRA_PACKAGE_PROCS` controls package parallelism in `justfile` and defaults to `2`.
@@ -34,14 +41,15 @@ Use `-count=1` for live infrastructure coverage. A cached success must not bypas
 
 | Path | Purpose |
 |---|---|
-| `tests/integration/bootstrap/postgres.go` | Shared container, template databases, SQL helpers |
+| `tests/postgrestest/` | Embedded PostgreSQL start, local cache, prefetch command, and the PostgreSQL major-version check |
+| `tests/integration/bootstrap/postgres.go` | Shared server, template databases, SQL helpers |
 | `tests/integration/bootstrap/aws_emulator.go` | AWS emulator lifecycle, KMS key, DynamoDB table, SDK environment |
 | `tests/integration/bootstrap/*_test.go` | Bootstrap and cleanup behavior |
 | `tests/integration/infra/main_test.go` | Shared AWS emulator and PostgreSQL teardown |
-| `tests/integration/infra/*_test.go` | Encryption keyring, signing keys, targeted migration assertions |
-| `tests/integration/storage/lifecycle_test.go` | Memory adapter lifecycle and concurrency |
-| `tests/integration/storage/infra/postgres_test.go` | PostgreSQL adapter behavior |
+| `tests/integration/infra/*_test.go` | Encryption, signing keys, migrations, agent reconciliation, and credential-source API journeys |
+| `tests/integration/storage/infra/postgres_test.go` | PostgreSQL adapter lifecycle and error paths |
 | `tests/integration/storage/infra/thirdparty_service_test.go` | Third-party service repository behavior |
+| `tests/integration/storage/infra/service_account_test.go` | Service account repository contract against PostgreSQL |
 | `tests/integration/storage/infra/main_test.go` | Shared PostgreSQL teardown |
 | `tests/integration/migrations/doc.go` | Integration build-tag marker |
 | `tests/integration/migrations/framework.go` | PostgreSQL and go-migrate lifecycle helpers |
@@ -52,16 +60,17 @@ Use `-count=1` for live infrastructure coverage. A cached success must not bypas
 | `tests/integration/config_test.go`, `tests/integration/principal_middleware_test.go` | Configuration and principal middleware |
 | `tests/integration/*_test.go` | Additional session, agent, health, audit, and Helm coverage |
 
-## Container Lifecycle
+## Server and Container Lifecycle
 
-Local suites can skip unavailable infrastructure through their existing bootstrap helpers.
-In CI, missing or failed infrastructure must fail the suite.
+A PostgreSQL-backed test fails when PostgreSQL cannot start. Only `-short` skips it.
+If the local cache is incomplete, the failure names `just postgres-prefetch`.
+Locally, the AWS emulator tests skip when Docker is unavailable. In CI, a missing emulator fails the suite.
 Do not add skips that hide missing feature behavior.
 
-The bootstrap helpers default `TESTCONTAINERS_RYUK_DISABLED` to `true` unless the environment already sets it.
+The AWS emulator helper defaults `TESTCONTAINERS_RYUK_DISABLED` to `true` unless the environment already sets it.
 This disables the reaper, not explicit teardown.
 Close test resources with `defer` or `t.Cleanup`.
-End shared containers in `TestMain` before `os.Exit`.
+Stop the shared server and end shared containers in `TestMain` before `os.Exit`.
 Restore environment variables after tests that change them.
 
 ## Helper Inventory
@@ -72,16 +81,16 @@ Read `tests/integration/bootstrap/postgres.go` before you write a PostgreSQL-bac
 
 Use these helpers:
 
-- `bootstrap.RequireSharedPostgres(t)` — Starts or reuses one PostgreSQL container for the package.
+- `bootstrap.RequireSharedPostgres(t)` — Starts or reuses one PostgreSQL server for the package.
 - `(*SharedPostgres).SetupMigratedDatabase(t)` — Clones a database with all repository migrations applied. Use it for ordinary database tests.
 - `(*SharedPostgres).SetupDatabaseFromTemplate(...)` — Clones a fresh database from a prepared template.
 - `(*SharedPostgres).ApplyMigrationsUpTo(t, dbName, version)` — Discovers migrations through a fixed version. Use it only for migration-specific tests.
 - `(*SharedPostgres).ApplyMigration(...)`, `QuerySQL(...)`, `ExecuteSQL(...)` — SQL helpers.
-- `bootstrap.TerminateSharedPostgres(ctx)` — Call from `TestMain` for a shared container.
+- `bootstrap.TerminateSharedPostgres()` — Call from `TestMain` to stop the shared server.
 
 Use this pattern:
 
-1. Start one shared container per package.
+1. Start one shared server per package.
 2. Call `SetupMigratedDatabase(t)` for each ordinary database test. It prepares the template once and clones an isolated database.
 3. Use historical templates only for tests that verify a specific migration or rollback. Do not maintain migration filename lists.
 4. Close adapters before the clone cleanup function deletes the database. Use `defer` for cleanup.
@@ -93,7 +102,7 @@ For small CRUD cases against one schema, reuse a clone in sequential `t.Run` sub
 3. Generate fresh fixtures inside each subtest.
 4. If necessary, isolate special global-state assertions.
 
-If a test does not cover container startup, do not start one PostgreSQL container per test.
+Do not start one PostgreSQL server per test.
 
 ### AWS emulator bootstrap
 
@@ -176,14 +185,14 @@ If subtests share a cloned database, apply these rules:
 
 ### `tests/integration/storage/infra/`
 
-- Use the shared PostgreSQL bootstrap.
+- Use the shared PostgreSQL bootstrap for repository contracts, constraints, and transactions.
 - Keep repository behavior isolated per cloned DB.
 - Reuse adapter setup helpers. Do not rebuild them in each test.
 
 ### Top-level self-contained tests
 
 - Use polling for server readiness.
-- If the behavior does not need containers, use in-memory adapters.
+- If the behavior does not need containers, use a port fake with only the methods the test calls.
 - Use the broker configuration loader for example coverage. Read `tests/integration/config_test.go` for effective-value assertions.
 - Assert behavior, not documentation wording or source comments.
 
@@ -191,7 +200,7 @@ If subtests share a cloned database, apply these rules:
 
 Flag these in review:
 
-- One container per test for behavior that can use a shared template
+- One PostgreSQL server per test for behavior that can use a shared template
 - Full migrations in each test body for an unchanged schema
 - Fixed sleeps for server startup or readiness
 - Production-sized delays in retry or cancellation tests

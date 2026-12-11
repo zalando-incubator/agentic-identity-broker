@@ -28,6 +28,7 @@ For feature changes, read the relevant specification, plan, and tasks before cha
 | `internal/ports/cimd_client.go` | `CIMDClientKeyService`, narrow capability interfaces | Dedicated CIMD keys, client assertions, metadata-safe service reads, and public metadata |
 | `internal/ports/config.go` | `ConfigPort` | Configuration access, nested DTOs, defaults, validation, and mode resolution |
 | `internal/ports/encryption.go` | `EncryptionPort`, `BranchKeyRepository`, `BranchKeyIdProvider` | Encryption and typed branch-key subjects |
+| `internal/ports/impersonation_policy.go` | `ImpersonationPolicySource`, `ImpersonationPolicyRevision` | The shared impersonation OPA engine and its immutable admitted revisions. DTOs: `ImpersonationPolicyInput` (renders only `[REDACTED]`), `ImpersonationPolicyDecisionRef`, `ImpersonationPolicyAdmission`. Errors: `ErrPolicyDecisionInvalid`, `ErrPolicyEvaluationFailed`, `ImpersonationPolicyAdmissionError`, `ImpersonationPolicyNotReadyError` |
 | `internal/ports/jwks.go` | `JWKSPort`, `JWKSHealthPort` | JWKS retrieval with embedded health reporting and the health-only interface |
 | `internal/ports/jwks_publisher.go` | `JWKSPublisherPort`, `JWKSPublisherHealthPort` | Aggregated JWKS publication and health |
 | `internal/ports/oauth2.go` | `OAuth2Service`, token and session interfaces | Authorization decisions, metadata, token issuance, and authorization sessions. DTOs include `AuthorizationRequest`, `AuthorizationDecision`, `MetadataResponse`, and `ClientCredentials` |
@@ -36,6 +37,7 @@ For feature changes, read the relevant specification, plan, and tasks before cha
 | `internal/ports/oauth2server.go` | `SigningKeyManager`, `SigningKeyBootstrapCoordinator`, credential interfaces | Signing-key lifecycle, coordinated bootstrap, and broker credentials |
 | `internal/ports/server.go` | `HealthState`, `ComponentHealth` | Server lifecycle: starting, healthy, shutting down, unhealthy. Component health: healthy or degraded |
 | `internal/ports/storage.go` | Repository and transaction interfaces, including `ClientAssertionReplayRepository` | Entity persistence, approval sync, and session refresh. The replay repository atomically consumes `(client_id, jti)` and removes expired records. `ServiceAccountRepository` holds service-scoped service accounts with version preconditions. Sentinels: `ErrNotFound`, `ErrServiceAccountCanonicalIDConflict`, `ErrServiceAccountVersionMismatch` |
+| `internal/ports/storage.go` | `CapabilityModelWriteLock`, `WithCapabilityModelWriteLock` | Cross-replica lock for capability-model writes whose checks read other entities (agents, permission sets, capability groups, grants). A nil lock runs the write directly |
 | `internal/ports/storage.go` | `DomainEventAppender`, `DomainEventRetention`, `DomainEventReferenceReader` | Append immutable domain events, delete expired rows, and read operator-defined display names for event references in one read. No ledger read or update port. |
 | `internal/ports/thirdparty_provider.go` | Provider and canonical-ID repositories | Provider storage and protected-resource mutation results |
 
@@ -49,6 +51,12 @@ For feature changes, read the relevant specification, plan, and tasks before cha
 - **Encryption context**: Supply exactly one subject key: `service_id` for services or `kid` for token-signing and CIMD keys.
 - **Context isolation**: Do not include secrets or both subject keys. Read `internal/domain/encryption/subject.go` for typed constructors.
 - **Error conventions**: Read each method contract for its errors and absence behavior. Do not replace documented nil results with errors.
+- **Error decisions**: Decide on an error with `errors.Is` or `errors.As` on a sentinel or a typed error. Never decide on the text of `Error()`.
+  When callers must tell failures apart, give the port or service a sentinel or a typed error that wraps the cause.
+  If only the message field of a dependency's typed error identifies a case, match the type with `errors.As` and the exact field value in one function.
+  Test that function with the dependency itself, as `internal/adapters/encryption/aws/sdkerror.go` does.
+  If a dependency has no typed error for a case, suppress the finding on that line with `//nolint:repolint // <reason>`.
+  `just check` enforces this rule with the `errortext` analyzer in `tools/repolint/errortext.go`.
 - **Not-found errors**: Use `IsNotFoundErr` for both `ports.ErrNotFound` and `storage.StorageError` with `ErrorKindNotFound`.
 - **Encryption errors**: Use `encryption.EncryptionError` without key material or plaintext tokens.
 - **Response ownership**: Close token-proxy response bodies through `TokenProxyResponse.CloseBody()` after use.

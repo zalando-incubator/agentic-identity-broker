@@ -13,6 +13,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,6 +33,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 		readTimeout       bool
 		missingAgent      bool
 		missingService    bool
+		capabilityErr     error
 		wantErrorKind     string
 	}{
 		{name: "success", grantExists: true, wantEvent: true},
@@ -42,6 +44,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 		{name: "connection failure", grantExists: true, wantEvent: true, readErr: storage.NewStorageError("GetReferences", storage.ErrorKindConnection, failure, "lookup failed"), wantErrorKind: "connection"},
 		{name: "unknown failure", grantExists: true, wantEvent: true, readErr: failure, wantErrorKind: "unknown"},
 		{name: "timeout", grantExists: true, wantEvent: true, readTimeout: true, wantErrorKind: "timeout"},
+		{name: "capability resolution failure", grantExists: true, wantEvent: true, capabilityErr: storage.NewStorageError("GetByIDs", storage.ErrorKindConnection, failure, "lookup failed"), wantErrorKind: "connection"},
 		{name: "delete failure", grantExists: true, deleteErr: failure, wantErr: failure},
 		{name: "not found", wantErr: ErrGrantNotFound},
 	} {
@@ -50,12 +53,12 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			defer cancel()
 			grants := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}}
 			validUntil := time.Now().Add(time.Hour).UTC()
+			psID, serviceID := id.NewPermissionSetID(), id.NewServiceID()
+			testCapabilities.Entries(psID, capabilitytest.ServiceScope{ServiceID: serviceID, RequirementType: storage.RequirementTypeOptional})
 			grant := &storage.UserGrant{
 				ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
 				ValidUntil: &validUntil, UpdatedAt: validUntil.Add(-time.Hour),
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
-					PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()},
-				}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(psID, serviceID)},
 			}
 			if tc.grantExists {
 				grants.grants[grant.ID] = grant
@@ -70,7 +73,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			entry := grant.GrantedPermissionSets[0]
 			agent := &storage.Agent{ID: grant.AgentID, DisplayName: "Travel Assistant", Description: "agent description must not enter references"}
 			ps := &storage.PermissionSet{ID: entry.PermissionSetID, Name: "Calendar read"}
-			provider := &model.ThirdpartyOAuth2ProviderEntity{ID: entry.IncludedServiceIDs[0], DisplayName: "Work Calendar"}
+			provider := &model.ThirdpartyOAuth2ProviderEntity{ID: grantedServiceIDs(entry)[0], DisplayName: "Work Calendar"}
 			agents := map[id.AgentID]*storage.Agent{agent.ID: agent}
 			if tc.missingAgent {
 				delete(agents, agent.ID)
@@ -98,8 +101,11 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 					return lookupCtx.Err()
 				},
 			}
-			service := NewService(nil, nil, grantRepo, nil, refreshRepo, nil, slog.New(capture)).
+			service := newTestService(nil, nil, grantRepo, nil, refreshRepo, nil, slog.New(capture)).
 				WithEventReferenceReader(refReader)
+			if tc.capabilityErr != nil {
+				service.WithCapabilities(failingResolver{err: tc.capabilityErr})
+			}
 			before := time.Now()
 			err := service.RevokeConsentForPrincipal(ctx, grant.Principal, grant.AgentID)
 			after := time.Now()
@@ -112,7 +118,11 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			require.Equal(t, 1, calls, "all revocation references must be read in one storage call")
 			assert.Equal(t, []id.AgentID{grant.AgentID}, gotLookup.AgentIDs)
 			assert.Equal(t, []id.PermissionSetID{entry.PermissionSetID}, gotLookup.PermissionSetIDs)
-			assert.Equal(t, []id.ServiceID{entry.IncludedServiceIDs[0]}, gotLookup.ServiceIDs)
+			if tc.capabilityErr != nil {
+				assert.Empty(t, gotLookup.ServiceIDs, "services of unresolved capabilities are omitted")
+			} else {
+				assert.Equal(t, []id.ServiceID{provider.ID}, gotLookup.ServiceIDs)
+			}
 			assert.False(t, lookupDeadline.Before(before.Add(referenceReadTimeout)), "deadline must be at least referenceReadTimeout after start")
 			assert.False(t, lookupDeadline.After(after.Add(referenceReadTimeout)), "deadline must be at most referenceReadTimeout after return")
 			require.NotNil(t, grants.deleted)
@@ -123,7 +133,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 					wantReferences = append(wantReferences, map[string]any{"type": "agent", "id": agent.ID.String(), "display_name": "Travel Assistant"})
 				}
 				wantReferences = append(wantReferences, map[string]any{"type": "permission_set", "id": ps.ID.String(), "display_name": "Calendar read"})
-				if !tc.missingService {
+				if !tc.missingService && tc.capabilityErr == nil {
 					wantReferences = append(wantReferences, map[string]any{"type": "service", "id": provider.ID.String(), "display_name": "Work Calendar"})
 				}
 			}
@@ -153,7 +163,13 @@ func mutateDeletedGrant(grant *storage.UserGrant, validUntil time.Time) {
 	*grant.ValidUntil = validUntil.Add(time.Hour)
 	grant.UpdatedAt = time.Now()
 	grant.GrantedPermissionSets[0].PermissionSetID = id.NewPermissionSetID()
-	grant.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+	grant.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
+}
+
+type failingResolver struct{ err error }
+
+func (r failingResolver) GetByIDs(context.Context, []id.CapabilityID) ([]storage.Capability, error) {
+	return nil, r.err
 }
 
 func TestConsentRevocationSkipsReferencesWithoutInfoSink(t *testing.T) {

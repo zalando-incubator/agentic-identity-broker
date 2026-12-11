@@ -68,7 +68,7 @@ domain/
   consent/         Agent delegation and grant management
   encryption/      Encryption errors and branch-key subject types
   id/              Strongly typed entity IDs
-  impersonation/   Local-mode delegated token issuance
+  impersonation/   Local-mode delegated token issuance with CEL or OPA rule authorization
   jwe/             Encrypted token service
   jwtauth/         JWT authentication and claim extraction
   model/           Shared domain entities and value objects
@@ -93,6 +93,7 @@ ports/             Port contracts; read the `.go` files before editing
   cimd.go           CIMD fetch and client-resolution contracts
   cimd_client.go    Outbound CIMD key, metadata, and assertion contracts
   config.go         ConfigPort and Config
+  impersonation_policy.go  ImpersonationPolicySource and revisions
   encryption.go     EncryptionPort and branch-key contracts
   jwks.go           JWKSPort and JWKSHealthPort
   jwks_publisher.go JWKSPublisherPort and publisher health contracts
@@ -119,9 +120,9 @@ adapters/
     upstream/      Upstream OAuth2 proxy integration
   jwks/            JWKS fetcher, published-JWKS, static (inline), and file key-set adapters
   jwtauth/         JWT authenticator
+  policy/opa/      Shared impersonation OPA engine and broker-admitted policy revisions
   storage/
-    factory.go     Backend selection from configuration
-    memory/        In-memory storage
+    factory.go     PostgreSQL storage adapter factory
     postgres/      PostgreSQL storage with sqlx and pgx v5
   telemetry/       OpenTelemetry provider and slog handlers (context, principal policy, fan-out)
 
@@ -130,6 +131,7 @@ app/
   handlers.go      AdminHandlers + EnduserHandlers struct definitions
 
 config/            Broker configuration adapter
+fscontain/         Contained file reads through os.Root, shared by the jwks and policy/opa adapters
 telemetryhttp/     Credential-free outbound HTTP instrumentation
 testutil/          Adapter-backed test helpers, not for domain tests (see Testing Conventions)
 ptr/               Pointer helper
@@ -179,17 +181,17 @@ Read `coding-standards/OPENTELEMETRY.md` before you add or change a span or metr
 
   | Domain package | Tests may import |
   |---|---|
-  | `consent/` | `adapters/storage/memory` |
-  | `oauth2server/` | `adapters/storage/memory`, except in `strategies_test.go` |
-  | `oauth2session/` | `adapters/storage/memory`, `adapters/credentialfile`, `testutil` |
-  | `thirdparty/` | `adapters/storage/memory`, `testutil` |
+  | `oauth2session/` | `adapters/credentialfile`, `testutil` |
+  | `thirdparty/` | `testutil` |
   | `tokenexchange/` | `adapters/credentialfile` |
 
-  These tests use the in-memory repositories as stateful stores, the credential-file reader for its read failures, and `testutil.NewTestEncryptionAdapter` for real AES-256-GCM encryption roundtrips.
+  These tests use the credential-file reader for its read failures and `testutil.NewTestEncryptionAdapter` for real AES-256-GCM encryption roundtrips.
   A local double would copy that behavior. Do not add another exception.
   When you replace an exception with local port doubles, remove it from this table and from the `domain-tests-<package>` rule in `.golangci.yml`.
 - Put `_test.go` files beside the package. Use the existing package convention.
 - **Assertions**: Use `testify`. Use `require` for fatal preconditions. Use `assert` for soft checks.
+- **Failure path**: Each test needs a reachable failure call. Put a compile-time interface check in a package-level `var _ Interface = Type{}` declaration.
+  The `testcanfail` analyzer enforces this rule; `tests/AGENTS.md`, Every Test Can Fail, states it.
 - **Subtests**: Use `t.Run("description", ...)`. Use table-driven tests for validation and parameter sets.
 - For adapter mocks, use the existing `testify/mock` helpers and expectation checks.
 - For domain mocks, use the local port doubles. These use function fields or `testify/mock`, depending on the package.
@@ -221,5 +223,6 @@ Keep adapter records in adapter packages.
 | OAuth2 | `OAuth2Service`, `OAuth2ModeConfig` | `ports/oauth2*.go` |
 | OAuth2 Server | Signing-key and credential contracts | `ports/oauth2server.go` |
 | CEL | `CELCompilerPort` | `ports/cel.go` |
+| Impersonation Policy | `ImpersonationPolicySource` | `ports/impersonation_policy.go` |
 | Outbound CIMD | Key lifecycle, readiness, metadata, and assertion interfaces | `ports/cimd_client.go` |
 | Upstream Token Proxy | `OAuth2TokenProxy` | `ports/oauth2_token_proxy.go` |

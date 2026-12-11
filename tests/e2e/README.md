@@ -17,11 +17,12 @@ The [justfile](../../justfile) defines these separate entry points:
 | Suite | Scope and source | Command |
 |---|---|---|
 | Broker HTTP | Production application and HTTP scenarios in [this package](.) | `just test-e2e-backend` |
-| Docker-tagged broker HTTP | Agentgateway policy and PostgreSQL ledger scenarios in [this package](.) | `just test-e2e-docker` |
+| Docker-tagged broker HTTP | Agentgateway policy scenario in [this package](.) | `just test-e2e-docker` |
 | ExtProc | Separate acceptance scenarios in [extproc/](extproc/) | `just test-e2e-extproc` |
 | Frontend | Browser journeys through the [Playwright harness](frontend/frontend_suite_test.go) | `just test-e2e-frontend` |
 | Integration | Self-contained component tests under [tests/integration/](../integration/AGENTS.md) | `just test-integration` |
-| Infrastructure integration | Tagged PostgreSQL, migration, and encryption packages from [the recipe](../../justfile) | `just test-integration-infra` |
+| PostgreSQL integration | Tagged repository, migration, and credential-file packages from [the recipe](../../justfile) | `just test-integration-postgres` |
+| Infrastructure integration | Tagged encryption and API-journey package with the AWS emulator from [the recipe](../../justfile) | `just test-integration-infra` |
 
 `just test-e2e` runs the backend, Docker-tagged backend, ExtProc, and frontend recipes.
 `just test` excludes those suites and the integration suites.
@@ -45,9 +46,11 @@ just test-e2e
 just test-e2e-coverage
 ```
 
+Backend functional and browser E2E recipes start embedded PostgreSQL and need no Docker.
+They run `just postgres-prefetch` first, which downloads PostgreSQL into the local cache. The tests do not use the network.
+When the caller is `root`, set `TEST_POSTGRES_RUN_AS` to a non-root account name.
 Backend functional recipes exclude the `performance` and `docker` labels and build frontend assets first.
-The Docker-tagged backend recipe starts Agentgateway for the policy scenario and PostgreSQL for the ledger scenarios.
-The ledger scenarios require Docker. See [the E2E test instructions](AGENTS.md#running-e2e-tests).
+The Docker-tagged backend recipe starts Agentgateway for the policy scenario. See [the E2E test instructions](AGENTS.md#running-e2e-tests).
 `AGENTGATEWAY_IMAGE` overrides its pinned image.
 The backend coverage recipe writes `coverage/e2e-backend.html`. It does not open a browser.
 The [recipes](../../justfile) define both behaviors.
@@ -57,6 +60,7 @@ Then select scenarios in the package, rather than passing an individual test fil
 
 ```bash
 just web-build
+just postgres-prefetch
 ginkgo -v --label-filter="!performance && !docker" --focus="Authorization" ./tests/e2e/
 ```
 
@@ -74,7 +78,7 @@ Use these source locations instead of copied helper signatures:
 
 | Layer | Source and purpose |
 |---|---|
-| Suite lifecycle | [e2e_suite_test.go](e2e_suite_test.go): shared upstream setup and shutdown |
+| Suite lifecycle | [e2e_suite_test.go](e2e_suite_test.go): shared PostgreSQL server and upstream setup/shutdown |
 | Application bootstrap | [server_factory.go](bootstrap/server_factory.go): production application builder |
 | HTTP servers | [test_server.go](bootstrap/test_server.go): end-user and admin servers, requests, and URL-aware builder |
 | Storage | [storage.go](bootstrap/storage.go): storage factory and lifecycle |
@@ -433,7 +437,7 @@ For diagnosis, use these sources:
 | Missing frontend assets | [Backend recipe dependencies](../../justfile) and [frontend harness](frontend/frontend_suite_test.go) |
 | Wrong server or public URL | [Server constructors and builder](bootstrap/test_server.go) |
 | Browser state, identity, or port conflicts | [Frontend lifecycle and development guidance](frontend/AGENTS.md) |
-| Container availability or storage cleanup | [Storage integration guide](../integration/storage/README.md) |
+| PostgreSQL startup or storage cleanup | [Storage integration guide](../integration/storage/README.md) |
 | Missing production coverage | [Coverage recipes and their `--coverpkg` arguments](../../justfile) |
 
 Test totals and timings depend on the selected suite and run. The [recipes](../../justfile) select different packages, labels, and worker counts.

@@ -15,11 +15,9 @@ import (
 	brokerhttp "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/middleware"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/routing"
-	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/app"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
-	domainstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
@@ -317,16 +315,14 @@ func TestSetupAdminRoutes_HostOnReadsAndHealth(t *testing.T) {
 func TestAdminSweepJWTRejectsUnsignedPrincipalHeader(t *testing.T) {
 	jwks := helpers.NewMockJWKSServer()
 	t.Cleanup(jwks.Close)
-	cfg := fixtures.DefaultOAuth2Config()
+	cfg := routingTestConfig()
 	cfg.Security.SkipThirdpartyHTTPSValidation = true
 	cfg.Server.Admin.Authentication.JWT = &ports.JWTConfig{
 		HeaderName: "Authorization", Verification: "jwks", JWKSURI: jwks.JWKSURL(),
 		ExpectedIssuer: "https://auth.example.com", ExpectedAudience: "agentic-identity-broker",
 		ClaimExtraction: ports.JWTClaimExtractionConfig{PrincipalExpression: "claims.sub"},
 	}
-	store, err := storageadapter.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+	store := newRoutingStorage(t, routingStorageSeed{})
 	var logs strings.Builder
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	application, err := app.NewBuilder().WithConfig(cfg).WithStorage(store).WithLogger(logger).
@@ -367,17 +363,11 @@ func TestAdminSweepJWTRejectsUnsignedPrincipalHeader(t *testing.T) {
 
 func newAdminRouter(t *testing.T, publicURL string) http.Handler {
 	t.Helper()
-	cfg := fixtures.DefaultOAuth2Config()
+	cfg := routingTestConfig()
 	cfg.Server.Admin.PublicURL = publicURL
 	cfg.Server.Admin.CORS.AllowedOrigins = []string{"https://console.example.com"}
-	storage, err := storageadapter.NewAdapter(&cfg.Storage, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, storage.Close(context.Background())) })
-	require.NoError(t, storage.PermissionSets().Create(context.Background(), &domainstorage.PermissionSet{
-		ID: fixtures.PlaceholderPermissionSetID, Name: "Security test permission set",
-		ServiceScopes: []domainstorage.ServiceScope{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: domainstorage.RequirementTypeOptional}},
-	}))
-	application, err := app.NewBuilder().WithConfig(cfg).WithStorage(storage).
+	store := newRoutingStorage(t, routingStorageSeed{set: placeholderPermissionSet("Security test permission set", "")})
+	application, err := app.NewBuilder().WithConfig(cfg).WithStorage(store).
 		WithLogger(slog.New(slog.DiscardHandler)).
 		WithJWKSPublisher(&mockJWKSPublisher{}).Build()
 	require.NoError(t, err)

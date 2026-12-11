@@ -43,24 +43,69 @@ lookup_id_by_field() {
 	local endpoint="$1"
 	local field="$2"
 	local value="$3"
-	local response
-	response=$(curl -s "${ADMIN_API}/${endpoint}")
+	local response found
+	response=$(curl -s -f "${ADMIN_API}/${endpoint}") || {
+		echo -e "${RED}✗ Failed to fetch ${ADMIN_API}/${endpoint}${NC}" >&2
+		return 1
+	}
 	if command -v jq >/dev/null 2>&1; then
-		echo "$response" | jq -r --arg v "$value" '.items[] | select(.'"$field"' == $v) | .id' 2>/dev/null | head -1
+		found=$(printf '%s' "$response" | jq -r --arg f "$field" --arg v "$value" '(if type == "array" then . else (.items // []) end)[] | select(.[$f] == $v) | .id' | head -1)
 	else
 		# Fallback: requires python3 (host environments)
-		echo "$response" | python3 -c "
+		found=$(printf '%s' "$response" | python3 -c '
 import sys, json
-try:
-    data = json.load(sys.stdin)
-    for item in data.get('items', []):
-        if item.get('$field') == '$value':
-            print(item['id'])
-            sys.exit(0)
-except Exception:
-    pass
+field, value = sys.argv[1], sys.argv[2]
+data = json.load(sys.stdin)
+items = data if isinstance(data, list) else data.get("items", [])
+for item in items:
+    if isinstance(item, dict) and item.get(field) == value:
+        print(item["id"])
+        sys.exit(0)
 sys.exit(1)
-" 2>/dev/null
+' "$field" "$value" || true)
+	fi
+	if [ -z "$found" ] || [ "$found" = "null" ]; then
+		echo -e "${RED}✗ Could not resolve existing ${endpoint} record with ${field}=${value}${NC}" >&2
+		return 1
+	fi
+	printf '%s\n' "$found"
+}
+
+# Compose keeps PostgreSQL data across restarts, so the broker wrapper re-runs this
+# script against an already seeded database. Seed records have no reconcile key
+# (agents may lack client_id, display names are not unique), so seed only once.
+# Run `just compose-clean` to drop the database and seed again.
+if lookup_id_by_field "services" "client_id" "weather-api-client" >/dev/null 2>&1; then
+	echo -e "${YELLOW}✓ Development data already present; skipping seed${NC}"
+	exit 0
+fi
+
+# Helper: create a capability group unless one with the canonical ID already exists.
+# Capability canonical IDs are globally unique, so a rerun must not post the group again.
+# Usage: ensure_capability_group <group-canonical-id> <label> <json-body>
+ensure_capability_group() {
+	local canonical_id="$1"
+	local label="$2"
+	local body="$3"
+	local existing
+	existing=$(curl -s -o /dev/null -w "%{http_code}" "${ADMIN_API}/capability-groups/${canonical_id}")
+	if [ "$existing" = "200" ]; then
+		echo -e "${YELLOW}✓ '${label}' capability group already exists${NC}"
+		return 0
+	fi
+	local response
+	response=$(curl -s -X POST "${ADMIN_API}/capability-groups" \
+		-H "Content-Type: application/json" \
+		-w "\n%{http_code}" \
+		-d "$body")
+	local http_code
+	http_code=$(echo "$response" | tail -n1)
+	if [ "$http_code" = "201" ]; then
+		echo -e "${GREEN}✓ '${label}' capability group created${NC}"
+	else
+		echo -e "${RED}✗ Failed to create '${label}' capability group (HTTP $http_code)${NC}"
+		echo "  Response: $(echo "$response" | sed '$d')"
+		return 1
 	fi
 }
 
@@ -237,13 +282,69 @@ fi
 echo ""
 
 # ==========================================
-# Step 3: Create Permission Sets
+# Step 3: Create Capability Groups and Permission Sets
 # Used by simple agents (Step 4) and the permission-set test agent (Step 5).
-# Services must exist (Step 2) before permission sets that reference them.
+# Services must exist (Step 2) before the capabilities that reference them, and
+# capabilities must exist before the permission sets that compose them.
 # ==========================================
 echo "========================================="
-echo "Step 3: Creating Permission Sets"
+echo "Step 3: Creating Capability Groups and Permission Sets"
 echo "========================================="
+echo ""
+
+echo "Creating 'Identity' capability group..."
+ensure_capability_group "identity" "Identity" "{
+    \"canonical_id\": \"identity\",
+    \"name\": \"Identity\",
+    \"description\": \"Profile and email address from the identity provider\",
+    \"capabilities\": [
+      {
+        \"canonical_id\": \"identity-profile-read\",
+        \"name\": \"Read profile and email\",
+        \"description\": \"Read your profile and email address\",
+        \"read_only\": true,
+        \"service_scopes\": [
+          {\"service_id\": \"${MOCK_SERVICE_ID}\", \"scopes\": [\"profile\", \"email\"]}
+        ]
+      }
+    ]
+  }"
+
+echo "Creating 'Weather' capability group..."
+ensure_capability_group "weather" "Weather" "{
+    \"canonical_id\": \"weather\",
+    \"name\": \"Weather\",
+    \"description\": \"Weather conditions and forecasts\",
+    \"capabilities\": [
+      {
+        \"canonical_id\": \"weather-read\",
+        \"name\": \"Read weather\",
+        \"description\": \"Read current weather conditions and forecasts\",
+        \"read_only\": true,
+        \"service_scopes\": [
+          {\"service_id\": \"${WEATHER_SERVICE_ID}\", \"scopes\": [\"weather.read\", \"weather.forecast\"]}
+        ]
+      }
+    ]
+  }"
+
+echo "Creating 'Calendar' capability group..."
+ensure_capability_group "calendar" "Calendar" "{
+    \"canonical_id\": \"calendar\",
+    \"name\": \"Calendar\",
+    \"description\": \"Calendar events\",
+    \"capabilities\": [
+      {
+        \"canonical_id\": \"calendar-sync\",
+        \"name\": \"Sync calendar events\",
+        \"description\": \"Read and write calendar events\",
+        \"read_only\": false,
+        \"service_scopes\": [
+          {\"service_id\": \"${CALENDAR_SERVICE_ID}\", \"scopes\": [\"calendar.read\", \"calendar.write\"]}
+        ]
+      }
+    ]
+  }"
 echo ""
 
 # PS1: "Identity Access" (mandatory) — covers profile + email from Mock OAuth2
@@ -254,11 +355,8 @@ PS_RESPONSE=$(curl -s -X POST "${ADMIN_API}/permission-sets" \
 	-d "{
     \"name\": \"Identity Access\",
     \"description\": \"Access your profile and email address from the identity provider\",
-    \"service_scopes\": [
-      {
-        \"service_id\": \"${MOCK_SERVICE_ID}\",
-        \"scopes\": [\"profile\", \"email\"]
-      }
+    \"capabilities\": [
+      {\"capability_id\": \"identity-profile-read\", \"requirement_type\": \"optional\"}
     ]
   }")
 
@@ -279,20 +377,16 @@ else
 fi
 
 # PS2: "Weather Access" (optional) — covers weather.read + weather.forecast from Weather API
-# ServiceScope requirement_type is mandatory: when this PS is selected, Weather API is always included.
-echo "Creating 'Weather Access' permission set (optional, service scope: mandatory)..."
+# The capability is mandatory in the set: when this PS is selected, Weather API is always included.
+echo "Creating 'Weather Access' permission set (optional, capability: mandatory)..."
 PS_RESPONSE=$(curl -s -X POST "${ADMIN_API}/permission-sets" \
 	-H "Content-Type: application/json" \
 	-w "\n%{http_code}" \
 	-d "{
     \"name\": \"Weather Access\",
     \"description\": \"Read current weather conditions and forecasts\",
-    \"service_scopes\": [
-      {
-        \"service_id\": \"${WEATHER_SERVICE_ID}\",
-        \"scopes\": [\"weather.read\", \"weather.forecast\"],
-        \"requirement_type\": \"mandatory\"
-      }
+    \"capabilities\": [
+      {\"capability_id\": \"weather-read\", \"requirement_type\": \"mandatory\"}
     ]
   }")
 
@@ -319,11 +413,8 @@ PS_RESPONSE=$(curl -s -X POST "${ADMIN_API}/permission-sets" \
 	-d "{
     \"name\": \"Calendar Sync\",
     \"description\": \"Read and write calendar events for scheduling assistance\",
-    \"service_scopes\": [
-      {
-        \"service_id\": \"${CALENDAR_SERVICE_ID}\",
-        \"scopes\": [\"calendar.read\", \"calendar.write\"]
-      }
+    \"capabilities\": [
+      {\"capability_id\": \"calendar-sync\", \"requirement_type\": \"optional\"}
     ]
   }")
 

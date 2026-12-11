@@ -5,7 +5,7 @@ Official Helm chart for deploying the Agentic Identity Broker on Kubernetes.
 ## Features
 
 - 🚀 **Simple deployment** with sensible defaults
-- 🔐 **Flexible storage** options: in-memory, external PostgreSQL, or Zalando PostgreSQL Operator
+- 🔐 **PostgreSQL storage** with an existing database or the Zalando PostgreSQL Operator
 - 🔄 **Automatic migrations** via Helm hooks with separate credentials
 - 🌐 **Dual Ingress** support for end-user and admin APIs
 - 📊 **Production-ready** with Pod Security Standards, resource limits, and health checks
@@ -21,21 +21,19 @@ Official Helm chart for deploying the Agentic Identity Broker on Kubernetes.
 
 ## Quick Start
 
-### Install with In-Memory Storage
+### PostgreSQL Storage
 
-For evaluation and testing:
+The broker requires PostgreSQL. Enable either `postgresql.external.enabled` or `postgresql.operator.enabled`, not both.
+Both are off by default. If neither is enabled, supply `IDENTITY_BROKER_STORAGE_POSTGRES_URL` through `broker.extraEnv` and run migrations separately.
+The chart fails to render when no PostgreSQL source is configured.
 
-```bash
-helm install broker ./charts/agentic-identity-broker
-```
-
-⚠️ **Warning**: In-memory storage is ephemeral. Data is lost on pod restart. Use PostgreSQL for production.
+### Broker API configuration
 
 Set `broker.server.admin.publicUrl` (string, default `""`) to the external admin
 URL, for example `https://broker-admin.example.com`. An empty chart value uses
 the broker's default `http://localhost:14000`. Admin `/api` requests must match
 this URL's Host authority; ingress and other reverse proxies must preserve it.
-Forwarded Host headers are not trusted. `/health` probes remain unrestricted.
+Forwarded Host headers are not trusted. The `/health` liveness and `/ready` readiness probes remain unrestricted.
 
 The admin port must only be reachable through an authenticated proxy. Restrict access at deployment level. The optional [scheduled session sweep](#scheduled-session-sweep) calls the admin Service directly unless `sessionSweep.url` points at the proxy; that section describes the trust requirements of each target.
 
@@ -70,7 +68,6 @@ kubectl create secret generic broker-db \
 
 ```bash
 helm install broker ./charts/agentic-identity-broker \
-  --set storage.type=postgres \
   --set postgresql.external.enabled=true \
   --set postgresql.external.host=postgres.database.svc.cluster.local \
   --set postgresql.external.database=broker \
@@ -84,7 +81,6 @@ For automatic PostgreSQL provisioning:
 
 ```bash
 helm install broker ./charts/agentic-identity-broker \
-  --set storage.type=postgres \
   --set postgresql.operator.enabled=true \
   --set postgresql.operator.teamId=my-team
 ```
@@ -110,10 +106,11 @@ aws cloudformation describe-stacks \
   --output text
 ```
 
-3. Install the chart with IRSA enabled:
+3. Install the chart with IRSA enabled. Provide your PostgreSQL and broker configuration in `values-production.yaml`:
 
 ```bash
 helm install broker ./charts/agentic-identity-broker \
+  -f values-production.yaml \
   --set serviceAccount.irsa.enabled=true \
   --set serviceAccount.irsa.role="arn:aws:iam::123456789012:role/IdentityBrokerEncryptionRole-prod"
 ```
@@ -174,6 +171,45 @@ Publish each replacement pair together through fresh immutable targets. Never mo
 
 Authorization initiation reads only the client-ID file. Metadata reads resolve neither file. Same-client secret rotation requires no restart or registration update. A changed client ID requires new connections for old codes or sessions. Provider validity overlap remains an operator responsibility, not an uninterrupted-rotation guarantee.
 
+### OPA Impersonation Policies
+
+Impersonation rules can select `authorization.type: opa` instead of `cel`. Every OPA rule shares the one engine under `broker.oauth2AuthorizationServer.impersonation.opa`, which the chart copies verbatim (snake_case) like the rest of the `impersonation` block. Its `policy` sets exactly one of `config_file` (an OPA bootstrap file for managed bundles) and `path` (a local bundle directory read once at startup); The engine block is optional while no rule selects OPA, so it can be rolled out before any rule uses it. The readiness probe (`/ready`) fails until the engine admits its first policy revision; `startup_timeout` (default `30s`) bounds that wait, after which the broker exits. Each OPA rule sets only `authorization.opa.{package,decision,evaluation_timeout}`. The schema rejects a rule that mixes `cel` and `opa` blocks. See `examples/config/impersonation-opa.yaml`.
+
+Mount the bootstrap, a local bundle, and a bundle token file with the existing volume inputs; no chart value is added for them, and they share no mount with the trust directory. Each file is read through its own directory: relative Kubernetes `..data` links work, and links that leave the directory fail. A token file mounted from a Secret rotates without a restart; inline bootstrap credentials need a restart.
+
+```yaml
+broker:
+  oauth2AuthorizationServer:
+    impersonation:
+      audience_prefix: https://broker.example.com/impersonation
+      opa:
+        policy:
+          config_file: /etc/broker/opa/bootstrap.yaml
+      rules:
+        - name: governed-inventory
+          # roles and trusted_issuers as for CEL rules
+          authorization:
+            type: opa
+            opa:
+              package: company.impersonation
+  extraVolumes:
+    - name: opa-bootstrap
+      configMap:
+        name: broker-opa-bootstrap
+    - name: opa-bundle-token
+      secret:
+        secretName: broker-opa-bundle-token
+  extraVolumeMounts:
+    - name: opa-bootstrap
+      mountPath: /etc/broker/opa
+      readOnly: true
+    - name: opa-bundle-token
+      mountPath: /var/run/secrets/opa-bundle
+      readOnly: true
+```
+
+The bootstrap's `plugins.aib_bearer_token_file.path` then names `/var/run/secrets/opa-bundle/token`. ExtProc configuration is not part of this chart.
+
 ### Key Configuration Parameters
 
 | Parameter | Description | Default |
@@ -186,7 +222,9 @@ Authorization initiation reads only the client-ID file. Metadata reads resolve n
 | `broker.extraVolumeMounts` | Additional Kubernetes volume mounts for the broker container | `[]` |
 | `migration.image.repository` | Migration container image repository | `agentic-identity-broker-migrate` |
 | `migration.image.tag` | Migration image tag | Chart appVersion |
-| `storage.type` | Storage backend (`memory` or `postgres`) | `memory` |
+| `storage.type` | Storage backend. Only `postgres` is supported. | `postgres` |
+| `postgresql.external.enabled` | Use an existing PostgreSQL database and credential Secrets | `false` |
+| `postgresql.operator.enabled` | Provision PostgreSQL with the Zalando PostgreSQL Operator | `false` |
 | `serviceAccount.irsa.enabled` | Enable AWS IRSA annotation | `false` |
 | `serviceAccount.irsa.role` | IAM role ARN for IRSA | `""` |
 | `ingress.enduser.enabled` | Enable Ingress for end-user API | `false` |
@@ -224,9 +262,9 @@ Authorization initiation reads only the client-ID file. Metadata reads resolve n
 | `broker.oauth2AuthorizationServer.cimd.clientAuthentication.keySetMinRefetchInterval` | Minimum interval between refetches for an unknown key ID | `5m` |
 | `broker.oauth2AuthorizationServer.cimd.clientAuthentication.keySetMaxBytes` | Maximum key-set response size in bytes | `65536` |
 | `broker.oauth2AuthorizationServer.cimd.clientAuthentication.keySetFetchTimeout` | Key-set HTTP request timeout | `5s` |
-| `broker.oauth2AuthorizationServer.impersonation.rules[].allowed_subject_categories` | Optional case-sensitive distinct list of 1–2 `human`/`agent` strings. Omission alone means human-only; empty, null, unknown, duplicate or wrong-shaped values fail startup. Signed exact-target subjects are agent-category and ineligible on human-only rules even with delegation. Unsigned subjects remain human, even when agent is listed. See `examples/config/impersonation-agent-subject.yaml`. | `[human]` when omitted |
+| `broker.oauth2AuthorizationServer.impersonation.rules[].allowed_subject_categories` | Optional case-sensitive distinct list of 1–2 `human`/`agent` strings. Omission alone means human-only; empty, null, unknown, duplicate or wrong-shaped values fail startup. Signed exact-target subjects are agent-category and ineligible on human-only rules even with delegation. An unsigned exact-target subject is agent-category on an OPA rule, and on a CEL rule only when the predicate binds `subject_token.sub`. See `examples/config/impersonation-agent-subject.yaml`. | `[human]` when omitted |
 | `broker.tokenExchange.claimExtraction.agentSubjectExpression` | Optional replacing CEL boolean over validated `subject_token`. Empty/omitted uses `has(subject_token.sub) && has(subject_token.agent_id) && subject_token.sub == subject_token.agent_id`. Matches (including equal-claim human/external tokens) reject before human-state access. Compile/static-type errors and expressions that do not reference `subject_token.sub` fail startup; runtime errors/timeouts/non-boolean results fail closed. Overrides must keep matching broker agent tokens, for example by retaining the default as a disjunct. A non-matching override that references `sub` removes categorical rejection and protection against access to same-text human credentials. See `docs/configuration.md`. | `""` |
-| `broker.oauth2AuthorizationServer.impersonation` | RFC 8693 user impersonation (signed or unverified subject). Only valid in `local` mode. Omitted when unset. Subtree keys use the broker config's snake_case names (`audience_prefix`, `rules[].{name,roles,trusted_issuers,authorization}`). `audience_prefix` is routing-only: a request appends one target agent's canonical lower-case UUID or `canonical_id`, both resolving to the same registered target; its UUID supplies minted `agent_id` and local-policy `agent.*`; local `tokenClaimsExpression` alone controls emitted `aud`. | _unset_ |
+| `broker.oauth2AuthorizationServer.impersonation` | RFC 8693 user impersonation (signed or unverified subject). Only valid in `local` mode. Omitted when unset. Subtree keys use the broker config's snake_case names (`audience_prefix`, `opa`, `rules[].{name,roles,trusted_issuers,authorization}`); see [OPA Impersonation Policies](#opa-impersonation-policies). `audience_prefix` is routing-only: a request appends one target agent's canonical lower-case UUID or `canonical_id`, both resolving to the same registered target; its UUID supplies minted `agent_id` and local-policy `agent.*`; local `tokenClaimsExpression` alone controls emitted `aud`. | _unset_ |
 | `broker.tokenExchange.clientAssertion.issuerUri` | External IdP issuer for privileged-gateway client assertions. Required in local mode when token exchange, approval authentication, or any client-assertion key source is configured; empty defaults to the proxy upstream issuer in proxy/hybrid mode. | `""` |
 | `broker.tokenExchange.clientAssertion.jwksUri` | Explicit client-assertion JWKS endpoint; empty discovers it from the issuer. | `""` |
 | `broker.tokenExchange.clientAssertion.jwksMinRefresh` | Minimum client-assertion JWKS refresh interval (Go duration); empty defaults to `15m`. | `""` |
@@ -284,8 +322,7 @@ broker:
       batchSize: 1000
 ```
 
-Retention runs inside the broker Deployment with either storage adapter. It needs no new workload or retention switch.
-Use PostgreSQL for durable rows. Memory storage loses rows on process exit.
+Retention runs inside the broker Deployment. It needs no new workload or retention switch.
 Disabling the ledger stops writes and retention, but leaves existing rows unchanged.
 Writes have an accepted post-commit loss window, and a timed-out write can still commit.
 There is no principal-erasure operation or ledger-read API.
@@ -619,12 +656,14 @@ helm template broker ./charts/agentic-identity-broker -n identity -f values.yaml
 Generate Kubernetes manifests without installing:
 
 ```bash
-# Generate with default values
-helm template broker ./charts/agentic-identity-broker > manifests.yaml
+# Render manifests for an existing PostgreSQL database
+helm template broker ./charts/agentic-identity-broker \
+  --set postgresql.external.enabled=true \
+  --set postgresql.external.host=postgres.database.svc.cluster.local \
+  > manifests.yaml
 
 # Generate with custom values
 helm template broker ./charts/agentic-identity-broker \
-  --set storage.type=postgres \
   --set postgresql.operator.enabled=true \
   --set postgresql.operator.teamId=my-team \
   > manifests.yaml
@@ -635,12 +674,26 @@ kubectl apply -f manifests.yaml
 
 ## Upgrading
 
+The broker no longer has in-memory storage. Before you upgrade a release that used it, configure a PostgreSQL connection:
+
+- Enable `postgresql.external.enabled` or `postgresql.operator.enabled`, or set `IDENTITY_BROKER_STORAGE_POSTGRES_URL` in `broker.extraEnv`.
+- Remove any `storage.type: memory` override.
+
+This applies also to a release that set no storage values, because the old chart default was in-memory storage.
+Without a PostgreSQL source, `helm upgrade` fails before it changes the release, and the running pods stay as they are.
+Data held in memory is not migrated.
+
 ```bash
 # Upgrade to new chart version or values
 helm upgrade broker ./charts/agentic-identity-broker -f values-production.yaml
 
 # Migrations run automatically before broker pods are updated
 ```
+
+Pods of the previous version keep serving until the rollout replaces them. A migration that
+changes data they read makes them fail closed in that window. The capability-model upgrade
+(migrations `056` and `057`) does this; follow
+[its upgrade guidance](../../docs/guides/manage-agents-and-services.md#migrate-administrative-consumers-to-admin-api-400).
 
 ## Uninstalling
 

@@ -10,7 +10,10 @@ import (
 )
 
 func TestNewAdapterRequiresLogger(t *testing.T) {
-	adapter, err := NewAdapter(&ports.StorageConfig{Backend: "memory"}, nil)
+	adapter, err := NewAdapter(&ports.StorageConfig{
+		Backend:  "postgres",
+		Postgres: ports.PostgresConfig{ConnectionURL: "postgresql://user:pass@localhost:5432/testdb"},
+	}, nil)
 
 	require.EqualError(t, err, "storage.NewAdapter: logger must not be nil")
 	assert.Nil(t, adapter)

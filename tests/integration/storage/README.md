@@ -2,7 +2,6 @@
 
 ## Scope
 
-[Memory lifecycle tests](lifecycle_test.go) run without containers.
 The [infra package](infra/) contains PostgreSQL adapter and third-party service tests under the `integration` build tag.
 Additional PostgreSQL repository tests live in [internal/adapters/storage/postgres/](../../../internal/adapters/storage/postgres/).
 
@@ -13,29 +12,22 @@ The [justfile](../../../justfile) defines package selection and execution comman
 
 Run these commands from the repository root ([integration instructions](../AGENTS.md)).
 
-For self-contained storage tests:
+PostgreSQL-backed storage tests start embedded PostgreSQL 17 through [tests/postgrestest](../../postgrestest/). They need no Docker.
+Fill the local PostgreSQL cache once with network access. The tests do not use the network.
+When the caller is `root`, set `TEST_POSTGRES_RUN_AS` to a non-root account name.
 
 ```bash
-go test -v ./tests/integration/storage/...
-```
-
-This package uses the memory adapter in [lifecycle_test.go](lifecycle_test.go).
-`just test-integration` runs the wider self-contained integration suite ([recipe](../../../justfile)).
-
-For PostgreSQL-backed storage tests, provide an accessible Docker runtime.
-The [runtime helper](../bootstrap/postgres.go) checks `docker ps`.
-
-```bash
+just postgres-prefetch
 go test -count=1 -tags=integration -v ./tests/integration/storage/infra/...
 go test -count=1 -tags=integration -v ./internal/adapters/storage/postgres/...
 ```
 
-These commands select the storage packages from the [infrastructure recipe](../../../justfile).
-The recipe uses `-count=1` to prevent cached results from replacing a live infrastructure run.
+These commands select the storage packages from the [PostgreSQL recipe](../../../justfile).
+The recipe uses `-count=1` to prevent cached results from replacing a live PostgreSQL run.
 
-For all infrastructure-backed integration packages, use `just test-integration-infra`.
-For both integration layers, use `just test-integration-all` ([recipes](../../../justfile)).
-The infrastructure recipe also includes migration and encryption tests.
+For all PostgreSQL-backed integration packages, use `just test-integration-postgres`. It also includes the migration tests.
+For the encryption tests, which need Docker for the AWS emulator, use `just test-integration-infra`.
+For all integration layers, use `just test-integration-all` ([recipes](../../../justfile)).
 `INTEGRATION_INFRA_PACKAGE_PROCS` controls package parallelism and defaults to two ([package configuration](../../../justfile)).
 
 ## Coverage map
@@ -44,9 +36,11 @@ This map describes source coverage, not a test total or pass report:
 
 | Source | Scope |
 |---|---|
-| [lifecycle_test.go](lifecycle_test.go) | Memory lifecycle, concurrent operations, cancellation, pagination, and error recovery |
 | [infra/postgres_test.go](infra/postgres_test.go) | Adapter error paths and CIMD signing-key persistence |
 | [infra/thirdparty_service_test.go](infra/thirdparty_service_test.go) | Authorization parameters and protected-resource lookup behavior |
+| [infra/refresh_token_session_postgres_test.go](infra/refresh_token_session_postgres_test.go) | Consent scope for refresh token revocation and grant identity |
+| [infra/service_icons_test.go](infra/service_icons_test.go) | Icon persistence across reads, updates, and reconnects |
+| [infra/service_account_test.go](infra/service_account_test.go) | Service account repository contract |
 | [PostgreSQL repository package](../../../internal/adapters/storage/postgres/) | Repository-level integration tests |
 | [infra/main_test.go](infra/main_test.go) | Shared PostgreSQL teardown after the package finishes |
 
@@ -78,43 +72,32 @@ For those tests, use `SetupDatabaseFromTemplate` with `ApplyMigrationsUpTo(t, db
 Do not maintain SQL filename lists.
 Connection-error and uninitialized-adapter tests deliberately do not provision a schema.
 
-`just test-integration-infra` includes the [bootstrap regression tests](../bootstrap/).
+`just test-integration-postgres` includes the [bootstrap regression tests](../bootstrap/).
 These tests cover current-schema discovery, clone isolation, and historical fixture upgrades, including concurrent-index migrations.
 
-## Container lifecycle
+## Server lifecycle
 
-The [shared bootstrap](../bootstrap/postgres.go) starts `postgres:15-alpine` once per test process.
+The [shared bootstrap](../bootstrap/postgres.go) starts one embedded PostgreSQL server per test process.
 Its template helper creates a database clone and returns a cleanup function.
 The [third-party service harness](infra/thirdparty_service_test.go) uses that helper for isolated databases.
 
 The [storage package's `TestMain`](infra/main_test.go) calls `TerminateSharedPostgres` after `m.Run()` and before `os.Exit`.
-Termination errors go to stderr. They do not change the test exit code.
-The separate [adapter lifecycle test](infra/postgres_test.go#L288-L342) uses deferred termination for its own container.
+Stop errors go to stderr. They do not change the test exit code.
+A supervisor process stops PostgreSQL if the test process ends without that call.
 
-`TESTCONTAINERS_RYUK_DISABLED=true` disables the reaper, not explicit termination.
-The [shared bootstrap](../bootstrap/postgres.go) and [storage package initialization](infra/postgres_test.go) set this value when it is unset.
-It does not preserve containers for debugging: `TestMain` and deferred cleanup still request termination ([teardown](infra/main_test.go), [lifecycle test](infra/postgres_test.go#L288-L342)).
+## Startup failures and troubleshooting
 
-These cleanup paths do not guarantee removal after a forced process exit or failed termination.
-The [teardown implementation](infra/main_test.go) depends on control reaching the cleanup call and on the runtime accepting termination.
+The [shared bootstrap](../bootstrap/postgres.go) fails the test when PostgreSQL cannot start. It does not skip.
+The helper skips only in short mode, so do not use `-short` as evidence of PostgreSQL coverage.
 
-## Runtime failures and troubleshooting
+| Failure message | Correction |
+|---|---|
+| `embedded PostgreSQL is not in the local cache` | Run `just postgres-prefetch` once with network access. |
+| `PostgreSQL does not run as root` | Set `TEST_POSTGRES_RUN_AS` to the name of a non-root account, for example `TEST_POSTGRES_RUN_AS=nobody`. |
 
-The [shared bootstrap](../bootstrap/postgres.go) skips locally when the runtime is unavailable or container startup fails.
-When `CI` is nonempty, those paths fail the test instead.
-The helper also skips in short mode, so do not use `-short` as evidence of infrastructure coverage.
-The [standalone adapter lifecycle test](infra/postgres_test.go#L288-L342) uses the same local-versus-CI distinction.
-
-For runtime errors, inspect the Docker runtime with `docker ps` ([runtime helper](../bootstrap/postgres.go)).
-Then rerun the storage command with `-count=1 -tags=integration -v`, as shown in [the infrastructure recipe](../../../justfile).
-
-For image or startup errors, inspect the [container request](../bootstrap/postgres.go).
-It specifies `postgres:15-alpine` and waits for the PostgreSQL readiness log.
-Do not assume that a local skipped test exercised PostgreSQL.
+Then rerun the storage command with `-count=1 -tags=integration -v`, as shown in [the PostgreSQL recipe](../../../justfile).
 
 For cleanup errors, inspect stderr for the message from [TestMain](infra/main_test.go).
-Inspect individual containers before manual removal. Do not remove every container with the PostgreSQL image.
-The [bootstrap](../bootstrap/postgres.go) uses a shared image, not an image unique to this test run.
 
 ## CI and result evidence
 
@@ -122,9 +105,10 @@ The [CI workflow](../../../.github/workflows/ci.yml) runs `just verify-integrati
 That [recipe](../../../justfile) writes `test-results/integration-self-contained-junit.xml` without the `integration` build tag.
 That report cannot establish coverage of tagged PostgreSQL or migration infrastructure tests.
 
-For a local run of both integration layers, use `just verify-integration-junit` ([recipe](../../../justfile)).
-It writes separate `integration-self-contained-junit.xml` and `integration-infra-junit.xml` reports, then merges them into `integration-junit.xml`, all under `test-results/`.
-The `verify-integration-infra-junit` recipe uses `INTEGRATION_INFRA_GO_TEST_ARGS`, which includes `-count=1 -tags=integration`.
+The [container tests workflow](../../../.github/workflows/container-tests.yml) runs `just verify-integration-postgres-junit` for the tagged PostgreSQL packages.
+For a local run of all integration layers, use `just verify-integration-junit` ([recipe](../../../justfile)).
+It writes separate `integration-self-contained-junit.xml`, `integration-postgres-junit.xml`, and `integration-infra-junit.xml` reports, then merges them into `integration-junit.xml`, all under `test-results/`.
+The `verify-integration-postgres-junit` recipe uses `INTEGRATION_POSTGRES_GO_TEST_ARGS`, which includes `-count=1 -tags=integration`.
 
 Use the report from the relevant run for passed, failed, and skipped tests.
 This guide does not claim a fixed test count, pass status, or execution time.

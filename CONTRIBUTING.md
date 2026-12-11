@@ -9,7 +9,9 @@ The [justfile](justfile) defines the recipes in this guide and installs the test
 The frontend uses TypeScript 6.0.3 or a compatible 6.0.x release. Keep upgrades within
 the `typescript-eslint` peer range; TypeScript 7 is not yet supported. TypeScript
 path aliases use explicit `./src/` targets without the deprecated `baseUrl` option.
-Infrastructure-backed verification also needs Docker, as described in the [storage integration guide](tests/integration/storage/README.md).
+PostgreSQL-backed tests start embedded PostgreSQL and need no Docker. `just postgres-prefetch` downloads it once into the local cache, and the test recipes run it first.
+When you run tests as `root`, set `TEST_POSTGRES_RUN_AS` to a non-root account name. See the [storage integration guide](tests/integration/storage/README.md).
+The agentgateway and AWS emulator tests also need Docker.
 
 1. Clone the repository:
    ```bash
@@ -23,29 +25,49 @@ Infrastructure-backed verification also needs Docker, as described in the [stora
    just web-install
    ```
 3. Select the feature specification before implementation. Use the workflow in [Specification-Driven Development](#specification-driven-development).
-4. Start the broker from the repository root:
+4. Start the full local stack (PostgreSQL, migrations, broker, frontend, and mock providers) with persistent keys in `.env.compose`:
    ```bash
+   just compose-up-detached
+   ```
+   To run the broker natively instead, start a local PostgreSQL container, apply migrations, and save development keys once in a private `.env.local` file (reuse the same file for as long as the database retains encrypted rows):
+   ```bash
+   docker run -d --name aib-local-postgres -p 5432:5432 \
+     -e POSTGRES_USER=broker -e POSTGRES_PASSWORD=broker -e POSTGRES_DB=broker \
+     "$(just postgres-image)"
+   docker build -f build/docker/Dockerfile.migrate -t aib-migrate:local .
+   docker run --rm --network host aib-migrate:local \
+     -path /app/migrations -database "postgres://broker:broker@localhost:5432/broker?sslmode=disable" up
+   (
+     umask 077
+     if [ ! -f .env.local ]; then
+       cat > .env.local <<EOF
+   IDENTITY_BROKER_STORAGE_POSTGRES_URL=postgres://broker:broker@localhost:5432/broker?sslmode=disable
+   IDENTITY_BROKER_JWE_SIGNING_KEY=$(./scripts/generate-jwe-key.sh)
+   IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY=$(./scripts/generate-jwe-key.sh)
+   EOF
+     fi
+   )
+   set -a && source .env.local && set +a
    just run
    ```
-5. Start Vite in another terminal:
+5. Start Vite in another terminal when running the broker natively:
    ```bash
    just web-dev
    ```
 
-The [run recipe](justfile) builds the broker and supplies temporary JWE and memory-encryption keys.
+The [run recipe](justfile) builds and executes the broker binary using your exported PostgreSQL URL and keys.
 The root [config.yaml](config.yaml) selects local development configuration and an upstream OAuth2 server on port 9001.
 Vite requests port 3000 and proxies backend namespaces to port 8000 through [vite.config.ts](web/vite.config.ts).
 OAuth2 journeys also need the configured providers. The [Compose guide](docs/docker-compose-setup.md) describes the multi-service environment.
 This configuration trusts a proxy header and permits local HTTP providers. It is not a production deployment.
+If you later switch to `just compose-up*` in the same shell, unset `IDENTITY_BROKER_JWE_SIGNING_KEY` and `IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY` first so they do not conflict with `.env.compose`.
 
-For hot reload, supply both keys to the Air process:
+For hot reload with Air, source the same `.env.local` file before running `just dev`:
 
 ```bash
-export IDENTITY_BROKER_JWE_SIGNING_KEY="$(./scripts/generate-jwe-key.sh)"
-export IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY="$(./scripts/generate-jwe-key.sh)"
+set -a && source .env.local && set +a
 just dev
 ```
-
 The [Air configuration](.air.toml) runs [start-broker.sh](scripts/start-broker.sh), which also attempts to seed development data.
 Do not run `just run` and `just dev` on the same ports.
 
@@ -62,7 +84,7 @@ All contributions must comply with our specification-driven development approach
 
 Read the current [constitution](.specify/memory/constitution.md) for binding rules and its version history.
 The [ADR index](ARCHITECTURE.md#10-architecture-decision-records-adrs) identifies decisions by full filename, status, and partial supersession.
-Proposed ADRs do not become accepted because their implementation exists.
+ADRs are never "Proposed": give a new ADR the status "Accepted". The pull request that adds it is the proposal, and merging it accepts the ADR.
 
 ## Before Committing
 
@@ -86,8 +108,11 @@ workflows and `justfile` aligned with the library version in `go.mod`.
 replacing cached binaries even when they have the correct release version.
 Put the Go tool installation directory (`GOBIN`, or `$(go env GOPATH)/bin` by default) first on `PATH`.
 `just lint` builds `bin/golangci-lint-custom` from `.custom-gcl.yml`, which adds the `telemetrylint`
-plugin (`tools/telemetrylint`). It rebuilds the binary only when the plugin or the Go version changes.
-Plain `golangci-lint run` cannot load `.golangci.yml`, because the configuration enables that plugin.
+plugin (`tools/telemetrylint`) for the coding standards and the `repolint` plugin (`tools/repolint`) for
+other repository rules. It rebuilds the binary only when `.custom-gcl.yml`, a plugin module, or the Go version changes.
+Plain `golangci-lint run` cannot load `.golangci.yml`, because the configuration enables these plugins.
+Each plugin is a separate Go module. `just lint-plugin-test` runs the analyzer tests of each plugin in `.custom-gcl.yml`.
+To add a plugin module, list it in `.custom-gcl.yml`, `.golangci.yml`, `.github/dependabot.yml`, and `scripts/security-scan.sh`.
 The configuration also enables code-quality linters: `bodyclose`, `errorlint`, `exhaustive`, `forcetypeassert`,
 `nilerr`, and `spancheck` for production code, and `testifylint` and `ginkgolinter` for test code.
 `nolintlint` rejects a `//nolint` directive that does not name its linter or does not give its reason on the same line.
@@ -244,8 +269,9 @@ Go package tests generally live next to their sources. Frontend test locations f
 - ExtProc unit tests with race detection: `just extproc-test`. These include checks that
   disabled local tracing neither creates child spans nor modifies inherited spans.
 - Self-contained integration suites: `just test-integration`
-- Infrastructure-backed integration suites: `just test-integration-infra`
-- Both integration layers: `just test-integration-all`
+- PostgreSQL-backed integration suites, without Docker: `just test-integration-postgres`
+- Integration suites that also need Docker for the AWS emulator: `just test-integration-infra`
+- All integration layers: `just test-integration-all`
 - All E2E suites: `just test-e2e`
 - Dedicated E2E performance measurement: `just test-e2e-performance` (manual; normal E2E commands exclude performance-labelled specs)
 - Full verification gate, including security scanning: `just verify`

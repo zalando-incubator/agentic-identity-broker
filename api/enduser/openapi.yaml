@@ -36,7 +36,7 @@ info:
 
     ## Authentication
 
-    All API endpoints (except `/health`, `/.well-known/oauth-authorization-server`, and the public `/.well-known/oauth-client/{service-id}` documents) require authentication via:
+    All API endpoints (except `/health`, `/ready`, `/.well-known/oauth-authorization-server`, and the public `/.well-known/oauth-client/{service-id}` documents) require authentication via:
     1. **Pre-authentication**: Reverse proxy (e.g., oauth2-proxy, nginx) validates the user
 
     2. **Principal Header**: Principal extracted from `X-Remote-User` header (configurable)
@@ -101,7 +101,14 @@ info:
     - The header is additive only; no request or response body schema changes are introduced by this feature.
     - Emission is enabled by default and can be disabled only through `request_context.trace.response_enabled`.
 
-  version: 2.1.0
+    ## Granted Capabilities (End-User API 2.3.0)
+
+    The AuthZEN delegation permit (`POST /access/v1/evaluation`) carries the required member
+    `context.granted_capabilities`: one `{id, canonical_id}` reference per capability the grant
+    holds. The change is additive. Every other permit member, the denial codes, the consent API
+    and the token-exchange response are unchanged.
+
+  version: 2.3.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -143,10 +150,12 @@ paths:
 
         This endpoint does not require authentication and is intended for:
 
-        - Load balancer health checks
-        - Kubernetes liveness/readiness probes
+        - Kubernetes liveness probes
         - Monitoring systems
-        - Service discovery health validation
+
+        It reports liveness: the server answers it while startup work such as admitting the first
+        impersonation policy revision is still pending. Use `/ready` to decide whether to route
+        traffic.
 
         **Status Codes**:
 
@@ -227,6 +236,60 @@ paths:
                     status: unhealthy
                     timestamp: "2025-12-19T10:35:00Z"
                     uptime_seconds: 600
+  /ready:
+    get:
+      summary: Readiness endpoint
+      description: |
+        Reports whether the end-user server should receive traffic. It does not require
+        authentication and is intended for Kubernetes readiness probes and load balancer checks.
+
+        The response matches `/health`, except that a healthy server reports `starting` until
+        startup work that finishes after the server begins serving is done. When an
+        `impersonation.opa` engine loads managed bundles, that work is the first admitted policy
+        revision. If it is not admitted within `impersonation.opa.startup_timeout`, the broker
+        exits. A local bundle (`policy.path`) is admitted before the server starts.
+
+        **Status Codes**:
+
+        - `200 OK`: Server is ready for traffic
+        - `503 Service Unavailable`: Server is starting, shutting down, or unhealthy
+      operationId: getReady
+      tags:
+        - Health
+      security: []
+      responses:
+        "200":
+          description: Server is ready for traffic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              examples:
+                ready:
+                  summary: Ready server
+                  value:
+                    status: healthy
+                    timestamp: "2026-12-08T10:30:00Z"
+                    uptime_seconds: 3600
+        "503":
+          description: Server is not ready (starting, shutting down, or unhealthy)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              examples:
+                awaitingPolicy:
+                  summary: Server serving but awaiting the first admitted impersonation policy revision
+                  value:
+                    status: starting
+                    timestamp: "2026-12-08T10:25:00Z"
+                    uptime_seconds: 4
+                shutting_down:
+                  summary: Server shutting down gracefully
+                  value:
+                    status: shutting_down
+                    timestamp: "2026-12-08T11:30:00Z"
+                    uptime_seconds: 7200
   /api/me:
     get:
       summary: Get current user information
@@ -1870,7 +1933,10 @@ paths:
         returns `400 invalid_scope` (`service scopes require a user authorization`). Granted
         virtual scopes appear in their requested form.
         Signed credentials are validated for signature, issuer, audience, expiry, and not-before
-        before a CEL authorization predicate decides the request. Bare suffixes and suffixes matching
+        before the rule's authorization decides the request. Each rule selects exactly one engine:
+        a CEL predicate or an operator-managed Open Policy Agent (OPA) policy. Selecting OPA never
+        replaces credential validation, subject-category eligibility, cross-agent rejection, user
+        delegation, scope checks, or local minting. Bare suffixes and suffixes matching
         neither identifier form return `invalid_request`; a well-formed UUID or canonical-ID suffix
         whose target is unknown returns `invalid_target`.
         No-match precedence is `access_denied` > `invalid_request` > `invalid_client`.
@@ -1896,24 +1962,43 @@ paths:
         parameters are unchanged. Other grant types and third-party token-vault exchange
         retain their existing behavior.
 
+        #### Policy decisions
+        A rule's policy either allows the request or explicitly denies it. An explicit denial
+        makes the rule not match, and later rules are evaluated in order; if none matches, the
+        response is `403 access_denied` without `error_uri`. Its description comes from the
+        selected no-match failure: `token exchange is not authorized` when the policy denial is
+        selected, or the earlier rule's text, such as `impersonation not permitted`, when an
+        earlier rule failed with the same error code.
+        A policy that cannot produce a valid allow or deny decision, an evaluation error, or a
+        timeout returns `500 server_error` (`internal server error during token exchange`) and stops rule
+        evaluation; later rules are not tried and no token is issued. Policy-produced text is
+        never returned. Request headers, including identity-looking headers, never replace the
+        validated client, actor, or subject credentials that a policy evaluates. Caller cancellation
+        stops authorization without issuance or later-rule fallback; the internal error mapping
+        remains `server_error`, but a disconnected client has no HTTP response guarantee. Policy updates
+        apply to subsequent requests only; issued tokens are not revoked.
+
         #### Agent subjects
         Each impersonation rule lists accepted `allowed_subject_categories`: `human`, `agent`,
-        or both. Omission means `[human]`. No request parameter selects the category. A request
-        is agent-category when its raw string `sub` equals the target's canonical UUID
-        byte-for-byte and either its signed subject credential verifies or its unsigned
-        (`verification: none`) subject is covered by a rule predicate binding
-        `subject_token.sub`.
-        Aliases and different UUID spellings do not qualify. A signed subject, or a
-        predicate-bound unsigned subject, whose raw `sub` or extracted principal is
-        another registered agent's canonical UUID is rejected without human consent
-        lookup. All configured principal extractions must still succeed; an eligible
-        agent's represented subject is the target UUID, not necessarily the extracted principal.
+        or both. Omission means `[human]`. No request parameter selects the category. A raw
+        string `sub` byte-for-byte equal to the audience-selected canonical target UUID is
+        agent-category when signed and verified; when explicitly unverified (`verification: none`),
+        it is agent-category on an OPA-authorized rule, and on a CEL-authorized rule only when the
+        predicate binds `subject_token.sub`. Without that CEL binding an unsigned exact-target
+        subject remains human and requires human eligibility and consent. For an unverified subject
+        on an OPA rule, the policy is the only control on which agents a client may represent, so it
+        must constrain `input.context.subject_token.sub`.
+        Aliases and different UUID spellings do not qualify. A signed subject, or an unsigned
+        subject classified as above, whose raw `sub` or extracted principal is another registered
+        agent's canonical UUID is rejected without human consent lookup. All configured principal
+        extractions must still succeed; an eligible agent's represented subject is the target UUID,
+        not necessarily the extracted principal.
 
         A category-ineligible rule falls through. No match returns the existing generic
         `403 access_denied` (`impersonation not permitted`) without `error_uri`.
-        Signed exact equality on human-only or omitted-category
+        Agent-category exact equality on human-only or omitted-category
         rules is ineligible even with active same-text human delegation. Eligible,
-        CEL-authorized agents need no human consent, never return a consent-required
+        rule-authorized agents need no human consent, never return a consent-required
         `error_uri`, and create no grant or session. Human consent denials
         remain terminal and are never retried as agents.
 
@@ -2260,6 +2345,11 @@ paths:
                   value:
                     error: "server_error"
                     error_description: "Client metadata or key set is unavailable"
+                impersonation_authorization_failed:
+                  summary: Impersonation - rule authorization could not be evaluated
+                  value:
+                    error: "server_error"
+                    error_description: "internal server error during token exchange"
 
   # ---- Tool Approval Endpoints ----
 
@@ -3227,8 +3317,11 @@ paths:
                             - id: 880e8400-e29b-41d4-a716-446655440010
                               canonical_id: repo-api
                               scopes: ["read:repo"]
+                      granted_capabilities:
+                        - id: 9a7e0000-0000-4000-8000-000000000001
+                          canonical_id: repo-reader-repo-api
                 permitWithoutCanonicalIds:
-                  summary: Permit where no canonical IDs are configured (members omitted)
+                  summary: Permit where no optional canonical IDs are configured (members omitted); a capability always has one
                   value:
                     decision: true
                     context:
@@ -3248,6 +3341,9 @@ paths:
                           services:
                             - id: 880e8400-e29b-41d4-a716-446655440010
                               scopes: ["read:repo"]
+                      granted_capabilities:
+                        - id: 9a7e0000-0000-4000-8000-000000000001
+                          canonical_id: repo-read
                 permitExpiringSoon:
                   summary: >-
                     Permit whose grant expires in 15 seconds; the response carries
@@ -3272,6 +3368,42 @@ paths:
                           services:
                             - id: 880e8400-e29b-41d4-a716-446655440010
                               scopes: ["read:repo"]
+                      granted_capabilities:
+                        - id: 9a7e0000-0000-4000-8000-000000000001
+                          canonical_id: repo-read
+                permitWithCapabilities:
+                  summary: >-
+                    Permit for a calendar grant that holds a view and an edit capability; policy
+                    maps tools to `granted_capabilities[].canonical_id`
+                  value:
+                    decision: true
+                    context:
+                      subject:
+                        id: alice@example.com
+                      agent:
+                        id: 550e8400-e29b-41d4-a716-446655440000
+                      resource:
+                        service_id: 880e8400-e29b-41d4-a716-446655440010
+                        resource_uri: https://mcp.example.com/calendar
+                        scopes:
+                          - https://www.googleapis.com/auth/calendar.events
+                          - https://www.googleapis.com/auth/calendar.readonly
+                      grant:
+                        id: aa0e8400-e29b-41d4-a716-446655440020
+                        updated_at: "2026-11-27T09:30:00Z"
+                      permission_sets:
+                        - id: 770e8400-e29b-41d4-a716-446655440003
+                          canonical_id: google-calendar
+                          services:
+                            - id: 880e8400-e29b-41d4-a716-446655440010
+                              scopes:
+                                - https://www.googleapis.com/auth/calendar.events
+                                - https://www.googleapis.com/auth/calendar.readonly
+                      granted_capabilities:
+                        - id: 9a7e0000-0000-4000-8000-000000000002
+                          canonical_id: google-calendar-edit
+                        - id: 9a7e0000-0000-4000-8000-000000000001
+                          canonical_id: google-calendar-view
                 denyGrantMissing:
                   summary: No active grant; the user can consent at the URL
                   value:
@@ -3528,6 +3660,10 @@ components:
               properties:
                 code:
                   type: string
+                  description: |
+                    `grant_service_definition_missing` is no longer returned since End-User API
+                    2.3.0, because a service that a grant includes is always defined by one of its
+                    capabilities. It stays in the enumeration for compatibility.
                   enum:
                     - grant_missing
                     - grant_expired
@@ -3557,10 +3693,23 @@ components:
           type: string
           minLength: 1
           description: Omitted when unset; never null.
+    GrantCapabilityRef:
+      type: object
+      description: A granted capability. Like `GrantEntityRef`, but `canonical_id` is always present.
+      required: [id, canonical_id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        canonical_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The capability's canonical ID, the key that policies match.
     GrantContext:
       type: object
       description: Credential-free grant context. Optional members are omitted when unset, never null.
-      required: [subject, agent, resource, grant, permission_sets]
+      required: [subject, agent, resource, grant, permission_sets, granted_capabilities]
       properties:
         subject:
           type: object
@@ -3625,8 +3774,9 @@ components:
               services:
                 type: array
                 description: |
-                  Grant-included services, in grant order. Scopes are this permission set's
-                  contributions, not the effective ceiling; `[]` when it defines none.
+                  Services of this permission set's granted capabilities, in grant order. Scopes are
+                  the union of those capabilities' scopes for the service, not the effective
+                  ceiling; `[]` when they define none.
                 items:
                   type: object
                   required: [id, scopes]
@@ -3642,6 +3792,18 @@ components:
                       type: array
                       items:
                         type: string
+        granted_capabilities:
+          type: array
+          minItems: 1
+          description: |
+            One reference per capability the grant holds, across all granted permission sets,
+            de-duplicated by `id` and sorted by `canonical_id` in byte order. The list does not
+            say which permission set granted a capability. It reflects the grant and the
+            capability definitions at evaluation time, within the permit's max-age. ExtProc in
+            grant-context mode passes it to OPA as `input.context.granted_capabilities` and
+            rejects a permit without it.
+          items:
+            $ref: "#/components/schemas/GrantCapabilityRef"
     HealthResponse:
       type: object
       required:

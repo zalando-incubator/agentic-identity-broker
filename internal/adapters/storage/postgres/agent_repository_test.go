@@ -236,7 +236,7 @@ func TestAgentRepository_UndecodableStoredValue(t *testing.T) {
 	}
 }
 
-// setupAgentTestDB creates an isolated migrated test database backed by the shared PostgreSQL container.
+// setupAgentTestDB creates an isolated migrated test database backed by the shared PostgreSQL server.
 func setupAgentTestDB(t *testing.T) (*Adapter, func()) {
 	t.Helper()
 	return setupMigratedAdapter(t)
@@ -1453,4 +1453,49 @@ func TestAgentRepositoryConcurrentDeleteOutcome(t *testing.T) {
 	assert.Equal(t, 1, deletedCount)
 	_, err := repo.Get(ctx, unrelated.ID)
 	require.NoError(t, err)
+}
+
+func TestAgentRepository_ListByPermissionSet(t *testing.T) {
+	adapter, cleanup := setupAgentTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	repo := NewAgentRepository(adapter)
+	setID, otherSetID := id.NewPermissionSetID(), id.NewPermissionSetID()
+	seedPermissionSet(t, adapter, setID)
+	seedPermissionSet(t, adapter, otherSetID)
+	capabilityID := id.NewCapabilityID()
+	now := time.Now().UTC()
+	newAgent := func(name string, entries ...storage.AgentPermissionSetEntry) *storage.Agent {
+		return &storage.Agent{ID: id.NewAgentID(), DisplayName: name, Description: name, PermissionSets: entries, CreatedAt: now, UpdatedAt: now}
+	}
+	tightened := newAgent("tightened",
+		storage.AgentPermissionSetEntry{PermissionSetID: otherSetID, RequirementType: storage.RequirementTypeOptional},
+		storage.AgentPermissionSetEntry{PermissionSetID: setID, RequirementType: storage.RequirementTypeMandatory,
+			Capabilities: []storage.CapabilityEntry{{CapabilityID: capabilityID, RequirementType: storage.RequirementTypeMandatory}}},
+	)
+	whole := newAgent("whole", storage.AgentPermissionSetEntry{PermissionSetID: setID, RequirementType: storage.RequirementTypeOptional})
+	unrelated := newAgent("unrelated", storage.AgentPermissionSetEntry{PermissionSetID: otherSetID, RequirementType: storage.RequirementTypeOptional})
+	for _, agent := range []*storage.Agent{tightened, whole, unrelated} {
+		require.NoError(t, repo.Create(ctx, agent))
+	}
+
+	agents, err := repo.ListByPermissionSet(ctx, setID)
+	require.NoError(t, err)
+	byID := map[id.AgentID]*storage.Agent{}
+	for _, agent := range agents {
+		byID[agent.ID] = agent
+	}
+	require.Len(t, byID, 2)
+	require.Contains(t, byID, tightened.ID)
+	require.Contains(t, byID, whole.ID)
+	assert.Equal(t, tightened.PermissionSets, byID[tightened.ID].PermissionSets, "capability lists round-trip")
+	assert.Nil(t, byID[whole.ID].PermissionSets[0].Capabilities, "an entry without a capability list stays without one")
+	stored, err := repo.Get(ctx, tightened.ID)
+	require.NoError(t, err)
+	assert.True(t, stored.UpdatedAt.Equal(byID[tightened.ID].UpdatedAt))
+
+	agents, err = repo.ListByPermissionSet(ctx, id.NewPermissionSetID())
+	require.NoError(t, err)
+	assert.Empty(t, agents)
 }

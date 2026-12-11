@@ -24,8 +24,12 @@ endpoints, scopes, and optional token-exchange resource URIs.
 **Scope** — A permission string from a service, such as `repo` or `user:email`. Each scope
 has a human-readable description.
 
-**Permission set** — An administrator-defined group of scopes for one or more services. It
-is the unit that users consent to. It uses business terms instead of raw provider scopes.
+**Capability** — One thing an agent may do, such as viewing calendar events, defined by the
+scopes it needs on one or more services. Each capability has a unique canonical ID that gateway
+policies match. Administrators keep capabilities in **capability groups**.
+
+**Permission set** — An administrator-defined bundle of capabilities. It is the unit that users
+consent to. It uses business terms instead of raw provider scopes.
 
 **Requirement type** — Whether an agent needs a service or permission set. **Mandatory**
 requirements stop authorization until satisfied. **Optional** requirements let the agent

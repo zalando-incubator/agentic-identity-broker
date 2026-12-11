@@ -65,8 +65,11 @@ func samplePermit(deadline time.Time) grantcontext.Result {
 		Grant:     grantcontext.Grant{ID: "grant-uuid", UpdatedAt: "2026-10-26T09:59:00Z"},
 		PermissionSets: []grantcontext.PermissionSet{{ID: "ps-uuid", CanonicalID: "repo-reader",
 			Services: []grantcontext.Service{{ID: "svc-uuid", CanonicalID: "repo-api", Scopes: []string{"read:repo"}}}}},
+		GrantedCapabilities: []grantcontext.EntityRef{{ID: "cap-browse-uuid", CanonicalID: "repo-browse"}, {ID: "cap-read-uuid", CanonicalID: "repo-read"}},
 	}}
 }
+
+const sampleGrantedCapabilitiesJSON = `[{"id": "cap-browse-uuid", "canonical_id": "repo-browse"}, {"id": "cap-read-uuid", "canonical_id": "repo-read"}]`
 
 type grantContextHarness struct {
 	client     extprocv3.ExternalProcessorClient
@@ -320,8 +323,38 @@ func TestGrantContext_BodyPathGivesPolicyPermitDerivedDirectMembers(t *testing.T
 		"resource": {"service_id": "svc-uuid", "canonical_id": "repo-api", "resource_uri": "https://api.example.com/repos", "scopes": ["read:repo"]},
 		"grant": {"id": "grant-uuid", "updated_at": "2026-10-26T09:59:00Z"},
 		"permission_sets": [{"id": "ps-uuid", "canonical_id": "repo-reader",
-			"services": [{"id": "svc-uuid", "canonical_id": "repo-api", "scopes": ["read:repo"]}]}]
+			"services": [{"id": "svc-uuid", "canonical_id": "repo-api", "scopes": ["read:repo"]}]}],
+		"granted_capabilities": `+sampleGrantedCapabilitiesJSON+`
 	}`, requirePolicyInput(t, h))
+}
+
+func TestGrantContext_BatchPathGivesEveryDecisionGrantedCapabilities(t *testing.T) {
+	var h *grantContextHarness
+	h = newGrantContextHarness(t, func() (grantcontext.Result, error) { return h.permitFor(time.Minute)() })
+	var inputs sync.Map
+	h.policyFn = func(input authorization.OPAInput) (*authorization.OPADecision, error) {
+		raw, err := json.Marshal(input["context"])
+		if err != nil {
+			return nil, err
+		}
+		inputs.Store(h.policies.Load(), string(raw))
+		return &authorization.OPADecision{Action: authorization.ActionAllow}, nil
+	}
+	batch := []byte(`[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a"}},{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"b"}}]`)
+
+	_, bodyResp := sendHeadersThenBodyWithMetadata(t, h.client, map[string]string{":method": "POST"}, validTokenExchangeMetadata("mcp"), batch)
+
+	require.NotNil(t, bodyResp)
+	_, allowed := bodyResp.Response.(*extprocv3.ProcessingResponse_RequestBody)
+	assert.True(t, allowed)
+	require.Equal(t, int32(2), h.policies.Load())
+	for _, decision := range []int32{1, 2} {
+		raw, ok := inputs.Load(decision)
+		require.True(t, ok, "decision %d was not evaluated", decision)
+		var ctxInput map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal([]byte(raw.(string)), &ctxInput))
+		assert.JSONEq(t, sampleGrantedCapabilitiesJSON, string(ctxInput["granted_capabilities"]))
+	}
 }
 
 func TestGrantContext_BodyPathPrecedence(t *testing.T) {
@@ -590,6 +623,9 @@ func TestGrantContext_HeaderOnlyOrdering(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(requirePolicyInput(t, h)), &ctxInput))
 		assert.Equal(t, true, ctxInput["granted_permission_sets_available"])
 		assert.Equal(t, "alice@example.com", ctxInput["principal"])
+		capabilities, err := json.Marshal(ctxInput["granted_capabilities"])
+		require.NoError(t, err)
+		assert.JSONEq(t, sampleGrantedCapabilitiesJSON, string(capabilities))
 		for _, forbidden := range []string{"delegation", "delegation_available", "subject"} {
 			assert.NotContains(t, ctxInput, forbidden)
 		}
@@ -717,10 +753,13 @@ func TestContextInputFromGrantContext_DeepCopiesAndIgnoresExchange(t *testing.T)
 	input.Resource.Scopes[0] = "mutated"
 	input.PermissionSets[0].Services[0].Scopes[0] = "mutated"
 	input.GrantedPermissionSets["ps-uuid"][0] = "mutated"
+	input.GrantedCapabilities[0].CanonicalID = "mutated"
 
 	assert.Equal(t, "read:repo", result.Context.Resource.Scopes[0])
 	assert.Equal(t, "read:repo", result.Context.PermissionSets[0].Services[0].Scopes[0])
 	assert.Equal(t, "svc-uuid", result.Context.PermissionSets[0].Services[0].ID)
+	assert.Equal(t, "repo-browse", result.Context.GrantedCapabilities[0].CanonicalID)
+	assert.Len(t, input.GrantedCapabilities, 2)
 	assert.True(t, input.GrantedPermissionSetsAvailable)
 	assert.Equal(t, "sess-1", input.AgentSessionID)
 }

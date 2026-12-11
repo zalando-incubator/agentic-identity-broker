@@ -85,7 +85,7 @@ func newMetadataBroker(store *storageadapter.Adapter) *metadataBroker {
 	}
 }
 
-func newMemoryMetadataBroker() *metadataBroker {
+func newClonedMetadataBroker() *metadataBroker {
 	factory := bootstrap.NewStorageFactory(bootstrap.TestLogger(slog.LevelWarn))
 	store, err := factory.NewTestStorage()
 	Expect(err).NotTo(HaveOccurred())
@@ -174,9 +174,10 @@ func metadataServiceBody(displayName, metadata string) string {
 	return strings.TrimSuffix(body, "}") + `,"metadata":` + metadata + `}`
 }
 
+// metadataPermissionSetBody composes a set of the placeholder set's capability on serviceID.
 func metadataPermissionSetBody(name string, serviceID id.ServiceID, metadata string) string {
-	body := `{"name":"` + name + `","description":"Read access","service_scopes":[{"service_id":"` + serviceID.String() +
-		`","scopes":["repo"],"requirement_type":"optional"}]}`
+	body := `{"name":"` + name + `","description":"Read access","capabilities":[{"capability_id":"` +
+		fixtures.CapabilityIDFor(fixtures.PlaceholderPermissionSetID, serviceID).String() + `","requirement_type":"optional"}]}`
 	if metadata == "" {
 		return body
 	}
@@ -238,7 +239,7 @@ func (b *metadataBroker) storedCiphertext(account *model.ServiceAccount) []byte 
 var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, and Service Accounts", func() {
 	var broker *metadataBroker
 
-	Context("when GitOps reconciles an Agent on PostgreSQL", Label("docker"), func() {
+	Context("when GitOps reconciles an Agent on PostgreSQL", func() {
 		BeforeEach(func() {
 			broker = newPostgresMetadataBroker()
 		})
@@ -261,9 +262,9 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 		})
 	})
 
-	Context("with in-memory storage", func() {
+	Context("with PostgreSQL storage", func() {
 		BeforeEach(func() {
-			broker = newMemoryMetadataBroker()
+			broker = newClonedMetadataBroker()
 		})
 
 		Context("when an operator manages Agent metadata", func() {
@@ -618,8 +619,8 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 		var annotated *metadataBroker
 
 		BeforeEach(func() {
-			broker = newMemoryMetadataBroker()
-			annotated = newMemoryMetadataBroker()
+			broker = newClonedMetadataBroker()
+			annotated = newClonedMetadataBroker()
 			annotated.annotate()
 		})
 
@@ -678,7 +679,7 @@ func (b *metadataBroker) annotate() {
 	set, err := b.store.PermissionSets().Get(ctx, b.setID)
 	Expect(err).NotTo(HaveOccurred())
 	set.ObjectMetadata = metadata
-	Expect(b.store.PermissionSets().Update(ctx, set)).To(Succeed())
+	Expect(fixtures.UpdatePermissionSet(ctx, b.store, set)).To(Succeed())
 }
 
 // adminMetadata reads the metadata of the journey's resources through the Admin API.

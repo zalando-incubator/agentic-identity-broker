@@ -26,7 +26,7 @@ func externalIDAdminServer(st *storageadapter.Adapter) *bootstrap.TestServer {
 	Expect(err).To(Succeed())
 	canonical := "github-read"
 	permission.CanonicalID = &canonical
-	Expect(st.PermissionSets().Update(ctx, permission)).To(Succeed())
+	Expect(fixtures.UpdatePermissionSet(ctx, st, permission)).To(Succeed())
 	logger := bootstrap.TestLogger(slog.LevelWarn)
 	application, err := bootstrap.NewServerFactory(fixtures.LocalConfig(), logger).BuildApp(st)
 	Expect(err).To(Succeed())
@@ -53,20 +53,11 @@ func withExternalIDPostgresBrokers(action func(*bootstrap.TestServer, *bootstrap
 	action(first, second, firstStore)
 }
 
-func withExternalIDBackend(backend string, action func(*bootstrap.TestServer, *storageadapter.Adapter)) {
-	ctx := context.Background()
-	var st *storageadapter.Adapter
-	if backend == "postgres" {
-		fixture, err := bootstrap.NewPostgresFixture(ctx)
-		Expect(err).To(Succeed())
-		defer func() { Expect(fixture.Close(ctx)).To(Succeed()) }()
-		st = externalIDPostgresStorage(fixture)
-	} else {
-		var err error
-		st, err = bootstrap.NewStorageFactory(bootstrap.TestLogger(slog.LevelWarn)).NewTestStorage()
-		Expect(err).To(Succeed())
-	}
-	defer func() { Expect(st.Close(ctx)).To(Succeed()) }()
+func withExternalIDBackend(action func(*bootstrap.TestServer, *storageadapter.Adapter)) {
+	factory := bootstrap.NewStorageFactory(bootstrap.TestLogger(slog.LevelWarn))
+	st, err := factory.NewTestStorage()
+	Expect(err).To(Succeed())
+	defer func() { Expect(factory.CloseStorage(st)).To(Succeed()) }()
 	server := externalIDAdminServer(st)
 	defer server.Close()
 	action(server, st)

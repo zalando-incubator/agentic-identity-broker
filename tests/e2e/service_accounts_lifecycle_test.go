@@ -215,52 +215,48 @@ var _ = Describe("Service accounts", func() {
 
 		Context("when concurrent writers address one account", func() {
 			// Scenario 7 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should answer 412 for a stale If-Match and carry out a current or absent one", Label("docker"), func() {
-				for _, backend := range serviceAccountBackends {
-					withServiceAccountBackend(backend, func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
-						seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
-						createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
-						path := helpers.ServiceAccountPath(fixtures.CompanyPlatformCanonicalID, "platform-triage-bot")
-						Expect(serviceAccountCall(s, http.MethodPut, path, "", fixtures.ServiceAccountUpdateBody([]string{"read", "write"}, "")).Header.Get("ETag")).To(Equal(`"2"`))
-						current := serviceAccountCall(s, http.MethodGet, path, "", nil)
+			It("should answer 412 for a stale If-Match and carry out a current or absent one", func() {
+				withServiceAccountBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
+					seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
+					createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
+					path := helpers.ServiceAccountPath(fixtures.CompanyPlatformCanonicalID, "platform-triage-bot")
+					Expect(serviceAccountCall(s, http.MethodPut, path, "", fixtures.ServiceAccountUpdateBody([]string{"read", "write"}, "")).Header.Get("ETag")).To(Equal(`"2"`))
+					current := serviceAccountCall(s, http.MethodGet, path, "", nil)
 
-						staleUpdate := serviceAccountCall(s, http.MethodPut, path, `"1"`, fixtures.ServiceAccountUpdateBody([]string{"admin"}, ""))
-						staleDelete := serviceAccountCall(s, http.MethodDelete, path, `"1"`, nil)
-						Expect([]int{staleUpdate.StatusCode, staleDelete.StatusCode}).To(Equal([]int{http.StatusPreconditionFailed, http.StatusPreconditionFailed}))
-						Expect(staleUpdate.Error()).To(Equal(helpers.ServiceAccountError{Error: "precondition failed", Message: "service account was changed; read it again and retry"}))
-						unchanged := serviceAccountCall(s, http.MethodGet, path, "", nil)
-						Expect(unchanged.Header.Get("ETag")).To(Equal(`"2"`))
-						Expect(unchanged.Body).To(Equal(current.Body))
+					staleUpdate := serviceAccountCall(s, http.MethodPut, path, `"1"`, fixtures.ServiceAccountUpdateBody([]string{"admin"}, ""))
+					staleDelete := serviceAccountCall(s, http.MethodDelete, path, `"1"`, nil)
+					Expect([]int{staleUpdate.StatusCode, staleDelete.StatusCode}).To(Equal([]int{http.StatusPreconditionFailed, http.StatusPreconditionFailed}))
+					Expect(staleUpdate.Error()).To(Equal(helpers.ServiceAccountError{Error: "precondition failed", Message: "service account was changed; read it again and retry"}))
+					unchanged := serviceAccountCall(s, http.MethodGet, path, "", nil)
+					Expect(unchanged.Header.Get("ETag")).To(Equal(`"2"`))
+					Expect(unchanged.Body).To(Equal(current.Body))
 
-						matching := serviceAccountCall(s, http.MethodPut, path, `"2"`, fixtures.ServiceAccountUpdateBody([]string{"read"}, ""))
-						Expect(matching.StatusCode).To(Equal(http.StatusOK), string(matching.Body))
-						Expect(matching.Header.Get("ETag")).To(Equal(`"3"`))
-						unconditional := serviceAccountCall(s, http.MethodPut, path, "", fixtures.ServiceAccountUpdateBody([]string{"write"}, ""))
-						Expect(unconditional.StatusCode).To(Equal(http.StatusOK), string(unconditional.Body))
-						Expect(unconditional.Header.Get("ETag")).To(Equal(`"4"`))
-					})
-				}
+					matching := serviceAccountCall(s, http.MethodPut, path, `"2"`, fixtures.ServiceAccountUpdateBody([]string{"read"}, ""))
+					Expect(matching.StatusCode).To(Equal(http.StatusOK), string(matching.Body))
+					Expect(matching.Header.Get("ETag")).To(Equal(`"3"`))
+					unconditional := serviceAccountCall(s, http.MethodPut, path, "", fixtures.ServiceAccountUpdateBody([]string{"write"}, ""))
+					Expect(unconditional.StatusCode).To(Equal(http.StatusOK), string(unconditional.Body))
+					Expect(unconditional.Header.Get("ETag")).To(Equal(`"4"`))
+				})
 			})
 		})
 
 		Context("when the service holds two accounts", func() {
 			// Scenario 9 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should refuse a rename to a name taken on the same service", Label("docker"), func() {
-				for _, backend := range serviceAccountBackends {
-					withServiceAccountBackend(backend, func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
-						seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
-						createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
-						createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-planner-bot", []string{"write"}, fixtures.ServiceAccountTokenT2())
-						before := listServiceAccounts(s, fixtures.CompanyPlatformCanonicalID)
+			It("should refuse a rename to a name taken on the same service", func() {
+				withServiceAccountBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
+					seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
+					createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
+					createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-planner-bot", []string{"write"}, fixtures.ServiceAccountTokenT2())
+					before := listServiceAccounts(s, fixtures.CompanyPlatformCanonicalID)
 
-						response := serviceAccountCall(s, http.MethodPut, helpers.ServiceAccountPath(fixtures.CompanyPlatformCanonicalID, "platform-triage-bot"), "",
-							map[string]any{"canonical_id": "platform-planner-bot", "scopes": []string{"read"}})
+					response := serviceAccountCall(s, http.MethodPut, helpers.ServiceAccountPath(fixtures.CompanyPlatformCanonicalID, "platform-triage-bot"), "",
+						map[string]any{"canonical_id": "platform-planner-bot", "scopes": []string{"read"}})
 
-						Expect(response.StatusCode).To(Equal(http.StatusConflict))
-						Expect(response.Error()).To(Equal(helpers.ServiceAccountError{Error: "conflict", Message: "service account canonical_id already exists on this service"}))
-						Expect(listServiceAccounts(s, fixtures.CompanyPlatformCanonicalID)).To(Equal(before))
-					})
-				}
+					Expect(response.StatusCode).To(Equal(http.StatusConflict))
+					Expect(response.Error()).To(Equal(helpers.ServiceAccountError{Error: "conflict", Message: "service account canonical_id already exists on this service"}))
+					Expect(listServiceAccounts(s, fixtures.CompanyPlatformCanonicalID)).To(Equal(before))
+				})
 			})
 		})
 	})
@@ -384,25 +380,23 @@ var _ = Describe("Service accounts", func() {
 
 		Context("when a service holds a service account", func() {
 			// Scenario 4 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 5)
-			It("should refuse deleting a service that holds an account and allow it after the last one is removed", Label("docker"), func() {
-				for _, backend := range serviceAccountBackends {
-					withServiceAccountBackend(backend, func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
-						service := seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
-						account := createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
-						servicePath := "/api/services/" + service.ID.String()
+			It("should refuse deleting a service that holds an account and allow it after the last one is removed", func() {
+				withServiceAccountBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
+					service := seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
+					account := createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
+					servicePath := "/api/services/" + service.ID.String()
 
-						refused := serviceAccountCall(s, http.MethodDelete, servicePath, "", nil)
+					refused := serviceAccountCall(s, http.MethodDelete, servicePath, "", nil)
 
-						Expect(refused.StatusCode).To(Equal(http.StatusConflict), string(refused.Body))
-						Expect(refused.Error()).To(Equal(helpers.ServiceAccountError{Error: "conflict", Message: "cannot delete service: 1 service account(s) are attached to it"}))
-						Expect(serviceAccountCall(s, http.MethodGet, servicePath, "", nil).StatusCode).To(Equal(http.StatusOK))
-						Expect(listServiceAccounts(s, fixtures.CompanyPlatformCanonicalID)).To(Equal([]helpers.ServiceAccount{account}))
+					Expect(refused.StatusCode).To(Equal(http.StatusConflict), string(refused.Body))
+					Expect(refused.Error()).To(Equal(helpers.ServiceAccountError{Error: "conflict", Message: "cannot delete service: 1 service account(s) are attached to it"}))
+					Expect(serviceAccountCall(s, http.MethodGet, servicePath, "", nil).StatusCode).To(Equal(http.StatusOK))
+					Expect(listServiceAccounts(s, fixtures.CompanyPlatformCanonicalID)).To(Equal([]helpers.ServiceAccount{account}))
 
-						Expect(serviceAccountCall(s, http.MethodDelete, helpers.ServiceAccountPath(service.ID.String(), account.ID), "", nil).StatusCode).To(Equal(http.StatusNoContent))
-						Expect(serviceAccountCall(s, http.MethodDelete, servicePath, "", nil).StatusCode).To(Equal(http.StatusNoContent))
-						Expect(serviceAccountCall(s, http.MethodGet, servicePath, "", nil).StatusCode).To(Equal(http.StatusNotFound))
-					})
-				}
+					Expect(serviceAccountCall(s, http.MethodDelete, helpers.ServiceAccountPath(service.ID.String(), account.ID), "", nil).StatusCode).To(Equal(http.StatusNoContent))
+					Expect(serviceAccountCall(s, http.MethodDelete, servicePath, "", nil).StatusCode).To(Equal(http.StatusNoContent))
+					Expect(serviceAccountCall(s, http.MethodGet, servicePath, "", nil).StatusCode).To(Equal(http.StatusNotFound))
+				})
 			})
 		})
 	})

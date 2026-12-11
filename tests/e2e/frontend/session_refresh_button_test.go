@@ -64,9 +64,9 @@ var _ = Describe("Third-Party Sessions Refresh Button", func() {
 		err := sessionsPage.NavigateToSessions(ctx)
 		Expect(err).NotTo(HaveOccurred(), "Failed to navigate to third-party sessions page")
 
-		count, err := sessionsPage.GetRefreshButtonCount(ctx)
-		Expect(err).NotTo(HaveOccurred(), "Failed to count refresh buttons")
-		Expect(count).To(Equal(2), "Both refreshable sessions should offer Refresh")
+		Eventually(func() (int, error) {
+			return sessionsPage.GetRefreshButtonCount(ctx)
+		}).WithPolling(100*time.Millisecond).Should(Equal(2), "Both refreshable sessions should offer Refresh")
 
 		visible, err := sessionsPage.IsRefreshButtonVisible(ctx)
 		Expect(err).NotTo(HaveOccurred(), "Failed to check refresh button visibility")

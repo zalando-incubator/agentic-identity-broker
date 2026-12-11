@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,7 +35,7 @@ const grantDiagnosticPrivateProfile = "LIFECYCLE_PROFILE_SENTINEL"
 
 var grantDiagnosticPrivateFields = regexp.MustCompile(`(?i)"[^"]*(subject_token|client_assertion|access_token|refresh_token|id_token|credential|secret|unprojected_debug|resource|endpoint|recovery_uri|error|cause|exception|provider_response|response_body)[^"]*"\s*:`)
 
-// grantDiagnosticsFixture uses the production memory adapters and dual HTTP stack.
+// grantDiagnosticsFixture uses the production PostgreSQL storage adapter and dual HTTP stack.
 // It starts with an active grant and deliberately no sessions.
 type grantDiagnosticsFixture struct {
 	Storage         *storageadapter.Adapter
@@ -47,6 +48,7 @@ type grantDiagnosticsFixture struct {
 	Principal       id.Principal
 	Agent           *storagedomain.Agent
 	PermissionSet   *storagedomain.PermissionSet
+	CapabilityGroup *storagedomain.CapabilityGroup
 	Grant           *storagedomain.UserGrant
 	S1              *model.ThirdpartyOAuth2ProviderEntity
 	S2              *model.ThirdpartyOAuth2ProviderEntity
@@ -97,15 +99,15 @@ func newGrantDiagnosticsFixture() *grantDiagnosticsFixture {
 		ID:          id.NewPermissionSetID(),
 		Name:        "Grant diagnostics",
 		Description: "Optional services for grant denial classification",
-		ServiceScopes: []storagedomain.ServiceScope{
-			{ServiceID: f.S1.ID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional},
-			{ServiceID: f.S2.ID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional},
-			{ServiceID: f.S0.ID, Scopes: []string{}, RequirementType: storagedomain.RequirementTypeOptional},
-		},
-		CreatedAt: now,
-		UpdatedAt: now,
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	}
-	Expect(f.Storage.PermissionSets().Create(ctx, f.PermissionSet)).To(Succeed())
+	f.CapabilityGroup, err = fixtures.SeedPermissionSetGroup(ctx, f.Storage, f.PermissionSet,
+		fixtures.SetService{ServiceID: f.S1.ID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional},
+		fixtures.SetService{ServiceID: f.S2.ID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional},
+		fixtures.SetService{ServiceID: f.S0.ID, Scopes: []string{}, RequirementType: storagedomain.RequirementTypeOptional},
+	)
+	Expect(err).NotTo(HaveOccurred())
 	f.Agent = fixtures.ValidAgent()
 	f.Agent.PermissionSets = []storagedomain.AgentPermissionSetEntry{{
 		PermissionSetID: f.PermissionSet.ID,
@@ -123,10 +125,9 @@ func newGrantDiagnosticsFixture() *grantDiagnosticsFixture {
 		Principal:  f.Principal,
 		AgentID:    f.Agent.ID,
 		ValidUntil: &validUntil,
-		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{{
-			PermissionSetID:    f.PermissionSet.ID,
-			IncludedServiceIDs: []id.ServiceID{f.S1.ID, f.S2.ID, f.S0.ID},
-		}},
+		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
+			fixtures.GrantEntry(f.PermissionSet.ID, f.S1.ID, f.S2.ID, f.S0.ID),
+		},
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -360,6 +361,9 @@ func (f *grantDiagnosticsFixture) LifecycleRecords() []map[string]any {
 		"permissionset.permission_set.created": "permission set created",
 		"permissionset.permission_set.updated": "permission set updated",
 		"permissionset.permission_set.deleted": "permission set deleted",
+		"capability.capability_group.created":  "capability group created",
+		"capability.capability_group.updated":  "capability group updated",
+		"capability.capability_group.deleted":  "capability group deleted",
 	}
 	fields := map[string]string{
 		"consent.grant.created":                "principal agent_id grant_id valid_until created_at updated_at granted_permission_sets",
@@ -368,9 +372,12 @@ func (f *grantDiagnosticsFixture) LifecycleRecords() []map[string]any {
 		"agents.agent.created":                 "agent_id permission_sets service_requirements",
 		"agents.agent.updated":                 "agent_id permission_sets service_requirements previous_observed_permission_sets previous_observed_service_requirements previous_observed_updated_at",
 		"agents.agent.deleted":                 "agent_id",
-		"permissionset.permission_set.created": "permission_set_id service_scopes",
-		"permissionset.permission_set.updated": "permission_set_id service_scopes previous_observed_service_scopes previous_observed_updated_at",
-		"permissionset.permission_set.deleted": "permission_set_id",
+		"permissionset.permission_set.created": "operator_principal permission_set_id capabilities",
+		"permissionset.permission_set.updated": "operator_principal permission_set_id capabilities previous_observed_capabilities previous_observed_updated_at",
+		"capability.capability_group.created":  "operator_principal capability_group_id canonical_id capabilities",
+		"capability.capability_group.updated":  "operator_principal capability_group_id canonical_id capabilities previous_observed_capabilities previous_observed_updated_at",
+		"capability.capability_group.deleted":  "operator_principal capability_group_id canonical_id",
+		"permissionset.permission_set.deleted": "operator_principal permission_set_id",
 	}
 	var audits []map[string]any
 	for _, record := range records {
@@ -505,8 +512,12 @@ func (f *grantDiagnosticsFixture) AssertLifecycleExchange(service *model.Thirdpa
 		}
 		provenance := make(map[string][]string, len(grant.GrantedPermissionSets))
 		for _, entry := range grant.GrantedPermissionSets {
-			serviceIDs := make([]string, len(entry.IncludedServiceIDs))
-			for i, includedServiceID := range entry.IncludedServiceIDs {
+			included, err := fixtures.IncludedServices(context.Background(), f.Storage, &storagedomain.UserGrant{
+				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{entry},
+			})
+			Expect(err).NotTo(HaveOccurred())
+			serviceIDs := make([]string, len(included))
+			for i, includedServiceID := range included {
 				serviceIDs[i] = includedServiceID.String()
 			}
 			provenance[entry.PermissionSetID.String()] = serviceIDs
@@ -580,7 +591,7 @@ var _ = Describe("Grant Denial Classification", func() {
 			}
 		},
 		Entry("when consent omits S2", func(f *grantDiagnosticsFixture) {
-			f.Grant.GrantedPermissionSets[0].IncludedServiceIDs = []id.ServiceID{f.S1.ID, f.S0.ID}
+			f.Grant.GrantedPermissionSets[0] = fixtures.GrantEntry(f.PermissionSet.ID, f.S1.ID, f.S0.ID)
 			Expect(f.Storage.UserGrants().Update(context.Background(), f.Grant)).To(Succeed())
 		}, "grant_service_omitted"),
 		Entry("when nonempty agent requirements exclude included and defined S2", func(f *grantDiagnosticsFixture) {
@@ -588,8 +599,7 @@ var _ = Describe("Grant Denial Classification", func() {
 			Expect(f.Storage.Agents().Update(context.Background(), f.Agent)).To(Succeed())
 		}, "grant_service_requirement_excluded"),
 		Entry("when S2's nonempty scope union has no scope below the explicit agent ceiling", func(f *grantDiagnosticsFixture) {
-			f.PermissionSet.ServiceScopes[1].Scopes = []string{"write"}
-			Expect(f.Storage.PermissionSets().Update(context.Background(), f.PermissionSet)).To(Succeed())
+			Expect(fixtures.SetCapabilityScopes(context.Background(), f.Storage, f.PermissionSet.ID, f.S2.ID, []string{"write"})).To(Succeed())
 		}, "grant_scope_intersection_empty"),
 	)
 })
@@ -703,12 +713,12 @@ var _ = Describe("Grant Observation Context", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(sessions).To(BeEmpty())
 		}, http.StatusBadRequest, "session_missing", true, true),
-		Entry("unregistered subject-token candidate is not exported despite a stored grant", func(f *grantDiagnosticsFixture) {
+		Entry("unregistered subject-token candidate is not exported after agent deletion", func(f *grantDiagnosticsFixture) {
 			deleted, err := f.Storage.Agents().Delete(context.Background(), f.Agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(deleted).To(BeTrue())
 			_, err = f.Storage.UserGrants().Get(context.Background(), f.Grant.ID)
-			Expect(err).NotTo(HaveOccurred(), "the candidate must not expose even a still-stored grant")
+			Expect(ports.IsNotFoundErr(err)).To(BeTrue(), "PostgreSQL ON DELETE CASCADE removes grants when their agent is deleted")
 		}, http.StatusInternalServerError, "agent_missing", false, false),
 	)
 })
@@ -836,9 +846,11 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		beforeAgent, err := fixture.Storage.Agents().Get(context.Background(), fixture.Agent.ID)
 		Expect(err).NotTo(HaveOccurred())
 		const operator = "grant-diagnostics-admin"
-		createdScopes := []storagedomain.ServiceScope{{ServiceID: fixture.S1.ID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional}}
+		createdCapabilities := []storagedomain.CapabilityEntry{{
+			CapabilityID: fixtures.CapabilityIDFor(fixture.PermissionSet.ID, fixture.S1.ID), RequirementType: storagedomain.RequirementTypeOptional,
+		}}
 		createdPSBody, createPSTrace := fixture.RequestJSON(fixture.Admin, http.MethodPost, "/api/permission-sets", operator, map[string]any{
-			"name": grantDiagnosticPrivateProfile + "-created", "description": grantDiagnosticPrivateProfile, "service_scopes": createdScopes,
+			"name": grantDiagnosticPrivateProfile + "-created", "description": grantDiagnosticPrivateProfile, "capabilities": createdCapabilities,
 		}, http.StatusCreated)
 		createdPSID, err := id.ParsePermissionSetID(createdPSBody["id"].(string))
 		Expect(err).NotTo(HaveOccurred())
@@ -846,7 +858,7 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		createdRecord := fixture.LifecycleRecords()[0]
 		fixture.AssertAuditIdentity(createdRecord, operator, createPSTrace)
 		Expect(createdRecord["permission_set_id"]).To(Equal(createdPSID.String()))
-		Expect(createdRecord["service_scopes"]).To(Equal(grantDiagnosticJSONValue(createdScopes)))
+		Expect(createdRecord["capabilities"]).To(Equal(grantDiagnosticJSONValue(createdCapabilities)))
 		fixture.Logs.Reset()
 		createdPermissions := []storagedomain.AgentPermissionSetEntry{{PermissionSetID: createdPSID, RequirementType: storagedomain.RequirementTypeMandatory}}
 		createdRequirements := []storagedomain.ServiceRequirement{{ServiceID: fixture.S1.ID, RequiredScopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional}}
@@ -913,43 +925,67 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		Expect(err).NotTo(HaveOccurred())
 		psPath := "/api/permission-sets/" + fixture.PermissionSet.ID.String()
 		body, _ = fixture.RequestJSON(fixture.Admin, http.MethodPut, psPath, "", map[string]any{
-			"name": "", "description": grantDiagnosticPrivateProfile, "service_scopes": beforePS.ServiceScopes,
+			"name": "", "description": grantDiagnosticPrivateProfile, "capabilities": beforePS.Capabilities,
 		}, http.StatusBadRequest)
 		Expect(body["error"]).To(Equal("validation failed"))
 		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated"}))
-		newScopes := beforePS.Copy().ServiceScopes
-		newScopes[1].Scopes = []string{"write"}
-		_, psTrace := fixture.RequestJSON(fixture.Admin, http.MethodPut, psPath, "", map[string]any{
-			"name": grantDiagnosticPrivateProfile, "description": grantDiagnosticPrivateProfile, "service_scopes": newScopes,
-		}, http.StatusOK)
-		afterPS, err := fixture.Storage.PermissionSets().Get(context.Background(), fixture.PermissionSet.ID)
+
+		beforeGroup, err := fixture.Storage.CapabilityGroups().Get(context.Background(), fixture.CapabilityGroup.ID)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(afterPS.ServiceScopes).To(Equal(newScopes))
-		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "permissionset.permission_set.updated"}))
+		groupAudit := func(group *storagedomain.CapabilityGroup) any {
+			audit := make([]map[string]any, len(group.Capabilities))
+			for i, capability := range group.Capabilities {
+				audit[i] = map[string]any{"id": capability.ID, "canonical_id": capability.CanonicalID, "read_only": capability.ReadOnly, "service_scopes": capability.ServiceScopes}
+			}
+			return grantDiagnosticJSONValue(audit)
+		}
+		groupRequest := func(group *storagedomain.CapabilityGroup) map[string]any {
+			capabilities := make([]map[string]any, len(group.Capabilities))
+			for i, capability := range group.Capabilities {
+				capabilities[i] = map[string]any{
+					"id": capability.ID, "canonical_id": capability.CanonicalID, "name": grantDiagnosticPrivateProfile, "description": grantDiagnosticPrivateProfile,
+					"read_only": capability.ReadOnly, "service_scopes": capability.ServiceScopes,
+				}
+			}
+			return map[string]any{"name": grantDiagnosticPrivateProfile, "description": grantDiagnosticPrivateProfile, "capabilities": capabilities}
+		}
+		newGroup := beforeGroup.Copy()
+		s2Capability := slices.IndexFunc(newGroup.Capabilities, func(capability storagedomain.Capability) bool {
+			return capability.ID == fixtures.CapabilityIDFor(fixture.PermissionSet.ID, fixture.S2.ID)
+		})
+		Expect(s2Capability).NotTo(Equal(-1))
+		newGroup.Capabilities[s2Capability].ServiceScopes[0].Scopes = []string{"write"}
+		_, groupTrace := fixture.RequestJSON(fixture.Admin, http.MethodPut, "/api/capability-groups/"+fixture.CapabilityGroup.ID.String(), "", groupRequest(newGroup), http.StatusOK)
+		afterGroup, err := fixture.Storage.CapabilityGroups().Get(context.Background(), fixture.CapabilityGroup.ID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(afterGroup.Capabilities[s2Capability].ServiceScopes).To(Equal(newGroup.Capabilities[s2Capability].ServiceScopes))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "capability.capability_group.updated"}))
 		record = fixture.LifecycleRecords()[2]
-		fixture.AssertAuditIdentity(record, "anonymous", psTrace)
-		Expect(record["permission_set_id"]).To(Equal(fixture.PermissionSet.ID.String()))
-		Expect(record["service_scopes"]).To(Equal(grantDiagnosticJSONValue(afterPS.ServiceScopes)))
-		Expect(record["previous_observed_service_scopes"]).To(Equal(grantDiagnosticJSONValue(beforePS.ServiceScopes)))
-		Expect(record["previous_observed_updated_at"]).To(Equal(beforePS.UpdatedAt.UTC().Format(time.RFC3339Nano)))
+		fixture.AssertAuditIdentity(record, "anonymous", groupTrace)
+		Expect(record["capability_group_id"]).To(Equal(fixture.CapabilityGroup.ID.String()))
+		Expect(record["capabilities"]).To(Equal(groupAudit(afterGroup)))
+		Expect(record["previous_observed_capabilities"]).To(Equal(groupAudit(beforeGroup)))
+		Expect(record["previous_observed_updated_at"]).To(Equal(beforeGroup.UpdatedAt.UTC().Format(time.RFC3339Nano)))
 		fixture.AssertLifecycleExchange(fixture.S2, grant, "grant_scope_intersection_empty")
+
 		_, authenticatedPSTrace := fixture.RequestJSON(fixture.Admin, http.MethodPut, psPath, operator, map[string]any{
-			"name": grantDiagnosticPrivateProfile, "description": grantDiagnosticPrivateProfile, "service_scopes": newScopes,
+			"name": grantDiagnosticPrivateProfile, "description": grantDiagnosticPrivateProfile, "capabilities": beforePS.Capabilities,
 		}, http.StatusOK)
 		updatedPS, err := fixture.Storage.PermissionSets().Get(context.Background(), fixture.PermissionSet.ID)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "permissionset.permission_set.updated", "permissionset.permission_set.updated"}))
+		Expect(updatedPS.Capabilities).To(Equal(beforePS.Capabilities))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "capability.capability_group.updated", "permissionset.permission_set.updated"}))
 		record = fixture.LifecycleRecords()[3]
 		fixture.AssertAuditIdentity(record, operator, authenticatedPSTrace)
 		Expect(record["permission_set_id"]).To(Equal(fixture.PermissionSet.ID.String()))
-		Expect(record["service_scopes"]).To(Equal(grantDiagnosticJSONValue(updatedPS.ServiceScopes)))
-		Expect(record["previous_observed_service_scopes"]).To(Equal(grantDiagnosticJSONValue(afterPS.ServiceScopes)))
-		Expect(record["previous_observed_updated_at"]).To(Equal(afterPS.UpdatedAt.UTC().Format(time.RFC3339Nano)))
+		Expect(record["capabilities"]).To(Equal(grantDiagnosticJSONValue(updatedPS.Capabilities)))
+		Expect(record["previous_observed_capabilities"]).To(Equal(grantDiagnosticJSONValue(beforePS.Capabilities)))
+		Expect(record["previous_observed_updated_at"]).To(Equal(beforePS.UpdatedAt.UTC().Format(time.RFC3339Nano)))
 		fixture.AssertLifecycleExchange(fixture.S0, grant, "")
 		storedGrant, err := fixture.Storage.UserGrants().Get(context.Background(), grant.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(storedGrant).To(Equal(grant), "definition changes must not mutate the grant ID, inclusions, or metadata")
-		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "permissionset.permission_set.updated", "permissionset.permission_set.updated"}))
+		Expect(fixture.LifecycleEvents()).To(Equal([]string{"agents.agent.updated", "agents.agent.updated", "capability.capability_group.updated", "permissionset.permission_set.updated"}))
 	})
 
 	// GD-S4 from specs/013-token-exchange/spec.md.

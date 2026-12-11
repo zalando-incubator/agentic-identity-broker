@@ -35,11 +35,13 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/jwks"
 	jwtauthadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/jwtauth"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/outboundhttp"
+	policyopa "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/policy/opa"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	postgresstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/postgres"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
 	agentsservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	domainapproval "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/cimdclient"
 	consentservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent/retention"
@@ -62,6 +64,45 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
+// Storage exposes the persistence repositories and transaction manager required to wire App.
+// *storage.Adapter implements this interface for production PostgreSQL storage.
+type Storage interface {
+	ports.StorageTransactionManager
+	Close(ctx context.Context) error
+	HealthCheck(ctx context.Context) error
+	Users() ports.UserRepository
+	Agents() ports.AgentRepository
+	Services() ports.ThirdpartyOAuth2ProviderRepository
+	DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
+	ServiceAccounts() ports.ServiceAccountRepository
+	UserGrants() ports.UserGrantRepository
+	UserSessions() ports.UserSessionRepository
+	SessionRefresh() ports.UserSessionRefreshRepository
+	SessionExpiry() ports.UserSessionExpiryRepository
+	SessionHealth() ports.UserSessionHealthRepository
+	ToolApprovals() ports.ToolApprovalRepository
+	ToolApprovalQueries() ports.ToolApprovalQueryRepository
+	ToolApprovalMetrics() ports.ToolApprovalMetricsRepository
+	ApprovalSyncState() ports.ApprovalSyncStateRepository
+	PermissionSets() ports.PermissionSetRepository
+	CapabilityGroups() ports.CapabilityGroupRepository
+	Capabilities() ports.CapabilityRepository
+	AgentPermissionSetReferences() ports.AgentPermissionSetReferenceRepository
+	CapabilityModelWriteLock() ports.CapabilityModelWriteLock
+	BrokerCredentials() ports.ClientCredentialRepository
+	SigningKeys() ports.SigningKeyRepository
+	SigningKeyBootstrapCoordinator() ports.SigningKeyBootstrapCoordinator
+	AuthorizationCodes() ports.AuthorizationCodeRepository
+	RefreshTokenSessions() ports.RefreshTokenSessionRepository
+	PKCESessions() ports.PKCESessionRepository
+	ClientAssertionReplays() ports.ClientAssertionReplayRepository
+	DomainEvents() ports.DomainEventAppender
+	DomainEventRetention() ports.DomainEventRetention
+	DomainEventReferences() ports.DomainEventReferenceReader
+}
+
+var _ Storage = (*storage.Adapter)(nil)
+
 // App represents a fully-wired application with all services and handlers initialized.
 // This is returned by Builder.Build() after dependency injection.
 type App struct {
@@ -69,20 +110,20 @@ type App struct {
 	Config *ports.Config
 
 	// Repositories
-	Storage          *storage.Adapter
+	Storage          Storage
 	BranchKeyManager ports.BranchKeyManager
 
 	// Domain services
 	ConsentService         *consentservice.Service
 	ProviderService        *thirdparty.ThirdpartyOAuth2ProviderService
 	PermissionSetService   *permissionset.Service
+	CapabilityService      *capability.Service
 	OAuth2SessionService   *oauth2session.OAuth2SessionService
 	OAuth2Service          ports.OAuth2Service
 	TokenExchangeService   *tokenexchange.TokenExchangeService
 	ApprovalService        *domainapproval.Service
-	ApprovalSyncSubscriber *postgresstorage.ApprovalSyncSubscriber // nil when storage is not postgres
+	ApprovalSyncSubscriber *postgresstorage.ApprovalSyncSubscriber
 	SessionTokenService    *sessiontoken.Service
-
 	// CIMD compile-time contracts are wired once the outbound key domain is implemented.
 	CIMDKeyService       ports.CIMDClientKeyService
 	CIMDKeyReadiness     ports.CIMDClientKeyReadiness
@@ -107,9 +148,27 @@ type App struct {
 	jwksPublisherHealth ports.JWKSPublisherHealthPort
 	keyFileHealth       []ports.JWKSHealthPort
 
+	impersonationPolicy *impersonation.Service
+
 	// Shutdown must be called on graceful shutdown to release background resources
 	// (e.g. permission-set eviction and OAuth2 expired-record cleanup).
 	Shutdown func(context.Context) error
+}
+
+// AwaitStartup completes the startup steps that run once the servers serve: it waits up to
+// startup_timeout for the impersonation policy engine's first admitted revision. An error means
+// startup failed and the broker must stop.
+func (a *App) AwaitStartup(ctx context.Context) error {
+	if a == nil || a.impersonationPolicy == nil {
+		return nil
+	}
+	return a.impersonationPolicy.AwaitPolicyEngine(ctx)
+}
+
+// EnduserReady reports whether the end-user server may receive traffic: the impersonation policy
+// engine, when configured, has admitted its first revision.
+func (a *App) EnduserReady() bool {
+	return a == nil || a.impersonationPolicy == nil || a.impersonationPolicy.PolicyEngineReady()
 }
 
 // EnduserHealthComponents returns optional component-level health for the public /health endpoint.
@@ -144,6 +203,16 @@ func (a *App) addKeyFileHealth(components map[string]string) {
 	components["trust_anchor_key_files"] = string(state)
 }
 
+// newImpersonationPolicyFactory builds the shared impersonation OPA engine on demand; NewService
+// calls it only when a rule selects OPA.
+func (b *Builder) newImpersonationPolicyFactory() impersonation.PolicySourceFactory {
+	return func(cfg ports.ImpersonationOPAEngineConfig, decisions []ports.ImpersonationPolicyDecisionRef,
+		admit ports.ImpersonationPolicyAdmission,
+	) (ports.ImpersonationPolicySource, error) {
+		return policyopa.NewImpersonationPolicySource(cfg, decisions, admit, b.logger)
+	}
+}
+
 // chainShutdown runs stop before the previously registered shutdown.
 func (a *App) chainShutdown(stop func(context.Context) error) {
 	prev := a.Shutdown
@@ -168,7 +237,7 @@ func (a *App) chainShutdown(stop func(context.Context) error) {
 //		Build()
 type Builder struct {
 	config                   *ports.Config
-	storage                  *storage.Adapter
+	storage                  Storage
 	logger                   *slog.Logger
 	staticWebResourcesPath   string
 	tracerProvider           *sdktrace.TracerProvider   // Optional: custom TracerProvider for testing
@@ -193,7 +262,7 @@ func (b *Builder) WithConfig(cfg *ports.Config) *Builder {
 }
 
 // WithStorage sets the storage adapter for the builder.
-func (b *Builder) WithStorage(storage *storage.Adapter) *Builder {
+func (b *Builder) WithStorage(storage Storage) *Builder {
 	b.storage = storage
 	return b
 }
@@ -391,6 +460,10 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		}
 	}()
 
+	if err := tokenexchange.ValidateAuthorizationType(b.config.TokenExchange.Authorization); err != nil {
+		return nil, err
+	}
+
 	// T029: Initialize telemetry provider
 	// Per ADR-011: OTel provider wired at app layer, no port interface needed.
 	// When b.tracerProvider is set (test override), register it globally and wrap
@@ -523,6 +596,20 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			WithServiceAccounts(b.storage.ServiceAccounts())
 	}
 
+	// The capability service owns capability groups and is the one cached capability resolver
+	// injected into every consumer of the capability rules.
+	if app.ProviderService != nil && app.PermissionSetService != nil {
+		app.CapabilityService = capability.NewService(
+			b.storage.CapabilityGroups(),
+			b.storage.Capabilities(),
+			b.storage.UserGrants(),
+			app.ProviderService,
+			b.logger,
+		).WithWriteLock(b.storage.CapabilityModelWriteLock())
+		app.PermissionSetService.WithCapabilities(app.CapabilityService, b.storage.AgentPermissionSetReferences()).
+			WithWriteLock(b.storage.CapabilityModelWriteLock())
+	}
+
 	// Construct outbound CIMD key dependencies before the OAuth server-mode split.
 	// They are mode-independent because the broker uses them to authenticate to third-party services.
 	cimdKeyService := cimdclient.NewKeyService(
@@ -576,7 +663,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.storage.RefreshTokenSessions(),
 			app.PermissionSetService,
 			b.logger,
-		).WithEventReferenceReader(b.storage.DomainEventReferences())
+		).WithEventReferenceReader(b.storage.DomainEventReferences()).
+			WithCapabilities(app.CapabilityService).
+			WithWriteLock(b.storage.CapabilityModelWriteLock(), b.storage.PermissionSets())
 	}
 
 	var authorizationService *oauth2service.AuthorizationService
@@ -725,7 +814,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			oauth2Config,
 			b.logger,
 			sessionTokenSvc,
-		)
+		).WithCapabilities(app.CapabilityService, app.PermissionSetService)
 		app.OAuth2Service = authorizationService
 	}
 
@@ -815,9 +904,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	// local issuance, impersonation and consent.
 	var serviceScopes *servicescope.Resolver
 	var serviceScopeEvaluator *servicescope.Evaluator
-	if app.ProviderService != nil && app.PermissionSetService != nil {
-		serviceScopes = servicescope.NewResolver(app.ProviderService, app.PermissionSetService, b.config.Server.EndUser.PublicURL)
-		serviceScopeEvaluator = servicescope.NewEvaluator(app.PermissionSetService, app.OAuth2SessionService)
+	if app.ProviderService != nil && app.PermissionSetService != nil && app.CapabilityService != nil {
+		serviceScopes = servicescope.NewResolver(app.ProviderService, app.PermissionSetService, app.CapabilityService, b.config.Server.EndUser.PublicURL)
+		serviceScopeEvaluator = servicescope.NewEvaluator(app.PermissionSetService, app.CapabilityService, app.OAuth2SessionService)
 		if authorizationService != nil {
 			authorizationService.WithRequestedServices(serviceScopes, serviceScopeEvaluator)
 		}
@@ -832,8 +921,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		app.ProviderService,
 		b.logger,
 		ov.multiAgentClient.Enabled,
-		app.PermissionSetService,
-	)
+		b.storage.PermissionSets(),
+	).WithCapabilities(app.CapabilityService).
+		WithWriteLock(b.storage.CapabilityModelWriteLock())
 
 	// Shared upstream JWKS adapter is required when token exchange, approval authentication,
 	// multi-agent verification, or proxy/hybrid JWKS publishing needs upstream keys.
@@ -1032,31 +1122,29 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		b.logger,
 	)
 
-	// Wire approval sync subscriber for PostgreSQL backend (cross-instance long-poll wake-up)
-	if b.config.Storage.Backend == "postgres" {
-		app.ApprovalSyncSubscriber = postgresstorage.NewApprovalSyncSubscriber(
-			b.config.Storage.Postgres.ConnectionURL,
-			approvalBroadcaster,
-			b.logger,
-		)
-	}
-
+	// Wire PostgreSQL approval sync subscriber (cross-instance long-poll wake-up)
+	app.ApprovalSyncSubscriber = postgresstorage.NewApprovalSyncSubscriber(
+		b.config.Storage.Postgres.ConnectionURL,
+		approvalBroadcaster,
+		b.logger,
+	)
 	// Assert PermissionSetService is available — FR-006 and FR-019 require it.
-	// Both storage backends always wire PermissionSets(), so nil means a wiring bug.
+	// PostgreSQL storage always wires PermissionSets(), so nil means a wiring bug.
 	if app.PermissionSetService == nil {
 		return nil, fmt.Errorf("permission set service is required: ensure storage.PermissionSets() is wired")
 	}
 
 	// Admin handlers
 	app.AdminHandlers = &AdminHandlers{
-		Agents:             admin.NewAgentsHandler(agentService, app.ProviderService, app.PermissionSetService, b.logger),
+		Agents:             admin.NewAgentsHandler(agentService, app.ProviderService, app.PermissionSetService, b.logger).WithCapabilities(app.CapabilityService),
 		Services:           admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
 		ProtectedResources: admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),
 		ServiceAccounts: admin.NewServiceAccountsHandler(
 			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, b.logger),
 			app.ProviderService, b.logger),
-		PermissionSets: admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger),
-		CIMDClientKeys: admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
+		PermissionSets:   admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger).WithCapabilities(app.CapabilityService).WithServices(app.ProviderService),
+		CapabilityGroups: admin.NewCapabilityGroupsHandler(app.CapabilityService, app.ProviderService, b.logger),
+		CIMDClientKeys:   admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
 	}
 	app.AdminHandlers.SessionSweep = admin.NewSessionSweepHandler(
 		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger), b.logger)
@@ -1295,13 +1383,15 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			}
 		}
 
-		svc, err := impersonation.NewService(impCfg, b.newImpersonationJWKSFactory(upstreamClient, localProviders), b.storage.Agents(), impersonationIssuer, 0, b.logger, newImpersonationConsentChecker(app.ConsentService), consentBaseURL)
+		svc, err := impersonation.NewService(impCfg, b.newImpersonationJWKSFactory(upstreamClient, localProviders), b.storage.Agents(), impersonationIssuer, 0, b.logger, newImpersonationConsentChecker(app.ConsentService), consentBaseURL, b.newImpersonationPolicyFactory(), b.config.Server.EndUser.PublicURL)
 		if err != nil {
 			return nil, fmt.Errorf("failed to build impersonation service: %w", err)
 		}
 		if serviceScopes != nil {
 			svc.WithServiceScopes(serviceScopes, serviceScopeEvaluator)
 		}
+		app.chainShutdown(svc.Close)
+		app.impersonationPolicy = svc
 		impersonationService = svc
 		b.logger.Info("oauth2 impersonation enabled", "audience_prefix", impCfg.AudiencePrefix, "rules", len(impCfg.Rules))
 	}
@@ -1399,6 +1489,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to create token exchange service: %w", err)
 		}
+		tokenExchangeService.WithCapabilities(app.CapabilityService)
 		app.TokenExchangeService = tokenExchangeService
 
 		accessEvaluationService, err := tokenexchange.NewAccessEvaluationService(tokenExchangeService.GrantResolver(), app.ProviderService)

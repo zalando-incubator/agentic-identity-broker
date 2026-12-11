@@ -41,9 +41,18 @@ jobs:
         run: |
           go install github.com/onsi/ginkgo/v2/ginkgo@v2.34.0
           go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6401.0 install --with-deps
+      - name: Read the embedded PostgreSQL version
+        id: embedded-postgres
+        run: echo "version=$(go list -m -f '{{.Version}}' github.com/fergusstrange/embedded-postgres/v2)" >> "$GITHUB_OUTPUT"
+      - name: Cache embedded PostgreSQL
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/embedded-postgres
+          key: embedded-postgres-${{ runner.os }}-${{ runner.arch }}-${{ steps.embedded-postgres.outputs.version }}
+      - name: Prefetch embedded PostgreSQL
+        run: just postgres-prefetch
       - name: Pre-pull E2E images
         run: |
-          docker pull postgres:15-alpine@sha256:09e4f20b14ddb3dfe3a0c825b206032aaf8f28300ba2070c0b60fc1c10c6abc7
           docker pull cr.agentgateway.dev/agentgateway:v1.7.0
           docker pull testcontainers/sshd:1.4.0
           docker pull testcontainers/ryuk:0.14.0

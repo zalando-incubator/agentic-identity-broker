@@ -502,9 +502,10 @@ async function routeRepair(github, repo, payload) {
 async function routeIssue(github, repo, issue, comment) {
   if (issue.state !== "open") return { action: "noop" };
   const branch = `speckit/issue-${issue.number}`;
-  const existing = await github.paginate(github.rest.pulls.list, {
+  // A PR someone else opened on the branch and closed without merging is not the pipeline's and cannot be deleted.
+  const existing = (await github.paginate(github.rest.pulls.list, {
     ...repo, state: "all", head: `${repo.owner}:${branch}`, per_page: 100,
-  });
+  })).filter((pr) => pr.state !== "closed" || pr.merged_at || pipelineBot(pr.user));
   if (existing.length) {
     const managed = existing.find((pr) => managedPR(pr, repo) === issue.number);
     if (managed) {

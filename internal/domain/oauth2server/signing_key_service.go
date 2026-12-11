@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -106,7 +105,7 @@ func (s *SigningKeyService) GenerateAndStoreKey(ctx context.Context, algorithm s
 func (s *SigningKeyService) generateAndStore(ctx context.Context, algorithm string, makeCurrent bool, activatesAt time.Time) (*storage.SigningKey, error) {
 	key, err := s.engine.GenerateAndStore(ctx, tokenSigningPolicy(), algorithm, makeCurrent, activatesAt)
 	if err != nil {
-		if strings.Contains(err.Error(), "provision branch key") {
+		if errors.Is(err, keylifecycle.ErrBranchKeyProvisioning) {
 			return nil, fmt.Errorf("failed to provision branch key for signing key: %w", err)
 		}
 		return nil, fmt.Errorf("generate and store signing key: %w", err)
@@ -461,7 +460,7 @@ func (s *SigningKeyService) EnsureInitialKey(ctx context.Context, algorithm stri
 	}
 	key, created, err := s.engine.EnsureInitialKey(ctx, tokenSigningPolicy(), time.Now().UTC().Add(-time.Second))
 	if err != nil {
-		if strings.Contains(err.Error(), "count active keys") {
+		if errors.Is(err, keylifecycle.ErrCountActiveKeys) {
 			return nil, false, fmt.Errorf("failed to count active keys: %w", err)
 		}
 		return nil, false, fmt.Errorf("failed to generate initial signing key: %w", err)

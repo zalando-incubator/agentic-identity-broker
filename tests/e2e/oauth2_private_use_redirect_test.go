@@ -159,11 +159,13 @@ var _ = Describe("US7: Native App Private-Use Redirect URIs (local mode)", func(
 			ctx := context.Background()
 			githubService := fixtures.GitHubService()
 			Expect(testStorage.Services().Create(ctx, githubService)).To(Succeed())
+			Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, githubService.ID)).To(Succeed())
 			agent = fixtures.LocalAgent()
 			agent.RedirectURIs = []string{fixtures.NativeAppCallback}
 			Expect(testStorage.Agents().Create(ctx, agent)).To(Succeed())
 			grant := fixtures.ActiveGrant("test@example.com", agent.ID.String(), githubService.ID.String(), []string{"repo", "user"})
 			Expect(testStorage.UserGrants().Create(ctx, grant)).To(Succeed())
+			Expect(fixtures.SeedPlaceholderPermissionSet(ctx, testStorage, githubService.ID)).To(Succeed())
 			Expect(fixtures.SeedGrantSessions(ctx, testStorage, grant)).To(Succeed())
 		})
 
