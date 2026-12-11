@@ -667,7 +667,7 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 	})
 
 	AfterEach(func() {
-		if CurrentSpecReport().Failed() {
+		if CurrentSpecReport().Failed() && gatewayLogsFor != nil {
 			GinkgoWriter.Println(gatewayLogsFor())
 		}
 	})
@@ -808,13 +808,15 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 			}
 			Expect(shareName).NotTo(BeEmpty())
 			callID := "verify-call-multi-" + protocol
+			upstreamBefore := len(driveUpstream.withMethod("tools/call"))
 			called := client.call(ctx, callID, "tools/call", map[string]any{"name": shareName, "arguments": map[string]any{"file_id": "1Zx9QpL0aB3", "role": "reader", "grantee_domain": "example.com"}}, nil)
 			Expect(called.status).To(Equal(http.StatusOK), "tools/call must succeed: %s", called.body)
 			callStream := recorder.streamWithRequestBody(callID)
 			Expect(callStream).NotTo(BeNil())
 			Expect(string(callStream.requestBody())).To(ContainSubstring(shareName), "ExtProc must see the client-side tool name in tools/call")
+			Expect(string(called.body)).To(ContainSubstring("shared"), "the client must get the result of this call")
 			upstreamCalls := driveUpstream.withMethod("tools/call")
-			Expect(upstreamCalls).NotTo(BeEmpty())
+			Expect(upstreamCalls).To(HaveLen(upstreamBefore+1), "this call must reach the drive upstream once")
 			AddReportEntry(protocol+" two targets: tools/call name at ExtProc", shareName)
 			AddReportEntry(protocol+" two targets: tools/call body at upstream", string(upstreamCalls[len(upstreamCalls)-1].requestBody))
 		})
