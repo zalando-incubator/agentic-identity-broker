@@ -83,7 +83,7 @@ it as `input`. The document has four parts:
   method, path, headers, and the raw body, plus `input.parsed_body`.
 - `input.type`, which tells the policy what kind of request this is.
 - `input.mcp`, the MCP part.
-- `input.context`, what the token exchange said about the user's grant.
+- `input.context`, what the broker said about the user's grant.
 
 The gateway tells ExtProc which protocol a route carries. ExtProc does not guess it from the
 body. For the protocol `mcp`, the kind of request decides the shape of `input.mcp`:
@@ -204,6 +204,83 @@ result := {"action": "ciba_required", "reasons": ["CIBA is deferred"]} if {
 }
 ```
 
+### Which capabilities the user granted
+
+A permission set can bundle several capabilities, and a user can grant only some of them. A
+policy that must know exactly what the agent may do needs the capabilities. ExtProc supplies
+them when the operator turns on the **grant-context resolver**, which
+[Delegation lookup](delegation-lookup.md) describes. ExtProc then asks the broker what the user
+delegated before each policy decision. `input.context.granted_capabilities` lists each capability
+that the grant holds one time, with its UUID and its canonical ID, in the order of the canonical
+IDs.
+
+A second cast shows this. Alice uses the agent *Workspace Assistant* to call tools of a Google
+MCP server. An administrator defined four capabilities: `google-calendar-view`,
+`google-calendar-edit`, `google-drive-view`, and `google-drive-share`. Alice's grant holds the
+two calendar capabilities. For a call of `calendar_create_event`, the policy input contains
+exactly this list. `example:gateway-policy-authorization.capabilities.mapped-tool`
+The UUIDs here are synthetic, and the check does not compare the document.
+
+```json
+{
+  "context": {
+    "granted_capabilities": [
+      {"id": "9a7e0000-0000-4000-8000-000000000002", "canonical_id": "google-calendar-edit"},
+      {"id": "9a7e0000-0000-4000-8000-000000000001", "canonical_id": "google-calendar-view"}
+    ]
+  }
+}
+```
+
+The sample policy `examples/policies/capability-tool-map.rego` maps each tool to the canonical
+ID of one capability. It allows a tool call only when the grant holds that capability, and it
+denies everything that no rule allows. This is a shortened extract; the check does not compare
+it.
+
+```rego
+tool_capabilities := {
+	"calendar_list_events": "google-calendar-view",
+	"calendar_create_event": "google-calendar-edit",
+	"drive_read_file": "google-drive-view",
+	"drive_share_file": "google-drive-share",
+}
+
+granted_capability(canonical_id) if {
+	some capability in input.context.granted_capabilities
+	capability.canonical_id == canonical_id
+}
+
+allow contains {"action": "allow", "reason": "grant holds the tool's capability"} if {
+	input.type == "mcp_tool_call"
+	granted_capability(tool_capabilities[input.mcp.tool_name])
+}
+
+result := {"action": "allow"} if {
+	count(allow) > 0
+} else := {"action": "deny", "reasons": ["default deny: the grant does not hold the tool's capability"]}
+```
+
+With this policy and Alice's grant:
+
+- `calendar_create_event` is mapped to `google-calendar-edit`, which the grant holds. The call
+  is forwarded. `example:gateway-policy-authorization.capabilities.mapped-tool`
+- `drive_share_file` is mapped to `google-drive-share`, which the grant does not hold. ExtProc
+  answers the call itself with
+  [`403`](assert:gateway-policy-authorization.capabilities.unheld-capability "facts.policy_denied_status") and
+  [`access_denied`](assert:gateway-policy-authorization.capabilities.unheld-capability "facts.policy_denied_error").
+  The call does not reach the MCP server. `example:gateway-policy-authorization.capabilities.unheld-capability`
+
+Without the resolver, `input.context` has no `granted_capabilities` member. The sample policy
+then finds no capability and denies each of its four tools with
+[`403`](assert:gateway-policy-authorization.capabilities.resolver-off "facts.policy_denied_status"). `example:gateway-policy-authorization.capabilities.resolver-off`
+An operator who deploys a policy like this one must turn the resolver on.
+
+A policy that reads only `granted_permission_sets` does not depend on the resolver. Such a
+policy gives the same decisions with the resolver on and with the resolver off: it allows a
+tool whose permission set the user granted, and it denies a tool whose permission set the user
+did not grant with
+[`403`](assert:gateway-policy-authorization.capabilities.permission-sets-policy "facts.policy_denied_status"). `example:gateway-policy-authorization.capabilities.permission-sets-policy`
+
 ## What the policy answers
 
 ExtProc reads one document from the policy, by default `result` in the package
@@ -291,11 +368,14 @@ from the request. `example:gateway-policy-authorization.audit.no-request-content
 
 The behavior on this page was decided in `specs/020-extproc-opa-authorization/spec.md`,
 `specs/044-extproc-opa-mcp-target-server/spec.md`, `specs/026-extproc-approval-sync/spec.md`,
-`specs/019-permission-sets/spec.md`, and `adrs/028-opa-extproc-authorization.md`. The
+`specs/019-permission-sets/spec.md`, `specs/20261127-140720-capability-model/spec.md`,
+`adrs/028-opa-extproc-authorization.md`, and `adrs/20261127-190555-capability-model.md`. The
 configuration example is `examples/config/extproc-opa-authorization.yaml`. The scenarios are in
-`tests/e2e/extproc/opa_authorization_test.go`, `tests/e2e/extproc/approval_sync_test.go`, and
-`tests/e2e/extproc/opa_agentgateway_e2e_test.go`. The tests are in
+`tests/e2e/extproc/opa_authorization_test.go`, `tests/e2e/extproc/approval_sync_test.go`,
+`tests/e2e/extproc/opa_agentgateway_e2e_test.go`, and
+`tests/e2e/capability_policy_journey_test.go`. The tests are in
 `internal/extproc/server/server_test.go`, `internal/extproc/authorization/authorizer_test.go`,
 `internal/extproc/authorization/input_builder_test.go`, and
 `internal/extproc/authorization/authorizer_safety_test.go`. The policy fixtures are in
-`tests/e2e/extproc/fixtures/policies/`.
+`tests/e2e/extproc/fixtures/policies/` and `tests/e2e/fixtures/policies/`. The sample policy is
+`examples/policies/capability-tool-map.rego`.

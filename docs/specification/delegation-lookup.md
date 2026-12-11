@@ -110,7 +110,9 @@ Alice's grant covers the resource, so the answer is
 ```
 
 `granted_capabilities` names each capability that the grant holds, by UUID and canonical ID. A
-capability always has a canonical ID. No scenario on this page reads this member.
+capability always has a canonical ID.
+[The capabilities that the grant holds](#the-capabilities-that-the-grant-holds) shows this member
+with its scenarios.
 
 Five details are worth noticing:
 
@@ -153,6 +155,45 @@ which is the longest time. `example:delegation-lookup.permit.context`
 A grant that expires in 15 seconds gets a `max-age` of at most 15, and the permit shows the
 moment in `grant.valid_until`. After that moment the answer is a denial. `example:delegation-lookup.permit.freshness`
 
+### The capabilities that the grant holds
+
+The examples about capabilities use a second cast. Alice uses the agent *Workspace Assistant*,
+which reaches the service *Google* (`google`) at the protected resource
+`https://mcp.example.com/google`. An administrator defined four capabilities on that service and
+three permission sets:
+
+| Permission set | Its capabilities |
+|---|---|
+| `google-calendar` | `google-calendar-view`, `google-calendar-edit` |
+| `google-drive-reader` | `google-drive-view` |
+| `google-workspace-reader` | `google-calendar-view`, `google-drive-view` |
+
+The fourth capability, `google-drive-share`, is in no permission set.
+[Permission sets](permission-sets.md) describes how an administrator defines capabilities and
+permission sets.
+
+Alice grants `google-workspace-reader` and `google-drive-reader`. Both include
+`google-drive-view`. The permit shows
+[2](assert:delegation-lookup.capabilities.listed-once "facts.permission_sets.size()") permission
+sets, and `granted_capabilities` has
+[2](assert:delegation-lookup.capabilities.listed-once "facts.granted_capabilities.size()")
+entries:
+[`google-calendar-view`](assert:delegation-lookup.capabilities.listed-once "facts.granted_capabilities[0].canonical_id")
+and
+[`google-drive-view`](assert:delegation-lookup.capabilities.listed-once "facts.granted_capabilities[1].canonical_id"). `example:delegation-lookup.capabilities.listed-once`
+
+Three rules follow from this example:
+
+- The member lists a capability one time, also when two granted permission sets include it.
+- The entries are in the order of their canonical IDs.
+- An entry has
+  [2](assert:delegation-lookup.capabilities.listed-once "facts.granted_capabilities[0].size()")
+  members, `id` and `canonical_id`. It does not say which permission set gave the capability.
+  The `permission_sets` member still says what Alice granted, set by set.
+
+A policy that maps each tool to one capability reads `granted_capabilities` and does not need
+the names of the permission sets.
+
 ## When the delegation does not cover the request
 
 Alice revokes her grant on the consent screen:
@@ -191,6 +232,41 @@ service but not the Repository API gives
 [`grant_service_omitted`](assert:delegation-lookup.denial.service-omitted "facts.denial.context.reason_admin.code"). `example:delegation-lookup.denial.service-omitted`
 An expired grant gives
 [`grant_expired`](assert:delegation-lookup.permit.freshness "facts.denial.context.reason_admin.code"). `example:delegation-lookup.permit.freshness`
+
+### When the grant holds a capability that is no longer offered
+
+A grant stores the capabilities that Alice consented to. An administrator can change a
+permission set or an agent after that. The grant can then hold a capability that its permission
+set, or the agent's entry for that set, does not have. The broker does not answer with the
+capabilities that are still correct. It denies, and Alice must consent again. Two examples with
+the Workspace Assistant show this:
+
+- Alice granted `google-calendar` with its two capabilities. The administrator then removes
+  `google-calendar-edit` from the permission set. The code is
+  [`grant_permission_set_missing`](assert:delegation-lookup.capabilities.left-set "facts.denial.context.reason_admin.code"). `example:delegation-lookup.capabilities.left-set`
+- The agent's entry for `google-calendar` lists the two capabilities, and Alice granted them.
+  The administrator then changes the entry so that it lists only `google-calendar-view`. The
+  code is
+  [`grant_permission_set_undeclared`](assert:delegation-lookup.capabilities.agent-undeclared "facts.denial.context.reason_admin.code"). `example:delegation-lookup.capabilities.agent-undeclared`
+
+Each denial is a
+[`200`](assert:delegation-lookup.capabilities.left-set "facts.denial_status") OK answer with the
+decision
+[`false`](assert:delegation-lookup.capabilities.left-set "string(facts.denial.decision)"), one of
+these two codes, and the consent URL of the Workspace Assistant. The two codes have the names of
+older rules about permission sets. They also apply to one capability of a permission set.
+
+The other operations give the same result. A token exchange for the Google resource
+[succeeded](assert:delegation-lookup.capabilities.left-set "response.status == 200 where request.path == '/oauth2/token' && !last")
+before the change. After the change it answers
+[`403`](assert:delegation-lookup.capabilities.left-set "response.status where last") with
+[`access_denied`](assert:delegation-lookup.capabilities.left-set "response.body.error where last"),
+and its `error_uri` is
+[the consent URL of the denial](assert:delegation-lookup.capabilities.left-set "response.body.error_uri == facts.denial.context.reason_user.consent_url where last"). `example:delegation-lookup.capabilities.left-set`
+ExtProc with the grant-context resolver answers a tool call with
+[`403`](assert:delegation-lookup.capabilities.agent-undeclared "facts.denied_status") and
+[`access_denied`](assert:delegation-lookup.capabilities.agent-undeclared "facts.denied_error"),
+with the consent URL as `error_uri`, and forwards nothing. `example:delegation-lookup.capabilities.agent-undeclared`
 
 ## A denial is not a failure
 
@@ -244,6 +320,12 @@ that the permit's `subject.id` arrives as the string `principal`. There is no wr
 no second availability flag. `granted_permission_sets` and `granted_permission_sets_available`
 stay for existing policies, and their content now comes from the permit, not from the token
 exchange. `example:delegation-lookup.resolver.body-path`
+
+`granted_capabilities` arrives as the permit has it. Alice's grant for the Workspace Assistant
+holds `google-calendar-view` and `google-calendar-edit`. The policy input has one entry with
+`id` and `canonical_id` for each of them, and `google-calendar-edit` is first. `example:delegation-lookup.capabilities.policy-input`
+[Gateway policy authorization](gateway-policy-authorization.md) shows a policy that decides with
+this member.
 
 The canonical IDs let one policy serve several deployments. This rule is a shortened extract of
 the policy that the scenarios use. It names no UUID:
@@ -364,13 +446,17 @@ A policy author who turns the resolver on can move a policy from `granted_permis
 
 ## Not yet on this page
 
-- Five more denial codes and further request failures (an expired subject token, malformed JSON,
+- Three more denial codes and further request failures (an expired subject token, malformed JSON,
   wrong member types) have tests. The page shows only the cases above.
 - A narrowed grant does not narrow a provider token that Alice has not renewed, and two
   simultaneous requests with different permits can end with one `503`. Scenarios cover both
   cases; the page leaves them out.
 - ExtProc adds a `WWW-Authenticate` challenge to a denial on a request with a body, and both
   sides write audit records and telemetry. Scenarios cover them; the page leaves them out.
+- A permit without `granted_capabilities`, or with an empty, unsorted, or repeated list, is not
+  a valid permit for ExtProc. Unit tests in `internal/extproc/grantcontext/client_test.go` prove
+  that ExtProc rejects such a permit and does not keep it. No test shows the answer that the
+  gateway then gets.
 - No scenario records the evaluation exchange itself or runs ExtProc against a PDP identifier
   with a path prefix. The page shows illustrations and unit-test claims for them.
 
@@ -378,10 +464,14 @@ A policy author who turns the resolver on can move a policy from `granted_permis
 
 The behavior on this page was decided in `specs/054-authzen-delegation-pip/spec.md`,
 `adrs/048-authzen-delegation-pip.md`, and `adrs/20261125-155107-compose-local-oauth-issuer.md`.
-The `granted_capabilities` member comes from `adrs/20261127-190555-capability-model.md`.
+The `granted_capabilities` member and the denials for a capability that is no longer offered
+come from `specs/20261127-140720-capability-model/spec.md` and
+`adrs/20261127-190555-capability-model.md`.
 The contract is `api/enduser/openapi.yaml`. The settings are in `docs/configuration.md` and
 `examples/config/extproc-grant-context.yaml`. The scenarios are in
-`tests/e2e/authzen_delegation_*_test.go`, `tests/e2e/grant_context_journey_test.go`, and
-`tests/e2e/extproc/grant_context_startup_test.go`, with the policy
-`tests/e2e/fixtures/policies/grant_context_canonical.rego`. The unit tests are in
+`tests/e2e/authzen_delegation_*_test.go`, `tests/e2e/grant_context_journey_test.go`,
+`tests/e2e/capability_policy_journey_test.go`, and
+`tests/e2e/extproc/grant_context_startup_test.go`, with the policies
+`tests/e2e/fixtures/policies/grant_context_canonical.rego` and
+`tests/e2e/fixtures/policies/capability_input_capture.rego`. The unit tests are in
 `internal/adapters/http/enduser/`, `internal/extproc/config/`, and `internal/extproc/grantcontext/`.

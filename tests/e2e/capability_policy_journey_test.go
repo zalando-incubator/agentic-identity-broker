@@ -133,13 +133,13 @@ func expectedCapabilities(refs ...map[string]string) map[string]string {
 }
 
 // expectPolicyDenied asserts that ExtProc answered the tool call itself, so it never reached
-// the MCP target server.
+// the MCP target server. It records facts: every scenario that calls it carries an example.
 func expectPolicyDenied(headersResp, bodyResp *extprocv3.ProcessingResponse) {
 	Expect(bodyResp).NotTo(BeNil())
 	Expect(bodyResp).NotTo(extprochelpers.BeForwardedRequestBody())
 	status, body := immediateJSON(bodyResp)
-	Expect(status).To(Equal(uint32(http.StatusForbidden)))
-	Expect(body["error"]).To(Equal("access_denied"))
+	Expect(fact("policy_denied_status", status)).To(Equal(uint32(http.StatusForbidden)))
+	Expect(fact("policy_denied_error", body["error"])).To(Equal("access_denied"))
 }
 
 // exchange performs the RFC 8693 exchange that a gateway would send for the Google resource.
@@ -183,7 +183,7 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 		})
 
 		// Spec: US3.1 — specs/20261127-140720-capability-model/spec.md (User Story 3, Scenario US3.1)
-		It("passes granted capability references to policy and forwards a mapped tool", func() {
+		It("passes granted capability references to policy and forwards a mapped tool", example("delegation-lookup.capabilities.policy-input"), example("gateway-policy-authorization.capabilities.mapped-tool"), func() {
 			sample := j.gateway(sampleCapabilityPolicy, true)
 			Expect(forwarded(j.callTool(sample, "calendar_create_event", nil))).To(BeTrue(), "the sample policy forwards a tool mapped to a held capability")
 
@@ -196,7 +196,7 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 		})
 
 		// Spec: US3.2 — specs/20261127-140720-capability-model/spec.md (User Story 3, Scenario US3.2)
-		It("denies a tool mapped to a capability the grant does not hold before it reaches the MCP target", func() {
+		It("denies a tool mapped to a capability the grant does not hold before it reaches the MCP target", example("gateway-policy-authorization.capabilities.unheld-capability"), func() {
 			sample := j.gateway(sampleCapabilityPolicy, true)
 			headersResp, bodyResp := j.callTool(sample, "drive_share_file", nil)
 			expectPolicyDenied(headersResp, bodyResp)
@@ -210,18 +210,19 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 		})
 
 		// Spec: US3.3 — specs/20261127-140720-capability-model/spec.md (User Story 3, Scenario US3.3)
-		It("lists a capability included by two granted sets exactly once", func() {
+		It("lists a capability included by two granted sets exactly once", example("delegation-lookup.capabilities.listed-once"), func() {
 			expected := []map[string]string{
 				j.capabilityRef(j.calendar, fixtures.CapabilityGoogleCalendarView),
 				j.capabilityRef(j.drive, fixtures.CapabilityGoogleDriveView),
 			}
 			permit := permitContext(j.evaluate())
-			raw, err := json.Marshal(permit["granted_capabilities"])
+			raw, err := json.Marshal(expected)
 			Expect(err).NotTo(HaveOccurred())
-			want, err := json.Marshal(expected)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(raw).To(MatchJSON(want), "one entry per capability, sorted by canonical_id, without the granting set")
-			Expect(permit["permission_sets"]).To(HaveLen(2))
+			var want any
+			Expect(json.Unmarshal(raw, &want)).To(Succeed())
+			Expect(fact("granted_capabilities", permit["granted_capabilities"])).To(Equal(want),
+				"one entry per capability, sorted by canonical_id, without the granting set")
+			Expect(fact("permission_sets", permit["permission_sets"])).To(HaveLen(2))
 
 			capture := j.gateway("fixtures/policies/capability_input_capture.rego", true)
 			Expect(forwarded(j.callTool(capture, "drive_read_file", expectedCapabilities(expected...)))).To(BeTrue())
@@ -246,7 +247,7 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 		})
 
 		// Spec: US3.4 — specs/20261127-140720-capability-model/spec.md (User Story 3, Scenario US3.4)
-		It("fails closed with the consent error URI when a granted capability leaves its set", func() {
+		It("fails closed with the consent error URI when a granted capability leaves its set", example("delegation-lookup.capabilities.left-set"), example("token-exchange.grant.capability-left-set"), func() {
 			status, body := j.exchange()
 			Expect(status).To(Equal(http.StatusForbidden))
 			Expect(body["error"]).To(Equal("access_denied"))
@@ -255,8 +256,8 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 
 			By("denying the delegation permit with the missing permission set detail")
 			permit := j.evaluate()
-			Expect(permit.StatusCode).To(Equal(http.StatusOK))
-			Expect(permit.Body).To(Equal(map[string]any{
+			Expect(fact("denial_status", permit.StatusCode)).To(Equal(http.StatusOK))
+			Expect(fact("denial", permit.Body)).To(Equal(map[string]any{
 				"decision": false,
 				"context": map[string]any{
 					"reason_admin": map[string]any{"code": "grant_permission_set_missing"},
@@ -267,7 +268,7 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 			By("denying the tool call in ExtProc before policy")
 			headersResp, bodyResp := j.callTool(j.gateway(sampleCapabilityPolicy, true), "calendar_list_events", nil)
 			Expect(bodyResp).To(BeNil())
-			expectGrantContextDenied(headersResp, j.consentURL())
+			expectGrantContextDeniedExample(headersResp, j.consentURL())
 		})
 	})
 
@@ -326,7 +327,7 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 		})
 
 		// Spec: US1.7 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.7)
-		It("redirects the next authorization to consent, where Slack is required, and keeps token exchange working", func() {
+		It("redirects the next authorization to consent, where Slack is required, and keeps token exchange working", example("consent-and-delegation.reconsent.capability-made-mandatory"), func() {
 			googleID, slackID := j.google.ID.String(), j.slack.ID.String()
 			resp := j.adminRequest(http.MethodPut, "/api/permission-sets/"+setID, fixtures.PermissionSetBody{
 				CanonicalID: "team-tools", Name: "Team tools", Description: "Calendar and chat",
@@ -374,7 +375,7 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 		})
 
 		// Spec: US3.4 — specs/20261127-140720-capability-model/spec.md (User Story 3, Scenario US3.4, agent entry variant)
-		It("fails closed with the consent error URI when the agent no longer declares a granted capability", func() {
+		It("fails closed with the consent error URI when the agent no longer declares a granted capability", example("delegation-lookup.capabilities.agent-undeclared"), example("token-exchange.grant.capability-undeclared"), func() {
 			status, body := j.exchange()
 			Expect(status).To(Equal(http.StatusForbidden))
 			Expect(body["error"]).To(Equal("access_denied"))
@@ -383,8 +384,8 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 
 			By("denying the delegation permit with the undeclared permission set detail")
 			permit := j.evaluate()
-			Expect(permit.StatusCode).To(Equal(http.StatusOK))
-			Expect(permit.Body).To(Equal(map[string]any{
+			Expect(fact("denial_status", permit.StatusCode)).To(Equal(http.StatusOK))
+			Expect(fact("denial", permit.Body)).To(Equal(map[string]any{
 				"decision": false,
 				"context": map[string]any{
 					"reason_admin": map[string]any{"code": "grant_permission_set_undeclared"},
@@ -395,7 +396,7 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 			By("denying the tool call in ExtProc before policy")
 			headersResp, bodyResp := j.callTool(j.gateway(sampleCapabilityPolicy, true), "calendar_list_events", nil)
 			Expect(bodyResp).To(BeNil())
-			expectGrantContextDenied(headersResp, j.consentURL())
+			expectGrantContextDeniedExample(headersResp, j.consentURL())
 		})
 	})
 
@@ -409,7 +410,7 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 		})
 
 		// Spec: US3.5 — specs/20261127-140720-capability-model/spec.md (User Story 3, Scenario US3.5)
-		It("keeps decisions of a policy that reads only granted_permission_sets", func() {
+		It("keeps decisions of a policy that reads only granted_permission_sets", example("token-exchange.exchange.permission-sets-policy"), example("gateway-policy-authorization.capabilities.permission-sets-policy"), func() {
 			googleID := j.google.ID.String()
 			status, exchange := j.exchange()
 			Expect(status).To(Equal(http.StatusOK))
@@ -439,7 +440,7 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 		})
 
 		// Spec: US3.6 — specs/20261127-140720-capability-model/spec.md (User Story 3, Scenario US3.6)
-		It("omits granted_capabilities when grant-context mode is disabled", func() {
+		It("omits granted_capabilities when grant-context mode is disabled", example("token-exchange.exchange.no-capability-member"), example("gateway-policy-authorization.capabilities.resolver-off"), func() {
 			capture := j.gateway("fixtures/policies/capability_input_capture.rego", false)
 			Expect(forwarded(j.callTool(capture, "calendar_create_event", expectedCapabilities()))).To(BeTrue(),
 				"the policy input has no granted_capabilities member")

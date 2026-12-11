@@ -88,6 +88,34 @@ The broker returns `agent_id` as the agent's UUID in its
 subject token carries
 [the same UUID in upper case](assert:token-exchange.exchange.identity "jwt(request.body.subject_token).azp == response.body.agent_id.upperAscii() && jwt(request.body.subject_token).azp != response.body.agent_id"). `example:token-exchange.exchange.identity`
 
+### The response does not name capabilities
+
+A grant holds capabilities, but the success response has no member for them.
+`granted_permission_sets` is the only member that describes the grant, and it keeps its form: a
+permission set, and the services that its granted capabilities need.
+
+A second cast shows this. Alice (`alice@example.com`) uses the agent *Workspace Assistant* with
+the service *Google*, which has the canonical ID `google` and the protected resource
+`https://mcp.example.com/google`. The agent declares the permission sets `google-calendar` and
+`google-drive-reader`, and Alice granted only `google-calendar`. The response to an exchange for
+the Google resource names
+[1](assert:token-exchange.exchange.permission-sets-policy "response.body.granted_permission_sets.size() where request.path == '/oauth2/token'")
+permission set with
+[1](assert:token-exchange.exchange.permission-sets-policy "response.body.granted_permission_sets.all(k, response.body.granted_permission_sets[k].size() == 1) ? 1 : 0 where request.path == '/oauth2/token'")
+service.
+
+A gateway policy that reads only `granted_permission_sets` therefore keeps its decisions. Such a
+policy allows a tool that needs Google in `google-calendar`. It denies a tool that needs Google
+in `google-drive-reader` with
+[`403`](assert:token-exchange.exchange.permission-sets-policy "facts.policy_denied_status") and
+[`access_denied`](assert:token-exchange.exchange.permission-sets-policy "facts.policy_denied_error"). `example:token-exchange.exchange.permission-sets-policy`
+
+In a scenario where Alice granted `google-calendar` to the same agent, the success response has
+[no `granted_capabilities` member](assert:token-exchange.exchange.no-capability-member "!('granted_capabilities' in response.body) where request.path == '/oauth2/token'")
+and no other member that names capabilities. `example:token-exchange.exchange.no-capability-member`
+A gateway that needs the capabilities asks for them with a
+[delegation lookup](delegation-lookup.md).
+
 ## The resource selects the service
 
 The gateway does not name a service. It names the resource, and the broker finds the service that
@@ -249,6 +277,54 @@ The answer is the same in two more situations:
 - Alice has a grant for this agent, but it does not include GitHub. The broker decides this before
   it reads the stored tokens: it sends no request to GitHub, even when the stored access token has
   expired. `example:token-exchange.grant.excludes-service`
+
+### A grant with a capability that is no longer offered
+
+A grant stores the capabilities that the user consented to. An administrator can change a
+permission set or an agent after that. The grant can then hold a capability that its permission
+set, or the agent's entry for that set, does not have. The broker does not continue with the
+capabilities that are still correct. It gives no token until the user consents again.
+
+Alice granted the Workspace Assistant the permission set `google-calendar` with its two
+capabilities, `google-calendar-view` and `google-calendar-edit`, and an exchange for the Google
+resource
+[succeeded](assert:token-exchange.grant.capability-left-set "response.status == 200 where request.path == '/oauth2/token' && !last").
+An administrator then removes `google-calendar-edit` from the permission set. The next exchange
+gets the answer for a missing grant: `example:token-exchange.grant.capability-left-set`
+
+```http example="token-exchange.grant.capability-left-set"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
+&subject_token=…
+&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=…
+&resource=https%3A%2F%2Fmcp.example.com%2Fgoogle
+
+HTTP/1.1 403 Forbidden
+
+{
+  "error": "access_denied",
+  "error_description": "User authorization is insufficient. Please re-consent.",
+  "error_uri": "http://127.0.0.1:…/agents/550e8400-e29b-41d4-a716-446655440000",
+  "scope": "http://127.0.0.1:…/sessions/google"
+}
+```
+
+The broker of this scenario listens on a port that changes with each run. Google has the
+canonical ID `google`, so the Virtual Service Scope ends with it.
+
+The answer is the same when the agent changes and the permission set does not. The agent's entry
+for `google-calendar` lists the two capabilities, and Alice granted them. An administrator then
+changes the entry so that it lists only `google-calendar-view`. The exchange
+[succeeded](assert:token-exchange.grant.capability-undeclared "response.status == 200 where request.path == '/oauth2/token' && !last")
+before the change. After the change it gets
+[`403`](assert:token-exchange.grant.capability-undeclared "response.status where last") with
+[`access_denied`](assert:token-exchange.grant.capability-undeclared "response.body.error where last")
+and the agent's consent page as
+[`error_uri`](assert:token-exchange.grant.capability-undeclared "response.body.error_uri.endsWith('/agents/' + jwt(request.body.subject_token).azp) where last"). `example:token-exchange.grant.capability-undeclared`
 
 ### The scopes that the exchange needs
 
@@ -421,7 +497,7 @@ For a failed exchange they also name the reason. When the grant does not include
 | [`400`](assert:token-exchange.resource.unknown "response.status") [`invalid_target`](assert:token-exchange.resource.unknown "response.body.error") | No service registered the resource | An administrator |
 | [`401`](assert:token-exchange.gateway.invalid-assertion "response.status") [`invalid_client`](assert:token-exchange.gateway.invalid-assertion "response.body.error") | The gateway did not prove its identity | The gateway operator |
 | [`400`](assert:token-exchange.subject.invalid "response.status") [`invalid_grant`](assert:token-exchange.subject.invalid "response.body.error") [without `error_uri`](assert:token-exchange.subject.invalid "!('error_uri' in response.body)") | The subject token is not acceptable | The agent gets a new token |
-| [`403`](assert:token-exchange.grant.missing "response.status") [`access_denied`](assert:token-exchange.grant.missing "response.body.error") [with `error_uri`](assert:token-exchange.grant.missing "'error_uri' in response.body") | The grant is missing, expired, or does not cover the service | The user opens the link and consents |
+| [`403`](assert:token-exchange.grant.missing "response.status") [`access_denied`](assert:token-exchange.grant.missing "response.body.error") [with `error_uri`](assert:token-exchange.grant.missing "'error_uri' in response.body") | The grant is missing, expired, does not cover the service, or holds a capability that is no longer offered | The user opens the link and consents |
 | [`400`](assert:token-exchange.session.missing "response.status") [`invalid_grant`](assert:token-exchange.session.missing "response.body.error") [with `error_uri`](assert:token-exchange.session.missing "'error_uri' in response.body") | The session is missing or cannot be refreshed | The user opens the link and signs in at the provider |
 | [`500`](assert:token-exchange.refresh.provider-client-rejected "response.status") [`server_error`](assert:token-exchange.refresh.provider-client-rejected "response.body.error") | The broker or its registration at the provider is at fault | An administrator |
 
@@ -447,10 +523,14 @@ The behavior on this page was decided in `specs/013-token-exchange/spec.md`,
 `specs/021-multi-agent-clientid/spec.md`, `specs/026-extproc-approval-sync/spec.md`,
 `specs/029-proactive-token-refresh/spec.md`, `specs/032-aggregated-jwks/spec.md`,
 `specs/055-incremental-service-authorization/spec.md`,
+`specs/20261127-140720-capability-model/spec.md`,
 `adrs/044-service-specific-session-recovery-url.md`,
-`adrs/20261106-141214-service-session-recovery-return.md`, and
-`adrs/20261106-141214-virtual-service-scopes.md`. The contract is `api/enduser/openapi.yaml`.
+`adrs/20261106-141214-service-session-recovery-return.md`,
+`adrs/20261106-141214-virtual-service-scopes.md`, and
+`adrs/20261127-190555-capability-model.md`. The contract is `api/enduser/openapi.yaml`.
 The scenarios are in `tests/e2e/token_exchange_test.go`, `tests/e2e/grant_diagnostics_test.go`,
 `tests/e2e/session_reliability_test.go`, `tests/e2e/proactive_token_refresh_test.go`,
-`tests/e2e/local_token_exchange_e2e_test.go`, and `tests/e2e/hybrid_token_exchange_e2e_test.go`.
+`tests/e2e/local_token_exchange_e2e_test.go`, `tests/e2e/hybrid_token_exchange_e2e_test.go`, and
+`tests/e2e/capability_policy_journey_test.go`, with the policy
+`tests/e2e/fixtures/policies/granted_permission_sets_only.rego`.
 The unit tests are in `internal/domain/tokenexchange/`.

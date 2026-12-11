@@ -257,7 +257,7 @@ HTTP/1.1 201 Created
 
 The UserGrant holds the principal, the agent, and the chosen permission sets. For each set the
 broker stores the capabilities whose providers Alice included; the API shows them as providers.
-It holds no tokens. The grant has
+"From included providers to stored capabilities" below gives the rule. It holds no tokens. The grant has
 [no `valid_until` member](assert:consent-and-delegation.grant.record "!('valid_until' in response.body.data)") here, because Alice set no
 end date. When she sets one, the request carries it as `valid_until`, and so does the grant in
 the answer. `example:consent-and-delegation.grant.end-date` An end date in the past is refused with
@@ -293,6 +293,115 @@ active UserSession fails the check, and the error names that provider. `example:
 The answer is
 [`400`](assert:consent-and-delegation.grant.unconnected-provider-refused "facts.status") Bad Request with the error
 [`unconnected services`](assert:consent-and-delegation.grant.unconnected-provider-refused "facts.error"). `example:consent-and-delegation.grant.unconnected-provider-refused`
+
+### From included providers to stored capabilities
+
+Alice chooses permission sets and providers. The administrator built each permission set from
+capabilities, and a capability names the providers that it needs; see the page "Permission
+sets". The consent API does not show capabilities to Alice. The broker works them out from her
+choice.
+
+The examples in this section and the related one under "When consent is asked again" come from
+other scenarios. There Alice is `alice@example.com`, the agent is "Workspace Assistant", and
+the providers are "Google" and "Slack". Alice has connected both.
+
+The permission set "Google Calendar" has two capabilities, "View events" and "Create and edit
+events". Both need only Google. For the Workspace Assistant, the administrator made "View events"
+mandatory and "Create and edit events" optional. The agent's own requirement for Google is
+optional. The consent answer still shows Google as
+[`mandatory`](assert:consent-and-delegation.capabilities.required-provider "response.body.data.permission_sets[0].permission_set.service_scopes[0].requirement_type where request.method == 'GET'") inside the permission set, because a capability that is mandatory for the
+agent needs it: `example:consent-and-delegation.capabilities.required-provider`
+
+```http example="consent-and-delegation.capabilities.required-provider"
+GET /api/consent/agents/550e8400-e29b-41d4-a716-446655440000 HTTP/1.1
+X-Remote-User: alice@example.com
+
+HTTP/1.1 200 OK
+
+{
+  "data": {
+    "permission_sets": [
+      {
+        "permission_set": {
+          "id": "770e8400-e29b-41d4-a716-446655440001",
+          "name": "Google Calendar",
+          "description": "Work with your calendar",
+          "service_scopes": [
+            {"service_id": "880e8400-e29b-41d4-a716-446655440010", "requirement_type": "mandatory"}
+          ]
+        },
+        "requirement_type": "mandatory"
+      }
+    ],
+    "service_requirements": [
+      {"service_id": "880e8400-e29b-41d4-a716-446655440010", "requirement_type": "optional"}
+    ],
+    "…": "…"
+  }
+}
+```
+
+Alice approves with Google included:
+
+```http example="consent-and-delegation.capabilities.required-provider"
+POST /api/consent/agents/550e8400-e29b-41d4-a716-446655440000/grants HTTP/1.1
+X-Remote-User: alice@example.com
+Content-Type: application/json
+
+{
+  "granted_permission_sets": {
+    "770e8400-e29b-41d4-a716-446655440001": ["880e8400-e29b-41d4-a716-446655440010"]
+  }
+}
+
+HTTP/1.1 201 Created
+
+{
+  "data": {
+    "id": "990e8400-e29b-41d4-a716-446655440020",
+    "principal": "alice@example.com",
+    "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+    "granted_permission_sets": {
+      "770e8400-e29b-41d4-a716-446655440001": ["880e8400-e29b-41d4-a716-446655440010"]
+    },
+    "created_at": "2026-10-30T09:00:00Z",
+    "updated_at": "2026-10-30T09:00:00Z"
+  }
+}
+```
+
+The broker stores every capability of the set whose providers are all included. Here the grant
+holds both capabilities. Alice cannot include Google for "View events" and leave out "Create and
+edit events": the optional capability is granted together with the provider that the mandatory
+one needs. `example:consent-and-delegation.capabilities.required-provider`
+
+A provider that Alice includes must give the agent at least one capability. In the next example,
+the optional permission set "Team chat" has one capability, "Post to channel", which needs
+Google and Slack. Alice includes only Slack. Slack alone completes no capability, so the broker
+answers
+[`400`](assert:consent-and-delegation.capabilities.provider-without-capability "response.status where !last && request.path.endsWith('/grants')") Bad Request and stores no grant: `example:consent-and-delegation.capabilities.provider-without-capability`
+
+```http example="consent-and-delegation.capabilities.provider-without-capability"
+POST /api/consent/agents/550e8400-e29b-41d4-a716-446655440000/grants HTTP/1.1
+X-Remote-User: alice@example.com
+Content-Type: application/json
+
+{
+  "granted_permission_sets": {
+    "770e8400-e29b-41d4-a716-446655440001": ["880e8400-e29b-41d4-a716-446655440011"]
+  }
+}
+
+HTTP/1.1 400 Bad Request
+
+{
+  "error": "invalid service inclusion",
+  "message": "invalid service inclusion: permission set 770e8400-e29b-41d4-a716-446655440001: an included service yields no capability"
+}
+```
+
+When she includes Google and Slack, the answer is
+[`201`](assert:consent-and-delegation.capabilities.provider-without-capability "response.status where last") Created, and the grant holds "Post to channel". `example:consent-and-delegation.capabilities.provider-without-capability`
 
 ## Back to the agent
 
@@ -428,6 +537,16 @@ next authorization request.
   that provider belongs to an optional permission set, because Alice included it. `example:consent-and-delegation.reconsent.missing-provider-session`
   She can reconnect the provider, or she can save the grant without it. After that, the request
   goes through. `example:consent-and-delegation.reconsent.deselect-provider`
+- **An administrator made a capability mandatory.** Alice included only Google for the
+  mandatory permission set "Team tools", so her grant holds "View events" and not "Post to
+  channel", which needs Slack. Both were optional. Then the administrator changes the permission
+  set and makes "Post to channel" mandatory. The next authorization request no longer continues.
+  It goes to the
+  [consent screen of the agent](assert:consent-and-delegation.reconsent.capability-made-mandatory "response.headers.location.split('?')[0].endsWith('/agents/' + request.query.client_id) where request.path == '/oauth2/authorize' && response.headers.location.contains('session_token=')"), and the consent answer shows Slack as
+  [`mandatory`](assert:consent-and-delegation.reconsent.capability-made-mandatory "response.body.data.permission_sets[0].permission_set.service_scopes[1].requirement_type where request.method == 'GET' && request.path.startsWith('/api/consent/agents/')"). The grant itself is not changed. Until Alice consents again, a token exchange
+  for Google still succeeds with
+  [`200`](assert:consent-and-delegation.reconsent.capability-made-mandatory "response.status where request.path == '/oauth2/token'") OK, with what the grant holds. When she approves with Slack included, the grant holds
+  both capabilities. `example:consent-and-delegation.reconsent.capability-made-mandatory`
 - **The request asks for a provider that the grant does not include, or that is not usable.**
   The next section describes this case.
 
@@ -545,7 +664,10 @@ The behavior on this page was decided in `specs/006-domain-model-apis/spec.md`,
 `specs/019-permission-sets/spec.md`, `specs/022-revoke-agent-consent/spec.md`,
 `specs/031-unified-session-token/spec.md`, and, for parts of it, `specs/009-oauth2-auth-server/spec.md`,
 and `specs/028-cimd-support/spec.md`. Asking for one more service and the token on the return URL
-were decided in `specs/055-incremental-service-authorization/spec.md`. The decisions are in
+were decided in `specs/055-incremental-service-authorization/spec.md`. What a grant stores for
+each permission set, and consent after a capability became mandatory, were decided in
+`specs/20261127-140720-capability-model/spec.md` and `adrs/20261127-190555-capability-model.md`.
+The other decisions are in
 `adrs/016-authorization-session-anti-spoofing.md`, `adrs/035-root-mounted-spa.md`,
 `adrs/20261106-141214-virtual-service-scopes.md` with
 `adrs/20261107-143056-virtual-service-scopes-revision-1.md` and
@@ -557,8 +679,9 @@ The API scenarios are in `tests/e2e/unified_session_token_test.go`,
 `tests/e2e/session_token_consumption_test.go`, `tests/e2e/permission_sets_test.go`,
 `tests/e2e/revoke_grant_test.go`, `tests/e2e/cimd_consent_test.go`,
 `tests/e2e/oauth2_authorize_test.go`, `tests/e2e/incremental_authorization_test.go`,
-`tests/e2e/incremental_authorization_proxy_test.go`, and
-`tests/e2e/incremental_authorization_docs_test.go`. The browser scenarios are in
+`tests/e2e/incremental_authorization_proxy_test.go`,
+`tests/e2e/incremental_authorization_docs_test.go`, `tests/e2e/capability_consent_test.go`, and
+`tests/e2e/capability_policy_journey_test.go`. The browser scenarios are in
 `tests/e2e/frontend/consent_flow_test.go`, `tests/e2e/frontend/permission_sets_frontend_test.go`,
 `tests/e2e/frontend/revoke_grant_flow_test.go`, `tests/e2e/frontend/cimd_consent_test.go`, and
 `tests/e2e/frontend/incremental_authorization_test.go`.
