@@ -435,3 +435,21 @@ US1 alone is not releasable. The migration replaces the old model, so US2 must s
 - [X] T146 [US1] Require consent again in `CheckConsent` when a granted set lacks a capability that is now mandatory for the agent (FR-023), with unit tests and the US1.7 E2E journey in `tests/e2e/capability_policy_journey_test.go`
 - [X] T147 Document FR-023 and FR-024 in ADR `20261127-190555-capability-model`, `internal/ports/AGENTS.md` and `docs/guides/manage-agents-and-services.md`
 - [X] T148 [US2] Return the included services from `consent.Service.GrantConsent`, derived from the capability definitions it validated the grant against, and render them in `CreateGrant` without a lookup after the write, so a lookup failure cannot answer `500` for a stored grant (FR-015)
+
+## Phase 8: Capability group and capability metadata (issue #730, User Story 4)
+
+- [X] T149 Write ADR `20261211-142229-capability-object-metadata` (Accepted), extending `20261127-130441-object-labels-annotations` and partly superseding `20261127-190555-capability-model` Decision § 9; add it to `ARCHITECTURE.md` § 10 and the `AGENTS.md` ADR index
+- [X] T150 Add User Story 4 (US4.1–US4.3), Journey 4, FR-025–FR-028, API-005, DB-006 and SC-005 to `spec.md`, and the 4.1.0 section to `contracts/admin-api.md` and migration `058` to `data-model.md`
+- [X] T151 Bump `api/admin/openapi.yaml` to `4.1.0`: `metadata` on `CapabilityGroupRequest`, `CapabilityGroupResponse` and `CapabilityRequest`, the write and validation rules, and the 512 KiB body limit (API-005)
+- [X] T152 [P] [US4] Add `ObjectMetadata` to `storage.CapabilityGroup` and `storage.Capability` with `Validate` in the entity validators, with unit tests in `internal/domain/storage/capability_test.go` (FR-025)
+- [X] T153 [P] [US4] Add migration `058_capability_metadata` with PostgreSQL integration tests for up, down, up; the object checks; and `NOWAIT` contention on each table in `tests/integration/migrations/capability_metadata_migration_test.go` (DB-006)
+- [X] T154 [US4] Read and write both columns in `internal/adapters/storage/postgres/capability_repository.go`, with round-trip, replacement and undecodable-column tests (DB-006)
+- [X] T155 [US4] Decode the group's and each capability's `metadata` in `capability_groups_handler.go`, render it in responses, and keep the shared 512 KiB body limit, with handler tests in `capability_groups_metadata_test.go` (FR-026, FR-027)
+- [X] T156 [US4] Add `tests/e2e/capability_metadata_test.go` for US4.1–US4.3 and apply migration `058` in the legacy-broker journeys of `tests/e2e/agent_external_id_upsert_test.go`
+- [X] T157 Document capability metadata in `docs/guides/manage-agents-and-services.md` and the Object Metadata glossary entries of `ARCHITECTURE.md` and `AGENTS.md`
+
+## Phase 9: Symmetry with the other metadata APIs
+
+- [X] T158 Keep the shared 512 KiB body limit for capability-group writes instead of a separate 2 MiB limit, in the handler, its tests, ADR `20261211-142229-capability-object-metadata`, the spec, the contract, `api/admin/openapi.yaml` and the guide
+- [X] T159 Add a `with_metadata` request example to capability group `POST` in `api/admin/openapi.yaml`, as the other resources have
+- [X] T160 Add capability groups to the cross-resource metadata scenarios (US2.1, US2.2, US2.4, US2.5 of `specs/20261127-093439-object-labels-annotations/spec.md`) in `tests/e2e/object_metadata_test.go`, and an audit and telemetry leak scenario, US4.4, in `tests/e2e/capability_metadata_test.go`
