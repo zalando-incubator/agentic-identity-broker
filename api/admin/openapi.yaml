@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 4.1.0
+  version: 4.2.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -12,11 +12,11 @@ info:
     - **Third-Party OAuth2 Services**: External OAuth2 providers (GitHub, Google, Databricks, etc.)
     - **System Health**: Monitoring and health check endpoints
 
-    ### Consent Granularity (Admin API 4.1.0)
+    ### Consent Granularity (Admin API 4.2.0)
 
-    Admin API 4.1.0 is additive. Agents gain `consent_granularity`, `services` or
+    Admin API 4.2.0 is additive. Agents gain `consent_granularity`, `services` or
     `capabilities`, which selects the consent screen users see for the agent. It is optional on
-    agent writes and required on agent responses. A 4.0.0 client that never sends it keeps
+    agent writes and required on agent responses. A 4.1.0 client that never sends it keeps
     working, and its agents get the derived value.
 
     - **Derived when omitted**: on `POST /api/agents`, `PUT /api/agents/{agent-id}` and the
@@ -29,7 +29,7 @@ info:
       approve again on the per-service screen can receive capabilities they withheld on the
       capability screen.
 
-    Upgrading the broker runs migration `059`, which sets every existing agent with the same
+    Upgrading the broker runs migration `060`, which sets every existing agent with the same
     derivation rule.
 
     ### Stored Client Secret Retention (Admin API 3.2.0)

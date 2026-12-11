@@ -1,46 +1,31 @@
-# Contract: Migration `059_agent_consent_granularity`
+# Contract: Migration `059_user_grant_intent`
 
-**Files**: `migrations/059_agent_consent_granularity.{up,down}.sql` | **Spec**: DB-002, FR-014 | **Research**: R16
+**Files**: `migrations/059_user_grant_intent.{up,down}.sql` | **Spec**: DB-001, FR-004, FR-011 | **Research**: R1, R3, R4
 
 Both directions run in one transaction (Principle IX). Neither carries `-- migrate:no-transaction`. Every query lists explicit columns.
 
 ## Up
 
+1. **No data rewrite.** Existing `user_grants.granted_permission_sets` elements stay explicit. The new `intent` member (`full` or `read_only`) appears only when a user approves a set at Full or Read-only after the upgrade.
+2. **Drop the view** `user_grant_included_services(grant_id, permission_set_id, service_id)`:
+
 ```sql
-ALTER TABLE agents ADD COLUMN consent_granularity TEXT;
-
-UPDATE agents
-SET consent_granularity = CASE
-    WHEN EXISTS (SELECT 1
-                 FROM jsonb_array_elements(COALESCE(permission_sets, '[]'::jsonb)) AS entry
-                 WHERE jsonb_typeof(entry -> 'capabilities') = 'array'
-                   AND jsonb_array_length(entry -> 'capabilities') > 0)
-    THEN 'capabilities'
-    ELSE 'services'
-END;
-
-ALTER TABLE agents
-    ALTER COLUMN consent_granularity SET NOT NULL,
-    ADD CONSTRAINT agents_consent_granularity_check
-        CHECK (consent_granularity IN ('services', 'capabilities'));
+DROP VIEW user_grant_included_services;
 ```
 
-The `CASE` is the SQL form of `agents.DeriveConsentGranularity`. The column has no database default, because every write from the broker supplies a value.
+Resolving intent entries in SQL would make the view a second implementation of `servicescope.ResolveGrant` (research R3). Its three readers move instead: `CountAgentsByPrincipalAndServiceID` and `ListByPrincipalAndServiceID` are replaced by `UserGrantRepository.ListIncludingExpiredByPrincipal` and resolution in the OAuth2 session service, and the service-deletion guard in `postgres/thirdparty_provider.go` checks `capability_service_scopes` for the service.
 
 ## Down
 
-```sql
-ALTER TABLE agents DROP COLUMN consent_granularity;
-```
+1. **Guard**: if any `user_grants.granted_permission_sets` element has an `intent`, `RAISE EXCEPTION 'migration 059 down refused: % grant entr(y/ies) hold an intent; revoke those grants or have users approve again before downgrading'` with the count only, never principals.
+2. **Restore** the `057` view exactly.
 
-No guard is needed. The granularity changes no grant, so dropping it loses only the screen choice, and the capability-model screen of `057` is the per-service one.
-
-## Integration tests (`tests/integration/migrations/agent_consent_granularity_migration_test.go`)
+## Integration tests (`tests/integration/migrations/grant_intent_migration_test.go`)
 
 | Test | Steps and assertions |
 |---|---|
-| `TestMigration059DerivesExistingAgents` | Up to `058`, seed an agent without capability lists, one with a list in one entry, one with no permission sets, and one with an empty `capabilities` array written directly, then up to `059`. The values are `services`, `capabilities`, `services` and `services`, and they equal `agents.DeriveConsentGranularity` for each (Go/SQL parity) |
-| `TestMigration059RejectsUnknownValues` | After up, an `UPDATE` to `'other'` or `NULL` fails |
-| `TestMigration059DownUpRoundTrip` | Down to `058` drops the column with the rows intact. Up again derives the same values |
+| `TestMigration059DropsTheViewAndKeepsGrants` | Up to `057`, seed explicit and intent grants, up to `059`. Grants are byte-identical, and the view no longer exists |
+| `TestMigration059DownRefusesIntents` | With intent entries, down from `059` fails, the version stays `059`, and schema and data are unchanged |
+| `TestMigration059DownUpRoundTrip` | Without intent entries, up to `059` drops the view, down to `057` restores its `057` definition and rows, and up again drops it |
 
-The PostgreSQL agent repository tests round-trip both values through `Create`, `Update` and every read path.
+The PostgreSQL repository tests cover `ListIncludingExpiredByPrincipal`, and the provider repository tests cover the capability-reference guard. `internal/domain/oauth2session/dependent_agents_test.go` covers dependent agents of explicit, Full intent and expired grants.

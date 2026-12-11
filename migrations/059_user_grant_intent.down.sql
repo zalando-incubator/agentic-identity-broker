@@ -7,7 +7,7 @@ BEGIN
     CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
     WHERE entry ->> 'intent' IS NOT NULL;
     IF intent_entries > 0 THEN
-        RAISE EXCEPTION 'migration 058 down refused: % grant entr(y/ies) hold an intent; revoke those grants or have users approve again before downgrading', intent_entries;
+        RAISE EXCEPTION 'migration 059 down refused: % grant entr(y/ies) hold an intent; revoke those grants or have users approve again before downgrading', intent_entries;
     END IF;
 END
 $$;

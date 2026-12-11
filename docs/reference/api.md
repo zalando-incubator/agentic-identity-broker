@@ -149,7 +149,7 @@ Each admin endpoint requires `X-Remote-User`. The proxy enforces administrator p
 | PUT | `/api/agents/{agent-id}` | Update an agent. |
 | DELETE | `/api/agents/{agent-id}` | Delete an agent (irreversible). |
 
-Since Admin API 4.1.0, every agent response carries `consent_granularity`, `services` or
+Since Admin API 4.2.0, every agent response carries `consent_granularity`, `services` or
 `capabilities`, which selects the consent screen users see. Agent writes accept it optionally.
 When a create or replace omits it, the broker derives `capabilities` if any `permission_sets`
 entry lists `capabilities`, and `services` otherwise. `null` and other values return

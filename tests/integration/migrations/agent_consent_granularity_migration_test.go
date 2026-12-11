@@ -13,7 +13,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
 
-// consentGranularitySeed (migration 058 schema) holds an agent without capability lists, one
+// consentGranularitySeed (migration 059 schema) holds an agent without capability lists, one
 // with a list in one entry, one without permission sets, and one whose capabilities array was
 // written empty directly.
 const consentGranularitySeed = `
@@ -28,13 +28,13 @@ const consentGranularitySeed = `
 
 const consentGranularities = `SELECT id::text, consent_granularity FROM agents ORDER BY id`
 
-func TestMigration059DerivesExistingAgents(t *testing.T) {
+func TestMigration060DerivesExistingAgents(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
-	require.NoError(t, f.Up(t, 58))
+	require.NoError(t, f.Up(t, 59))
 	require.NoError(t, f.ExecuteSQL(t, consentGranularitySeed))
 
-	require.NoError(t, f.Up(t, 59))
+	require.NoError(t, f.Up(t, 60))
 
 	rows := queryRows(t, f, consentGranularities)
 	assert.Equal(t, [][]string{
@@ -50,12 +50,12 @@ func TestMigration059DerivesExistingAgents(t *testing.T) {
 	}
 }
 
-func TestMigration059RejectsUnknownValues(t *testing.T) {
+func TestMigration060RejectsUnknownValues(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
-	require.NoError(t, f.Up(t, 58))
-	require.NoError(t, f.ExecuteSQL(t, consentGranularitySeed))
 	require.NoError(t, f.Up(t, 59))
+	require.NoError(t, f.ExecuteSQL(t, consentGranularitySeed))
+	require.NoError(t, f.Up(t, 60))
 
 	err := f.ExecuteSQL(t, `UPDATE agents SET consent_granularity = 'other' WHERE id = '59000000-0000-0000-0000-000000000001'`)
 	require.Error(t, err)
@@ -66,17 +66,17 @@ func TestMigration059RejectsUnknownValues(t *testing.T) {
 	assert.Contains(t, err.Error(), "consent_granularity")
 }
 
-func TestMigration059DownUpRoundTrip(t *testing.T) {
+func TestMigration060DownUpRoundTrip(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
-	require.NoError(t, f.Up(t, 58))
-	require.NoError(t, f.ExecuteSQL(t, consentGranularitySeed))
 	require.NoError(t, f.Up(t, 59))
+	require.NoError(t, f.ExecuteSQL(t, consentGranularitySeed))
+	require.NoError(t, f.Up(t, 60))
 	derived := queryRows(t, f, consentGranularities)
 	agentsBefore, err := f.QuerySQL(t, `SELECT jsonb_agg(jsonb_build_object('id', id, 'sets', permission_sets) ORDER BY id)::text FROM agents`)
 	require.NoError(t, err)
 
-	require.NoError(t, f.Down(t, 58))
+	require.NoError(t, f.Down(t, 59))
 
 	exists, err := f.ColumnExists(t, "agents", "consent_granularity")
 	require.NoError(t, err)
@@ -85,6 +85,6 @@ func TestMigration059DownUpRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, agentsBefore, agentsAfter)
 
-	require.NoError(t, f.Up(t, 59))
+	require.NoError(t, f.Up(t, 60))
 	assert.Equal(t, derived, queryRows(t, f, consentGranularities))
 }

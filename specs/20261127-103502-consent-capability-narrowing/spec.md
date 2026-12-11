@@ -600,7 +600,7 @@ Content-Type: application/json
 
 ### Journey 5 — An operator creates agents in both consent granularitys (User Story 6, Scenarios US6.1–US6.3)
 
-**Step 1 — 2026-11-28 12:00:00: the operator creates Docs Helper without a capability list or `consent_granularity` (US6.2)**. The Admin API 4.1.0 derives the granularity. Response abbreviated:
+**Step 1 — 2026-11-28 12:00:00: the operator creates Docs Helper without a capability list or `consent_granularity` (US6.2)**. The Admin API 4.2.0 derives the granularity. Response abbreviated:
 
 ```http
 POST /api/agents HTTP/1.1
@@ -697,7 +697,7 @@ stateDiagram-v2
 ### API Requirements
 
 - **API-001**: The end-user API (`api/enduser/openapi.yaml`) grant request and response MUST carry each set's capability selection (FR-008, FR-009). Agent detail MUST carry the data in FR-010. The grant response and the agent detail together MUST let the delegation detail show granted and withheld capabilities; no separate delegation-detail endpoint is added.
-- **API-002**: The token-exchange response and the permit are unchanged from Feature 1. The permit carries the resolved capabilities of a Full intent entry and does not expose the marker. The Admin API moves from 4.0.0 to 4.1.0 only to add the optional agent member `consent_granularity` (FR-014), and the end-user agent detail exposes the same member (FR-016).
+- **API-002**: The token-exchange response and the permit are unchanged from Feature 1. The permit carries the resolved capabilities of a Full intent entry and does not expose the marker. The Admin API moves from 4.0.0 to 4.2.0 only to add the optional agent member `consent_granularity` (FR-014), and the end-user agent detail exposes the same member (FR-016).
 - **API-003**: All API changes MUST follow the Zalando RESTful API Guidelines and receive stakeholder approval before implementation (Constitution IV, X).
 
 ### Database Requirements

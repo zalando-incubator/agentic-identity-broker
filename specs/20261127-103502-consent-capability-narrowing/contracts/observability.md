@@ -4,7 +4,7 @@
 
 ## Spans and metrics
 
-None added, changed or renamed. Migrations `058` and `059` add no repository method, so no storage span is added. `just telemetry-doc` still runs after the Go changes, because the reference page lists files that start spans, and the regenerated `docs/reference/telemetry.md` is committed if it changes.
+None added, changed or renamed. Migrations `059` and `060` add no repository method, so no storage span is added. `just telemetry-doc` still runs after the Go changes, because the reference page lists files that start spans, and the regenerated `docs/reference/telemetry.md` is committed if it changes.
 
 ## Audit log events
 

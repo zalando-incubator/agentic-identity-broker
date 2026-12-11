@@ -1262,12 +1262,12 @@ Capability model (migrations `055`–`057`, [20261127-190555-capability-model](a
 - `agents.permission_sets[]` JSONB elements may carry `capabilities[]` (`{capability_id, requirement_type}`). `user_grants.granted_permission_sets[]` elements carry `granted_capability_ids[]` in place of `included_service_ids`.
 - The `user_grant_included_services` view derives each grant entry's included services from its granted capabilities. It is the only SQL form of that rule and stores nothing. It has no `DISTINCT`, so PostgreSQL can apply a reader's principal filter inside it; readers deduplicate the rows themselves.
 
-Capability selection (migrations `058` and `059`, [20261205-134251-consent-capability-selection](adrs/20261205-134251-consent-capability-selection.md)):
+Capability selection (migrations `059` and `060`, [20261205-134251-consent-capability-selection](adrs/20261205-134251-consent-capability-selection.md)):
 
 - `user_grants.granted_permission_sets[]` elements hold either `granted_capability_ids[]` or an `intent`, `"full"` (Full Intent) or `"read_only"` (Read-only Intent), never both. Existing elements are not rewritten and stay explicit.
-- `058_user_grant_intent` drops `user_grant_included_services`. Derived included services have one implementation, `servicescope.ResolveGrant`: the dependent agents of a session are resolved in the OAuth2 session service from the user's grants, and service deletion refuses a service any capability is scoped to.
-- `058` down refuses with a count-only error while any element holds an intent. Operators revoke those grants, or have their users approve again, before downgrading. Otherwise it restores the `057` view.
-- `059_agent_consent_granularity` adds the required column `agents.consent_granularity` (`CHECK` `services` or `capabilities`, no default) and backfills it with the derivation rule: `capabilities` when any `agents.permission_sets[]` element lists capabilities, `services` otherwise. Down drops the column.
+- `059_user_grant_intent` drops `user_grant_included_services`. Derived included services have one implementation, `servicescope.ResolveGrant`: the dependent agents of a session are resolved in the OAuth2 session service from the user's grants, and service deletion refuses a service any capability is scoped to.
+- `059` down refuses with a count-only error while any element holds an intent. Operators revoke those grants, or have their users approve again, before downgrading. Otherwise it restores the `057` view.
+- `060_agent_consent_granularity` adds the required column `agents.consent_granularity` (`CHECK` `services` or `capabilities`, no default) and backfills it with the derivation rule: `capabilities` when any `agents.permission_sets[]` element lists capabilities, `services` otherwise. Down drops the column.
 
 Capability aggregate invariants:
 
@@ -1369,10 +1369,10 @@ full, a capability's rejection message starts with `capabilities[<index>]: `, an
 capability-group body keeps the 512 KiB limit of the other metadata writes. Capability metadata
 has no runtime effect and never appears in permission-set entries or the End-User API. Migration `058` adds the columns
 ([20261211-142229-capability-object-metadata](adrs/20261211-142229-capability-object-metadata.md)).
-**Admin API 4.1.0 (issue #580)** is additive. Agents gain `consent_granularity` (`services` or
+**Admin API 4.2.0 (issue #580)** is additive. Agents gain `consent_granularity` (`services` or
 `capabilities`), optional on writes and required on responses. An omitted value is derived again on
 every create, replace and external-ID reconcile; `null` and unknown values return
-`400 validation failed`. Migration `059` backfills existing agents with the same rule
+`400 validation failed`. Migration `060` backfills existing agents with the same rule
 ([20261205-134251-consent-capability-selection](adrs/20261205-134251-consent-capability-selection.md)).
 
 ## 6. Deployment & Infrastructure
@@ -1496,7 +1496,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261202-083036-service-put-keeps-stored-client-secret.md](adrs/20261202-083036-service-put-keeps-stored-client-secret.md) | Accepted | Admin API `3.2.0` keeps an eligible stored client secret on PUT when the client ID, issuer, and resolved token endpoint stay the same. Partly supersedes `036-public-client-token-endpoint-auth` and `041-oauth2-client-secret-file-overrides` |
 | [20261204-153127-agent-label-token-claims.md](adrs/20261204-153127-agent-label-token-claims.md) | Accepted | Agent labels in local token-claims CEL, including impersonation targets; current-request snapshot, unchanged Admin write controls and value-free audits; partially supersedes `20261127-130441-object-labels-annotations` |
 | [20261127-190555-capability-model.md](adrs/20261127-190555-capability-model.md) | Accepted, partly superseded | "Capability groups carry none" (Decision § 9) superseded by [20261211-142229-capability-object-metadata.md](adrs/20261211-142229-capability-object-metadata.md). Capability groups and capabilities composing permission sets, agent-entry tightening, explicit granted capability IDs, fail-closed exchange, required permit and OPA member `granted_capabilities` (partly supersedes `048-authzen-delegation-pip` §§ 4–5), migration `055`, Admin API `4.0.0`, End-User API `2.3.0`, gateway-only enforcement controls |
-| [20261205-134251-consent-capability-selection.md](adrs/20261205-134251-consent-capability-selection.md) | Accepted | Capability selection on the consent screen; Full Intent resolved at read time with operator-attributed widening; fail-closed missing mandatory capability; per-agent Consent Granularity; `/delegations/:agentId`; migrations `058` and `059`; End-User API `2.4.0`, Admin API `4.1.0`. Extends `20261127-190555-capability-model` and supersedes its § 4 marker sketch and "until #580" limit |
+| [20261205-134251-consent-capability-selection.md](adrs/20261205-134251-consent-capability-selection.md) | Accepted | Capability selection on the consent screen; Full Intent resolved at read time with operator-attributed widening; fail-closed missing mandatory capability; per-agent Consent Granularity; `/delegations/:agentId`; migrations `059` and `060`; End-User API `2.4.0`, Admin API `4.2.0`. Extends `20261127-190555-capability-model` and supersedes its § 4 marker sketch and "until #580" limit |
 | [20261118-125900-domain-events-as-typed-log-records.md](adrs/20261118-125900-domain-events-as-typed-log-records.md) | Accepted | Typed audit log records; policy-rendered post-commit ledger projection; append and retention only |
 | [20261202-115313-domain-event-references.md](adrs/20261202-115313-domain-event-references.md) | Accepted | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records` |
 | [20261208-173703-agent-label-opa-impersonation.md](adrs/20261208-173703-agent-label-opa-impersonation.md) | Accepted | Current target Agent labels in OPA impersonation input; annotations and authorization CEL unchanged. Partly supersedes `20261204-153127-agent-label-token-claims`, `20261127-130441-object-labels-annotations`, and `20261121-061324-opa-impersonation-authorization` |
