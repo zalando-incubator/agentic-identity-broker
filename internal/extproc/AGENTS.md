@@ -115,7 +115,7 @@ Some agentgateway scenarios use Docker and `Ordered` to share the expensive cont
 | `ParseMCPMessage(value)` | Validates one decoded JSON-RPC 2.0 message → `*MCPMessage` |
 | `BuildOPAInputHeadersOnly(protocol, headers, targetServerName)` | Constructs the separate header-only policy input |
 | `BuildOPAInputHeadersOnlyWithContext(..., ContextInput)` | Header-only input with a supplied (enabled delegation) context |
-| `AgentContext`, `ResourceContext`, `GrantContext`, `PermissionSetContext`, `ServiceContext` | Enabled-mode `input.context` members `agent`, `resource`, `grant`, `permission_sets`; `principal` is a string. All `omitempty`; nested `canonical_id`/`valid_until` omitted when unset; scope and service arrays always arrays |
+| `AgentContext`, `ResourceContext`, `GrantContext`, `PermissionSetContext`, `ServiceContext`, `CapabilityContext` | Enabled-mode `input.context` members `agent`, `resource`, `grant`, `permission_sets`, `granted_capabilities`; `principal` is a string. All `omitempty`; nested `canonical_id`/`valid_until` omitted when unset, except `CapabilityContext.canonical_id`, which is always set; scope and service arrays always arrays |
 
 ### `internal/extproc/server`
 
@@ -234,7 +234,8 @@ Header-only:   → PermitResolver.Resolve → denial 403 / error 503
                → now < Deadline? else 503 → OPA → allow: Exchange
 ```
 
-- Map the permit through the pure `contextInputFromGrantContext` into `principal`, `agent`, `resource`, `grant`, `permission_sets`, permit-derived `granted_permission_sets`, and `granted_permission_sets_available: true`.
+- Map the permit through the pure `contextInputFromGrantContext` into `principal`, `agent`, `resource`, `grant`, `permission_sets`, `granted_capabilities`, permit-derived `granted_permission_sets`, and `granted_permission_sets_available: true`. Only this function sets `granted_capabilities`; disabled-mode input never carries it and stays byte-identical (`adrs/20261127-190555-capability-model.md`).
+- Treat the permit member `granted_capabilities` as required. `parsePermitContext` rejects a permit whose list is absent, null or empty, or whose entries are null, lack a non-empty `id` or `canonical_id`, repeat either, or are not sorted bytewise by `canonical_id`. Rejection uses the malformed-permit path: terminal 503, no cache entry. Unknown members inside an entry are dropped. The member changes neither the permit cache key nor `ExchangeResultBinding`. Upgrade the broker before ExtProc.
 - Use `input.context.permission_sets` as canonical for new enabled policies, and `input.context.resource.scopes` for the effective ceiling. Both compatibility field names remain supported, with permit-derived values in enabled mode; no OPA removal or deprecation is authorized. Issue #441 tracks future separately approved, versioned removal, availability replacement and migration (ADR 048 §5).
 - Leave `agent_session_id` unchanged. The approval gate uses exchange response identity under ADR 036 in both modes. Enabled mode requires exchange principal/agent UUID to match the permit; mismatch or absence returns terminal API-7 503 before approval or forwarding, without an identity-repair retry.
 - After body-path precedence and before buffering/mutation, call `ExchangeBound` with the observed exchange result. Header-only passes no observed result and uses the evaluated permit after allow.

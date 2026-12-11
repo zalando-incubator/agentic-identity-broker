@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
@@ -14,22 +15,24 @@ type SnapshotReader interface {
 }
 
 // Evaluator evaluates requested services against a grant selection, loading the agent's
-// declared and selected permission sets once and one session snapshot per service.
+// declared and selected permission sets and their capability definitions once and one session
+// snapshot per service.
 type Evaluator struct {
 	permissionSets PermissionSetLookup
+	capabilities   capability.Resolver
 	sessions       SnapshotReader
 }
 
 // NewEvaluator creates an Evaluator.
-func NewEvaluator(permissionSets PermissionSetLookup, sessions SnapshotReader) *Evaluator {
-	if permissionSets == nil || sessions == nil {
+func NewEvaluator(permissionSets PermissionSetLookup, capabilities capability.Resolver, sessions SnapshotReader) *Evaluator {
+	if permissionSets == nil || capabilities == nil || sessions == nil {
 		panic("servicescope.NewEvaluator: dependencies must not be nil")
 	}
-	return &Evaluator{permissionSets: permissionSets, sessions: sessions}
+	return &Evaluator{permissionSets: permissionSets, capabilities: capabilities, sessions: sessions}
 }
 
 // Evaluate returns one outcome per requested service, in request order. Only a permission-set
-// repository failure is an error; session failures are usability outcomes.
+// or capability lookup failure is an error; session failures are usability outcomes.
 func (e *Evaluator) Evaluate(ctx context.Context, principal id.Principal, agent *storage.Agent, selection []storage.GrantedPermissionSetEntry, serviceIDs []id.ServiceID) ([]Outcome, error) {
 	ids := make([]id.PermissionSetID, 0, len(agent.PermissionSets)+len(selection))
 	seen := map[id.PermissionSetID]bool{}
@@ -46,8 +49,10 @@ func (e *Evaluator) Evaluate(ctx context.Context, principal id.Principal, agent 
 		}
 	}
 	sets := map[id.PermissionSetID]*storage.PermissionSet{}
+	var resolved []*storage.PermissionSet
 	if len(ids) > 0 {
-		resolved, err := e.permissionSets.GetByIDs(ctx, ids)
+		var err error
+		resolved, err = e.permissionSets.GetByIDs(ctx, ids)
 		if err != nil {
 			return nil, fmt.Errorf("resolve permission sets: %w", err)
 		}
@@ -55,9 +60,13 @@ func (e *Evaluator) Evaluate(ctx context.Context, principal id.Principal, agent 
 			sets[set.ID] = set
 		}
 	}
+	defs, err := capability.Resolve(ctx, e.capabilities, capability.ReferencedIDs(resolved, selection))
+	if err != nil {
+		return nil, err
+	}
 	outcomes := make([]Outcome, len(serviceIDs))
 	for i, serviceID := range serviceIDs {
-		outcomes[i] = Evaluate(agent, selection, sets, serviceID, e.sessions.ServiceSessionSnapshot(ctx, principal, serviceID))
+		outcomes[i] = Evaluate(agent, selection, sets, defs, serviceID, e.sessions.ServiceSessionSnapshot(ctx, principal, serviceID))
 	}
 	return outcomes, nil
 }

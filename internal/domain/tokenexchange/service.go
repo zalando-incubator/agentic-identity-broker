@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
@@ -37,6 +38,7 @@ import (
 // Thread-safe: All methods are safe for concurrent use. The service maintains
 // no mutable state, only dependency references.
 type TokenExchangeService struct {
+	capabilities capability.Resolver
 	// jwtValidator validates JWT signatures and claims
 	jwtValidator *JWTValidator
 
@@ -139,6 +141,13 @@ func ValidateAuthorizationType(cfg ports.AuthorizationConfig) error {
 	}
 }
 
+// WithCapabilities sets the capability resolver that grant resolution uses. Grant coverage
+// fails closed without it.
+func (s *TokenExchangeService) WithCapabilities(capabilities capability.Resolver) *TokenExchangeService {
+	s.capabilities = capabilities
+	return s
+}
+
 // GrantResolver returns the resolver for exchange steps 2–9a over this service's
 // dependencies. It is stateless, so access evaluation and exchange resolve identically.
 func (s *TokenExchangeService) GrantResolver() *GrantResolver {
@@ -152,6 +161,7 @@ func (s *TokenExchangeService) GrantResolver() *GrantResolver {
 		providerService:      s.providerService,
 		consentService:       s.consentService,
 		permissionSetService: s.permissionSetService,
+		capabilities:         s.capabilities,
 		agentRepository:      s.agentRepository,
 		consentBaseURL:       consentBaseURL,
 		serviceScope:         s.oauth2SessionService.ServiceScope,
@@ -319,8 +329,9 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	if len(grant.GrantedPermissionSets) > 0 {
 		psMap := make(map[string][]string, len(grant.GrantedPermissionSets))
 		for _, entry := range grant.GrantedPermissionSets {
-			svcIDs := make([]string, len(entry.IncludedServiceIDs))
-			for i, svcID := range entry.IncludedServiceIDs {
+			included := capability.IncludedServices(entry.GrantedCapabilityIDs, resolved.Capabilities)
+			svcIDs := make([]string, len(included))
+			for i, svcID := range included {
 				svcIDs[i] = svcID.String()
 			}
 			psMap[entry.PermissionSetID.String()] = svcIDs

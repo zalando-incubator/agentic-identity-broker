@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -31,14 +30,12 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
 	e2ebootstrap "github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	testbootstrap "github.com/agentic-identity-broker/agentic-identity-broker/tests/integration/bootstrap"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 func TestConcurrentLocalModeBootstrapUsesSingleSigningKeyAcrossReplicas(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
-	}
-	if !containerRuntimeAvailable() {
-		t.Skip("Skipping test: No container runtime available")
 	}
 
 	connStr, cleanupDatabase := setupMigratedPostgresDatabase(t)
@@ -123,9 +120,6 @@ func TestConcurrentLocalModeBootstrapUsesSingleSigningKeyAcrossReplicas(t *testi
 func TestLocalModeBootstrapIsolatedToTokenSigningDomain(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
-	}
-	if !containerRuntimeAvailable() {
-		t.Skip("Skipping test: No container runtime available")
 	}
 
 	connStr, cleanupDatabase := setupMigratedPostgresDatabase(t)
@@ -212,10 +206,6 @@ func TestPostgresCIMDBootstrapRequiresPersistedCIMDService(t *testing.T) {
 type buildResult struct {
 	app *app.App
 	err error
-}
-
-func containerRuntimeAvailable() bool {
-	return exec.Command("docker", "ps").Run() == nil
 }
 
 func setupMigratedPostgresDatabase(t *testing.T) (string, func()) {
@@ -370,17 +360,20 @@ func createLocalIntegrationAgent(t *testing.T, store *storageadapter.Adapter) *d
 		UpdatedAt: time.Now().UTC(),
 	}
 	require.NoError(t, store.Services().Create(ctx, service))
+	catalog := capabilitytest.New()
+	capabilities := catalog.Entries(permissionSetID, capabilitytest.ServiceScope{
+		ServiceID:       serviceID,
+		Scopes:          []string{"read"},
+		RequirementType: domstorage.RequirementTypeOptional,
+	})
+	require.NoError(t, catalog.Seed(ctx, store.CapabilityGroups()))
 	require.NoError(t, store.PermissionSets().Create(ctx, &domstorage.PermissionSet{
-		ID:          permissionSetID,
-		Name:        "HA test permission set",
-		Description: "Permission set for signing-key bootstrap",
-		ServiceScopes: []domstorage.ServiceScope{{
-			ServiceID:       serviceID,
-			Scopes:          []string{"read"},
-			RequirementType: domstorage.RequirementTypeOptional,
-		}},
-		CreatedAt: time.Now().UTC(),
-		UpdatedAt: time.Now().UTC(),
+		ID:           permissionSetID,
+		Name:         "HA test permission set",
+		Description:  "Permission set for signing-key bootstrap",
+		Capabilities: capabilities,
+		CreatedAt:    time.Now().UTC(),
+		UpdatedAt:    time.Now().UTC(),
 	}))
 
 	agent := newLocalIntegrationAgent()

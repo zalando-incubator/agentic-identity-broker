@@ -452,7 +452,7 @@ var _ = Describe("Session Metrics", func() {
 		})
 	})
 
-	Context("with PostgreSQL storage", Label("docker"), func() {
+	Context("with PostgreSQL storage", func() {
 		var (
 			postgres *bootstrap.PostgresFixture
 			db       *sql.DB
@@ -467,7 +467,6 @@ var _ = Describe("Session Metrics", func() {
 		}
 
 		BeforeEach(func() {
-			Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "PostgreSQL E2E scenarios need Docker")
 			var err error
 			postgres, err = bootstrap.NewPostgresFixture(ctx)
 			Expect(err).NotTo(HaveOccurred())

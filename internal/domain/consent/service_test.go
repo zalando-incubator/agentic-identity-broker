@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -20,7 +22,30 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
+
+// testCapabilities holds every fixture's capabilities in the shape the upgrade migrations produce: one
+// capability per (permission set, service) pair. Pair IDs are random per test, so tests share it.
+var testCapabilities = capabilitytest.New()
+
+// newTestService builds a consent service that resolves capabilities from testCapabilities.
+func newTestService(
+	agentRepo ports.AgentRepository,
+	providerService *thirdparty.ThirdpartyOAuth2ProviderService,
+	grantRepo ports.UserGrantRepository,
+	sessionRepo ports.UserSessionRepository,
+	refreshRepo ports.RefreshTokenSessionRepository,
+	psService PermissionSetQuerier,
+	logger *slog.Logger,
+) *Service {
+	return NewService(agentRepo, providerService, grantRepo, sessionRepo, refreshRepo, psService, logger).WithCapabilities(testCapabilities)
+}
+
+// grantedServiceIDs returns the services the entry's granted capabilities need.
+func grantedServiceIDs(entry storage.GrantedPermissionSetEntry) []id.ServiceID {
+	return capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions())
+}
 
 // testEncryption is a non-identity test double for EncryptionPort used in domain-layer
 // unit tests. It applies an invertible XOR transformation (key byte 0x55) so that
@@ -309,7 +334,7 @@ func (m *mockPermissionSetService) GetByIDs(ctx context.Context, ids []id.Permis
 	return result, nil
 }
 
-func (m *mockPermissionSetService) Update(ctx context.Context, ps *storage.PermissionSet) error {
+func (m *mockPermissionSetService) Update(ctx context.Context, ps *storage.PermissionSet, _ []storage.AgentReference) error {
 	if m.err != nil {
 		return m.err
 	}
@@ -640,7 +665,7 @@ func (m *mockGrantRepo) CountAgentsByPrincipalAndServiceID(ctx context.Context, 
 			continue
 		}
 		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range entry.IncludedServiceIDs {
+			for _, svcID := range grantedServiceIDs(entry) {
 				if svcID == serviceID {
 					uniqueAgents[grant.AgentID] = true
 				}
@@ -660,7 +685,7 @@ func (m *mockGrantRepo) ListByPrincipalAndServiceID(ctx context.Context, princip
 			continue
 		}
 		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range entry.IncludedServiceIDs {
+			for _, svcID := range grantedServiceIDs(entry) {
 				if svcID == serviceID {
 					uniqueAgents[grant.AgentID] = true
 				}
@@ -694,6 +719,22 @@ func (m *mockGrantRepo) CountGrantsReferencingPermissionSet(_ context.Context, p
 	for _, grant := range m.grants {
 		for _, entry := range grant.GrantedPermissionSets {
 			if entry.PermissionSetID == psID {
+				count++
+				break
+			}
+		}
+	}
+	return count, nil
+}
+
+func (m *mockGrantRepo) CountActiveGrantsReferencingCapability(_ context.Context, capabilityID id.CapabilityID) (int, error) {
+	count := 0
+	for _, grant := range m.grants {
+		if !grant.IsActive() {
+			continue
+		}
+		for _, entry := range grant.GrantedPermissionSets {
+			if slices.Contains(entry.GrantedCapabilityIDs, capabilityID) {
 				count++
 				break
 			}
@@ -757,10 +798,10 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 			ID:          permissionSetID,
 			Name:        "Test Permission Set",
 			Description: "Covers the test services",
-			ServiceScopes: []storage.ServiceScope{
-				{ServiceID: githubID, Scopes: []string{"read:user", "repo"}, RequirementType: storage.RequirementTypeMandatory},
-				{ServiceID: googleID, Scopes: []string{"email"}, RequirementType: storage.RequirementTypeOptional},
-			},
+			Capabilities: testCapabilities.Entries(permissionSetID,
+				capabilitytest.ServiceScope{ServiceID: githubID, Scopes: []string{"read:user", "repo"}, RequirementType: storage.RequirementTypeMandatory},
+				capabilitytest.ServiceScope{ServiceID: googleID, Scopes: []string{"email"}, RequirementType: storage.RequirementTypeOptional},
+			),
 		},
 	}}
 
@@ -794,7 +835,7 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 
 	t.Run("agent not found", func(t *testing.T) {
 		t.Parallel()
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -810,7 +851,7 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 	t.Run("no service requirements returns empty slice", func(t *testing.T) {
 		t.Parallel()
 		agentNoReqs := &storage.Agent{ID: agentID, ClientID: ptr.To(id.ClientID("c")), DisplayName: "A", PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storage.RequirementTypeMandatory}}}
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agentNoReqs}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -827,7 +868,7 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 
 	t.Run("only active service sessions are connected", func(t *testing.T) {
 		t.Parallel()
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{githubID: github, googleID: google}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -852,7 +893,7 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 
 	t.Run("no session shows IsConnected false", func(t *testing.T) {
 		t.Parallel()
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{githubID: github, googleID: google}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -871,7 +912,7 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 
 	t.Run("missing service is skipped", func(t *testing.T) {
 		t.Parallel()
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{githubID: github}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -899,7 +940,7 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 				RequirementType: storage.RequirementTypeMandatory,
 			}},
 		}
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: singleReqAgent}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{githubID: github}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -918,7 +959,7 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 
 	t.Run("active session lookup error propagates", func(t *testing.T) {
 		t.Parallel()
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{githubID: github, googleID: google}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -957,7 +998,7 @@ func TestService_GetAgentConsentDetail_Errors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := NewService(&mockAgentRepo{agents: tt.agents}, nil, nil, nil, nil, nil, slog.Default())
+			svc := newTestService(&mockAgentRepo{agents: tt.agents}, nil, nil, nil, nil, nil, slog.Default())
 			detail, err := svc.GetAgentConsentDetail(context.Background(), agentID, id.Principal("user@example.com"))
 			require.ErrorIs(t, err, tt.want)
 			assert.Nil(t, detail)
@@ -1009,9 +1050,9 @@ func TestService_GrantConsent(t *testing.T) {
 					ID:          permissionSetID,
 					Name:        "Test PS",
 					Description: "A test permission set",
-					ServiceScopes: []storage.ServiceScope{
-						{ServiceID: includedServiceID, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional},
-					},
+					Capabilities: testCapabilities.Entries(permissionSetID,
+						capabilitytest.ServiceScope{ServiceID: includedServiceID, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional},
+					),
 				},
 			},
 		}
@@ -1023,7 +1064,7 @@ func TestService_GrantConsent(t *testing.T) {
 				EncryptedRefreshToken: []byte("refresh"),
 			},
 		}}
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{serviceID1: service1}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -1037,10 +1078,10 @@ func TestService_GrantConsent(t *testing.T) {
 			Principal:             id.Principal("user@example.com"),
 			AgentID:               agentID,
 			ValidUntil:            &future,
-			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{includedServiceID}}},
+			GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{includedServiceID}}},
 		}
 
-		grant, err := svc.GrantConsent(ctx, req)
+		grant, _, err := svc.GrantConsent(ctx, req)
 		require.NoError(t, err)
 		require.NotNil(t, grant)
 		assert.Equal(t, id.Principal("user@example.com"), grant.Principal)
@@ -1069,13 +1110,13 @@ func TestService_GrantConsent(t *testing.T) {
 			ID:          psID,
 			Name:        "Scope-less session",
 			Description: "Requires only a provider session",
-			ServiceScopes: []storage.ServiceScope{{
+			Capabilities: testCapabilities.Entries(psID, capabilitytest.ServiceScope{
 				ServiceID:       serviceID1,
 				RequirementType: storage.RequirementTypeMandatory,
-			}},
+			}),
 		}
 		newService := func(sessions map[id.SessionID]*storage.UserSession) *Service {
-			return NewService(
+			return newTestService(
 				&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: scopeLessAgent}},
 				newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{serviceID1: {ID: serviceID1, DisplayName: "Scope-less IdP"}}}),
 				&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -1088,17 +1129,17 @@ func TestService_GrantConsent(t *testing.T) {
 		req := &GrantRequest{
 			Principal: id.Principal("user@example.com"),
 			AgentID:   agentID,
-			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
+			GrantedPermissionSets: []ServiceInclusion{{
 				PermissionSetID:    psID,
 				IncludedServiceIDs: []id.ServiceID{serviceID1},
 			}},
 		}
 
-		grant, err := newService(map[id.SessionID]*storage.UserSession{}).GrantConsent(ctx, req)
+		grant, _, err := newService(map[id.SessionID]*storage.UserSession{}).GrantConsent(ctx, req)
 		require.ErrorIs(t, err, ErrUnconnectedServices)
 		assert.Nil(t, grant)
 
-		grant, err = newService(map[id.SessionID]*storage.UserSession{sessionID: {
+		grant, _, err = newService(map[id.SessionID]*storage.UserSession{sessionID: {
 			ID:                    sessionID,
 			Principal:             req.Principal,
 			ServiceID:             serviceID1,
@@ -1119,9 +1160,9 @@ func TestService_GrantConsent(t *testing.T) {
 			ID:          psID,
 			Name:        "Test PS",
 			Description: "A test permission set",
-			ServiceScopes: []storage.ServiceScope{
-				{ServiceID: validSvcID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
-			},
+			Capabilities: testCapabilities.Entries(psID,
+				capabilitytest.ServiceScope{ServiceID: validSvcID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
+			),
 		}
 		psRepo := &mockPermissionSetService{
 			permissionSets: map[id.PermissionSetID]*storage.PermissionSet{psID: ps},
@@ -1129,7 +1170,7 @@ func TestService_GrantConsent(t *testing.T) {
 		psService := permissionset.NewPermissionSetService(&mockPermissionSetRepository{psRepo}, &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}, slog.Default())
 		defer psService.Close()
 
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{serviceID1: service1}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -1142,17 +1183,17 @@ func TestService_GrantConsent(t *testing.T) {
 		req := &GrantRequest{
 			Principal:             id.Principal("user@example.com"),
 			AgentID:               agentID,
-			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{invalidSvcID}}},
+			GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{invalidSvcID}}},
 		}
 
-		grant, err := svc.GrantConsent(ctx, req)
+		grant, _, err := svc.GrantConsent(ctx, req)
 		require.ErrorIs(t, err, ErrInvalidScopes)
 		assert.Nil(t, grant)
 	})
 
 	t.Run("agent not found", func(t *testing.T) {
 		t.Parallel()
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -1165,10 +1206,10 @@ func TestService_GrantConsent(t *testing.T) {
 		req := &GrantRequest{
 			Principal:             id.Principal("user@example.com"),
 			AgentID:               id.NewAgentID(),
-			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+			GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
 		}
 
-		grant, err := svc.GrantConsent(ctx, req)
+		grant, _, err := svc.GrantConsent(ctx, req)
 		require.Error(t, err)
 		assert.Nil(t, grant)
 		assert.ErrorIs(t, err, ErrAgentNotFound)
@@ -1182,7 +1223,7 @@ func TestService_GrantConsent(t *testing.T) {
 			PermissionSetID: psID,
 			RequirementType: storage.RequirementTypeOptional,
 		}}
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agentWithLocalSet}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{serviceID1: service1}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -1190,10 +1231,10 @@ func TestService_GrantConsent(t *testing.T) {
 			&mockConsentRefreshRepo{},
 			&mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{
 				psID: {
-					ID:            psID,
-					Name:          "Test PS",
-					Description:   "A test permission set",
-					ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID1, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional}},
+					ID:           psID,
+					Name:         "Test PS",
+					Description:  "A test permission set",
+					Capabilities: testCapabilities.Entries(psID, capabilitytest.ServiceScope{ServiceID: serviceID1, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional}),
 				},
 			}},
 			slog.Default(),
@@ -1202,12 +1243,12 @@ func TestService_GrantConsent(t *testing.T) {
 		req := &GrantRequest{
 			Principal: id.Principal("user@example.com"),
 			AgentID:   agentID,
-			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
+			GrantedPermissionSets: []ServiceInclusion{
 				{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{}},
 			},
 		}
 
-		_, err := svc.GrantConsent(ctx, req)
+		_, _, err := svc.GrantConsent(ctx, req)
 		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrGrantValidation)
 	})
@@ -1220,26 +1261,23 @@ func TestService_GrantConsent(t *testing.T) {
 		validUntil := time.Now().Add(24 * time.Hour).UTC().Round(time.Second)
 
 		existingGrant := &storage.UserGrant{
-			ID:         existingGrantID,
-			Principal:  id.Principal("user@example.com"),
-			AgentID:    agentID,
-			ValidUntil: &validUntil,
-			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
-				PermissionSetID:    permissionSetID,
-				IncludedServiceIDs: []id.ServiceID{serviceID1},
-			}},
-			CreatedAt: createdAt,
-			UpdatedAt: updatedAt,
+			ID:                    existingGrantID,
+			Principal:             id.Principal("user@example.com"),
+			AgentID:               agentID,
+			ValidUntil:            &validUntil,
+			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(permissionSetID, serviceID1)},
+			CreatedAt:             createdAt,
+			UpdatedAt:             updatedAt,
 		}
 
 		grantRepo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{existingGrantID: existingGrant}}
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{serviceID1: service1}}),
 			grantRepo,
 			&mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{id.NewSessionID(): {ID: id.NewSessionID(), Principal: id.Principal("user@example.com"), ServiceID: serviceID1, EncryptedRefreshToken: []byte("refresh")}}},
 			&mockConsentRefreshRepo{},
-			&mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{permissionSetID: {ID: permissionSetID, Name: "Test Permission Set", Description: "Covers the existing grant", ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID1, RequirementType: storage.RequirementTypeOptional}}}}},
+			&mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{permissionSetID: {ID: permissionSetID, Name: "Test Permission Set", Description: "Covers the existing grant", Capabilities: testCapabilities.Entries(permissionSetID, capabilitytest.ServiceScope{ServiceID: serviceID1, RequirementType: storage.RequirementTypeOptional})}}},
 			slog.Default(),
 		)
 
@@ -1247,13 +1285,13 @@ func TestService_GrantConsent(t *testing.T) {
 			Principal:  id.Principal("user@example.com"),
 			AgentID:    agentID,
 			ValidUntil: &validUntil,
-			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
+			GrantedPermissionSets: []ServiceInclusion{{
 				PermissionSetID:    permissionSetID,
 				IncludedServiceIDs: []id.ServiceID{serviceID1},
 			}},
 		}
 
-		grant, err := svc.GrantConsent(ctx, req)
+		grant, _, err := svc.GrantConsent(ctx, req)
 		require.NoError(t, err)
 		require.NotNil(t, grant)
 		assert.Equal(t, existingGrantID, grant.ID)
@@ -1271,7 +1309,7 @@ func TestService_GrantConsent_RejectsMissingPermissionSets(t *testing.T) {
 	permissionSetID := id.NewPermissionSetID()
 	serviceID := id.NewServiceID()
 	grantRepo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}
-	svc := NewService(
+	svc := newTestService(
 		&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: {
 			ID: agentID,
 		}}},
@@ -1284,19 +1322,19 @@ func TestService_GrantConsent_RejectsMissingPermissionSets(t *testing.T) {
 				ID:          permissionSetID,
 				Name:        "Permissionless agent test set",
 				Description: "Allows the request to reach the agent guard",
-				ServiceScopes: []storage.ServiceScope{{
+				Capabilities: testCapabilities.Entries(permissionSetID, capabilitytest.ServiceScope{
 					ServiceID:       serviceID,
 					RequirementType: storage.RequirementTypeOptional,
-				}},
+				}),
 			},
 		}},
 		slog.Default(),
 	)
 
-	grant, err := svc.GrantConsent(context.Background(), &GrantRequest{
+	grant, _, err := svc.GrantConsent(context.Background(), &GrantRequest{
 		Principal: id.Principal("user@example.com"),
 		AgentID:   agentID,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
+		GrantedPermissionSets: []ServiceInclusion{{
 			PermissionSetID:    permissionSetID,
 			IncludedServiceIDs: []id.ServiceID{serviceID},
 		}},
@@ -1355,14 +1393,14 @@ func TestService_GrantConsent_TOCTOUPermissionSetDeleted(t *testing.T) {
 			req := &GrantRequest{
 				Principal: id.Principal("user@example.com"),
 				AgentID:   tc.agent.ID,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
+				GrantedPermissionSets: []ServiceInclusion{
 					{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}},
 				},
 			}
 
 			// toctouPermissionSetQuerier makes ValidateIDs pass but GetByIDs return empty,
 			// simulating a concurrent deletion between the two calls.
-			svc := NewService(
+			svc := newTestService(
 				&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{tc.agent.ID: tc.agent}},
 				newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 				&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -1373,7 +1411,7 @@ func TestService_GrantConsent_TOCTOUPermissionSetDeleted(t *testing.T) {
 			)
 			svc.psService = &toctouPermissionSetQuerier{psID: psID}
 
-			grant, err := svc.GrantConsent(ctx, req)
+			grant, _, err := svc.GrantConsent(ctx, req)
 			require.Error(t, err)
 			assert.Nil(t, grant)
 			assert.ErrorIs(t, err, ErrInvalidServiceInclusion)
@@ -1395,13 +1433,13 @@ func TestService_RevokeConsentForPrincipal(t *testing.T) {
 		ID:                    grantID,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 	}
 
 	t.Run("success: grant is deleted", func(t *testing.T) {
 		t.Parallel()
 		grantRepo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{grantID: existingGrant}}
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			grantRepo,
@@ -1418,7 +1456,7 @@ func TestService_RevokeConsentForPrincipal(t *testing.T) {
 
 	t.Run("grant not found: returns ErrGrantNotFound (not raw ErrNotFound)", func(t *testing.T) {
 		t.Parallel()
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -1436,7 +1474,7 @@ func TestService_RevokeConsentForPrincipal(t *testing.T) {
 	t.Run("cross-principal: different principal cannot revoke another's grant (SR-001)", func(t *testing.T) {
 		t.Parallel()
 		grantRepo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{grantID: existingGrant}}
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			grantRepo,
@@ -1467,13 +1505,13 @@ func TestService_RevokeConsent(t *testing.T) {
 		ID:                    grantID,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 	}
 
 	t.Run("success", func(t *testing.T) {
 		t.Parallel()
 		grantRepo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{grantID: existingGrant}}
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			grantRepo,
@@ -1490,7 +1528,7 @@ func TestService_RevokeConsent(t *testing.T) {
 
 	t.Run("grant not found - returns nil (idempotent wrapper)", func(t *testing.T) {
 		t.Parallel()
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -1522,7 +1560,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            &future,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 	}
 
 	expiredGrant := &storage.UserGrant{
@@ -1530,7 +1568,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            &past,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 	}
 
 	indefiniteGrant := &storage.UserGrant{
@@ -1538,7 +1576,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 	}
 
 	t.Run("filters expired grants", func(t *testing.T) {
@@ -1548,7 +1586,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 			grantID2: expiredGrant,
 			grantID3: indefiniteGrant,
 		}}
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			grantRepo,
@@ -1566,7 +1604,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 
 	t.Run("no grants - returns empty slice", func(t *testing.T) {
 		t.Parallel()
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -1635,7 +1673,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now,
 					UpdatedAt:             now,
 				},
@@ -1659,7 +1697,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now,
 					UpdatedAt:             now,
 				},
@@ -1682,7 +1720,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now,
 					UpdatedAt:             now,
 				},
@@ -1691,7 +1729,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent2ID,
 					ValidUntil:            &future,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now,
 					UpdatedAt:             now.Add(1 * time.Hour),
 				},
@@ -1768,7 +1806,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &past, // Expired
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now.Add(-48 * time.Hour),
 					UpdatedAt:             now.Add(-48 * time.Hour),
 				},
@@ -1786,7 +1824,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 					Principal:             id.Principal("other@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 					CreatedAt:             now,
 					UpdatedAt:             now,
 				},
@@ -1800,7 +1838,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			svc := NewService(
+			svc := newTestService(
 				&mockAgentRepo{agents: tt.agents},
 				newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 				&mockGrantRepo{grants: tt.grants},
@@ -1840,7 +1878,7 @@ func TestService_GetAgentDelegations_BatchesExistingAgents(t *testing.T) {
 		grantID := id.NewGrantID()
 		grants.grants[grantID] = &storage.UserGrant{ID: grantID, AgentID: agentID, Principal: principal, UpdatedAt: time.Now()}
 	}
-	svc := NewService(agents, newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}), grants, nil, &mockConsentRefreshRepo{}, nil, slog.Default())
+	svc := newTestService(agents, newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}), grants, nil, &mockConsentRefreshRepo{}, nil, slog.Default())
 	delegations, err := svc.GetAgentDelegations(ctx, principal)
 	require.NoError(t, err)
 	require.Len(t, delegations, 2)
@@ -1945,7 +1983,7 @@ func TestService_GetAgentConsentDetail_WithPermissionSets(t *testing.T) {
 			sessionID1: session1,
 		}}
 
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -1980,7 +2018,7 @@ func TestService_GetAgentConsentDetail_WithPermissionSets(t *testing.T) {
 			}},
 		}
 
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -2006,9 +2044,9 @@ func TestService_GetAgentConsentDetail_WithPermissionSets(t *testing.T) {
 			ID:          psID,
 			Name:        "GitHub Read",
 			Description: "Read GitHub repos",
-			ServiceScopes: []storage.ServiceScope{
-				{ServiceID: serviceID1, Scopes: []string{"repo:read"}, RequirementType: storage.RequirementTypeOptional},
-			},
+			Capabilities: testCapabilities.Entries(psID,
+				capabilitytest.ServiceScope{ServiceID: serviceID1, Scopes: []string{"repo:read"}, RequirementType: storage.RequirementTypeOptional},
+			),
 		}
 
 		psRepo := &mockPermissionSetService{
@@ -2026,7 +2064,7 @@ func TestService_GetAgentConsentDetail_WithPermissionSets(t *testing.T) {
 			},
 		}
 
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agentWithPS}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -2056,16 +2094,16 @@ func TestService_GetAgentConsentDetail_WithPermissionSets(t *testing.T) {
 			permissionSets: map[id.PermissionSetID]*storage.PermissionSet{
 				psID1: {
 					ID: psID1,
-					ServiceScopes: []storage.ServiceScope{
-						{ServiceID: serviceID1, Scopes: []string{"write", "read"}},
-						{ServiceID: serviceID2, Scopes: []string{"unrelated"}},
-					},
+					Capabilities: testCapabilities.Entries(psID1,
+						capabilitytest.ServiceScope{ServiceID: serviceID1, Scopes: []string{"write", "read"}},
+						capabilitytest.ServiceScope{ServiceID: serviceID2, Scopes: []string{"unrelated"}},
+					),
 				},
 				psID2: {
 					ID: psID2,
-					ServiceScopes: []storage.ServiceScope{
-						{ServiceID: serviceID1, Scopes: []string{"admin", "read"}},
-					},
+					Capabilities: testCapabilities.Entries(psID2,
+						capabilitytest.ServiceScope{ServiceID: serviceID1, Scopes: []string{"admin", "read"}},
+					),
 				},
 			},
 		}}, &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}, slog.Default())
@@ -2096,7 +2134,7 @@ func TestService_GetAgentConsentDetail_WithPermissionSets(t *testing.T) {
 				},
 			},
 		}})
-		svc := NewService(
+		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agentWithAllScopes}},
 			providerService,
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -2133,7 +2171,7 @@ func TestService_ValidateSubmission(t *testing.T) {
 		Description: "Test agent",
 	}
 
-	svc := NewService(
+	svc := newTestService(
 		&mockAgentRepo{},
 		nil,
 		&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
@@ -2146,7 +2184,7 @@ func TestService_ValidateSubmission(t *testing.T) {
 	t.Run("passes when all included services have active sessions", func(t *testing.T) {
 		t.Parallel()
 
-		grantedPS := []storage.GrantedPermissionSetEntry{
+		grantedPS := []ServiceInclusion{
 			{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID1, svcID2}},
 		}
 		activeSessionServiceIDs := []id.ServiceID{svcID1, svcID2, svcID3}
@@ -2158,7 +2196,7 @@ func TestService_ValidateSubmission(t *testing.T) {
 	t.Run("fails when included service lacks active session", func(t *testing.T) {
 		t.Parallel()
 
-		grantedPS := []storage.GrantedPermissionSetEntry{
+		grantedPS := []ServiceInclusion{
 			{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID1, svcID2}},
 		}
 		activeSessionServiceIDs := []id.ServiceID{svcID1} // svcID2 not connected
@@ -2180,7 +2218,7 @@ func TestService_ValidateSubmission(t *testing.T) {
 		t.Parallel()
 
 		psID2 := id.NewPermissionSetID()
-		grantedPS := []storage.GrantedPermissionSetEntry{
+		grantedPS := []ServiceInclusion{
 			{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID1}},
 			{PermissionSetID: psID2, IncludedServiceIDs: []id.ServiceID{svcID2, svcID3}},
 		}
@@ -2207,22 +2245,19 @@ func TestService_VerifyAgentAccessReturnsDefensiveFoundGrant(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			stored := &storage.UserGrant{
-				ID:         id.NewGrantID(),
-				Principal:  principal,
-				AgentID:    agentID,
-				ValidUntil: &validUntil,
-				UpdatedAt:  time.Date(2026, time.January, 1, 2, 3, 4, 123456789, time.UTC),
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
-					PermissionSetID:    id.NewPermissionSetID(),
-					IncludedServiceIDs: []id.ServiceID{id.NewServiceID()},
-				}},
+				ID:                    id.NewGrantID(),
+				Principal:             principal,
+				AgentID:               agentID,
+				ValidUntil:            &validUntil,
+				UpdatedAt:             time.Date(2026, time.January, 1, 2, 3, 4, 123456789, time.UTC),
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
 			}
 			repo := &mockGrantRepo{findByPrincipalAndAgentFunc: func(_ context.Context, actualPrincipal id.Principal, actualAgentID id.AgentID) (*storage.UserGrant, error) {
 				assert.Equal(t, principal, actualPrincipal)
 				assert.Equal(t, agentID, actualAgentID)
 				return stored, nil
 			}}
-			service := NewService(nil, nil, repo, nil, nil, nil, nil)
+			service := newTestService(nil, nil, repo, nil, nil, nil, nil)
 			grant, err := service.VerifyAgentAccess(context.Background(), principal, agentID)
 			if expired {
 				require.ErrorIs(t, err, ErrGrantExpired)
@@ -2235,11 +2270,11 @@ func TestService_VerifyAgentAccessReturnsDefensiveFoundGrant(t *testing.T) {
 			assert.NotSame(t, stored.ValidUntil, grant.ValidUntil)
 			want := grant.Copy()
 			*stored.ValidUntil = stored.ValidUntil.Add(time.Hour)
-			stored.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+			stored.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 			stored.UpdatedAt = stored.UpdatedAt.Add(time.Hour)
 			assert.Equal(t, want, grant)
-			grant.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
-			assert.NotEqual(t, stored.GrantedPermissionSets[0].IncludedServiceIDs[0], grant.GrantedPermissionSets[0].IncludedServiceIDs[0])
+			grant.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
+			assert.NotEqual(t, stored.GrantedPermissionSets[0].GrantedCapabilityIDs[0], grant.GrantedPermissionSets[0].GrantedCapabilityIDs[0])
 			assert.Equal(t, 1, repo.findCalls)
 		})
 	}
@@ -2264,7 +2299,7 @@ func TestService_VerifyAgentAccessUnavailableGrantReturnsNil(t *testing.T) {
 			repo := &mockGrantRepo{findByPrincipalAndAgentFunc: func(context.Context, id.Principal, id.AgentID) (*storage.UserGrant, error) {
 				return tc.grant, tc.err
 			}}
-			grant, err := NewService(nil, nil, repo, nil, nil, nil, nil).VerifyAgentAccess(context.Background(), id.Principal("user@example.com"), id.NewAgentID())
+			grant, err := newTestService(nil, nil, repo, nil, nil, nil, nil).VerifyAgentAccess(context.Background(), id.Principal("user@example.com"), id.NewAgentID())
 			assert.Nil(t, grant)
 			require.ErrorIs(t, err, tc.wantCause)
 			assert.Equal(t, 1, repo.findCalls)
@@ -2288,7 +2323,7 @@ func TestService_RevokeConsentUsesDeletedGrantWithoutLookup(t *testing.T) {
 			staleGrantID := id.NewGrantID()
 			updatedAt := time.Date(2026, time.January, 2, 3, 4, 5, 123456789, time.FixedZone("offset", 2*60*60))
 			validUntil := time.Now().Add(time.Hour)
-			entries := []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID(), id.NewServiceID()}}}
+			entries := []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID(), id.NewServiceID())}
 			repo := &mockGrantRepo{
 				grants: map[id.GrantID]*storage.UserGrant{
 					deletedGrantID: {ID: deletedGrantID, Principal: principal, AgentID: agentID, ValidUntil: &validUntil, UpdatedAt: updatedAt, GrantedPermissionSets: entries},
@@ -2299,7 +2334,7 @@ func TestService_RevokeConsentUsesDeletedGrantWithoutLookup(t *testing.T) {
 				},
 			}
 			var logs bytes.Buffer
-			svc := NewService(nil, nil, repo, nil, &mockConsentRefreshRepo{}, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
+			svc := newTestService(nil, nil, repo, nil, &mockConsentRefreshRepo{}, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
 			revoke := svc.RevokeConsentForPrincipal
 			if idempotent {
 				revoke = svc.RevokeConsent
@@ -2363,7 +2398,7 @@ func TestService_RevokeConsentFailureEmitsNoSuccess(t *testing.T) {
 			t.Parallel()
 			repo := &mockGrantRepo{err: tc.err}
 			var logs bytes.Buffer
-			svc := NewService(nil, nil, repo, nil, &mockConsentRefreshRepo{}, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
+			svc := newTestService(nil, nil, repo, nil, &mockConsentRefreshRepo{}, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
 			revoke := svc.RevokeConsentForPrincipal
 			if tc.idempotent {
 				revoke = svc.RevokeConsent
@@ -2389,7 +2424,7 @@ func TestService_RevokeConsentAuditsDeletionWhenRefreshCleanupFails(t *testing.T
 	}}
 	cleanupErr := errors.New("refresh cleanup unavailable")
 	capture := &grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, nil)}
-	svc := NewService(nil, nil, repo, nil, &mockConsentRefreshRepo{err: cleanupErr}, nil, slog.New(capture))
+	svc := newTestService(nil, nil, repo, nil, &mockConsentRefreshRepo{err: cleanupErr}, nil, slog.New(capture))
 
 	require.ErrorIs(t, svc.RevokeConsentForPrincipal(ctx, principal, agentID), cleanupErr)
 	assert.NotContains(t, repo.grants, grantID)
@@ -2414,7 +2449,7 @@ func TestService_RefreshRevocationAuditPreservesRequestContext(t *testing.T) {
 		grantID: {ID: grantID, Principal: principal, AgentID: agentID},
 	}}
 	capture := &grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, nil)}
-	svc := NewService(nil, nil, repo, nil, &mockConsentRefreshRepo{}, nil, slog.New(capture))
+	svc := newTestService(nil, nil, repo, nil, &mockConsentRefreshRepo{}, nil, slog.New(capture))
 
 	require.NoError(t, svc.RevokeConsentForPrincipal(ctx, principal, agentID))
 	records := capture.JSONRecords(t)
@@ -2444,7 +2479,7 @@ func TestService_GrantConsentReturnsWinningUpsertMetadata(t *testing.T) {
 		},
 	}
 	psService := &mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{
-		psID: {ID: psID, ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID, RequirementType: storage.RequirementTypeOptional}}},
+		psID: {ID: psID, Capabilities: testCapabilities.Entries(psID, capabilitytest.ServiceScope{ServiceID: serviceID, RequirementType: storage.RequirementTypeOptional})},
 	}}
 	sessionID := id.NewSessionID()
 	sessionRepo := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{
@@ -2453,12 +2488,12 @@ func TestService_GrantConsentReturnsWinningUpsertMetadata(t *testing.T) {
 	agentRepo := &mockAgentRepo{agents: map[id.AgentID]*storage.Agent{
 		agentID: {ID: agentID, PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeOptional}}},
 	}}
-	svc := NewService(agentRepo, nil, repo, sessionRepo, &mockConsentRefreshRepo{}, psService, slog.Default())
-	grant, err := svc.GrantConsent(context.Background(), &GrantRequest{
+	svc := newTestService(agentRepo, nil, repo, sessionRepo, &mockConsentRefreshRepo{}, psService, slog.Default())
+	grant, _, err := svc.GrantConsent(context.Background(), &GrantRequest{
 		Principal:  principal,
 		AgentID:    agentID,
 		ValidUntil: &validUntil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
+		GrantedPermissionSets: []ServiceInclusion{{
 			PermissionSetID:    psID,
 			IncludedServiceIDs: []id.ServiceID{serviceID},
 		}},
@@ -2475,9 +2510,9 @@ func TestService_GrantConsentReturnsWinningUpsertMetadata(t *testing.T) {
 	assert.Equal(t, stored, grant)
 	assert.NotSame(t, repo.grants[winningID].ValidUntil, grant.ValidUntil)
 	*grant.ValidUntil = grant.ValidUntil.Add(time.Hour)
-	grant.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+	grant.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 	assert.Equal(t, validUntil, *repo.grants[winningID].ValidUntil)
-	assert.Equal(t, serviceID, repo.grants[winningID].GrantedPermissionSets[0].IncludedServiceIDs[0])
+	assert.Equal(t, testCapabilities.ID(psID, serviceID), repo.grants[winningID].GrantedPermissionSets[0].GrantedCapabilityIDs[0])
 }
 
 type grantAuditLogHandler struct {
@@ -2562,11 +2597,11 @@ func newGrantAuditFixture(t *testing.T, repo ports.UserGrantRepository, logger *
 		},
 	}}}
 	psService := &mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{
-		firstPS: {ID: firstPS, Name: "First set", ServiceScopes: []storage.ServiceScope{
-			{ServiceID: firstService, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
-			{ServiceID: secondService, Scopes: []string{"write"}, RequirementType: storage.RequirementTypeOptional},
-		}},
-		secondPS: {ID: secondPS, Name: "Second set", ServiceScopes: []storage.ServiceScope{{ServiceID: firstService, RequirementType: storage.RequirementTypeOptional}}},
+		firstPS: {ID: firstPS, Name: "First set", Capabilities: testCapabilities.Entries(firstPS,
+			capabilitytest.ServiceScope{ServiceID: firstService, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
+			capabilitytest.ServiceScope{ServiceID: secondService, Scopes: []string{"write"}, RequirementType: storage.RequirementTypeOptional},
+		)},
+		secondPS: {ID: secondPS, Name: "Second set", Capabilities: testCapabilities.Entries(secondPS, capabilitytest.ServiceScope{ServiceID: firstService, RequirementType: storage.RequirementTypeOptional})},
 	}}
 	sessions := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{
 		id.NewSessionID(): {Principal: principal, ServiceID: firstService, EncryptedRefreshToken: []byte("refresh"), EncryptedAccessToken: []byte("PRIVATE_TOKEN_SENTINEL")},
@@ -2574,7 +2609,7 @@ func newGrantAuditFixture(t *testing.T, repo ports.UserGrantRepository, logger *
 	}}
 	request := &GrantRequest{
 		Principal: principal, AgentID: agentID, ValidUntil: &future,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
+		GrantedPermissionSets: []ServiceInclusion{
 			{PermissionSetID: secondPS, IncludedServiceIDs: []id.ServiceID{firstService}},
 			{PermissionSetID: firstPS, IncludedServiceIDs: []id.ServiceID{secondService, firstService}},
 		},
@@ -2587,7 +2622,16 @@ func newGrantAuditFixture(t *testing.T, repo ports.UserGrantRepository, logger *
 		permissionSets: psService.permissionSets,
 		services:       providerRepo.services,
 	}
-	return NewService(agentRepo, nil, repo, sessions, &mockConsentRefreshRepo{}, psService, logger).WithEventReferenceReader(refReader), request
+	return newTestService(agentRepo, nil, repo, sessions, &mockConsentRefreshRepo{}, psService, logger).WithEventReferenceReader(refReader), request
+}
+
+// storedEntries returns the grant entries that inclusions store for migrated one-capability-per-service sets.
+func storedEntries(inclusions []ServiceInclusion) []storage.GrantedPermissionSetEntry {
+	entries := make([]storage.GrantedPermissionSetEntry, len(inclusions))
+	for i, inclusion := range inclusions {
+		entries[i] = testCapabilities.Grant(inclusion.PermissionSetID, inclusion.IncludedServiceIDs...)
+	}
+	return entries
 }
 
 func grantAuditEntriesJSON(t *testing.T, entries []storage.GrantedPermissionSetEntry) any {
@@ -2626,6 +2670,45 @@ func assertGrantMutationAudit(t *testing.T, record map[string]any, event string,
 	}
 }
 
+// GrantConsent returns, for each stored set, the services that its granted capabilities need,
+// derived from the definitions it validated the grant against. A caller renders them without a
+// lookup after the write.
+func TestService_GrantConsentReturnsIncludedServices(t *testing.T) {
+	t.Parallel()
+	repo := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}}
+	svc, request := newGrantAuditFixture(t, repo, slog.New(slog.DiscardHandler))
+	ctx := context.Background()
+	assertIncluded := func(t *testing.T, grant *storage.UserGrant, included map[id.PermissionSetID][]id.ServiceID) {
+		t.Helper()
+		lookedUp, err := svc.IncludedServices(ctx, grant)
+		require.NoError(t, err)
+		assert.Equal(t, lookedUp, included)
+		require.Len(t, included, len(request.GrantedPermissionSets))
+		for _, inclusion := range request.GrantedPermissionSets {
+			assert.ElementsMatch(t, inclusion.IncludedServiceIDs, included[inclusion.PermissionSetID])
+		}
+	}
+
+	created, included, err := svc.GrantConsent(ctx, request)
+	require.NoError(t, err)
+	assertIncluded(t, created, included)
+
+	if request.ValidUntil != nil {
+		request.ValidUntil = ptr.To(*created.ValidUntil)
+	}
+	unchanged, included, err := svc.GrantConsent(ctx, request)
+	require.NoError(t, err)
+	assert.Equal(t, 1, repo.createCalls)
+	assertIncluded(t, unchanged, included)
+
+	request.GrantedPermissionSets = []ServiceInclusion{request.GrantedPermissionSets[1]}
+	request.GrantedPermissionSets[0].IncludedServiceIDs = []id.ServiceID{request.GrantedPermissionSets[0].IncludedServiceIDs[1]}
+	updated, included, err := svc.GrantConsent(ctx, request)
+	require.NoError(t, err)
+	assert.Equal(t, 1, repo.updateCalls)
+	assertIncluded(t, updated, included)
+}
+
 func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 	t.Parallel()
 	for _, indefinite := range []bool{false, true} {
@@ -2648,7 +2731,7 @@ func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 			}
 			type requestMarker struct{}
 			ctx := context.WithValue(context.Background(), requestMarker{}, "request-context")
-			created, err := svc.GrantConsent(ctx, request)
+			created, _, err := svc.GrantConsent(ctx, request)
 			require.NoError(t, err)
 			stored, err := repo.Get(ctx, created.ID)
 			require.NoError(t, err)
@@ -2661,7 +2744,7 @@ func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 			if request.ValidUntil != nil {
 				request.ValidUntil = ptr.To(*created.ValidUntil)
 			}
-			unchanged, err := svc.GrantConsent(ctx, request)
+			unchanged, _, err := svc.GrantConsent(ctx, request)
 			require.NoError(t, err)
 			assert.Equal(t, created, unchanged)
 			assert.Equal(t, 1, repo.createCalls)
@@ -2675,10 +2758,10 @@ func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 			}
 			newValidity := time.Now().Add(2*time.Hour + 123*time.Nanosecond)
 			request.ValidUntil = &newValidity
-			request.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{request.GrantedPermissionSets[1]}
+			request.GrantedPermissionSets = []ServiceInclusion{request.GrantedPermissionSets[1]}
 			request.GrantedPermissionSets[0].IncludedServiceIDs = []id.ServiceID{request.GrantedPermissionSets[0].IncludedServiceIDs[1]}
 			repo.updatedAt = repo.updatedAt.Add(time.Hour)
-			updated, err := svc.GrantConsent(ctx, request)
+			updated, _, err := svc.GrantConsent(ctx, request)
 			require.NoError(t, err)
 			persisted, err := repo.Get(ctx, updated.ID)
 			require.NoError(t, err)
@@ -2691,7 +2774,7 @@ func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 
 			// Render retained records only after every possible source has been mutated.
 			for _, grant := range []*storage.UserGrant{created, unchanged, stored, observed, updated, persisted, repo.grants[updated.ID]} {
-				grant.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+				grant.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 				if grant.ValidUntil != nil {
 					*grant.ValidUntil = grant.ValidUntil.Add(time.Hour)
 				}
@@ -2736,7 +2819,7 @@ func TestService_GrantConsentFailureEmitsNoLifecycleAudit(t *testing.T) {
 				repo.grants[existing.ID] = existing
 				repo.updateErr = cause
 			}
-			grant, err := svc.GrantConsent(context.Background(), request)
+			grant, _, err := svc.GrantConsent(context.Background(), request)
 			require.Error(t, err)
 			if failure != "validation" {
 				require.ErrorIs(t, err, cause)
@@ -2755,7 +2838,7 @@ func TestService_RevokeConsentAuditRetainsOnlyDefensiveOperationalSnapshot(t *te
 	svc, request := newGrantAuditFixture(t, repo, slog.New(capture))
 	deleted := &storage.UserGrant{
 		ID: id.NewGrantID(), Principal: request.Principal, AgentID: request.AgentID,
-		GrantedPermissionSets: request.GrantedPermissionSets,
+		GrantedPermissionSets: storedEntries(request.GrantedPermissionSets),
 		UpdatedAt:             time.Date(2026, time.February, 3, 4, 5, 6, 123456789, time.FixedZone("offset", 60*60)),
 	}
 	before := deleted.Copy()
@@ -2766,7 +2849,7 @@ func TestService_RevokeConsentAuditRetainsOnlyDefensiveOperationalSnapshot(t *te
 	require.NoError(t, svc.RevokeConsentForPrincipal(ctx, request.Principal, request.AgentID))
 	revocationFinished := time.Now()
 	require.NotNil(t, repo.deleted)
-	repo.deleted.GrantedPermissionSets[0].IncludedServiceIDs[0] = id.NewServiceID()
+	repo.deleted.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
 	repo.deleted.UpdatedAt = time.Now()
 	repo.deleted.Principal = "PRIVATE_REPLACEMENT_OWNER_SENTINEL"
 	repo.deleted.ValidUntil = ptr.To(time.Now().Add(time.Hour))
@@ -2798,7 +2881,7 @@ func TestService_RevokeConsentAuditRetainsOnlyDefensiveOperationalSnapshot(t *te
 		map[string]any{"type": "agent", "id": before.AgentID.String(), "display_name": "PRIVATE_PROFILE_SENTINEL"},
 		map[string]any{"type": "permission_set", "id": before.GrantedPermissionSets[0].PermissionSetID.String(), "display_name": "Second set"},
 		map[string]any{"type": "permission_set", "id": before.GrantedPermissionSets[1].PermissionSetID.String(), "display_name": "First set"},
-		map[string]any{"type": "service", "id": before.GrantedPermissionSets[0].IncludedServiceIDs[0].String(), "display_name": "Calendar"},
+		map[string]any{"type": "service", "id": grantedServiceIDs(before.GrantedPermissionSets[0])[0].String(), "display_name": "Calendar"},
 	}, record["references"])
 	assert.NotContains(t, record, "actor")
 	assert.NotContains(t, record, "trace_id")
@@ -2812,7 +2895,7 @@ func TestService_VerifyAgentAccessUsesInjectedClock(t *testing.T) {
 	agentID, principal := id.NewAgentID(), id.Principal("alice")
 	grantID := id.NewGrantID()
 	grants := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{grantID: {ID: grantID, Principal: principal, AgentID: agentID, ValidUntil: &expires}}}
-	svc := NewService(nil, nil, grants, nil, nil, nil, slog.Default())
+	svc := newTestService(nil, nil, grants, nil, nil, nil, slog.Default())
 	svc.now = func() time.Time { return now }
 	_, err := svc.VerifyAgentAccess(ctx, principal, agentID)
 	require.NoError(t, err)
@@ -2828,4 +2911,327 @@ type mockConsentRefreshRepo struct {
 
 func (r *mockConsentRefreshRepo) RevokeByPrincipalAndAgent(context.Context, id.Principal, id.AgentID) (int, error) {
 	return 0, r.err
+}
+
+// definitionResolver resolves capability definitions held in memory; unlike
+// capabilitytest.Catalog it can define a capability that needs several services.
+type definitionResolver capability.Definitions
+
+func (r definitionResolver) GetByIDs(_ context.Context, ids []id.CapabilityID) ([]storage.Capability, error) {
+	result := make([]storage.Capability, 0, len(ids))
+	for _, capabilityID := range ids {
+		if definition, ok := r[capabilityID]; ok {
+			result = append(result, definition.Copy())
+		}
+	}
+	return result, nil
+}
+
+// capabilityConsentFixture is one permission set over three services: read needs A, write
+// needs A and B, and audit needs C. The set makes audit mandatory unless a test changes it.
+type capabilityConsentFixture struct {
+	principal          id.Principal
+	agent              *storage.Agent
+	set                *storage.PermissionSet
+	serviceA, serviceB id.ServiceID
+	serviceC           id.ServiceID
+	read, write, audit id.CapabilityID
+	defs               definitionResolver
+	grants             *mockGrantRepo
+}
+
+func newCapabilityConsentFixture() *capabilityConsentFixture {
+	f := &capabilityConsentFixture{
+		principal: id.Principal("alice@example.com"),
+		serviceA:  id.NewServiceID(), serviceB: id.NewServiceID(), serviceC: id.NewServiceID(),
+		read: id.NewCapabilityID(), write: id.NewCapabilityID(), audit: id.NewCapabilityID(),
+		grants: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
+	}
+	f.defs = definitionResolver{
+		f.read: {ID: f.read, CanonicalID: "read", Name: "Read", ServiceScopes: []storage.CapabilityServiceScope{
+			{ServiceID: f.serviceA, Scopes: []string{"repo:read"}},
+		}},
+		f.write: {ID: f.write, CanonicalID: "write", Name: "Write", ServiceScopes: []storage.CapabilityServiceScope{
+			{ServiceID: f.serviceA, Scopes: []string{"repo:write"}},
+			{ServiceID: f.serviceB, Scopes: []string{"ci:trigger"}},
+		}},
+		f.audit: {ID: f.audit, CanonicalID: "audit", Name: "Audit", ServiceScopes: []storage.CapabilityServiceScope{
+			{ServiceID: f.serviceC, Scopes: []string{"audit:read"}},
+		}},
+	}
+	setID := id.NewPermissionSetID()
+	f.set = &storage.PermissionSet{ID: setID, Name: "Engineering", Description: "Engineering access", Capabilities: []storage.CapabilityEntry{
+		{CapabilityID: f.read, RequirementType: storage.RequirementTypeOptional},
+		{CapabilityID: f.write, RequirementType: storage.RequirementTypeOptional},
+		{CapabilityID: f.audit, RequirementType: storage.RequirementTypeMandatory},
+	}}
+	f.agent = &storage.Agent{
+		ID: id.NewAgentID(), DisplayName: "Engineering Agent",
+		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID, RequirementType: storage.RequirementTypeOptional}},
+	}
+	return f
+}
+
+func (f *capabilityConsentFixture) service() *Service {
+	sessions := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{}}
+	for _, serviceID := range []id.ServiceID{f.serviceA, f.serviceB, f.serviceC} {
+		sessionID := id.NewSessionID()
+		sessions.sessions[sessionID] = &storage.UserSession{ID: sessionID, Principal: f.principal, ServiceID: serviceID, EncryptedRefreshToken: []byte("refresh")}
+	}
+	return NewService(
+		&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{f.agent.ID: f.agent}},
+		nil,
+		f.grants,
+		sessions,
+		&mockConsentRefreshRepo{},
+		&mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{f.set.ID: f.set}},
+		slog.New(slog.DiscardHandler),
+	).WithCapabilities(f.defs)
+}
+
+func (f *capabilityConsentFixture) request(included ...id.ServiceID) *GrantRequest {
+	return &GrantRequest{
+		Principal: f.principal,
+		AgentID:   f.agent.ID,
+		GrantedPermissionSets: []ServiceInclusion{{
+			PermissionSetID:    f.set.ID,
+			IncludedServiceIDs: included,
+		}},
+	}
+}
+
+// Research R5 (FR-010, US2.3, US2.5): the included-service request stores exactly the effective
+// capabilities whose services are all included.
+func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
+	t.Parallel()
+
+	t.Run("stores every effective capability whose services are all included", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		grant, _, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB, f.serviceC))
+		require.NoError(t, err)
+		require.Len(t, grant.GrantedPermissionSets, 1)
+		assert.Equal(t, f.set.ID, grant.GrantedPermissionSets[0].PermissionSetID)
+		assert.Equal(t, []id.CapabilityID{f.read, f.write, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
+		assert.Equal(t, grant, f.grants.grants[grant.ID], "the stored grant holds the derived capabilities")
+	})
+
+	t.Run("omits a capability that needs an excluded service", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		grant, _, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceC))
+		require.NoError(t, err)
+		assert.Equal(t, []id.CapabilityID{f.read, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs,
+			"write needs the excluded service B and is not granted")
+	})
+
+	t.Run("ignores a mandatory capability on a service outside the agent's service requirements", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.agent.ServiceRequirements = []storage.ServiceRequirement{
+			{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional},
+			{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional},
+		}
+		grant, _, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB))
+		require.NoError(t, err, "consent ignored set services outside the requirements before capabilities existed (US2.3)")
+		assert.Equal(t, []id.CapabilityID{f.read, f.write}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs,
+			"audit needs service C, which the agent does not require, so it is never granted")
+	})
+
+	t.Run("omits a capability the agent entry does not list", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.agent.PermissionSets[0].Capabilities = []storage.CapabilityEntry{
+			{CapabilityID: f.write, RequirementType: storage.RequirementTypeOptional},
+			{CapabilityID: f.audit, RequirementType: storage.RequirementTypeOptional},
+		}
+		grant, _, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB, f.serviceC))
+		require.NoError(t, err)
+		assert.Equal(t, []id.CapabilityID{f.write, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs,
+			"read is not effective for the agent, so including its service never grants it")
+	})
+
+	for _, tc := range []struct {
+		name     string
+		mutate   func(*capabilityConsentFixture)
+		included func(*capabilityConsentFixture) []id.ServiceID
+		cause    error
+	}{
+		{
+			name:     "mandatory capability needs an excluded service",
+			included: func(f *capabilityConsentFixture) []id.ServiceID { return []id.ServiceID{f.serviceA} },
+		},
+		{
+			name: "capability made mandatory by the agent entry needs an excluded service",
+			mutate: func(f *capabilityConsentFixture) {
+				f.set.Capabilities[2].RequirementType = storage.RequirementTypeOptional
+				f.agent.PermissionSets[0].Capabilities = []storage.CapabilityEntry{
+					{CapabilityID: f.read, RequirementType: storage.RequirementTypeOptional},
+					{CapabilityID: f.audit, RequirementType: storage.RequirementTypeMandatory},
+				}
+			},
+			included: func(f *capabilityConsentFixture) []id.ServiceID { return []id.ServiceID{f.serviceA} },
+		},
+		{
+			name: "two-service capability with only one service included",
+			mutate: func(f *capabilityConsentFixture) {
+				f.set.Capabilities = []storage.CapabilityEntry{{CapabilityID: f.write, RequirementType: storage.RequirementTypeOptional}}
+			},
+			included: func(f *capabilityConsentFixture) []id.ServiceID { return []id.ServiceID{f.serviceA} },
+			cause:    capability.ErrIncludedServiceWithoutCapability,
+		},
+		{
+			name: "included service whose only capability needs another excluded service",
+			mutate: func(f *capabilityConsentFixture) {
+				f.set.Capabilities[2].RequirementType = storage.RequirementTypeOptional
+			},
+			included: func(f *capabilityConsentFixture) []id.ServiceID { return []id.ServiceID{f.serviceB, f.serviceC} },
+			cause:    capability.ErrIncludedServiceWithoutCapability,
+		},
+	} {
+		t.Run("rejects "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCapabilityConsentFixture()
+			if tc.mutate != nil {
+				tc.mutate(f)
+			}
+			grant, _, err := f.service().GrantConsent(context.Background(), f.request(tc.included(f)...))
+			require.ErrorIs(t, err, ErrInvalidServiceInclusion)
+			if tc.cause != nil {
+				require.ErrorIs(t, err, tc.cause)
+			}
+			assert.Nil(t, grant)
+			assert.Empty(t, f.grants.grants, "a rejected inclusion never stores a narrowed grant")
+			assert.Zero(t, f.grants.createCalls+f.grants.updateCalls)
+		})
+	}
+}
+
+func TestGrantMatchesRequestComparesCapabilityIDs(t *testing.T) {
+	t.Parallel()
+	setID := id.NewPermissionSetID()
+	serviceID := id.NewServiceID()
+	stored := id.NewCapabilityID()
+	grant := &storage.UserGrant{GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{stored}}}}
+	req := &GrantRequest{GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{serviceID}}}}
+
+	assert.True(t, grantMatchesRequest(grant, req, []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{stored}}}))
+	assert.False(t, grantMatchesRequest(grant, req, []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}}),
+		"the same included services yield different capabilities after the set changed")
+	assert.False(t, grantMatchesRequest(grant, req, []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{stored, id.NewCapabilityID()}}}))
+	assert.False(t, grantMatchesRequest(grant, req, []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{stored}}}))
+}
+
+func TestService_GrantConsentUpdatesGrantWhenDerivedCapabilitiesChange(t *testing.T) {
+	t.Parallel()
+	f := newCapabilityConsentFixture()
+	validUntil := time.Now().Add(time.Hour).UTC().Round(time.Second)
+	existingID := id.NewGrantID()
+	retired := id.NewCapabilityID()
+	f.grants.grants[existingID] = &storage.UserGrant{
+		ID: existingID, Principal: f.principal, AgentID: f.agent.ID, ValidUntil: &validUntil,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{retired, f.audit}}},
+	}
+	req := f.request(f.serviceA, f.serviceC)
+	req.ValidUntil = &validUntil
+
+	grant, _, err := f.service().GrantConsent(context.Background(), req)
+	require.NoError(t, err)
+	assert.Equal(t, 1, f.grants.updateCalls, "same services and validity but different capabilities is a change")
+	assert.Equal(t, []id.CapabilityID{f.read, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
+
+	unchanged, _, err := f.service().GrantConsent(context.Background(), req)
+	require.NoError(t, err)
+	assert.Equal(t, grant, unchanged)
+	assert.Equal(t, 1, f.grants.updateCalls, "matching capability IDs are a no-op")
+}
+
+// contracts/observability.md: grant audit events name granted capabilities by ID only.
+func TestService_GrantConsentAuditCarriesGrantedCapabilityIDs(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	repo := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}}
+	svc, request := newGrantAuditFixture(t, repo, slog.New(slog.NewJSONHandler(&logs, nil)))
+
+	grant, _, err := svc.GrantConsent(context.Background(), request)
+	require.NoError(t, err)
+
+	var record map[string]any
+	require.NoError(t, json.Unmarshal(logs.Bytes(), &record))
+	assert.Equal(t, "consent.grant.created", record["event"])
+	entries, ok := record["granted_permission_sets"].([]any)
+	require.True(t, ok, "granted_permission_sets is a list")
+	require.Len(t, entries, len(grant.GrantedPermissionSets))
+	for i, raw := range entries {
+		entry, ok := raw.(map[string]any)
+		require.True(t, ok)
+		want := make([]any, len(grant.GrantedPermissionSets[i].GrantedCapabilityIDs))
+		for j, capabilityID := range grant.GrantedPermissionSets[i].GrantedCapabilityIDs {
+			want[j] = capabilityID.String()
+		}
+		assert.Equal(t, map[string]any{
+			"permission_set_id":      grant.GrantedPermissionSets[i].PermissionSetID.String(),
+			"granted_capability_ids": want,
+		}, entry)
+	}
+	assert.NotContains(t, logs.String(), "included_service_ids")
+	assert.NotContains(t, logs.String(), "PRIVATE_TOKEN_SENTINEL", "no credential reaches the audit buffer")
+	assert.NotContains(t, logs.String(), "refresh")
+}
+
+// refusingLock refuses every caller without running it, so a grant write that returns
+// errLockRefused and stores nothing did its validation and its write inside the lock.
+type refusingLock struct{}
+
+var errLockRefused = errors.New("capability model write lock refused")
+
+func (refusingLock) WithLock(context.Context, func(context.Context) error) error {
+	return errLockRefused
+}
+
+type setLookup map[id.PermissionSetID]*storage.PermissionSet
+
+func (l setLookup) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+	var sets []*storage.PermissionSet
+	for _, setID := range ids {
+		if set, ok := l[setID]; ok {
+			sets = append(sets, set.Copy())
+		}
+	}
+	return sets, nil
+}
+
+// FR-024: a grant write validates and persists under the capability-model write lock.
+func TestGrantConsentRunsUnderCapabilityModelWriteLock(t *testing.T) {
+	repo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}
+	svc, req := newGrantAuditFixture(t, repo, slog.New(slog.DiscardHandler))
+	svc.WithWriteLock(refusingLock{}, nil)
+
+	_, _, err := svc.GrantConsent(context.Background(), req)
+	require.ErrorIs(t, err, errLockRefused)
+	assert.Empty(t, repo.grants)
+}
+
+// FR-024: under the lock the grant is validated against the stored permission sets. A cached
+// set that still includes a capability, as another replica's update may have left it, must not
+// let the grant store that capability.
+func TestGrantConsentValidatesAgainstCurrentPermissionSets(t *testing.T) {
+	repo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}
+	svc, req := newGrantAuditFixture(t, repo, slog.New(slog.DiscardHandler))
+	cached := svc.psService.(*mockPermissionSetService).permissionSets
+	current := setLookup{}
+	for setID, set := range cached {
+		current[setID] = set.Copy()
+	}
+	narrowed := req.GrantedPermissionSets[1].PermissionSetID
+	current[narrowed].Capabilities = current[narrowed].Capabilities[:1]
+	svc.WithWriteLock(nil, current)
+
+	_, _, err := svc.GrantConsent(context.Background(), req)
+	require.Error(t, err)
+	assert.Empty(t, repo.grants)
+
+	svc.WithWriteLock(nil, nil)
+	_, _, err = svc.GrantConsent(context.Background(), req)
+	require.NoError(t, err, "the cached sets still include the capability")
 }

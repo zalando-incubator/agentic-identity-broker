@@ -1918,6 +1918,8 @@ the reason classes `unreadable`, `invalid_document`, `unsupported_key`, `no_bund
 `escaping_link`, `file_too_large`, `local_file_unsupported`, `too_many_files`,
 `unsupported_file`, and `token_invalid`.
 
+OPA impersonation policies can read the target Agent's labels at `input.context.agent.labels`; label changes made through the Admin API apply to later token requests without a bundle update or restart. Treat Admin Agent writers as authorization-policy authority when using labels this way.
+
 See the [OPA policy reference](reference/token-exchange.md#opa-impersonation-policies) for the
 input, decision, built-ins, update behavior, and operational guidance, and
 `examples/config/impersonation-opa.yaml` for a complete example.

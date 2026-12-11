@@ -34,7 +34,7 @@ type policyInputs struct {
 	subjectCategory SubjectCategory
 	request         map[string]any
 	http            RequestAttributes
-	agent           *AgentContext
+	agent           *policyAgent
 }
 
 // Authorization engine values, recorded as the audit authorization_engine.

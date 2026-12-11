@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -147,7 +146,7 @@ func (r *ToolApprovalRepository) Create(ctx context.Context, approval *storage.T
 	)
 
 	if err != nil {
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError(
 				"CreateToolApproval",
 				storage.ErrorKindTimeout,
@@ -334,7 +333,7 @@ func (r *ToolApprovalRepository) Get(ctx context.Context, approvalID id.Approval
 				"tool approval not found",
 			)
 		}
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError(
 				"GetToolApproval",
 				storage.ErrorKindTimeout,
@@ -452,7 +451,7 @@ func (r *ToolApprovalRepository) Approve(ctx context.Context, approvalID id.Appr
 				"tool approval not found or not in pending state",
 			)
 		}
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError(
 				"ApproveToolApproval",
 				storage.ErrorKindTimeout,
@@ -564,7 +563,7 @@ func (r *ToolApprovalRepository) Deny(ctx context.Context, approvalID id.Approva
 				"tool approval not found or not in pending state",
 			)
 		}
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError(
 				"DenyToolApproval",
 				storage.ErrorKindTimeout,
@@ -675,7 +674,7 @@ func (r *ToolApprovalRepository) Consume(ctx context.Context, approvalID id.Appr
 				"tool approval not found or not in approved+once+unconsumed state",
 			)
 		}
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError(
 				"ConsumeToolApproval",
 				storage.ErrorKindTimeout,
@@ -767,7 +766,7 @@ func (r *ToolApprovalRepository) RevokePermanent(ctx context.Context, approvalID
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.NewStorageError("RevokePermanentToolApproval", storage.ErrorKindNotFound, ports.ErrNotFound, "tool approval not found or not permanently approved or denied")
 		}
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError("RevokePermanentToolApproval", storage.ErrorKindTimeout, err, "operation exceeded timeout")
 		}
 		return nil, storage.NewStorageError("RevokePermanentToolApproval", storage.ErrorKindConnection, err, "failed to revoke permanent tool approval")
@@ -820,7 +819,7 @@ func (r *ToolApprovalRepository) ListAllActive(ctx context.Context, principalFil
 	}
 	rows, err := r.adapter.db.QueryContext(queryCtx, query, pq.Array(activeAgentSessionIDs), principal)
 	if err != nil {
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError(
 				"ListAllActiveToolApprovals",
 				storage.ErrorKindTimeout,
@@ -904,7 +903,7 @@ func (r *ToolApprovalRepository) ListPermanentByPrincipal(ctx context.Context, p
 
 	rows, err := r.adapter.db.QueryContext(queryCtx, query, principal)
 	if err != nil {
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError(
 				"ListPermanentToolApprovals",
 				storage.ErrorKindTimeout,
@@ -951,7 +950,7 @@ func (r *ToolApprovalRepository) CountPendingByPrincipalAndAgent(ctx context.Con
 	var count int
 	err = r.adapter.db.QueryRowContext(queryCtx, query, principal, agentID).Scan(&count)
 	if err != nil {
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return 0, storage.NewStorageError(
 				"CountPendingToolApprovals",
 				storage.ErrorKindTimeout,
@@ -993,7 +992,7 @@ func (r *ToolApprovalRepository) CountPendingByAgent(ctx context.Context) (_ map
 
 	rows, err := r.adapter.db.QueryContext(queryCtx, query)
 	if err != nil {
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, storage.NewStorageError(operation, storage.ErrorKindTimeout, err, "operation exceeded timeout")
 		}
 		return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to count pending approvals by agent")

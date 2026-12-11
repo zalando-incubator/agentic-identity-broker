@@ -230,7 +230,7 @@ MUST be managed via migrations with comprehensive testing.
 - Domain services MUST depend on specific repository interfaces, NOT concrete adapters
 - All new repositories MUST include:
   - Unit tests for PostgreSQL adapter validation and helper logic where applicable, and focused port fakes in domain/HTTP unit tests
-  - Integration tests for PostgreSQL adapter using testcontainers
+  - Integration tests for PostgreSQL adapter using embedded PostgreSQL via `tests/postgrestest`
   - Table-driven tests for validation logic
 - **Database Schema Changes MUST be managed via migrations (not ad-hoc schema edits)**:
   - ALL schema changes MUST be in `/migrations/` directory using go-migrate naming conventions
@@ -243,13 +243,13 @@ MUST be managed via migrations with comprehensive testing.
   - Integration tests MUST verify rollback functionality (DOWN migrations)
   - Rollback tests MUST verify data integrity: migrations can be applied and rolled back repeatedly
     without data loss or corruption
-  - Integration tests MUST run against real PostgreSQL instance (e.g., via testcontainers)
+  - Integration tests MUST run against a real PostgreSQL instance via `tests/postgrestest`
 - **All PostgreSQL-backed repositories MUST be tested in integration tests**:
   - Every repository adapter (in `/internal/adapters/storage/postgres/`) MUST have integration tests
   - Integration tests MUST verify persistence behavior against real PostgreSQL
   - Integration tests MUST use the same migrations that production uses
   - Integration tests MUST validate error handling and edge cases (constraints, timeouts, etc.)
-- See [004-storage-layer-architecture](adrs/004-storage-layer-architecture.md) and [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md) for binding architectural decisions
+- See [004-storage-layer-architecture](adrs/004-storage-layer-architecture.md), [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md), and [20261210-160625-embedded-postgres-test-servers](adrs/20261210-160625-embedded-postgres-test-servers.md) for binding architectural decisions
 
 **Rationale**: The 004-persistence-layer feature established comprehensive, battle-tested persistence
 patterns following Go best practices (small interfaces, Interface Segregation Principle, hexagonal
@@ -845,4 +845,4 @@ Every feature's `tasks.md` file MUST include these mandatory sections from [task
 - Tasks MUST NOT include unrelated remediation or optional improvements; user-approved issue
   links MAY be recorded as future work, not as tasks for the current feature
 
-**Version**: 5.2.0 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-12-08
+**Version**: 5.2.1 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-12-10

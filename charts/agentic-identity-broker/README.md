@@ -692,6 +692,11 @@ helm upgrade broker ./charts/agentic-identity-broker -f values-production.yaml
 # Migrations run automatically before broker pods are updated
 ```
 
+Pods of the previous version keep serving until the rollout replaces them. A migration that
+changes data they read makes them fail closed in that window. The capability-model upgrade
+(migrations `056` and `057`) does this; follow
+[its upgrade guidance](../../docs/guides/manage-agents-and-services.md#migrate-administrative-consumers-to-admin-api-400).
+
 ## Uninstalling
 
 ```bash
