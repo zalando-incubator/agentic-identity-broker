@@ -20,6 +20,18 @@ type embedded struct {
 	repo.GrantRepository
 }
 
+type sessions struct {
+	repo.SessionRepository
+}
+
+type nested struct {
+	*sessions
+}
+
+type sessionStore interface {
+	repo.SessionRepository
+}
+
 type agentRepositoryAlias = repo.AgentRepository
 
 type memoryRepository struct{}
@@ -35,7 +47,7 @@ type Handler struct {
 }
 
 // Serve reports each use of a driven port method.
-func (h *Handler) Serve(ctx context.Context, s store, e embedded, a agentRepositoryAlias, l lookalike) {
+func (h *Handler) Serve(ctx context.Context, s store, e embedded, a agentRepositoryAlias, l lookalike, n nested, ss sessionStore, f repo.Finder) {
 	_, _ = h.Agents.Get(ctx, "a") // want `h.Agents.Get uses method Get of driven port ports.AgentRepository`
 	_ = h.Agents.HealthCheck(ctx) // want `h.Agents.HealthCheck uses method HealthCheck of driven port ports.AgentRepository`
 	get := h.Agents.Get           // want `h.Agents.Get uses method Get of driven port ports.AgentRepository`
@@ -43,11 +55,15 @@ func (h *Handler) Serve(ctx context.Context, s store, e embedded, a agentReposit
 	_, _ = repo.AgentRepository.Get(h.Agents, ctx, "a") // want `repo.AgentRepository.Get uses method Get of driven port ports.AgentRepository`
 	_, _ = (*h.Pointer).Get(ctx, "a")                   // want `\(\*h.Pointer\).Get uses method Get of driven port ports.AgentRepository`
 	_, _ = s.Get(ctx, "a")                              // want `s.Get uses method Get of driven port ports.AgentRepository`
-	_ = s.HealthCheck(ctx)                              // want `s.HealthCheck uses method HealthCheck of driven port ports.HealthChecker`
+	_ = s.HealthCheck(ctx)                              // want `s.HealthCheck uses method HealthCheck of driven port ports.AgentRepository`
 	_ = e.Revoke(ctx, "g")                              // want `e.Revoke uses method Revoke of driven port ports.GrantRepository`
 	_, _ = a.Get(ctx, "a")                              // want `a.Get uses method Get of driven port ports.AgentRepository`
 	_ = h.Values.Put(ctx, 1)                            // want `h.Values.Put uses method Put of driven port ports.GenericRepository\[int\]`
 
+	_, _ = n.Find(ctx, "s")  // want `n.Find uses method Find of driven port ports.SessionRepository`
+	_, _ = ss.Find(ctx, "s") // want `ss.Find uses method Find of driven port ports.SessionRepository`
+
+	_, _ = f.Find(ctx, "s")
 	_ = s.Count()
 	_, _ = h.Keys.Get(ctx, "k")
 	_, _ = l.Get(ctx, "a")

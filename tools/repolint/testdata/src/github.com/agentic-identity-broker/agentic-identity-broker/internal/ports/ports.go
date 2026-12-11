@@ -34,6 +34,18 @@ type (
 	}
 )
 
+// Finder is not a driven port, but a driven port inherits its method.
+type Finder interface {
+	Find(ctx context.Context, id string) (string, error)
+}
+
+// SessionRepository is a driven port with a method of an unmarked interface.
+//
+//repolint:drivenport
+type SessionRepository interface { // want SessionRepository:"drivenport"
+	Finder
+}
+
 // SigningKeyManager is a service contract with the same method as a driven port.
 type SigningKeyManager interface {
 	Get(ctx context.Context, id string) (string, error)

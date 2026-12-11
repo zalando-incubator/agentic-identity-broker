@@ -38,9 +38,9 @@ A comment can follow the directive on its line. The interfaces of internal/ports
 internal/ports/thirdparty_provider.go carry it. Mark a new driven port interface the same way.
 The mark is exported as a fact, so each package that imports the interface sees it.
 
-The method is a method of a driven port when the interface that declares it carries the mark,
-also through an embedding interface or struct, or when the receiver has the type of a marked
-interface. A type alias of a marked interface is the same interface. An interface that only has
+The method is a method of a driven port when it is selected through a marked interface: the
+receiver, an embedded struct field on the path to the method, or an interface that one of them
+embeds. The marked interface can inherit the method from an unmarked interface that it embeds. A type alias of a marked interface is the same interface. An interface that only has
 the same methods as a driven port, without embedding it, is not a driven port. Other interfaces
 of internal/ports, such as SigningKeyManager or OAuth2Service, are service contracts and are not
 reported.
@@ -159,12 +159,8 @@ func checkPortSelection(pass *analysis.Pass, sel *ast.SelectorExpr) {
 	if !ok {
 		return
 	}
-	candidates := []types.Type{selection.Recv()}
-	if recv := method.Signature().Recv(); recv != nil {
-		candidates = append(candidates, recv.Type())
-	}
-	for _, t := range candidates {
-		if port := markedInterface(pass, t); port != nil {
+	for _, t := range selectionPath(selection) {
+		if port := portProviding(pass, t, method); port != nil {
 			pass.Reportf(sel.Sel.Pos(), "%s uses method %s of driven port %s; call a domain service that owns the operation (%s)",
 				types.ExprString(sel), method.Name(), types.TypeString(port, packageName), portBypassSource)
 			return
@@ -172,19 +168,56 @@ func checkPortSelection(pass *analysis.Pass, sel *ast.SelectorExpr) {
 	}
 }
 
-// markedInterface returns t, or the type that t points to, when it is a driven port interface.
-func markedInterface(pass *analysis.Pass, t types.Type) *types.Named {
+// selectionPath returns the receiver type of selection and the types of the embedded fields
+// through which the method is promoted.
+func selectionPath(selection *types.Selection) []types.Type {
+	t := selection.Recv()
+	path := []types.Type{t}
+	index := selection.Index()
+	for _, i := range index[:len(index)-1] {
+		st, ok := deref(t).Underlying().(*types.Struct)
+		if !ok {
+			break
+		}
+		t = st.Field(i).Type()
+		path = append(path, t)
+	}
+	return path
+}
+
+// portProviding returns the driven port interface that provides method: t, or the type that t
+// points to, or an interface that t embeds, directly or through other embedded interfaces.
+func portProviding(pass *analysis.Pass, t types.Type, method *types.Func) *types.Named {
+	iface, ok := deref(t).Underlying().(*types.Interface)
+	if !ok || !hasMethod(iface, method) {
+		return nil
+	}
+	if named, ok := deref(t).(*types.Named); ok && pass.ImportObjectFact(named.Origin().Obj(), new(drivenPort)) {
+		return named
+	}
+	for i := range iface.NumEmbeddeds() {
+		if port := portProviding(pass, iface.EmbeddedType(i), method); port != nil {
+			return port
+		}
+	}
+	return nil
+}
+
+func hasMethod(iface *types.Interface, method *types.Func) bool {
+	for i := range iface.NumMethods() {
+		if iface.Method(i).Origin() == method.Origin() {
+			return true
+		}
+	}
+	return false
+}
+
+// deref returns the type that t points to, or t, without aliases.
+func deref(t types.Type) types.Type {
 	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
-		t = ptr.Elem()
+		return types.Unalias(ptr.Elem())
 	}
-	named, ok := types.Unalias(t).(*types.Named)
-	if !ok || !types.IsInterface(named) {
-		return nil
-	}
-	if !pass.ImportObjectFact(named.Origin().Obj(), new(drivenPort)) {
-		return nil
-	}
-	return named
+	return types.Unalias(t)
 }
 
 // internalPath returns the part of pkgPath after its first internal element, when pkgPath is a

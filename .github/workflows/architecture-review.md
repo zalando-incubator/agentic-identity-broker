@@ -508,8 +508,10 @@ breaks them. Do not spend your budget on them:
   interface marked `//repolint:drivenport`: each interface in
   `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go`.
 - The `routingwiring` analyzer (`tools/repolint/routingwiring.go`) rejects
-  construction of services, handlers, and adapters in
-  `internal/adapters/http/routing/`.
+  these forms in `internal/adapters/http/routing/`, for a package under
+  `internal/` other than `internal/adapters/http/middleware` and
+  `internal/ports`: a call or value of a `New*` function, a struct literal,
+  and `new` of a struct type.
 - The `depguard` rules in `.golangci.yml` reject an import of another adapter
   subsystem and the other import boundaries of `internal/AGENTS.md`.
 
@@ -535,9 +537,10 @@ each new or changed domain service (under `internal/domain/`), check:
 ask: "If I removed this service and had the handler call the port directly,
 would any business rule be lost?" If the answer is no, the service is anemic.
 
-Also check the wiring outside routing: new services and handlers must be
-constructed in `internal/app/builder.go` (Constitution Principle XII), not in
-a handler or a domain service.
+Also check the wiring: new services and handlers must be constructed in
+`internal/app/builder.go` (Constitution Principle XII), not in a handler or a
+domain service. In routing, check the construction that lint does not see,
+such as a factory function with another name (`agents.BuildService(...)`).
 
 Generate a **mermaid diagram ONLY if violations are found**. Show only the
 violating paths with dashed arrows, in this shape:
