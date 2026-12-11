@@ -924,8 +924,6 @@ func clientIDToString(c *id.ClientID) *string {
 	return &s
 }
 
-// requestMetadata reads the metadata member. An omitted member is the empty
-// value, which equals an empty object under every Agent write.
 // requestConsentGranularity reads the optional consent_granularity member. Omitted is empty, so
 // the agents domain derives it; null and unknown values are 400 validation failed.
 func (h *AgentsHandler) requestConsentGranularity(w http.ResponseWriter, r *http.Request, body []byte) (storage.ConsentGranularity, bool) {
@@ -947,6 +945,8 @@ func (h *AgentsHandler) requestConsentGranularity(w http.ResponseWriter, r *http
 	return storage.ConsentGranularity(value), true
 }
 
+// requestMetadata reads the metadata member. An omitted member is the empty
+// value, which equals an empty object under every Agent write.
 func (h *AgentsHandler) requestMetadata(w http.ResponseWriter, r *http.Request, body []byte) (model.ObjectMetadata, bool) {
 	metadata, _, err := decodeRequestMetadata(body)
 	if err != nil {

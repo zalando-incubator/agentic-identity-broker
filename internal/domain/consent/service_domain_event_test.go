@@ -312,3 +312,26 @@ func assertRevokedGrantSnapshot(t *testing.T, attributes map[string]any, grant *
 		assert.NotContains(t, attributes, "refresh_cleanup")
 	}
 }
+
+// The revocation record of an intent grant references the services the intent resolved to, as
+// an explicit grant of the same capabilities does.
+func TestConsentRevocationReferencesServicesOfIntentEntries(t *testing.T) {
+	psID, serviceID := id.NewPermissionSetID(), id.NewServiceID()
+	set := testCapabilities.Set(psID, "Calendar", capabilitytest.ServiceScope{ServiceID: serviceID, RequirementType: storage.RequirementTypeOptional})
+	agent := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Travel Assistant", Description: "d", ConsentGranularity: storage.ConsentGranularityCapabilities,
+		PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeMandatory}}}
+	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: agent.ID,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: psID, Intent: storage.GrantIntentFull}}}
+	grants := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{grant.ID: grant}}}
+	var gotLookup ports.DomainEventReferenceLookup
+	refReader := &mockEventReferenceReader{onRead: func(_ context.Context, lookup ports.DomainEventReferenceLookup) error {
+		gotLookup = lookup
+		return nil
+	}}
+	service := newTestService(&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agent.ID: agent}}, nil, grants, nil, &mockConsentRefreshRepo{},
+		&mockPermissionSetService{permissionSets: map[id.PermissionSetID]*storage.PermissionSet{psID: set}},
+		slog.New(&grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, nil)})).WithEventReferenceReader(refReader)
+
+	require.NoError(t, service.RevokeConsentForPrincipal(t.Context(), grant.Principal, grant.AgentID))
+	assert.Equal(t, []id.ServiceID{serviceID}, gotLookup.ServiceIDs)
+}

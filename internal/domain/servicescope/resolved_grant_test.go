@@ -108,6 +108,44 @@ func TestMissingMandatoryCapabilityInvalidatesEverySet(t *testing.T) {
 		"a service granted only by an unaffected set is still refused")
 }
 
+// A persisted grant can repeat a permission set. As in Cover, the final entry for a set decides
+// whether it holds a capability now mandatory for the agent.
+func TestMissingMandatoryCapabilityUsesTheFinalEntryOfARepeatedSet(t *testing.T) {
+	sets := castPermissionSets()
+	defs := castDefinitions()
+	writeID := id.NewCapabilityID()
+	defs[writeID] = storage.Capability{ID: writeID, CanonicalID: "github-write",
+		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: githubID, Scopes: []string{"repo"}}}}
+	sets[readSetID].Capabilities = append(sets[readSetID].Capabilities, storage.CapabilityEntry{CapabilityID: writeID, RequirementType: storage.RequirementTypeMandatory})
+	read := capabilityFor(readSetID, githubID)
+
+	final := NewResolvedGrant(castAgent(), []storage.GrantedPermissionSetEntry{
+		{PermissionSetID: readSetID, GrantedCapabilityIDs: []id.CapabilityID{read}},
+		{PermissionSetID: readSetID, GrantedCapabilityIDs: []id.CapabilityID{read, writeID}},
+	}, sets, defs)
+	failure, _ := final.Validity(castAgent())
+	assert.Equal(t, GrantValid, failure, "the final entry holds the mandatory capability")
+
+	earlier := NewResolvedGrant(castAgent(), []storage.GrantedPermissionSetEntry{
+		{PermissionSetID: readSetID, GrantedCapabilityIDs: []id.CapabilityID{read, writeID}},
+		{PermissionSetID: readSetID, GrantedCapabilityIDs: []id.CapabilityID{read}},
+	}, sets, defs)
+	failure, missing := earlier.Validity(castAgent())
+	assert.Equal(t, GrantMandatoryCapabilityMissing, failure, "only an earlier entry holds it")
+	assert.Equal(t, writeID, missing)
+}
+
+// An intent entry whose set no longer offers anything it resolves to grants nothing, and the
+// grant stays valid: capabilities removed later drop out without failing closed (FR-011).
+func TestIntentResolvingToNothingKeepsTheGrantValid(t *testing.T) {
+	grant := NewResolvedGrant(castAgent(), []storage.GrantedPermissionSetEntry{{PermissionSetID: readSetID, Intent: storage.GrantIntentReadOnly}}, castPermissionSets(), castDefinitions())
+
+	require.Empty(t, grant.Entries()[0].GrantedCapabilityIDs, "no capability of the set is read-only")
+	failure, _ := grant.Validity(castAgent())
+	assert.Equal(t, GrantValid, failure)
+	assert.Equal(t, CoverageServiceOmitted, Cover(castAgent(), grant, githubID).Failure)
+}
+
 func TestReadOnlyIntentCoversOnlyReadOnlyCapabilities(t *testing.T) {
 	sets := castPermissionSets()
 	defs := castDefinitions()

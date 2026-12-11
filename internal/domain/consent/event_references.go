@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -25,12 +27,10 @@ func (s *Service) grantRevocationReferences(ctx context.Context, grant *storage.
 	lookup := ports.DomainEventReferenceLookup{
 		AgentIDs: []id.AgentID{grant.AgentID},
 	}
-	var capabilityIDs []id.CapabilityID
 	for _, entry := range grant.GrantedPermissionSets {
 		lookup.PermissionSetIDs = append(lookup.PermissionSetIDs, entry.PermissionSetID)
-		capabilityIDs = append(capabilityIDs, entry.GrantedCapabilityIDs...)
 	}
-	if serviceIDs := s.grantedServiceIDs(ctx, readCtx, capabilityIDs); len(serviceIDs) > 0 {
+	if serviceIDs := s.grantedServiceIDs(ctx, readCtx, s.grantedCapabilityIDs(ctx, readCtx, grant)); len(serviceIDs) > 0 {
 		lookup.ServiceIDs = serviceIDs
 	}
 
@@ -42,6 +42,40 @@ func (s *Service) grantRevocationReferences(ctx context.Context, grant *storage.
 		return domainevent.References{}
 	}
 	return domainevent.NewReferences(refs)
+}
+
+// grantedCapabilityIDs returns the capabilities the grant holds, with intents resolved through
+// servicescope.ResolveGrant. A resolution failure omits the intent entries' capabilities rather
+// than the whole audit record.
+func (s *Service) grantedCapabilityIDs(ctx, readCtx context.Context, grant *storage.UserGrant) []id.CapabilityID {
+	entries := grant.GrantedPermissionSets
+	if slices.ContainsFunc(entries, storage.GrantedPermissionSetEntry.HasIntent) {
+		resolved, err := s.resolveForReferences(readCtx, grant)
+		if err != nil {
+			s.logger.LogAttrs(ctx, slog.LevelWarn, "could not resolve grant intents for event references",
+				slog.String("error_kind", string(referenceReadErrorKind(err))),
+			)
+		} else {
+			entries = resolved
+		}
+	}
+	var capabilityIDs []id.CapabilityID
+	for _, entry := range entries {
+		capabilityIDs = append(capabilityIDs, entry.GrantedCapabilityIDs...)
+	}
+	return capabilityIDs
+}
+
+func (s *Service) resolveForReferences(ctx context.Context, grant *storage.UserGrant) ([]storage.GrantedPermissionSetEntry, error) {
+	agent, err := s.agentRepo.Get(ctx, grant.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := servicescope.ResolveGrant(ctx, s.psService, s.capabilities, agent, grant.GrantedPermissionSets)
+	if err != nil {
+		return nil, err
+	}
+	return resolved.Entries(), nil
 }
 
 // grantedServiceIDs returns the services the granted capabilities need. A resolution failure
