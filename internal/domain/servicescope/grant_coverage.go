@@ -88,9 +88,15 @@ func firstStaleCapability(entries []storage.GrantedPermissionSetEntry, sets map[
 // firstMissingMandatoryCapability returns the first capability now mandatory for the agent
 // that a resolved entry of a declared set lacks, and whether one exists (FR-012). A resolved
 // Full entry holds every offered capability and never trips it; a resolved Read-only entry
-// trips it for a mandatory write capability.
+// trips it for a mandatory write capability. As in Cover, the final entry of a repeated set
+// decides what the set holds.
 func firstMissingMandatoryCapability(agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions) (id.CapabilityID, bool) {
-	for _, entry := range entries {
+	for i, entry := range entries {
+		if slices.ContainsFunc(entries[i+1:], func(later storage.GrantedPermissionSetEntry) bool {
+			return later.PermissionSetID == entry.PermissionSetID
+		}) {
+			continue
+		}
 		index := slices.IndexFunc(agent.PermissionSets, func(declared storage.AgentPermissionSetEntry) bool {
 			return declared.PermissionSetID == entry.PermissionSetID
 		})

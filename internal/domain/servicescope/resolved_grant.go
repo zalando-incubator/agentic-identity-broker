@@ -108,7 +108,8 @@ const (
 // granted capability its set no longer includes or that has no definition (a missing set
 // reports a zero ID), and an entry lacking a capability now mandatory for the agent (FR-012).
 // Any failure invalidates the whole grant until the user approves again. It returns the first
-// failure and the capability it concerns.
+// failure and the capability it concerns. An intent entry that resolves to no capability is
+// valid and grants nothing: capabilities removed later drop out without failing closed (FR-011).
 func (g ResolvedGrant) Validity(agent *storage.Agent) (GrantFailure, id.CapabilityID) {
 	if capabilityID, undeclared := firstUndeclaredCapability(agent, g.entries, g.sets); undeclared {
 		if capabilityID.IsZero() {
