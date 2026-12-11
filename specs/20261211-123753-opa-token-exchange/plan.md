@@ -168,7 +168,7 @@ tests/testdata/opa-envoy-input/       # shared vectors now also run against poli
 | **Phase 2.7** | Entity boilerplate | Skipped: no new entity |
 | **Phase 2.5** | Foundation: config types and validation, consumer descriptor, second engine wiring, readiness | Included |
 | **Phase 3** | Story 1: OPA caller policy in `GrantResolver`, held failures, exchange outcomes | Included |
-| **Phase 4** | Story 2: AuthZEN parity, policy denial variant, approvals | Included |
+| **Phase 4** | Story 2: AuthZEN parity, policy denial variant, approvals and narrow ExtProc denial recognition | Included |
 | **Phase 5** | Story 3: fault mapping, timeout, cancellation, extra members | Included |
 | **Phase 6** | Story 4: independence, admission, startup, config rejection, CEL regression, redaction | Included |
 | **Phase N** | Docs, Helm, examples, telemetry doc, compliance | **MANDATORY** |
@@ -235,7 +235,7 @@ with labels and resource, grant, permission set, capability), a trusted client-a
 and Rego/data bundles served by the in-process bundle server; local-bundle tests use a temp dir.
 
 **Test Execution Flow**: Write scenarios (red) in Phase 2 → implement per story → green with
-`just test-e2e-backend` and the container-free ExtProc command in T054 for Scenario 2.6.
+`just test-e2e-backend` and the container-free ExtProc command in T039 for Scenario 2.6.
 
 **Bootstrap Strategy**: Production `app.Builder` and dual servers via `tests/e2e/bootstrap/`; fresh
 database clone per test. Scenario 4.3 drives the managed engine with a bundle server that delays
