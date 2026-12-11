@@ -33,8 +33,11 @@ keys:
   token_exchange.authorization.opa.startup_timeout:
     type: duration
     default: 30s
-    range: 1s..5m inclusive
-    validation: Managed mode only; /ready reports starting until admission; exceeding it stops the broker.
+    range: 0 (use default) or 1s..5m inclusive
+    validation: >-
+      Omitted or explicit zero selects 30s at use, never an unbounded wait. Positive values must
+      satisfy the range. Enforced for all source modes; deadline applies to managed startup only.
+      /ready reports starting until admission; exceeding the effective deadline stops the broker.
   token_exchange.authorization.opa.package:
     type: string
     default: aib.broker.token_exchange
@@ -46,12 +49,13 @@ keys:
   token_exchange.authorization.opa.evaluation_timeout:
     type: duration
     default: 100ms
-    range: 10ms..5s inclusive
+    range: 0 (use default) or 10ms..5s inclusive
+    validation: Omitted or explicit zero selects 100ms at use; zero never disables the deadline.
 
 rejections:
-  - when: type is opa and cel.expression or cel.evaluation_timeout is set
+  - when: type is opa and cel.expression is nonempty or cel.evaluation_timeout is nonzero
     error: "token_exchange.authorization.cel: must be empty when type is \"opa\""
-  - when: type is cel (or empty) and any opa key is set
+  - when: type is cel (or empty) and the raw opa block has any nonempty or nonzero known value
     error: "token_exchange.authorization.opa: must be empty when type is \"cel\""
   - when: type is opa and neither or both policy sources are set
     error: "token_exchange.authorization.opa.policy: exactly one of policy.config_file and policy.path"
@@ -59,7 +63,7 @@ rejections:
     error: "token_exchange.authorization.opa.policy_url: removed placeholder; use opa.policy.config_file or opa.policy.path"
   - when: any other unknown key under token_exchange.authorization.opa or opa.policy
     error: "token_exchange.authorization.opa.<key>: unsupported key"
-  - when: duration out of range, relative path, invalid package or decision
+  - when: duration is negative or nonzero out of range, relative path, invalid package or decision
     error: names the full key and the accepted range or form; never prints path contents or bootstrap values
 
 independence:
@@ -115,7 +119,10 @@ sources:
   validation: >-
     All sources use the same domain validation. Unchanged flags and unset environment variables
     must not materialize an inactive OPA block or override configured values. Source precedence
-    changes values, never the mutual-exclusion rules. No impersonation bindings change.
+    changes values, never the mutual-exclusion rules. Omitted and explicit zero durations have
+    identical use-time defaults in files, environment, CLI and programmatic configuration.
+    An explicit 0s wins over a lower-priority positive duration, then selects the default.
+    Zero-valued inactive blocks stay empty. No impersonation bindings change.
 
 documentation:
   - docs/configuration.md (token_exchange.authorization section)

@@ -19,6 +19,13 @@ Planning resolved these requirement gaps; each Proposed item is registered in `p
 - Q: Which environment variables and CLI flags carry the new keys? → A, pending sign-off within API-CFG: Each new scalar setting, including the authorization selector, uses the broker's existing `IDENTITY_BROKER_` uppercase/underscore environment naming and dotted CLI flag naming, with explicit flag > environment > file > use-time default precedence (`contracts/token-exchange-opa-config.yaml`, `sources`). Reason: task preparation corrected the earlier file/Helm-only design to satisfy Constitution Principle VII; existing impersonation omissions are not an exception. Alternative: file/Helm only, rejected because it would need a constitutional exception.
 - Q: How do OPA signals stay distinguishable per consumer? → A, pending sign-off as approval item API-DIAG: Impersonation names are unchanged; token exchange gets its own span, metrics and log events (`contracts/observability.md`).
 
+### Session 2026-12-11 (remediation)
+
+- Q: Does zero disable an OPA deadline? → A, pending sign-off within API-CFG: No. Omitted and explicit zero durations select `30s` startup / `100ms` evaluation after source precedence; only positive values must satisfy the inclusive ranges. Apply equally to file, environment, CLI and programmatic configuration, preserving empty inactive blocks. Reason (I1): reconcile the raw-zero research rule with the published ranges; zero must never remove a deadline. Alternative: reject explicit zero, which would require presence-sensitive programmatic semantics.
+- Q: Which resource value is authoritative for policy? → A, pending sign-off within API-INPUT: Add normalized `resource_uri` to always-present `context.service`; it and service UUID identify the resolved target even when delegation fails. Present `context.resource` must agree, and supplies effective scopes; raw `request.resource` remains informational for CEL compatibility. Reason (F5): remove target ambiguity when raw and normalized strings differ. Alternative: rename the raw member, breaking the CEL-equivalent request vocabulary.
+- Q: Should ExtProc recognize caller-policy denial in this feature? → A, pending sign-off as D-EXTPROC/API-EXTPROC: Yes, narrowly recognize the exact `client_policy_denied` decision as a noncached terminal 403 without consent recovery, before exchange/resolution errors; keep other malformed no-consent responses as 503. Add Scenario 2.6 and extend Journey 2 Step 3; no follow-up issue is needed. Reason (F2): a supported policy denial must not be reported as a consumer outage. Alternatives: retain the misleading 503 and defer recognition; replace the requested AuthZEN decision with CEL-style 403.
+- Requirement refinements (F1/F4): FR-008 requires one shared Grant Context projector with eager OPA/lazy CEL timing to avoid drift without changing CEL reads; FR-014 assigns approval validate → identity resolution → authorize to a domain service behind an Authorize-only interface, leaving middleware transport-only. These follow existing hexagonal patterns and preserve wire behavior.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Apply organizational policy to exchanges (Priority: P1)
@@ -53,6 +60,7 @@ As a gateway operator, I can use the AuthZEN delegation check and token exchange
 3. **Given** an allowing policy but no grant, **When** evaluation is requested, **Then** the existing grant denial and consent URL are returned, not a permit.
 4. **Given** an otherwise allowing policy additionally requiring `parsed_path == ["oauth2", "token"]`, **When** equivalent requests reach both endpoints, **Then** exchange can succeed but evaluation is denied because its envelope describes `/access/v1/evaluation`; no gateway request can proceed on this divergence alone.
 5. **Given** OPA is selected with a policy that allows the trusted gateway for `input.type == "approval"`, **When** the gateway creates an approval with a valid subject token and then long-polls approval sync, **Then** both requests are authorized by that decision; **and when** the policy denies `approval` input, **Then** both return the existing `401 unauthorized` and no approval is created.
+6. **Given** ExtProc with grant context enabled and a broker OPA policy denying the caller, **When** complete header-only and body-bearing requests are made, with and without a grant and with concurrent exchange success/error, **Then** each returns terminal `403 access_denied` without consent/challenge, caches no denial, invokes no local policy or approval and forwards nothing upstream; malformed no-consent responses remain 503, and ordinary consent-denial/fault/disabled-mode behavior is preserved.
 
 ### User Story 3 - Fail closed on policy faults (Priority: P1)
 
@@ -100,7 +108,7 @@ Each numbered scenario must map 1:1 to a complete E2E scenario in `tests/e2e/`. 
 - A configured decision rule may exist but be undefined for a particular request: this is an invalid decision, not a deny. Examples must include a default decision.
 - Evaluation always presents empty `context.request.scope`; parity with a nonempty-scope exchange is not promised. Envelope fields differ between paths by design.
 - Query data and noncredential form fields are informational caller data, not authoritative identity or target attributes. Malformed query handling remains fail closed as in impersonation.
-- Duration limits are inclusive: startup 1s–5m; evaluation 10ms–5s. Values immediately outside either bound fail startup.
+- Omitted or explicit zero durations select use-time defaults (`30s` startup, `100ms` evaluation), never disable deadlines. Positive duration limits are inclusive: startup 1s–5m; evaluation 10ms–5s. Negative and nonzero immediately-outside values fail startup. Explicit `0s` overrides lower-priority source values before defaulting.
 
 ## Concrete Example Journeys *(mandatory)*
 
@@ -196,6 +204,7 @@ After verification, service resolution and grant/coverage resolution, the policy
     },
     "service": {
       "id": "880e8400-e29b-41d4-a716-446655440010", "canonical_id": "company-platform",
+      "resource_uri": "https://mcp.platform.example.com/",
       "labels": {"environment": "production", "data-classification": "internal"}
     },
     "principal": "alice@example.com",
@@ -212,6 +221,11 @@ After verification, service resolution and grant/coverage resolution, the policy
   }
 }
 ```
+
+`context.service.{id,resource_uri}` is authoritative for the resolved target. When delegation is
+present, `context.resource.{service_id,resource_uri}` must match it and `resource.scopes` is the
+effective scope ceiling. Raw `context.request.resource` and envelope resource fields are not target
+authorities, including when normalization changes spelling or delegation members are absent.
 
 Claim maps above abbreviate ordinary time and audience claims only for readability; real input retains every validated claim with its existing CEL type and value. The subject's `azp` is a UUID because the current extraction configuration resolves the broker Agent UUID; a canonical-ID claim would require an explicit existing extraction mapping.
 
@@ -252,7 +266,7 @@ Pragma: no-cache
 
 **Observable result**: Only a policy-authorized caller can see the existing consent recovery. Unknown resources fail earlier with `invalid_target`; agent and grant/coverage failures after service resolution follow the same deny-before-disclosure rule.
 
-### Journey 2 — Check delegation with the same policy (Story 2, Scenarios 2.1–2.5)
+### Journey 2 — Check delegation with the same policy (Story 2, Scenarios 2.1–2.6)
 
 **Step 1 — Use Journey 1's approved bundle and restored grant.** The gateway sends the same synthetic tokens and resource with empty effective requested scope:
 
@@ -289,7 +303,45 @@ Cache-Control: no-store
 {"decision":false,"context":{"reason_admin":{"code":"client_policy_denied"}}}
 ```
 
-Removing the grant does not change that policy-denial response. Restoring approval while leaving the grant missing instead returns the existing denial:
+Removing the grant does not change that policy-denial response. **Scenario 2.6 — consume the denial
+through ExtProc.** Enable the existing ExtProc `grant_context.enabled: true` and
+`authorization.enabled: true` settings, with discovery pointing at `https://broker.example.com`.
+The gateway supplies Journey 1's verified subject marker and resource URI through the existing
+`aib.tokenexchange` metadata members `subject_token` and `resource_uri`, never by trusting raw
+request headers as replacement metadata. A header-only client request is:
+
+```http
+GET / HTTP/1.1
+Host: mcp.platform.example.com
+Authorization: Bearer SYNTHETIC_SUBJECT_JWT
+```
+
+Repeat with a body-bearing tool request:
+
+```http
+POST / HTTP/1.1
+Host: mcp.platform.example.com
+Authorization: Bearer SYNTHETIC_SUBJECT_JWT
+Content-Type: application/json
+
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"inventory.read","arguments":{}}}
+```
+
+ExtProc sends Journey 2 Step 1's broker evaluation request using its own client assertion.
+It recognizes the exact no-`reason_user` policy denial on either path, returning:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+
+{"error":"access_denied","error_description":"privileged client authorization failed"}
+```
+
+No `error_uri` or `WWW-Authenticate` is present. It never uses a concurrent exchange error to add
+consent recovery, caches no denial, and performs no local OPA/approval/forwarding after it. Unknown
+or malformed no-consent denials remain `invalid_response`/503; disabled mode is unchanged.
+Restoring approval while leaving the grant missing instead returns the existing denial:
 
 ```http
 HTTP/1.1 200 OK
@@ -381,14 +433,15 @@ The token-exchange bootstrap points to its governance service; the impersonation
 - **FR-004**: One admitted immutable policy/data revision MUST be used for the request. A candidate MUST contain every configured bundle and the configured decision as an exact rule; `GetRulesExact` semantics exclude data-only values and nested-only rules. Rejection MUST retain the previous revision. The consumer-neutral policy-source contract MUST serve both consumers with separate source instances; the existing impersonation-named source, revision and input contracts MUST be generalized without changing impersonation behavior.
 - **FR-005**: The envelope MUST preserve impersonation's existing `version`, HTTP metadata, path/query parsing, credential-header and form-field exclusions, non-form `parsed_body: null`, and `truncated_body: false`. It MUST describe the actual endpoint. The envelope builder MUST be shared in the broker domain without introducing an `internal/extproc` dependency. `type` MUST be `token_exchange`.
 - **FR-006**: `context.client_assertion`, `context.subject_token` and `context.request` MUST be the current CEL-equivalent maps, preserving types and missing claims. `request` includes `resource`, `grant_type`, `scope`, extracted `principal` and extracted `agent_id`; evaluation's requested scope is empty. `context.subject_category` MUST be `human` in this feature.
-- **FR-007**: `context.service` MUST always contain the resource-resolved service UUID, optional canonical ID, and a labels object; it MUST contain no annotations. `context.agent` MUST be present only when loaded, with its UUID, optional canonical ID and literal external ID, and a labels object as in impersonation. These are broker-resolved snapshots, never caller- or bundle-supplied identity/metadata overrides; empty labels MUST be `{}`.
-- **FR-008**: `context.principal`, `context.resource`, `context.grant`, `context.permission_sets`, and `context.granted_capabilities` MUST appear together, and only after grant and coverage resolve. Their shapes and meanings MUST match the ExtProc Grant Context vocabulary in `specs/054-authzen-delegation-pip/contracts/extproc-grant-context.md` §4 and the capability-model addition. `principal` is the permit's `subject.id`; `resource.scopes` is the effective scope list. Optional canonical IDs and grant expiry MUST be omitted when unset; scope lists MUST always be arrays. Capability references MUST be `{id, canonical_id}`, de-duplicated across granted sets and sorted by canonical ID, always an array when present. No compatibility permission-set maps, availability flags, service account, actor token, subject-unverified flag, or other context members are added.
+- **FR-007**: `context.service` MUST always contain the resource-resolved service UUID, optional canonical ID, normalized resolved `resource_uri`, and a labels object; it MUST contain no annotations. The Service UUID and normalized URI MUST be the authoritative target, including without delegation; raw `context.request.resource` and envelope resource fields remain informational. `context.agent` MUST be present only when loaded, with its UUID, optional canonical ID and literal external ID, and a labels object as in impersonation. These are broker-resolved snapshots, never caller- or bundle-supplied identity/metadata overrides; empty labels MUST be `{}`.
+- **FR-008**: `context.principal`, `context.resource`, `context.grant`, `context.permission_sets`, and `context.granted_capabilities` MUST appear together, and only after grant and coverage resolve. Their shapes and meanings MUST match the ExtProc Grant Context vocabulary in `specs/054-authzen-delegation-pip/contracts/extproc-grant-context.md` §4 and the capability-model addition. `principal` is the permit's `subject.id`; `resource.scopes` is the effective scope list. Optional canonical IDs and grant expiry MUST be omitted when unset; scope lists MUST always be arrays. Capability references MUST be `{id, canonical_id}`, de-duplicated across granted sets and sorted by canonical ID, always an array when present. No compatibility permission-set maps, availability flags, service account, actor token, subject-unverified flag, or other context members are added. One shared projector MUST build both CEL and OPA Grant Contexts, eagerly before OPA and lazily after CEL resolution for evaluation, without new CEL exchange reads. Present resource service ID/URI MUST match `context.service`; its scopes are the authoritative effective ceiling.
 - **FR-009**: Only one object with `action: allow` or `action: deny` MUST be a valid decision, using the existing impersonation decision parser semantics. Other object members MUST be ignored and never logged or returned. Undefined, multiple, non-object, missing/non-string, or unknown actions MUST be invalid decisions, not denials.
 - **FR-010**: OPA deny MUST produce exchange `403 access_denied` without consent link, diagnostic `client_authorization/client_policy_denied`. AuthZEN OPA deny MUST be HTTP 200 `decision: false`, `context.reason_admin.code: client_policy_denied`, with no consent URL. Invalid decisions MUST produce exchange `500 server_error` with `client_authorization/opa_decision_invalid`; evaluation faults, timeouts and cancellation MUST map internally to `500 server_error` with `client_authorization/opa_evaluation_failed`. For AuthZEN the two OPA fault categories MUST use the requested 503 resolution-error response, never a decision. A disconnected caller has no response-delivery guarantee.
 - **FR-011**: End-user `/ready` MUST wait for all configured engines. A managed token-exchange engine MUST admit a complete revision and reach readiness within its startup timeout or startup MUST fail, while liveness can serve during initialization. Local mode MUST read and admit once during startup before serving; an invalid local bundle fails startup and edits require restart, preserving the existing local-mode lifecycle.
 - **FR-012**: External governance data MUST enter only through bundles; freshness follows polling configuration. The restricted bootstrap subset, contained file access, rotating `aib_bearer_token_file` behavior, disabled decision logs and restricted built-ins MUST match impersonation. `http.send` and other prohibited nondeterministic built-ins remain disabled; existing `time.now_ns` and `io.jwt.decode_verify` exceptions are unchanged. No request-time external-data lookup or new revision-age policy is introduced.
 - **FR-013**: User documentation MUST cover every configuration key/default/range, rejected legacy placeholders, the complete closed input with an example, a default-deny policy using `data.<bundle>` governance data, managed polling versus local restart freshness, and the context-only parity guidance and envelope-divergence warning. Existing valid CEL behavior and all mandatory non-policy controls MUST be preserved.
-- **FR-014**: With `type: opa`, the approval endpoints' caller authorization MUST evaluate the token-exchange OPA decision with `input.type: "approval"` and no CEL fallback. Their `context` MUST contain only `client_assertion`, `subject_token` (`{}` when the endpoint has no subject token) and the existing CEL `request` map. Deny MUST keep the existing 401 and faults the existing 503. With `type: cel`, approval authorization is unchanged.
+- **FR-014**: With `type: opa`, the approval endpoints' caller authorization MUST evaluate the token-exchange OPA decision with `input.type: "approval"` and no CEL fallback. Their `context` MUST contain only `client_assertion`, `subject_token` (`{}` when the endpoint has no subject token) and the existing CEL `request` map. Deny MUST keep the existing 401 and faults the existing 503. A domain approval authorizer MUST own credential validation, verified security identity finalization, human-subject rejection for create, principal/agent-ID extraction and exactly one selected-policy call. Middleware MUST only parse transport facts, call an Authorize-only interface and map typed outcomes. No Service, Agent or grant lookup is introduced. With `type: cel`, approval behavior and security controls are unchanged.
+- **FR-015**: ExtProc with grant context enabled MUST recognize the exact AuthZEN `client_policy_denied` variant without `reason_user` as a distinct caller-policy denial, not consent denial or resolution failure. Both request paths MUST return `403 access_denied`, description `privileged client authorization failed`, `Cache-Control: no-store`, no `error_uri` or `WWW-Authenticate`, before resolution/exchange errors and without caching, local policy, approvals, upstream forwarding or stale fallback. Unknown/malformed no-consent denials MUST remain `invalid_response`/503; existing consent-denial, permit and disabled-mode behavior MUST be preserved (Proposed D-EXTPROC/API-EXTPROC).
 
 ### Domain Model *(document before API or database design)*
 
@@ -431,10 +484,10 @@ All new keys are below `token_exchange.authorization`; configuration MUST use th
 | `type` | `cel` | Only `cel` or `opa` |
 | `opa.policy.config_file` | Unset | Managed restricted bootstrap; exactly one policy source for OPA |
 | `opa.policy.path` | Unset | Local bundle directory; exactly one policy source for OPA |
-| `opa.startup_timeout` | `30s` | Inclusive range `1s`–`5m`; managed initialization deadline |
+| `opa.startup_timeout` | `30s` | Omitted/zero selects default; positive inclusive range `1s`–`5m`; managed initialization deadline |
 | `opa.package` | `aib.broker.token_exchange` | Dot-separated Rego identifiers, no `data.` prefix |
 | `opa.decision` | `result` | One Rego identifier; exact rule admission |
-| `opa.evaluation_timeout` | `100ms` | Inclusive range `10ms`–`5s` |
+| `opa.evaluation_timeout` | `100ms` | Omitted/zero selects default; positive inclusive range `10ms`–`5s`; never unbounded |
 
 - **CFG-001**: `cel.*` MUST be absent or empty when type is OPA; `opa.*` MUST be absent or empty when type is CEL. Defaults MUST NOT accidentally create a conflicting inactive block.
 - **CFG-002**: Former `opa.policy_url` and `opa.policy_path` placeholders MUST fail startup naming the full key, never be ignored or migrated implicitly. Invalid or unknown OPA settings MUST fail with the same validation discipline as impersonation.
@@ -449,6 +502,7 @@ All new keys are below `token_exchange.authorization`; configuration MUST use th
 - **API-002**: Update `api/enduser/openapi.yaml` and rendered end-user API guidance before implementing the OPA denial/fault responses. The policy-denial example in Journey 2 deliberately extends the current denial enum and permits absence of consent recovery; it is not the existing CEL caller-denial 403 behavior.
 - **API-003**: The requested OPA AuthZEN 503 fault mapping is an explicit contract addition: the current broker OpenAPI describes dependency/configuration errors as 500, while the existing gateway resolution failure is 503. Planning proposes the existing generic `ErrorResponse` body with status 503, `no-store`, the echoed `X-Request-ID` and End-User API `2.4.0`, preserving non-OPA behavior (`contracts/openapi-enduser-delta.yaml`, Approval Item API-EVAL-FAULT).
 - **API-004**: Preserve existing permit shapes, grant-denial reasons, cache-control freshness and error behavior outside the OPA-specific changes. AuthZEN policy denial and faults MUST be `no-store`. No policy output other than the allowed action influences public responses.
+- **API-006**: ExtProc's immediate policy-denial 403, body, omitted consent/challenge and cache behavior MUST match `contracts/openapi-enduser-delta.yaml` `x-extproc-policy-denial` before implementation; this is Proposed API-EXTPROC, not an already approved scope expansion.
 - **API-005**: Consequential API/ADR changes require the pipeline's later maintainer approval before implementation. This specification records requested behavior, not an approval.
 
 ### Security Requirements *(mandatory for security-critical features)*
@@ -483,7 +537,7 @@ All new keys are below `token_exchange.authorization`; configuration MUST use th
 - The feature description's settled requirements are the scope baseline; no issue comments are incorporated. Users are broker/gateway operators and policy owners, not new browser personas.
 - The impersonation OPA engine and the capability model are already available on the base branch. Capability input follows `adrs/20261127-190555-capability-model.md`; issue #579 (via #633/#634) is the prerequisite, not implementation work for this feature.
 - Agent-category exchange, agent grants/binding, and `context.service_account` belong to #473/#713 and are excluded. This feature supplies every listed input member that exists without those extensions; `subject_category` remains `human`.
-- Broker-wide engine configuration, request-time CMDB access, remote decision services, ExtProc implementation changes, approval actions, new consent UI, new persistence, automatic token revocation on label updates and maximum bundle age enforcement are out of scope.
+- Broker-wide engine configuration, request-time CMDB access, remote decision services, ExtProc changes beyond recognizing caller-policy denial, approval actions, new consent UI, new persistence, automatic token revocation on label updates and maximum bundle age enforcement are out of scope.
 - Existing CEL-only ordering remains compatible; the service-first, held-failure policy input behavior is required for the new OPA path. Context parity assumes equivalent extracted identities, empty requested scope and unchanged underlying data, not a cross-request atomic snapshot guarantee.
-- The issue requests architectural changes beyond current accepted decisions. Later planning must propose a superseding ADR covering the token-exchange CEL-only restriction in `009-cel-for-authorization-policies` and `20261121-061324-opa-impersonation-authorization`, caller-policy ordering/response changes in `048-authzen-delegation-pip`, and the service/agent label runtime exclusions in `20261127-130441-object-labels-annotations` and `20261208-173703-agent-label-opa-impersonation`. Existing impersonation exceptions and unrelated consumers remain unchanged. Planning drafted this ADR as `adrs/20261211-131810-opa-token-exchange-authorization.md` in the feature directory; the maintainer's sign-off is required before implementation moves it to `adrs/`.
+- The issue requests architectural changes beyond current accepted decisions. Later planning must propose a superseding ADR covering the token-exchange CEL-only restriction in `009-cel-for-authorization-policies` and `20261121-061324-opa-impersonation-authorization`, caller-policy ordering/response changes in `048-authzen-delegation-pip`, and the service/agent label runtime exclusions in `20261127-130441-object-labels-annotations` and `20261208-173703-agent-label-opa-impersonation`. The supersession includes shared resolver step reordering, the replacement of unconditional “never more permissive” with context-only parity, and ExtProc denial recognition in `048-authzen-delegation-pip` §§1–2 and 4. Existing impersonation exceptions and unrelated consumers remain unchanged. Merged ADRs remain immutable; implementation updates only the new ADR and the root ADR index. Planning drafted this ADR as `adrs/20261211-131810-opa-token-exchange-authorization.md` in the feature directory; the maintainer's sign-off is required before implementation moves it to `adrs/`.
 - Precise API error-body design, versioning and consumer-neutral code names are planning work constrained by the requirements above, not new product questions or permission to implement without approval.

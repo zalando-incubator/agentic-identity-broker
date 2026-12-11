@@ -15,6 +15,7 @@
 | Unit tests (domain, adapter, config) | `just test` | Passes |
 | Revision-swap race tests | `go test -race ./internal/adapters/policy/opa/... ./internal/domain/tokenexchange/...` | Passes with concurrent admission and evaluation; no mixed snapshots |
 | Backend E2E (Stories 1–4) | `just test-e2e-backend` | Every scenario in `tests/e2e/opa_token_exchange_authorization_test.go` passes; existing impersonation OPA, token exchange and AuthZEN suites unchanged |
+| ExtProc policy-denial journeys (no containers) | `ginkgo -v --skip-file="agentgateway.*_e2e_test.go" ./tests/e2e/extproc/` | Exact policy denial returns 403 with no consent/challenge, caching or forwarding on both paths; existing consent denials and faults unchanged |
 | Integration on PostgreSQL | `just test-integration-postgres` | Passes |
 | Telemetry reference | `just telemetry-doc` | `docs/reference/telemetry.md` lists the new span, metrics and attributes |
 
@@ -40,4 +41,11 @@
 9. Publish a bundle without `result`: the log shows `revision_rejected` with `decision_absent` and
    decisions do not change.
 10. Restart with `token_exchange.authorization.opa.policy_url` set: startup fails naming the key.
-11. Inspect logs, spans and metrics: no claim value, label value or token appears.
+11. With ExtProc grant context enabled, send header-only and body-bearing requests in the blocked
+    governance state, with and without Alice's grant. Expect 403 `access_denied`, description
+    `privileged client authorization failed`, `no-store`, no `error_uri` or `WWW-Authenticate`;
+    no local OPA/approval/forwarding follows. A malformed no-consent denial still yields 503.
+12. Check omitted and explicit `0s` timeouts via file, environment, CLI and programmatic config:
+    each selects bounded `30s`/`100ms` defaults; an explicit zero overrides a lower-priority positive
+    value. Positive range boundaries pass; negative/nonzero out-of-range values fail startup.
+13. Inspect logs, spans and metrics: no claim value, label value or token appears.

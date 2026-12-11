@@ -33,7 +33,7 @@ and evaluation; policies decide on `context` (R11).
 | `subject_token` | always | Validated subject-token claim map, CEL-equivalent types |
 | `subject_category` | always | `"human"` (agent-subject tokens are rejected before policy) |
 | `request` | always | CEL request map: `resource` (raw), `grant_type`, `scope` (`""` for evaluation), `principal` and `agent_id` as extracted |
-| `service` | always | `{id, canonical_id?, labels}` of the Service resolved from the resource; `labels` is `{}` when empty; no annotations |
+| `service` | always | `{id, canonical_id?, resource_uri, labels}` of the Service resolved from the resource; `resource_uri` is the normalized, successfully resolved protected-resource URI; `labels` is `{}` when empty; no annotations |
 | `agent` | when the Agent loaded | `{id, canonical_id?, external_id?, labels}`; same projection as impersonation `context.agent` |
 | `principal` | delegation resolved | Grant Context `subject.id` (string) |
 | `resource` | delegation resolved | `{service_id, canonical_id?, resource_uri, scopes[]}`; `resource_uri` is the normalized resource; `scopes` the effective scopes, always an array |
@@ -45,6 +45,13 @@ and evaluation; policies decide on `context` (R11).
 found and unexpired, coverage was satisfied and the canonical service IDs were read. Otherwise all
 five members are absent together, even if part of the grant was loaded. Optional members are
 omitted when unset, never `null` or `""`. Every evaluation receives freshly built maps.
+
+**Resource authority**: `context.service.id` and its always-present normalized `resource_uri` are
+authoritative for the resolved target, even when delegation fails. When present,
+`context.resource.service_id` and `resource_uri` must equal those Service members;
+`context.resource.scopes` is the authoritative effective scope ceiling. `context.request.resource`
+is the raw caller value retained for CEL compatibility, not a policy target authority. Envelope
+query/form/body resource values are likewise informational; policies match resolved members.
 
 The five delegation members are the Grant Context of
 `specs/054-authzen-delegation-pip/contracts/extproc-grant-context.md` § 4 with the capability-model
@@ -96,7 +103,9 @@ Envelope as in § 1 for the approval request. `context` holds exactly:
 
 Allow continues the request; deny is the existing `401 unauthorized` ("client assertion not
 authorized"); invalid and failure are the existing `503 service_unavailable`. No Service, Agent or
-delegation member is resolved for this type.
+delegation member is resolved for this type. A domain approval authorizer owns validation,
+security identity finalization, human/agent-ID extraction and the selected-policy call; HTTP
+middleware only parses headers/transport facts, installs the returned identity and maps errors.
 
 ## 6. Example policy (documentation and E2E fixture)
 

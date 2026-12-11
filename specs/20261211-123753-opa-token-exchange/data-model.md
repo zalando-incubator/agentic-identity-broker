@@ -15,10 +15,12 @@ authoritative and are only read.
 | `PolicyInput` | `ports` | Envelope map members, `type`, `context` | Sensitive; redacted formatting; closed members ([contracts/policy-input-decision.md](contracts/policy-input-decision.md)) |
 | `PolicyRevision` | `ports` / adapter | Immutable compiled modules + data copy, `Label`, `AdmissionID` | One per request; admitted only with the exact decision rule and every configured bundle |
 | `PolicyDecision` | `ports.PolicyAction` | `allow` or `deny` | Anything else is an error, not a decision |
-| `CallerPolicyInput` | `domain/tokenexchange` | `Type`, `HTTP`, `ClientClaims`, `SubjectClaims`, `Request`, `Service`, `Agent`, `Delegation` | Service always present for `token_exchange` on OPA; Agent when loaded; Grant Context only when delegation resolved |
+| `CallerPolicyInput` | `domain/tokenexchange` | `Type`, `HTTP`, `ClientClaims`, `SubjectClaims`, `Request`, `Service`, `Agent`, `GrantContext` | Service always present for `token_exchange` on OPA; Agent when loaded; Grant Context only when delegation resolved |
 | `PolicyDecisionRecord` | `domain/tokenexchange` | `Engine`, `PolicyLabel`, `PolicyAdmissionID` | Credential-free; audit only |
 | `HeldFailure` | `domain/tokenexchange` (unexported) | The first `*TokenExchangeError` after service resolution | Released unchanged only on allow |
-| `GrantContext` | `domain/tokenexchange` (existing) | Unchanged | Built once by the resolver on the OPA path and reused for the permit |
+| `GrantContext` | `domain/tokenexchange` (existing) | Unchanged | One shared projector; eager before OPA, lazy after CEL resolution; reused for the OPA permit |
+| `ApprovalAuthorizationRequest`, `ApprovalIdentity` | `domain/tokenexchange` | Operation, sensitive credential strings and HTTP facts / existing authenticated identities | Domain validates and resolves identity before authorizing; middleware only parses/maps |
+| `PolicyDeniedError` | `extproc/grantcontext` | No credential, consent URL or permit | Exact broker `client_policy_denied`; terminal, not cached, distinct from consent `DeniedError` |
 
 ## Field constraint index
 
@@ -34,7 +36,7 @@ reused, not changed.
 | `PolicyRevision.Label`, `PolicyRevision.AdmissionID` | Immutable deciding revision metadata; Label is not identity; AdmissionID belongs to that engine's admitted snapshot; modules and data cannot change within a decision |
 | `PolicyDecision.action` | Exactly one object with string `allow` or `deny`; all other forms fault, extra members ignored (`contracts/policy-input-decision.md` § 3) |
 | `CallerPolicyInput.Type`, `.HTTP`, `.ClientClaims`, `.SubjectClaims`, `.Request` | `contracts/internal-contracts.md` § 3 and `contracts/policy-input-decision.md` §§ 1–2, 5: claim types preserved; evaluation request scope empty; approval sync subject claims `{}` |
-| `CallerPolicyInput.Service`, `.Agent`, `.Delegation` | Same contracts: required Service on OPA token exchange, optional loaded Agent, all-or-nothing resolved delegation; none resolved for approval; CEL ignores these fields |
+| `CallerPolicyInput.Service`, `.Agent`, `.GrantContext` | Same contracts: required Service on OPA token exchange, optional loaded Agent, all-or-nothing resolved delegation; none resolved for approval; CEL ignores these fields |
 | `PolicyDecisionRecord.Engine`, `.PolicyLabel`, `.PolicyAdmissionID` | `contracts/observability.md` Audit records: closed engine set, revision metadata only for OPA; credential-free audit, not public response |
 | `HeldFailure.error` | Logical first post-Service `*TokenExchangeError`; original diagnostic, consent URL and scope hint preserved and released only on allow; deny/fault takes precedence |
 | `GrantContext.Subject`, `.Agent`, `.Resource`, `.Grant`, `.PermissionSets`, `.GrantedCapabilities` | Existing permit vocabulary, `contracts/policy-input-decision.md` § 2: omit unset optional IDs/expiry; arrays even when empty; de-duplicate and sort capabilities; one projection reused by policy and permit |
@@ -58,7 +60,8 @@ classDiagram
     opaCallerPolicy --> PolicyInput : builds
     PolicyInput --> RequestAttributes : envelope
     PolicyInput --> GrantContext : delegation members
-    ApprovalRequestAuthenticator --> CallerPolicy
+    ApprovalRequestAuthenticator --> ApprovalAuthorizationService : Authorize only
+    ApprovalAuthorizationService --> CallerPolicy
     AccessEvaluationService --> GrantResolver
 ```
 
@@ -93,10 +96,21 @@ fails. The two engines move independently; `/ready` is the conjunction.
 | --- | --- |
 | **Policy Consumer** | A broker component that owns one OPA engine instance: impersonation or token exchange. Consumers share the adapter, never an engine, revision or configuration value. |
 | **Token-Exchange OPA Engine** | The OPA runtime configured under `token_exchange.authorization.opa`, used for third-party exchange, AuthZEN evaluation and approval-endpoint caller authorization when `type: opa`. |
-| **Caller Policy** | The token-exchange authorization of the calling client: the CEL expression or the token-exchange OPA decision. |
+| **Caller Policy** | Authorization of a Privileged Client for third-party exchange, AuthZEN evaluation and approval calls, selected as CEL Authorization or a dedicated token-exchange OPA decision. Distinct from an impersonation Rule Authorization Type; does not replace credential validation or delegation. |
 | **Held Failure** | A resolution failure after service resolution that is returned only when the OPA caller policy allows. |
 
 Existing entries change: **Policy/Data Revision** (per consumer engine, not only impersonation),
 **Impersonation OPA Engine** (one of two consumers), **Grant Context** (also the delegation members
 of token-exchange OPA input), **Object Metadata** (Service and Agent labels readable by the
-token-exchange OPA policy), **PermitResolver**/**Grant Decision** (policy denial without consent URL).
+token-exchange OPA policy), **PermitResolver** (also returns a distinct caller-policy denial; preserves consent-denial semantics),
+**Privileged Client** (the same authenticated intermediary across exchange, evaluation and approval),
+**CEL Authorization** (default implementation of Caller Policy, not the only selectable engine),
+**Policy Bootstrap** (the contained restricted bootstrap of either consumer's dedicated OPA engine),
+and **Rule Authorization Type** (still an impersonation-rule selector; distinct from the deployment-wide
+token-exchange Caller Policy selector).
+
+**Grant Decision** becomes the outcome of Access Evaluation: (1) permit with credential-free Grant
+Context and bounded freshness; (2) consent denial with grant detail and consent URL; (3) caller-policy
+denial with `client_policy_denied` and no consent/delegation information. Request failures, including
+OPA fault 503, are never decisions. Only the exact third variant permits absent consent recovery;
+other malformed no-consent responses remain errors in ExtProc.

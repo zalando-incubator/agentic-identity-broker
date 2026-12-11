@@ -39,7 +39,7 @@ paths:
                       reason_admin:
                         code: client_policy_denied
         "403":
-          description: The token-exchange CEL caller policy rejects the gateway or resource (`type: cel` only).
+          description: 'The token-exchange CEL caller policy rejects the gateway or resource (`type: cel` only).'
         "503":
           description: |
             The OPA caller policy produced no valid decision (`opa_decision_invalid`) or its
@@ -108,3 +108,31 @@ components:
 # Approval endpoints (/approvals and approval sync): no wire change. Under OPA a policy deny keeps
 # the existing 401 `unauthorized` ("client assertion not authorized") and a fault keeps the existing
 # 503 approval error; only the ClientAssertion scheme description above changes.
+
+# Proposed API-EXTPROC / D-EXTPROC: downstream immediate response, not a broker HTTP path.
+x-extproc-policy-denial:
+  applies_when: grant_context.enabled and broker returns the exact AccessEvaluationPolicyDenial variant
+  recognition: >-
+    decision false, context.reason_admin.code client_policy_denied, no reason_user.
+    Parse to distinct grantcontext.PolicyDeniedError, never a consent DeniedError or invalid_response.
+  response:
+    status: 403
+    headers:
+      Content-Type: application/json
+      Cache-Control: no-store
+    body:
+      error: access_denied
+      error_description: privileged client authorization failed
+    omitted: [error_uri, WWW-Authenticate, consent_url, permit_context]
+  precedence: >-
+    Same as delegation denial on both header-only and body-bearing paths, before resolution or
+    exchange errors. A concurrent exchange result never supplies a consent link or overrides it.
+  controls: >-
+    No caching, local OPA evaluation, approval lookup/consume, authorization-header mutation,
+    upstream forwarding or stale fallback after this denial. Existing grant-denial consent URL
+    validation, unknown/malformed response rejection, permit freshness, result binding and
+    grant-context-disabled behavior remain unchanged.
+  validation: >-
+    Unit parser/resolver/server tests and complete header-only/body-bearing ExtProc journeys
+    cover denial with and without a grant, concurrent exchange success/error, no consent recovery,
+    no provider token forwarding and existing consent-denial/fault regression behavior.
