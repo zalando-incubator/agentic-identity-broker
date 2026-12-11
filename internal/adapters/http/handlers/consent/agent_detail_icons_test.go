@@ -71,3 +71,21 @@ func TestAgentIconDetailCurrentSourceWireContract(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentIconDetailRequiresExistingPrincipal(t *testing.T) {
+	service := &mockAgentDetailService{getAgentConsentDetailFunc: func(context.Context, id.AgentID, id.Principal) (*consentdomain.AgentConsentDetail, error) {
+		t.Error("unauthenticated request reached Agent detail service")
+		return nil, assert.AnError
+	}}
+	handler := NewAgentDetailHandler(service, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
+	agentID := id.NewAgentID()
+	req := httptest.NewRequest(http.MethodGet, "/api/consent/agents/"+agentID.String(), nil)
+	route := chi.NewRouteContext()
+	route.URLParams.Add("agent-id", agentID.String())
+	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
+	response := httptest.NewRecorder()
+	handler.GetAgentDetail(response, req)
+	assert.Equal(t, http.StatusUnauthorized, response.Code)
+	assert.NotContains(t, response.Body.String(), "icon_svg")
+	assert.NotContains(t, response.Body.String(), "<svg")
+}

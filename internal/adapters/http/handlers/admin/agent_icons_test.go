@@ -5,8 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -145,15 +152,18 @@ func TestAgentIconReconcileReplay(t *testing.T) {
 
 func TestAgentIconInvalidJSONTypes(t *testing.T) {
 	for _, path := range []string{"POST", "ID PUT", "reconcile create", "reconcile update"} {
-		for _, invalid := range []string{"1", "true", "[]", "{}"} {
+		for _, invalid := range []string{"1", "true", "false", "[]", "{}", `["ICON_SENTINEL"]`, `{"source":"ICON_SENTINEL"}`} {
 			t.Run(path+"/"+invalid, func(t *testing.T) {
 				f := newAgentMetadataFixture(t)
 				method, target, _ := agentIconTarget(t, f, path)
 				before, err := f.agents.List(context.Background())
 				require.NoError(t, err)
+				f.logs.Reset()
 				response := f.do(method, target, agentIconMembers(agentBody(f.permissionSetID, "must-not-change", ""), `"IcOn_SvG":`+invalid))
 				assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
 				assert.Equal(t, "invalid request body", f.decode(response)["error"])
+				assert.NotContains(t, response.Body.String(), "ICON_SENTINEL")
+				assert.NotContains(t, f.logs.String(), "ICON_SENTINEL")
 				after, err := f.agents.List(context.Background())
 				require.NoError(t, err)
 				assert.Equal(t, before, after, "no creation or mutation on decode errors")
@@ -283,4 +293,139 @@ func TestAgentIconMaxEscapedAnnotationsAndIcon(t *testing.T) {
 			assert.Equal(t, map[string]any{"annotations": map[string]any{"k": annotation}}, f.decode(response)["metadata"])
 		})
 	}
+}
+
+func invalidAgentIcons() []struct{ name, source, message string } {
+	const root = `<svg xmlns="http://www.w3.org/2000/svg"`
+	const size = "icon_svg must contain 1 to 65536 UTF-8 bytes"
+	const document = "icon_svg must be a well-formed SVG document"
+	const content = "icon_svg contains prohibited content"
+	return []struct{ name, source, message string }{
+		{"empty", "", size}, {"whitespace", " \n\t", document},
+		{"oversized ASCII", root + ">" + strings.Repeat("x", 65536) + "</svg>", size},
+		{"oversized multibyte", root + ">" + strings.Repeat("星", 22000) + "</svg>", size},
+		{"URL", "https://example.invalid/ICON_SENTINEL.svg", document},
+		{"path", "/icons/ICON_SENTINEL.svg", document},
+		{"data URI", "data:image/svg+xml,ICON_SENTINEL", document},
+		{"missing namespace", "<svg/>", document},
+		{"wrong namespace", `<svg xmlns="urn:wrong"/>`, document},
+		{"wrong root", `<g xmlns="http://www.w3.org/2000/svg"/>`, document},
+		{"malformed XML", root + "><g></svg>", document},
+		{"two roots", root + "/>" + root + "/>", document},
+		{"trailing text", root + "/>ICON_SENTINEL", document},
+		{"unknown entity", root + "><text>&unknown;</text></svg>", document},
+		{"NUL comment", root + "><!--\x00--></svg>", document},
+		{"duplicate attributes", root + ` width="8" width="9"/>`, document},
+		{"undeclared prefix", root + "><missing:g/></svg>", document},
+		{"script", root + "><script>ICON_SENTINEL</script></svg>", content},
+		{"foreign script", root + ` xmlns:x="urn:foreign"><x:ScRiPt/></svg>`, content},
+		{"hyperlink", root + `><a href="#ICON_SENTINEL"/></svg>`, content},
+		{"foreign object", root + "><FOREIGNobject/></svg>", content},
+		{"event", root + ` onload="ICON_SENTINEL"/>`, content},
+		{"namespaced event", root + ` xmlns:x="urn:foreign"><g x:ONLOAD="ICON_SENTINEL"/></svg>`, content},
+		{"script URL", root + `><image href="javascript:ICON_SENTINEL"/></svg>`, content},
+		{"encoded script URL", root + `><image href="&#x6a;AvA&#x09;sCrIpT&#x3a;ICON_SENTINEL"/></svg>`, content},
+		{"vbscript", root + `><image href=" &#x0a;VbScRiPt :ICON_SENTINEL"/></svg>`, content},
+		{"internal subset", "<!DOCTYPE svg []>" + root + "/>", content},
+		{"entity declaration", `<!DOCTYPE svg [<!ENTITY art "ICON_SENTINEL">]>` + root + "/>", content},
+		{"external entity", `<!DOCTYPE svg [<!ENTITY art SYSTEM "https://example.invalid/ICON_SENTINEL">]>` + root + "/>", content},
+		{"duplicate doctype", "<!DOCTYPE svg><!DOCTYPE svg>" + root + "/>", content},
+		{"doctype inside", root + "><!DOCTYPE svg></svg>", content},
+		{"doctype after", root + "/><!DOCTYPE svg>", content},
+		{"wrong doctype", "<!DOCTYPE html>" + root + "/>", content},
+		{"invalid doctype tail", "<!DOCTYPE svg garbage>" + root + "/>", content},
+		{"invalid system doctype", "<!DOCTYPE svg SYSTEM>" + root + "/>", content},
+		{"invalid public doctype", `<!DOCTYPE svg PUBLIC "identifier">` + root + "/>", content},
+		{"processing instruction", `<?xml-stylesheet href="ICON_SENTINEL"?>` + root + "/>", content},
+		{"nonUTF8 declaration", `<?xml version="1.0" encoding="ISO-8859-1"?>` + root + "/>", document},
+	}
+}
+
+func TestAgentIconInvalidStringsLeaveEntireStateUnchanged(t *testing.T) {
+	for _, path := range []string{"POST", "ID PUT", "reconcile create", "reconcile update"} {
+		for _, tc := range invalidAgentIcons() {
+			t.Run(path+"/"+tc.name, func(t *testing.T) {
+				f := newAgentMetadataFixture(t)
+				method, target, _ := agentIconTarget(t, f, path)
+				before, err := f.agents.List(context.Background())
+				require.NoError(t, err)
+				f.logs.Reset()
+				body := agentIconMembers(agentBody(f.permissionSetID, "must-not-change", `{"labels":{"changed":"yes"},"annotations":{"changed":"yes"}}`), `"icon_svg":`+agentIconJSON(t, tc.source))
+				response := f.do(method, target, body)
+				require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+				assert.Equal(t, map[string]any{"error": "validation failed", "message": tc.message}, f.decode(response))
+				assert.NotContains(t, response.Body.String(), "ICON_SENTINEL")
+				assert.NotContains(t, f.logs.String(), "ICON_SENTINEL")
+				assert.NotContains(t, f.logs.String(), "agents.agent.created")
+				assert.NotContains(t, f.logs.String(), "agents.agent.updated")
+				after, err := f.agents.List(context.Background())
+				require.NoError(t, err)
+				assert.Equal(t, before, after, "no new Agent or change to any persisted field")
+			})
+		}
+	}
+}
+
+func TestAgentIconAdminWriteSignalsExcludeSource(t *testing.T) {
+	ctx := context.Background()
+	spans := tracetest.NewSpanRecorder()
+	traces := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+	reader := sdkmetric.NewManualReader()
+	meters := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	oldTraces, oldMeters := otel.GetTracerProvider(), otel.GetMeterProvider()
+	otel.SetTracerProvider(traces)
+	otel.SetMeterProvider(meters)
+	t.Cleanup(func() {
+		otel.SetTracerProvider(oldTraces)
+		otel.SetMeterProvider(oldMeters)
+		require.NoError(t, traces.Shutdown(ctx))
+		require.NoError(t, meters.Shutdown(ctx))
+	})
+	ctx, parent := traces.Tracer("agent-icon-safety-test").Start(ctx, "admin_agent_icon_write_test")
+	for _, path := range []string{"POST", "ID PUT", "reconcile create", "reconcile update"} {
+		for _, invalid := range []bool{false, true} {
+			t.Run(path+map[bool]string{false: "/accepted", true: "/rejected"}[invalid], func(t *testing.T) {
+				f := newAgentMetadataFixture(t)
+				method, target, status := agentIconTarget(t, f, path)
+				f.logs.Reset()
+				source := agentIconOriginal + "\n"
+				if invalid {
+					source = `<svg xmlns="http://www.w3.org/2000/svg"><script>ICON_SENTINEL</script></svg>`
+					status = http.StatusBadRequest
+				}
+				body := agentIconMembers(agentBody(f.permissionSetID, "", ""), `"icon_svg":`+agentIconJSON(t, source))
+				write := func() *httptest.ResponseRecorder {
+					response := httptest.NewRecorder()
+					request := httptest.NewRequest(method, target, strings.NewReader(body)).WithContext(ctx)
+					f.router.ServeHTTP(response, request)
+					return response
+				}
+				response := write()
+				require.Equal(t, status, response.Code, response.Body.String())
+				assert.NotContains(t, f.logs.String(), "ICON_SENTINEL")
+				if invalid {
+					assert.NotContains(t, response.Body.String(), "ICON_SENTINEL")
+					assert.NotContains(t, f.logs.String(), "agents.agent.created")
+					assert.NotContains(t, f.logs.String(), "agents.agent.updated")
+				} else {
+					assert.Contains(t, f.logs.String(), `"event":"agents.agent.`)
+					if path == "reconcile create" || path == "reconcile update" {
+						f.logs.Reset()
+						replay := write()
+						require.Equal(t, http.StatusOK, replay.Code, replay.Body.String())
+						assert.Empty(t, f.logs.String(), "no-op reconciliation must not log artwork or a mutation")
+					}
+				}
+			})
+		}
+	}
+	parent.End()
+	spanData, err := json.Marshal(tracetest.SpanStubsFromReadOnlySpans(spans.Ended()))
+	require.NoError(t, err)
+	assert.NotContains(t, string(spanData), "ICON_SENTINEL", "span names, attributes, events and status cannot contain source")
+	var metrics metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(ctx, &metrics))
+	metricData, err := json.Marshal(metrics)
+	require.NoError(t, err)
+	assert.NotContains(t, string(metricData), "ICON_SENTINEL", "metric attributes cannot contain source")
 }

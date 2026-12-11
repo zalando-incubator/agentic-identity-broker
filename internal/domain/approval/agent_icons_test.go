@@ -146,3 +146,26 @@ func TestAgentIconApprovalLookupFailureFallback(t *testing.T) {
 		assert.NotContains(t, approvalIconWire(t, detail), "agent_icon_svg")
 	}
 }
+
+func TestAgentIconApprovalOwnershipRefusalDoesNotLoadArtwork(t *testing.T) {
+	source := `<svg xmlns="http://www.w3.org/2000/svg"><text>ICON_SENTINEL</text></svg>`
+	owner := id.Principal("owner@example.com")
+	agentID := id.NewAgentID()
+	agents := &iconApprovalAgentRepo{agent: &storage.Agent{ID: agentID, DisplayName: "Atlas", IconSVG: &source}}
+	for _, status := range []storage.ApprovalStatus{storage.ApprovalStatusPending, storage.ApprovalStatusApproved, storage.ApprovalStatusDenied} {
+		t.Run(string(status), func(t *testing.T) {
+			repo := newMockApprovalRepo()
+			entry := makePendingApproval(owner, agentID)
+			entry.Status = status
+			repo.approvals[entry.ID] = entry
+			svc := newTestService(repo)
+			svc.agents = agents
+			agents.gets = nil
+			detail, err := svc.GetApproval(context.Background(), entry.ID, id.Principal("other@example.com"))
+			require.ErrorIs(t, err, ErrApprovalForbidden)
+			assert.Nil(t, detail)
+			assert.NotContains(t, err.Error(), "ICON_SENTINEL")
+			assert.Empty(t, agents.gets, "ownership refusal must precede Agent enrichment")
+		})
+	}
+}

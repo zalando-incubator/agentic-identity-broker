@@ -117,3 +117,103 @@ func TestAgentIconIDUpdate(t *testing.T) {
 		})
 	}
 }
+
+func invalidAgentIcons() []struct{ name, source, message string } {
+	const root = `<svg xmlns="http://www.w3.org/2000/svg"`
+	const size = "icon_svg must contain 1 to 65536 UTF-8 bytes"
+	const document = "icon_svg must be a well-formed SVG document"
+	const content = "icon_svg contains prohibited content"
+	return []struct{ name, source, message string }{
+		{"empty", "", size}, {"whitespace", " \n\t", document},
+		{"oversized ASCII", root + ">" + strings.Repeat("x", 65536) + "</svg>", size},
+		{"oversized multibyte", root + ">" + strings.Repeat("星", 22000) + "</svg>", size},
+		{"URL", "https://example.invalid/ICON_SENTINEL.svg", document},
+		{"path", "/icons/ICON_SENTINEL.svg", document},
+		{"data URI", "data:image/svg+xml,ICON_SENTINEL", document},
+		{"missing namespace", "<svg/>", document},
+		{"wrong namespace", `<svg xmlns="urn:wrong"/>`, document},
+		{"wrong root", `<g xmlns="http://www.w3.org/2000/svg"/>`, document},
+		{"malformed XML", root + "><g></svg>", document},
+		{"two roots", root + "/>" + root + "/>", document},
+		{"trailing text", root + "/>ICON_SENTINEL", document},
+		{"unknown entity", root + "><text>&unknown;</text></svg>", document},
+		{"NUL comment", root + "><!--\x00--></svg>", document},
+		{"duplicate attributes", root + ` width="8" width="9"/>`, document},
+		{"undeclared prefix", root + "><missing:g/></svg>", document},
+		{"script", root + "><script>ICON_SENTINEL</script></svg>", content},
+		{"foreign script", root + ` xmlns:x="urn:foreign"><x:ScRiPt/></svg>`, content},
+		{"hyperlink", root + `><a href="#ICON_SENTINEL"/></svg>`, content},
+		{"foreign object", root + "><FOREIGNobject/></svg>", content},
+		{"event", root + ` onload="ICON_SENTINEL"/>`, content},
+		{"namespaced event", root + ` xmlns:x="urn:foreign"><g x:ONLOAD="ICON_SENTINEL"/></svg>`, content},
+		{"script URL", root + `><image href="javascript:ICON_SENTINEL"/></svg>`, content},
+		{"encoded script URL", root + `><image href="&#x6a;AvA&#x09;sCrIpT&#x3a;ICON_SENTINEL"/></svg>`, content},
+		{"vbscript", root + `><image href=" &#x0a;VbScRiPt :ICON_SENTINEL"/></svg>`, content},
+		{"internal subset", "<!DOCTYPE svg []>" + root + "/>", content},
+		{"entity declaration", `<!DOCTYPE svg [<!ENTITY art "ICON_SENTINEL">]>` + root + "/>", content},
+		{"external entity", `<!DOCTYPE svg [<!ENTITY art SYSTEM "https://example.invalid/ICON_SENTINEL">]>` + root + "/>", content},
+		{"duplicate doctype", "<!DOCTYPE svg><!DOCTYPE svg>" + root + "/>", content},
+		{"doctype inside", root + "><!DOCTYPE svg></svg>", content},
+		{"doctype after", root + "/><!DOCTYPE svg>", content},
+		{"wrong doctype", "<!DOCTYPE html>" + root + "/>", content},
+		{"invalid doctype tail", "<!DOCTYPE svg garbage>" + root + "/>", content},
+		{"invalid system doctype", "<!DOCTYPE svg SYSTEM>" + root + "/>", content},
+		{"invalid public doctype", `<!DOCTYPE svg PUBLIC "identifier">` + root + "/>", content},
+		{"processing instruction", `<?xml-stylesheet href="ICON_SENTINEL"?>` + root + "/>", content},
+		{"nonUTF8 declaration", `<?xml version="1.0" encoding="ISO-8859-1"?>` + root + "/>", document},
+	}
+}
+
+func TestAgentIconInvalidWritesNeverPersist(t *testing.T) {
+	for _, branch := range []string{"create", "update", "reconcile create", "reconcile update"} {
+		for _, tc := range invalidAgentIcons() {
+			t.Run(branch+"/"+tc.name, func(t *testing.T) {
+				repo := newMockAgentRepo()
+				existing := desiredAgent()
+				existing.ID, existing.ExternalID, existing.IconSVG = id.NewAgentID(), ptr.To(id.ExternalID("registry")), ptr.To(agentIconSource)
+				existing.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 123, time.UTC)
+				existing.UpdatedAt = existing.CreatedAt.Add(time.Hour)
+				repo.agents[existing.ID] = existing.Copy()
+				repo.listByExternalIDFn = func(_ context.Context, key id.ExternalID) ([]*storage.Agent, error) {
+					if key == "registry" {
+						return []*storage.Agent{existing.Copy()}, nil
+					}
+					return nil, nil
+				}
+				repo.createFn = func(context.Context, *storage.Agent) error {
+					t.Error("invalid icon reached Create")
+					return assert.AnError
+				}
+				repo.updateFn = func(context.Context, *storage.Agent) error {
+					t.Error("invalid icon reached Update")
+					return assert.AnError
+				}
+				desired := desiredAgent()
+				desired.DisplayName, desired.Description, desired.IconSVG = "must not change", "rejected definition", ptr.To(tc.source)
+				svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.DiscardHandler), false, nil)
+				var err error
+				switch branch {
+				case "create":
+					err = svc.Create(context.Background(), desired)
+				case "update":
+					err = svc.Update(context.Background(), existing.ID, desired, UpdateInput{IconSVGPresent: true})
+				default:
+					key := id.ExternalID("registry")
+					if branch == "reconcile create" {
+						key = "new-registry"
+					}
+					result, _, reconcileErr := svc.ReconcileByExternalID(context.Background(), key, desired, ReconcileInput{IconSVGPresent: true})
+					assert.Nil(t, result)
+					err = reconcileErr
+				}
+				var validation *storage.StorageError
+				require.ErrorAs(t, err, &validation)
+				assert.Equal(t, storage.ErrorKindValidation, validation.Kind)
+				assert.Equal(t, tc.message, validation.Message)
+				assert.NotContains(t, err.Error(), "ICON_SENTINEL")
+				require.Len(t, repo.agents, 1)
+				assert.Equal(t, existing, repo.agents[existing.ID], "entire persisted definition and times must survive refusal")
+			})
+		}
+	}
+}

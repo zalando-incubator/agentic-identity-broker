@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { SvgIcon } from './SvgIcon';
+import { AgentIcon } from './AgentIcon';
 
 const source = '<svg xmlns="http://www.w3.org/2000/svg"><text>Å &amp; 雲 #?%</text></svg>';
 const replacement = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>';
@@ -12,6 +13,25 @@ function image(container: HTMLElement) {
 }
 
 describe('SvgIcon', () => {
+  it.each([SvgIcon, AgentIcon])('keeps accepted external-reference artwork inside an image-only boundary (%s)', (Icon) => {
+    const external = '<svg xmlns="http://www.w3.org/2000/svg" tabindex="0"><style>@import url(https://artwork.invalid/style.css); rect{fill:url(https://artwork.invalid/paint.svg#p)}</style><image href="https://artwork.invalid/image.png"/><use href="https://artwork.invalid/reuse.svg#tile"/><animate attributeName="href" values="https://artwork.invalid/a;https://artwork.invalid/b"/></svg>';
+    const { container } = render(<><span>Atlas</span><Icon iconSvg={external} /><button>Review</button></>);
+    const icon = image(container);
+    fireEvent.load(icon);
+    expect(icon).toBeVisible();
+    expect(icon).toHaveAttribute('src', `data:image/svg+xml;charset=utf-8,${encodeURIComponent(external)}`);
+    expect(decodeURIComponent(icon.src.split(',')[1])).toBe(external);
+    expect(icon).toHaveAttribute('alt', '');
+    expect(icon.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(icon).toHaveProperty('tabIndex', -1);
+    icon.focus();
+    expect(icon).not.toHaveFocus();
+    expect(container.querySelector('svg, style, image, use, animate, a, object, embed, iframe, [tabindex]')).toBeNull();
+    expect(screen.getByText('Atlas')).toBeVisible();
+    screen.getByRole('button', { name: 'Review' }).focus();
+    expect(screen.getByRole('button', { name: 'Review' })).toHaveFocus();
+  });
+
   it('composes a decorative encoded image with the supplied fallback and sizing', () => {
     const { container } = render(
       <SvgIcon iconSvg={source} fallback={<span>A</span>} className="h-20 w-20" />,
