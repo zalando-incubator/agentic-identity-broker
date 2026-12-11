@@ -39,7 +39,9 @@ No signature change. Contract text added to each interface:
 
 > The adapter persists `ClientIDInvalidatedAt` and `ClientIdentityEpoch`. A callback can set
 > `ClientIDInvalidatedAt`. Only a new callback generation can clear it or change the epoch;
-> otherwise the adapter keeps the stored values and returns the merged session.
+> otherwise the adapter keeps the stored values and returns the merged session. The session that the
+> callback receives carries a `ClientIdentitySuperseded` value read after the row lock was acquired,
+> so it reflects every client-identity change committed while the call waited for the lock.
 
 `Create` and `CreateIfAbsent` contract text:
 
@@ -77,8 +79,8 @@ func (s *ThirdpartyOAuth2ProviderService) GetWithoutSecret(
 
 | Member | Change |
 |---|---|
-| `initiateOAuth2Flow` | Seal a fixed-size SHA-256 digest of the initiating client ID (`UpstreamClientIDHash`) in the state token for every service kind so long public/DCR client IDs never exceed the 6,000-byte state cap. |
-| `selectCredentials` | Compare the established identity for every kind at code exchange (comparing the sealed SHA-256 digest against the digest of the callback client ID, with backward-compatible support for legacy `UpstreamClientID` state claims during a rolling upgrade) and at refresh. Keep the `041-oauth2-client-secret-file-overrides` legacy rule for a missing identity (including an in-flight rolling-upgrade callback whose state token was minted by a previous release without a sealed client-ID digest or legacy `UpstreamClientID`, which creates a legacy session invalidated on the next client-ID change). |
+| `initiateOAuth2Flow` | Seal a fixed-size SHA-256 digest of the initiating client ID (`UpstreamClientIDHash`) in the state token for every service kind so long public/DCR client IDs never exceed the 6,000-byte state cap. Keep sealing the full `UpstreamClientID` for the kinds that seal it today, so a callback served by a previous-release pod during a rollout or image-only rollback still finds the identity. |
+| `selectCredentials` | Compare the established identity for every kind at code exchange (comparing the sealed SHA-256 digest against the digest of the callback client ID, and the full sealed `UpstreamClientID` when the state carries one, including legacy state tokens minted by a previous release) and at refresh. Keep the `041-oauth2-client-secret-file-overrides` legacy rule for a missing identity (including an in-flight rolling-upgrade callback whose state token was minted by a previous release without a sealed client-ID digest or legacy `UpstreamClientID`, which creates a legacy session invalidated on the next client-ID change). |
 | `HandleCallback` / `createSession` | Record the full Established Client ID (`UpstreamClientID`) and `ClientIdentityEpoch` from the entity used for the code exchange. A reconnect clears `ClientIDInvalidatedAt` with the new callback generation. |
 | `GetValidAccessTokenForService(ctx, principal, service *model.ThirdpartyOAuth2ProviderEntity) (*storage.UserSession, string, error)` | **New**. Applies [session-invalidation.md](session-invalidation.md) §2 before decryption, including the flight-recipient `ClientIDInvalidated()` check. |
 | `GetValidAccessToken(ctx, principal, serviceID)` | Reads the session first (returning `session_missing` when the principal has no session even if the service entity cannot be read, preserving existing order), then reads the service via `providerService.GetWithoutSecret(ctx, serviceID)` (secret acquisition stays in the refresh path via `GetForTokenAcquisition`) and evaluates steps 2–5 of [session-invalidation.md](session-invalidation.md) §2. Kept for `GetSessionWithValidToken` and `ServiceSessionSnapshot`, so an undecryptable stored client secret does not turn valid-token, missing, or invalidated session checks into `unverifiable_transient`, while a filesystem `ReadClientID` failure maps to `UsabilityUnverifiableTransient` in `ServiceSessionSnapshot`. Token exchange no longer calls it. |

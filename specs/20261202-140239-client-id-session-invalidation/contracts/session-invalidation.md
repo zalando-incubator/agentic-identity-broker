@@ -125,7 +125,9 @@ The existing authorize flow with the current client ID replaces the session in p
 generation, the new Established Client ID, the current Client Identity Epoch, cleared
 `client_id_invalidated_at` and refresh rejection, and new tokens. Initiation seals a fixed-size
 SHA-256 digest of the initiating client ID in the state token (preserving full-ID recording on the
-session without exceeding the 6,000-byte state limit for long public/DCR client IDs); a callback
+session without exceeding the 6,000-byte state limit for long public/DCR client IDs), and keeps
+sealing the full client ID for the kinds sealed before this feature so a previous-release pod can
+serve the callback during a rollout or rollback; a callback
 whose sealed digest differs from the current client ID at callback fails before code exchange, as
 `041-oauth2-client-secret-file-overrides` already defines, now for every service kind. Terminate
 deletes the session as before.

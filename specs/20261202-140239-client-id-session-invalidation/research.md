@@ -18,7 +18,10 @@ generation changes (`WithLockedSession` in `internal/adapters/storage/postgres/u
 authorization state JWE, seal a fixed-size SHA-256 digest (`UpstreamClientIDHash`) of the
 initiating client ID for every service kind (FR-001) so long static/DCR public client IDs (which
 `migrations/048_widen_thirdparty_client_id` widened to `TEXT` and which today are not sealed) never
-push the compact JWE past `maxProviderStateBytes` (6,000 bytes). At callback, compare the sealed
+push the compact JWE past `maxProviderStateBytes` (6,000 bytes). Keep sealing the full
+`UpstreamClientID` for the kinds that `credentialSourceEligible` seals today, so a callback that a
+previous-release pod serves during a rollout or an image-only rollback still finds the identity
+(§6). This adds no size risk: those kinds already seal the full ID today. At callback, compare the sealed
 digest with the digest of the client ID used for code exchange (keeping backward-compatible support
 for legacy `UpstreamClientID` state claims during a rolling upgrade) and record the full
 Established Client ID on `UserSession.UpstreamClientID`. Extend the session-to-refresh identity
@@ -28,7 +31,13 @@ legacy rule: a session with no recorded client ID stays usable on a stored servi
 
 **Rationale**: The session column, the persistence rule, and the comparison already exist, while a
 fixed-size digest in the JWE avoids regressing login for services with multi-kilobyte public client
-IDs.
+IDs. The previous release decodes state claims with `json.Unmarshal` into a struct, so it ignores
+the new digest claim and still reads the full `upstream_client_id` that eligible kinds keep sealing.
+
+**Alternative considered**: Seal only the digest for every kind. Rejected: a previous-release pod
+reads only `upstream_client_id`, so a callback it serves for a state minted by this release would
+see no identity. It would fail with `identity_missing` on filesystem and transitioned services and
+create a session without a client ID on other stored services.
 
 **Alternatives considered**: A new `established_client_id` column. Rejected: it duplicates
 `upstream_client_id` and needs a backfill that DB-002 forbids.
@@ -131,6 +140,16 @@ conservative and correct: its tokens came from the old client.
   runs one table through both.
 - PostgreSQL's locked read uses `FOR UPDATE OF user_sessions`. The service and history rows are read
   in subqueries and are never locked by locked session reads or refreshes (session inserts keep `FOR SHARE OF service`).
+- The locked read takes the row lock and computes `ClientIdentitySuperseded` in two statements. A
+  `SELECT ... FOR UPDATE` evaluates its subqueries with the snapshot taken when the statement
+  started, before it waited for the row lock. A refresh queued behind another refresh while an Admin
+  change commits would therefore see the session as not superseded and send one provider refresh
+  with the old client (a local reproduction showed `superseded=false` for the queued read and
+  `true` for a fresh read). The first statement locks the row. The second statement, which starts
+  after the lock is held, reads the session with the superseded projection. Under the default `READ
+  COMMITTED` isolation, the second statement sees every change committed before it started. The
+  transaction must not use `REPEATABLE READ` or `SERIALIZABLE`, which would reuse the first
+  snapshot.
 
 **Rationale**: The Admin write stays constant-size, and the state survives restarts, replicas, and
 reverts (FR-010) because it derives from durable, append-only data.
@@ -190,8 +209,10 @@ spec's edge case. A file watcher. Rejected by the spec.
 ## 6. Durable state and migration (FR-010, DB-001)
 
 **Decision**: Two atomic migrations following the `040`/`041` lock-isolation pattern:
-`058_client_identity_epoch` (schema DDL only, under `SET LOCAL statement_timeout = '1s'` and
-`LOCK TABLE thirdparty_oauth2_services, user_sessions IN ACCESS EXCLUSIVE MODE NOWAIT`) and
+`058_client_identity_epoch` (schema DDL only, after
+`LOCK TABLE thirdparty_oauth2_services, user_sessions IN ACCESS EXCLUSIVE MODE NOWAIT`, retried up to
+40 times 250 ms apart under a 15-second `statement_timeout`, because a sweep or proactive refresh
+holds session row locks across provider calls and makes a single `NOWAIT` attempt fail often) and
 `059_mark_mismatched_stored_sessions` (the marking `UPDATE`, run after `058` releases its exclusive
 locks):
 
@@ -231,6 +252,13 @@ user reconnects once more when a new pod serves the callback. For kinds that the
 not seal, the reconnected session also has no Established Client ID, so the next client-ID change
 invalidates it (FR-001). Both outcomes fail closed. The ADR and the chart note state them and advise
 finishing the rollout promptly. No mitigation in the old release is possible.
+
+The other direction occurs during a rollout and during an image-only rollback: a new pod mints the
+state token and an old pod serves the callback. For the kinds that the previous release seals, this
+release still seals the full `upstream_client_id` next to the digest (§1), so the old pod enforces
+the identity exactly as it does today. For the other kinds, the old pod ignores the digest claim and
+creates a session without an Established Client ID, which the next client-ID change invalidates
+(rule (b)). Neither case fails a login that succeeds today.
 
 **DOWN**: `059` DOWN is an intentional no-op so rollback stays fail-closed while `058` is still
 applied (re-applying `059` UP is idempotent). `058` DOWN, in one transaction, copies the unusable
@@ -283,7 +311,11 @@ is acceptable for its scheduled cadence.
 - A refresh that is in progress when a change commits can store tokens. The derived rule makes the
   session unusable for every later read, so those tokens are never released after the Admin response.
   The refresh's locked callback also checks the superseded value that its locked read computed, so a
-  refresh that starts after the commit sends no provider request.
+  refresh that starts after the commit sends no provider request. That value comes from a second
+  statement that starts after the row lock is held (§4), so it also holds for a refresh that queued
+  behind another refresh while the change committed. Only a refresh whose post-lock read precedes
+  the commit can still reach the provider; this is the in-flight case of the spec's edge cases, and
+  later reads never release its tokens.
 
 **Rationale**: No ordering depends on session locks, so the Admin commit and refreshes do not block
 each other.
@@ -331,7 +363,7 @@ when the broker returns a transient error such as an unreadable client-ID file).
 **Decision**: New ADR `adrs/<UTC creation stamp>-client-id-session-invalidation.md`, accepted in the
 same PR (Principle II). It records:
 
-- client-ID recording for every kind (with a fixed-size SHA-256 digest sealed in authorization state);
+- client-ID recording for every kind (with a fixed-size SHA-256 digest sealed in authorization state for every kind, and the full client ID still sealed for the kinds sealed before this feature, for callbacks served by a previous release);
 - the Client Identity Epoch, the change history, and the derived rules (a)–(b);
 - the check before release and the persisted invalidation from detection at use;
 - the new session detail and its `usabilityFromError` mapping;

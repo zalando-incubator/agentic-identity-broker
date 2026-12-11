@@ -154,7 +154,7 @@ because the history is append-only and the new generation gets the current epoch
 
 ### Invariants
 
-1. A new session established from a state token minted by this release (carrying a sealed SHA-256 client-ID digest) has a non-empty full `UpstreamClientID` and the callback entity's epoch (FR-001). During a rolling upgrade, a callback whose state token was minted by a previous release without a sealed client-ID digest or legacy `UpstreamClientID` creates a legacy session with nil `UpstreamClientID`, which the next client-ID change invalidates.
+1. A new session established from a state token minted by this release (carrying a sealed SHA-256 client-ID digest for every kind and, for the kinds sealed before this feature, the full `UpstreamClientID`) has a non-empty full `UpstreamClientID` and the callback entity's epoch (FR-001). During a rolling upgrade, a callback whose state token was minted by a previous release without a sealed client-ID digest or legacy `UpstreamClientID` creates a legacy session with nil `UpstreamClientID`, which the next client-ID change invalidates.
 2. `WithLockedSession` persists `ClientIDInvalidatedAt` and `ClientIdentityEpoch`. When the callback
    generation does not change, a stored non-null `ClientIDInvalidatedAt` is kept, and the epoch is
    not changed.
@@ -164,6 +164,9 @@ because the history is append-only and the new generation gets the current epoch
 5. No locked session read or refresh locks a service or history row. PostgreSQL uses
    `FOR UPDATE OF user_sessions` for the locked read; session inserts keep their existing
    `FOR SHARE OF service` lock to serialize issuer and audience checks with provider updates.
+   The locked read computes `ClientIdentitySuperseded` in a second statement that starts after the
+   row lock is held, in `READ COMMITTED`, so a read that waited for the lock sees every Admin change
+   committed during the wait (research §4).
 6. The release path checks `ClientIDInvalidated()` before `DecryptAccessToken` (SR-004).
 
 ## 4. Glossary
@@ -180,8 +183,8 @@ because the history is append-only and the new generation gets the current epoch
 
 Re-check the next unused numbers before you create the files. Never use `054`: `adrs/20261127-190555-capability-model.md` retires it because some development databases applied a withdrawn migration with that number. On 2026-12-11 the latest migration on `main` was `057_user_grant_capabilities`. Following the `040`/`041` migration
 pattern (`migrations/040_add_oauth2_credential_source_and_client_identity.up.sql`), schema DDL runs
-in `058` with `SET LOCAL statement_timeout = '1s'` and `LOCK TABLE ... IN ACCESS EXCLUSIVE MODE NOWAIT`,
-and the marking table scan runs in `059` after `058` releases its exclusive locks. Rule (a) already
+in `058` after `LOCK TABLE ... IN ACCESS EXCLUSIVE MODE NOWAIT`, retried a bounded number of times
+(unlike `040`, which tries once), and the marking table scan runs in `059` after `058` releases its exclusive locks. Rule (a) already
 treats pre-existing mismatched stored-service sessions as superseded until a later client-ID change,
 so splitting `058` and `059` leaves no exposure window.
 
@@ -191,12 +194,26 @@ so splitting `058` and `059` leaves no exposure window.
 
 ```sql
 -- Keep table scans in 059, after this transaction releases its exclusive locks.
-SET LOCAL statement_timeout = '1s';
+-- Bounds the lock retries below (about 10 s) and the metadata-only DDL.
+SET LOCAL statement_timeout = '15s';
 
 DO $migration$
+DECLARE
+    attempt INTEGER := 0;
 BEGIN
-    LOCK TABLE thirdparty_oauth2_services, user_sessions
-        IN ACCESS EXCLUSIVE MODE NOWAIT;
+    LOOP
+        BEGIN
+            LOCK TABLE thirdparty_oauth2_services, user_sessions
+                IN ACCESS EXCLUSIVE MODE NOWAIT;
+            EXIT;
+        EXCEPTION WHEN lock_not_available THEN
+            attempt := attempt + 1;
+            IF attempt >= 40 THEN
+                RAISE;
+            END IF;
+            PERFORM pg_sleep(0.25);
+        END;
+    END LOOP;
 
     ALTER TABLE thirdparty_oauth2_services
       ADD COLUMN client_identity_epoch BIGINT NOT NULL DEFAULT 0;
@@ -216,9 +233,17 @@ END
 $migration$;
 ```
 
-`ADD COLUMN ... DEFAULT 0` is metadata-only in PostgreSQL 11 and later. `NOWAIT` with a 1-second
-`statement_timeout` fails the migration hook immediately if a live refresh holds a conflicting lock
-instead of queueing an `ACCESS EXCLUSIVE` lock behind in-flight traffic (matching migration `040`).
+`ADD COLUMN ... DEFAULT 0` is metadata-only in PostgreSQL 11 and later. `NOWAIT` never queues an
+`ACCESS EXCLUSIVE` lock behind in-flight traffic, so live requests never wait behind the migration.
+It fails on any open transaction that touches either table, not only a conflicting refresh. The
+session sweep and proactive refresh hold a session row lock across each provider call, so a single
+attempt fails often while they run (in a local measurement, 9 of 20 single attempts failed during a
+sweep).
+The loop therefore retries `NOWAIT` up to 40 times, 250 ms apart. Each failed attempt rolls back
+only its own subtransaction, and an acquired lock stays with the migration transaction. After the
+last attempt the migration fails with `lock_not_available` and changes nothing, but golang-migrate
+marks version `058` dirty. Recovery is `migrate force 57` and a retry outside a sweep window
+(`charts/agentic-identity-broker/README.md`).
 
 **DOWN**
 
@@ -277,7 +302,7 @@ SELECT 1;
 | `userSessionColumns`, record, `recordToSession` | Add `client_identity_epoch`, `client_id_invalidated_at`, and the computed `ClientIdentitySuperseded`. |
 
 | Insert, upsert, `CreateIfAbsent` | Write the session's epoch and `client_id_invalidated_at` (`NULL` for a new connection). |
-| `WithLockedSession` | `FOR UPDATE OF user_sessions`. Writes the two persisted columns under invariant 2. |
+| `WithLockedSession` | First statement: lock the row with `FOR UPDATE OF user_sessions`. Second statement, after the lock is held: read the session columns and the superseded projection (invariant 5). Default `READ COMMITTED` isolation. Writes the two persisted columns under invariant 2. |
 | `usableSessionPredicate`, `listExpiringSessions*Query`, `countSessionsByExpiryQuery` (`refresh_usable`), summary projection | Add `client_id_invalidated_at IS NULL AND NOT (<superseded expression>)`. |
 
 ## 6. Validation rules from requirements

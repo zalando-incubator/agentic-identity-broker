@@ -58,7 +58,7 @@ provider. US2.3 asserts `500 server_error` without `error_uri` and an unchanged 
 just test-integration-postgres
 ```
 
-Expected: pass. Migrations `058` (schema with `NOWAIT` / `1s` timeout) and `059` (pre-existing
+Expected: pass. Migrations `058` (schema after a bounded `NOWAIT` lock retry) and `059` (pre-existing
 mismatched-session marking) apply UP, DOWN, and UP on the production chain. `058` DOWN copies each
 persisted and derived invalidation into `refresh_token_expires_at`. The storage tests show that:
 
