@@ -42,6 +42,7 @@
 		"proxy-addr": "2.0.8",
 		"shell-quote": "1.11.0",
 		"tinypool": "2.1.2",
+		"css-what": "8.1.0",
 		"@chevrotain/cst-dts-gen": {
 			"lodash-es": "4.18.1"
 		},

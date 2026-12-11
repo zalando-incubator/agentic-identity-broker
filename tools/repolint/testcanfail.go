@@ -6,7 +6,6 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -41,9 +40,9 @@ Eventually, counts as called. A literal that is only declared does not count, an
 code after a return.
 
 testcanfail knows the interface methods of these frameworks. It cannot resolve the target of a
-call of a function value, a function value passed to a call, or another interface method. In a
-file that imports a test framework, such a call makes the result unknown, and testcanfail does not
-report the test. In other files such a call cannot fail the test. The rule does not judge if the
+call of a function value, a function value passed to a call, or another interface method: a value
+that the test passes in can fail it. Such a call makes the result unknown, also in a function of
+another package, and testcanfail does not report the test. The rule does not judge if the
 assertions of a test are sufficient.
 
 A test that cannot fail passes for each implementation and gives no evidence (constitution
@@ -95,13 +94,10 @@ var (
 )
 
 type testCanFailChecker struct {
-	pass *analysis.Pass
-	// testFiles holds the files that import a test framework. Only there does an unresolved call
-	// make the result unknown.
-	testFiles map[*token.File]bool
-	state     map[*ssa.Function]failState
-	callers   map[*ssa.Function]map[*ssa.Function]struct{}
-	queue     []*ssa.Function
+	pass    *analysis.Pass
+	state   map[*ssa.Function]failState
+	callers map[*ssa.Function]map[*ssa.Function]struct{}
+	queue   []*ssa.Function
 }
 
 func runTestCanFail(pass *analysis.Pass) (any, error) {
@@ -113,15 +109,9 @@ func runTestCanFail(pass *analysis.Pass) (any, error) {
 		return nil, nil
 	}
 	c := &testCanFailChecker{
-		pass:      pass,
-		testFiles: map[*token.File]bool{},
-		state:     map[*ssa.Function]failState{},
-		callers:   map[*ssa.Function]map[*ssa.Function]struct{}{},
-	}
-	for _, file := range pass.Files {
-		if importsFramework(file) {
-			c.testFiles[pass.Fset.File(file.Pos())] = true
-		}
+		pass:    pass,
+		state:   map[*ssa.Function]failState{},
+		callers: map[*ssa.Function]map[*ssa.Function]struct{}{},
 	}
 	for _, fn := range sourceFunctions(result) {
 		c.enqueue(fn)
@@ -138,15 +128,6 @@ func frameworkPackage(path string) bool {
 	return path == testingPath || strings.HasPrefix(path, testifyPrefix) ||
 		path == gomegaPath || strings.HasPrefix(path, gomegaPath+"/") ||
 		path == ginkgoPath || strings.HasPrefix(path, ginkgoPath+"/")
-}
-
-func importsFramework(file *ast.File) bool {
-	for _, spec := range file.Imports {
-		if path, err := strconv.Unquote(spec.Path.Value); err == nil && frameworkPackage(path) {
-			return true
-		}
-	}
-	return false
 }
 
 func (c *testCanFailChecker) enqueue(fn *ssa.Function) {
@@ -173,15 +154,7 @@ func (c *testCanFailChecker) solve() {
 	}
 }
 
-func (c *testCanFailChecker) unresolvedState(fn *ssa.Function) failState {
-	if (fn.Synthetic == "" || fn.Synthetic == "range-over-func yield") && c.testFiles[c.pass.Fset.File(fn.Pos())] {
-		return unknownFail
-	}
-	return cannotFail
-}
-
 func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
-	unresolved := c.unresolvedState(fn)
 	result := cannotFail
 	raise := func(s failState) { result = max(result, s) }
 	var operands []*ssa.Value
@@ -191,15 +164,15 @@ func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
 				common := call.Common()
 				switch {
 				case common.IsInvoke():
-					raise(methodState(common.Method, unresolved))
+					raise(methodState(common.Method))
 					for _, arg := range common.Args {
 						if unresolvedFuncArg(arg) {
-							raise(unresolved)
+							raise(unknownFail)
 						}
 					}
 				case common.StaticCallee() == nil:
 					if _, builtin := common.Value.(*ssa.Builtin); !builtin {
-						raise(unresolved)
+						raise(unknownFail)
 					}
 				default:
 					args := common.Args
@@ -208,7 +181,7 @@ func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
 					}
 					for _, arg := range args {
 						if unresolvedFuncArg(arg) {
-							raise(unresolved)
+							raise(unknownFail)
 						}
 					}
 				}
@@ -216,13 +189,13 @@ func (c *testCanFailChecker) evaluate(fn *ssa.Function) failState {
 			if closure, ok := instr.(*ssa.MakeClosure); ok {
 				// A literal that is only declared is never called.
 				if refs := closure.Referrers(); refs != nil && len(*refs) > 0 {
-					raise(c.functionState(fn, closure.Fn.(*ssa.Function), unresolved))
+					raise(c.functionState(fn, closure.Fn.(*ssa.Function)))
 				}
 				continue
 			}
 			for _, op := range instr.Operands(operands[:0]) {
 				if callee, ok := (*op).(*ssa.Function); ok {
-					raise(c.functionState(fn, callee, unresolved))
+					raise(c.functionState(fn, callee))
 				}
 			}
 		}
@@ -253,10 +226,10 @@ func unresolvedFuncArg(v ssa.Value) bool {
 
 // functionState returns the state of callee, a function that caller calls or uses as a value. It
 // records caller, so that solve evaluates caller again when the state of callee rises.
-func (c *testCanFailChecker) functionState(caller, callee *ssa.Function, unresolved failState) failState {
+func (c *testCanFailChecker) functionState(caller, callee *ssa.Function) failState {
 	obj, _ := callee.Object().(*types.Func)
 	if callee.Synthetic != "" && isInterfaceMethod(obj) {
-		return methodState(obj, unresolved)
+		return methodState(obj)
 	}
 	if obj != nil && obj.Pkg() != nil && frameworkPackage(obj.Pkg().Path()) {
 		if failureFunc(obj) {
@@ -327,9 +300,9 @@ func failureFunc(fn *types.Func) bool {
 
 // methodState returns the state of a call of an interface method. The methods of the framework
 // packages are known. The target of another interface method is unresolved.
-func methodState(method *types.Func, unresolved failState) failState {
+func methodState(method *types.Func) failState {
 	if method.Pkg() == nil || !frameworkPackage(method.Pkg().Path()) {
-		return unresolved
+		return unknownFail
 	}
 	var failures []string
 	switch pkg := method.Pkg().Path(); {
@@ -406,12 +379,8 @@ func (c *testCanFailChecker) reportSpec(call ssa.CallInstruction) {
 	if !ok {
 		return
 	}
-	unresolved := cannotFail
-	if c.testFiles[c.pass.Fset.File(call.Pos())] {
-		unresolved = unknownFail
-	}
 	for _, arg := range common.Args {
-		if body := specBody(arg, call); body != nil && c.functionState(call.Parent(), body, unresolved) == cannotFail {
+		if body := specBody(arg); body != nil && c.functionState(call.Parent(), body) == cannotFail {
 			c.pass.Reportf(call.Pos(), "%s body has no reachable failure call; assert the expected behaviour or delete the spec (%s)",
 				name, testCanFailSource)
 		}
@@ -438,55 +407,60 @@ func ginkgoSpec(callee ssa.Value) (string, bool) {
 
 // specBody returns the function that a Ginkgo decorator argument holds, if it is one. Ginkgo
 // passes the variadic arguments in a slice.
-func specBody(arg ssa.Value, at ssa.Instruction) *ssa.Function {
-	return specBodySeen(arg, at, nil)
+func specBody(arg ssa.Value) *ssa.Function {
+	return specBodySeen(arg, nil)
 }
 
-func specBodySeen(arg ssa.Value, at ssa.Instruction, seen map[*ssa.Alloc]bool) *ssa.Function {
+func specBodySeen(arg ssa.Value, seen map[*ssa.Alloc]bool) *ssa.Function {
 	switch v := arg.(type) {
 	case *ssa.Function:
 		return v
 	case *ssa.MakeClosure:
 		return v.Fn.(*ssa.Function)
 	case *ssa.MakeInterface:
-		return specBodySeen(v.X, at, seen)
+		return specBodySeen(v.X, seen)
 	case *ssa.Slice:
-		alloc, low, high, _, ok := resolveSlice(v)
-		if !ok || low >= high || seen[alloc] || alloc.Parent() != at.Parent() {
+		// Each call gets its own varargs array. An array that the test declares can hold
+		// different bodies for different calls, so it is not resolved.
+		alloc, ok := v.X.(*ssa.Alloc)
+		if !ok || alloc.Comment != "varargs" || seen[alloc] {
 			return nil
 		}
-		writes, ok := collectAllocWrites(alloc, low, high)
-		_, isDefer := at.(*ssa.Defer)
-		_, isGo := at.(*ssa.Go)
-		deferredOrAsync := isDefer || isGo
-		if !ok || (deferredOrAsync && len(writes.wildcard) > 0) || wildcardReaches(alloc, writes.wildcard, at) {
+		low, high, ok := sliceBounds(v, alloc)
+		if !ok || low >= high {
+			return nil
+		}
+		refs := alloc.Referrers()
+		if refs == nil {
 			return nil
 		}
 		if seen == nil {
 			seen = map[*ssa.Alloc]bool{}
 		}
 		seen[alloc] = true
-		defer delete(seen, alloc)
 		var body *ssa.Function
-		for _, stores := range writes.slots {
-			if deferredOrAsync && len(stores) > 1 {
-				return nil
-			}
-			store, ok := reachingSlotStore(alloc, stores, at)
+		for _, ref := range *refs {
+			index, ok := ref.(*ssa.IndexAddr)
 			if !ok {
-				return nil
-			}
-			if store == nil {
-				if deferredOrAsync {
-					return nil
-				}
 				continue
 			}
-			if fn := specBodySeen(store.Val, store, seen); fn != nil {
-				if body != nil && body != fn {
-					return nil
+			idx, constIdx := constInt64(index.Index)
+			if constIdx && (idx < low || idx >= high) {
+				continue
+			}
+			uses := index.Referrers()
+			if uses == nil {
+				continue
+			}
+			for _, use := range *uses {
+				if store, ok := use.(*ssa.Store); ok && store.Addr == index {
+					if !constIdx {
+						return nil
+					}
+					if fn := specBodySeen(store.Val, seen); fn != nil {
+						body = fn
+					}
 				}
-				body = fn
 			}
 		}
 		return body
@@ -494,292 +468,33 @@ func specBodySeen(arg ssa.Value, at ssa.Instruction, seen map[*ssa.Alloc]bool) *
 	return nil
 }
 
-func resolveSlice(v ssa.Value) (*ssa.Alloc, int64, int64, int64, bool) {
-	switch x := v.(type) {
-	case *ssa.Alloc:
-		ptr, ok := x.Type().(*types.Pointer)
+func sliceBounds(s *ssa.Slice, alloc *ssa.Alloc) (int64, int64, bool) {
+	ptr, ok := alloc.Type().(*types.Pointer)
+	if !ok {
+		return 0, 0, false
+	}
+	arr, ok := ptr.Elem().Underlying().(*types.Array)
+	if !ok {
+		return 0, 0, false
+	}
+	low := int64(0)
+	if s.Low != nil {
+		low, ok = constInt64(s.Low)
 		if !ok {
-			return nil, 0, 0, 0, false
+			return 0, 0, false
 		}
-		arr, ok := ptr.Elem().Underlying().(*types.Array)
+	}
+	high := arr.Len()
+	if s.High != nil {
+		high, ok = constInt64(s.High)
 		if !ok {
-			return nil, 0, 0, 0, false
-		}
-		n := arr.Len()
-		return x, 0, n, n, true
-	case *ssa.Slice:
-		alloc, baseLow, baseHigh, baseCap, ok := resolveSlice(x.X)
-		if !ok {
-			return nil, 0, 0, 0, false
-		}
-		parentLen := baseHigh - baseLow
-		parentCap := baseCap - baseLow
-		relLow := int64(0)
-		if x.Low != nil {
-			relLow, ok = constInt64(x.Low)
-			if !ok {
-				return nil, 0, 0, 0, false
-			}
-		}
-		relHigh := parentLen
-		if x.High != nil {
-			relHigh, ok = constInt64(x.High)
-			if !ok {
-				return nil, 0, 0, 0, false
-			}
-		}
-		relMax := parentCap
-		if x.Max != nil {
-			relMax, ok = constInt64(x.Max)
-			if !ok {
-				return nil, 0, 0, 0, false
-			}
-		}
-		if relLow < 0 || relLow > relHigh || relHigh > relMax || relMax > parentCap {
-			return nil, 0, 0, 0, false
-		}
-		return alloc, baseLow + relLow, baseLow + relHigh, baseLow + relMax, true
-	default:
-		return nil, 0, 0, 0, false
-	}
-}
-
-type allocWrites struct {
-	slots    map[int64]map[*ssa.Store]struct{}
-	wildcard map[ssa.Instruction]struct{}
-}
-
-func collectAllocWrites(alloc *ssa.Alloc, low, high int64) (allocWrites, bool) {
-	refs := alloc.Referrers()
-	if refs == nil {
-		return allocWrites{}, false
-	}
-	w := allocWrites{
-		slots:    map[int64]map[*ssa.Store]struct{}{},
-		wildcard: map[ssa.Instruction]struct{}{},
-	}
-	for _, ref := range *refs {
-		switch r := ref.(type) {
-		case *ssa.DebugRef:
-			continue
-		case *ssa.UnOp:
-			if r.Op == token.MUL {
-				continue
-			}
-			w.wildcard[r] = struct{}{}
-		case *ssa.IndexAddr:
-			if r.X != alloc {
-				w.wildcard[r] = struct{}{}
-				continue
-			}
-			idx, constIdx := constInt64(r.Index)
-			uses := r.Referrers()
-			if uses == nil {
-				continue
-			}
-			for _, use := range *uses {
-				if isReadOrDebug(use) {
-					continue
-				}
-				if store, ok := use.(*ssa.Store); ok && store.Addr == r {
-					if !constIdx {
-						w.wildcard[store] = struct{}{}
-						continue
-					}
-					if idx >= low && idx < high {
-						if w.slots[idx] == nil {
-							w.slots[idx] = map[*ssa.Store]struct{}{}
-						}
-						w.slots[idx][store] = struct{}{}
-					}
-					continue
-				}
-				if !constIdx || (idx >= low && idx < high) {
-					w.wildcard[use] = struct{}{}
-				}
-			}
-		case *ssa.Slice:
-			if r.X != alloc {
-				w.wildcard[r] = struct{}{}
-				continue
-			}
-			collectSliceWrites(r, w.wildcard)
-		default:
-			w.wildcard[ref] = struct{}{}
+			return 0, 0, false
 		}
 	}
-	return w, true
-}
-
-func isReadOrDebug(instr ssa.Instruction) bool {
-	switch u := instr.(type) {
-	case *ssa.DebugRef:
-		return true
-	case *ssa.UnOp:
-		return u.Op == token.MUL
+	if low < 0 || high > arr.Len() {
+		return 0, 0, false
 	}
-	return false
-}
-
-func collectSliceWrites(s *ssa.Slice, wildcard map[ssa.Instruction]struct{}) {
-	refs := s.Referrers()
-	if refs == nil {
-		return
-	}
-	for _, ref := range *refs {
-		switch r := ref.(type) {
-		case *ssa.DebugRef:
-			continue
-		case *ssa.Slice:
-			if r.X == s {
-				collectSliceWrites(r, wildcard)
-			} else {
-				wildcard[r] = struct{}{}
-			}
-		case *ssa.IndexAddr:
-			if r.X != s {
-				wildcard[r] = struct{}{}
-				continue
-			}
-			uses := r.Referrers()
-			if uses == nil {
-				continue
-			}
-			for _, use := range *uses {
-				if !isReadOrDebug(use) {
-					wildcard[use] = struct{}{}
-				}
-			}
-		default:
-			if call, ok := ref.(ssa.CallInstruction); ok {
-				if _, isSpec := ginkgoSpec(call.Common().Value); isSpec {
-					continue
-				}
-				if b, ok := call.Common().Value.(*ssa.Builtin); ok && (b.Name() == "len" || b.Name() == "cap") {
-					continue
-				}
-			}
-			wildcard[ref] = struct{}{}
-		}
-	}
-}
-
-// wildcardReaches reports whether any instruction in writes can execute between alloc and at.
-func wildcardReaches(alloc *ssa.Alloc, writes map[ssa.Instruction]struct{}, at ssa.Instruction) bool {
-	if len(writes) == 0 {
-		return false
-	}
-	blk := at.Block()
-	if blk == nil {
-		return true
-	}
-	pos := slices.Index(blk.Instrs, at)
-	if pos < 0 {
-		return true
-	}
-	for i := pos - 1; i >= 0; i-- {
-		instr := blk.Instrs[i]
-		if _, ok := writes[instr]; ok {
-			return true
-		}
-		if instr == alloc {
-			return false
-		}
-	}
-	visited := map[*ssa.BasicBlock]bool{}
-	queue := append([]*ssa.BasicBlock(nil), blk.Preds...)
-	for len(queue) > 0 {
-		b := queue[0]
-		queue = queue[1:]
-		if visited[b] {
-			continue
-		}
-		visited[b] = true
-		stopped := false
-		for i := len(b.Instrs) - 1; i >= 0; i-- {
-			instr := b.Instrs[i]
-			if _, ok := writes[instr]; ok {
-				return true
-			}
-			if instr == alloc {
-				stopped = true
-				break
-			}
-		}
-		if !stopped {
-			queue = append(queue, b.Preds...)
-		}
-	}
-	return false
-}
-
-// reachingSlotStore returns the single store to a slice slot that reaches at, nil if no store
-// reaches at, or ok=false if multiple values (including uninitialized) can reach at.
-func reachingSlotStore(alloc *ssa.Alloc, stores map[*ssa.Store]struct{}, at ssa.Instruction) (*ssa.Store, bool) {
-	blk := at.Block()
-	if blk == nil {
-		return nil, false
-	}
-	pos := slices.Index(blk.Instrs, at)
-	if pos < 0 {
-		return nil, false
-	}
-	for i := pos - 1; i >= 0; i-- {
-		instr := blk.Instrs[i]
-		if store, ok := instr.(*ssa.Store); ok {
-			if _, match := stores[store]; match {
-				return store, true
-			}
-		}
-		if instr == alloc {
-			return nil, true
-		}
-	}
-	if len(blk.Preds) == 0 {
-		return nil, true
-	}
-	var found *ssa.Store
-	uninit := false
-	visited := map[*ssa.BasicBlock]bool{}
-	queue := append([]*ssa.BasicBlock(nil), blk.Preds...)
-	for len(queue) > 0 {
-		b := queue[0]
-		queue = queue[1:]
-		if visited[b] {
-			continue
-		}
-		visited[b] = true
-		stopped := false
-		for i := len(b.Instrs) - 1; i >= 0; i-- {
-			instr := b.Instrs[i]
-			if store, ok := instr.(*ssa.Store); ok {
-				if _, match := stores[store]; match {
-					if found != nil && found != store {
-						return nil, false
-					}
-					found = store
-					stopped = true
-					break
-				}
-			}
-			if instr == alloc {
-				uninit = true
-				stopped = true
-				break
-			}
-		}
-		if !stopped {
-			if len(b.Preds) == 0 {
-				uninit = true
-			} else {
-				queue = append(queue, b.Preds...)
-			}
-		}
-		if found != nil && uninit {
-			return nil, false
-		}
-	}
-	return found, true
+	return low, high, true
 }
 
 func constInt64(v ssa.Value) (int64, bool) {

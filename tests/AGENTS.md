@@ -51,4 +51,4 @@ A failure call is a failure method of `testing.T` or `testing.TB`, a testify `as
 Do not keep a placeholder test that has only comments. Write the test, or delete it.
 Put a compile-time interface check in a package-level `var _ Interface = Type{}` declaration, not in a test function.
 `just check` runs the `testcanfail` analyzer (`tools/repolint/testcanfail.go`) on the default build; test files whose build constraints are inactive in the default build (such as `//go:build integration`) are outside that pass.
-The analyzer reports only tests it can prove cannot fail (it skips tests with unresolved function-value calls, unresolved function-value arguments, or non-framework interface calls in files that import a recognized test framework) and does not judge whether the assertions of a test are sufficient.
+The analyzer reports only tests it can prove cannot fail (it skips tests with unresolved function-value calls, unresolved function-value arguments, or non-framework interface calls, including in called packages) and does not judge whether the assertions of a test are sufficient.

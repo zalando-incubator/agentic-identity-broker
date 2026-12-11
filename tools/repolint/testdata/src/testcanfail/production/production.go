@@ -1,9 +1,10 @@
-// Package production imports no test framework. Its interface method calls cannot fail a test.
+// Package production imports no test framework. A value that a test passes to it can still fail
+// the test, so its interface method calls make the result unknown.
 package production
 
 import "io"
 
-func Drain(r io.Reader) {
+func Drain(r io.Reader) { // want Drain:"^asserter\\(unknown\\)$"
 	buf := make([]byte, 1)
 	for {
 		if _, err := r.Read(buf); err != nil {
@@ -12,15 +13,7 @@ func Drain(r io.Reader) {
 	}
 }
 
-func DrainBound(r io.Reader) {
+func DrainBound(r io.Reader) { // want DrainBound:"^asserter\\(unknown\\)$"
 	read := r.Read
 	_, _ = read(nil)
-}
-
-func Once(yield func(int) bool) {
-	yield(1)
-}
-
-func InvokeAny(fn any) {
-	fn.(func())()
 }

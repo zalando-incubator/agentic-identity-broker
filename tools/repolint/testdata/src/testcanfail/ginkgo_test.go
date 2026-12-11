@@ -75,41 +75,7 @@ var _ = Describe("specs", func() {
 	slicedArgs[0] = func() { Fail("failure") }
 	slicedArgs[1] = func() {}
 	It("checks first slice element", slicedArgs[:1]...)
-	It("is empty second slice element", slicedArgs[1:]...) // want `It body has no reachable failure call`
-	allSliced := slicedArgs[:]
-	It("checks first resliced element", allSliced[:1]...)
-	It("is empty second resliced element", allSliced[1:]...) // want `It body has no reachable failure call`
-
-	var overwritten [1]any
-	overwritten[0] = func() { Fail("failure") }
-	It("fails before overwrite", overwritten[:]...)
-	overwritten[0] = func() {}
-	It("is empty after overwrite", overwritten[:]...) // want `It body has no reachable failure call`
-
-	var overwrittenRev [1]any
-	overwrittenRev[0] = func() {}
-	It("is empty before overwrite", overwrittenRev[:]...) // want `It body has no reachable failure call`
-	overwrittenRev[0] = func() { Fail("failure") }
-	It("fails after overwrite", overwrittenRev[:]...)
-
-	var overwrittenPending [1]any
-	overwrittenPending[0] = func() {}
-	It("is empty before pending overwrite", overwrittenPending[:]...) // want `It body has no reachable failure call`
-	overwrittenPending[0] = Label("slow")
-	It("is pending after overwrite", overwrittenPending[:]...)
-
-	var conditionalArgs [1]any
-	if specCond {
-		conditionalArgs[0] = func() { Fail("failure") }
-	} else {
-		conditionalArgs[0] = func() {}
-	}
-	It("has conditional body", conditionalArgs[:]...)
-
-	var deferredOverwritten [1]any
-	deferredOverwritten[0] = func() {}
-	defer It("fails after deferred overwrite", deferredOverwritten[:]...)
-	deferredOverwritten[0] = func() { Fail("failure") }
+	It("has an unresolved second slice element", slicedArgs[1:]...)
 
 	var cyclicArgs [1]any
 	cyclicArgs[0] = cyclicArgs[:]
@@ -128,4 +94,11 @@ func (noopRunner) Check() {}
 
 func newSpecRunner() specRunner { return noopRunner{} }
 
-var specCond bool
+// The two specs share one declared array, so their bodies are not resolved.
+var _ = Describe("reused arguments", func() {
+	var args [1]any
+	args[0] = func() { Fail("failure") }
+	It("asserts", args[:]...)
+	args[0] = func() {}
+	It("has an unresolved body", args[:]...)
+})
