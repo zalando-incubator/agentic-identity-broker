@@ -143,6 +143,7 @@ func (s *Service) create(ctx context.Context, agent *storage.Agent) error {
 
 // UpdateInput carries explicit clear/presence instructions independently of nullable values.
 type UpdateInput struct {
+	IconSVGPresent     bool
 	ClearClientID      bool
 	CanonicalIDPresent bool
 }

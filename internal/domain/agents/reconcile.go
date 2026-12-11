@@ -14,6 +14,7 @@ import (
 
 // ReconcileInput carries JSON presence independently of nullable values.
 type ReconcileInput struct {
+	IconSVGPresent     bool
 	CanonicalIDPresent bool
 	ExternalIDPresent  bool
 	ExternalIDNull     bool
