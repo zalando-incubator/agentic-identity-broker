@@ -108,16 +108,17 @@ and `ErrRefreshNotAvailable` (the last matches the existing `409 refresh_unavail
 ```go
 // ServiceClientIdentity is the part of a service that decides whether a session is superseded.
 type ServiceClientIdentity struct {
-    CredentialSource             model.CredentialSource
-    ClientID                     id.ClientID
-    ClientIdentityEpoch          int64
+    CredentialSource model.CredentialSource
+    ClientID         id.ClientID
 }
 
 func ClientIdentitySuperseded(established *id.ClientID, sessionEpoch int64,
     service ServiceClientIdentity, changes []model.ClientIdentityChange) bool
 ```
 
-The PostgreSQL adapter projects it into SQL ([data-model §3](../data-model.md#3-derived-rule-client-identity-superseded)), and domain unit tests use focused port fakes.
+`changes` holds the service's history rows after `sessionEpoch`, so the service epoch is not an
+input. The read that fills `ClientIdentitySuperseded` also fills `UserSession.ServiceClientIdentityEpoch`.
+The PostgreSQL adapter projects it into SQL ([data-model §3](../data-model.md#3-derived-rule-clientidentitysuperseded)), and domain unit tests use focused port fakes.
 A parity test checks the Go function and the SQL expression against one table.
 
 ## 6. `tokenexchange`

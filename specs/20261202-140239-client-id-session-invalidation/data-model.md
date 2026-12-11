@@ -50,7 +50,10 @@ status changes never affect the result (FR-004).
 | `ClientIdentityEpoch` | `int64` | `client_identity_epoch BIGINT NULL` | **New**. The service epoch of the entity that the callback used for the code exchange. Written with every new callback generation. `NULL` on legacy rows reads as 0. |
 | `ClientIDInvalidatedAt` | `*time.Time` | `client_id_invalidated_at TIMESTAMPTZ NULL` | **New**. Persisted by detection at use (file client ID differs or is absent). Cleared only by a new callback generation. |
 | `ClientIdentitySuperseded` | `bool` | — (computed on read) | **New, read-only**. Result of the derived rule (§3) when the repository read the row. Never persisted. |
-| `ServiceClientIdentityEpoch` | `int64` | — (computed on read) | **New, read-only**. The service epoch that the same read saw. Used to detect a stale refresh-flight result. |
+| `ServiceClientIdentityEpoch` | `int64` | — (computed on read) | **New, read-only**. The service epoch (`svc.client_identity_epoch`) that the same read saw. Used to detect a stale refresh-flight result. |
+
+All four new fields carry `json:"-"`, as `UpstreamClientID` does, so no JSON encoding of a
+`UserSession` exposes them (SR-003).
 
 ### Methods
 
@@ -65,7 +68,7 @@ status changes never affect the result (FR-004).
 `UserSessionSummary` and `UserSessionDetails` do not change shape. `NewUserSessionSummary` sets
 `requires_reauthentication` and `is_expired` from the extended rule (FR-011).
 
-## 3. Derived rule: Client-Identity Superseded
+## 3. Derived rule: `ClientIdentitySuperseded`
 
 ```go
 // ClientIdentitySuperseded reports whether a session's Established Client ID is no longer
@@ -74,8 +77,10 @@ func ClientIdentitySuperseded(established *id.ClientID, sessionEpoch int64,
     service ServiceClientIdentity, changes []model.ClientIdentityChange) bool
 ```
 
-`ServiceClientIdentity` carries the service's `CredentialSource`, stored `ClientID`, and
-`ClientIdentityEpoch`. The function returns `true` when either rule holds:
+`ServiceClientIdentity` carries the service's `CredentialSource` and stored `ClientID`. The service
+epoch is not an input: `changes` already holds every history row after the session's epoch. The
+repository fills `UserSession.ServiceClientIdentityEpoch` from the same read. The function returns
+`true` when either rule holds:
 
 | Rule | Condition |
 |---|---|
@@ -168,7 +173,7 @@ because the history is append-only and the new generation gets the current epoch
 | Term | Definition (for `ARCHITECTURE.md` and the root `AGENTS.md` Domain Glossary) |
 |---|---|
 | **Established Client ID** | The non-secret client ID that obtained a UserSession's tokens (`UpstreamClientID`). Recorded for every service kind at authorization. Only a new authorization callback replaces it. |
-| **Client Identity Epoch** | Per-service counter that increases by one, with one recorded **Client Identity Change**, each time an Admin update changes the service's effective stored client ID. A session records the epoch under which it was established. |
+| **Client Identity Epoch** | Per-service counter that increases by one, with one append-only change-history row (the new stored client ID and its time), each time an Admin update changes the service's effective stored client ID. A session records the epoch under which it was established. |
 | **Client-ID Invalidation** | UserSession state in which its Established Client ID is no longer current: derived from the Client Identity Epoch and change history after an Admin change, or recorded when the broker reads a different file client ID at use. It blocks release, refresh, and consent use until the user reconnects or terminates the session, and survives a revert of the client ID. |
 
 ## 5. Persistence

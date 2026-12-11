@@ -100,7 +100,8 @@ gateway forwards the `error_uri` in its existing `403` challenge and URL-elicita
 | `GET /api/third-party/sessions`, session detail | `requires_reauthentication: true`, `is_expired: true`. Other fields unchanged. `access_token_expired` still reports the stored expiry. |
 | Sessions page | Existing "Login required" badge, "Log in to reconnect" hint, Login and Terminate actions |
 | Agent consent screen | The service is listed as not connected |
-| Impersonation and AuthZEN consent check | `consent_included_session_unusable` or `consent_mandatory_session_unusable` with the agent consent URL |
+| Impersonation consent check | `consent_included_session_unusable` or `consent_mandatory_session_unusable` with the agent consent URL |
+| AuthZEN access evaluation | Unchanged. The evaluation decides on the grant only and reads no session; the gateway's later token exchange returns the §3 response |
 | Session health metrics | Counted with `refresh_usable=false` |
 
 The session list never reads credential files. It reports the recorded state.

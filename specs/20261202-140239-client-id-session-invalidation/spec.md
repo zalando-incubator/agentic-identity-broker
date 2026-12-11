@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-02
 
-**Status**: Draft
+**Status**: Draft — planned and tasked; the API description confirmation (`tasks.md` T013) is pending, and no implementation approval is recorded
 
 **Input**: User description: "I need sessions to get invalidated after service client-id change" — [Issue #388 — Invalidate tokens after service client-id change](https://github.com/zalando-incubator/agentic-identity-broker/issues/388)
 
@@ -454,15 +454,18 @@ stateDiagram-v2
     [*] --> Usable: authorization callback records client ID
     Usable --> Usable: refresh with matching client ID
     Usable --> RequiresReauthentication: provider refresh rejection or expiry without refresh token
-    Usable --> Invalidated: Admin API client ID change or file client ID differs at use
-    RequiresReauthentication --> Invalidated: client ID change
-    Invalidated --> Usable: new authorization callback with current client ID
+    Usable --> ClientIDInvalidated: Admin API client ID change or file client ID differs at use
+    RequiresReauthentication --> ClientIDInvalidated: client ID change
+    RequiresReauthentication --> Usable: new authorization callback
+    ClientIDInvalidated --> Usable: new authorization callback with current client ID
     Usable --> [*]: user terminates
     RequiresReauthentication --> [*]: user terminates
-    Invalidated --> [*]: user terminates
+    ClientIDInvalidated --> [*]: user terminates
 ```
 
-The API reports both `RequiresReauthentication` and `Invalidated` as `requires_reauthentication: true`.
+`RequiresReauthentication` here groups the existing refresh-rejected and access-expired states,
+which `data-model.md` §3 shows separately. The API reports both `RequiresReauthentication` and
+`ClientIDInvalidated` as `requires_reauthentication: true`.
 
 **Entities**:
 

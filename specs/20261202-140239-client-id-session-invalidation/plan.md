@@ -200,6 +200,7 @@ lock. No new package is needed.
 | An unreadable file falls back to a stored or cached identity | Read failure → `credential_source_unavailable`, no token, no write | US2.3 |
 | A stale service entity invalidates a freshly reconnected session | On both release and refresh, the persisted write runs under the session lock only when the comparison used a post-lock provider read or the locked row's callback generation matches the compared row. If a newer generation is found under the lock, the new session stays untouched and the request returns `client_id_invalidated` without retrying. Stored services are judged by the read's derivation, not by the request's entity. | Unit tests with a reconnect between read and lock on both release and refresh |
 | Old pods during a rolling upgrade omit epoch/history updates | Documented rollout constraint: operators must not change service client IDs until every pod runs the new release. | ADR, PR description, and `charts/agentic-identity-broker/README.md` |
+| A reconnect served by an old pod during the rollout does not clear a recorded invalidation | Fails closed: the old upsert does not know `client_id_invalidated_at`, so the session stays invalidated and the user reconnects once more through a new pod. Documented, with the advice to finish the rollout promptly (research §6). | ADR, PR description, and `charts/agentic-identity-broker/README.md` |
 | A rejected update records a change | The epoch increment and the history insert run in the version-checked transaction | US1.6. PostgreSQL rollback test. |
 | A domain read older than the `If-Match` version drives the decision | `expectedVersion` must equal the basis version | Unit test in `thirdparty` |
 | Rollback re-enables invalidated sessions | DOWN copies the unusable state into the refresh-rejection column | Migration test |
@@ -251,10 +252,13 @@ before an Admin `filesystem` → `stored` update to B) through the production re
 a test-only production API.
 
 **Existing tests to re-check**: `oauth2_secret_file_rotation_test.go` US2-S5 expects refusal at
-refresh. It must still pass, now with a persisted invalidation. State-token and callback tests for
-public, CIMD, and Google services must accept the sealed `upstream_client_id`. Tests that seed a
-session whose `upstream_client_id` differs from the stored client ID now see that session as
-unusable.
+refresh. It must still pass, now with a persisted invalidation. Expectations that the feature
+predictably changes are updated in the red phase, before the implementation that changes them
+(Principle VIII): state-token and callback tests for public, CIMD, and Google services expect the
+sealed `upstream_client_id` (T068, before T064), and tests that seed a session whose
+`upstream_client_id` differs from the stored client ID expect an unusable session (T036a, before
+T044 and T048). The run tasks change an expectation only for a failure that these updates did not
+predict.
 
 ### Frontend Playwright E2E Tests
 
@@ -273,11 +277,13 @@ unusable.
 - `internal/domain/model`: the `EffectiveClientIDChange` matrix (contract §1), including source defaults and CIMD derivation.
 - `internal/domain/thirdparty`: the method choice, the basis-version check (including PUT without `If-Match`), and no recording on a rejected update.
 - `internal/domain/oauth2session`: identity sealing for every supported kind/source pair (including rolling-upgrade callbacks whose state lacks `UpstreamClientID`), the epoch at callback, each use step (contract §2) with invalidation before refresh-rejection, non-secret service read (`GetWithoutSecret`) in `GetValidAccessToken` so undecryptable stored secrets preserve missing/invalidated/valid-token classifications, `usabilityFromError` mapping `DetailClientIDInvalidated` to `UsabilityUnusableDefinitive`, the flight-recipient `ClientIDInvalidated()` check (same-epoch persisted invalidation) and stale-flight epoch re-read, persisted invalidation at release and refresh (returning `DetailClientIDInvalidated`), the reconnect race on both release and refresh, background and sweep skips plus sweep first-detection filesystem invalidation (`failed` + `failure_detail="client_id_invalidated"` + next-sweep exclusion), `ForceRefreshSession` (`ErrRefreshNotAvailable` → `409`, including with a stored refresh token, first-detection file change, and zero provider requests), and the credential-absence log assertions.
-- `internal/adapters/http/oauth2_sessions`: `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable` for an invalidated session.
+- `tests/integration/oauth2_sessions_api_test.go` (next to the existing `refresh_unavailable` handler case): `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable` for an invalidated session.
 - `internal/domain/tokenexchange`: the diagnostic mapping, `error_uri`, and `scope`.
 - `internal/domain/consent` and `internal/domain/impersonation`: an invalidated session is definitively unusable, including for a selected Virtual Service Scope.
 
-**Integration tests** (`integration` build tag, PostgreSQL):
+**Integration tests** (`integration` build tag, embedded PostgreSQL 17 without Docker through
+`tests/postgrestest`, run with `just test-integration-postgres` under
+`adrs/20261210-160625-embedded-postgres-test-servers.md`; a start failure fails the run):
 
 - Migrations `058` and `059`: UP, DOWN, and UP on the production chain. `059` UP marks pre-existing mismatched stored-service sessions; `059` DOWN leaves them intact; `058` DOWN copies persisted and derived invalidations without overwriting an existing rejection.
 - Parity: the shared `ClientIdentitySuperseded` case table against the SQL expression.

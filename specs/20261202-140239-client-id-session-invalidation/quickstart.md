@@ -8,7 +8,11 @@ expected result. Behavior details are in the contracts. This guide does not repe
 ## Prerequisites
 
 - Go toolchain from `go.mod`, `just`, and `ginkgo` (`just install-tools`).
-- Docker or Podman for the PostgreSQL-backed steps 3, 4, 5, and 6.
+- Embedded PostgreSQL 17 for steps 3, 4, 5, and 6, without Docker
+  (`adrs/20261210-160625-embedded-postgres-test-servers.md`). Run `just postgres-prefetch` once with
+  network access; the `just` recipes below also run it. When you run as `root`, set
+  `TEST_POSTGRES_RUN_AS` to a non-root account (`tests/integration/storage/README.md`). A PostgreSQL
+  start failure fails the step; it is never a skip.
 - The pre-installed Playwright Chromium for step 5.
 
 ## 1. Static checks
@@ -33,6 +37,13 @@ the `client_id_invalidated` → `credential_identity_changed` mapping.
 
 ```bash
 just web-build
+```
+
+```bash
+just postgres-prefetch
+```
+
+```bash
 ginkgo -v --label-filter="client-id-session-invalidation && !docker" ./tests/e2e/
 ```
 
@@ -44,7 +55,7 @@ provider. US2.3 asserts `500 server_error` without `error_uri` and an unchanged 
 ## 4. PostgreSQL storage, concurrency, and migration
 
 ```bash
-go test -tags=integration -count=1 ./tests/integration/migrations/... ./tests/integration/storage/...
+just test-integration-postgres
 ```
 
 Expected: pass. Migrations `058` (schema with `NOWAIT` / `1s` timeout) and `059` (pre-existing

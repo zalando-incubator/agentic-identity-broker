@@ -204,6 +204,15 @@ history row, and old pods continue releasing old-client tokens. Operators must n
 client IDs until every pod runs the new release. The ADR, PR notes, and
 `charts/agentic-identity-broker/README.md` state this rollout rule.
 
+A reconnect that an old pod serves during the rollout replaces the session through the old upsert,
+which names only the columns that the old release knows. It does not clear
+`client_id_invalidated_at` or write `client_identity_epoch`. A session that migration `059` marked,
+or that a new pod invalidated at use, therefore stays invalidated after such a reconnect, and the
+user reconnects once more when a new pod serves the callback. For kinds that the old release does
+not seal, the reconnected session also has no Established Client ID, so the next client-ID change
+invalidates it (FR-001). Both outcomes fail closed. The ADR and the chart note state them and advise
+finishing the rollout promptly. No mitigation in the old release is possible.
+
 **DOWN**: `059` DOWN is an intentional no-op so rollback stays fail-closed while `058` is still
 applied (re-applying `059` UP is idempotent). `058` DOWN, in one transaction, copies the unusable
 state into `refresh_token_expires_at` where that column is null: `client_id_invalidated_at` when
