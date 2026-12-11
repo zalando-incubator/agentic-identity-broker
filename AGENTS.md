@@ -244,6 +244,9 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | Term | Definition |
 |---|---|
 | **Agent** | AI agent with optional client ID and client metadata document URLs. |
+| **SVG Icon** | Optional exact permitted SVG source with one shared acceptance policy and an image-only rendering boundary; Agent Icon and Service Icon are owner-specific uses, with no independent asset identity. |
+| **Agent Icon** | Optional SVG Icon owned by an Agent: absent or exact permitted source, never empty; no independent identity, repository, domain event, lifecycle, or authority. Delegation overview, Agent detail, and single-approval detail use the current Agent value, not grant/approval snapshots. Render only as URI-encoded `<img>` data images. |
+| **Service Icon** | SVG Icon owned by a ThirdpartyOAuth2Service; current artwork for consent and session summaries, independent of user sessions and connection state, with no independent identity or lifecycle. Render only as URI-encoded `<img>` data images. |
 | **External ID** | Optional nonempty, globally unique Agent governance identifier, matched literally; collection PUT reconciles by it without changing UUID identity. |
 | **Agent Reconciliation** | Reconcile is the canonical term for applying an Agent definition by External ID while preserving UUID identity; upsert and create-or-update are aliases for this operation. The `ReconcileUnchanged` outcome means no-op/replay: no write or mutation audit, with stored timestamps preserved. |
 | **Subject Category** | `agent` only for a raw `sub` exactly equal to the audience-selected target UUID that is signed and verified, or unverified on an OPA rule or with a CEL predicate binding `subject_token.sub`; another registered agent's UUID is a rejected cross-agent request; otherwise `human`. |

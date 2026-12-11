@@ -196,6 +196,105 @@ API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical
 - `POST /oauth2/token` impersonation (local mode): virtual scopes are exempt from the target's `allowed_scopes`. After the human consent check, a human subject's virtual scope must name an existing, eligible service covered by the subject's grant; otherwise `400 invalid_scope`, or `500 server_error` when lookup or usability cannot be verified. A covered service without a usable session fails the consent check first, with `400 invalid_grant` and the consent `error_uri`. An agent subject with a virtual scope returns `400 invalid_scope` (`service scopes require a user authorization`).
 - `GET /api/third-party/sessions/{service}` returns the service, the caller's session (or `null`) and the caller's dependent agents for a canonical ID or UUID, and `404` for an unknown service.
 
+## Agent Icons
+
+Agent artwork is optional display data in the End-User API `2.3.0` contract.
+Operators manage exact SVG source through the existing Admin Agent definition writes;
+clients do not fetch an image URL or a separate asset endpoint.
+
+| Response | Optional member | Meaning |
+| --- | --- | --- |
+| `GET /api/consent/agents` → `data[]` | `iconSvg` | Current icon of each delegated Agent |
+| `GET /api/consent/agents/{agent-id}` → `data.agent` | `icon_svg` | Current icon of this Agent |
+| `GET /api/approvals/{id}` → `data` | `agent_icon_svg` | Current icon of the requesting Agent; single detail only |
+
+These members contain the exact accepted SVG document, not a URL and not a grant or
+approval snapshot. The server omits absent source. Clients must accept either omission
+or `null` and replace earlier icon state on fresh data, rather than merge stale source
+back into the view. A replacement source gets a new image-load attempt after an earlier
+failure; removal restores the initial. Existing cache and refresh lifetimes do not change.
+
+Existing principal authentication applies: unauthenticated requests return `401` without
+icon bytes. The delegation overview includes only the principal's delegated Agents;
+Agent detail display data is available to authenticated principals. Approval detail
+requires the approval owner (`403` for another principal). If its Agent lookup fails,
+both `agent_display_name` and `agent_icon_svg` are absent, preserving the existing name
+fallback. There is no public image resource, SVG document route, or fetch proxy.
+
+### Delegation overview example
+
+`GET /api/consent/agents`:
+
+```json
+{
+  "data": [{
+    "agentId": "550e8400-e29b-41d4-a716-446655440000",
+    "displayName": "Research Assistant",
+    "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+    "activeGrantCount": 1,
+    "lastModifiedAt": "2026-12-08T10:00:00Z"
+  }]
+}
+```
+
+### Agent detail example (excerpt)
+
+`GET /api/consent/agents/550e8400-e29b-41d4-a716-446655440000`:
+
+```json
+{
+  "data": {
+    "agent": {
+      "agentId": "550e8400-e29b-41d4-a716-446655440000",
+      "displayName": "Research Assistant",
+      "description": "Helps with academic research",
+      "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>"
+    }
+  }
+}
+```
+
+### Approval detail example (excerpt)
+
+`GET /api/approvals/0f6c1e2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b`:
+
+```json
+{
+  "data": {
+    "id": "0f6c1e2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+    "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+    "agent_display_name": "Research Assistant",
+    "agent_icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+    "tool_name": "read_document",
+    "status": "pending"
+  }
+}
+```
+
+Only this single-detail response uses `ToolApprovalSingleDetail`, an `allOf` extension
+of `ToolApprovalDetail`. `GET /api/approvals/pending` and `GET /api/approvals/permanent`
+retain the base schema and never include `agent_icon_svg`; approval list cards keep
+their initial.
+
+### Image-only display and compatibility
+
+Use URI-encoded exact source in `<img alt="" src="data:image/svg+xml;charset=utf-8,...">`.
+Treat the image as decorative, hide it from assistive technology, and add no focus
+target. Never insert source into the page DOM as inline SVG or use `object`, `embed`,
+`iframe`, or active-document delivery. Accepted source is not certified safe outside
+browser image mode. The shared [service-icon acceptance policy](#service-icons) applies;
+the 65,536-decoded-UTF-8-byte limit is not a browser rendering-resource budget.
+
+Keep the visible Agent name as the accessible identity and retain working controls.
+On the delegation card, Agent header, and approval detail, use only operator SVG or
+the existing initial while absent, loading, or failed. Preserve the existing sizes
+(`lg` rounded Avatar, 80 px tile, and `sm` rounded Avatar, respectively).
+Both `AgentDelegation.logoUrl` and `AgentDetail.logoUrl` remain for compatibility but
+are deprecated in favor of `iconSvg` and `icon_svg`. The broker does not populate them;
+they are neither SVG-source aliases nor browser fallbacks. Client-asserted
+`cimd_metadata.logo_uri` also never supplies these identity blocks. The separate CIMD
+information section remains unchanged and does not display `logo_uri` or Agent SVG.
+
 ## Service Icons
 
 The approved icon contract extends existing service, consent, and session JSON responses.

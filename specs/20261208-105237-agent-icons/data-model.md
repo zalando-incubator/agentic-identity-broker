@@ -18,7 +18,7 @@ An SVG icon is absent, or one accepted SVG document stored exactly as received. 
 **Invariants** (enforced by `model.ValidateIconSVG` in `storage.Agent.validateFields`):
 
 - 1–65,536 bytes of valid UTF-8, measured after JSON decoding.
-- Exactly one root element: `svg` in the `http://www.w3.org/2000/svg` namespace. Strict XML. No trailing content outside the root other than whitespace.
+- Exactly one root element: `svg` in the `http://www.w3.org/2000/svg` namespace. Strict XML. No non-whitespace text outside the root.
 - The named rejections and DOCTYPE rules of `20261119-211813-service-icons-image-mode` apply.
 - An empty or whitespace-only string is invalid. Only `null` removes the icon.
 
