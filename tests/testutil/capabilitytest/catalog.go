@@ -33,6 +33,7 @@ type Catalog struct {
 	defs   map[id.CapabilityID]storage.Capability
 	ids    map[pair]id.CapabilityID
 	sets   map[id.PermissionSetID][]id.CapabilityID
+	kinds  map[id.CapabilityID]storage.RequirementType
 	seeded map[id.PermissionSetID]bool
 	order  []id.PermissionSetID
 	err    error
@@ -44,6 +45,7 @@ func New() *Catalog {
 		defs:   map[id.CapabilityID]storage.Capability{},
 		ids:    map[pair]id.CapabilityID{},
 		sets:   map[id.PermissionSetID][]id.CapabilityID{},
+		kinds:  map[id.CapabilityID]storage.RequirementType{},
 		seeded: map[id.PermissionSetID]bool{},
 	}
 }
@@ -89,6 +91,7 @@ func (c *Catalog) Entries(setID id.PermissionSetID, scopes ...ServiceScope) []st
 		if requirement == "" {
 			requirement = storage.RequirementTypeOptional
 		}
+		c.kinds[capabilityID] = requirement
 		entries[i] = storage.CapabilityEntry{CapabilityID: capabilityID, RequirementType: requirement}
 	}
 	if !slices.Contains(c.order, setID) {
@@ -123,7 +126,7 @@ func (c *Catalog) Definitions() capability.Definitions {
 }
 
 // PermissionSets returns a lookup serving each set the catalog defined, with its capability
-// entries; the entries carry no requirement types.
+// entries and their requirement types.
 func (c *Catalog) PermissionSets() PermissionSetLookup { return PermissionSetLookup{catalog: c} }
 
 // PermissionSetLookup serves a catalog's permission sets.
@@ -144,7 +147,7 @@ func (l PermissionSetLookup) GetByIDs(_ context.Context, ids []id.PermissionSetI
 		}
 		entries := make([]storage.CapabilityEntry, len(capabilities))
 		for i, capabilityID := range capabilities {
-			entries[i] = storage.CapabilityEntry{CapabilityID: capabilityID, RequirementType: storage.RequirementTypeOptional}
+			entries[i] = storage.CapabilityEntry{CapabilityID: capabilityID, RequirementType: l.catalog.kinds[capabilityID]}
 		}
 		sets = append(sets, &storage.PermissionSet{ID: setID, Capabilities: entries})
 	}

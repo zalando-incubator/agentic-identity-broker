@@ -1081,7 +1081,7 @@ func TestService_GrantConsent(t *testing.T) {
 			GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{includedServiceID}}},
 		}
 
-		grant, err := svc.GrantConsent(ctx, req)
+		grant, _, err := svc.GrantConsent(ctx, req)
 		require.NoError(t, err)
 		require.NotNil(t, grant)
 		assert.Equal(t, id.Principal("user@example.com"), grant.Principal)
@@ -1135,11 +1135,11 @@ func TestService_GrantConsent(t *testing.T) {
 			}},
 		}
 
-		grant, err := newService(map[id.SessionID]*storage.UserSession{}).GrantConsent(ctx, req)
+		grant, _, err := newService(map[id.SessionID]*storage.UserSession{}).GrantConsent(ctx, req)
 		require.ErrorIs(t, err, ErrUnconnectedServices)
 		assert.Nil(t, grant)
 
-		grant, err = newService(map[id.SessionID]*storage.UserSession{sessionID: {
+		grant, _, err = newService(map[id.SessionID]*storage.UserSession{sessionID: {
 			ID:                    sessionID,
 			Principal:             req.Principal,
 			ServiceID:             serviceID1,
@@ -1186,7 +1186,7 @@ func TestService_GrantConsent(t *testing.T) {
 			GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{invalidSvcID}}},
 		}
 
-		grant, err := svc.GrantConsent(ctx, req)
+		grant, _, err := svc.GrantConsent(ctx, req)
 		require.ErrorIs(t, err, ErrInvalidScopes)
 		assert.Nil(t, grant)
 	})
@@ -1209,7 +1209,7 @@ func TestService_GrantConsent(t *testing.T) {
 			GrantedPermissionSets: []ServiceInclusion{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
 		}
 
-		grant, err := svc.GrantConsent(ctx, req)
+		grant, _, err := svc.GrantConsent(ctx, req)
 		require.Error(t, err)
 		assert.Nil(t, grant)
 		assert.ErrorIs(t, err, ErrAgentNotFound)
@@ -1248,7 +1248,7 @@ func TestService_GrantConsent(t *testing.T) {
 			},
 		}
 
-		_, err := svc.GrantConsent(ctx, req)
+		_, _, err := svc.GrantConsent(ctx, req)
 		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrGrantValidation)
 	})
@@ -1291,7 +1291,7 @@ func TestService_GrantConsent(t *testing.T) {
 			}},
 		}
 
-		grant, err := svc.GrantConsent(ctx, req)
+		grant, _, err := svc.GrantConsent(ctx, req)
 		require.NoError(t, err)
 		require.NotNil(t, grant)
 		assert.Equal(t, existingGrantID, grant.ID)
@@ -1331,7 +1331,7 @@ func TestService_GrantConsent_RejectsMissingPermissionSets(t *testing.T) {
 		slog.Default(),
 	)
 
-	grant, err := svc.GrantConsent(context.Background(), &GrantRequest{
+	grant, _, err := svc.GrantConsent(context.Background(), &GrantRequest{
 		Principal: id.Principal("user@example.com"),
 		AgentID:   agentID,
 		GrantedPermissionSets: []ServiceInclusion{{
@@ -1411,7 +1411,7 @@ func TestService_GrantConsent_TOCTOUPermissionSetDeleted(t *testing.T) {
 			)
 			svc.psService = &toctouPermissionSetQuerier{psID: psID}
 
-			grant, err := svc.GrantConsent(ctx, req)
+			grant, _, err := svc.GrantConsent(ctx, req)
 			require.Error(t, err)
 			assert.Nil(t, grant)
 			assert.ErrorIs(t, err, ErrInvalidServiceInclusion)
@@ -2489,7 +2489,7 @@ func TestService_GrantConsentReturnsWinningUpsertMetadata(t *testing.T) {
 		agentID: {ID: agentID, PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeOptional}}},
 	}}
 	svc := newTestService(agentRepo, nil, repo, sessionRepo, &mockConsentRefreshRepo{}, psService, slog.Default())
-	grant, err := svc.GrantConsent(context.Background(), &GrantRequest{
+	grant, _, err := svc.GrantConsent(context.Background(), &GrantRequest{
 		Principal:  principal,
 		AgentID:    agentID,
 		ValidUntil: &validUntil,
@@ -2670,6 +2670,45 @@ func assertGrantMutationAudit(t *testing.T, record map[string]any, event string,
 	}
 }
 
+// GrantConsent returns, for each stored set, the services that its granted capabilities need,
+// derived from the definitions it validated the grant against. A caller renders them without a
+// lookup after the write.
+func TestService_GrantConsentReturnsIncludedServices(t *testing.T) {
+	t.Parallel()
+	repo := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}}
+	svc, request := newGrantAuditFixture(t, repo, slog.New(slog.DiscardHandler))
+	ctx := context.Background()
+	assertIncluded := func(t *testing.T, grant *storage.UserGrant, included map[id.PermissionSetID][]id.ServiceID) {
+		t.Helper()
+		lookedUp, err := svc.IncludedServices(ctx, grant)
+		require.NoError(t, err)
+		assert.Equal(t, lookedUp, included)
+		require.Len(t, included, len(request.GrantedPermissionSets))
+		for _, inclusion := range request.GrantedPermissionSets {
+			assert.ElementsMatch(t, inclusion.IncludedServiceIDs, included[inclusion.PermissionSetID])
+		}
+	}
+
+	created, included, err := svc.GrantConsent(ctx, request)
+	require.NoError(t, err)
+	assertIncluded(t, created, included)
+
+	if request.ValidUntil != nil {
+		request.ValidUntil = ptr.To(*created.ValidUntil)
+	}
+	unchanged, included, err := svc.GrantConsent(ctx, request)
+	require.NoError(t, err)
+	assert.Equal(t, 1, repo.createCalls)
+	assertIncluded(t, unchanged, included)
+
+	request.GrantedPermissionSets = []ServiceInclusion{request.GrantedPermissionSets[1]}
+	request.GrantedPermissionSets[0].IncludedServiceIDs = []id.ServiceID{request.GrantedPermissionSets[0].IncludedServiceIDs[1]}
+	updated, included, err := svc.GrantConsent(ctx, request)
+	require.NoError(t, err)
+	assert.Equal(t, 1, repo.updateCalls)
+	assertIncluded(t, updated, included)
+}
+
 func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 	t.Parallel()
 	for _, indefinite := range []bool{false, true} {
@@ -2692,7 +2731,7 @@ func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 			}
 			type requestMarker struct{}
 			ctx := context.WithValue(context.Background(), requestMarker{}, "request-context")
-			created, err := svc.GrantConsent(ctx, request)
+			created, _, err := svc.GrantConsent(ctx, request)
 			require.NoError(t, err)
 			stored, err := repo.Get(ctx, created.ID)
 			require.NoError(t, err)
@@ -2705,7 +2744,7 @@ func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 			if request.ValidUntil != nil {
 				request.ValidUntil = ptr.To(*created.ValidUntil)
 			}
-			unchanged, err := svc.GrantConsent(ctx, request)
+			unchanged, _, err := svc.GrantConsent(ctx, request)
 			require.NoError(t, err)
 			assert.Equal(t, created, unchanged)
 			assert.Equal(t, 1, repo.createCalls)
@@ -2722,7 +2761,7 @@ func TestService_GrantConsentLifecycleAudit(t *testing.T) {
 			request.GrantedPermissionSets = []ServiceInclusion{request.GrantedPermissionSets[1]}
 			request.GrantedPermissionSets[0].IncludedServiceIDs = []id.ServiceID{request.GrantedPermissionSets[0].IncludedServiceIDs[1]}
 			repo.updatedAt = repo.updatedAt.Add(time.Hour)
-			updated, err := svc.GrantConsent(ctx, request)
+			updated, _, err := svc.GrantConsent(ctx, request)
 			require.NoError(t, err)
 			persisted, err := repo.Get(ctx, updated.ID)
 			require.NoError(t, err)
@@ -2780,7 +2819,7 @@ func TestService_GrantConsentFailureEmitsNoLifecycleAudit(t *testing.T) {
 				repo.grants[existing.ID] = existing
 				repo.updateErr = cause
 			}
-			grant, err := svc.GrantConsent(context.Background(), request)
+			grant, _, err := svc.GrantConsent(context.Background(), request)
 			require.Error(t, err)
 			if failure != "validation" {
 				require.ErrorIs(t, err, cause)
@@ -2969,7 +3008,7 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 	t.Run("stores every effective capability whose services are all included", func(t *testing.T) {
 		t.Parallel()
 		f := newCapabilityConsentFixture()
-		grant, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB, f.serviceC))
+		grant, _, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB, f.serviceC))
 		require.NoError(t, err)
 		require.Len(t, grant.GrantedPermissionSets, 1)
 		assert.Equal(t, f.set.ID, grant.GrantedPermissionSets[0].PermissionSetID)
@@ -2980,7 +3019,7 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 	t.Run("omits a capability that needs an excluded service", func(t *testing.T) {
 		t.Parallel()
 		f := newCapabilityConsentFixture()
-		grant, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceC))
+		grant, _, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceC))
 		require.NoError(t, err)
 		assert.Equal(t, []id.CapabilityID{f.read, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs,
 			"write needs the excluded service B and is not granted")
@@ -2993,7 +3032,7 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 			{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional},
 			{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional},
 		}
-		grant, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB))
+		grant, _, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB))
 		require.NoError(t, err, "consent ignored set services outside the requirements before capabilities existed (US2.3)")
 		assert.Equal(t, []id.CapabilityID{f.read, f.write}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs,
 			"audit needs service C, which the agent does not require, so it is never granted")
@@ -3006,7 +3045,7 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 			{CapabilityID: f.write, RequirementType: storage.RequirementTypeOptional},
 			{CapabilityID: f.audit, RequirementType: storage.RequirementTypeOptional},
 		}
-		grant, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB, f.serviceC))
+		grant, _, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB, f.serviceC))
 		require.NoError(t, err)
 		assert.Equal(t, []id.CapabilityID{f.write, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs,
 			"read is not effective for the agent, so including its service never grants it")
@@ -3056,7 +3095,7 @@ func TestService_GrantConsentDerivesGrantedCapabilities(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(f)
 			}
-			grant, err := f.service().GrantConsent(context.Background(), f.request(tc.included(f)...))
+			grant, _, err := f.service().GrantConsent(context.Background(), f.request(tc.included(f)...))
 			require.ErrorIs(t, err, ErrInvalidServiceInclusion)
 			if tc.cause != nil {
 				require.ErrorIs(t, err, tc.cause)
@@ -3096,12 +3135,12 @@ func TestService_GrantConsentUpdatesGrantWhenDerivedCapabilitiesChange(t *testin
 	req := f.request(f.serviceA, f.serviceC)
 	req.ValidUntil = &validUntil
 
-	grant, err := f.service().GrantConsent(context.Background(), req)
+	grant, _, err := f.service().GrantConsent(context.Background(), req)
 	require.NoError(t, err)
 	assert.Equal(t, 1, f.grants.updateCalls, "same services and validity but different capabilities is a change")
 	assert.Equal(t, []id.CapabilityID{f.read, f.audit}, grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
 
-	unchanged, err := f.service().GrantConsent(context.Background(), req)
+	unchanged, _, err := f.service().GrantConsent(context.Background(), req)
 	require.NoError(t, err)
 	assert.Equal(t, grant, unchanged)
 	assert.Equal(t, 1, f.grants.updateCalls, "matching capability IDs are a no-op")
@@ -3114,7 +3153,7 @@ func TestService_GrantConsentAuditCarriesGrantedCapabilityIDs(t *testing.T) {
 	repo := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}}
 	svc, request := newGrantAuditFixture(t, repo, slog.New(slog.NewJSONHandler(&logs, nil)))
 
-	grant, err := svc.GrantConsent(context.Background(), request)
+	grant, _, err := svc.GrantConsent(context.Background(), request)
 	require.NoError(t, err)
 
 	var record map[string]any
@@ -3138,4 +3177,61 @@ func TestService_GrantConsentAuditCarriesGrantedCapabilityIDs(t *testing.T) {
 	assert.NotContains(t, logs.String(), "included_service_ids")
 	assert.NotContains(t, logs.String(), "PRIVATE_TOKEN_SENTINEL", "no credential reaches the audit buffer")
 	assert.NotContains(t, logs.String(), "refresh")
+}
+
+// refusingLock refuses every caller without running it, so a grant write that returns
+// errLockRefused and stores nothing did its validation and its write inside the lock.
+type refusingLock struct{}
+
+var errLockRefused = errors.New("capability model write lock refused")
+
+func (refusingLock) WithLock(context.Context, func(context.Context) error) error {
+	return errLockRefused
+}
+
+type setLookup map[id.PermissionSetID]*storage.PermissionSet
+
+func (l setLookup) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+	var sets []*storage.PermissionSet
+	for _, setID := range ids {
+		if set, ok := l[setID]; ok {
+			sets = append(sets, set.Copy())
+		}
+	}
+	return sets, nil
+}
+
+// FR-024: a grant write validates and persists under the capability-model write lock.
+func TestGrantConsentRunsUnderCapabilityModelWriteLock(t *testing.T) {
+	repo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}
+	svc, req := newGrantAuditFixture(t, repo, slog.New(slog.DiscardHandler))
+	svc.WithWriteLock(refusingLock{}, nil)
+
+	_, _, err := svc.GrantConsent(context.Background(), req)
+	require.ErrorIs(t, err, errLockRefused)
+	assert.Empty(t, repo.grants)
+}
+
+// FR-024: under the lock the grant is validated against the stored permission sets. A cached
+// set that still includes a capability, as another replica's update may have left it, must not
+// let the grant store that capability.
+func TestGrantConsentValidatesAgainstCurrentPermissionSets(t *testing.T) {
+	repo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}
+	svc, req := newGrantAuditFixture(t, repo, slog.New(slog.DiscardHandler))
+	cached := svc.psService.(*mockPermissionSetService).permissionSets
+	current := setLookup{}
+	for setID, set := range cached {
+		current[setID] = set.Copy()
+	}
+	narrowed := req.GrantedPermissionSets[1].PermissionSetID
+	current[narrowed].Capabilities = current[narrowed].Capabilities[:1]
+	svc.WithWriteLock(nil, current)
+
+	_, _, err := svc.GrantConsent(context.Background(), req)
+	require.Error(t, err)
+	assert.Empty(t, repo.grants)
+
+	svc.WithWriteLock(nil, nil)
+	_, _, err = svc.GrantConsent(context.Background(), req)
+	require.NoError(t, err, "the cached sets still include the capability")
 }

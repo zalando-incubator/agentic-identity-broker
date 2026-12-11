@@ -1101,3 +1101,54 @@ func TestUpdateFailsWhenDeclaringAgentsCannotBeListed(t *testing.T) {
 	require.ErrorIs(t, svc.Update(context.Background(), f.without(f.capB)), cause)
 	assert.Zero(t, writes)
 }
+
+// refusingLock refuses every caller without running it, so an update that returns
+// errLockRefused and writes nothing did its checks and its write inside the lock.
+type refusingLock struct{}
+
+var errLockRefused = errors.New("capability model write lock refused")
+
+func (refusingLock) WithLock(context.Context, func(context.Context) error) error {
+	return errLockRefused
+}
+
+// FR-024: the declaring-agent check and the write run under the capability-model write lock.
+func TestUpdateRunsUnderCapabilityModelWriteLock(t *testing.T) {
+	f := newFR021Fixture()
+	writes := 0
+	var expected []storage.AgentReference
+	svc := NewPermissionSetService(f.repo(&writes, &expected), &stubGrantRepository{}, slog.Default()).
+		WithCapabilities(f.catalog, &stubAgentReferences{}).
+		WithWriteLock(refusingLock{})
+	defer svc.Close()
+
+	require.ErrorIs(t, svc.Update(context.Background(), f.without(f.capB)), errLockRefused)
+	assert.Zero(t, writes)
+}
+
+// FR-024: the coverage check reads the agent's other sets from storage. A cached copy that still
+// covers the service, as another replica's update may have left it, must not hide that the
+// stored set no longer does.
+func TestUpdateChecksCoverageAgainstStoredSetsNotTheCache(t *testing.T) {
+	f := newFR021Fixture()
+	staleOther := f.catalog.Set(f.other.ID, "Other",
+		scope(f.serviceC, storage.RequirementTypeOptional, "c"),
+		scope(f.serviceB, storage.RequirementTypeOptional, "b"))
+	agent := requires(agentDeclaring(
+		storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional},
+		storage.AgentPermissionSetEntry{PermissionSetID: f.other.ID, RequirementType: storage.RequirementTypeOptional},
+	), f.serviceB)
+	writes := 0
+	var expected []storage.AgentReference
+	svc := NewPermissionSetService(f.repo(&writes, &expected), &stubGrantRepository{}, slog.Default()).
+		WithCapabilities(f.catalog, &stubAgentReferences{agents: []*storage.Agent{agent}})
+	defer svc.Close()
+	svc.mu.Lock()
+	svc.cache[f.other.ID] = psCacheEntry{ps: staleOther, expiresAt: time.Now().Add(time.Hour)}
+	svc.mu.Unlock()
+
+	err := svc.Update(context.Background(), f.without(f.capB))
+	requireStorageErrorKind(t, err, storage.ErrorKindConflict)
+	assert.Contains(t, err.Error(), f.serviceB.String())
+	assert.Zero(t, writes)
+}

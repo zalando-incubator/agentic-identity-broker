@@ -611,6 +611,30 @@ func TestResolveRequiresResolverOnlyForLookups(t *testing.T) {
 	require.Error(t, err)
 }
 
+// refusingLock refuses every caller without running it, so a removal that returns errLockRefused
+// and changes nothing did its reference checks and its write inside the lock.
+type refusingLock struct{}
+
+var errLockRefused = errors.New("capability model write lock refused")
+
+func (refusingLock) WithLock(context.Context, func(context.Context) error) error {
+	return errLockRefused
+}
+
+// FR-024: capability removal checks references and writes under the capability-model write lock.
+func TestServiceRemovalRunsUnderCapabilityModelWriteLock(t *testing.T) {
+	f := newServiceFixture()
+	group := f.created(t)
+	f.svc.WithWriteLock(refusingLock{})
+
+	narrowed := group.Copy()
+	narrowed.Capabilities = narrowed.Capabilities[:1]
+	require.ErrorIs(t, f.svc.Update(context.Background(), narrowed), errLockRefused)
+	require.ErrorIs(t, f.svc.Delete(context.Background(), group.ID), errLockRefused)
+	require.Contains(t, f.groups.groups, group.ID)
+	assert.Len(t, f.groups.groups[group.ID].Capabilities, 2)
+}
+
 // A group mutation drops every cached definition, not only those of the group as it was read
 // before the write: a capability that a concurrent update added after that read would otherwise
 // stay cached after it is removed.

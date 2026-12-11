@@ -61,16 +61,12 @@ func TestCreateGrant_CapabilityModelKeepsRequestAndResponseShape(t *testing.T) {
 		CreatedAt: validUntil.Add(-2 * time.Hour), UpdatedAt: validUntil.Add(-time.Hour),
 	}
 	var captured *consent.GrantRequest
-	var renderedGrant *storage.UserGrant
 	service := &mockConsentService{
 		grantConsentFunc: func(_ context.Context, req *consent.GrantRequest) (*storage.UserGrant, error) {
 			captured = req
 			return stored, nil
 		},
-		includedServicesFunc: func(_ context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
-			renderedGrant = grant
-			return map[id.PermissionSetID][]id.ServiceID{firstSet: {serviceA}, secondSet: {serviceB, serviceC}}, nil
-		},
+		grantConsentIncluded: map[id.PermissionSetID][]id.ServiceID{firstSet: {serviceA}, secondSet: {serviceB, serviceC}},
 	}
 	handler := NewGrantsHandler(service, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 	body := `{"valid_until":"` + validUntil.Format(time.RFC3339) + `","granted_permission_sets":{"` +
@@ -87,7 +83,6 @@ func TestCreateGrant_CapabilityModelKeepsRequestAndResponseShape(t *testing.T) {
 		{PermissionSetID: firstSet, IncludedServiceIDs: []id.ServiceID{serviceA}},
 		{PermissionSetID: secondSet, IncludedServiceIDs: []id.ServiceID{serviceC, serviceB}},
 	}, captured.GrantedPermissionSets, "sets are sorted and each set's included services pass through as submitted")
-	assert.Same(t, stored, renderedGrant)
 
 	var envelope map[string]map[string]any
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
@@ -133,7 +128,7 @@ func TestGetGrant_CapabilityModelKeepsResponseShape(t *testing.T) {
 	assert.NotContains(t, rr.Body.String(), "capabilit")
 }
 
-func TestGrantHandlers_IncludedServicesFailureIsInternalError(t *testing.T) {
+func TestGetGrant_IncludedServicesFailureIsInternalError(t *testing.T) {
 	t.Parallel()
 	agentID := id.NewAgentID()
 	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: "user@example.com", AgentID: agentID,
@@ -149,24 +144,38 @@ func TestGrantHandlers_IncludedServicesFailureIsInternalError(t *testing.T) {
 			},
 		}
 	}
-	for name, call := range map[string]func(*GrantsHandler, http.ResponseWriter){
-		"create": func(handler *GrantsHandler, w http.ResponseWriter) {
-			body := `{"granted_permission_sets":{"` + id.NewPermissionSetID().String() + `":["` + id.NewServiceID().String() + `"]}}`
-			handler.CreateGrant(w, withAgentRoute(httptest.NewRequest(http.MethodPost, "/api/consent/agent/"+agentID.String()+"/grants", strings.NewReader(body)), agentID, "user@example.com"))
+	rr := httptest.NewRecorder()
+	NewGrantsHandler(newService(), slog.New(slog.DiscardHandler), newTestSessionTokenValidator()).
+		GetGrant(rr, withAgentRoute(httptest.NewRequest(http.MethodGet, "/api/consent/agent/"+agentID.String()+"/grants", nil), agentID, "user@example.com"))
+	assert.Equal(t, http.StatusInternalServerError, rr.Code)
+	assert.Contains(t, rr.Body.String(), "internal server error")
+	assert.NotContains(t, rr.Body.String(), assert.AnError.Error())
+}
+
+// CreateGrant renders the included services that GrantConsent validated and returns. It does
+// no lookup after the write, so a lookup failure cannot turn a stored grant into a 500.
+func TestCreateGrant_RendersIncludedServicesFromGrantConsent(t *testing.T) {
+	t.Parallel()
+	agentID, setID, serviceID := id.NewAgentID(), id.NewPermissionSetID(), id.NewServiceID()
+	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: "user@example.com", AgentID: agentID,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}}}
+	service := &mockConsentService{
+		grantConsentFunc:     func(context.Context, *consent.GrantRequest) (*storage.UserGrant, error) { return grant, nil },
+		grantConsentIncluded: map[id.PermissionSetID][]id.ServiceID{setID: {serviceID}},
+		includedServicesFunc: func(context.Context, *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
+			t.Error("CreateGrant must not look up included services after the write")
+			return nil, assert.AnError
 		},
-		"get": func(handler *GrantsHandler, w http.ResponseWriter) {
-			handler.GetGrant(w, withAgentRoute(httptest.NewRequest(http.MethodGet, "/api/consent/agent/"+agentID.String()+"/grants", nil), agentID, "user@example.com"))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			rr := httptest.NewRecorder()
-			call(NewGrantsHandler(newService(), slog.New(slog.DiscardHandler), newTestSessionTokenValidator()), rr)
-			assert.Equal(t, http.StatusInternalServerError, rr.Code)
-			assert.Contains(t, rr.Body.String(), "internal server error")
-			assert.NotContains(t, rr.Body.String(), assert.AnError.Error())
-		})
 	}
+	rr := httptest.NewRecorder()
+	body := `{"granted_permission_sets":{"` + setID.String() + `":["` + serviceID.String() + `"]}}`
+	NewGrantsHandler(service, slog.New(slog.DiscardHandler), newTestSessionTokenValidator()).
+		CreateGrant(rr, withAgentRoute(httptest.NewRequest(http.MethodPost, "/api/consent/agent/"+agentID.String()+"/grants", strings.NewReader(body)), agentID, "user@example.com"))
+
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+	var envelope map[string]map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
+	assert.Equal(t, map[string]any{setID.String(): []any{serviceID.String()}}, envelope["data"]["granted_permission_sets"])
 }
 
 // FR-013, API-003: the agent detail renders each set's derived service view with today's

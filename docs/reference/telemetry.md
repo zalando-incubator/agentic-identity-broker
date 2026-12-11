@@ -161,6 +161,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.list_permanent.tool_approval`](#storagelist_permanenttool_approval) | Client | `storage` | Yes | Lists the permanent approvals and denials of a principal. |
 | [`storage.list_protected_resources.thirdparty_provider`](#storagelist_protected_resourcesthirdparty_provider) | Client | `storage` | Yes | Lists the protected resources of a third-party service, with the service version. |
 | [`storage.list_summaries_by_principal.user_session`](#storagelist_summaries_by_principaluser_session) | Client | `storage` | Yes | Lists the sessions of a principal without their tokens. |
+| [`storage.lock.capability_model`](#storagelockcapability_model) | Client | `storage` | Yes | Takes the advisory lock that serializes agent, permission-set, capability and grant writes across replicas. The guarded write runs after the span ends. |
 | [`storage.lock.user_session`](#storagelockuser_session) | Client | `storage` | Yes | Waits for a locked-session slot and a connection, begins a transaction and reads the session of a principal and service with a row lock. The token refresh runs after the span ends. |
 | [`storage.lock_bootstrap.signing_key`](#storagelock_bootstrapsigning_key) | Client | `storage` | Yes | Takes the advisory lock that serializes signing key bootstrap across replicas. The bootstrap runs after the span ends. |
 | [`storage.mark_used.authorization_code`](#storagemark_usedauthorization_code) | Client | `storage` | Yes | Marks an unused authorization code as used. |
@@ -1924,6 +1925,19 @@ Started in `internal/adapters/storage/postgres/user_session.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `ListSummariesByPrincipal` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.lock.capability_model
+
+Takes the advisory lock that serializes agent, permission-set, capability and grant writes across replicas. The guarded write runs after the span ends.
+
+Started in `internal/adapters/storage/postgres/capability_model_lock.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `CapabilityModelLock.WithLock` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |

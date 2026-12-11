@@ -400,7 +400,7 @@ func TestProvider_RefreshRevokedAfterConsumption(t *testing.T) {
 				past := time.Now().Add(-time.Hour)
 				grant.ValidUntil = &past
 				require.NoError(t, grants.Update(ctx, grant))
-				renewed, err := consentService.GrantConsent(ctx, &consent.GrantRequest{Principal: principal, AgentID: agent.ID, GrantedPermissionSets: inclusions})
+				renewed, _, err := consentService.GrantConsent(ctx, &consent.GrantRequest{Principal: principal, AgentID: agent.ID, GrantedPermissionSets: inclusions})
 				require.NoError(t, err)
 				require.Equal(t, grant.ID, renewed.ID)
 			}

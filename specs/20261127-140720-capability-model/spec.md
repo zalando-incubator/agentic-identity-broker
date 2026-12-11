@@ -50,6 +50,7 @@ The operator then composes permission sets from capability entries, and can tigh
 4. **US1.4 — Agent entries tighten, never relax**: **Given** a set that marks a capability mandatory, **When** an operator saves an agent entry that marks the same capability optional, **Then** the request is rejected with `400`. Restating mandatory, tightening optional to mandatory, and listing a subset of the set's entries are accepted. An entry that lists a capability the set does not include is rejected.
 5. **US1.5 — Referenced entities cannot be deleted**: **Given** a capability that a permission set or an active grant references, **When** the operator deletes it or its group, **Then** the broker responds `409` and nothing changes. The same applies to permission sets today. An expired grant does not block the deletion.
 6. **US1.6 — Set updates cannot invalidate agent entries**: **Given** an agent entry that lists *Create and edit events* as optional, **When** the operator updates the set so that it drops that capability, marks it mandatory, or drops the only capability that covers a service the agent requires, **Then** the broker responds `409` and nothing changes. **When** the operator drops a capability that only grants reference, **Then** the update succeeds, and those grants fail closed at exchange (US3.4).
+7. **US1.7 — A newly mandatory capability needs consent again**: **Given** an agent entry without a capability list for a set with the optional capabilities *View events* (Google) and *Post to channel* (Slack), and Alice's grant that includes only Google, **When** the operator updates the set to make *Post to channel* mandatory, **Then** the update succeeds (FR-021). Alice's next authorization request redirects to the consent page, where Slack is required, instead of issuing a code (FR-023). Token exchange keeps using the capabilities her grant holds.
 
 ### User Story 2 - Existing Permission Sets and Grants Keep Working After Upgrade (Priority: P1)
 
@@ -92,6 +93,8 @@ In grant-context mode (`grant_context.enabled: true`, ADR `048-authzen-delegatio
 - **An agent entry without `capabilities[]`**: It means every capability in the set, with the set's requirement types. Today's agents stay valid (FR-007).
 - **A capability needs two services**: Under FR-010, today's included-service request grants it only when both services are included. A request that includes only one of them is rejected with `400` when no other effective capability needs that service (US2.5).
 - **An operator narrows an agent entry after a grant**: The grant still holds a capability the agent no longer declares. Exchange and permit resolution fail closed with the undeclared-permission-set response (FR-012) until the user consents again.
+- **A capability becomes mandatory after a grant**: The grant stays usable for token exchange, but the next authorization or local impersonation asks the user to consent again, and the consent page requires the capability's services (FR-023, US1.7).
+- **Concurrent operator and consent writes**: Two permission-set updates, an agent write and a set update, or a grant write and a capability removal can no longer both pass checks that only one may pass. One waits for the other and checks the committed result (FR-024).
 - **A capability is deleted while a grant references it**: The broker blocks the deletion with `409` while the grant is active (US1.5). An expired grant does not block it. Such a grant cannot be exchanged, and a later consent replaces its entries. Readers treat its unresolvable capability like an expired grant's deleted permission set today. If a set stops including a capability that a grant references, exchange fails closed (US3.4).
 - **A policy maps a tool to a canonical ID that no capability uses**: The tool is denied for every grant. This is operator policy, not a broker error.
 - **Disabled versus enabled grant-context mode** (ADR `048-authzen-delegation-pip`): Only enabled mode carries `granted_capabilities` (FR-016). In disabled mode the member is absent, so a capability-based policy denies its mapped tools (US3.6).
@@ -440,6 +443,43 @@ The request and response bodies are unchanged. The broker stores every capabilit
 
 **Observable result**: Before Step 5, no Slack scopes are requested, and `granted_permission_sets` maps the set to GitHub Production only. In grant-context mode, `granted_capabilities` holds one reference, with `canonical_id` `ops-tools-github-production`. After Step 5, an exchange for Slack requests `chat:write`, and policy receives both `ops-tools-github-production` and `ops-tools-slack`.
 
+### Journey 3 — A capability that becomes mandatory asks for consent again (User Story 1, Scenario US1.7)
+
+Alice's grant from Journey 2, Step 1 includes only GitHub Production, so it holds `ops-tools-github-production`. The *Ops Copilot* agent entry for *Ops tools* lists no capabilities.
+
+**Step 1 — 11:00:00: the operator makes the Slack capability mandatory** (abbreviated):
+
+```http
+PUT /api/permission-sets/770e8400-e29b-41d4-a716-446655440002 HTTP/1.1
+Host: broker.example.com
+Content-Type: application/json
+
+{
+  "name": "Ops tools",
+  "description": "GitHub and Slack",
+  "capabilities": [
+    { "capability_id": "ops-tools-github-production", "requirement_type": "mandatory" },
+    { "capability_id": "ops-tools-slack", "requirement_type": "mandatory" }
+  ]
+}
+
+HTTP/1.1 200 OK
+```
+
+No agent entry marks `ops-tools-slack` optional, so the update is accepted (FR-021).
+
+**Step 2 — 11:05:00: Ops Copilot starts an authorization for Alice**:
+
+```http
+GET /oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440001&redirect_uri=https%3A%2F%2Fops.example.com%2Fcb&response_type=code&state=s1 HTTP/1.1
+Host: broker.example.com
+
+HTTP/1.1 302 Found
+Location: https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440001?session_token=eyJhbGciOiJBMjU2R0NNS1ciLCJlbmMiOiJBMjU2R0NNIn0.synthetic
+```
+
+**Observable result**: The broker issues no code. The consent page shows Slack as required, and approving it stores both capabilities. Until then, token exchange for GitHub keeps working with `repo:read`, because the grant still holds `ops-tools-github-production` (FR-023).
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -456,6 +496,7 @@ The request and response bodies are unchanged. The broker stores every capabilit
 - **FR-008**: The broker MUST reject with `409`, and leave unchanged, the deletion of a capability that any permission set or any active (unexpired) grant references, and the deletion of a group that owns such a capability. This matches today's permission-set deletion rule. Expired grants do not block deletion.
 - **FR-021**: A permission set update MUST be rejected with `409`, and leave the set unchanged, when it would invalidate an agent that declares the set: it drops a capability that an agent entry lists, makes mandatory a capability that an agent entry marks optional (FR-005), newly leaves one of the agent's service requirements without a covering capability in its declared sets, or newly leaves a set the agent declares as mandatory without a capability that consent can grant the agent (FR-005). A requirement that was already uncovered, or a mandatory set that consent already could not grant, before the update MUST NOT block it: such agents, for example from before the upgrade, are reported by grant diagnostics instead. The broker MUST NOT rewrite agent entries to fit. An update MAY drop a capability that only grants reference; those grants then fail closed under FR-012.
 - **FR-022**: The set of services that a capability needs MUST be fixed when the capability is created. A group `PUT` that adds a service to, or removes a service from, an existing capability MUST be rejected with `400` and change nothing. The scopes within each of its services MAY change, as a set's scopes for a service may change today. An operator who needs a different set of services creates a new capability. This keeps a grant from ever covering a service that the user did not include (FR-010). The canonical ID of an existing capability MUST also be fixed: a group `PUT` that changes it MUST be rejected with `400` and change nothing, because policy keys on it and a rename would silently change what existing grants allow.
+- **FR-024**: The broker MUST serialize, across replicas, the writes whose checks read other entities: agent creates and updates (capability lists and service-requirement coverage), permission-set updates (FR-021), capability and group removal (FR-008), and grant writes (FR-010). Each check MUST read the permission sets it depends on from storage, not from a cache, so that two concurrent writes cannot both pass a check that only one of them may pass. A grant write MUST NOT hold the serialization while it checks the user's sessions, which can wait on a provider; it MUST repeat its capability checks under the serialization and check the sessions again when they changed.
 
 **Grants and token exchange**
 
@@ -464,6 +505,7 @@ The request and response bodies are unchanged. The broker stores every capabilit
 - **FR-011**: At token exchange, the scopes for each service MUST be the union of the granted capabilities' scopes for that service, capped by the agent's service-requirement ceiling as today. The same per-service union MUST decide Virtual Service Scope coverage and usability (ADR `20261106-141214-virtual-service-scopes` and its revisions), at authorization, consent, refresh, local issuance and token exchange. A set covers a service through the capabilities that need it.
 - **FR-012**: Token exchange and permit resolution MUST fail closed when a grant references a capability that its set no longer includes, with the same response and consent-page error URI as for a missing permission set. They MUST also fail closed when a grant references a capability that is no longer in the agent's effective capabilities (FR-005–FR-007), for example after an operator narrows the agent entry, with the same response as for a permission set the agent no longer declares.
 - **FR-013**: The end-user API and the consent screen MUST NOT expose capabilities in this feature. Feature 2 adds them.
+- **FR-023**: The consent check that runs before the broker issues an authorization code or a local impersonation token MUST require consent again when a granted set lacks a capability that is now mandatory for the agent (FR-006) and whose services the agent's service requirements allow. This happens when an operator makes such a capability mandatory after consent, for an agent entry without a capability list. Token exchange keeps using the capabilities the grant holds until the user consents again.
 
 **Policy input**
 

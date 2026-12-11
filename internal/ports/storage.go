@@ -194,6 +194,25 @@ type AgentRepository interface {
 	GetByClientURI(ctx context.Context, uri string) (*storage.Agent, error)
 }
 
+// CapabilityModelWriteLock serializes the writes whose checks span agents, permission sets,
+// capabilities and grants: agent and permission-set coverage (FR-019, FR-021), the capability
+// references an agent entry or a grant holds, and the active grants that block capability
+// removal. A holder checks against permission sets read from storage, not a cache, so it sees
+// every earlier holder's committed write on any replica.
+type CapabilityModelWriteLock interface {
+	// WithLock runs fn while it holds the lock across replicas. It returns without running fn
+	// when ctx ends or the lock cannot be taken.
+	WithLock(ctx context.Context, fn func(context.Context) error) error
+}
+
+// WithCapabilityModelWriteLock runs fn under lock, or directly when no lock is configured.
+func WithCapabilityModelWriteLock(ctx context.Context, lock CapabilityModelWriteLock, fn func(context.Context) error) error {
+	if lock == nil {
+		return fn(ctx)
+	}
+	return lock.WithLock(ctx, fn)
+}
+
 // AgentCanonicalIDRepository resolves type-scoped canonical agent IDs.
 type AgentCanonicalIDRepository interface {
 	GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error)
