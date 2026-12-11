@@ -23,6 +23,8 @@ Expected:
 - Table-driven `capability.AgentGrantSelection` and selected-entry `ServiceView` composition tests pass. They cover `EffectiveForAgent` service exclusions, mandatory/optional combinations, raw-union deduplication and the deliberate difference from runtime `servicescope.Cover`. No duplicate MandatoryServices/ScopesByService rule is introduced.
 - The `model.ServiceAccount.CeilingContains` tests pass: literal containment for `jwt_bearer`, `drive` not containing `drive.readonly`, colon scopes literal, and an unknown kind failing closed.
 - The `consent.AgentGrantService`, `agents.Service` link, and service-account link-protection tests pass. They include the audit key-set assertions of contracts/observability.md.
+- The AgentGrantService dependency allow-list test rejects human-state/ledger dependencies, including service-owned helper dependencies. Both human consent and AgentGrantSelection use the shared declared/mandatory-set checks while keeping their distinct omission semantics.
+- Every capability-model writer's locked validation uses the storage-backed resolver; ordinary read/runtime paths retain the TTL cache. Stale-cache regressions cover agent, permission-set, capability-group and human/self-grant writers.
 
 ## 2. Migrations and repositories
 
@@ -47,13 +49,27 @@ just test-e2e-backend
 
 Expected: every `It` listed in plan.md § Testing Strategy passes. One `It` maps to each acceptance scenario 1.1–4.3.
 
-## 4. Manual walkthrough (optional)
+## 4. Validate the upgrade and rollback boundary
+
+The proposed D3 transition deliberately interrupts broker availability. Mixed kind-unaware/kind-aware brokers on schema 058 or later are unsupported, including read-only legacy brokers. A failed old insert does not isolate old readers/deleters. Follow contracts/migrations-058-060.md § Upgrade and binary rollback boundary.
+
+Validate with the transition tests in `just test-integration-postgres` and Scenario 4.3 in `just test-e2e-backend`:
+
+1. Seed and read human grants/sessions at historical schema 057, including UUID-looking principals. Drain requests and close all legacy-shaped fixture servers/jobs before migration.
+2. With no broker active, apply production migrations 058–060. Start only new kind-aware production Builder servers; create a colliding self-grant and verify human data/content/ciphertext remain unchanged and isolated.
+3. Stop and restart a compatible kind-aware binary at schema 060; both kinds remain isolated. Never test old-binary startup on this schema as a supported rollback.
+4. Verify rollback preflight and the guarded 058 down refuse agent rows. Before any real down sequence, stop every broker/job and preflight agent-row absence, so 060 does not discard account choices before discovering that 058 cannot roll back.
+5. After explicit agent-row cleanup, keep all brokers stopped through 060/059/058 down. At verified schema 057, restart the historical fixture and read preserved human state. If any down step fails, leave brokers stopped pending a compatible recovery. Account links lost by 060 down must be re-established after re-upgrade.
+
+#473 inherits canonical UUID session owners, owner FK and cascade. These transition/isolation fixtures do not authorize a machine-session writer.
+
+## 5. Manual walkthrough (optional)
 
 Start the broker as described in `CONTRIBUTING.md`. Then follow spec.md Journeys 1–3 against the admin server with the request bodies shown there:
 
 1. Create the Platform service, the `platform-triage` account (ceiling `[read, write, drive]`), the Read and Write capabilities, the Reader and Operator sets, and the `triage-bot` agent.
 2. Send `PUT /api/agents/{id}` with `service_account_links`. The response echoes the map.
-3. Send `PUT /api/agents/{id}/self-grant` with the Operator/Write selection. The response is `201` with an ETag such as `"aa0e8400-e29b-41d4-a716-446655440030:1"` (persisted grant UUID and version), and the body includes Reader/Read.
+3. Send `PUT /api/agents/{id}/self-grant` with the Operator/Write selection. The response is `201` with an opaque ETag such as `"aa0e8400-e29b-41d4-a716-446655440030:1"`, and the body includes Reader/Read. Copy that full ETag; do not parse or construct it.
 4. Send the body back with `If-Match` set to the returned full ETag. The response is `200` with the same ETag.
 5. Send `DELETE` with a stale `If-Match`. The response is `412`. Delete with the current ETag, recreate with the same body, then verify both PUT and DELETE with the old incarnation's validator return `412` and preserve the recreated grant. Delete with its new ETag.
 6. Delete the account. The response is `409` until you remove the link from the agent.

@@ -19,14 +19,14 @@ components:
         service. At most one account per service. Canonical IDs are not accepted, and the
         broker never selects an account by itself. A link does not grant any capability; the
         agent's self-grant does. `Prefer: reference-id=canonical` does not change this map.
-      propertyNames:
-        format: uuid
       additionalProperties:
         type: string
         format: uuid
       example:
         880e8400-e29b-41d4-a716-446655440010: 990e8400-e29b-41d4-a716-446655440020
 ```
+
+Map-key UUID validation is specified in the description and enforced by request validation/tests, not by an unsupported Schema Object keyword. Keep the assembled Admin API in its existing OpenAPI 3.0.3 dialect and validate the complete document, including references and examples, after applying these fragments.
 
 ### Changes to existing schemas
 
@@ -117,8 +117,8 @@ paths:
         - a capability that is mandatory in a granted set needs a service the agent has no
           `service_account_links` entry for;
         - for a linked service, the scopes the granted capabilities need there are not all in
-          the linked account's ceiling (literal comparison for `jwt_bearer`; check the raw union,
-          not a union capped by the agent's required scopes);
+          the linked account's ceiling (literal comparison for `jwt_bearer`; all scopes needed by
+          the selected capabilities are checked, even if the agent's required scopes are narrower);
         - `valid_until` is not after the time of the request.
 
         A capability that is optional for the agent may need an unlinked service; that service
@@ -127,19 +127,18 @@ paths:
         An omitted `granted_permission_sets` selects no optional set. An omitted or `null`
         `valid_until` means no expiry and clears a previous one.
 
-        Definitions bypass caches under write coordination; all linked account ceilings come
-        from one database statement snapshot. These checks hold at that validation point only. Later agent, link, ceiling or capability changes
+        These checks report whether the selection fits the definitions at validation time;
+        they do not guarantee continued validity. Later agent, link, ceiling or capability changes
         are never refused because they make a saved self-grant stale; the saved selection is not
         rewritten and stays readable.
 
         `If-Match` is optional. A stale value, or any value when no self-grant exists, answers
         `412` and nothing changes. Without it the last writer wins. An invalid request answers
         `400` even when `If-Match` is stale. A request that yields the saved selection and
-        expiry writes nothing and answers `200` with the same ETag. The validator includes both
-        the persisted grant UUID and version: deleting and recreating an identical grant produces
-        a new ETag and both conditional PUT and DELETE using an earlier incarnation fail `412`.
-        Unconditional replacement still writes against the revision read, retrying fresh validation
-        up to three attempts on a race; exhausted contention returns `412` without an unchecked write.
+        expiry writes nothing and answers `200` with the same ETag. Treat the ETag as opaque:
+        deleting and recreating even an identical grant produces a new ETag, and conditional PUT
+        and DELETE using the earlier ETag fail `412`. An unconditional replacement can also return
+        `412` if contention prevents a safe write; nothing changes on that failure.
 
         The request body is at most 64 KiB. Unknown members are refused.
       operationId: putAgentSelfGrant
@@ -239,16 +238,16 @@ components:
       description: |
         The self-grant's current strong ETag. Optional. A stale value, or a value when no
         self-grant exists, answers `412`; a weak or malformed value answers `400`.
-        Format: a quoted canonical grant UUID, colon, and positive decimal row version.
-        The UUID identifies the grant incarnation, not the target Agent. Recreating the grant
-        never reuses a validator. A syntactically valid old-incarnation validator is stale, not malformed.
+        Treat the value as opaque: copy the complete quoted ETag returned by GET or PUT without
+        parsing or constructing it. Recreating the grant never reuses a validator. A previously
+        issued ETag from a deleted grant is stale, not malformed.
         This parameter accepts one validator, not a list or `*`.
       schema:
         type: string
       example: '"aa0e8400-e29b-41d4-a716-446655440030:1"'
   headers:
     AgentSelfGrantETag:
-      description: Strong ETag combining the stored grant UUID and version. Changes with every committed change and every delete/recreate, even for an identical body. Unchanged replacements retain it.
+      description: Opaque strong ETag. Changes with every committed change and every delete/recreate, even for an identical body. Unchanged replacements retain it. Clients must not parse or construct it.
       schema:
         type: string
       example: '"aa0e8400-e29b-41d4-a716-446655440030:1"'
@@ -319,7 +318,7 @@ components:
             past_expiry:
               value: {error: validation failed, message: valid_until must be in the future}
     AgentSelfGrantPreconditionFailed:
-      description: The supplied `If-Match` does not equal the self-grant's current ETag. Nothing changed.
+      description: The supplied `If-Match` does not equal the current ETag (including when no self-grant exists), or contention prevented a safe unconditional replacement. Nothing changed.
       content:
         application/json:
           schema:
