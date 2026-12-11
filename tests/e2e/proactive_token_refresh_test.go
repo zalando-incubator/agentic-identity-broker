@@ -437,9 +437,12 @@ var _ = Describe("Proactive Token Refresh", func() {
 				session.AccessTokenExpiresAt = &expiry
 				seedSession(session)
 				var forwarded []string
+				// The second entry starts 1.5s after the first, at a different token age, so the two
+				// entries end at different times.
+				secondFrom := time.Now().Add(1500 * time.Millisecond)
 				for i := 0; time.Now().Before(expiry.Add(time.Second)); i++ {
 					request := firstRequest
-					if i%2 == 1 {
+					if i%2 == 1 && time.Now().After(secondFrom) {
 						request = secondRequest
 					}
 					header := extprochelpers.ExtractMutatedAuthorizationHeader(extprochelpers.SendRequestHeaders(ctx, client, request))

@@ -241,7 +241,7 @@ func TestExchangeWait_TokenThatExpiresBeforeAFailedRefreshReturnsTheError(t *tes
 	})
 }
 
-// US1-S6: a provider rejection returns the re-authentication error and is recorded (ADR 046).
+// US1-S6: a provider rejection returns the re-authentication error and is recorded (046-observed-refresh-token-rejection).
 func TestExchangeWait_RejectionRequiresReauthentication(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		session := backgroundSession(id.NewServiceID(), "rejected-user")
