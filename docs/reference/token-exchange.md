@@ -332,10 +332,10 @@ Grant coverage denials use the first applicable detail below. Scope unions, agen
 | Detail | Meaning |
 |---|---|
 | `grant_empty` | The grant has no permission-set entries. |
-| `grant_permission_set_undeclared` | A referenced permission set is no longer declared by the agent. |
-| `grant_permission_set_missing` | A referenced permission-set definition is missing, including unrelated stale references. |
+| `grant_permission_set_undeclared` | A referenced permission set, or a granted capability of it, is no longer declared by the agent. |
+| `grant_permission_set_missing` | A referenced permission set or capability is missing, or a granted capability is no longer in its permission set, including unrelated stale references. |
 | `grant_service_omitted` | The grant's effective inclusion entries omit the requested service. |
-| `grant_service_definition_missing` | The included service is absent from applicable granted definitions. |
+| `grant_service_definition_missing` | No longer returned: an included service is always defined by a granted capability. |
 | `grant_service_requirement_excluded` | Nonempty agent service requirements exclude the included, defined service. |
 | `grant_scope_intersection_empty` | The explicit agent ceiling removes every scope from a nonempty permission-set union. |
 
@@ -418,12 +418,14 @@ The domain mutation service emits one operational audit record after a committed
 
 | `event` | Purpose-limited fields |
 |---|---|
-| `consent.grant.created`, `consent.grant.updated` | Owner `principal`, `agent_id`, committed `grant_id`, `valid_until`, `created_at`, `updated_at`, and typed `{permission_set_id, included_service_ids}` entries. |
+| `consent.grant.created`, `consent.grant.updated` | Owner `principal`, `agent_id`, committed `grant_id`, `valid_until`, `created_at`, `updated_at`, and typed `{permission_set_id, granted_capability_ids}` entries. |
 | `consent.grant.revoked` | Deleted grant's owner, IDs, validity, update time, and granted entries. Includes `revoked_at` and available related names in `references`. Failed refresh cleanup adds `refresh_cleanup=failed`. |
 | `agents.agent.created`, `agents.agent.updated` | Registered `agent_id`, typed `permission_sets`, and `service_requirements` with service ID, requirement type, required scopes and all-scopes flag. |
 | `agents.agent.deleted` | The primary agent ID actually deleted; no inferred grant cascade count or per-grant revocation claim. |
-| `permissionset.permission_set.created`, `permissionset.permission_set.updated` | `permission_set_id` and typed `service_scopes`. |
+| `permissionset.permission_set.created`, `permissionset.permission_set.updated` | `permission_set_id` and typed `capabilities` entries `{capability_id, requirement_type}`. |
 | `permissionset.permission_set.deleted` | The permission-set ID actually deleted. |
+| `capability.capability_group.created`, `capability.capability_group.updated` | `capability_group_id`, the group `canonical_id` when set, and `capabilities` with each capability's `id`, `canonical_id`, `read_only` and service scopes. |
+| `capability.capability_group.deleted` | The capability-group ID actually deleted and its `canonical_id` when set. |
 
 Audit timestamps use UTC RFC3339Nano. Indefinite grant validity is JSON `null`. Stored definition scopes are authorization metadata, not issued-token scope values. Grant revocation records include available operator-defined display names in `references`. Audit records exclude end-user profile data, credentials, token/JWT material, arbitrary errors, and sensitive URIs. None of these identity or snapshot fields are metric labels.
 
@@ -625,13 +627,17 @@ and `scheme` from `server.enduser.public_url`), `version`, `parsed_path`, `parse
 | `subject_unverified` | `true` only for `verification: none` |
 | `subject_category` | `"human"` or `"agent"`: `"agent"` for a subject equal to the target Agent, otherwise `"human"`. Rule eligibility (`allowed_subject_categories`) is enforced before evaluation. CEL has no such variable |
 | `request` | `resource` (always `""`), `grant_type`, `scope`, `agent_id`, as the CEL `request` |
-| `agent` | The resolved target Agent: `id`, and `canonical_id` and `external_id` when set (omitted otherwise) |
+| `agent` | The resolved target Agent: `id`, `canonical_id` and `external_id` when set (omitted otherwise), and `labels` (always an object, `{}` when unlabelled) |
 
 `parsed_body` is the parsed form without `client_assertion`, `actor_token`, `subject_token`,
 `client_secret`, `refresh_token`, `code`, and `code_verifier`, and `null` for any other
 content type. A query string that does not parse returns `400 invalid_request` when an OPA rule
 is reached, and later rules do not run. The `authorization`, `proxy-authorization`, and
 `cookie` headers are removed.
+
+**Target labels.** Policies may check `input.context.agent.labels.application == "inventory-api"` instead of maintaining a separate External ID-to-application map. Labels keep their literal keys and string values, including empty values. A missing key makes that condition undefined, so keep an explicit default-deny decision. Labels always come from the target Agent as registered in the broker; caller claims, headers, form fields and bundles cannot supply or override them. A label change made through the Admin API applies to later token requests and does not revoke issued tokens.
+
+Annotations, other entities' labels, and impersonation authorization/extraction CEL remain excluded. No label becomes a token claim automatically. Admin Agent writers can influence label-based authorization, so protect those writes as policy authority. Label keys and values stay out of logs, traces, metrics, errors and decision logs, and mutation audits do not record label values. Never store secrets in labels. Policies comparing the entire Agent object must account for the additive `labels` member.
 
 **Differences from the ExtProc input.** The broker builds this envelope itself; it is not the
 Envoy plugin's request mapping. A policy written for ExtProc may need changes:
@@ -660,7 +666,7 @@ members (`principal`, `resource`, `grant`, `permission_sets`, `granted_permissio
 `io.jwt.encode_sign_raw`, `json.verify_schema`, and `json.match_schema`. `time.now_ns` and
 `io.jwt.decode_verify` remain available. A call anywhere in a bundle, even in a rule no
 decision reaches, rejects the revision before it activates, so the call never runs. `print` is
-disabled. Governance data reaches the policy only through bundles.
+disabled. External governance data reaches the policy only through bundles; target labels come from the broker's Agent registry.
 
 **Exceptional credential modes.** On an OPA rule the broker does not check which token maps the
 policy reads. The operator's policy is the only control on:
@@ -779,19 +785,34 @@ curl -X POST http://localhost:14000/api/services \
   }'
 # → {"id": "aa0e8400-e29b-41d4-a716-446655440000", ...}
 
-# 2. Admin creates a permission set bundling the GitHub scopes (admin API, :14000)
+# 2. Admin defines a capability for the GitHub scopes and a permission set that
+#    includes it (admin API, :14000)
+curl -X POST http://localhost:14000/api/capability-groups \
+  -H "X-Remote-User: admin@example.com" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "GitHub repositories",
+    "description": "Repository access on GitHub",
+    "capabilities": [
+      {
+        "canonical_id": "github-repo-access",
+        "name": "Access repositories",
+        "description": "Read and write repository contents",
+        "read_only": false,
+        "service_scopes": [
+          { "service_id": "aa0e8400-e29b-41d4-a716-446655440000", "scopes": ["repo"] }
+        ]
+      }
+    ]
+  }'
 curl -X POST http://localhost:14000/api/permission-sets \
   -H "X-Remote-User: admin@example.com" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "Read repositories",
-    "description": "Read access to GitHub repositories",
-    "service_scopes": [
-      {
-        "service_id": "aa0e8400-e29b-41d4-a716-446655440000",
-        "scopes": ["repo"],
-        "requirement_type": "mandatory"
-      }
+    "name": "GitHub repositories",
+    "description": "Access to GitHub repositories",
+    "capabilities": [
+      { "capability_id": "github-repo-access", "requirement_type": "mandatory" }
     ]
   }'
 # → {"id": "770e8400-e29b-41d4-a716-446655440001", ...}

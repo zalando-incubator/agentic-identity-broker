@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -363,11 +362,10 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context,
 const activeProviderGrantReferenceQuery = `
 	SELECT EXISTS(
 		SELECT 1
-		FROM user_grants
-		WHERE granted_permission_sets @> jsonb_build_array(
-			jsonb_build_object('included_service_ids', jsonb_build_array($1::text))
-		)
-		  AND (valid_until IS NULL OR valid_until > NOW())
+		FROM user_grants ug
+		JOIN user_grant_included_services ugis ON ugis.grant_id = ug.id
+		WHERE ugis.service_id = $1::uuid
+		  AND (ug.valid_until IS NULL OR ug.valid_until > NOW())
 	)
 `
 
@@ -675,7 +673,7 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) requireDB(operation string)
 	return nil
 }
 func providerStorageError(operation string, err error, message string) error {
-	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "context deadline exceeded") {
+	if errors.Is(err, context.DeadlineExceeded) {
 		return storage.NewStorageError(operation, storage.ErrorKindTimeout, err, "operation exceeded timeout")
 	}
 	var pgErr *pgconn.PgError

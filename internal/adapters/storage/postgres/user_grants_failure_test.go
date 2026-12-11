@@ -27,8 +27,8 @@ func TestUserGrantRepositoryFailuresAndExpiry(t *testing.T) {
 		grant := newUserGrant(principal, agent.ID,
 			newGrantedPermissionSetEntry(t, adapter),
 			storage.GrantedPermissionSetEntry{
-				PermissionSetID:    id.NewPermissionSetID(),
-				IncludedServiceIDs: []id.ServiceID{id.NewServiceID()},
+				PermissionSetID:      id.NewPermissionSetID(),
+				GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()},
 			},
 		)
 		grant.ID = id.NewGrantID()
@@ -110,7 +110,7 @@ func TestUserGrantRepositoryFailuresAndExpiry(t *testing.T) {
 		attempt.UpdatedAt = attempt.UpdatedAt.Add(time.Minute)
 		attempt.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{
 			newGrantedPermissionSetEntry(t, adapter),
-			{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}},
+			{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}},
 		}
 		attempt.CreatedAt = attempt.CreatedAt.Add(-time.Hour)
 		attempt.UpdatedAt = attempt.UpdatedAt.Truncate(time.Second).Add(123456789 * time.Nanosecond)

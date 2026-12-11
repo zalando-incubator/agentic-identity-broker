@@ -37,6 +37,8 @@ safe-outputs:
     side: "RIGHT"
   submit-pull-request-review:
     max: 1
+  add-comment:
+    max: 1
   messages:
     footer: "> 😤 *Reluctantly reviewed by [{workflow_name}]({run_url})*"
     run-started: "😤 *sigh* [{workflow_name}]({run_url}) is begrudgingly looking at this {event_type}... This better be worth my time."
@@ -88,7 +90,7 @@ Use the GitHub tools to get the pull request details:
 - Get the list of files changed in the PR
 - Review the diff for each changed file
 
-If the pull request, its file list, or a changed file's diff cannot be read (a tool error, an empty or filtered result), stop and call `report_incomplete` naming what was missing. Never call `noop` for a pull request you could not read.
+If the pull request, its file list, or a changed file's diff cannot be read (a tool error, an empty or filtered result), stop. Post one comment with `add_comment` that says what could not be read, the error or filter you saw (for example an integrity filter), and what a maintainer can do before running `/grumpy` again. Then call `report_incomplete` naming what was missing. Never call `noop` for a pull request you could not read. Use `add_comment` only in this case: a review you completed goes in `submit_pull_request_review`.
 
 ### Step 3: Analyze the Code
 

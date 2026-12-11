@@ -212,6 +212,42 @@ func TestAgent_ValidatePermissionSets_RejectsEmpty(t *testing.T) {
 	assert.EqualError(t, err, "at least one permission set entry is required")
 }
 
+func TestAgent_ValidatePermissionSets_CapabilityLists(t *testing.T) {
+	capabilityID := id.NewCapabilityID()
+	tests := []struct {
+		name         string
+		capabilities []CapabilityEntry
+		wantErr      string
+	}{
+		{"absent list means every set capability", nil, ""},
+		{"subset", []CapabilityEntry{{CapabilityID: capabilityID, RequirementType: RequirementTypeMandatory}}, ""},
+		{"empty list", []CapabilityEntry{}, "at least one capability entry is required"},
+		{"duplicate", []CapabilityEntry{{CapabilityID: capabilityID, RequirementType: RequirementTypeMandatory}, {CapabilityID: capabilityID, RequirementType: RequirementTypeOptional}}, "duplicate capability_id"},
+		{"invalid requirement type", []CapabilityEntry{{CapabilityID: capabilityID, RequirementType: "x"}}, "invalid requirement_type"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agent := &Agent{PermissionSets: []AgentPermissionSetEntry{{
+				PermissionSetID: id.NewPermissionSetID(), RequirementType: RequirementTypeMandatory, Capabilities: tt.capabilities,
+			}}}
+			err := agent.ValidatePermissionSets()
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				copied := agent.Copy()
+				if tt.capabilities == nil {
+					assert.Nil(t, copied.PermissionSets[0].Capabilities)
+				} else {
+					copied.PermissionSets[0].Capabilities[0].RequirementType = RequirementTypeOptional
+					assert.Equal(t, RequirementTypeMandatory, agent.PermissionSets[0].Capabilities[0].RequirementType)
+				}
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
 func TestAgent_ValidateForCreate(t *testing.T) {
 	validGovernanceURL := "https://governance.example.com"
 

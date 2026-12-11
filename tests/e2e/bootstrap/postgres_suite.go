@@ -11,13 +11,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/tests/postgresimage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/postgrestest"
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/wait"
 )
 
 const (
@@ -26,7 +24,7 @@ const (
 	templateCloneLockID      = int64(738291045)
 )
 
-// SharedPostgresInfo carries connection metadata for the suite-scoped PostgreSQL container
+// SharedPostgresInfo carries connection metadata for the suite-scoped PostgreSQL server
 // across Ginkgo parallel worker processes and helper child processes.
 type SharedPostgresInfo struct {
 	Host       string `json:"host"`
@@ -41,104 +39,56 @@ func (i *SharedPostgresInfo) dsn(dbName string) string {
 	return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", i.User, i.Password, i.Host, i.Port, dbName)
 }
 
-// SharedPostgresSuite owns a PostgreSQL container started once per E2E suite.
+// SharedPostgresSuite owns an embedded PostgreSQL server started once per E2E suite.
 type SharedPostgresSuite struct {
-	container testcontainers.Container
-	Info      SharedPostgresInfo
+	server *postgrestest.Server
+	Info   SharedPostgresInfo
 }
 
-// Close terminates the suite-owned PostgreSQL container.
-func (s *SharedPostgresSuite) Close(ctx context.Context) error {
-	if s == nil || s.container == nil {
+// Close stops the suite-owned PostgreSQL server.
+func (s *SharedPostgresSuite) Close() error {
+	if s == nil || s.server == nil {
 		return nil
 	}
-	err := s.container.Terminate(ctx)
-	s.container = nil
+	err := s.server.Stop()
+	s.server = nil
 	return err
 }
 
-// StartSharedPostgresSuite starts one PostgreSQL container, prepares a fully migrated template
+// StartSharedPostgresSuite starts one embedded PostgreSQL server, prepares a fully migrated template
 // database once, and returns the suite handle plus serialized SharedPostgresInfo bytes for
 // distribution via Ginkgo SynchronizedBeforeSuite.
 func StartSharedPostgresSuite(ctx context.Context) (*SharedPostgresSuite, []byte, error) {
-	if os.Getenv("TESTCONTAINERS_RYUK_DISABLED") == "" {
-		if err := os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true"); err != nil {
-			return nil, nil, fmt.Errorf("set TESTCONTAINERS_RYUK_DISABLED: %w", err)
-		}
-	}
-
-	image, err := postgresimage.Reference()
-	if err != nil {
-		return nil, nil, err
-	}
-	req := testcontainers.ContainerRequest{
-		Image:        image,
-		ExposedPorts: []string{"5432/tcp"},
-		Cmd: []string{
-			"postgres",
-			"-c", "max_connections=400",
-			"-c", "fsync=off",
-			"-c", "synchronous_commit=off",
-			"-c", "full_page_writes=off",
-		},
-		Env: map[string]string{
-			"POSTGRES_USER":     "testuser",
-			"POSTGRES_PASSWORD": "testpass",
-			"POSTGRES_DB":       "postgres",
-		},
-		WaitingFor: wait.ForLog("database system is ready to accept connections").
-			WithOccurrence(2).
-			WithStartupTimeout(120 * time.Second),
-	}
-
-	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: req,
-		Started:          true,
+	// Each test clones a database and no test reads data after a server crash, so durability is off.
+	server, err := postgrestest.Start(map[string]string{
+		"max_connections":    "400",
+		"fsync":              "off",
+		"synchronous_commit": "off",
+		"full_page_writes":   "off",
 	})
 	if err != nil {
-		if container != nil {
-			termCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			if termErr := container.Terminate(termCtx); termErr != nil {
-				return nil, nil, errors.Join(
-					fmt.Errorf("start shared postgres container: %w", err),
-					fmt.Errorf("terminate failed container: %w", termErr),
-				)
-			}
-		}
-		return nil, nil, fmt.Errorf("start shared postgres container: %w", err)
+		return nil, nil, fmt.Errorf("start shared PostgreSQL server: %w", err)
 	}
 
-	suite := &SharedPostgresSuite{container: container}
-	host, err := container.Host(ctx)
-	if err != nil {
-		_ = suite.Close(ctx)
-		return nil, nil, fmt.Errorf("get postgres host: %w", err)
-	}
-	mappedPort, err := container.MappedPort(ctx, "5432")
-	if err != nil {
-		_ = suite.Close(ctx)
-		return nil, nil, fmt.Errorf("get postgres port: %w", err)
-	}
-
-	suite.Info = SharedPostgresInfo{
-		Host:       host,
-		Port:       mappedPort.Port(),
-		User:       "testuser",
-		Password:   "testpass",
-		AdminDB:    "postgres",
-		TemplateDB: sharedPostgresTemplateDB,
+	suite := &SharedPostgresSuite{
+		server: server,
+		Info: SharedPostgresInfo{
+			Host:       postgrestest.Host,
+			Port:       server.Port(),
+			User:       postgrestest.User,
+			Password:   postgrestest.Password,
+			AdminDB:    postgrestest.AdminDatabase,
+			TemplateDB: sharedPostgresTemplateDB,
+		},
 	}
 
 	if err := prepareMigratedTemplate(ctx, &suite.Info); err != nil {
-		_ = suite.Close(ctx)
-		return nil, nil, err
+		return nil, nil, errors.Join(err, suite.Close())
 	}
 
-	data, err := json.Marshal(suite.Info)
+	data, err := json.Marshal(suite.Info) // #nosec G117 -- disposable local test-container password that Ginkgo worker processes need to connect.
 	if err != nil {
-		_ = suite.Close(ctx)
-		return nil, nil, fmt.Errorf("marshal shared postgres info: %w", err)
+		return nil, nil, errors.Join(fmt.Errorf("marshal shared postgres info: %w", err), suite.Close())
 	}
 	return suite, data, nil
 }
@@ -198,8 +148,8 @@ var (
 )
 
 // ConfigureSharedPostgresFromBytes configures this worker process to clone databases from
-// a suite-level PostgreSQL container started on process 1. It also exports E2E_SHARED_POSTGRES_JSON
-// so child test processes inherit the same container.
+// a suite-level PostgreSQL server started on process 1. It also exports E2E_SHARED_POSTGRES_JSON
+// so child test processes inherit the same server.
 func ConfigureSharedPostgresFromBytes(data []byte) error {
 	var info SharedPostgresInfo
 	if err := json.Unmarshal(data, &info); err != nil {
@@ -237,9 +187,7 @@ func ClearSharedPostgres() {
 		_ = client.adminDB.Close()
 	}
 	if client.owned != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = client.owned.Close(ctx)
+		_ = client.owned.Close()
 	}
 }
 
@@ -281,8 +229,7 @@ func ensureSharedPGClient(ctx context.Context) (*sharedPGClient, error) {
 	_ = os.Setenv(sharedPostgresEnvVar, string(raw))
 	adminDB, err := openAdminPool(&suite.Info)
 	if err != nil {
-		_ = suite.Close(ctx)
-		return nil, err
+		return nil, errors.Join(err, suite.Close())
 	}
 	sharedPG = &sharedPGClient{info: suite.Info, adminDB: adminDB, owned: suite}
 	return sharedPG, nil
@@ -290,12 +237,25 @@ func ensureSharedPGClient(ctx context.Context) (*sharedPGClient, error) {
 
 // cloneMigratedDatabase uses SQL over an admin pool plus a PostgreSQL advisory lock rather
 // than sharing tests/integration/bootstrap/postgres.go, because parallel Ginkgo workers and
-// child processes receive only SharedPostgresInfo JSON and do not hold a container handle.
+// child processes receive only SharedPostgresInfo JSON and do not hold a server handle.
 func cloneMigratedDatabase(ctx context.Context) (string, string, error) {
 	client, err := ensureSharedPGClient(ctx)
 	if err != nil {
 		return "", "", err
 	}
+	return createDatabase(ctx, client, client.info.TemplateDB)
+}
+
+// createEmptyDatabase provides a database without a schema for scenarios that start at a historical migration.
+func createEmptyDatabase(ctx context.Context) (string, string, error) {
+	client, err := ensureSharedPGClient(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	return createDatabase(ctx, client, "template0")
+}
+
+func createDatabase(ctx context.Context, client *sharedPGClient, template string) (string, string, error) {
 	dbName := fmt.Sprintf("e2e_%d_%d", os.Getpid(), clonedDBSeq.Add(1))
 
 	conn, err := client.adminDB.Conn(ctx)
@@ -313,8 +273,8 @@ func cloneMigratedDatabase(ctx context.Context) (string, string, error) {
 		_, _ = conn.ExecContext(unlockCtx, "SELECT pg_advisory_unlock($1)", templateCloneLockID)
 	}()
 
-	if _, err := conn.ExecContext(ctx, fmt.Sprintf("CREATE DATABASE %s WITH TEMPLATE %s", dbName, client.info.TemplateDB)); err != nil {
-		return "", "", fmt.Errorf("clone template database %s to %s: %w", client.info.TemplateDB, dbName, err)
+	if _, err := conn.ExecContext(ctx, fmt.Sprintf("CREATE DATABASE %s WITH TEMPLATE %s", dbName, template)); err != nil {
+		return "", "", fmt.Errorf("create database %s from template %s: %w", dbName, template, err)
 	}
 	return dbName, client.info.dsn(dbName), nil
 }

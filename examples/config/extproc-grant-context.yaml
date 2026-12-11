@@ -3,8 +3,11 @@
 # When grant_context.enabled is true, ExtProc discovers the identity broker's
 # AuthZEN Policy Decision Point at startup and asks POST /access/v1/evaluation for a
 # fresh delegation permit before every OPA decision. Policies then read
-# input.context.principal, agent, resource, grant and permission_sets (including
-# canonical IDs) instead of deployment-specific UUIDs.
+# input.context.principal, agent, resource, grant, permission_sets and
+# granted_capabilities (including canonical IDs) instead of deployment-specific UUIDs.
+# granted_capabilities lists one {id, canonical_id} reference per capability the grant
+# holds; examples/policies/capability-tool-map.rego maps MCP tools to them. A permit
+# without it is rejected, so upgrade the broker before ExtProc.
 #
 # Every failure is closed: a delegation denial returns 403 with the consent URL, a
 # broker failure or an expired permit returns 503. On a body-bearing request, a

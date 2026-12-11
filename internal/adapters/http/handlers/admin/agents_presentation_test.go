@@ -3,13 +3,14 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
