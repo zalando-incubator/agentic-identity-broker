@@ -1,0 +1,130 @@
+---
+title: Capability-model upgrade
+description: Prepare grants, choose a rollout that avoids mixed-version errors, retry a migration that gives up on a lock, and roll back the capability-model migrations.
+---
+
+# Upgrade to the capability model
+
+The capability-model release moves the Admin API to `4.0.0` and converts permission sets into
+capability groups (see
+[Migrate administrative consumers to Admin API 4.0.0](../guides/manage-agents-and-services.md#migrate-administrative-consumers-to-admin-api-400)).
+Migrations `055` and `056` run in the Helm pre-upgrade Job:
+
+- `055` adds the capability catalogue tables.
+- `056` creates one capability group per permission set and one capability per former service
+  scope, moves every permission set onto those capabilities, and drops
+  `permission_set_service_scopes`.
+
+Existing grants keep exactly the access they had.
+[ADR `20261127-190555-capability-model`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/adrs/20261127-190555-capability-model.md)
+records the decision.
+
+## 1. Prepare
+
+1. Back up the database and record the deployed broker and migration image versions.
+2. Find grants that include a service their permission set no longer defines. Migration `056`
+   stops and changes nothing while one exists. Run this read-only query against the broker
+   database:
+
+   ```sql
+   SELECT ug.id AS grant_id, ug.agent_id,
+          entry ->> 'permission_set_id' AS permission_set_id,
+          included.service_id
+   FROM user_grants ug
+   CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
+   CROSS JOIN LATERAL jsonb_array_elements_text(
+       coalesce(entry -> 'included_service_ids', '[]'::jsonb)) AS included(service_id)
+   WHERE NOT EXISTS (
+       SELECT 1 FROM permission_set_service_scopes psss
+       WHERE psss.permission_set_id = (entry ->> 'permission_set_id')::uuid
+         AND psss.service_id = included.service_id::uuid);
+   ```
+
+3. Revoke every grant the query returns. Its user can consent again after the upgrade.
+4. Choose how to roll out. The migrations replace the permission-set data that broker pods of the
+   previous version read. Until the rollout replaces every old pod, old pods fail closed with a
+   server error on requests that read permission sets: permission-set calls, consent,
+   authorization, and token exchange. Either upgrade in a low-traffic window, or scale the broker
+   to zero replicas before the upgrade and back up after the migration Job completes.
+
+## 2. Apply
+
+Run the upgrade as usual (`helm upgrade`). The migration Job applies the migrations before any
+new broker pod starts.
+
+Migration `055` creates tables that reference `thirdparty_oauth2_services`, so it waits for
+running writes to services without a time limit. Migration `056` waits at most five seconds for a
+lock that an old pod's request holds. If it gives up, it reports a lock timeout and the Job fails.
+Scaling the broker to zero avoids both waits.
+
+A migration that stops for another reason names the cause in the Job log. The guard of `056`
+reports the number of grants to revoke and never names a principal; revoke them as in step 1.2.
+
+### Recover from a failed migration
+
+A failed capability-model migration changes nothing, but `schema_migrations` still marks its
+version as dirty, so the next upgrade fails with `Dirty database version`. Once the cause is gone,
+for example when the old pod's request has finished or the grants are revoked:
+
+1. Check that `SELECT version, dirty FROM schema_migrations;` returns the version that failed,
+   marked dirty.
+2. Check that the migration changed nothing. For `056`, this query returns `true`:
+
+   ```sql
+   SELECT to_regclass('permission_set_service_scopes') IS NOT NULL;
+   ```
+
+3. Force the previous version with the migration image, for example `migrate ... force 55` when
+   `056` failed, and run the upgrade again. `force` changes only the recorded version and applies
+   no SQL.
+
+If a check fails, do not force a version. The database is not in the state a failed migration
+leaves it in; review the schema, or roll back by restoring the backup from step 1.1.
+
+## 3. Verify
+
+1. The migration Job completed, and `schema_migrations` shows the new version as not dirty:
+
+   ```sql
+   SELECT version, dirty FROM schema_migrations;
+   ```
+
+2. Every permission set has a capability group of the same name, and every set lists capability
+   entries:
+
+   ```sql
+   SELECT COUNT(*) FROM permission_sets ps
+   WHERE NOT EXISTS (SELECT 1 FROM permission_set_capabilities psc WHERE psc.permission_set_id = ps.id);
+   ```
+
+   The query returns `0`.
+3. `GET /api/capability-groups` lists the generated groups, and `GET /api/permission-sets` returns
+   `capabilities` for each set.
+
+## 4. Roll back
+
+Roll back with the migration image to version `053`, for example `migrate ... goto 53`. Scale the
+broker to zero first, and start a broker of the previous version only after the Job completes.
+
+Rolling back restores `permission_set_service_scopes` with each set's services, scopes and
+requirement types. It deletes the capability groups and capabilities, including their names,
+descriptions, `read_only` flags and canonical IDs; none of these affects what a grant allows.
+Running the upgrade again generates canonical IDs from the set and service canonical IDs, with
+new UUIDs. A capability created after the upgrade does not keep its canonical ID: for
+example, a capability `calendar-read` in set `assistant` for service `google` comes back as
+`assistant-google`. Before you roll back, record the canonical IDs that OPA policies and other
+consumers reference, and update those references after you upgrade again.
+
+The down migration refuses, and changes nothing, when the capability data no longer fits the
+previous model: a capability that needs more or fewer than one service, a capability that is in
+no permission set or in several, a permission set with two capabilities for the same service or
+with none, or an agent entry that lists capabilities. Undo those changes through the Admin API
+first. The error states which condition applies and how many records it affects.
+
+A refused down migration leaves `schema_migrations` at version `55`, marked dirty. After you undo
+the changes, check that this query returns `true`, then run `migrate ... force 56` and roll back
+again:
+
+```sql
+SELECT to_regclass('permission_set_capabilities') IS NOT NULL;
+```

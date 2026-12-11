@@ -36,6 +36,7 @@ type Repositories struct {
 	PermissionSets                 ports.PermissionSetRepository
 	CapabilityGroups               ports.CapabilityGroupRepository
 	Capabilities                   ports.CapabilityRepository
+	AgentPermissionSetReferences   ports.AgentPermissionSetReferenceRepository
 	BrokerCredentials              ports.ClientCredentialRepository
 	SigningKeys                    ports.SigningKeyRepository
 	SigningKeyBootstrapCoordinator ports.SigningKeyBootstrapCoordinator
@@ -82,6 +83,9 @@ func New() *Storage {
 			ports.CapabilityGroupRepository
 		}{},
 		Capabilities: struct{ ports.CapabilityRepository }{},
+		AgentPermissionSetReferences: struct {
+			ports.AgentPermissionSetReferenceRepository
+		}{},
 		BrokerCredentials: struct {
 			ports.ClientCredentialRepository
 		}{},
@@ -129,6 +133,9 @@ func (s *Storage) CapabilityGroups() ports.CapabilityGroupRepository {
 	return s.Repos.CapabilityGroups
 }
 func (s *Storage) Capabilities() ports.CapabilityRepository { return s.Repos.Capabilities }
+func (s *Storage) AgentPermissionSetReferences() ports.AgentPermissionSetReferenceRepository {
+	return s.Repos.AgentPermissionSetReferences
+}
 func (s *Storage) BrokerCredentials() ports.ClientCredentialRepository {
 	return s.Repos.BrokerCredentials
 }

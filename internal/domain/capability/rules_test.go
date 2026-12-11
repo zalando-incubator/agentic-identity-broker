@@ -1,0 +1,189 @@
+package capability
+
+import (
+	"testing"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	mandatory = storage.RequirementTypeMandatory
+	optional  = storage.RequirementTypeOptional
+)
+
+type fixture struct {
+	google, slack, github id.ServiceID
+	view, edit, post      storage.Capability
+	defs                  Definitions
+}
+
+func newFixture() fixture {
+	f := fixture{google: id.NewServiceID(), slack: id.NewServiceID(), github: id.NewServiceID()}
+	f.view = storage.Capability{ID: id.NewCapabilityID(), CanonicalID: "google-calendar-view",
+		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: f.google, Scopes: []string{"calendar.readonly"}}}}
+	f.edit = storage.Capability{ID: id.NewCapabilityID(), CanonicalID: "google-calendar-edit",
+		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: f.google, Scopes: []string{"calendar.events", "calendar.readonly"}}}}
+	f.post = storage.Capability{ID: id.NewCapabilityID(), CanonicalID: "calendar-to-slack",
+		ServiceScopes: []storage.CapabilityServiceScope{
+			{ServiceID: f.google, Scopes: []string{"calendar.readonly"}},
+			{ServiceID: f.slack, Scopes: []string{"chat:write"}},
+		}}
+	f.defs = NewDefinitions([]storage.Capability{f.view, f.edit, f.post})
+	return f
+}
+
+func set(entries ...storage.CapabilityEntry) *storage.PermissionSet {
+	return &storage.PermissionSet{ID: id.NewPermissionSetID(), Capabilities: entries}
+}
+
+func entry(capability storage.Capability, requirement storage.RequirementType) storage.CapabilityEntry {
+	return storage.CapabilityEntry{CapabilityID: capability.ID, RequirementType: requirement}
+}
+
+func effective(capability storage.Capability, requirement storage.RequirementType) EffectiveCapability {
+	return EffectiveCapability{CapabilityID: capability.ID, RequirementType: requirement}
+}
+
+func TestEffective(t *testing.T) {
+	f := newFixture()
+	ps := set(entry(f.view, mandatory), entry(f.edit, optional), entry(f.post, optional))
+
+	tests := []struct {
+		name  string
+		agent []storage.CapabilityEntry
+		want  []EffectiveCapability
+	}{
+		{"nil agent list uses the set in set order", nil,
+			[]EffectiveCapability{effective(f.view, mandatory), effective(f.edit, optional), effective(f.post, optional)}},
+		{"subset in set order", []storage.CapabilityEntry{entry(f.post, optional), entry(f.view, mandatory)},
+			[]EffectiveCapability{effective(f.view, mandatory), effective(f.post, optional)}},
+		{"restated mandatory", []storage.CapabilityEntry{entry(f.view, mandatory)},
+			[]EffectiveCapability{effective(f.view, mandatory)}},
+		{"tightened optional", []storage.CapabilityEntry{entry(f.edit, mandatory)},
+			[]EffectiveCapability{effective(f.edit, mandatory)}},
+		{"optional agent entry cannot relax a mandatory set entry", []storage.CapabilityEntry{entry(f.view, optional)},
+			[]EffectiveCapability{effective(f.view, mandatory)}},
+		{"capability no longer in the set is dropped", []storage.CapabilityEntry{entry(storage.Capability{ID: id.NewCapabilityID()}, mandatory)},
+			[]EffectiveCapability{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Effective(ps, storage.AgentPermissionSetEntry{PermissionSetID: ps.ID, Capabilities: tt.agent})
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestForIncludedServices(t *testing.T) {
+	f := newFixture()
+	tests := []struct {
+		name      string
+		effective []EffectiveCapability
+		included  []id.ServiceID
+		want      []id.CapabilityID
+		wantErr   error
+	}{
+		{"all services included grants every capability",
+			[]EffectiveCapability{effective(f.view, mandatory), effective(f.edit, optional)},
+			[]id.ServiceID{f.google}, []id.CapabilityID{f.view.ID, f.edit.ID}, nil},
+		{"mandatory capability on an excluded service",
+			[]EffectiveCapability{effective(f.view, mandatory)},
+			[]id.ServiceID{}, nil, ErrMandatoryCapabilityExcluded},
+		{"included service yielding no capability",
+			[]EffectiveCapability{effective(f.post, optional)},
+			[]id.ServiceID{f.slack}, nil, ErrIncludedServiceWithoutCapability},
+		{"included service outside the set",
+			[]EffectiveCapability{effective(f.view, optional)},
+			[]id.ServiceID{f.google, f.github}, nil, ErrIncludedServiceWithoutCapability},
+		{"two-service capability needs both",
+			[]EffectiveCapability{effective(f.post, optional)},
+			[]id.ServiceID{f.slack, f.google}, []id.CapabilityID{f.post.ID}, nil},
+		{"optional capability on an excluded service is left out",
+			[]EffectiveCapability{effective(f.view, optional), effective(f.post, optional)},
+			[]id.ServiceID{f.google}, []id.CapabilityID{f.view.ID}, nil},
+		{"missing definition fails closed",
+			[]EffectiveCapability{{CapabilityID: id.NewCapabilityID(), RequirementType: optional}},
+			[]id.ServiceID{f.google}, nil, ErrDefinitionMissing},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ForIncludedServices(tt.effective, f.defs, tt.included)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestServiceView(t *testing.T) {
+	f := newFixture()
+	t.Run("service is mandatory when a mandatory capability needs it and scopes are unioned", func(t *testing.T) {
+		view := ServiceView([]EffectiveCapability{effective(f.view, optional), effective(f.edit, mandatory), effective(f.post, optional)}, f.defs)
+		assert.Equal(t, []ServiceRequirement{
+			{ServiceID: f.google, Scopes: []string{"calendar.readonly", "calendar.events"}, RequirementType: mandatory},
+			{ServiceID: f.slack, Scopes: []string{"chat:write"}, RequirementType: optional},
+		}, view)
+	})
+	t.Run("agent entry that makes a capability mandatory makes its service mandatory", func(t *testing.T) {
+		ps := set(entry(f.post, optional))
+		agentEntry := storage.AgentPermissionSetEntry{PermissionSetID: ps.ID, Capabilities: []storage.CapabilityEntry{entry(f.post, mandatory)}}
+		view := ServiceView(Effective(ps, agentEntry), f.defs)
+		require.Len(t, view, 2)
+		assert.Equal(t, mandatory, view[0].RequirementType)
+		assert.Equal(t, mandatory, view[1].RequirementType)
+	})
+}
+
+func TestSetServiceView(t *testing.T) {
+	f := newFixture()
+	ps := set(entry(f.post, optional), entry(f.edit, mandatory))
+	assert.Equal(t, []ServiceRequirement{
+		{ServiceID: f.google, Scopes: []string{"calendar.readonly", "calendar.events"}, RequirementType: mandatory},
+		{ServiceID: f.slack, Scopes: []string{"chat:write"}, RequirementType: optional},
+	}, SetServiceView(ps, f.defs), "every set entry counts, with the set's own requirement types")
+	assert.Empty(t, SetServiceView(set(entry(f.view, mandatory)), Definitions{}), "a capability without a definition contributes nothing")
+}
+
+func TestIncludedServices(t *testing.T) {
+	f := newFixture()
+	assert.Equal(t, []id.ServiceID{f.google, f.slack}, IncludedServices([]id.CapabilityID{f.view.ID, f.post.ID, f.edit.ID}, f.defs))
+	assert.Equal(t, []id.ServiceID{}, IncludedServices([]id.CapabilityID{id.NewCapabilityID()}, f.defs))
+}
+
+func TestUncoveredRequirements(t *testing.T) {
+	f := newFixture()
+	ps := set(entry(f.view, mandatory), entry(f.post, optional))
+	sets := map[id.PermissionSetID]*storage.PermissionSet{ps.ID: ps}
+	requirements := []storage.ServiceRequirement{{ServiceID: f.google}, {ServiceID: f.slack}}
+
+	tests := []struct {
+		name  string
+		agent []storage.CapabilityEntry
+		want  []id.ServiceID
+	}{
+		{"every set capability covers both services", nil, nil},
+		{"subset without the Slack capability leaves Slack uncovered", []storage.CapabilityEntry{entry(f.view, mandatory)}, []id.ServiceID{f.slack}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agent := &storage.Agent{ServiceRequirements: requirements, PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: ps.ID, Capabilities: tt.agent}}}
+			assert.Equal(t, tt.want, UncoveredRequirements(agent, sets, f.defs))
+		})
+	}
+	t.Run("agent without requirements has nothing uncovered", func(t *testing.T) {
+		assert.Nil(t, UncoveredRequirements(&storage.Agent{}, sets, f.defs))
+	})
+}
+
+func TestReferencedIDs(t *testing.T) {
+	f := newFixture()
+	ps := set(entry(f.view, mandatory), entry(f.edit, optional))
+	got := ReferencedIDs([]*storage.PermissionSet{ps, nil, set(entry(f.post, optional), entry(f.edit, optional))})
+	assert.Equal(t, []id.CapabilityID{f.view.ID, f.edit.ID, f.post.ID}, got)
+}

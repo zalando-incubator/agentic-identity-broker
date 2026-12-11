@@ -87,6 +87,7 @@ type Storage interface {
 	PermissionSets() ports.PermissionSetRepository
 	CapabilityGroups() ports.CapabilityGroupRepository
 	Capabilities() ports.CapabilityRepository
+	AgentPermissionSetReferences() ports.AgentPermissionSetReferenceRepository
 	BrokerCredentials() ports.ClientCredentialRepository
 	SigningKeys() ports.SigningKeyRepository
 	SigningKeyBootstrapCoordinator() ports.SigningKeyBootstrapCoordinator
@@ -594,14 +595,16 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			WithServiceAccounts(b.storage.ServiceAccounts())
 	}
 
-	// The capability service owns capability groups.
-	if app.ProviderService != nil {
+	// The capability service owns capability groups and is the one cached capability resolver
+	// injected into every consumer of the capability rules.
+	if app.ProviderService != nil && app.PermissionSetService != nil {
 		app.CapabilityService = capability.NewService(
 			b.storage.CapabilityGroups(),
 			b.storage.Capabilities(),
 			app.ProviderService,
 			b.logger,
 		)
+		app.PermissionSetService.WithCapabilities(app.CapabilityService, b.storage.AgentPermissionSetReferences())
 	}
 
 	// Construct outbound CIMD key dependencies before the OAuth server-mode split.
@@ -1133,7 +1136,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		ServiceAccounts: admin.NewServiceAccountsHandler(
 			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, b.logger),
 			app.ProviderService, b.logger),
-		PermissionSets:   admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger),
+		PermissionSets:   admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger).WithCapabilities(app.CapabilityService).WithServices(app.ProviderService),
 		CapabilityGroups: admin.NewCapabilityGroupsHandler(app.CapabilityService, app.ProviderService, b.logger),
 		CIMDClientKeys:   admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
 	}

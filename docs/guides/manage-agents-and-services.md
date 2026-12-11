@@ -1,17 +1,18 @@
 ---
 title: "Manage agents and services"
-description: Register third-party OAuth2 services and define permission sets. Register agents and issue broker client credentials through the admin API on port 14000.
+description: Register third-party OAuth2 services, define capability groups and permission sets. Register agents and issue broker client credentials through the admin API on port 14000.
 ---
 
 # Manage agents and services
 
 This guide explains how an administrator creates the objects for delegation with the admin
-API on port 14000. First, register a third-party service. Next, group its scopes into
-permission sets. Then register an agent that requests those sets. In local and hybrid
-server modes, issue broker client credentials to the agent.
+API on port 14000. First, register a third-party service. Next, describe what an agent may do
+with it as capabilities in a capability group, and compose permission sets from those
+capabilities. Then register an agent that requests those sets. In local and hybrid server
+modes, issue broker client credentials to the agent.
 
-Create the objects in this order. A permission set references a service. An agent
-references permission sets.
+Create the objects in this order. A capability references services. A permission set
+references capabilities. An agent references permission sets.
 
 ## What you need
 
@@ -878,7 +879,7 @@ accounts first. The broker never erases a stored token as a side effect of delet
 A capability names one thing an agent may do, for example *view calendar events* or *create
 calendar events*. It lists the scopes it needs on one or more services. A capability group is
 your catalogue of related capabilities, for example everything for Google Calendar. Users never
-see groups.
+see groups; they consent to permission sets, which include capabilities.
 
 Create a group with `POST /api/capability-groups`. The fields:
 
@@ -937,49 +938,89 @@ To change a group, send the whole group with `PUT /api/capability-groups/{capabi
   and scopes, but not its canonical ID or the set of services it needs: renaming it or adding or
   removing a service returns **400**. Policies match capabilities by canonical ID, so a rename
   would silently change what existing grants allow. To use another canonical ID or other
-  services, create a new capability.
+  services, create a new capability and move permission sets to it.
 - Add a capability by sending it without an `id`.
-- Remove a capability by leaving it out.
+- Remove a capability by leaving it out. This returns **409 `conflict`** while a permission set
+  includes it.
 
-`DELETE /api/capability-groups/{capability-group-id}` deletes the group with its capabilities.
-Capability groups carry no `metadata`.
-
+`DELETE /api/capability-groups/{capability-group-id}` follows the same **409** rule for every
+capability of the group. Capability groups carry no `metadata`.
 
 ## Define permission sets
 
-A permission set is a business-readable group of scopes for one or more services. Users
-consent to the group, not raw provider scope strings. Create a permission set with
-`POST /api/permission-sets`.
+A permission set is a business-readable bundle of capabilities. Users consent to the set, not to
+raw provider scope strings. Create a permission set with `POST /api/permission-sets`.
 
 The fields:
 
 - `name` — A unique, human-readable name with at most 255 characters.
-- `description` — The capabilities in words that users understand.
-- `service_scopes` — One or more `{service_id, scopes[], requirement_type}` values.
-  `service_id` is a service UUID. Omit `scopes` or use an empty list when the service has no
-  scopes. Otherwise, each scope must match the service configuration. `requirement_type` is
-  `mandatory` or `optional`.
+- `description` — The access in words that users understand.
+- `capabilities` — One or more `{capability_id, requirement_type}` values, each capability at
+  most once. `capability_id` is a capability UUID or canonical ID. `requirement_type` is
+  `mandatory` or `optional`. A set can include capabilities of several groups and services.
 
 ```bash
 curl -X POST http://localhost:14000/api/permission-sets \
   -H "X-Remote-User: admin@example.com" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "GitHub Read Access",
-    "description": "Read repository contents and user profile from GitHub",
-    "service_scopes": [
-      {
-        "service_id": "550e8400-e29b-41d4-a716-446655440001",
-        "scopes": [ "repo", "user:email" ],
-        "requirement_type": "mandatory"
-      }
+    "name": "Google Calendar",
+    "canonical_id": "google-calendar",
+    "description": "View your calendar and add events",
+    "capabilities": [
+      { "capability_id": "google-calendar-view", "requirement_type": "mandatory" },
+      { "capability_id": "google-calendar-edit", "requirement_type": "optional" }
     ]
   }'
 ```
 
-The response contains the permission-set `id` (a UUID), `created_at`, and `updated_at`. An
-agent references this `id`. A change to `service_scopes` applies to the next token exchange
-for grants that reference the set.
+The response contains the permission-set `id` (a UUID), `created_at`, and `updated_at`. Each
+`capabilities` entry also carries the capability's `canonical_id`. An agent references the set's
+`id` or canonical ID. On each service, the set's scopes are the union of its capabilities'
+scopes. A change to `capabilities` applies to token exchanges for grants that reference the
+set. Each broker replica caches permission sets, so any replica, including the one that served the
+update, can use the previous entries for up to 60 seconds. Tokens that ExtProc has already cached
+keep the previous scopes until their cache window ends.
+
+`PUT /api/permission-sets/{permission-set-id}` returns **409 `conflict`** when the change would
+make an agent that declares the set invalid:
+
+- it removes a capability that the agent's entry lists;
+- it makes mandatory a capability that the agent's entry marks optional;
+- it leaves one of the agent's service requirements without a capability that needs the service.
+
+You can remove a capability that only grants hold. Those grants then stop working, and the user
+is sent to the consent page to consent again.
+
+## Migrate administrative consumers to Admin API 4.0.0
+
+Admin API `4.0.0` replaces Admin API `3.3.0` on the existing routes, without a compatibility
+endpoint. The end-user consent screen and grant requests do not change.
+
+Update administrative consumers:
+
+1. Create capability groups with `/api/capability-groups` before the permission sets that use
+   them.
+2. Send `capabilities` in permission-set requests; a request without it returns **400**. Read
+   `capabilities` in responses. Responses still carry `service_scopes`, derived from the
+   capabilities, but it is deprecated and read-only: the broker ignores it in requests.
+3. Expect **409** when a permission-set update would make a declaring agent invalid, and when a
+   capability that a set includes would be removed.
+
+The upgrade converts every permission set into a capability group of the same name. The group
+takes the set's canonical ID unless a capability group you created already uses it. Each former
+service scope becomes one capability with the same scopes and requirement type, `read_only:
+false`, and a canonical ID of the form `<set>-<service>` built from the canonical IDs, or UUIDs, of
+the set and service, or `cap-` followed by a hash when that is not a valid, unique canonical ID.
+Existing grants keep exactly the access they had. Agents need no change.
+The generated canonical IDs are permanent, because policies match capabilities by canonical ID.
+To describe behaviors rather than services, create new capabilities with the canonical IDs you
+want and move your permission sets to them. A grant that still holds a capability its set no
+longer includes is denied until its user consents again.
+
+Before you upgrade, follow the [capability-model upgrade runbook](../operations/capability-model-upgrade.md).
+It covers the grants to revoke first, how to avoid errors from broker pods of the previous
+version during the rollout, and rollback.
 
 ## Register an agent
 

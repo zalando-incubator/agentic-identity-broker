@@ -26,6 +26,7 @@ import (
 	domainstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 )
@@ -258,13 +259,15 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 	return router, testAgent.ID.String()
 }
 
-// placeholderPermissionSet returns the placeholder permission set, which includes the
-// placeholder service as optional.
+// placeholderPermissionSet returns the placeholder permission set with one optional
+// capability on the placeholder service, defined in routingCapabilities.
 func placeholderPermissionSet(name, description string) *domainstorage.PermissionSet {
-	return &domainstorage.PermissionSet{
-		ID: fixtures.PlaceholderPermissionSetID, Name: name, Description: description,
-		ServiceScopes: []domainstorage.ServiceScope{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: domainstorage.RequirementTypeOptional}},
-	}
+	permissionSet := routingCapabilities.Set(fixtures.PlaceholderPermissionSetID, name, capabilitytest.ServiceScope{
+		ServiceID:       fixtures.PlaceholderServiceID,
+		RequirementType: domainstorage.RequirementTypeOptional,
+	})
+	permissionSet.Description = description
+	return permissionSet
 }
 
 func newGrantRequest(t *testing.T, agentID string) *http.Request {

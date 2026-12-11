@@ -48,11 +48,11 @@ ADR `048-authzen-delegation-pip` makes the AuthZEN permit the source of enabled-
 8. **Migration.**
    - Three atomic migrations run in order. `055_capability_catalogue` creates the capability tables. `056_permission_set_capabilities` converts each permission set into a group of the same name, with one capability per former service scope. Each capability keeps its scopes and requirement type and gets `read_only: false`. `057_user_grant_capabilities` rewrites each grant's included services to the capabilities of its set whose services it includes, so no grant is broadened.
    - Each migration is atomic on its own. Migration `054` is not used: Feature 055 withdrew it before merge, and some development databases may have applied it.
-   - Canonical IDs are `<set key>-<service key>`, with a deterministic `cap-<md5>` fallback.
+   - Canonical IDs are `<set key>-<service key>`, with a deterministic `cap-<md5>` fallback. When that fallback is already taken, the capability's own generated UUID, without hyphens, follows `cap-`.
    - Migrations `056` and `057` abort, changing nothing, when a grant includes a service that its permission set no longer defines; operators revoke such grants before upgrading. `056` checks before converting any permission set, so the upgrade stops at `055`.
    - The down migration refuses data whose rollback would change what a grant allows.
 9. **APIs.**
-   - Admin API `4.0.0` adds `/api/capability-groups`, replaces permission-set `service_scopes` with `capabilities[]` (old requests return `400`) and adds agent-entry `capabilities[]`. Permission sets keep their Object Metadata unchanged (ADR `20261127-130441-object-labels-annotations`); capability groups carry none.
+   - Admin API `4.0.0` adds `/api/capability-groups`, replaces permission-set `service_scopes` with `capabilities[]` (a request without `capabilities[]` returns `400`; responses keep `service_scopes` as a deprecated, read-only field derived from the capabilities, which writes ignore) and adds agent-entry `capabilities[]`. Permission sets keep their Object Metadata unchanged (ADR `20261127-130441-object-labels-annotations`); capability groups carry none.
    - A capability reference on a write accepts a UUID or a capability canonical ID. Permission-set responses always carry each capability's canonical ID; `Prefer: reference-id=canonical` also renders `capability_id` and nested service references canonically.
    - End-user API `2.3.0` adds the permit member.
 10. **Enforcement boundary.**
@@ -68,6 +68,7 @@ ADR `048-authzen-delegation-pip` makes the AuthZEN permit the source of enabled-
 - Observability follows the existing patterns: each new repository method has a storage span, capability-group changes emit `capability.capability_group.*` audit events, permission-set and grant events carry capability entries and granted capability IDs, and the AuthZEN evaluation log names the first stale or undeclared capability by UUID (`capability_id`). No metric, span attribute or non-storage span is added.
 
 - Operators can write Rego that maps each MCP tool to one capability and test it before users can narrow.
+- Once migration `056` commits, broker pods of the previous version fail closed on permission-set reads, because it drops `permission_set_service_scopes`; once `057` commits, they also fail closed on grant reads. This lasts until the rollout replaces them. The upgrade guide says how to avoid that window. A compatibility path for old pods is not provided, because they would keep writing the replaced service-based shape.
 - Admin consumers must migrate to Admin API 4.0.0. Migrated permission sets keep working without changes, but their generated capabilities are named after services, not behaviors, until operators remodel them.
 - Capability-based policy needs grant-context mode, and therefore an extra broker call per permit cache miss (ADR `048-authzen-delegation-pip` freshness of 60 seconds or less).
 - A grant can become unusable when an operator drops a granted capability from a set. The user is sent to the consent page, as for a deleted set.

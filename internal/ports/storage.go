@@ -390,7 +390,10 @@ type PermissionSetRepository interface {
 	Create(ctx context.Context, ps *storage.PermissionSet) error
 	Get(ctx context.Context, id id.PermissionSetID) (*storage.PermissionSet, error)
 	GetByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error)
-	Update(ctx context.Context, ps *storage.PermissionSet) error
+	// Update persists ps. In one serializable transaction it returns ErrorKindConflict when the
+	// agents that declare the set differ from expected by ID or updated_at. It compares
+	// references only; the caller evaluates the capability rules.
+	Update(ctx context.Context, ps *storage.PermissionSet, expected []storage.AgentReference) error
 	// Delete reports whether the primary permission-set row was actually deleted; absence is false, nil.
 	Delete(ctx context.Context, id id.PermissionSetID) (bool, error)
 	List(ctx context.Context, serviceID id.ServiceID) ([]*storage.PermissionSet, error)
@@ -407,7 +410,8 @@ type PermissionSetCanonicalIDRepository interface {
 // CapabilityGroupRepository stores Capability Group aggregates. Create and Update write the
 // group, its capabilities and their service scopes in one transaction; capability canonical-ID
 // unique violations are ErrorKindValidation. Update deletes stored capabilities omitted from
-// the group.
+// the group, and Update and Delete return ErrorKindConflict when a removed capability is
+// included by a permission set.
 type CapabilityGroupRepository interface {
 	Create(ctx context.Context, group *storage.CapabilityGroup) error
 	Get(ctx context.Context, id id.CapabilityGroupID) (*storage.CapabilityGroup, error)
@@ -421,12 +425,18 @@ type CapabilityGroupRepository interface {
 type CapabilityRepository interface {
 	// GetByIDs returns existing capabilities once per ID, in requested order; missing IDs are omitted.
 	GetByIDs(ctx context.Context, ids []id.CapabilityID) ([]storage.Capability, error)
+	CountPermissionSetsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (int, error)
 }
 
 // CapabilityCanonicalIDRepository resolves capability-group and capability canonical IDs.
 type CapabilityCanonicalIDRepository interface {
 	ResolveGroupCanonicalID(ctx context.Context, canonicalID string) (id.CapabilityGroupID, error)
 	ResolveCapabilityCanonicalID(ctx context.Context, canonicalID string) (id.CapabilityID, error)
+}
+
+// AgentPermissionSetReferenceRepository lists the agents that declare a permission set.
+type AgentPermissionSetReferenceRepository interface {
+	ListByPermissionSet(ctx context.Context, permissionSetID id.PermissionSetID) ([]*storage.Agent, error)
 }
 
 // ToolApprovalRepository defines core CRUD operations for tool approval entities.

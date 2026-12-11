@@ -1341,10 +1341,10 @@ response changes, and the end-user and ExtProc contracts are unchanged. The main
 the contract in the review of the PR that introduces it
 ([20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md)).
 
-**Admin API 4.0.0 (issue #579)** replaces `3.1.0` on the existing routes without a compatibility
+**Admin API 4.0.0 (issue #579)** replaces `3.3.0` on the existing routes without a compatibility
 route. It adds `/api/capability-groups` with nested capabilities, replaces permission-set
-`service_scopes` with required `capabilities[]` (a request that sends `service_scopes` returns
-`400`), and adds the optional `capabilities[]` to agent permission-set entries. Permission-set
+`service_scopes` with required `capabilities[]` (responses keep `service_scopes` as a deprecated,
+read-only field derived from the capabilities; writes ignore it), and adds the optional `capabilities[]` to agent permission-set entries. Permission-set
 `metadata` is unchanged; capability groups carry none. Migrations `055`–`057` convert stored sets and
 grants without broadening any grant
 ([20261127-190555-capability-model](adrs/20261127-190555-capability-model.md)).

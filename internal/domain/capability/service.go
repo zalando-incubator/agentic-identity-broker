@@ -190,6 +190,17 @@ func (s *Service) Update(ctx context.Context, group *storage.CapabilityGroup) er
 	if err := s.validateServices(ctx, operation, group); err != nil {
 		return err
 	}
+	kept := map[id.CapabilityID]bool{}
+	for _, capability := range group.Capabilities {
+		kept[capability.ID] = true
+	}
+	for _, capability := range existing.Capabilities {
+		if !kept[capability.ID] {
+			if err := s.checkUnreferenced(ctx, operation, capability.ID); err != nil {
+				return err
+			}
+		}
+	}
 	if err := s.groups.Update(ctx, group); err != nil {
 		return err
 	}
@@ -202,11 +213,17 @@ func (s *Service) Update(ctx context.Context, group *storage.CapabilityGroup) er
 	return nil
 }
 
-// Delete removes a group and its capabilities.
+// Delete removes a group unless a permission set includes one of its capabilities.
 func (s *Service) Delete(ctx context.Context, groupID id.CapabilityGroupID) error {
+	const operation = "DeleteCapabilityGroup"
 	existing, err := s.groups.Get(ctx, groupID)
 	if err != nil {
 		return err
+	}
+	for _, capability := range existing.Capabilities {
+		if err := s.checkUnreferenced(ctx, operation, capability.ID); err != nil {
+			return err
+		}
 	}
 	deleted, err := s.groups.Delete(ctx, groupID)
 	if err != nil {
@@ -269,6 +286,17 @@ func (s *Service) invalidate() {
 	defer s.mu.Unlock()
 	s.generation++
 	clear(s.cache)
+}
+
+func (s *Service) checkUnreferenced(ctx context.Context, operation string, capabilityID id.CapabilityID) error {
+	sets, err := s.capabilities.CountPermissionSetsReferencingCapability(ctx, capabilityID)
+	if err != nil {
+		return fmt.Errorf("check permission set references: %w", err)
+	}
+	if sets > 0 {
+		return storage.NewStorageError(operation, storage.ErrorKindConflict, nil, fmt.Sprintf("capability %s is included by %d permission set(s)", capabilityID, sets))
+	}
+	return nil
 }
 
 // validateServices checks that every service exists and that a scoped service gets scopes.

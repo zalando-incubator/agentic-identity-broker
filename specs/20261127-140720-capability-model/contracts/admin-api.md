@@ -1,6 +1,6 @@
 # Contract: Admin API 4.0.0 — Capability Groups and Capability-Based Permission Sets
 
-**Target file**: `api/admin/openapi.yaml` (`info.version: 3.1.0` → `4.0.0`) | **Spec**: API-001, FR-021, FR-022, US1.1–US1.6 | **Research**: R3, R11
+**Target file**: `api/admin/openapi.yaml` (`info.version: 3.3.0` → `4.0.0`) | **Spec**: API-001, FR-021, FR-022, US1.1–US1.6 | **Research**: R3, R11
 
 This contract needs stakeholder approval before implementation (Constitution IV, X). The OpenAPI change lands in Phase 2c, before any handler code.
 
@@ -123,9 +123,8 @@ PermissionSetResponse:
         requirement_type: { type: string, enum: [mandatory, optional] }
 ```
 
-- `service_scopes` is removed from requests and responses, and `ServiceScope` is deleted from the Admin schemas. `metadata` keeps its 3.1.0 schema and write semantics (ADR `20261127-130441-object-labels-annotations`).
+- `service_scopes` is removed from requests, and the request `ServiceScope` schema is deleted. Responses keep `service_scopes` as a deprecated, read-only `PermissionSetServiceScope` list derived by `capability.SetServiceView`: per service, the union of the capabilities' scopes, `mandatory` when a mandatory entry needs the service, rendered with service canonical IDs under `Prefer: reference-id=canonical`. Requests that send it are processed with it ignored. `metadata` keeps its 3.1.0 schema and write semantics (ADR `20261127-130441-object-labels-annotations`).
 - **Request rules (`400`)**:
-  - The request still sends `service_scopes`. The handler checks the raw member map, as `Update` already does for `canonical_id`.
   - `capabilities` is empty.
   - An entry is duplicated.
   - An entry references an unknown capability.

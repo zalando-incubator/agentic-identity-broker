@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -311,6 +310,17 @@ func TestCapabilityGroupsHandler_Update(t *testing.T) {
 		assert.Equal(t, other, h.decodeGroup(h.do(http.MethodGet, "/api/capability-groups/"+other.ID, "")))
 	})
 
+	t.Run("removing a capability that a permission set includes returns 409", func(t *testing.T) {
+		group := newGroup(t, "set-referenced")
+		set := h.do(http.MethodPost, "/api/permission-sets", `{"name":"Referencing","description":"Referencing","capabilities":[{"capability_id":"set-referenced-write","requirement_type":"optional"}]}`)
+		require.Equal(t, http.StatusCreated, set.Code, set.Body.String())
+
+		recorder := put(group.ID, `{"name":"G","description":"G","capabilities":[`+strings.Replace(readBody(group.Capabilities[0].ID), "repo-read", "set-referenced-read", 1)+`]}`)
+		require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+		assert.Contains(t, errorMessage(t, recorder).Message, "permission set")
+		assert.Equal(t, group, h.decodeGroup(h.do(http.MethodGet, "/api/capability-groups/"+group.ID, "")))
+	})
+
 	t.Run("an unknown group returns 404", func(t *testing.T) {
 		for _, ref := range []string{id.NewCapabilityGroupID().String(), "missing-group"} {
 			recorder := put(ref, `{"name":"G","description":"G","capabilities":[`+readBody("")+`]}`)
@@ -334,6 +344,16 @@ func TestCapabilityGroupsHandler_Delete(t *testing.T) {
 		assert.Empty(t, recorder.Body.String())
 		assert.Equal(t, http.StatusNotFound, h.do(http.MethodGet, "/api/capability-groups/"+group.ID, "").Code)
 		assert.Contains(t, h.logs.String(), `"event":"capability.capability_group.deleted"`)
+	})
+
+	t.Run("a capability included by a permission set returns 409", func(t *testing.T) {
+		group := newGroup(t, "included")
+		set := h.do(http.MethodPost, "/api/permission-sets", `{"name":"Including","description":"Including","capabilities":[{"capability_id":"included-read","requirement_type":"mandatory"}]}`)
+		require.Equal(t, http.StatusCreated, set.Code, set.Body.String())
+
+		recorder := h.do(http.MethodDelete, "/api/capability-groups/"+group.ID, "")
+		require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+		assert.Equal(t, http.StatusOK, h.do(http.MethodGet, "/api/capability-groups/"+group.ID, "").Code)
 	})
 
 	t.Run("an unknown group returns 404", func(t *testing.T) {
@@ -460,10 +480,4 @@ func TestNewCapabilityGroupsHandler_RequiresDependencies(t *testing.T) {
 	assert.Panics(t, func() { NewCapabilityGroupsHandler(svc, nil, logger) })
 	assert.Panics(t, func() { NewCapabilityGroupsHandler(svc, canonicalServiceReferences{}, nil) })
 	assert.NotPanics(t, func() { NewCapabilityGroupsHandler(svc, canonicalServiceReferences{}, logger) })
-}
-
-func withURLParam(req *http.Request, key, value string) *http.Request {
-	rctx := chi.NewRouteContext()
-	rctx.URLParams.Add(key, value)
-	return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 }

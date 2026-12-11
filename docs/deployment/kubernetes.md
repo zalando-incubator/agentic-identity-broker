@@ -335,7 +335,10 @@ helm upgrade broker ./charts/agentic-identity-broker -f values-production.yaml
 1. The migration Job starts as a Helm pre-upgrade hook.
 2. The migration user updates the database schema.
 3. Broker pods update one at a time.
-4. Health checks keep the service available during the upgrade.
+4. Health checks keep the service available during the upgrade, unless a migration changes data
+   that pods of the previous version read. Those pods then fail closed until the rollout replaces
+   them. The capability-model upgrade does this; see the
+   [capability-model upgrade runbook](../operations/capability-model-upgrade.md).
 
 ### Rollback
 

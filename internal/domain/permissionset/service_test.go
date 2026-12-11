@@ -6,12 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,7 +26,7 @@ type mockPermissionSetRepository struct {
 	getFunc                           func(ctx context.Context, id id.PermissionSetID) (*storage.PermissionSet, error)
 	getByCanonicalIDFunc              func(ctx context.Context, canonicalID string) (*storage.PermissionSet, error)
 	getByIDsFunc                      func(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error)
-	updateFunc                        func(ctx context.Context, ps *storage.PermissionSet) error
+	updateFunc                        func(ctx context.Context, ps *storage.PermissionSet, expected []storage.AgentReference) error
 	deleteFunc                        func(ctx context.Context, id id.PermissionSetID) (bool, error)
 	listFunc                          func(ctx context.Context, serviceID id.ServiceID) ([]*storage.PermissionSet, error)
 	countAgentsReferencingFunc        func(ctx context.Context, id id.PermissionSetID) (int, error)
@@ -61,9 +65,9 @@ func (m *mockPermissionSetRepository) GetCanonicalIDs(_ context.Context, _ []id.
 	return map[id.PermissionSetID]string{}, nil
 }
 
-func (m *mockPermissionSetRepository) Update(ctx context.Context, ps *storage.PermissionSet) error {
+func (m *mockPermissionSetRepository) Update(ctx context.Context, ps *storage.PermissionSet, expected []storage.AgentReference) error {
 	if m.updateFunc != nil {
-		return m.updateFunc(ctx, ps)
+		return m.updateFunc(ctx, ps, expected)
 	}
 	return nil
 }
@@ -133,16 +137,33 @@ func (s *stubGrantRepository) CountGrantsReferencingPermissionSet(_ context.Cont
 	return 0, nil
 }
 
+// stubAgentReferences returns a fixed list of agents declaring any permission set.
+type stubAgentReferences struct {
+	agents []*storage.Agent
+	err    error
+}
+
+func (s *stubAgentReferences) ListByPermissionSet(_ context.Context, _ id.PermissionSetID) ([]*storage.Agent, error) {
+	return s.agents, s.err
+}
+
+func scope(serviceID id.ServiceID, requirement storage.RequirementType, scopes ...string) capabilitytest.ServiceScope {
+	return capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: scopes, RequirementType: requirement}
+}
+
+// unresolvedEntries returns entries for tests that never resolve capabilities.
+func unresolvedEntries() []storage.CapabilityEntry {
+	return []storage.CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeOptional}}
+}
+
 // TestGetByIDsCacheMiss tests that GetByIDs fetches from repo when cache misses.
 func TestGetByIDsCacheMiss(t *testing.T) {
 	psID := id.NewPermissionSetID()
 	ps := &storage.PermissionSet{
-		ID:          psID,
-		Name:        "Test PS",
-		Description: "Test",
-		ServiceScopes: []storage.ServiceScope{
-			{ServiceID: id.NewServiceID(), Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
-		},
+		ID:           psID,
+		Name:         "Test PS",
+		Description:  "Test",
+		Capabilities: unresolvedEntries(),
 	}
 
 	callCount := 0
@@ -166,12 +187,10 @@ func TestGetByIDsCacheMiss(t *testing.T) {
 func TestGetByIDsCacheHit(t *testing.T) {
 	psID := id.NewPermissionSetID()
 	ps := &storage.PermissionSet{
-		ID:          psID,
-		Name:        "Test PS",
-		Description: "Test",
-		ServiceScopes: []storage.ServiceScope{
-			{ServiceID: id.NewServiceID(), Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
-		},
+		ID:           psID,
+		Name:         "Test PS",
+		Description:  "Test",
+		Capabilities: unresolvedEntries(),
 	}
 
 	callCount := 0
@@ -201,12 +220,10 @@ func TestGetByIDsCacheHit(t *testing.T) {
 func TestGetByIDsCacheExpiry(t *testing.T) {
 	psID := id.NewPermissionSetID()
 	ps := &storage.PermissionSet{
-		ID:          psID,
-		Name:        "Test PS",
-		Description: "Test",
-		ServiceScopes: []storage.ServiceScope{
-			{ServiceID: id.NewServiceID(), Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
-		},
+		ID:           psID,
+		Name:         "Test PS",
+		Description:  "Test",
+		Capabilities: unresolvedEntries(),
 	}
 
 	callCount := 0
@@ -251,12 +268,10 @@ func TestValidateIDsReturnsMissingIDs(t *testing.T) {
 	repo := &mockPermissionSetRepository{
 		getByIDsFunc: func(ctx context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
 			ps := &storage.PermissionSet{
-				ID:          psID1,
-				Name:        "PS1",
-				Description: "Test",
-				ServiceScopes: []storage.ServiceScope{
-					{ServiceID: id.NewServiceID(), Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
-				},
+				ID:           psID1,
+				Name:         "PS1",
+				Description:  "Test",
+				Capabilities: unresolvedEntries(),
 			}
 			return []*storage.PermissionSet{ps}, nil
 		},
@@ -329,15 +344,14 @@ func (r *countingGrantRepository) CountGrantsReferencingPermissionSet(_ context.
 // TestCreateEmitsAuditLog tests that Create emits structured audit logs.
 func TestCreateEmitsAuditLog(t *testing.T) {
 	psID := id.NewPermissionSetID()
+	catalog := capabilitytest.New()
 	ps := &storage.PermissionSet{
-		ID:          psID,
-		Name:        "Test PS",
-		Description: "Test",
-		ServiceScopes: []storage.ServiceScope{
-			{ServiceID: id.NewServiceID(), Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
-		},
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
+		ID:           psID,
+		Name:         "Test PS",
+		Description:  "Test",
+		Capabilities: catalog.Entries(psID, scope(id.NewServiceID(), storage.RequirementTypeOptional, "read")),
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now(),
 	}
 
 	callCount := 0
@@ -348,7 +362,7 @@ func TestCreateEmitsAuditLog(t *testing.T) {
 		},
 	}
 
-	service := NewPermissionSetService(repo, &stubGrantRepository{}, slog.Default())
+	service := NewPermissionSetService(repo, &stubGrantRepository{}, slog.Default()).WithCapabilities(catalog, &stubAgentReferences{})
 	err := service.Create(context.Background(), ps)
 
 	require.NoError(t, err)
@@ -358,15 +372,14 @@ func TestCreateEmitsAuditLog(t *testing.T) {
 // TestUpdateEmitsAuditLog tests that Update emits structured audit logs.
 func TestUpdateEmitsAuditLog(t *testing.T) {
 	psID := id.NewPermissionSetID()
+	catalog := capabilitytest.New()
 	ps := &storage.PermissionSet{
-		ID:          psID,
-		Name:        "Updated PS",
-		Description: "Updated",
-		ServiceScopes: []storage.ServiceScope{
-			{ServiceID: id.NewServiceID(), Scopes: []string{"write"}, RequirementType: storage.RequirementTypeOptional},
-		},
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
+		ID:           psID,
+		Name:         "Updated PS",
+		Description:  "Updated",
+		Capabilities: catalog.Entries(psID, scope(id.NewServiceID(), storage.RequirementTypeOptional, "write")),
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now(),
 	}
 
 	callCount := 0
@@ -374,13 +387,14 @@ func TestUpdateEmitsAuditLog(t *testing.T) {
 		getFunc: func(context.Context, id.PermissionSetID) (*storage.PermissionSet, error) {
 			return ps.Copy(), nil
 		},
-		updateFunc: func(ctx context.Context, input *storage.PermissionSet) error {
+		updateFunc: func(ctx context.Context, input *storage.PermissionSet, expected []storage.AgentReference) error {
 			callCount++
+			assert.Empty(t, expected)
 			return nil
 		},
 	}
 
-	service := NewPermissionSetService(repo, &stubGrantRepository{}, slog.Default())
+	service := NewPermissionSetService(repo, &stubGrantRepository{}, slog.Default()).WithCapabilities(catalog, &stubAgentReferences{})
 	err := service.Update(context.Background(), ps)
 
 	require.NoError(t, err)
@@ -549,48 +563,52 @@ func permissionSetAuditFields(t *testing.T, record slog.Record) map[string]any {
 	return fields
 }
 
-func TestCreateAuditContainsOnlyDefensiveTypedScopes(t *testing.T) {
+func TestCreateAuditContainsOnlyDefensiveTypedCapabilities(t *testing.T) {
+	catalog := capabilitytest.New()
+	psID := id.NewPermissionSetID()
 	ps := &storage.PermissionSet{
-		ID: id.NewPermissionSetID(), Name: "PRIVATE_PERMISSION_SET_METADATA", Description: "PRIVATE_PERMISSION_SET_METADATA",
-		ServiceScopes: []storage.ServiceScope{
-			{ServiceID: id.NewServiceID(), Scopes: []string{"write", "read"}, RequirementType: storage.RequirementTypeOptional},
-			{ServiceID: id.NewServiceID(), Scopes: []string{}, RequirementType: storage.RequirementTypeMandatory},
-		},
+		ID: psID, Name: "PRIVATE_PERMISSION_SET_METADATA", Description: "PRIVATE_PERMISSION_SET_METADATA",
+		Capabilities: catalog.Entries(psID,
+			scope(id.NewServiceID(), storage.RequirementTypeOptional, "write", "read"),
+			scope(id.NewServiceID(), storage.RequirementTypeMandatory)),
 	}
 	want := ps.Copy()
 	capture := &permissionSetAuditCapture{}
-	svc := NewPermissionSetService(&mockPermissionSetRepository{}, &stubGrantRepository{}, slog.New(capture))
+	svc := NewPermissionSetService(&mockPermissionSetRepository{}, &stubGrantRepository{}, slog.New(capture)).WithCapabilities(catalog, &stubAgentReferences{})
 	defer svc.Close()
 	ctx := context.WithValue(context.Background(), permissionSetAuditContextKey{}, "operation-context")
 	require.NoError(t, svc.Create(ctx, ps))
 	require.Len(t, capture.records, 1)
 	assert.Equal(t, "permission set created", capture.records[0].Message)
 	assert.Equal(t, "operation-context", capture.contexts[0].Value(permissionSetAuditContextKey{}))
-	ps.ServiceScopes[0].Scopes[0] = "mutated"
-	ps.ServiceScopes[1].ServiceID = id.NewServiceID()
+	ps.Capabilities[0].RequirementType = storage.RequirementTypeMandatory
+	ps.Capabilities[1].CapabilityID = id.NewCapabilityID()
 	fields := permissionSetAuditFields(t, capture.records[0])
-	require.Len(t, fields, 3)
+	require.Len(t, fields, 4)
 	assert.Equal(t, "permissionset.permission_set.created", fields["event"])
+	assert.Equal(t, id.NewPrincipal(security.AnonymousActor), fields["operator_principal"], "a call without an operator is attributed to the anonymous actor")
 	assert.Equal(t, want.ID, fields["permission_set_id"])
-	assert.Equal(t, want.ServiceScopes, fields["service_scopes"])
+	assert.Equal(t, want.Capabilities, fields["capabilities"])
+	assert.NotContains(t, fields, "service_scopes")
 }
 
 func TestUpdateAuditReadsRepositoryInsteadOfStaleTTLAndPreservesSnapshots(t *testing.T) {
+	catalog := capabilitytest.New()
+	psID := id.NewPermissionSetID()
 	stale := &storage.PermissionSet{
-		ID: id.NewPermissionSetID(), Name: "PRIVATE_PERMISSION_SET_METADATA", Description: "PRIVATE_PERMISSION_SET_METADATA",
-		ServiceScopes: []storage.ServiceScope{{ServiceID: id.NewServiceID(), Scopes: []string{"stale"}, RequirementType: storage.RequirementTypeOptional}},
-		UpdatedAt:     time.Date(2026, 10, 7, 12, 3, 4, 123456789, time.UTC),
+		ID: psID, Name: "PRIVATE_PERMISSION_SET_METADATA", Description: "PRIVATE_PERMISSION_SET_METADATA",
+		Capabilities: catalog.Entries(psID, scope(id.NewServiceID(), storage.RequirementTypeOptional, "stale")),
+		UpdatedAt:    time.Date(2026, 10, 7, 12, 3, 4, 123456789, time.UTC),
 	}
 	previous := stale.Copy()
-	previous.ServiceScopes = []storage.ServiceScope{
-		{ServiceID: id.NewServiceID(), Scopes: []string{"read", "write"}, RequirementType: storage.RequirementTypeMandatory},
-		{ServiceID: id.NewServiceID(), Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
-	}
+	previous.Capabilities = catalog.Entries(psID,
+		scope(id.NewServiceID(), storage.RequirementTypeMandatory, "read", "write"),
+		scope(id.NewServiceID(), storage.RequirementTypeOptional, "read"))
 	previous.UpdatedAt = time.Date(2026, 10, 8, 12, 3, 4, 987654321, time.FixedZone("offset", 2*60*60))
 	wantPrevious := previous.Copy()
 	ps := previous.Copy()
-	ps.ServiceScopes[0].Scopes = []string{"write"}
-	ps.ServiceScopes[1].RequirementType = storage.RequirementTypeMandatory
+	ps.Capabilities = ps.Capabilities[1:]
+	ps.Capabilities[0].RequirementType = storage.RequirementTypeMandatory
 	wantNew := ps.Copy()
 	current := stale
 	reads, writes := 0, 0
@@ -599,16 +617,16 @@ func TestUpdateAuditReadsRepositoryInsteadOfStaleTTLAndPreservesSnapshots(t *tes
 			reads++
 			return current, nil
 		},
-		updateFunc: func(context.Context, *storage.PermissionSet) error {
+		updateFunc: func(context.Context, *storage.PermissionSet, []storage.AgentReference) error {
 			writes++
-			previous.ServiceScopes[0].Scopes[0] = "overwritten"
-			previous.ServiceScopes[1].RequirementType = storage.RequirementTypeOptional
+			previous.Capabilities[0].RequirementType = storage.RequirementTypeOptional
+			previous.Capabilities[1].CapabilityID = id.NewCapabilityID()
 			previous.UpdatedAt = time.Now()
 			return nil
 		},
 	}
 	capture := &permissionSetAuditCapture{}
-	svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.New(capture))
+	svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.New(capture)).WithCapabilities(catalog, &stubAgentReferences{})
 	defer svc.Close()
 	ctx := context.WithValue(context.Background(), permissionSetAuditContextKey{}, "operation-context")
 	_, err := svc.Get(ctx, ps.ID)
@@ -620,15 +638,18 @@ func TestUpdateAuditReadsRepositoryInsteadOfStaleTTLAndPreservesSnapshots(t *tes
 	require.Len(t, capture.records, 1)
 	assert.Equal(t, "permission set updated", capture.records[0].Message)
 	assert.Equal(t, "operation-context", capture.contexts[0].Value(permissionSetAuditContextKey{}))
-	ps.ServiceScopes[0].Scopes[0] = "mutated"
-	ps.ServiceScopes[1].ServiceID = id.NewServiceID()
+	ps.Capabilities[0].RequirementType = storage.RequirementTypeOptional
+	ps.Capabilities[0].CapabilityID = id.NewCapabilityID()
 	fields := permissionSetAuditFields(t, capture.records[0])
-	require.Len(t, fields, 5)
+	require.Len(t, fields, 6)
 	assert.Equal(t, "permissionset.permission_set.updated", fields["event"])
+	assert.Equal(t, id.NewPrincipal(security.AnonymousActor), fields["operator_principal"])
 	assert.Equal(t, ps.ID, fields["permission_set_id"])
-	assert.Equal(t, wantNew.ServiceScopes, fields["service_scopes"])
-	assert.Equal(t, wantPrevious.ServiceScopes, fields["previous_observed_service_scopes"])
+	assert.Equal(t, wantNew.Capabilities, fields["capabilities"])
+	assert.Equal(t, wantPrevious.Capabilities, fields["previous_observed_capabilities"])
 	assert.Equal(t, wantPrevious.UpdatedAt.UTC().Format(time.RFC3339Nano), fields["previous_observed_updated_at"])
+	assert.NotContains(t, fields, "service_scopes")
+	assert.NotContains(t, fields, "previous_observed_service_scopes")
 	svc.mu.RLock()
 	_, cached := svc.cache[ps.ID]
 	svc.mu.RUnlock()
@@ -636,17 +657,19 @@ func TestUpdateAuditReadsRepositoryInsteadOfStaleTTLAndPreservesSnapshots(t *tes
 }
 
 func TestUpdateAuditsSuccessfulUnchangedDefinition(t *testing.T) {
+	catalog := capabilitytest.New()
+	psID := id.NewPermissionSetID()
 	ps := &storage.PermissionSet{
-		ID: id.NewPermissionSetID(), Name: "Definition", Description: "Definition",
-		ServiceScopes: []storage.ServiceScope{{ServiceID: id.NewServiceID(), Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}},
+		ID: psID, Name: "Definition", Description: "Definition",
+		Capabilities: catalog.Entries(psID, scope(id.NewServiceID(), storage.RequirementTypeOptional, "read")),
 	}
 	writes := 0
 	repo := &mockPermissionSetRepository{
 		getFunc:    func(context.Context, id.PermissionSetID) (*storage.PermissionSet, error) { return ps.Copy(), nil },
-		updateFunc: func(context.Context, *storage.PermissionSet) error { writes++; return nil },
+		updateFunc: func(context.Context, *storage.PermissionSet, []storage.AgentReference) error { writes++; return nil },
 	}
 	capture := &permissionSetAuditCapture{}
-	svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.New(capture))
+	svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.New(capture)).WithCapabilities(catalog, &stubAgentReferences{})
 	defer svc.Close()
 	require.NoError(t, svc.Update(context.Background(), ps))
 	assert.Equal(t, 1, writes)
@@ -669,9 +692,11 @@ func TestFailedPermissionSetMutationsEmitNoSuccessfulAudit(t *testing.T) {
 		{name: "delete persistence", operation: "delete", persistenceErr: cause},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			catalog := capabilitytest.New()
+			psID := id.NewPermissionSetID()
 			ps := &storage.PermissionSet{
-				ID: id.NewPermissionSetID(), Name: "Definition", Description: "Definition",
-				ServiceScopes: []storage.ServiceScope{{ServiceID: id.NewServiceID(), Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}},
+				ID: psID, Name: "Definition", Description: "Definition",
+				Capabilities: catalog.Entries(psID, scope(id.NewServiceID(), storage.RequirementTypeOptional, "read")),
 			}
 			writes := 0
 			repo := &mockPermissionSetRepository{
@@ -679,11 +704,14 @@ func TestFailedPermissionSetMutationsEmitNoSuccessfulAudit(t *testing.T) {
 					return ps.Copy(), tc.lookupErr
 				},
 				createFunc: func(context.Context, *storage.PermissionSet) error { writes++; return tc.persistenceErr },
-				updateFunc: func(context.Context, *storage.PermissionSet) error { writes++; return tc.persistenceErr },
+				updateFunc: func(context.Context, *storage.PermissionSet, []storage.AgentReference) error {
+					writes++
+					return tc.persistenceErr
+				},
 				deleteFunc: func(context.Context, id.PermissionSetID) (bool, error) { writes++; return false, tc.persistenceErr },
 			}
 			capture := &permissionSetAuditCapture{}
-			svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.New(capture))
+			svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.New(capture)).WithCapabilities(catalog, &stubAgentReferences{})
 			defer svc.Close()
 			svc.mu.Lock()
 			svc.cache[ps.ID] = psCacheEntry{ps: ps.Copy(), expiresAt: time.Now().Add(time.Hour)}
@@ -726,13 +754,304 @@ func TestDeleteAuditCarriesContextAndOperatorPrincipal(t *testing.T) {
 	capture := &permissionSetAuditCapture{}
 	svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.New(capture))
 	defer svc.Close()
-	ctx := context.WithValue(context.Background(), permissionSetAuditContextKey{}, "operation-context")
+	ctx := principal.WithPrincipal(context.WithValue(context.Background(), permissionSetAuditContextKey{}, "operation-context"), id.NewPrincipal("operator@example.com"))
 	require.NoError(t, svc.Delete(ctx, psID))
 	require.NoError(t, svc.Delete(ctx, psID))
 	require.Len(t, capture.records, 1)
 	assert.Equal(t, "operation-context", capture.contexts[0].Value(permissionSetAuditContextKey{}))
 	fields := permissionSetAuditFields(t, capture.records[0])
-	require.Len(t, fields, 2)
+	require.Len(t, fields, 3)
 	assert.Equal(t, "permissionset.permission_set.deleted", fields["event"])
+	assert.Equal(t, id.NewPrincipal("operator@example.com"), fields["operator_principal"])
 	assert.Equal(t, psID, fields["permission_set_id"])
+}
+
+func requireStorageErrorKind(t *testing.T, err error, kind storage.ErrorKind) {
+	t.Helper()
+	var storageErr *storage.StorageError
+	require.ErrorAs(t, err, &storageErr)
+	assert.Equal(t, kind, storageErr.Kind)
+}
+
+func TestCreateAndUpdateRejectUnknownCapability(t *testing.T) {
+	catalog := capabilitytest.New()
+	psID := id.NewPermissionSetID()
+	known := catalog.Entries(psID, scope(id.NewServiceID(), storage.RequirementTypeMandatory, "read"))
+	unknown := storage.CapabilityEntry{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeOptional}
+	ps := &storage.PermissionSet{ID: psID, Name: "Set", Description: "Set", Capabilities: append(known, unknown)}
+	writes := 0
+	repo := &mockPermissionSetRepository{
+		getFunc:    func(context.Context, id.PermissionSetID) (*storage.PermissionSet, error) { return ps.Copy(), nil },
+		createFunc: func(context.Context, *storage.PermissionSet) error { writes++; return nil },
+		updateFunc: func(context.Context, *storage.PermissionSet, []storage.AgentReference) error { writes++; return nil },
+	}
+	capture := &permissionSetAuditCapture{}
+	svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.New(capture)).WithCapabilities(catalog, &stubAgentReferences{})
+	defer svc.Close()
+
+	err := svc.Create(context.Background(), ps)
+	requireStorageErrorKind(t, err, storage.ErrorKindValidation)
+	assert.Contains(t, err.Error(), unknown.CapabilityID.String())
+	err = svc.Update(context.Background(), ps)
+	requireStorageErrorKind(t, err, storage.ErrorKindValidation)
+	assert.Contains(t, err.Error(), unknown.CapabilityID.String())
+	assert.Zero(t, writes)
+	assert.Empty(t, capture.records)
+}
+
+func TestCreateAndUpdateRequireCapabilityResolver(t *testing.T) {
+	ps := &storage.PermissionSet{ID: id.NewPermissionSetID(), Name: "Set", Description: "Set", Capabilities: unresolvedEntries()}
+	writes := 0
+	repo := &mockPermissionSetRepository{
+		getFunc:    func(context.Context, id.PermissionSetID) (*storage.PermissionSet, error) { return ps.Copy(), nil },
+		createFunc: func(context.Context, *storage.PermissionSet) error { writes++; return nil },
+		updateFunc: func(context.Context, *storage.PermissionSet, []storage.AgentReference) error { writes++; return nil },
+	}
+	svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.Default())
+	defer svc.Close()
+	requireStorageErrorKind(t, svc.Create(context.Background(), ps), storage.ErrorKindValidation)
+	requireStorageErrorKind(t, svc.Update(context.Background(), ps), storage.ErrorKindValidation)
+	assert.Zero(t, writes)
+}
+
+// fr021Fixture is a set with capabilities on services A and B, plus another set covering C.
+type fr021Fixture struct {
+	catalog          *capabilitytest.Catalog
+	set, other       *storage.PermissionSet
+	serviceA         id.ServiceID
+	serviceB         id.ServiceID
+	serviceC         id.ServiceID
+	capA, capB, capC id.CapabilityID
+}
+
+func newFR021Fixture() fr021Fixture {
+	f := fr021Fixture{catalog: capabilitytest.New(), serviceA: id.NewServiceID(), serviceB: id.NewServiceID(), serviceC: id.NewServiceID()}
+	f.set = f.catalog.Set(id.NewPermissionSetID(), "Set",
+		scope(f.serviceA, storage.RequirementTypeOptional, "a"),
+		scope(f.serviceB, storage.RequirementTypeOptional, "b"))
+	f.other = f.catalog.Set(id.NewPermissionSetID(), "Other", scope(f.serviceC, storage.RequirementTypeOptional, "c"))
+	f.capA = f.catalog.ID(f.set.ID, f.serviceA)
+	f.capB = f.catalog.ID(f.set.ID, f.serviceB)
+	f.capC = f.catalog.ID(f.other.ID, f.serviceC)
+	return f
+}
+
+func (f fr021Fixture) without(capabilityID id.CapabilityID) *storage.PermissionSet {
+	updated := f.set.Copy()
+	updated.Capabilities = slices.DeleteFunc(updated.Capabilities, func(entry storage.CapabilityEntry) bool { return entry.CapabilityID == capabilityID })
+	return updated
+}
+
+func (f fr021Fixture) withMandatory(capabilityID id.CapabilityID) *storage.PermissionSet {
+	updated := f.set.Copy()
+	for i := range updated.Capabilities {
+		if updated.Capabilities[i].CapabilityID == capabilityID {
+			updated.Capabilities[i].RequirementType = storage.RequirementTypeMandatory
+		}
+	}
+	return updated
+}
+
+func (f fr021Fixture) repo(writes *int, gotExpected *[]storage.AgentReference) *mockPermissionSetRepository {
+	sets := map[id.PermissionSetID]*storage.PermissionSet{f.set.ID: f.set, f.other.ID: f.other}
+	return &mockPermissionSetRepository{
+		getFunc: func(_ context.Context, psID id.PermissionSetID) (*storage.PermissionSet, error) {
+			if set, ok := sets[psID]; ok {
+				return set.Copy(), nil
+			}
+			return nil, ports.ErrNotFound
+		},
+		getByIDsFunc: func(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+			var result []*storage.PermissionSet
+			for _, psID := range ids {
+				if set, ok := sets[psID]; ok {
+					result = append(result, set.Copy())
+				}
+			}
+			return result, nil
+		},
+		updateFunc: func(_ context.Context, _ *storage.PermissionSet, expected []storage.AgentReference) error {
+			*writes++
+			*gotExpected = expected
+			return nil
+		},
+	}
+}
+
+func agentDeclaring(entries ...storage.AgentPermissionSetEntry) *storage.Agent {
+	return &storage.Agent{ID: id.NewAgentID(), DisplayName: "Agent", PermissionSets: entries, UpdatedAt: time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)}
+}
+
+func requires(agent *storage.Agent, services ...id.ServiceID) *storage.Agent {
+	for _, serviceID := range services {
+		agent.ServiceRequirements = append(agent.ServiceRequirements, storage.ServiceRequirement{ServiceID: serviceID, RequirementType: storage.RequirementTypeMandatory})
+	}
+	return agent
+}
+
+func TestUpdateRejectsChangesThatInvalidateDeclaringAgents(t *testing.T) {
+	f := newFR021Fixture()
+	for _, tc := range []struct {
+		name    string
+		agent   *storage.Agent
+		updated *storage.PermissionSet
+		reason  string
+	}{
+		{
+			name:   "drops an agent-listed capability",
+			reason: "which the update removes",
+			agent: agentDeclaring(storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional,
+				Capabilities: []storage.CapabilityEntry{{CapabilityID: f.capA, RequirementType: storage.RequirementTypeOptional}}}),
+			updated: f.without(f.capA),
+		},
+		{
+			name:   "makes mandatory an agent-optional capability",
+			reason: "which the update makes mandatory",
+			agent: agentDeclaring(storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional,
+				Capabilities: []storage.CapabilityEntry{{CapabilityID: f.capA, RequirementType: storage.RequirementTypeOptional}}}),
+			updated: f.withMandatory(f.capA),
+		},
+		{
+			name:   "leaves a service requirement uncovered",
+			reason: "service requirements no capability covers: [" + f.serviceB.String() + "]",
+			agent: requires(agentDeclaring(
+				storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional},
+				storage.AgentPermissionSetEntry{PermissionSetID: f.other.ID, RequirementType: storage.RequirementTypeOptional},
+			), f.serviceB, f.serviceC),
+			updated: f.without(f.capB),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writes := 0
+			var expected []storage.AgentReference
+			capture := &permissionSetAuditCapture{}
+			svc := NewPermissionSetService(f.repo(&writes, &expected), &stubGrantRepository{}, slog.New(capture)).
+				WithCapabilities(f.catalog, &stubAgentReferences{agents: []*storage.Agent{tc.agent}})
+			defer svc.Close()
+			svc.mu.Lock()
+			svc.cache[f.set.ID] = psCacheEntry{ps: f.set.Copy(), expiresAt: time.Now().Add(time.Hour)}
+			svc.mu.Unlock()
+
+			err := svc.Update(context.Background(), tc.updated)
+			requireStorageErrorKind(t, err, storage.ErrorKindConflict)
+			assert.Contains(t, err.Error(), tc.agent.ID.String())
+			assert.Contains(t, err.Error(), tc.reason)
+			assert.Zero(t, writes, "the repository must not be updated")
+			assert.Empty(t, capture.records)
+			svc.mu.RLock()
+			_, cached := svc.cache[f.set.ID]
+			svc.mu.RUnlock()
+			assert.True(t, cached, "a rejected update must keep the cache entry")
+		})
+	}
+}
+
+func TestUpdateAllowsChangesThatKeepDeclaringAgentsValid(t *testing.T) {
+	f := newFR021Fixture()
+	for _, tc := range []struct {
+		name    string
+		agent   *storage.Agent
+		updated *storage.PermissionSet
+	}{
+		{
+			name: "drops a capability the agent does not list",
+			agent: agentDeclaring(storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional,
+				Capabilities: []storage.CapabilityEntry{{CapabilityID: f.capA, RequirementType: storage.RequirementTypeOptional}}}),
+			updated: f.without(f.capB),
+		},
+		{
+			name: "makes mandatory a capability the agent already marks mandatory",
+			agent: agentDeclaring(storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional,
+				Capabilities: []storage.CapabilityEntry{{CapabilityID: f.capA, RequirementType: storage.RequirementTypeMandatory}}}),
+			updated: f.withMandatory(f.capA),
+		},
+		{
+			name:    "drops a capability whose service another capability still covers",
+			agent:   requires(agentDeclaring(storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional}), f.serviceA),
+			updated: f.without(f.capB),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writes := 0
+			var expected []storage.AgentReference
+			svc := NewPermissionSetService(f.repo(&writes, &expected), &stubGrantRepository{}, slog.Default()).
+				WithCapabilities(f.catalog, &stubAgentReferences{agents: []*storage.Agent{tc.agent}})
+			defer svc.Close()
+			require.NoError(t, svc.Update(context.Background(), tc.updated))
+			assert.Equal(t, 1, writes)
+		})
+	}
+}
+
+// grantHoldingRepository reports that grants reference every permission set.
+type grantHoldingRepository struct {
+	stubGrantRepository
+	calls int
+}
+
+func (r *grantHoldingRepository) CountGrantsReferencingPermissionSet(context.Context, id.PermissionSetID) (int, error) {
+	r.calls++
+	return 3, nil
+}
+
+func TestUpdateAllowsDroppingCapabilityOnlyGrantsReference(t *testing.T) {
+	f := newFR021Fixture()
+	writes := 0
+	var expected []storage.AgentReference
+	grants := &grantHoldingRepository{}
+	svc := NewPermissionSetService(f.repo(&writes, &expected), grants, slog.Default()).WithCapabilities(f.catalog, &stubAgentReferences{})
+	defer svc.Close()
+	require.NoError(t, svc.Update(context.Background(), f.without(f.capB)))
+	assert.Equal(t, 1, writes)
+	assert.Zero(t, grants.calls, "grant references do not block a permission-set update")
+}
+
+func TestUpdatePassesDeclaringAgentReferencesToRepository(t *testing.T) {
+	f := newFR021Fixture()
+	first := agentDeclaring(storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional})
+	second := requires(agentDeclaring(storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeMandatory,
+		Capabilities: []storage.CapabilityEntry{{CapabilityID: f.capB, RequirementType: storage.RequirementTypeMandatory}}}), f.serviceB)
+	second.UpdatedAt = time.Date(2026, 12, 1, 9, 30, 0, 123, time.UTC)
+	writes := 0
+	var expected []storage.AgentReference
+	svc := NewPermissionSetService(f.repo(&writes, &expected), &stubGrantRepository{}, slog.Default()).
+		WithCapabilities(f.catalog, &stubAgentReferences{agents: []*storage.Agent{first, second}})
+	defer svc.Close()
+	require.NoError(t, svc.Update(context.Background(), f.withMandatory(f.capB)))
+	assert.Equal(t, 1, writes)
+	assert.Equal(t, []storage.AgentReference{
+		{AgentID: first.ID, UpdatedAt: first.UpdatedAt},
+		{AgentID: second.ID, UpdatedAt: second.UpdatedAt},
+	}, expected)
+}
+
+func TestUpdatePropagatesConcurrentAgentChangeConflict(t *testing.T) {
+	f := newFR021Fixture()
+	writes := 0
+	var expected []storage.AgentReference
+	repo := f.repo(&writes, &expected)
+	conflict := storage.NewStorageError("UpdatePermissionSet", storage.ErrorKindConflict, nil, "declaring agents changed")
+	repo.updateFunc = func(context.Context, *storage.PermissionSet, []storage.AgentReference) error {
+		writes++
+		return conflict
+	}
+	capture := &permissionSetAuditCapture{}
+	svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.New(capture)).WithCapabilities(f.catalog, &stubAgentReferences{})
+	defer svc.Close()
+	err := svc.Update(context.Background(), f.without(f.capB))
+	requireStorageErrorKind(t, err, storage.ErrorKindConflict)
+	assert.Equal(t, 1, writes)
+	assert.Empty(t, capture.records)
+}
+
+func TestUpdateFailsWhenDeclaringAgentsCannotBeListed(t *testing.T) {
+	f := newFR021Fixture()
+	cause := errors.New("agent lookup failed")
+	writes := 0
+	var expected []storage.AgentReference
+	svc := NewPermissionSetService(f.repo(&writes, &expected), &stubGrantRepository{}, slog.Default()).
+		WithCapabilities(f.catalog, &stubAgentReferences{err: cause})
+	defer svc.Close()
+	require.ErrorIs(t, svc.Update(context.Background(), f.without(f.capB)), cause)
+	assert.Zero(t, writes)
 }
