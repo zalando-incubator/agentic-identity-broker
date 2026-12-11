@@ -30,10 +30,10 @@ UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAut
 
 No signature change. Contract text added to each interface:
 
-> Every returned session carries `ClientIdentitySuperseded` and `ServiceClientIdentityEpoch`, computed
-> in the same read from the service's client identity and change history
-> (`storage.ClientIdentitySuperseded`). Usability filters and counts treat a superseded or
-> persisted-invalidated session as unusable. A session read never locks a service or history row.
+> Every returned session carries `ClientIdentitySuperseded`, computed in the same read from the
+> service's client identity and change history (`storage.ClientIdentitySuperseded`). Usability
+> filters and counts treat a superseded or persisted-invalidated session as unusable. A session
+> read never locks a service or history row.
 
 `WithLockedSession` contract text:
 
@@ -77,12 +77,13 @@ func (s *ThirdpartyOAuth2ProviderService) GetWithoutSecret(
 
 | Member | Change |
 |---|---|
-| `initiateOAuth2Flow` | Seal `UpstreamClientID` for every service kind. |
-| `selectCredentials` | Compare the established identity for every kind at code exchange and refresh. Keep the `041-oauth2-client-secret-file-overrides` legacy rule for a missing identity (including an in-flight rolling-upgrade callback whose state token was minted by a previous release without `UpstreamClientID`, which creates a legacy session invalidated on the next client-ID change). |
-| `HandleCallback` / `createSession` | Record `ClientIdentityEpoch` from the entity used for the code exchange. A reconnect clears `ClientIDInvalidatedAt` with the new callback generation. |
-| `GetValidAccessTokenForService(ctx, principal, service *model.ThirdpartyOAuth2ProviderEntity) (*storage.UserSession, string, error)` | **New**. Applies [session-invalidation.md](session-invalidation.md) §2 before decryption, including the flight-recipient `ClientIDInvalidated()` check and the stale-flight epoch re-read. |
-| `GetValidAccessToken(ctx, principal, serviceID)` | Reads the service via `providerService.GetWithoutSecret(ctx, serviceID)` (secret acquisition stays in the refresh path via `GetForTokenAcquisition`) and delegates to `GetValidAccessTokenForService`. Kept for `GetSessionWithValidToken` and `ServiceSessionSnapshot`, so an undecryptable stored client secret does not turn valid-token, missing, or invalidated session checks into `unverifiable_transient`. Token exchange no longer calls it. |
-| `refreshLockedSession` | Returns early for an invalidated session: `nil` error for background and sweep triggers, `client_id_invalidated` otherwise. On `identity_mismatch` or `identity_missing` from refresh, persists `ClientIDInvalidatedAt` only when the comparison used a provider read taken after the session lock or the locked row's callback generation matches the refresh start, keeps the `session.oauth2.credential_source_failed` (`operation=refresh`) log, and returns a `DetailClientIDInvalidated` error (joining `ErrClientIDInvalidated`, `ErrReauthenticationRequired`, and `ErrRefreshNotAvailable`) so forced refresh returns `409 refresh_unavailable` and background/sweep failure counters record `failure_detail="client_id_invalidated"`. |
+| `initiateOAuth2Flow` | Seal a fixed-size SHA-256 digest of the initiating client ID (`UpstreamClientIDHash`) in the state token for every service kind so long public/DCR client IDs never exceed the 6,000-byte state cap. |
+| `selectCredentials` | Compare the established identity for every kind at code exchange (comparing the sealed SHA-256 digest against the digest of the callback client ID, with backward-compatible support for legacy `UpstreamClientID` state claims during a rolling upgrade) and at refresh. Keep the `041-oauth2-client-secret-file-overrides` legacy rule for a missing identity (including an in-flight rolling-upgrade callback whose state token was minted by a previous release without a sealed client-ID digest or legacy `UpstreamClientID`, which creates a legacy session invalidated on the next client-ID change). |
+| `HandleCallback` / `createSession` | Record the full Established Client ID (`UpstreamClientID`) and `ClientIdentityEpoch` from the entity used for the code exchange. A reconnect clears `ClientIDInvalidatedAt` with the new callback generation. |
+| `GetValidAccessTokenForService(ctx, principal, service *model.ThirdpartyOAuth2ProviderEntity) (*storage.UserSession, string, error)` | **New**. Applies [session-invalidation.md](session-invalidation.md) §2 before decryption, including the flight-recipient `ClientIDInvalidated()` check. |
+| `GetValidAccessToken(ctx, principal, serviceID)` | Reads the session first (returning `session_missing` when the principal has no session even if the service entity cannot be read, preserving existing order), then reads the service via `providerService.GetWithoutSecret(ctx, serviceID)` (secret acquisition stays in the refresh path via `GetForTokenAcquisition`) and evaluates steps 2–5 of [session-invalidation.md](session-invalidation.md) §2. Kept for `GetSessionWithValidToken` and `ServiceSessionSnapshot`, so an undecryptable stored client secret does not turn valid-token, missing, or invalidated session checks into `unverifiable_transient`, while a filesystem `ReadClientID` failure maps to `UsabilityUnverifiableTransient` in `ServiceSessionSnapshot`. Token exchange no longer calls it. |
+| `refreshLockedSession` | Returns early at step 2 for an invalidated session: `nil` error for background and sweep triggers, `client_id_invalidated` otherwise. For a `filesystem` service, runs steps 3 and 4 (`ReadClientID` and comparison) before the `CanRefresh` check and before `ReadPair` so a changed client-ID file is detected and persisted even when no refresh token is stored or the secret file is missing. On `identity_mismatch` or `identity_missing` from a `filesystem` refresh, sets `ClientIDInvalidatedAt` inside the locked callback returning `(true, nil)` (so `WithLockedSession` commits the write) only when the comparison used a provider read taken after the session lock or the locked row's callback generation matches the refresh start, keeps the `session.oauth2.credential_source_failed` (`operation=refresh`) log, and returns a `DetailClientIDInvalidated` error (joining `ErrClientIDInvalidated`, `ErrReauthenticationRequired`, and `ErrRefreshNotAvailable`) after commit so forced refresh returns `409 refresh_unavailable` and background/sweep failure counters record `failure_detail="client_id_invalidated"`. Legacy missing-identity refusals on previously transitioned `stored` services stay non-persistent. |
+
 | `checkUnrefreshableSweepCandidate` | Skips an invalidated session. |
 | `ForceRefreshSession` | Returns `ErrClientIDInvalidated` joined with `ErrRefreshNotAvailable` (and `ErrReauthenticationRequired`) for an invalidated session (no provider request), so `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable`. |
 | `usabilityFromError` | Maps `DetailClientIDInvalidated` to `UsabilityUnusableDefinitive` so `ServiceSessionSnapshot` treats invalidated sessions as definitively unusable in authorization, impersonation, and consent detail. |
@@ -117,8 +118,8 @@ func ClientIdentitySuperseded(established *id.ClientID, sessionEpoch int64,
 ```
 
 `changes` holds the service's history rows after `sessionEpoch`, so the service epoch is not an
-input. The read that fills `ClientIdentitySuperseded` also fills `UserSession.ServiceClientIdentityEpoch`.
-The PostgreSQL adapter projects it into SQL ([data-model §3](../data-model.md#3-derived-rule-clientidentitysuperseded)), and domain unit tests use focused port fakes.
+input. The PostgreSQL adapter projects it into SQL ([data-model §3](../data-model.md#3-derived-rule-clientidentitysuperseded)), and domain unit tests use focused port fakes.
+
 A parity test checks the Go function and the SQL expression against one table.
 
 ## 6. `tokenexchange`

@@ -50,9 +50,8 @@ status changes never affect the result (FR-004).
 | `ClientIdentityEpoch` | `int64` | `client_identity_epoch BIGINT NULL` | **New**. The service epoch of the entity that the callback used for the code exchange. Written with every new callback generation. `NULL` on legacy rows reads as 0. |
 | `ClientIDInvalidatedAt` | `*time.Time` | `client_id_invalidated_at TIMESTAMPTZ NULL` | **New**. Persisted by detection at use (file client ID differs or is absent). Cleared only by a new callback generation. |
 | `ClientIdentitySuperseded` | `bool` | — (computed on read) | **New, read-only**. Result of the derived rule (§3) when the repository read the row. Never persisted. |
-| `ServiceClientIdentityEpoch` | `int64` | — (computed on read) | **New, read-only**. The service epoch (`svc.client_identity_epoch`) that the same read saw. Used to detect a stale refresh-flight result. |
 
-All four new fields carry `json:"-"`, as `UpstreamClientID` does, so no JSON encoding of a
+All three new fields carry `json:"-"`, as `UpstreamClientID` does, so no JSON encoding of a
 `UserSession` exposes them (SR-003).
 
 ### Methods
@@ -79,8 +78,7 @@ func ClientIdentitySuperseded(established *id.ClientID, sessionEpoch int64,
 
 `ServiceClientIdentity` carries the service's `CredentialSource` and stored `ClientID`. The service
 epoch is not an input: `changes` already holds every history row after the session's epoch. The
-repository fills `UserSession.ServiceClientIdentityEpoch` from the same read. The function returns
-`true` when either rule holds:
+function returns `true` when either rule holds:
 
 | Rule | Condition |
 |---|---|
@@ -156,13 +154,13 @@ because the history is append-only and the new generation gets the current epoch
 
 ### Invariants
 
-1. A new session established from a state token minted by this release has a non-empty `UpstreamClientID` and the callback entity's epoch (FR-001). During a rolling upgrade, a callback whose state token was minted by a previous release without `UpstreamClientID` creates a legacy session with nil `UpstreamClientID`, which the next client-ID change invalidates.
+1. A new session established from a state token minted by this release (carrying a sealed SHA-256 client-ID digest) has a non-empty full `UpstreamClientID` and the callback entity's epoch (FR-001). During a rolling upgrade, a callback whose state token was minted by a previous release without a sealed client-ID digest or legacy `UpstreamClientID` creates a legacy session with nil `UpstreamClientID`, which the next client-ID change invalidates.
 2. `WithLockedSession` persists `ClientIDInvalidatedAt` and `ClientIdentityEpoch`. When the callback
    generation does not change, a stored non-null `ClientIDInvalidatedAt` is kept, and the epoch is
    not changed.
 3. A new callback generation writes the new `UpstreamClientID`, the new epoch,
    `ClientIDInvalidatedAt = nil`, and `RefreshRejectedAt = nil` together.
-4. Every repository read fills `ClientIdentitySuperseded` and `ServiceClientIdentityEpoch`.
+4. Every repository read fills `ClientIdentitySuperseded`.
 5. No locked session read or refresh locks a service or history row. PostgreSQL uses
    `FOR UPDATE OF user_sessions` for the locked read; session inserts keep their existing
    `FOR SHARE OF service` lock to serialize issuer and audience checks with provider updates.
@@ -255,10 +253,11 @@ WHERE svc.id = s.service_id
   AND s.client_id_invalidated_at IS NULL;
 ```
 
-Runs after `058` releases its exclusive locks so live traffic is never queued behind the scan. It
-marks only pre-existing mismatched sessions on stored services so deployment-time invalidation is
-durable even if the client ID later changes to that value (FR-010). No client ID is inferred
-(DB-002). Re-running UP is idempotent.
+Runs after `058` releases its exclusive locks so only refreshes and reconnects of the rows it marks
+can wait for the scan. It marks only pre-existing mismatched sessions on stored services so
+deployment-time invalidation is durable even if the client ID later changes to that value (FR-010).
+No client ID is inferred (DB-002). Re-running UP is idempotent.
+
 
 **DOWN**
 
@@ -275,7 +274,8 @@ SELECT 1;
 |---|---|
 | `providerColumns`, provider record and scan | Read `client_identity_epoch`. `Update` never writes it. |
 | Provider `UpdateWithClientIdentityChange` | The existing `Update` transaction plus `client_identity_epoch = client_identity_epoch + 1` in the same `UPDATE` and one history `INSERT` with the returned epoch, before commit. Shares one private implementation with `Update`. Sets `entity.ClientIdentityEpoch`. |
-| `userSessionColumns`, record, `recordToSession` | Add `client_identity_epoch`, `client_id_invalidated_at`, and the two computed values. |
+| `userSessionColumns`, record, `recordToSession` | Add `client_identity_epoch`, `client_id_invalidated_at`, and the computed `ClientIdentitySuperseded`. |
+
 | Insert, upsert, `CreateIfAbsent` | Write the session's epoch and `client_id_invalidated_at` (`NULL` for a new connection). |
 | `WithLockedSession` | `FOR UPDATE OF user_sessions`. Writes the two persisted columns under invariant 2. |
 | `usableSessionPredicate`, `listExpiringSessions*Query`, `countSessionsByExpiryQuery` (`refresh_usable`), summary projection | Add `client_id_invalidated_at IS NULL AND NOT (<superseded expression>)`. |

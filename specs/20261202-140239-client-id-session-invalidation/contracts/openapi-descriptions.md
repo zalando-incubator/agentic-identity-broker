@@ -2,17 +2,38 @@
 
 **Feature**: [../spec.md](../spec.md) | **Status**: Draft, needs maintainer confirmation (Principles IV, X)
 
-No schema, status code, parameter, or response shape changes. Only descriptions and the patch
-versions change. Patch versions apply rather than major bumps: unlike End-User 2.0.0
-(`ARCHITECTURE.md` §5, "End-User API 2.0.0", which changed human-category local impersonation and replaced `403
-access_denied` while leaving third-party token exchange on its established contract), third-party
-token exchange already returns `400 invalid_grant` with the service-specific recovery `error_uri`
-and `scope` for unusable sessions (`adrs/046-observed-refresh-token-rejection.md`), so adding
-client-ID invalidation as another cause stays within the documented recovery purpose
-(`ARCHITECTURE.md` §5, "API versioning" and "End-User API 2.1.0"). Admin `PUT /api/services/{service-id}` keeps its existing request,
-response, and conflict contract while documenting its operational effect on third-party sessions.
+No schema, parameter, or response shape changes.
 
-## 1. End-User API (`api/enduser/openapi.yaml`, 2.3.0 → 2.3.1)
+- **End-User API (`2.3.0 → 3.0.0`, breaking major bump)**: Following the End-User 2.0.0 precedent
+  (`ARCHITECTURE.md` §5, "End-User API 2.0.0") and Constitution Principle X, this feature changes
+  two released behaviors on existing routes:
+  1. `POST /oauth2/token` (third-party token exchange) for a session with an unexpired, unrejected
+     access token now returns `400 invalid_grant` with the service-specific recovery `error_uri` and
+     `scope` after an Admin client-ID change instead of releasing the stored access token.
+  2. `POST /api/third-party/{serviceId}/session/refresh` for a filesystem session whose client-ID
+     file changed now returns `409 refresh_unavailable` (and persists client-ID invalidation)
+     instead of `500 internal_error`.
+  Existing 2.x clients must handle `400 invalid_grant` with `error_uri` on previously valid sessions
+  and `409 refresh_unavailable` on manual refresh after a client-ID change.
+- **Admin API (`4.0.0 → 4.0.1`, patch bump)**: `PUT /api/services/{service-id}` and
+  `POST /api/sessions/sweep` keep their existing request, response, status, and conflict contracts
+  while documenting their operational effect on third-party sessions.
+
+## 1. End-User API (`api/enduser/openapi.yaml`, 2.3.0 → 3.0.0)
+
+Append a version note to `info.description`:
+
+```yaml
+  ### Client-ID Session Invalidation (End-User API 3.0.0)
+
+  Replaces `2.3.0` on existing routes. Changing a service's OAuth client ID invalidates sessions
+  established with another client ID: third-party token exchange returns `400 invalid_grant` with
+  the service-specific recovery `error_uri` even when the stored access token has not expired, and
+  `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable` (including
+  on first detection of a changed filesystem client-ID file, which returned `500 internal_error` in
+  `2.x`). Response shapes do not change.
+```
+
 
 `components.schemas.UserSessionSummary.properties.requires_reauthentication.description`:
 

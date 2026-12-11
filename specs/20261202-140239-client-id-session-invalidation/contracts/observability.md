@@ -19,7 +19,8 @@ No new token-exchange value is added.
 
 | Situation | Record | Key attributes |
 |---|---|---|
-| Admin update changes the effective client ID (epoch and history row) | `service.thirdparty.provider_updated`, `service.thirdparty.cimd_public_service_updated`, `service.thirdparty.cimd_confidential_service_updated`, or the discovery update record, unchanged | `service_id` and the existing attributes. No session count (Clarification 2026-12-02). |
+| Admin update changes the effective client ID (epoch and history row) | `service.thirdparty.provider_updated`, `service.thirdparty.cimd_public_service_updated`, `service.thirdparty.cimd_confidential_service_updated`, or the discovery update record, unchanged | `service_id` and the existing attributes. No session count (FR-015). |
+
 | File client ID differs at release or refresh | `session.oauth2.credential_source_failed` | `service_id`, `operation` (`token_release` or `refresh`), `outcome=failed`, `reason` (`identity_mismatch` or `identity_missing`) |
 | Client-ID file unreadable at release | `session.oauth2.credential_source_failed` | `operation=token_release`, `reason` from the existing closed set |
 | Token exchange for an invalidated session | Existing token-exchange failure record and span status | `detail=credential_identity_changed`, `outcome=reauth_required` |

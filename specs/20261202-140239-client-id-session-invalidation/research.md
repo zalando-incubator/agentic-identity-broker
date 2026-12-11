@@ -14,14 +14,21 @@ services (`internal/domain/oauth2session/credentials.go`). `createSession` copie
 into the session. Refresh never changes it. The PostgreSQL adapter keeps it unchanged unless the callback
 generation changes (`WithLockedSession` in `internal/adapters/storage/postgres/user_session.go`).
 
-**Decision**: Reuse `UpstreamClientID` as the **Established Client ID**. Seal it for every service
-kind (FR-001). Extend the existing initiation-to-exchange and session-to-refresh identity comparison
-in `selectCredentials` to every kind. Keep the `041-oauth2-client-secret-file-overrides` legacy rule: a session with no recorded
-client ID stays usable on a stored service whose `credential_source_transitioned` marker is false
-and whose client ID has not changed since.
+**Decision**: Reuse `UpstreamClientID` as the **Established Client ID** on `UserSession`. In the
+authorization state JWE, seal a fixed-size SHA-256 digest (`UpstreamClientIDHash`) of the
+initiating client ID for every service kind (FR-001) so long static/DCR public client IDs (which
+`migrations/048_widen_thirdparty_client_id` widened to `TEXT` and which today are not sealed) never
+push the compact JWE past `maxProviderStateBytes` (6,000 bytes). At callback, compare the sealed
+digest with the digest of the client ID used for code exchange (keeping backward-compatible support
+for legacy `UpstreamClientID` state claims during a rolling upgrade) and record the full
+Established Client ID on `UserSession.UpstreamClientID`. Extend the session-to-refresh identity
+comparison in `selectCredentials` to every kind. Keep the `041-oauth2-client-secret-file-overrides`
+legacy rule: a session with no recorded client ID stays usable on a stored service whose
+`credential_source_transitioned` marker is false and whose client ID has not changed since.
 
-**Rationale**: The column, the JWE claim, the persistence rule, and the comparison already exist.
-A second identity field would compete with them (Code Style, "Extend, do not duplicate").
+**Rationale**: The session column, the persistence rule, and the comparison already exist, while a
+fixed-size digest in the JWE avoids regressing login for services with multi-kilobyte public client
+IDs.
 
 **Alternatives considered**: A new `established_client_id` column. Rejected: it duplicates
 `upstream_client_id` and needs a backfill that DB-002 forbids.
@@ -43,8 +50,10 @@ bound `client_id_file`.
 | `stored` (shared-secret, public, Google, CIMD, discovered static or DCR) | `client_id` column after the update |
 | `filesystem` | Current `ReadClientID(binding.ClientIDFile)` value, known only at use |
 
-**Rationale**: A `static`↔`cimd` switch already changes the stored `client_id`, so one comparison of
-the stored value covers FR-003 without kind-specific branches.
+**Rationale**: A `static`↔`cimd` switch changes the stored `client_id` whenever the static client ID
+differs from the derived CIMD URL, so one comparison of the stored value covers FR-003 without
+kind-specific branches; if a static client already used the derived CIMD URL, the stored value is
+unchanged and no session is invalidated.
 
 ## 3. Recording an Admin API client-ID change
 
@@ -145,7 +154,11 @@ resolved `*model.ThirdpartyOAuth2ProviderEntity` when it calls `GetValidAccessTo
 
 - Add `GetValidAccessTokenForService(ctx, principal, service)`. Token exchange passes its resolved
   entity, so no second service read occurs; a request uses the service credential source resolved at
-  its start. `GetValidAccessToken(ctx, principal, serviceID)` reads the entity and delegates.
+  its start. `GetValidAccessToken(ctx, principal, serviceID)` reads the session first (preserving
+  `session_missing` when the principal has no session even if the service entity cannot be read),
+  then reads the entity via `GetWithoutSecret` and runs the release steps. `ServiceSessionSnapshot`
+  inherits steps 3 and 4 for filesystem services, mapping a `ReadClientID` failure to
+  `unverifiable_transient`.
 - Release steps, after the session read and before decryption:
   1. A superseded session or a persisted invalidation returns `client_id_invalidated` (evaluated
      before the existing `RefreshRejected` check so `ClientIDInvalidated` takes diagnostic priority).
@@ -154,10 +167,15 @@ resolved `*model.ThirdpartyOAuth2ProviderEntity` when it calls `GetValidAccessTo
      precedence over a missing Established Client ID. A difference, or no Established Client ID,
      persists `client_id_invalidated_at` on that session and returns `client_id_invalidated`.
   3. Otherwise release continues.
-- Refresh: an `identity_mismatch` or `identity_missing` result from `selectCredentials` persists
-  `client_id_invalidated_at` in the same locked callback only when the comparison used a provider
-  read taken after the session lock or when the locked row's callback generation matches the refresh
-  start (preventing a stale pre-lock provider read from invalidating a freshly reconnected session).
+- Refresh: for a `filesystem` service, `refreshLockedSession` runs steps 3 and 4 (`ReadClientID`
+  and comparison) before `CanRefresh` and before `ReadPair` so a changed client-ID file is detected
+  and persisted even when no refresh token is stored or the secret file is missing. On
+  `identity_mismatch` or `identity_missing` from a `filesystem` refresh, the locked callback sets
+  `client_id_invalidated_at` and returns `(true, nil)` (so `WithLockedSession` commits the write)
+  only when the comparison used a provider read taken after the session lock or when the locked
+  row's callback generation matches the refresh start, and `refreshLockedSession` returns
+  `DetailClientIDInvalidated` after commit. Legacy missing-identity refusals on previously
+  transitioned `stored` services remain non-persistent.
 - The persisted write happens in `WithLockedSession` only when the locked row has the same callback
   generation as the compared row. If a newer callback generation committed before the lock, the new
   session stays untouched and the request returns `client_id_invalidated` without retrying.
@@ -195,8 +213,9 @@ The table grows by one row per effective client-ID change. The feature does not 
 
 **Deployment consequence**: Existing stored-service sessions whose Established Client ID already
 differs from the stored client ID have `client_id_invalidated_at` set by migration `059` and stop
-releasing tokens at deployment (today those sessions fail at refresh but still release a valid
-access token). This follows the feature's intent. The ADR and the release notes state it.
+releasing tokens once every pod runs the new release (old pods ignore `client_id_invalidated_at`
+until replaced; today those sessions fail at refresh but still release a valid access token). This
+follows the feature's intent. The ADR and the release notes state it.
 
 **Rolling upgrade**: Migrations `058` and `059` run before pods roll. While old and new pods share
 the database, an Admin client-ID change served by an old pod increments no epoch and writes no
@@ -235,14 +254,14 @@ and its SQL projection `usableSessionPredicate`. `CanRefresh()` gates the backgr
 
 **Decision**:
 
-- `UserSession` gets two read-only fields that repositories fill on every read:
-  `ClientIdentitySuperseded bool` and `ServiceClientIdentityEpoch int64` (the service epoch that the
-  read saw). Neither is persisted on the session row.
+- `UserSession` gets one read-only field that repositories fill on every read:
+  `ClientIdentitySuperseded bool`. It is never persisted on the session row.
 - `RequiresReauthentication()` and `CanRefresh()` treat a superseded or persisted-invalidated session
   as unusable. The package function gains one `clientIDInvalidated` parameter for metadata
   projections.
-- SQL: `userSessionColumns` adds the two computed values. `usableSessionPredicate`, both expiring
-  queries, and the `refresh_usable` expression add
+- SQL: `userSessionColumns` adds the computed `ClientIdentitySuperseded` value. `usableSessionPredicate`
+  (which also backs `ListActiveServiceIDsByPrincipal` for the broker's agent consent screen in
+  US3.4), both expiring queries, and the `refresh_usable` expression add
   `client_id_invalidated_at IS NULL AND NOT (<superseded expression>)`.
 
 **Cost**: Each session read adds a primary-key lookup on the service and a primary-key range probe on
@@ -255,13 +274,12 @@ is acceptable for its scheduled cadence.
 
 - `GetValidAccessTokenForService` evaluates §5 on the session that it reads. That read starts after
   the request starts, so it sees every change committed before the Admin response.
-- A request can join a refresh flight that another request started before a change or before a
-  same-epoch file invalidation. After the flight returns, the recipient checks
-  `ClientIDInvalidated()` on the returned session before it decrypts anything, independent of the
-  epoch comparison (covering a background flight that returned an invalidated locked row with a nil
-  error and unchanged epoch). In addition, when the request's own entity `ClientIdentityEpoch` is
-  greater than the flight session's `ServiceClientIdentityEpoch`, it re-reads the session and
-  re-evaluates before it decrypts anything.
+- A request that starts after an Admin client-ID change commits reads the committed epoch and
+  history on its first session read and rejects at step 2 without joining any refresh flight. A
+  request that already read the session before a same-epoch file invalidation can still join a
+  refresh flight started by another request; after the flight returns, the recipient checks
+  `ClientIDInvalidated()` on the returned session before it decrypts anything (covering a
+  background flight that returned an invalidated locked row with a nil error).
 - A refresh that is in progress when a change commits can store tokens. The derived rule makes the
   session unusable for every later read, so those tokens are never released after the Admin response.
   The refresh's locked callback also checks the superseded value that its locked read computed, so a
@@ -303,21 +321,22 @@ classify a routine rotation as an infrastructure failure on dashboards and alert
 rejects such errors. A cached token stays in use until its `expiresAt`, which `cache.max_ttl` caps.
 
 **Decision**: No ExtProc code change. Add one paragraph to that page that names a service
-client-ID change as a case in which a cached provider token stays in use until the entry's stale
-deadline (`staleUntil`), at most `cache.max_ttl`, ended by the first non-transient recovery error
-with `error_uri`.
+client-ID change as a case in which a cached provider token stays in use until its fresh expiry
+(`expiresAt`, capped by `cache.max_ttl`), ended by the first non-transient `400 invalid_grant`
+recovery error with `error_uri` (which replaces the entry immediately; `staleUntil` applies only
+when the broker returns a transient error such as an unreadable client-ID file).
 
 ## 11. ADR
 
 **Decision**: New ADR `adrs/<UTC creation stamp>-client-id-session-invalidation.md`, accepted in the
 same PR (Principle II). It records:
 
-- client-ID recording for every kind;
+- client-ID recording for every kind (with a fixed-size SHA-256 digest sealed in authorization state);
 - the Client Identity Epoch, the change history, and the derived rules (a)–(b);
 - the check before release and the persisted invalidation from detection at use;
 - the new session detail and its `usabilityFromError` mapping;
-- the deployment consequence (including `058` `NOWAIT` schema migration and `059` UP durable marking), rolling-upgrade operator constraint, and `058` DOWN fold-in (§6);
-- the patch-version rationale for the OpenAPI updates (§12);
+- the deployment consequence (including `058` `NOWAIT` schema migration and `059` UP durable marking, taking full effect once every pod runs the new release), the rolling-upgrade operator constraint and reconnect-through-an-old-pod consequence, and `058` DOWN fold-in (§6);
+- the End-User API 3.0.0 breaking-change rationale and Admin API 4.0.1 patch rationale (§12);
 - the rejected bulk-update design and its reasons (§13).
 
 It supersedes the affected parts of `adrs/041-oauth2-client-secret-file-overrides.md` (without
@@ -329,30 +348,35 @@ the previous binary reports `refresh_rejected` for those sessions). It does not 
 `adrs/044-service-specific-session-recovery-url.md` or
 `adrs/20261106-141214-service-session-recovery-return.md`.
 
-## 12. API descriptions
+## 12. API versions and descriptions
 
-**Decision**: Description-only changes (API-001, API-002). In End-User OpenAPI,
-`UserSessionSummary.requires_reauthentication` names recorded client-ID invalidation (noting
-credential-file detection at next use) and `POST /api/third-party/{serviceId}/session/refresh`
-`409 refresh_unavailable` covers client-ID-invalidated sessions even when a refresh token is stored.
-In Admin OpenAPI, `PUT /api/services/{service-id}` gains the change matrix from
-[contracts/session-invalidation.md](contracts/session-invalidation.md) §1, and
-`POST /api/sessions/sweep` and its `failed` field document that first detection of a changed
-client-ID file on a due filesystem session persists client-ID invalidation and counts as `failed`.
-Both documents take a patch version increase: End-User `2.3.0 → 2.3.1`, Admin `4.0.0 → 4.0.1`.
-Patch versions apply rather than major bumps: unlike End-User 2.0.0 (`ARCHITECTURE.md` §5, "End-User API 2.0.0", which altered human-category
-local impersonation and replaced `403 access_denied` while third-party exchange kept its established
-contract), third-party exchange already returns `400 invalid_grant` with the recovery `error_uri`
-and `scope` for unusable sessions (`adrs/046-observed-refresh-token-rejection.md`), so adding
-client-ID invalidation as a cause stays within the documented recovery purpose
-(`ARCHITECTURE.md` §5, "API versioning" and "End-User API 2.1.0"). Maintainer confirmation of the wording and versions is recorded in
-`plan.md` before publishing both OpenAPI documents (Principles IV, X).
+**Decision**: Response shapes do not change (API-001, API-002).
 
-## 13. Why not a bulk session update at the Admin commit
+- **End-User API (`2.3.0 → 3.0.0`, major bump)**: Following the End-User 2.0.0 precedent
+  (`ARCHITECTURE.md` §5, "End-User API 2.0.0") and Constitution Principle X, two released behaviors
+  change on existing routes: third-party token exchange returns `400 invalid_grant` with the
+  service-specific recovery `error_uri` and `scope` for an unexpired, unrejected session after an
+  Admin client-ID change instead of releasing the stored access token, and
+  `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable` (instead of
+  `500 internal_error`) on first detection of a changed filesystem client-ID file. `info.description`
+  records the 3.0.0 breaking change, `UserSessionSummary.requires_reauthentication` names recorded
+  client-ID invalidation (noting credential-file detection at next use), and
+  `POST /api/third-party/{serviceId}/session/refresh` `409 refresh_unavailable` covers
+  client-ID-invalidated sessions even when a refresh token is stored.
+- **Admin API (`4.0.0 → 4.0.1`, patch bump)**: Existing request, response, status, and conflict
+  contracts are unchanged. `PUT /api/services/{service-id}` gains the change matrix from
+  [contracts/session-invalidation.md](contracts/session-invalidation.md) §1, and
+  `POST /api/sessions/sweep` and its `failed` field document that first detection of a changed
+  client-ID file on a due filesystem session persists client-ID invalidation and counts as `failed`.
 
-The first design ran `UPDATE user_sessions ... WHERE service_id = $1 AND upstream_client_id IS DISTINCT FROM $2`
-in the service-update transaction. Row count is not the problem: a few thousand rows take tens of
-milliseconds. The problem is lock coupling:
+Maintainer confirmation of the wording and versions is recorded in `plan.md` before publishing both
+OpenAPI documents (Principles IV, X).
+
+## 13. Rejected alternative: bulk session update at the Admin commit
+
+A bulk update running `UPDATE user_sessions ... WHERE service_id = $1 AND upstream_client_id IS DISTINCT FROM $2`
+in the service-update transaction was rejected because of lock coupling (row count itself is not
+the problem; a few thousand rows take tens of milliseconds):
 
 | Issue | Evidence |
 |---|---|
@@ -364,14 +388,3 @@ milliseconds. The problem is lock coupling:
 
 The derived design removes every session lock from the Admin path. It moves the cost to session
 reads (§7), and it makes the DOWN migration a planned bulk write (§6).
-
-## 14. Spec points that need no clarification
-
-- "Sessions without a recorded client ID" in US1.4 includes every service kind, because FR-001 is
-  new. The migration does not backfill (DB-002).
-- FR-002 says that the update and the invalidation commit together. The epoch and history row commit
-  with the update, and the invalidation derives from them, so every request that starts after the
-  update response observes it.
-- US2.3 says the session "is not invalidated". The release check writes nothing when the read fails.
-- The "consent screen" in US3.4 is the broker's agent consent screen. It reads
-  `ListActiveServiceIDsByPrincipal`, which §7 covers.

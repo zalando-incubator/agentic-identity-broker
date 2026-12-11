@@ -68,9 +68,8 @@ persisted and derived invalidation into `refresh_token_expires_at`. The storage 
   and the session that was already on B.
 - The update commits while another transaction holds a session row lock, and a locked session read
   does not lock the service row.
-- A session read after the commit reports the session as unusable.
-- A token exchange that joins an in-flight provider refresh after an Admin client-ID change commits
-  returns `client_id_invalidated` with no token released.
+- A session read after the commit reports the session as unusable on its first read without waiting
+  for a concurrent locked transaction.
 
 ## 5. Sessions page (US3.3)
 
