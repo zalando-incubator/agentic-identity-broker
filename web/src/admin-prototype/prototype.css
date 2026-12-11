@@ -1,0 +1,11 @@
+/* Design-system inputs use `border-1.5`, which Tailwind v4 does not generate,
+   so they render without a border. Prototype-only shim until the components are fixed. */
+.border-1\.5 {
+  border-width: 1.5px;
+}
+
+/* Headless UI v2 writes `data-checked=""` on the Switch button, so the design-system
+   `data-[checked=true]` track colour never applies. Prototype-only shim. */
+[role='switch'][aria-checked='true'] {
+  background-color: var(--color-trust-deep);
+}
