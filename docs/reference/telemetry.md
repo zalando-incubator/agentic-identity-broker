@@ -206,6 +206,7 @@ Error status: whether the span can end with status `Error`.
 | [`oauth2session.proactive_refresh.dropped`](#oauth2sessionproactive_refreshdropped) | Int64Counter | `{refresh}` | `oauth2session` | Background session refreshes dropped because the pool is full |
 | [`oauth2session.proactive_refresh.failed`](#oauth2sessionproactive_refreshfailed) | Int64Counter | `{refresh}` | `oauth2session` | Admitted background session refreshes that failed |
 | [`oauth2session.proactive_refresh.triggered`](#oauth2sessionproactive_refreshtriggered) | Int64Counter | `{refresh}` | `oauth2session` | Background session refreshes admitted to the pool |
+| [`oauth2session.proactive_refresh.wait_expired`](#oauth2sessionproactive_refreshwait_expired) | Int64Counter | `{exchange}` | `oauth2session` | Token exchanges that returned the current token because the exchange wait ran out |
 | [`oauth2session.sessions`](#oauth2sessionsessions) | Int64ObservableGauge | `{session}` | `oauth2session` | Stored third-party sessions by service, access-token expiry class and refreshability |
 | [`oauth2session.sweep.duration`](#oauth2sessionsweepduration) | Float64Histogram | `s` | `oauth2session` | Duration of admin session sweep requests by outcome |
 | [`oauth2session.sweep.failed`](#oauth2sessionsweepfailed) | Int64Counter | `{refresh}` | `oauth2session` | Admin sweep candidates that could not be refreshed |
@@ -2431,6 +2432,14 @@ Created in `internal/domain/oauth2session/background_refresh.go`.
 | Attribute | Values |
 |---|---|
 | `service_id` | any `string` |
+| `triggered_by` | `background` |
+
+### oauth2session.proactive_refresh.wait_expired
+
+Created in `internal/domain/oauth2session/background_refresh.go`.
+
+| Attribute | Values |
+|---|---|
 | `triggered_by` | `background` |
 
 ### oauth2session.sessions

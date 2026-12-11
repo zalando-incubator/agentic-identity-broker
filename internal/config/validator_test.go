@@ -16,9 +16,35 @@ import (
 func validTokenRefreshConfig() ports.TokenRefreshConfig {
 	return ports.TokenRefreshConfig{
 		LookaheadDuration: 5 * time.Minute,
+		ExchangeWait:      3 * time.Second,
 		BackgroundWorkers: 10,
 		Sweep:             ports.TokenRefreshSweepConfig{DefaultPageSize: 100, KeepAliveInterval: 24 * time.Hour},
 		HealthMetrics:     ports.TokenRefreshHealthMetricsConfig{Enabled: true, QueryTimeout: 5 * time.Second},
+	}
+}
+
+func TestValidateTokenRefreshExchangeWait(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		wait  time.Duration
+		valid bool
+	}{
+		{name: "default", wait: 3 * time.Second, valid: true},
+		{name: "zero turns the wait off", wait: 0, valid: true},
+		{name: "negative", wait: -time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validTestConfig()
+			cfg.TokenRefresh = validTokenRefreshConfig()
+			cfg.TokenRefresh.ExchangeWait = tc.wait
+			err := Validate(cfg)
+			if tc.valid {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, "token_refresh.exchange_wait")
+			assert.ErrorContains(t, err, "0 or greater")
+		})
 	}
 }
 

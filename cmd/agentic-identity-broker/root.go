@@ -472,6 +472,7 @@ func init() {
 
 	// Token refresh configuration flags
 	rootCmd.PersistentFlags().Duration("token_refresh.lookahead_duration", 0, "refresh lookahead duration (default: 5m)")
+	rootCmd.PersistentFlags().Duration("token_refresh.exchange_wait", 0, "longest wait for a near-expiry refresh during token exchange; 0 refreshes in the background (default: 3s)")
 	rootCmd.PersistentFlags().Int("token_refresh.background_workers", 0, "maximum concurrent background refreshes (default: 10)")
 	rootCmd.PersistentFlags().Int("token_refresh.sweep.default_page_size", 0, "default session sweep page size (default: 100)")
 	rootCmd.PersistentFlags().Duration("token_refresh.sweep.keep_alive_interval", 0, "session sweep keep-alive interval for access tokens shorter than the lookahead (default: 24h)")

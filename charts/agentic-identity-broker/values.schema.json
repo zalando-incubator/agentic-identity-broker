@@ -1395,6 +1395,11 @@
               "pattern": "^[0-9]+(ns|us|µs|ms|s|m|h)([0-9]+(ns|us|µs|ms|s|m|h))*$",
               "description": "Refresh lookahead as a Go duration; keep shorter than provider access-token lifetimes"
             },
+            "exchangeWait": {
+              "type": "string",
+              "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+              "description": "Longest wait for a near-expiry refresh during token exchange as a Go duration; \"0s\" refreshes in the background"
+            },
             "backgroundWorkers": {
               "type": "integer",
               "minimum": 1,

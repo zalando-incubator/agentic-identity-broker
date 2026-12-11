@@ -274,6 +274,7 @@ The bootstrap's `plugins.aib_bearer_token_file.path` then names `/var/run/secret
 | `broker.security.trustMaterial.directory` | Absolute path of the trust directory (`security.trust_material_dir`), the only place `jwks_file` key sets are read. Required when `sources` is set. | `""` |
 | `broker.security.trustMaterial.sources` | Existing Secrets or ConfigMaps projected read-only into the trust directory. Entries are `{secret: {name, items}}` or `{configMap: {name, items}}`; items are `{key, path}`. | `[]` |
 | `broker.tokenRefresh.lookaheadDuration` | String (Go duration): refresh before expiry; set below each provider access-token lifetime. | `"5m"` |
+| `broker.tokenRefresh.exchangeWait` | String (Go duration): longest wait for a near-expiry refresh before a token exchange returns the current token. `"0s"` turns the wait off and refreshes in the background. Keep it below the timeout of every exchange client. | `"3s"` |
 | `broker.tokenRefresh.backgroundWorkers` | Integer (1–20): concurrent refreshes per replica. The 20-worker cap reserves 5 of 25 pooled database connections. | `10` |
 | `broker.tokenRefresh.sweep.defaultPageSize` | Integer (1–1000): default sessions per page for the externally triggered admin sweep. | `100` |
 | `broker.tokenRefresh.sweep.keepAliveInterval` | String (Go duration): keep-alive interval for sessions whose access token lived shorter than the sweep lookahead. Each such session comes due half to the full interval after its last refresh, fixed by its ID, and the next sweep run refreshes it. | `"24h"` |

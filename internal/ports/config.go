@@ -64,7 +64,11 @@ type DomainEventsRetentionConfig struct {
 
 // TokenRefreshConfig declares the proactive refresh settings for production configuration.
 type TokenRefreshConfig struct {
-	LookaheadDuration time.Duration                   `mapstructure:"lookahead_duration"`
+	LookaheadDuration time.Duration `mapstructure:"lookahead_duration"`
+	// ExchangeWait is the longest a token exchange waits for the refresh of an access token
+	// within LookaheadDuration before it returns the current token. Zero refreshes in the
+	// background without waiting.
+	ExchangeWait      time.Duration                   `mapstructure:"exchange_wait"`
 	BackgroundWorkers int                             `mapstructure:"background_workers"`
 	Sweep             TokenRefreshSweepConfig         `mapstructure:"sweep"`
 	HealthMetrics     TokenRefreshHealthMetricsConfig `mapstructure:"health_metrics"`

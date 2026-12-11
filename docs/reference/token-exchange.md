@@ -162,7 +162,7 @@ A successful third-party exchange returns `200 OK` with `Content-Type: applicati
 | `access_token` | Always | The third-party OAuth2 access token from the token vault. |
 | `token_type` | Always | Token type, passed through from the stored token (typically `Bearer`). |
 | `issued_token_type` | Always | `urn:ietf:params:oauth:token-type:access_token`. |
-| `expires_in` | Optional | Remaining lifetime in whole seconds. Omitted means unknown; zero means less than one second remains and must not use default caching. |
+| `expires_in` | Optional | How long, in whole seconds, to use and cache the token. Omitted means unknown; zero must not use default caching. For a session that can refresh, it is the remaining lifetime minus `token_refresh.lookahead_duration`, and zero for a token already inside the lookahead. |
 | `scope` | Optional | Scopes associated with the token, when they differ from the request. |
 | `refresh_token` | Optional | A refresh token — typically absent, since the broker manages refresh. |
 | `granted_permission_sets` | Optional, deprecated | Map of permission-set UUID → array of service UUIDs for a scoped third-party exchange. End-User API `2.0.0` still populates this field. Use the AuthZEN Grant Context ([AuthZEN Delegation Evaluation](../api/authzen-evaluation.md)) for new consumers. Removal needs a separately approved future major API version after the ExtProc grant-context resolver ships; `principal` and `agent_id` are not deprecated. |
@@ -174,7 +174,7 @@ increment, including disabled-mode serialization. Their possible removal is sepa
 response-field deprecation and requires a separately approved, versioned policy-input contract
 and migration, tracked in [issue #441](https://github.com/zalando-incubator/agentic-identity-broker/issues/441).
 
-Token exchange returns a still-valid stored access token immediately. If it expires within `token_refresh.lookahead_duration` (default `5m`) and has a usable refresh token, the broker submits background refresh work. The exchange does not wait for that work. A failed or dropped background refresh does not change the response. The lookahead window does not guarantee a minimum remaining lifetime for the returned token.
+Token exchange returns a still-valid stored access token immediately unless it expires within `token_refresh.lookahead_duration` (default `5m`) and has a usable refresh token. Then the broker refreshes it and waits up to `token_refresh.exchange_wait` (default `3s`) for the new token. When the wait runs out, the exchange returns the current token with `expires_in` `0`, and the refresh carries on. When no refresh slot is free or the refresh fails transiently, the exchange also returns the current token with `expires_in` `0`, and a later exchange tries the refresh again. A token that expired during the wait is never returned: the exchange then waits for the refresh or returns its error. With `exchange_wait: 0`, the refresh runs in the background without delaying the exchange. The lookahead window does not guarantee a minimum remaining lifetime for the returned token.
 
 After the stored access token expires, the broker waits for an on-demand refresh using the stored refresh token. Concurrent refreshes for the same principal and service share work in one process. Across replicas, the broker locks and re-reads the session before refreshing and committing rotated tokens.
 

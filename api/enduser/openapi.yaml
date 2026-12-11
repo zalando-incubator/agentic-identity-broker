@@ -5342,10 +5342,12 @@ components:
           format: int64
           minimum: 0
           description: |
-            Remaining lifetime in whole seconds. Omitted when expiry is unknown. Zero
-            means the known remaining lifetime is less than one second, not unknown;
-            consumers must not cache it using an unknown-expiry default. For third-party
-            exchange it reflects the stored token; for impersonation it reflects the local TTL.
+            How long, in whole seconds, the caller may use and cache the token. Omitted when
+            expiry is unknown. Zero is known, not unknown; consumers must not cache it using
+            an unknown-expiry default. For third-party exchange it is the stored token's
+            remaining lifetime minus the refresh lookahead when the session can refresh, and
+            zero when the returned token is already inside the lookahead; otherwise zero means
+            less than one second remains. For impersonation it reflects the local TTL.
           example: 3600
         scope:
           type: string
