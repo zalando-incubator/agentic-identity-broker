@@ -155,9 +155,8 @@ var _ = Describe("Decision endpoint verification", Ordered, ContinueOnFailure, L
 	)
 
 	BeforeAll(func() {
-		if _, dockerErr := testcontainers.ProviderDocker.GetProvider(); dockerErr != nil {
-			Skip("Skipping decision endpoint verification: Docker not available")
-		}
+		_, dockerErr := testcontainers.ProviderDocker.GetProvider()
+		Expect(dockerErr).NotTo(HaveOccurred(), "decision endpoint verification requires a container runtime")
 		AddReportEntry("agentgateway image", agentgatewayDecisionsImage())
 		openAIDouble = verifyStartDecisionDouble()
 		systemOneDouble = verifyStartDecisionDouble()

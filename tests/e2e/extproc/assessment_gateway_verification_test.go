@@ -595,9 +595,8 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 	)
 
 	BeforeAll(func() {
-		if _, dockerErr := testcontainers.ProviderDocker.GetProvider(); dockerErr != nil {
-			Skip("Skipping assessment gateway verification: Docker not available")
-		}
+		_, dockerErr := testcontainers.ProviderDocker.GetProvider()
+		Expect(dockerErr).NotTo(HaveOccurred(), "assessment gateway verification requires a container runtime")
 		ctx, cancel = context.WithCancel(context.Background())
 		DeferCleanup(func() { cancel() })
 		image = agentgatewayTestImage()
@@ -763,19 +762,25 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 			AddReportEntry(protocol+" paged: upstream tools/list requests so far", len(pagedLists))
 			AddReportEntry(protocol+" paged: upstream first page has nextCursor", bytes.Contains(pagedLists[len(pagedLists)-1].responseBody, []byte(`"nextCursor"`)))
 
-			cursor, hasCursor := result["nextCursor"].(string)
-			if hasCursor && cursor != "" {
-				secondID := "verify-list-page-2-" + protocol
-				second := client.call(ctx, secondID, "tools/list", map[string]any{"cursor": cursor}, nil)
-				Expect(second.status).To(Equal(http.StatusOK))
-				secondStream := recorder.streamWithRequestBody(secondID)
-				Expect(secondStream).NotTo(BeNil())
-				Eventually(func() []string { return secondStream.kinds() }).Should(ContainElement("response_body"))
-				secondResult := verifyJSONRPCResult(secondStream.firstHeaders("response_headers")["content-type"], second.body, secondID)
-				Expect(secondResult).NotTo(BeNil())
-				AddReportEntry(protocol+" paged: second page tool count", len(verifyToolNames(secondResult)))
-				AddReportEntry(protocol+" paged: second page names", verifyToolNames(secondResult))
-			}
+			firstTool := fmt.Sprintf("bulk.tool_%03d", 0)
+			secondPageTool := fmt.Sprintf("bulk.tool_%03d", verifyPageLimit)
+			Expect(verifyToolNames(result)).To(ContainElement(firstTool))
+			Expect(verifyToolNames(result)).NotTo(ContainElement(secondPageTool))
+			cursor, _ := result["nextCursor"].(string)
+			Expect(cursor).NotTo(BeEmpty(), "the gateway must pass the nextCursor of the first page to the client")
+
+			secondID := "verify-list-page-2-" + protocol
+			second := client.call(ctx, secondID, "tools/list", map[string]any{"cursor": cursor}, nil)
+			Expect(second.status).To(Equal(http.StatusOK))
+			secondStream := recorder.streamWithRequestBody(secondID)
+			Expect(secondStream).NotTo(BeNil())
+			Eventually(func() []string { return secondStream.kinds() }).Should(ContainElement("response_body"))
+			secondResult := verifyJSONRPCResult(secondStream.firstHeaders("response_headers")["content-type"], second.body, secondID)
+			Expect(secondResult).NotTo(BeNil())
+			AddReportEntry(protocol+" paged: second page tool count", len(verifyToolNames(secondResult)))
+			AddReportEntry(protocol+" paged: second page names", verifyToolNames(secondResult))
+			Expect(verifyToolNames(secondResult)).To(ContainElement(secondPageTool), "the second page must follow the first page")
+			Expect(verifyToolNames(secondResult)).NotTo(ContainElement(firstTool), "the second page must not repeat the first page")
 		})
 
 		It("shows ExtProc the client-side tool names when one route has two MCP targets (MCP "+protocol+")", NodeTimeout(2*time.Minute), func(ctx SpecContext) {
