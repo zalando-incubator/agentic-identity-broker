@@ -160,12 +160,12 @@ AgentPermissionSetEntry:
 
 ## Admin API 4.1.0 — Capability group and capability metadata (issue #730)
 
-**Spec**: API-005, FR-025–FR-028, US4.1–US4.3 | **ADR**: `20261211-142229-capability-object-metadata`
+**Spec**: API-005, FR-025–FR-028, US4.1–US4.4 | **ADR**: `20261211-142229-capability-object-metadata`
 
 - `info.version` becomes `4.1.0`, and `info.description` gains a 4.1.0 change summary. The change is additive.
 - `CapabilityGroupRequest`, `CapabilityGroupResponse` and `CapabilityRequest` gain the optional `metadata: { $ref: '#/components/schemas/ObjectMetadata' }`. `CapabilityResponse` inherits it through `allOf`.
 - Write semantics: a group `POST` or `PUT` replaces the group's metadata and every capability's metadata in full. An omitted `metadata` or map means empty, also for a capability kept by `id`. Keys are never merged. The `ObjectMetadata` description names Capability Group `POST` and `PUT` beside Permission Set writes.
-- Validation: the group's metadata, then each capability's in request order, before any service lookup. The fixed messages of ADR `20261127-130441-object-labels-annotations` apply; a capability's message is prefixed `capabilities[<index>]: `. Status `400`, error `validation failed`.
+- Validation: the group's metadata, then each capability's in request order, before any other request validation or service lookup; a `PUT` first resolves the group in the path, as Permission Set `PUT` does. The fixed messages of ADR `20261127-130441-object-labels-annotations` apply; a capability's message is prefixed `capabilities[<index>]: `. Status `400`, error `validation failed`.
 
   ```json
   { "error": "validation failed", "message": "capabilities[1]: metadata.labels contains an invalid key" }
@@ -182,5 +182,5 @@ AgentPermissionSetEntry:
 ## Contract tests
 
 - `tests/e2e/permission_sets_test.go` (rewritten for capability entries) and a new `tests/e2e/capability_groups_test.go` cover US1.1–US1.6.
-- `tests/e2e/capability_metadata_test.go` covers US4.1–US4.3. `internal/adapters/http/handlers/admin/capability_groups_metadata_test.go` covers every metadata rejection on `POST` and `PUT`, the member checks, and the body limit.
+- `tests/e2e/capability_metadata_test.go` covers US4.1–US4.4. `internal/adapters/http/handlers/admin/capability_groups_metadata_test.go` covers every metadata rejection on `POST` and `PUT`, the member checks, and the body limit.
 - The existing OpenAPI lint and validation run in `just check`.

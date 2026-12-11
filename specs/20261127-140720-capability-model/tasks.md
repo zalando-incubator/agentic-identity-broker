@@ -452,4 +452,4 @@ US1 alone is not releasable. The migration replaces the old model, so US2 must s
 
 - [X] T158 Keep the shared 512 KiB body limit for capability-group writes instead of a separate 2 MiB limit, in the handler, its tests, ADR `20261211-142229-capability-object-metadata`, the spec, the contract, `api/admin/openapi.yaml` and the guide
 - [X] T159 Add a `with_metadata` request example to capability group `POST` in `api/admin/openapi.yaml`, as the other resources have
-- [X] T160 Add capability groups to the cross-resource metadata scenarios (US2.1, US2.2, US2.4, US2.5 of `specs/20261127-093439-object-labels-annotations/spec.md`) in `tests/e2e/object_metadata_test.go`, and an audit and telemetry leak scenario for US4.3 in `tests/e2e/capability_metadata_test.go`
+- [X] T160 Add capability groups to the cross-resource metadata scenarios (US2.1, US2.2, US2.4, US2.5 of `specs/20261127-093439-object-labels-annotations/spec.md`) in `tests/e2e/object_metadata_test.go`, and an audit and telemetry leak scenario, US4.4, in `tests/e2e/capability_metadata_test.go`

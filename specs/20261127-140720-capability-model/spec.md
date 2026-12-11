@@ -109,7 +109,8 @@ The operator syncs the capability catalogue from a GitOps repository. They label
 
 1. **US4.1 — Metadata is stored, returned and fully replaced**: **Given** a capability group request with labels and annotations on the group and on *View events*, and none on *Create and edit events*, **When** the operator creates it, **Then** the response, the read by UUID and by canonical ID, and the list return the same metadata, with keys in ascending order and empty metadata omitted. **When** the operator then sends the group back with `PUT`, omitting the group's `metadata` and adding labels to *Create and edit events*, **Then** the group's metadata is empty, *View events* keeps the metadata it was sent with, and *Create and edit events* has exactly the new labels. **When** a later `PUT` omits *View events*' `metadata`, **Then** its metadata is empty and its `id` is unchanged.
 2. **US4.2 — Invalid metadata is rejected and changes nothing**: **Given** a stored group, **When** the operator sends a reserved group label key, 65 labels on the second capability, or more than 65,536 bytes of annotations on the first capability of a new group, **Then** the broker responds `400 validation failed` with the fixed messages `metadata.labels contains a reserved key`, `capabilities[1]: metadata.labels contains more than 64 entries` and `capabilities[0]: metadata.annotations exceeds 65536 bytes`, and no group changes.
-3. **US4.3 — Metadata has no runtime surface**: **Given** a capability whose labels and annotations hold sentinel values, a permission set that includes it, and an agent that declares the set, **When** the operator reads the permission set and the user reads the agent's consent details, **Then** neither response contains any sentinel key or value. **When** the operator creates, replaces and deletes a group with sentinel metadata on the group and a capability, **Then** each write emits its existing audit record, and no log record, span or metric contains a sentinel key or value, as for the other resources with metadata.
+3. **US4.3 — Metadata has no runtime surface**: **Given** a capability whose labels and annotations hold sentinel values, a permission set that includes it, and an agent that declares the set, **When** the operator reads the permission set and the user reads the agent's consent details, **Then** neither response contains any sentinel key or value.
+4. **US4.4 — Metadata stays out of audit records and telemetry**: **Given** a capability group with sentinel metadata on the group and on a capability, **When** the operator creates, replaces and deletes it, **Then** each write emits its existing audit record, and no log record, span or metric contains a sentinel key or value, as for the other resources with metadata.
 
 ### Edge Cases
 
@@ -507,7 +508,7 @@ Location: https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440001
 
 **Observable result**: The broker issues no code. The consent page shows Slack as required, and approving it stores both capabilities. Until then, token exchange for GitHub keeps working with `repo:read`, because the grant still holds `ops-tools-github-production` (FR-023).
 
-### Journey 4 — The operator labels the Calendar catalogue (User Story 4, Scenarios US4.1–US4.3)
+### Journey 4 — The operator labels the Calendar catalogue (User Story 4, Scenarios US4.1–US4.4)
 
 **Cast**: As in Journey 1. The catalogue lives in `catalogue/google-calendar.yaml` of the operator's GitOps repository.
 
@@ -623,7 +624,7 @@ Content-Type: application/json
 
 - **FR-025**: A capability group and each capability MUST carry Object Metadata (labels and annotations) with every rule of ADR `20261127-130441-object-labels-annotations`: key grammar, reserved prefix, at most 64 labels and at most 65,536 bytes of annotations per object, strict decoding of each `metadata` member, and fixed messages that never repeat a submitted key or value (ADR `20261211-142229-capability-object-metadata`).
 - **FR-026**: A group `POST` or `PUT` MUST replace the group's metadata and every capability's metadata in full. An omitted `metadata` member, or an omitted map inside it, MUST mean empty, also for a capability that a `PUT` keeps by `id`. Keys MUST never be merged.
-- **FR-027**: The broker MUST check the group's metadata first and then each capability's metadata in request order, before any service lookup or domain call. A capability's rejection message MUST start with `capabilities[<index>]: `. Every rejection MUST be `400 validation failed` and change nothing. A capability-group request body MUST be at most 512 KiB, as for Agent and Service Account writes.
+- **FR-027**: The broker MUST check the group's metadata first and then each capability's metadata in request order, before any other request validation, service lookup or write. As for Permission Set `PUT`, a `PUT` first resolves the group in the path, so an unknown group is `404`. A capability's rejection message MUST start with `capabilities[<index>]: `. Every rejection MUST be `400 validation failed` and change nothing. A capability-group request body MUST be at most 512 KiB, as for Agent and Service Account writes.
 - **FR-028**: Capability group and capability metadata MUST have no runtime effect. It MUST NOT appear in permission-set capability entries, canonical references, End-User API responses, the consent screen, the token-exchange response, the AuthZEN Grant Context, ExtProc or OPA policy input, CEL, audit records or telemetry.
 
 ### Domain Model
@@ -761,7 +762,7 @@ flowchart LR
 - **SC-002**: Deployed policies that use only today's inputs make the same decisions before and after the upgrade.
 - **SC-003**: In the ExtProc E2E suite, every tool that the sample policy maps to a capability the grant does not hold is denied, and every tool mapped to a held capability is allowed (100% of mapped tools).
 - **SC-004**: An operator with grant-context mode enabled can define a capability group, compose a set from it and see the result in policy input without any consent-screen or end-user grant API change.
-- **SC-005**: An operator can label and annotate a capability group and each capability in one request, and no sentinel metadata value appears in any permission-set, End-User API or policy-input response (US4.3).
+- **SC-005**: An operator can label and annotate a capability group and each capability in one request, and no sentinel metadata value appears in any permission-set, End-User API or policy-input response (US4.3), audit record or telemetry signal (US4.4).
 
 ## Assumptions
 
