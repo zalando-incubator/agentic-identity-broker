@@ -53,7 +53,7 @@ var _ = Describe("Local key sets for impersonation trusted issuers", Label(trust
 		target.AllowedScopes = []string{"read"}
 		targetAudience = imperAudience + "/" + target.ID.String()
 		Expect(testStorage.Agents().Create(context.Background(), target)).To(Succeed())
-		grant := fixtures.ActiveGrant("user-1", target.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"})
+		grant := fixtures.ActiveGrant("user-1", target.ID, fixtures.PlaceholderServiceID.String(), []string{"read"})
 		Expect(testStorage.UserGrants().Create(ctx, grant)).To(Succeed())
 		Expect(fixtures.SeedGrantSessions(ctx, testStorage, grant)).To(Succeed())
 	})

@@ -34,7 +34,7 @@ var _ = Describe("Incremental Service Authorization Gateway Challenge", func() {
 		journey = newIncrementalJourney("local", nil)
 		journey.usableGitHub()
 		subjectToken = journey.issue("openid offline_access")["access_token"].(string)
-		journey.putSession(fixtures.ExpiredAccessWithRefresh(journey.principal, journey.cast.GitHub.ID.String(), []string{"repo", "user:email"}))
+		journey.putSession(fixtures.ExpiredAccessWithRefresh(journey.principal, journey.cast.GitHub.ID, []string{"repo", "user:email"}))
 		journey.provider.WithRefreshGrantError("invalid_grant")
 
 		policyPath, err := filepath.Abs("fixtures/policies/approval_journey.rego")

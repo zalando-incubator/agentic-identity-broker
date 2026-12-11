@@ -88,7 +88,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		canonical := "research-assistant"
 		selected.CanonicalID = &canonical
 		Expect(store.Agents().Create(ctx, selected)).To(Succeed())
-		grant = fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), selected.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"})
+		grant = fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), selected.ID, fixtures.PlaceholderServiceID.String(), []string{"read"})
 		Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
 		var err error
 		grant, err = store.UserGrants().Get(ctx, grant.ID)
@@ -571,7 +571,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 				a.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: storage.RequirementTypeOptional}}
 				a.ClientURIs = []string{"https://agent.example/" + id.NewAgentID().String() + ".json"}
 				Expect(legacyStore.Agents().Create(ctx, a)).To(Succeed())
-				g := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), a.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"})
+				g := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), a.ID, fixtures.PlaceholderServiceID.String(), []string{"read"})
 				Expect(legacyStore.UserGrants().Create(ctx, g)).To(Succeed())
 				legacy = append(legacy, a)
 			}

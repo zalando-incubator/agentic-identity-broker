@@ -130,7 +130,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 		return session
 	}
 	seedGrant := func(principal string) {
-		Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID.String(), serviceID.String(), []string{"repo", "user"}))).To(Succeed())
+		Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID, serviceID.String(), []string{"repo", "user"}))).To(Succeed())
 	}
 
 	BeforeEach(func() {
@@ -350,7 +350,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 		})
 
 		Context("and the provider has rejected its refresh token", func() {
-			BeforeEach(func() { seedSession(fixtures.FullyExpiredSessionForPrincipal(principal, serviceID.String())) })
+			BeforeEach(func() { seedSession(fixtures.FullyExpiredSessionForPrincipal(principal, serviceID)) })
 
 			// US2-S2 from specs/029-proactive-token-refresh/spec.md
 			It("should require reauthentication without contacting the provider", func() {
@@ -529,7 +529,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 			BeforeEach(func() {
 				rejected = fixtures.DefaultPrincipal().String()
 				succeeding = fixtures.AnotherPrincipal().String()
-				rejectedSession := fixtures.FullyExpiredSessionForPrincipal(rejected, serviceID.String())
+				rejectedSession := fixtures.FullyExpiredSessionForPrincipal(rejected, serviceID)
 				rejectedSession.ID = id.MustParseSessionID("00000000-0000-0000-0000-000000000001")
 				seedSession(rejectedSession)
 				succeedingSession := fixtures.ExpiredGitHubSessionForPrincipal(succeeding)

@@ -147,14 +147,14 @@ func (j *iconBrowserJourney) seed(sources []string) {
 	}
 	Expect(GetTestStorage().Agents().Create(j.ctx, agent)).To(Succeed())
 	j.agentID = agent.ID.String()
-	otherGrant := fixtures.IndefiniteGrant(fixtures.AnotherPrincipal().String(), j.agentID, first.String(), []string{"read"})
+	otherGrant := fixtures.IndefiniteGrant(fixtures.AnotherPrincipal().String(), id.MustParseAgentID(j.agentID), first.String(), []string{"read"})
 	otherGrant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(permissionID, first, second)}
 	Expect(GetTestStorage().UserGrants().Create(j.ctx, otherGrant)).To(Succeed())
-	grant := fixtures.IndefiniteGrant(fixtures.DefaultPrincipal().String(), j.agentID, first.String(), []string{"read"})
+	grant := fixtures.IndefiniteGrant(fixtures.DefaultPrincipal().String(), id.MustParseAgentID(j.agentID), first.String(), []string{"read"})
 	grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(permissionID, first, second)}
 	Expect(GetTestStorage().UserGrants().Create(j.ctx, grant)).To(Succeed())
 	for _, service := range j.services {
-		Expect(GetTestStorage().UserSessions().Create(j.ctx, fixtures.SessionForServiceWithScopes(fixtures.DefaultPrincipal().String(), service.ID, []string{"read"}))).To(Succeed())
+		Expect(GetTestStorage().UserSessions().Create(j.ctx, fixtures.SessionForServiceWithScopes(fixtures.DefaultPrincipal().String(), id.MustParseServiceID(service.ID), []string{"read"}))).To(Succeed())
 	}
 }
 
@@ -758,7 +758,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 						})
 						Expect(j.sessionIcons.KeyboardActivate(pages.ServiceIconDetail, service.ID, service.Name, "Terminate session with "+service.Name)).To(Succeed())
 						Expect(j.sessions.WaitForSuccessMessage(j.ctx, "Session terminated successfully.")).To(Succeed())
-						Expect(GetTestStorage().UserSessions().Create(j.ctx, fixtures.SessionForServiceWithScopes(fixtures.DefaultPrincipal().String(), service.ID, []string{"read"}))).To(Succeed())
+						Expect(GetTestStorage().UserSessions().Create(j.ctx, fixtures.SessionForServiceWithScopes(fixtures.DefaultPrincipal().String(), id.MustParseServiceID(service.ID), []string{"read"}))).To(Succeed())
 					}
 				}
 				for index := range j.services {

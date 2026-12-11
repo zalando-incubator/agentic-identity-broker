@@ -99,7 +99,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// Given: Feature enabled, agent has active grant
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					alpha.ID.String(),
+					alpha.ID,
 					fixtures.GitHubService().ID.String(),
 					[]string{"read"},
 				)
@@ -128,7 +128,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// Active grant for the default principal
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					alpha.ID.String(),
+					alpha.ID,
 					fixtures.GitHubService().ID.String(),
 					[]string{"read"},
 				)
@@ -380,7 +380,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// Given: Feature disabled; alpha has an active grant
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					alpha.ID.String(),
+					alpha.ID,
 					fixtures.GitHubService().ID.String(),
 					[]string{"read"},
 				)
@@ -440,7 +440,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// Grant alpha agent access to GitHub service (required by token exchange flow).
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					alpha.ID.String(),
+					alpha.ID,
 					githubService.ID.String(),
 					[]string{"repo", "user"},
 				)
@@ -615,7 +615,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// Grant alpha agent access to GitHub service.
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					alpha.ID.String(),
+					alpha.ID,
 					githubService.ID.String(),
 					[]string{"repo", "user"},
 				)
@@ -766,7 +766,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 
 			grant := fixtures.ActiveGrant(
 				fixtures.DefaultPrincipal().String(),
-				agent.ID.String(),
+				agent.ID,
 				fixtures.GitHubService().ID.String(),
 				[]string{"read"},
 			)

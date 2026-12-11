@@ -93,10 +93,10 @@ func (j *opaImpersonation) registerAgent(canonicalID string, externalID *id.Exte
 // service, so human consent is ready.
 func (j *opaImpersonation) seedDelegation(principal string) {
 	Expect(j.storage.UserGrants().Create(context.Background(), fixtures.ActiveGrant(
-		principal, j.agent.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"},
+		principal, j.agent.ID, fixtures.PlaceholderServiceID.String(), []string{"read"},
 	))).To(Succeed())
 	Expect(j.storage.UserSessions().Create(context.Background(), fixtures.SessionForServiceWithScopes(
-		principal, fixtures.PlaceholderServiceID.String(), []string{"read"},
+		principal, fixtures.PlaceholderServiceID, []string{"read"},
 	))).To(Succeed())
 }
 

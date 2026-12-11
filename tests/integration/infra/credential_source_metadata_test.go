@@ -198,7 +198,7 @@ func TestCredentialSourceMetadataAvailableDuringEachFileOutage(t *testing.T) {
 			require.NoError(t, fixtures.SeedPlaceholderGrantData(ctx, journey.Storage, serviceID))
 			agent := fixtures.ValidAgent()
 			require.NoError(t, journey.Storage.Agents().Create(ctx, agent))
-			require.NoError(t, journey.Storage.UserGrants().Create(ctx, fixtures.ActiveGrant(journey.Principal, agent.ID.String(), serviceID.String(), []string{"profile"})))
+			require.NoError(t, journey.Storage.UserGrants().Create(ctx, fixtures.ActiveGrant(journey.Principal, agent.ID, serviceID.String(), []string{"profile"})))
 			path := "/api/services/" + serviceID.String()
 			_, before := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
 			require.NoError(t, os.Remove(binding[file]))

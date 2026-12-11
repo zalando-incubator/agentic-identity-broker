@@ -42,7 +42,8 @@ func TestReferencesSortDeduplicateAndLimit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var sharedID id.ServiceID
 			sharedID[15] = 1
-			agentID := id.AgentID(sharedID)
+			var agentID id.AgentID
+			agentID[15] = sharedID[15]
 			refList := make([]Reference, 0, tc.unique+1)
 			for i := tc.unique - 1; i >= 1; i-- {
 				var serviceID id.ServiceID

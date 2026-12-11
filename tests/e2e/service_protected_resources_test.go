@@ -260,7 +260,7 @@ var _ = Describe("Protected Resource Subresources", func() {
 				ctx := context.Background()
 				Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, id.MustParseServiceID(serviceID))).To(Succeed())
 				Expect(testStorage.Agents().Create(ctx, agent)).To(Succeed())
-				Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID.String(), serviceID, []string{"repo", "user"}))).To(Succeed())
+				Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID, serviceID, []string{"repo", "user"}))).To(Succeed())
 				Expect(testStorage.UserSessions().Create(ctx, fixtures.GitHubSessionForPrincipal(principal))).To(Succeed())
 
 				app, err := bootstrap.NewServerFactory(fixtures.OAuth2ConfigWithTokenExchange(mockUpstream.URL()), bootstrap.TestLogger(0)).BuildApp(testStorage)

@@ -14,7 +14,7 @@ func TestGrantFixturesUseUTCTimestamps(t *testing.T) {
 	time.Local = time.FixedZone("UTC-5", -5*3600)
 	t.Cleanup(func() { time.Local = origLocal })
 
-	agentID := id.NewAgentID().String()
+	agentID := id.NewAgentID()
 	serviceID := PlaceholderServiceID.String()
 
 	cases := []struct {

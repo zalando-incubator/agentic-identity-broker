@@ -58,7 +58,7 @@ const journey2LegacyGrants = `
 `
 
 func journey2Service(serviceID, canonicalID, name, resource, providerURL, scope string) *model.ThirdpartyOAuth2ProviderEntity {
-	service := fixtures.ServiceWithID(serviceID)
+	service := fixtures.ServiceWithID(id.MustParseServiceID(serviceID))
 	service.CanonicalID = ptr.To(canonicalID)
 	service.DisplayName = name
 	service.ProtectedResources = []string{resource}
@@ -159,8 +159,8 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(legacy.Agents().Create(ctx, agent)).To(Succeed())
 		for _, principal := range []string{"alice@example.com", "bob@example.com"} {
-			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2GitHubID, []string{journey2GitHubScope}))).To(Succeed())
-			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2SlackID, []string{journey2SlackScope}))).To(Succeed())
+			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, id.MustParseServiceID(journey2GitHubID), []string{journey2GitHubScope}))).To(Succeed())
+			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, id.MustParseServiceID(journey2SlackID), []string{journey2SlackScope}))).To(Succeed())
 		}
 		Expect(legacy.Close(ctx)).To(Succeed())
 		_, err = db.ExecContext(ctx, journey2LegacyGrants, id.NewGrantID().String(), id.NewGrantID().String())

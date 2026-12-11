@@ -220,7 +220,7 @@ var _ = Describe("Request Security Context", func() {
 		Expect(testStorage.Services().Create(ctx, githubService)).To(Succeed())
 		Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, githubService.ID)).To(Succeed())
 		Expect(testStorage.Agents().Create(ctx, agent)).To(Succeed())
-		Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID.String(), githubService.ID.String(), []string{"repo", "user"}))).To(Succeed())
+		Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID, githubService.ID.String(), []string{"repo", "user"}))).To(Succeed())
 		Expect(testStorage.UserSessions().Create(ctx, fixtures.GitHubSessionForPrincipal(principal))).To(Succeed())
 
 		delegatedJWTs, err = helpers.BuildTokenExchangeJWTs(

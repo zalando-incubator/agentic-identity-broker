@@ -61,9 +61,9 @@ var _ = Describe("Incremental Authorization Service Session Page", func() {
 		agent, otherAgent = fixtures.ValidAgent(), fixtures.AnotherAgent()
 		Expect(store.Agents().Create(ctx, agent)).To(Succeed())
 		Expect(store.Agents().Create(ctx, otherAgent)).To(Succeed())
-		Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID.String(), service.ID.String(), []string{"repo", "user"}))).To(Succeed())
-		Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(fixtures.AnotherPrincipal().String(), otherAgent.ID.String(), service.ID.String(), []string{"repo"}))).To(Succeed())
-		Expect(store.UserSessions().Create(ctx, fixtures.SessionForService(fixtures.AnotherPrincipal().String(), service.ID.String()))).To(Succeed())
+		Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID, service.ID.String(), []string{"repo", "user"}))).To(Succeed())
+		Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(fixtures.AnotherPrincipal().String(), otherAgent.ID, service.ID.String(), []string{"repo"}))).To(Succeed())
+		Expect(store.UserSessions().Create(ctx, fixtures.SessionForService(fixtures.AnotherPrincipal().String(), service.ID))).To(Succeed())
 		tokens = generateTokenFixtures(provider, principal, agent)
 	})
 

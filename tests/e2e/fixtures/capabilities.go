@@ -44,7 +44,7 @@ func SlackService(providerURL string) *model.ThirdpartyOAuth2ProviderEntity {
 
 func scopedService(canonicalID, name, providerURL, resource string, scopes ...string) *model.ThirdpartyOAuth2ProviderEntity {
 	serviceID := id.NewServiceID()
-	service := ServiceWithID(serviceID.String())
+	service := ServiceWithID(serviceID)
 	service.CanonicalID = ptr.To(canonicalID)
 	service.DisplayName = name
 	service.Endpoints.TokenEndpoint = providerURL + "/oauth/token"

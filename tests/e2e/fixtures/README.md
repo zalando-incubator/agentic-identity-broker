@@ -89,43 +89,43 @@ type Agent struct {
 Represent user permissions delegated to agents for OAuth2 services.
 
 ```go
+// serviceID is the string UUID of a seeded service, such as fixtures.PlaceholderServiceID.String().
+// Call SeedPlaceholderGrantData with that service ID before a grant is resolved.
+
 // Active grant (expires in 1 hour)
-grant := fixtures.ActiveGrant("user@example.com", agent.ID)
+grant := fixtures.ActiveGrant("user@example.com", agent.ID, serviceID, []string{"read"})
 // grant.IsActive() == true
 
 // Expired grant (expired 1 hour ago)
-grant := fixtures.ExpiredGrant("user@example.com", agent.ID)
+grant := fixtures.ExpiredGrant("user@example.com", agent.ID, serviceID, []string{"read"})
 // grant.IsActive() == false
 
 // Grant with custom expiration
-grant := fixtures.GrantExpiringIn("user@example.com", agent.ID, 24*time.Hour)
+grant := fixtures.GrantExpiringIn("user@example.com", agent.ID, serviceID, []string{"read"}, 24*time.Hour)
 // grant.IsActive() == true (expires in 24 hours)
 
 // Grant that never expires
-grant := fixtures.IndefiniteGrant("user@example.com", agent.ID)
+grant := fixtures.IndefiniteGrant("user@example.com", agent.ID, serviceID, []string{"read"})
 // grant.ValidUntil == nil
 // grant.IsActive() == true (indefinitely)
 
-// Grant for specific OAuth2 service
-grant := fixtures.GrantWithService(
-    "user@example.com",
-    agent.ID,
-    "github-service",
-    []string{"repo", "user"},
-)
+// Grant valid for 30 days
+grant := fixtures.GrantWithService("user@example.com", agent.ID, serviceID, []string{"repo", "user"})
 
-// Grant with multiple services
+// Grant with the primary and secondary placeholder permission sets
 grant := fixtures.GrantWithMultipleServices("user@example.com", agent.ID)
-// Includes: github, google, microsoft services
 ```
 
 **Available Grant Fixtures:**
-- `ActiveGrant(principal, agentID)` - Active for 1 hour
-- `ExpiredGrant(principal, agentID)` - Expired 1 hour ago
-- `GrantExpiringIn(principal, agentID, duration)` - Expires in specified duration
-- `IndefiniteGrant(principal, agentID)` - Never expires (ValidUntil = nil)
-- `GrantWithService(principal, agentID, serviceID, scopes)` - Single service grant
-- `GrantWithMultipleServices(principal, agentID)` - Multiple OAuth2 services
+
+`agentID` is an `id.AgentID`. Pass the typed ID of the agent; do not parse a string in the fixture.
+
+- `ActiveGrant(principal, agentID, serviceID, scopes)` - Active for 1 hour
+- `ExpiredGrant(principal, agentID, serviceID, scopes)` - Expired 1 hour ago
+- `GrantExpiringIn(principal, agentID, serviceID, scopes, duration)` - Expires in specified duration
+- `IndefiniteGrant(principal, agentID, serviceID, scopes)` - Never expires (ValidUntil = nil)
+- `GrantWithService(principal, agentID, serviceID, scopes)` - Valid for 30 days
+- `GrantWithMultipleServices(principal, agentID)` - Primary and secondary placeholder permission sets
 
 **Grant Properties:**
 ```go
@@ -218,7 +218,7 @@ agent := fixtures.AgentWithClientID(clientID)
 
 // Create grant for specific principal
 principal := "john.doe@company.com"
-grant := fixtures.ActiveGrant(principal, agent.ID)
+grant := fixtures.ActiveGrant(principal, agent.ID, serviceID, []string{"read"})
 
 // Configure upstream for mock server
 mockUpstream := helpers.NewMockUpstreamOAuth2Server()
@@ -256,7 +256,7 @@ agent := fixtures.ValidAgent()
 err := agent.Validate()  // No error
 
 // Grant validation
-grant := fixtures.ActiveGrant("user@example.com", "agent-1")
+grant := fixtures.ActiveGrant("user@example.com", agent.ID, serviceID, []string{"read"})
 err := grant.Validate()  // No error
 
 // Config validation

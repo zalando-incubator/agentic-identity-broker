@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 )
@@ -47,10 +48,10 @@ var _ = Describe("Third-party session tenant isolation", func() {
 
 		Expect(testStorage.Agents().Create(ctx, agentA)).To(Succeed())
 		Expect(testStorage.Agents().Create(ctx, agentB)).To(Succeed())
-		Expect(testStorage.UserSessions().Create(ctx, fixtures.SessionForService(principalA, fixtures.PlaceholderServiceID.String()))).To(Succeed())
-		Expect(testStorage.UserSessions().Create(ctx, fixtures.SessionForService(principalB, fixtures.PlaceholderServiceID.String()))).To(Succeed())
-		Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principalA, agentAID, fixtures.PlaceholderServiceID.String(), []string{"read"}))).To(Succeed())
-		Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principalB, agentBID, fixtures.PlaceholderServiceID.String(), []string{"read"}))).To(Succeed())
+		Expect(testStorage.UserSessions().Create(ctx, fixtures.SessionForService(principalA, fixtures.PlaceholderServiceID))).To(Succeed())
+		Expect(testStorage.UserSessions().Create(ctx, fixtures.SessionForService(principalB, fixtures.PlaceholderServiceID))).To(Succeed())
+		Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principalA, id.MustParseAgentID(agentAID), fixtures.PlaceholderServiceID.String(), []string{"read"}))).To(Succeed())
+		Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principalB, id.MustParseAgentID(agentBID), fixtures.PlaceholderServiceID.String(), []string{"read"}))).To(Succeed())
 
 		app, err := bootstrap.NewServerFactory(fixtures.DefaultOAuth2Config(), logger).BuildApp(testStorage)
 		Expect(err).ToNot(HaveOccurred())

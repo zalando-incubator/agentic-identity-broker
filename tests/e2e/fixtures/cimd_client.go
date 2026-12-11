@@ -165,7 +165,7 @@ func CIMDHybridConfig(upstreamURL string) *ports.Config {
 func CIMDActiveSigningKey(now time.Time) *domainstorage.SigningKey {
 	now = now.UTC()
 	return newCIMDSigningKey(
-		cimdActiveKeyID,
+		id.MustParseSigningKeyID(cimdActiveKeyID),
 		"cimd-fixture-active-key",
 		true,
 		now.Add(-time.Minute),
@@ -179,14 +179,14 @@ func CIMDGracePeriodSigningKeys(now time.Time) []*domainstorage.SigningKey {
 	now = now.UTC()
 	return []*domainstorage.SigningKey{
 		newCIMDSigningKey(
-			cimdGracePreviousKeyID,
+			id.MustParseSigningKeyID(cimdGracePreviousKeyID),
 			"cimd-fixture-grace-previous-key",
 			false,
 			now.Add(-time.Hour),
 			now.Add(-2*time.Hour),
 		),
 		newCIMDSigningKey(
-			cimdGracePendingKeyID,
+			id.MustParseSigningKeyID(cimdGracePendingKeyID),
 			"cimd-fixture-grace-pending-key",
 			true,
 			now.Add(5*time.Minute),
@@ -202,14 +202,14 @@ func CIMDPromotionSigningKeys(now time.Time) []*domainstorage.SigningKey {
 	now = now.UTC()
 	return []*domainstorage.SigningKey{
 		newCIMDSigningKey(
-			cimdPromotionCurrentKeyID,
+			id.MustParseSigningKeyID(cimdPromotionCurrentKeyID),
 			"cimd-fixture-promotion-current-key",
 			true,
 			now.Add(-time.Hour),
 			now.Add(-2*time.Hour),
 		),
 		newCIMDSigningKey(
-			cimdPromotionCandidateKeyID,
+			id.MustParseSigningKeyID(cimdPromotionCandidateKeyID),
 			"cimd-fixture-promotion-candidate-key",
 			false,
 			now.Add(-time.Hour),
@@ -219,14 +219,14 @@ func CIMDPromotionSigningKeys(now time.Time) []*domainstorage.SigningKey {
 }
 
 func newCIMDSigningKey(
-	keyID string,
+	keyID id.SigningKeyID,
 	kid string,
 	isCurrent bool,
 	activatesAt time.Time,
 	createdAt time.Time,
 ) *domainstorage.SigningKey {
 	return &domainstorage.SigningKey{
-		ID:                  id.MustParseSigningKeyID(keyID),
+		ID:                  keyID,
 		KID:                 id.NewKeyID(kid),
 		KeyDomain:           domainstorage.KeyDomainCIMDClientAuthentication,
 		Algorithm:           "ES256",
