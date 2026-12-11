@@ -1,14 +1,14 @@
 ---
 title: "Resource identifiers"
-description: Living specification of how an administrator or automation addresses agents, third-party services, and permission sets by UUID or by a readable canonical ID, and chooses how references are shown. Every example on this page is checked against tests.
+description: Living specification of how an administrator or automation addresses agents, third-party services, permission sets, and capabilities by UUID or by a readable canonical ID, and chooses how references are shown. Every example on this page is checked against tests.
 ---
 
 # Resource identifiers
 
-The broker gives every **Agent**, third-party service, and permission set a UUID. A UUID is safe
-but hard to read and hard to type. An administrator can therefore give a resource a second,
-readable name: its **Canonical ID**. This page describes where that name works and what it never
-replaces.
+The broker gives every **Agent**, third-party service, permission set, **Capability Group**, and
+**Capability** a UUID. A UUID is safe but hard to read and hard to type. A resource can therefore
+have a second, readable name: its **Canonical ID**. This page describes where that name works and
+what it never replaces.
 
 :::note How to read this page
 This is a living specification. A badge after a sentence links to the test that proves it and
@@ -22,13 +22,14 @@ them are equal.
 ## The cast
 
 [`admin@example.com`](assert:resource-identifiers.assign.create "request.headers['x-remote-user']") manages the broker through the admin API, by hand and with scripts. The broker
-already knows the provider *GitHub* under the canonical ID [`github-service`](assert:resource-identifiers.read.default "response.body.canonical_id where request.path.startsWith('/api/services/')"). It also knows the
-permission set *GitHub Read* under the canonical ID [`github-read`](assert:resource-identifiers.read.default "response.body.canonical_id"). That permission set contains the
-scope [`read`](assert:resource-identifiers.read.default "response.body.service_scopes[0].scopes[0]") of GitHub.
+already knows the provider *GitHub* under the canonical ID [`github-service`](assert:resource-identifiers.read.default "response.body.canonical_id where request.path.startsWith('/api/services/')"). The capability
+group *GitHub* has the canonical ID `github` and owns one capability, [`github-read-repositories`](assert:resource-identifiers.read.default "response.body.capabilities[0].canonical_id where request.method == 'GET' && request.path.startsWith('/api/permission-sets/')"). That
+capability needs the scope `read` of GitHub. The permission set *GitHub Read* has the canonical ID
+[`github-read`](assert:resource-identifiers.read.default "response.body.canonical_id where request.method == 'GET' && request.path.startsWith('/api/permission-sets/')") and includes that capability.
 
 The UUID of a resource is its **Stable Identifier**. Relationships between resources store UUIDs
-only. A canonical ID is optional. It is an alias that the admin API accepts as input and reports
-as the attribute `canonical_id`.
+only. A canonical ID is an alias that the admin API accepts as input and reports as the attribute
+`canonical_id`. For an agent, a service, a permission set, and a capability group it is optional.
 
 ## Give a resource a readable name
 
@@ -93,7 +94,7 @@ the name that the administrator chose. The response shows the two references as 
 the request named them by canonical ID.
 
 A canonical ID is never required. An agent that is created without one has `canonical_id`
-[`null`](assert:resource-identifiers.assign.uuid-only "response.body.canonical_id == null where request.method == 'POST'"), receives no generated name, and is managed by UUID as before. `example:resource-identifiers.assign.uuid-only`
+[`null`](assert:resource-identifiers.assign.uuid-only "response.body.canonical_id == null where request.method == 'POST' && request.path == '/api/agents/'"), receives no generated name, and is managed by UUID as before. `example:resource-identifiers.assign.uuid-only`
 
 Two agents cannot hold the same canonical ID. A write that gives an agent the canonical ID of
 another agent is refused with [`409`](assert:resource-identifiers.assign.unique "response.status where request.method == 'PUT' && 'canonical_id' in request.body") Conflict, and both agents stay as they were. `example:resource-identifiers.assign.unique`
@@ -151,9 +152,10 @@ of them by UUID. `example:resource-identifiers.address.either-identifier`
 
 ## References accept either identifier
 
-Three places in a definition point to another resource: the `service_id` of an agent's service
-requirement, the `permission_set_id` of an agent's permission set, and the `service_id` of a
-permission set's service scope. Each of them accepts the canonical ID of the target. `example:resource-identifiers.reference.canonical`
+Four places in a definition point to another resource: the `service_id` of an agent's service
+requirement, the `permission_set_id` of an agent's permission set, the `capability_id` of a
+permission set's **Capability Entry**, and the `service_id` of a capability's service scope. Each
+of them accepts the canonical ID of the target. `example:resource-identifiers.reference.canonical`
 Each of them accepts the UUID of the target, with the same result. `example:resource-identifiers.reference.uuid`
 
 A reference that matches no resource stops the whole write. Here the administrator mistypes the
@@ -198,13 +200,16 @@ HTTP/1.1 200 OK
 []
 ```
 
-The same rule holds for a permission set whose service scope names an unknown service.
+The same rule holds for a capability group in which a capability names an unknown service, and for
+a permission set that names an unknown capability. Each write is refused with `400`, and the list
+of capability groups or of permission sets has no new entry.
 
 ## Choose how references are shown
 
 By default, every identifier in a response is a UUID. A resource's `id` is its UUID, and so is
-each reference to another resource. The canonical ID appears only in the resource's own
-`canonical_id`. `example:resource-identifiers.read.default` A resource without a canonical ID
+each reference to another resource. A canonical ID appears only in an attribute `canonical_id`:
+that of the resource, and that of a capability entry, which names its capability beside the
+`capability_id`. `example:resource-identifiers.read.default` A resource without a canonical ID
 shows `canonical_id` as [`null`](assert:resource-identifiers.read.uuid-only "response.body.canonical_id == null where request.method == 'GET'"). `example:resource-identifiers.read.uuid-only` Scripts that store
 and compare identifiers therefore always see the same form.
 
@@ -219,6 +224,13 @@ HTTP/1.1 200 OK
   "canonical_id": "github-read",
   "name": "GitHub Read",
   "description": "Read GitHub",
+  "capabilities": [
+    {
+      "capability_id": "880e8400-e29b-41d4-a716-446655440003",
+      "canonical_id": "github-read-repositories",
+      "requirement_type": "mandatory"
+    }
+  ],
   "service_scopes": [
     {
       "service_id": "660e8400-e29b-41d4-a716-446655440002",
@@ -230,6 +242,10 @@ HTTP/1.1 200 OK
   "updated_at": "2026-10-30T09:00:00Z"
 }
 ```
+
+The response has two references: the `capability_id` of the capability entry and the `service_id`
+of the service scope. The broker derives `service_scopes` from the capabilities of the permission
+set. [Permission sets](permission-sets.md) describes both members.
 
 A person who reads the response prefers names. A client asks for them with the request header
 [`Prefer: reference-id=canonical`](assert:resource-identifiers.read.prefer-canonical "'Prefer: ' + request.headers['prefer'] where request.method == 'GET'"). The broker then shows each reference as the canonical ID of its
@@ -249,6 +265,13 @@ Vary: Prefer
   "canonical_id": "github-read",
   "name": "GitHub Read",
   "description": "Read GitHub",
+  "capabilities": [
+    {
+      "capability_id": "github-read-repositories",
+      "canonical_id": "github-read-repositories",
+      "requirement_type": "mandatory"
+    }
+  ],
   "service_scopes": [
     {
       "service_id": "github-service",
@@ -261,9 +284,10 @@ Vary: Prefer
 }
 ```
 
-Only the reference changed. The permission set's own `id` is still its UUID. The same request
+Only the two references changed. The permission set's own `id` is still its UUID. The same request
 for an agent shows [`github-service`](assert:resource-identifiers.read.prefer-canonical "facts.agent_service_reference") and [`github-read`](assert:resource-identifiers.read.prefer-canonical "facts.agent_permission_set_reference") in its service requirement and its
-permission set. The preference also applies to a list of agents. `example:resource-identifiers.read.prefer-canonical-list`
+permission set. For the capability group `github`, it shows the canonical ID of GitHub in the
+service scope of the capability. The preference also applies to a list of agents. `example:resource-identifiers.read.prefer-canonical-list`
 A name that the broker shows this way is valid input for the next write.
 
 ## A canonical ID is not an External ID
@@ -288,6 +312,12 @@ No acceptance scenario covers the following parts, so this page does not state t
 - A response to an unknown `Prefer` value, and a reference whose target has no canonical ID while
   the preference is applied.
 - The change and removal of a canonical ID for a service or a permission set.
+- The capability reference in an agent's permission set entry, and a path that names a capability
+  group by UUID.
+
+The capability model has more rules for the canonical ID of a capability: it is required, it is
+unique across all capabilities, and it cannot change. The gateway policy reads it. This page does
+not show those rules.
 
 Canonical IDs also appear outside the admin API: in the audience of an impersonation request, in
 the `service_id` attribute of session metrics, and in the binding of credential files to a
@@ -296,8 +326,10 @@ service. Those belong to other pages.
 ## Sources
 
 The behavior on this page was decided in `specs/036-canonical-resource-ids/spec.md`. The
+capabilities and their references come from `specs/20261127-140720-capability-model/spec.md` and
+`adrs/20261127-190555-capability-model.md`. The
 difference from the External ID comes from `specs/054-agent-external-id-filter/spec.md` and
 `specs/055-agent-external-id-upsert/spec.md`. The vocabulary is in the `ARCHITECTURE.md` glossary
-(Canonical ID, Stable Identifier, External ID). The contract is `api/admin/openapi.yaml`. The
+(Canonical ID, Stable Identifier, External ID, Capability Group, Capability, Capability Entry). The contract is `api/admin/openapi.yaml`. The
 scenarios are in `tests/e2e/canonical_resource_ids_test.go`,
 `tests/e2e/agent_external_id_filter_test.go`, and `tests/e2e/agent_external_id_upsert_test.go`.

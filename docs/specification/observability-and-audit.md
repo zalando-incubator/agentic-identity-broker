@@ -284,7 +284,7 @@ write. The record names the event
 ([`consent.grant.created`](assert:observability-and-audit.audit.grant-records "facts.events['consent.grant.created'] == 1") or
 [`consent.grant.updated`](assert:observability-and-audit.audit.grant-records "facts.events['consent.grant.updated'] == 1")), the
 `principal`, the `agent_id`, the `grant_id`, the timestamps of the grant, and the granted
-permission sets with their included services. It does not contain the agent's display name or
+permission sets with the IDs of their granted capabilities. It does not contain the agent's display name or
 description, or the permission set's description. Two concurrent first submissions produce
 [one grant](assert:observability-and-audit.audit.grant-records "facts.stored_grants.size() == 1") and [two records](assert:observability-and-audit.audit.grant-records "facts.events.size() == 2 && facts.events.all(k, facts.events[k] == 1)"), one for each write. A later identical submission changes nothing and writes
 [no record](assert:observability-and-audit.audit.grant-records "facts.records_after_later_submission.size() == 2"). `example:observability-and-audit.audit.grant-records`
@@ -294,9 +294,11 @@ context, as described above for the authorization audit record.
 
 Changes by an administrator are recorded the same way. Creating or updating an agent or a
 permission set writes one record: [`agents.agent.created`](assert:observability-and-audit.audit.definition-changes "facts.agent_created_events[0]"), [`agents.agent.updated`](assert:observability-and-audit.audit.definition-changes "facts.update_events[0]"),
-[`permissionset.permission_set.created`](assert:observability-and-audit.audit.definition-changes "facts.permission_set_created_events[0]"), or [`permissionset.permission_set.updated`](assert:observability-and-audit.audit.definition-changes "facts.update_events[2]"). The record has
-the ID, the new permission sets and service requirements or service scopes, and for an update the
-values and `updated_at` that the broker saw before. Its `actor` is the administrator, or
+[`permissionset.permission_set.created`](assert:observability-and-audit.audit.definition-changes "facts.permission_set_created_events[0]"), or [`permissionset.permission_set.updated`](assert:observability-and-audit.audit.definition-changes "facts.update_events[3]"). Updating a
+capability group writes [`capability.capability_group.updated`](assert:observability-and-audit.audit.definition-changes "facts.update_events[2]"). The record has the ID and the
+new definition: the permission sets and service requirements of an agent, the capability entries
+of a permission set, or the capabilities of a group with their service scopes. For an update it
+also has the values and `updated_at` that the broker saw before. Its `actor` is the administrator, or
 `anonymous` when the request names nobody, and its `trace_id` is that of the request. A rejected
 edit writes [no record](assert:observability-and-audit.audit.definition-changes "facts.records_after_rejected_edit == null"). `example:observability-and-audit.audit.definition-changes`
 
@@ -479,6 +481,7 @@ who must act from a system that is broken. The span never carries the requested 
   collector. Tests cover only how these options are loaded and validated.
 - Audit records for services, stored credentials, signing keys, and token issuance other than
   impersonation.
+- Audit records for the creation and the deletion of a capability group.
 - Other events in the ledger, and any API or screen that reads it. Only `consent.grant.revoked`
   is selected, and tests read the table directly.
 - A ledger write that times out, and a broker that stops between the commit and the ledger write.
@@ -496,7 +499,8 @@ who must act from a system that is broken. The span never carries the requested 
 The behavior on this page was decided in `specs/017-opentelemetry-support/spec.md`,
 `specs/027-extproc-otel/spec.md`, `specs/033-request-security-context/spec.md`, the metrics
 part of `specs/053-session-auto-refresh/spec.md`, and
-`specs/20261118-125900-domain-event-ledger/spec.md`. The decisions are
+`specs/20261118-125900-domain-event-ledger/spec.md`. The audit records for capabilities come from
+`specs/20261127-140720-capability-model/spec.md`. The decisions are
 `adrs/011-opentelemetry-provider-pattern.md`, `adrs/027-extproc-telemetry-shared-dependency.md`,
 `adrs/20261118-125900-domain-events-as-typed-log-records.md`,
 `adrs/20261202-115313-domain-event-references.md`,
