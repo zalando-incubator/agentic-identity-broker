@@ -446,6 +446,25 @@ func assignAdminCapabilityIDs(group *storage.CapabilityGroup) {
 	}
 }
 
+func (r *metadataPermissionSetRepository) GetByCanonicalID(_ context.Context, canonicalID string) (*storage.PermissionSet, error) {
+	for _, set := range r.sets {
+		if set.CanonicalID != nil && *set.CanonicalID == canonicalID {
+			return set.Copy(), nil
+		}
+	}
+	return nil, storage.NewStorageError("GetPermissionSetByCanonicalID", storage.ErrorKindNotFound, ports.ErrNotFound, "permission set not found")
+}
+
+func (r *metadataPermissionSetRepository) GetCanonicalIDs(_ context.Context, setIDs []id.PermissionSetID) (map[id.PermissionSetID]string, error) {
+	canonicalIDs := make(map[id.PermissionSetID]string, len(setIDs))
+	for _, set := range r.sets {
+		if set.CanonicalID != nil && slices.Contains(setIDs, set.ID) {
+			canonicalIDs[set.ID] = *set.CanonicalID
+		}
+	}
+	return canonicalIDs, nil
+}
+
 func (r *metadataPermissionSetRepository) needsService(set *storage.PermissionSet, serviceID id.ServiceID) bool {
 	for _, entry := range set.Capabilities {
 		if owner, found := r.capabilities.capability(entry.CapabilityID); found && slices.Contains(owner.ServiceIDs(), serviceID) {

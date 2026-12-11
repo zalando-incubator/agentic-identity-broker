@@ -96,7 +96,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 					return lookupCtx.Err()
 				},
 			}
-			service := NewService(nil, nil, grantRepo, nil, refreshRepo, nil, slog.New(capture)).
+			service := newTestService(nil, nil, grantRepo, nil, refreshRepo, nil, slog.New(capture)).
 				WithEventReferenceReader(refReader)
 			before := time.Now()
 			err := service.RevokeConsentForPrincipal(ctx, grant.Principal, grant.AgentID)

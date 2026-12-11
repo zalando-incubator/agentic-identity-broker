@@ -80,7 +80,7 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	capabilities := capability.NewService(capabilityRepo, capabilityRepo, providers, logger)
 	sets := permissionset.NewPermissionSetService(setRepo, grantRepo, logger).WithCapabilities(capabilities, agentRepo)
 	t.Cleanup(sets.Close)
-	agentHandler := NewAgentsHandler(agents.NewService(agentRepo, providers, logger, true, sets), providers, sets, logger)
+	agentHandler := NewAgentsHandler(agents.NewService(agentRepo, providers, logger, true, sets).WithCapabilities(capabilities), providers, sets, logger).WithCapabilities(capabilities)
 	serviceHandler := NewServicesHandler(providers, testConfig(), logger)
 	setHandler := NewPermissionSetsHandler(sets, providers, logger).WithCapabilities(capabilities)
 	groupHandler := NewCapabilityGroupsHandler(capabilities, providers, logger)

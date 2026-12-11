@@ -48,13 +48,17 @@ info:
       without `capabilities` returns `400`. Responses still carry `service_scopes`, now deprecated
       and read-only: it is derived from the capabilities, so a client that reads a set's services
       from it keeps working. Writes ignore it. `metadata` is unchanged.
+    - **Agent permission-set entries**: An entry may list `capabilities` to use a subset of the
+      set's capabilities or to make an optional one mandatory. Omit it to use every capability of
+      the set with the set's requirement types.
     - **Fixed identity and services**: The canonical ID and the services of an existing
       capability cannot change. A group `PUT` that renames a capability or adds or removes one of
       its services returns `400`; its scopes may change.
     - **Referential protection**: Removing a capability, or deleting its group, returns `409`
       while a permission set includes it. A permission-set
-      update returns `409` when it would invalidate an agent entry or leave an agent's service
-      requirement without a covering capability.
+      update returns `409` when it would invalidate an agent entry, newly leave an agent's
+      service requirement without a covering capability, or newly leave a mandatory set that
+      consent cannot grant the agent. An agent already in such a state does not block updates.
     - **References**: `capability_id` accepts a UUID or a capability canonical ID on writes.
       `Prefer: reference-id=canonical` renders nested capability and service references by
       canonical ID.
@@ -2741,9 +2745,11 @@ paths:
 
         **Rejected with 409 Conflict** when the update would invalidate an agent that declares
         the set: it drops a capability that an agent entry lists, makes mandatory a capability
-        that an agent entry marks optional, or leaves an agent's service requirement without a
-        covering capability. It also returns `409` when the agents that declare the set change
-        while the update runs.
+        that an agent entry marks optional, newly leaves an agent's service requirement without a
+        covering capability, or newly leaves a set the agent declares as mandatory without a
+        capability that consent can grant the agent. A requirement or set that was already in
+        that state before the update does not block it. It also returns `409` when the agents
+        that declare the set change while the update runs.
 
         Dropping a capability that only user grants hold is allowed. Token exchange and access
         evaluation for those grants then fail closed and send the user to the consent page.
@@ -5810,6 +5816,23 @@ components:
             Whether this permission set is mandatory (always granted, non-negotiable) or
             optional (user-togglable in the consent UI).
           example: mandatory
+        capabilities:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CapabilityEntry'
+          description: |
+            Optional subset of the set's capabilities for this agent. Omit it to use every
+            capability of the set with the set's requirement types; an empty array or `null` is
+            `400`.
+            Every listed capability must be in the set, at most once. An entry may restate a
+            mandatory capability or make an optional one mandatory, but marking `optional` a
+            capability that the set marks `mandatory` is `400`. Responses echo the list only when
+            one is stored; `capability_id` is the UUID, or the capability canonical ID with
+            `Prefer: reference-id=canonical`.
+          example:
+            - capability_id: google-calendar-view
+              requirement_type: mandatory
 
     CapabilityEntry:
       type: object

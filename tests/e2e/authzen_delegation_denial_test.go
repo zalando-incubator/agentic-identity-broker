@@ -67,13 +67,10 @@ var _ = Describe("AuthZEN delegation denials", Label("authzen-delegation"), func
 			ID:          missing,
 			Name:        "Transient Permission Set",
 			Description: "Deleted out of band to test missing permission set denial",
-			ServiceScopes: []storagedomain.ServiceScope{{
-				ServiceID:       f.Repo.ID,
-				Scopes:          []string{"read:repo"},
-				RequirementType: storagedomain.RequirementTypeOptional,
-			}},
 		}
-		Expect(f.Storage.PermissionSets().Create(context.Background(), missingPS)).To(Succeed())
+		Expect(fixtures.SeedPermissionSet(context.Background(), f.Storage, missingPS, fixtures.SetService{
+			ServiceID: f.Repo.ID, Scopes: []string{"read:repo"}, RequirementType: storagedomain.RequirementTypeOptional,
+		})).To(Succeed())
 		f.Agent.PermissionSets = append(f.Agent.PermissionSets, storagedomain.AgentPermissionSetEntry{
 			PermissionSetID: missing, RequirementType: storagedomain.RequirementTypeOptional})
 		f.SaveAgent()

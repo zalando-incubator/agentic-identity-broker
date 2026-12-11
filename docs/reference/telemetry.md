@@ -2742,7 +2742,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `grant_permission_set_undeclared` | The grant references a permission set that the agent no longer declares. |
 | `grant_repository_unavailable` | The broker could not read the user's grant, or the permission sets that it references, from storage. |
 | `grant_scope_intersection_empty` | None of the scopes granted for the service is in the agent's required scopes for it, so check those required scopes. |
-| `grant_service_definition_missing` | The grant includes the requested service, but none of the permission sets that include it defines that service. |
+| `grant_service_definition_missing` | The grant includes the requested service, but none of the capabilities that its included services grant needs that service. |
 | `grant_service_omitted` | None of the grant's permission set entries includes the requested service. |
 | `grant_service_requirement_excluded` | The grant covers the requested service, but the agent declares service requirements that do not list it, so check those requirements. |
 | `internal_unclassified` | The broker has no specific classification for the failure, and the failure stage shows where it happened. |

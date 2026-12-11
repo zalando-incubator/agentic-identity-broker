@@ -1799,7 +1799,7 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 	})
 
 	Context("when agents declare the set that an operator updates", func() {
-		var readerSet, filesSet fixtures.PermissionSetResponseBody
+		var calendarSet, readerSet, filesSet fixtures.PermissionSetResponseBody
 
 		BeforeEach(func() {
 			googleID := env.google.ID.String()
@@ -1808,11 +1808,17 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 			env.createGroup(fixtures.CapabilityGroupBody{Name: "Slack", Description: "Team chat", Capabilities: []fixtures.CapabilityBody{
 				fixtures.NewCapabilityBody("slack-post", "Post messages", "Post to channels", false, env.slack.ID.String(), "chat:write"),
 			}})
-			env.createSet(fixtures.CalendarSetBody())
+			calendarSet = env.createSet(fixtures.CalendarSetBody())
 			readerSet = env.createSet(fixtures.DriveReaderSetBody())
 			filesSet = env.createSet(fixtures.PermissionSetBody{Name: "Google Drive files", Description: "Read and share files",
 				Capabilities: []fixtures.CapabilityEntryBody{fixtures.Optional(fixtures.CapabilityGoogleDriveView), fixtures.Optional(fixtures.CapabilityGoogleDriveShare)}})
 
+			By("an agent entry that lists Create and edit events as optional (Journey 1)")
+			env.createAgent(fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{
+				PermissionSetID: calendarSet.ID, RequirementType: "mandatory",
+				Capabilities: []fixtures.CapabilityEntryBody{
+					fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView), fixtures.Optional(fixtures.CapabilityGoogleCalendarEdit)},
+			}))
 			By("an agent whose Google requirement only the reader set covers")
 			env.createAgent(fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{PermissionSetID: readerSet.ID, RequirementType: "optional"}))
 			By("an agent whose grant includes Google through the files set")
@@ -1829,7 +1835,7 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 		})
 
 		// Spec: US1.6 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.6)
-		It("refuses with 409 a set update that leaves an agent's service requirement uncovered and allows dropping a capability only grants reference", func() {
+		It("refuses with 409 a set update that invalidates an agent entry or its service coverage and allows dropping a capability only grants reference", func() {
 			update := func(set fixtures.PermissionSetResponseBody, entries ...fixtures.CapabilityEntryBody) capabilityResponse {
 				body := fixtures.PermissionSetBody{Name: set.Name, Description: set.Description, Capabilities: entries}
 				if set.CanonicalID != nil {
@@ -1842,6 +1848,10 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 				set  fixtures.PermissionSetResponseBody
 				to   []fixtures.CapabilityEntryBody
 			}{
+				{"dropping a capability that an agent entry lists", calendarSet,
+					[]fixtures.CapabilityEntryBody{fixtures.Optional(fixtures.CapabilityGoogleCalendarView)}},
+				{"making mandatory a capability that an agent entry marks optional", calendarSet,
+					[]fixtures.CapabilityEntryBody{fixtures.Optional(fixtures.CapabilityGoogleCalendarView), fixtures.Mandatory(fixtures.CapabilityGoogleCalendarEdit)}},
 				{"dropping the only capability that covers a service the agent requires", readerSet,
 					[]fixtures.CapabilityEntryBody{fixtures.Optional("slack-post")}},
 			} {

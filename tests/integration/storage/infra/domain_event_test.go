@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
@@ -402,14 +404,15 @@ func TestDomainEventPostgresGetReferences(t *testing.T) {
 	}
 	require.NoError(t, store.Services().Create(ctx, service))
 
+	catalog := capabilitytest.New()
 	ps := &storage.PermissionSet{
 		ID:          psID,
 		Name:        "Calendar read",
 		Description: "Read calendar events",
-		ServiceScopes: []storage.ServiceScope{
-			{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory},
-		},
+		Capabilities: catalog.Entries(psID,
+			capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory}),
 	}
+	require.NoError(t, catalog.Seed(ctx, store.CapabilityGroups()))
 	require.NoError(t, store.PermissionSets().Create(ctx, ps))
 
 	agent := &storage.Agent{

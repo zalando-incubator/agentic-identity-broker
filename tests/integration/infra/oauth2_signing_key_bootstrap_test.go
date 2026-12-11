@@ -31,6 +31,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
 	e2ebootstrap "github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	testbootstrap "github.com/agentic-identity-broker/agentic-identity-broker/tests/integration/bootstrap"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 func TestConcurrentLocalModeBootstrapUsesSingleSigningKeyAcrossReplicas(t *testing.T) {
@@ -370,17 +371,20 @@ func createLocalIntegrationAgent(t *testing.T, store *storageadapter.Adapter) *d
 		UpdatedAt: time.Now().UTC(),
 	}
 	require.NoError(t, store.Services().Create(ctx, service))
+	catalog := capabilitytest.New()
+	capabilities := catalog.Entries(permissionSetID, capabilitytest.ServiceScope{
+		ServiceID:       serviceID,
+		Scopes:          []string{"read"},
+		RequirementType: domstorage.RequirementTypeOptional,
+	})
+	require.NoError(t, catalog.Seed(ctx, store.CapabilityGroups()))
 	require.NoError(t, store.PermissionSets().Create(ctx, &domstorage.PermissionSet{
-		ID:          permissionSetID,
-		Name:        "HA test permission set",
-		Description: "Permission set for signing-key bootstrap",
-		ServiceScopes: []domstorage.ServiceScope{{
-			ServiceID:       serviceID,
-			Scopes:          []string{"read"},
-			RequirementType: domstorage.RequirementTypeOptional,
-		}},
-		CreatedAt: time.Now().UTC(),
-		UpdatedAt: time.Now().UTC(),
+		ID:           permissionSetID,
+		Name:         "HA test permission set",
+		Description:  "Permission set for signing-key bootstrap",
+		Capabilities: capabilities,
+		CreatedAt:    time.Now().UTC(),
+		UpdatedAt:    time.Now().UTC(),
 	}))
 
 	agent := newLocalIntegrationAgent()
