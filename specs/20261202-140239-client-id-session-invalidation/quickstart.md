@@ -47,8 +47,8 @@ provider. US2.3 asserts `500 server_error` without `error_uri` and an unchanged 
 go test -tags=integration -count=1 ./tests/integration/migrations/... ./tests/integration/storage/...
 ```
 
-Expected: pass. Migrations `054` (schema with `NOWAIT` / `1s` timeout) and `055` (pre-existing
-mismatched-session marking) apply UP, DOWN, and UP on the production chain. `054` DOWN copies each
+Expected: pass. Migrations `058` (schema with `NOWAIT` / `1s` timeout) and `059` (pre-existing
+mismatched-session marking) apply UP, DOWN, and UP on the production chain. `058` DOWN copies each
 persisted and derived invalidation into `refresh_token_expires_at`. The storage tests show that:
 
 - `UpdateWithClientIdentityChange` writes one epoch increment and one history row, and a version
