@@ -174,8 +174,75 @@ describe('AgentGrantDetailPage', () => {
     rerender(<RouterWrapper><AgentGrantDetailPage /></RouterWrapper>);
 
     expect(screen.queryByAltText('')).not.toBeInTheDocument();
-    expect(screen.getByText('R')).toBeVisible();
+    await waitFor(() => expect(screen.getByText('R')).toBeVisible());
     expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible();
+  });
+
+  it('uses only operator SVG or the initial through failure, recovery and removal while preserving CIMD details and actions', async () => {
+    const source = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h8v8z"/></svg>';
+    const replacement = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>';
+    const cimdMeta = {
+      client_id_url: 'https://client.example.com/metadata',
+      redirect_uri: 'https://client.example.com/callback',
+      verified_domain: 'client.example.com',
+      requested_scopes: ['read:user'],
+      logo_uri: 'https://client.example.com/untrusted.png',
+    };
+    const state = {
+      agent: { ...mockAgent, iconSvg: source },
+      services: mockServices, cimdMeta, grants: mockGrant,
+      loading: false, error: null, refetch: vi.fn(),
+    };
+    const hook = vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue(state);
+    const { container, rerender } = render(<RouterWrapper><AgentGrantDetailPage /></RouterWrapper>);
+    await waitFor(() => expect(screen.getByText('R')).toBeVisible());
+    const heading = screen.getByRole('heading', { name: 'Research Assistant', level: 1 });
+    const save = screen.getByRole('button', { name: 'Save' });
+    const assertIdentity = () => {
+      expect(heading).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Save' })).toBe(save);
+      const header = heading.closest('.flex.items-start.gap-6')!;
+      expect(header).not.toBeNull();
+      expect(header.querySelector('img[src^="https:"]')).toBeNull();
+      expect(container.querySelector(`img[src="${cimdMeta.logo_uri}"]`)).toBeNull();
+      const summary = screen.getByText(/wants to access/).parentElement!;
+      expect(summary).toHaveTextContent('Research Assistant');
+      expect(summary).toHaveTextContent('GitHub');
+      expect(summary).toHaveTextContent('client.example.com');
+      expect(summary.parentElement!.querySelector('img')).toHaveAttribute('src', mockAgent.logoUrl);
+      expect(summary.parentElement!.querySelector('img[src^="data:"]')).toBeNull();
+      expect(screen.getByText('Advanced Details')).toBeVisible();
+    };
+    assertIdentity();
+    const first = screen.getByAltText('');
+    expect(first).not.toBeVisible();
+    fireEvent.error(first);
+    expect(screen.queryByAltText('')).not.toBeInTheDocument();
+    expect(screen.getByText('R')).toBeVisible();
+    assertIdentity();
+    fireEvent.click(screen.getByRole('button', { name: /revoke all access for research assistant/i }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    for (const iconSvg of [source, replacement, null, undefined]) {
+      hook.mockReturnValue({ ...state, agent: { ...mockAgent, iconSvg } });
+      rerender(<RouterWrapper><AgentGrantDetailPage /></RouterWrapper>);
+      if (iconSvg === replacement) {
+        const next = screen.getByAltText('');
+        expect(next).not.toBe(first);
+        expect(next).not.toBeVisible();
+        expect(next).toHaveAttribute('src', `data:image/svg+xml;charset=utf-8,${encodeURIComponent(replacement)}`);
+        expect(screen.getByText('R')).toBeVisible();
+        fireEvent.load(next);
+        expect(next).toBeVisible();
+        expect(screen.queryByText('R')).not.toBeInTheDocument();
+      } else {
+        expect(screen.queryByAltText('')).not.toBeInTheDocument();
+        expect(screen.getByText('R')).toBeVisible();
+      }
+      assertIdentity();
+    }
   });
 
   it('displays loading state with skeletons', () => {
@@ -273,11 +340,8 @@ describe('AgentGrantDetailPage', () => {
       screen.getByText('AI agent that helps with research tasks'),
     ).toBeInTheDocument();
 
-    // Check agent logo
-    expect(screen.getByAltText('Research Assistant logo')).toHaveAttribute(
-      'src',
-      'https://example.com/agent-logo.png',
-    );
+    expect(screen.getByText('R')).toBeInTheDocument();
+    expect(screen.queryByAltText('Research Assistant logo')).not.toBeInTheDocument();
   });
 
   it('renders agent links when provided', () => {

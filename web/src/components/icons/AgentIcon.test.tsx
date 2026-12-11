@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { Avatar } from '@design-system/components/primitives/Avatar';
 import { AgentIcon } from './AgentIcon';
 
@@ -16,6 +16,43 @@ describe('AgentIcon', () => {
 
     expect(screen.getByText('R').parentElement).toHaveClass('w-12', 'h-12', 'rounded-md');
     expect(screen.queryByAltText('')).not.toBeInTheDocument();
+  });
+
+  it('keeps state local through loading, failure, same-source replay, replacement and removal', () => {
+    const replacement = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>';
+    const view = (iconSvg?: string | null) => <>
+      <section aria-label="Agent"><AgentIcon iconSvg={iconSvg} fallback={<span>R</span>} /></section>
+      <section aria-label="Peer"><AgentIcon iconSvg={source} fallback={<span>P</span>} /></section>
+    </>;
+    const { rerender } = render(view(source));
+    const agent = within(screen.getByRole('region', { name: 'Agent' }));
+    const peer = within(screen.getByRole('region', { name: 'Peer' }));
+    const peerImage = peer.getByAltText('');
+    fireEvent.load(peerImage);
+    const first = agent.getByAltText('');
+    expect(first).not.toBeVisible();
+    expect(agent.getByText('R')).toBeVisible();
+    fireEvent.error(first);
+    expect(agent.queryByAltText('')).not.toBeInTheDocument();
+    expect(agent.getByText('R')).toBeVisible();
+    rerender(view(source));
+    expect(agent.queryByAltText('')).not.toBeInTheDocument();
+    rerender(view(replacement));
+    const next = agent.getByAltText('');
+    expect(next).not.toBe(first);
+    expect(next).not.toBeVisible();
+    expect(agent.getByText('R')).toBeVisible();
+    fireEvent.load(next);
+    expect(next).toBeVisible();
+    expect(agent.queryByText('R')).not.toBeInTheDocument();
+    for (const absent of [null, undefined]) {
+      rerender(view(absent));
+      expect(agent.queryByAltText('')).not.toBeInTheDocument();
+      expect(agent.getByText('R')).toBeVisible();
+      expect(peer.getByAltText('')).toBe(peerImage);
+      expect(peerImage).toBeVisible();
+      expect(peer.queryByText('P')).not.toBeInTheDocument();
+    }
   });
 
   it('renders exact source only as a decorative URI-encoded image in the supplied size', () => {

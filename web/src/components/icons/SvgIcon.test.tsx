@@ -18,6 +18,8 @@ describe('SvgIcon', () => {
     );
     const icon = image(container);
     expect(icon).toHaveAttribute('src', `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`);
+    expect(decodeURIComponent(icon.src.split(',')[1])).toBe(source);
+    expect(icon).toHaveProperty('tabIndex', -1);
     expect(icon).toHaveAttribute('alt', '');
     expect(icon.parentElement).toHaveAttribute('aria-hidden', 'true');
     expect(icon.parentElement).toHaveClass('h-20', 'w-20');
@@ -28,6 +30,52 @@ describe('SvgIcon', () => {
     expect(screen.queryByText('A')).toBeNull();
     expect(screen.queryByRole('img')).toBeNull();
     expect(container.querySelector('svg, object, embed, iframe')).toBeNull();
+  });
+
+  it.each([undefined, null])('renders only the supplied fallback for absent source %s', (iconSvg) => {
+    const { container } = render(<SvgIcon iconSvg={iconSvg} fallback={<span>A</span>} />);
+    expect(screen.getByText('A')).toBeVisible();
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('resets loading and loaded sources on replacement and removal, ignoring detached image events', () => {
+    const view = (iconSvg?: string | null) => <SvgIcon iconSvg={iconSvg} fallback={<span>A</span>} />;
+    const { container, rerender, unmount } = render(view(source));
+    const first = image(container);
+    rerender(view(source));
+    expect(image(container)).toBe(first);
+    expect(first).not.toBeVisible();
+    rerender(view(replacement));
+    const next = image(container);
+    expect(next).not.toBe(first);
+    fireEvent.load(first);
+    expect(next).not.toBeVisible();
+    expect(screen.getByText('A')).toBeVisible();
+    fireEvent.load(next);
+    expect(next).toBeVisible();
+    rerender(view(source));
+    expect(image(container)).not.toBeVisible();
+    expect(screen.getByText('A')).toBeVisible();
+    rerender(view(undefined));
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('A')).toBeVisible();
+    rerender(view(source));
+    const restored = image(container);
+    expect(restored).not.toBe(first);
+    expect(restored).not.toBeVisible();
+    fireEvent.error(restored);
+    rerender(<SvgIcon iconSvg={source} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(view(replacement));
+    const pending = image(container);
+    unmount();
+    fireEvent.load(pending);
+    fireEvent.error(pending);
+    expect(container).toBeEmptyDOMElement();
+    const fresh = render(view(replacement));
+    expect(image(fresh.container)).not.toBe(pending);
+    expect(image(fresh.container)).not.toBeVisible();
+    expect(screen.getByText('A')).toBeVisible();
   });
 
   it('retains failed state for the same source and resets on replacement or removal', () => {

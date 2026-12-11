@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ToolApprovalDetail } from '../../types/approval';
 import { ApprovalRequestSummary } from './ApprovalRequestSummary';
 
@@ -67,6 +67,60 @@ describe('ApprovalRequestSummary Agent artwork', () => {
     expect(screen.queryByAltText('')).not.toBeInTheDocument();
     expect(screen.getByText('R')).toBeVisible();
     expect(screen.getByText('Research Assistant')).toBeVisible();
+  });
+
+  it('isolates failed source recovery and removal from a peer and ignores conflicting remote logos in every state', () => {
+    const replacement = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>';
+    const detail = {
+      ...approval,
+      logoUrl: 'https://legacy.example.com/logo.png',
+      cimd_metadata: { logo_uri: 'https://client.example.com/untrusted.png' },
+    };
+    const view = (agent_icon_svg?: string | null) => <>
+      <section aria-label="Request"><ApprovalRequestSummary approval={{ ...detail, agent_icon_svg }} /></section>
+      <section aria-label="Peer"><ApprovalRequestSummary approval={{ ...approval, agent_id: 'peer', agent_display_name: 'Peer Agent', agent_icon_svg: source }} /></section>
+    </>;
+    const { container, rerender } = render(view(source));
+    const request = within(screen.getByRole('region', { name: 'Request' }));
+    const peer = within(screen.getByRole('region', { name: 'Peer' }));
+    const peerImage = peer.getByAltText('');
+    fireEvent.load(peerImage);
+    const assertIdentity = () => {
+      expect(request.getByText('Research Assistant')).toBeVisible();
+      expect(request.getByRole('heading', { name: 'read_file' })).toBeVisible();
+      expect(request.getByText('/reports')).toBeVisible();
+      expect(container.querySelector('img[src^="https:"]')).toBeNull();
+      expect(peer.getByAltText('')).toBe(peerImage);
+      expect(peerImage).toBeVisible();
+      expect(peer.getByText('Peer Agent')).toBeVisible();
+    };
+    const first = request.getByAltText('');
+    expect(first).not.toBeVisible();
+    expect(request.getByText('R')).toBeVisible();
+    assertIdentity();
+    fireEvent.error(first);
+    expect(request.queryByAltText('')).not.toBeInTheDocument();
+    expect(request.getByText('R')).toBeVisible();
+    assertIdentity();
+    rerender(view(source));
+    expect(request.queryByAltText('')).not.toBeInTheDocument();
+    rerender(view(replacement));
+    const next = request.getByAltText('');
+    expect(next).not.toBe(first);
+    expect(next).toHaveAttribute('src', `data:image/svg+xml;charset=utf-8,${encodeURIComponent(replacement)}`);
+    expect(next).not.toBeVisible();
+    expect(request.getByText('R')).toBeVisible();
+    assertIdentity();
+    fireEvent.load(next);
+    expect(next).toBeVisible();
+    expect(request.queryByText('R')).not.toBeInTheDocument();
+    assertIdentity();
+    for (const absent of [null, undefined]) {
+      rerender(view(absent));
+      expect(request.queryByAltText('')).not.toBeInTheDocument();
+      expect(request.getByText('R')).toBeVisible();
+      assertIdentity();
+    }
   });
 
   it('retains the Agent ID identity when the Agent lookup supplies no display name or icon', () => {

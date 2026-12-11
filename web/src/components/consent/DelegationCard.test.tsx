@@ -16,7 +16,7 @@ import type { AgentDelegation } from '../../types/consent';
 const mockDelegation: AgentDelegation = {
   agentId: 'agent-abc',
   displayName: 'Research Assistant',
-  logoUrl: undefined,
+  logoUrl: 'https://legacy.example.com/logo.png',
   activeGrantCount: 2,
   lastModifiedAt: new Date('2024-01-15T10:00:00Z').toISOString(),
   expiresAt: null,
@@ -140,6 +140,52 @@ describe('DelegationCard Agent artwork', () => {
     rerender(<DelegationCard delegation={initial} onClick={onClick} />);
     expect(screen.queryByAltText('')).not.toBeInTheDocument();
     expect(screen.getByText('R')).toBeVisible();
+  });
+
+  it('never falls back to remote logos during loading, failure, recovery or removal and keeps revoke usable', () => {
+    const onClick = vi.fn();
+    const onRevoke = vi.fn();
+    const delegation = {
+      ...mockDelegation,
+      cimd_metadata: { logo_uri: 'https://client.example.com/untrusted.png' },
+    };
+    const view = (iconSvg?: string | null) => <DelegationCard delegation={{ ...delegation, iconSvg }} onClick={onClick} onRevoke={onRevoke} />;
+    const { container, rerender } = render(view(iconSource));
+    const revoke = screen.getByRole('button', { name: 'Revoke access for Research Assistant' });
+    const assertIdentity = () => {
+      expect(screen.getByRole('heading', { name: 'Research Assistant' })).toBeVisible();
+      expect(container.querySelector('img[src^="https:"]')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Revoke access for Research Assistant' })).toBe(revoke);
+      fireEvent.click(revoke);
+      expect(onRevoke).toHaveBeenLastCalledWith('agent-abc');
+      expect(onClick).not.toHaveBeenCalled();
+    };
+    const first = screen.getByAltText('');
+    expect(first).not.toBeVisible();
+    expect(screen.getByText('R')).toBeVisible();
+    assertIdentity();
+    fireEvent.error(first);
+    expect(screen.getByText('R')).toBeVisible();
+    expect(screen.queryByAltText('')).not.toBeInTheDocument();
+    assertIdentity();
+    rerender(view(iconSource));
+    expect(screen.queryByAltText('')).not.toBeInTheDocument();
+    rerender(view(replacementSource));
+    const next = screen.getByAltText('');
+    expect(next).not.toBe(first);
+    expect(next).not.toBeVisible();
+    expect(screen.getByText('R')).toBeVisible();
+    assertIdentity();
+    fireEvent.load(next);
+    expect(next).toBeVisible();
+    expect(screen.queryByText('R')).not.toBeInTheDocument();
+    assertIdentity();
+    for (const absent of [null, undefined]) {
+      rerender(view(absent));
+      expect(screen.queryByAltText('')).not.toBeInTheDocument();
+      expect(screen.getByText('R')).toBeVisible();
+      assertIdentity();
+    }
   });
 
   it('isolates a failed and replaced icon from a peer card sharing the original source', () => {
