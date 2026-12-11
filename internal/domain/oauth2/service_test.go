@@ -13,7 +13,6 @@ import (
 
 	"github.com/lestrrat-go/jwx/v4/jwk"
 
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/sessiontoken"
@@ -257,42 +256,14 @@ func (m *MockGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 	return grants, nil
 }
 
-func (m *MockGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
-	agents := make(map[id.AgentID]bool)
+func (m *MockGrantRepository) ListIncludingExpiredByPrincipal(_ context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	var grants []storage.UserGrant
 	for _, grant := range m.grants {
-		if grant.Principal != principal {
-			continue
-		}
-		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions()) {
-				if svcID == serviceID {
-					agents[grant.AgentID] = true
-				}
-			}
+		if grant.Principal == principal {
+			grants = append(grants, *grant)
 		}
 	}
-	return len(agents), nil
-}
-
-func (m *MockGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
-	agents := make(map[id.AgentID]bool)
-	for _, grant := range m.grants {
-		if grant.Principal != principal {
-			continue
-		}
-		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range capability.IncludedServices(entry.GrantedCapabilityIDs, testCapabilities.Definitions()) {
-				if svcID == serviceID {
-					agents[grant.AgentID] = true
-				}
-			}
-		}
-	}
-	var agentIDs []id.AgentID
-	for agentID := range agents {
-		agentIDs = append(agentIDs, agentID)
-	}
-	return agentIDs, nil
+	return grants, nil
 }
 
 func (m *MockGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {

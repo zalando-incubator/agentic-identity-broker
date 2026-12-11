@@ -31,7 +31,7 @@ Expected:
 go test -count=1 -tags=integration ./tests/integration/migrations/... -run 'TestMigration05[89]'
 ```
 
-Expected: every test in [contracts/migration-058.md](contracts/migration-058.md) and [contracts/migration-059.md](contracts/migration-059.md) passes, including both Go/SQL parity tests and the refused `058` down migration.
+Expected: every test in [contracts/migration-058.md](contracts/migration-058.md) and [contracts/migration-059.md](contracts/migration-059.md) passes, including the `059` Go/SQL parity test and the refused `058` down migration.
 
 ## 3. Backend and ExtProc acceptance
 

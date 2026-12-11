@@ -21,7 +21,7 @@ No service or scope appears on a permission-set row.
 - token exchange, the AuthZEN permit and policy input;
 - the consent check and read models;
 - the memory adapter;
-- migration `058`'s replacement of the `user_grant_included_services` view.
+- migration `058`'s removal of the `user_grant_included_services` view.
 
 **Fail-closed rule**: an explicit entry that lacks a capability now mandatory for the agent fails closed with the existing stale-capability response.
 
@@ -40,7 +40,7 @@ The SPA keeps `/agents/:agentId` as the consent screen, adds a delegation detail
 
 - **Language/Version**: Go (version from `go.mod`); TypeScript with React, Vite and Tailwind v4 in `web/`.
 - **Primary Dependencies**: chi v5, sqlx and pgx v5, the embedded OPA SDK (ExtProc, unchanged), Headless UI and CVA in the design system. No new dependency.
-- **Storage**: PostgreSQL. The JSONB element of `user_grants.granted_permission_sets` gains an optional `full` member, and migration `058` replaces one view. Migration `059` adds the required column `agents.consent_granularity`. In-memory adapter parity is required.
+- **Storage**: PostgreSQL. The JSONB element of `user_grants.granted_permission_sets` gains an optional `full` member, and migration `058` drops one view. Migration `059` adds the required column `agents.consent_granularity`. In-memory adapter parity is required.
 - **Testing**: Go `testing` with testify, `tests/integration/migrations` (testcontainers), Ginkgo/Gomega backend and ExtProc-policy E2E in `tests/e2e/`, Playwright in `tests/e2e/frontend/`, Vitest and Storybook a11y in `web/`.
 - **Target Platform**: Linux containers (broker, migration image, standalone ExtProc) and evergreen browsers for the SPA.
 - **Project Type**: Go monorepo service with a React SPA. ExtProc code is unchanged.
@@ -80,7 +80,7 @@ No technical unknowns remain. Phase 0 recorded every design choice in [research.
 - [x] **Library-First Security**: No cryptography is added.
 - [x] **Zalando Guidelines**: snake_case members, additive minor versions of both APIs, the existing error envelopes.
 - [x] **End-User Docs**: `docs/concepts/delegation-and-consent.md` explains Read-only mode, presets, Full intent and Change permissions. The API docs are as above.
-- [x] **Migration Testing**: Up, down, refusal and parity tests for `058` and `059` in `tests/integration/migrations/`.
+- [x] **Migration Testing**: Up, down and refusal tests for `058` and `059`, and the parity test for `059`, in `tests/integration/migrations/`.
 - [x] **Hexagonal Architecture**:
   - Selection rules and Full resolution are pure domain functions with one owner (`capability/rules.go`).
   - `consent.Service` enforces the selection invariants.
@@ -126,7 +126,7 @@ The architecture review of PR #650 raised findings F1–F7. The maintainer decid
 |---|---|---|
 | R1 | F1: a Read-only approval equal to Full was stored as Full intent and widened to write capabilities added later | Store **Read-only intent**. One `intent` attribute (`full` or `read_only`) replaces the `full` flag in storage and in End-User API 2.4.0. Read-only intent resolves to the read-only Offered Capabilities and never to a write capability. A write capability that becomes mandatory makes the grant fail closed until the user approves again. With a write capability mandatory at approval, the Read-only preset is stored in explicit form. |
 | R2 | F2: a Full intent grant widened to an unconnected service sends authorize to consent and makes impersonation return `consent_required` | Keep the grant-wide session check. Authorize and impersonation require connecting the new service first; token exchange keeps deciding per service. ADR decision 4, FR-013 and the docs say so. |
-| R3 | F3: the Offered Capability rule exists in Go and SQL, and each reader had to call the resolver | One domain read path: `servicescope.ResolveGrant` returns a `ResolvedGrant`, and coverage and evaluation accept only that type. The `058` view stays the single, parity-tested secondary copy. |
+| R3 | F3: the Offered Capability rule exists in Go and SQL, and each reader had to call the resolver | One domain read path: `servicescope.ResolveGrant` returns a `ResolvedGrant`, and coverage and evaluation accept only that type. Migration `058` drops the view, so no secondary copy exists. |
 | R4 | F4: cross-service widening was not reconciled with `20261127-190555-capability-model` § 1 | The ADR supersedes the no-broadening property of § 1 and migration `057` for intent entries and states why; the § 1 rule that a capability's services are fixed stays binding. |
 | R5 | F5: a missing mandatory capability blocks the whole grant, but the docs said only its set | Keep blocking the whole grant, correct the docs, and give the three readers one shared check order, `ResolvedGrant.Validity`. |
 | R6 | F6: no end-to-end test of OAuth2 authorize with the new grant semantics, and no screen-built grant through the gateway | Add both tests. |
@@ -299,7 +299,7 @@ tests/e2e/fixtures/capabilities.go                       # Workspace Assistant, 
 - US5.2 seeds an explicit eight-ID grant through the storage fixture, as a grant approved before this feature would be stored.
 - The mock Google, Slack, PagerDuty and Zoom OAuth2 providers come from the existing mocks.
 
-**Bootstrap**: production bootstrap (`app.Builder`) with the in-memory adapter. The PostgreSQL form of Full resolution, the `058` view, is covered by the migration parity test and the repository integration tests.
+**Bootstrap**: production bootstrap (`app.Builder`) with the in-memory adapter. Dependent agents of a session resolve in the OAuth2 session service, covered by its unit tests; the repository integration tests cover `ListIncludingExpiredByPrincipal`.
 
 ### Frontend Playwright and screenshots
 
@@ -331,7 +331,7 @@ Each state also asserts SC-002: no permission-set row contains a service display
 
 ### Integration tests
 
-- The migration tests in [contracts/migration-058.md](contracts/migration-058.md), including Go/SQL parity.
+- The migration tests in [contracts/migration-058.md](contracts/migration-058.md).
 - The PostgreSQL repository tests for the three view readers gain a Full-intent case, and `user_grants` round-trips the `full` member.
 
 **Coverage goals**: 100% of acceptance scenarios; every selection rule and resolution path table-tested; every changed repository path integration-tested.

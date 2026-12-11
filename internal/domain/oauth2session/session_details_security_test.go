@@ -60,7 +60,7 @@ func TestGetSessionWithAgentsSecurity_PrincipalIsolation(t *testing.T) {
 	catalog := capabilitytest.New()
 	catalog.Entries(permissionSetAID, capabilitytest.ServiceScope{ServiceID: serviceID})
 	catalog.Entries(permissionSetBID, capabilitytest.ServiceScope{ServiceID: serviceID})
-	wireGrantCapabilities(t, grantRepo, catalog)
+	wireGrantCapabilities(t, service, catalog)
 	for _, grant := range []*storage.UserGrant{
 		{Principal: principalA, AgentID: agentA.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetAID, serviceID)}},
 		{Principal: principalB, AgentID: agentB.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetBID, serviceID)}},

@@ -370,10 +370,6 @@ func (m *MockGrantRepository) Delete(ctx context.Context, grantID id.GrantID) er
 	return nil
 }
 
-func (m *MockGrantRepository) CountAgentsByPrincipalAndServiceID(_ context.Context, _ id.Principal, _ id.ServiceID) (int, error) {
-	return 0, nil
-}
-
 func (m *MockGrantRepository) DeleteByAgent(ctx context.Context, agentID id.AgentID) error {
 	return nil
 }
@@ -382,7 +378,7 @@ func (m *MockGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 	return nil, nil
 }
 
-func (m *MockGrantRepository) ListByPrincipalAndServiceID(_ context.Context, _ id.Principal, _ id.ServiceID) ([]id.AgentID, error) {
+func (m *MockGrantRepository) ListIncludingExpiredByPrincipal(_ context.Context, _ id.Principal) ([]storagedomain.UserGrant, error) {
 	return nil, nil
 }
 

@@ -39,6 +39,7 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
@@ -200,6 +201,8 @@ type OAuth2SessionService struct {
 	jweTokenService          *domjwe.TokenService
 	cimdAssertionSigner      ports.CIMDClientAssertionSigner
 	credentialFileReader     ports.CredentialFileReader
+	permissionSets           servicescope.PermissionSetLookup // Resolves grants for dependent agents
+	capabilities             capability.Resolver
 	config                   Config
 	logger                   *slog.Logger
 }
@@ -1478,6 +1481,13 @@ func (s *OAuth2SessionService) ListUserSessions(
 	for _, service := range services {
 		servicesByID[service.ID] = service
 	}
+	var dependents map[id.ServiceID][]id.AgentID
+	if len(summaries) > 0 {
+		dependents, err = s.dependentAgents(ctx, principal)
+		if err != nil {
+			s.logger.WarnContext(ctx, "failed to count agents", "error", err)
+		}
+	}
 	result := make([]*storage.UserSessionSummary, 0, len(summaries))
 	for _, summary := range summaries {
 		service := servicesByID[summary.ServiceID]
@@ -1485,14 +1495,9 @@ func (s *OAuth2SessionService) ListUserSessions(
 			s.logger.WarnContext(ctx, "service not found", "service_id", summary.ServiceID)
 			continue
 		}
-		agentCount, err := s.grantRepo.CountAgentsByPrincipalAndServiceID(ctx, principal, summary.ServiceID)
-		if err != nil {
-			s.logger.WarnContext(ctx, "failed to count agents", "service_id", summary.ServiceID, "error", err)
-			agentCount = 0
-		}
 		summary.ServiceDisplayName = service.DisplayName
 		summary.ServiceIconSVG = service.IconSVG
-		summary.DependentAgentCount = agentCount
+		summary.DependentAgentCount = len(dependents[summary.ServiceID])
 		result = append(result, summary)
 	}
 	return result, nil
@@ -1607,13 +1612,12 @@ func (s *OAuth2SessionService) GetSessionWithAgents(
 		return nil, fmt.Errorf("session details access denied: %w", ErrUnauthorized)
 	}
 
-	// Step 3: Query dependent agent IDs using grant repository
-	// Get list of actual agent IDs that have delegated tokens for this service
-	agentIDs, err := s.grantRepo.ListByPrincipalAndServiceID(ctx, principal, serviceID)
+	// Step 3: Resolve the agents whose grants include this service
+	dependents, err := s.dependentAgents(ctx, principal)
 	if err != nil {
 		s.logger.WarnContext(ctx, "failed to list dependent agent ids", "service_id", serviceID, "error", err)
-		agentIDs = []id.AgentID{} // Return empty list on error
 	}
+	agentIDs := dependents[serviceID]
 
 	// Step 4: Fetch agent display names for each dependent agent
 	dependentAgents := make([]AgentInfo, 0, len(agentIDs))
@@ -2045,11 +2049,11 @@ func (s *OAuth2SessionService) ForceRefreshSession(
 		return nil, err
 	}
 
-	agentCount, err := s.grantRepo.CountAgentsByPrincipalAndServiceID(ctx, principal, serviceID)
+	dependents, err := s.dependentAgents(ctx, principal)
 	if err != nil {
 		s.logger.WarnContext(ctx, "failed to count agents after refresh", "service_id", serviceID, "oauth2_session", NewErrorMetadata(OperationRefresh, DetailRepositoryUnavailable).WithDependency(DependencySessionRepository))
-		agentCount = 0
 	}
+	agentCount := len(dependents[serviceID])
 	summary = storage.NewUserSessionSummary(session, service.DisplayName, agentCount)
 	summary.ServiceIconSVG = service.IconSVG
 	return summary, nil
@@ -2201,10 +2205,11 @@ func (s *OAuth2SessionService) GetServiceSessionDetail(ctx context.Context, prin
 	if err != nil && !ports.IsNotFoundErr(err) {
 		return nil, fmt.Errorf("find session: %w", err)
 	}
-	agentIDs, err := s.grantRepo.ListByPrincipalAndServiceID(ctx, principal, service.ID)
+	dependents, err := s.dependentAgents(ctx, principal)
 	if err != nil {
 		return nil, fmt.Errorf("list dependent agents: %w", err)
 	}
+	agentIDs := dependents[service.ID]
 	dependentAgents := make([]AgentInfo, 0, len(agentIDs))
 	for _, agentID := range agentIDs {
 		agent, err := s.agentRepo.Get(ctx, agentID)

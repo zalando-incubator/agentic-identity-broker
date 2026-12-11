@@ -598,13 +598,19 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		// migrations 056 and 057 store granted capabilities under new IDs each time it runs.
 		snapshot := func() string {
 			var withCapabilities bool
-			Expect(db.QueryRowContext(ctx, `SELECT to_regclass('user_grant_included_services') IS NOT NULL`).Scan(&withCapabilities)).To(Succeed())
+			Expect(db.QueryRowContext(ctx, `SELECT to_regclass('capability_service_scopes') IS NOT NULL`).Scan(&withCapabilities)).To(Succeed())
 			included := `SELECT ug.id AS grant_id, (entry ->> 'permission_set_id')::uuid AS permission_set_id, included.service_id::uuid AS service_id
 				FROM user_grants ug
 				CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
 				CROSS JOIN LATERAL jsonb_array_elements_text(entry -> 'included_service_ids') AS included(service_id)`
 			if withCapabilities {
-				included = `SELECT grant_id, permission_set_id, service_id FROM user_grant_included_services`
+				included += `
+				UNION
+				SELECT ug.id, (entry ->> 'permission_set_id')::uuid, css.service_id
+				FROM user_grants ug
+				CROSS JOIN LATERAL jsonb_array_elements(ug.granted_permission_sets) AS entry
+				CROSS JOIN LATERAL jsonb_array_elements_text(entry -> 'granted_capability_ids') AS granted(capability_id)
+				JOIN capability_service_scopes css ON css.capability_id = granted.capability_id::uuid`
 			}
 			var result string
 			err := db.QueryRowContext(ctx, `WITH included AS (`+included+`) SELECT jsonb_build_object(

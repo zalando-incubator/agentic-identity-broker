@@ -655,48 +655,17 @@ func (m *mockGrantRepo) ListByPrincipal(ctx context.Context, principal id.Princi
 	return result, nil
 }
 
-func (m *mockGrantRepo) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
-	if m.err != nil {
-		return 0, m.err
-	}
-	uniqueAgents := make(map[id.AgentID]bool)
-	for _, grant := range m.grants {
-		if grant.Principal != principal {
-			continue
-		}
-		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range grantedServiceIDs(entry) {
-				if svcID == serviceID {
-					uniqueAgents[grant.AgentID] = true
-				}
-			}
-		}
-	}
-	return len(uniqueAgents), nil
-}
-
-func (m *mockGrantRepo) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
+func (m *mockGrantRepo) ListIncludingExpiredByPrincipal(_ context.Context, principal id.Principal) ([]storage.UserGrant, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
-	uniqueAgents := make(map[id.AgentID]bool)
+	result := []storage.UserGrant{}
 	for _, grant := range m.grants {
-		if grant.Principal != principal {
-			continue
-		}
-		for _, entry := range grant.GrantedPermissionSets {
-			for _, svcID := range grantedServiceIDs(entry) {
-				if svcID == serviceID {
-					uniqueAgents[grant.AgentID] = true
-				}
-			}
+		if grant.Principal == principal {
+			result = append(result, *grant.Copy())
 		}
 	}
-	agentIDs := make([]id.AgentID, 0, len(uniqueAgents))
-	for agentID := range uniqueAgents {
-		agentIDs = append(agentIDs, agentID)
-	}
-	return agentIDs, nil
+	return result, nil
 }
 
 func (m *mockGrantRepo) DeleteByPrincipalAndAgentID(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
