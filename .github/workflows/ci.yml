@@ -351,8 +351,16 @@ jobs:
         run: just install-tools
       - name: Install web dependencies
         run: just web-ci
-      - name: Pre-pull PostgreSQL E2E image
-        run: timeout 3m docker pull "$(just postgres-image)"
+      - name: Read the embedded PostgreSQL version
+        id: embedded-postgres
+        run: echo "version=$(go list -m -f '{{.Version}}' github.com/fergusstrange/embedded-postgres/v2)" >> "$GITHUB_OUTPUT"
+      - name: Cache embedded PostgreSQL
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/embedded-postgres
+          key: embedded-postgres-${{ runner.os }}-${{ runner.arch }}-${{ steps.embedded-postgres.outputs.version }}
+      - name: Prefetch embedded PostgreSQL
+        run: just postgres-prefetch
       - name: Pre-pull agentgateway E2E images
         run: |
           docker pull cr.agentgateway.dev/agentgateway:v1.7.0
