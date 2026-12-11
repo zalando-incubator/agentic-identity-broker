@@ -18,7 +18,7 @@ The time of each session's last token write is already stored. `user_sessions.up
 - A due session whose current access token lived shorter than the lookahead (`access_token_expires_at - updated_at < lookahead`) is selected only when `updated_at <= Now - keepAlive(session)`. Every other due session is selected as before.
 - `keepAlive(session)` is `K - K * b / 512` in whole microseconds, where `K` is the configured interval and `b` is the last byte of the session UUID. Each session's interval lies between half and the full interval. Sessions refreshed in one run therefore come due in different runs. A session comes due at most the configured interval after its last token write, and the next run refreshes it, so its longest gap is the interval plus one schedule period, or more when runs are missed.
 - The PostgreSQL query applies the rule. `SessionSweepSelection.Includes` states the same rule for the dry run and the locked re-check. A session that another refresh renewed after it was listed is counted as skipped.
-- `UserSessionExpiryRepository.ListExpiringSessions` takes the selection instead of a bare threshold. There is no migration and no Admin API change.
+- `UserSessionExpiryRepository.ListExpiringSessions` takes the selection instead of a bare threshold. There is no migration. The sweep's description in the Admin API gains this rule, but the request and response don't change, so the Admin API stays at `3.2.0`.
 
 ## Consequences
 
@@ -33,7 +33,7 @@ The time of each session's last token write is already stored. `user_sessions.up
 ## Alternatives Considered
 
 - **Sweep only inactive sessions, with a per-run time limit that the next run resumes**: Rejected. It changes the purpose of the sweep in spec 053 User Story 1 and adds partial-run semantics to the response.
-- **Parallel refresh with a cap per provider**: Rejected. It supersedes the one-at-a-time rule of ADR 038, and each in-flight refresh holds one of the 20 locked-session slots that exchanges also use. It also still spends provider calls that keep no token valid.
+- **Parallel refresh with a cap per provider**: Rejected. It supersedes the one-at-a-time rule of [038-proactive-token-refresh](038-proactive-token-refresh.md), and each in-flight refresh holds one of the 20 locked-session slots that exchanges also use. It also still spends provider calls that keep no token valid.
 - **A separate lifetime threshold instead of the lookahead**: Rejected. It would keep one-hour tokens on the hourly cycle but adds a second setting. The lookahead already marks the tokens that every run would refresh again.
 - **Longer request timeouts and Job deadlines**: Rejected. They only postpone the failure, because the deadline must stay below the schedule period.
 - **A keep-alive interval per service**: Rejected. It needs an Admin API change, and one setting covers the known refresh-token idle limits.
