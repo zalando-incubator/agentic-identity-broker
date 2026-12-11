@@ -58,6 +58,18 @@ jobs:
       - name: "Install Tools via `just install-tools`"
         run: just install-tools
 
+      # Download embedded PostgreSQL, so the PostgreSQL-backed Go tests run without network access
+      - name: Read the embedded PostgreSQL version
+        id: embedded-postgres
+        run: echo "version=$(go list -m -f '{{.Version}}' github.com/fergusstrange/embedded-postgres/v2)" >> "$GITHUB_OUTPUT"
+      - name: Cache embedded PostgreSQL
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/embedded-postgres
+          key: embedded-postgres-${{ runner.os }}-${{ runner.arch }}-${{ steps.embedded-postgres.outputs.version }}
+      - name: Prefetch embedded PostgreSQL
+        run: just postgres-prefetch
+
       # Install web dependencies
       - name: Install web dependencies
         run: cd web && npm ci

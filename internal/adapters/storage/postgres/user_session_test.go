@@ -30,7 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// setupUserSessionTestDB creates an isolated migrated test database backed by the shared PostgreSQL container.
+// setupUserSessionTestDB creates an isolated migrated test database backed by the shared PostgreSQL server.
 func setupUserSessionTestDB(t *testing.T) (*Adapter, func()) {
 	t.Helper()
 	return setupMigratedAdapter(t)

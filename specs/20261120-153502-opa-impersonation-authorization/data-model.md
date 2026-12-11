@@ -46,7 +46,7 @@ Request-local document described in [contracts/policy-input-decision.md § 1](co
 Built from validated claim maps, `subject_unverified`, the final `subject_category`, the CEL `request` map, the configured public
 URL, filtered transport metadata, Envoy's `version`, `parsed_query`, and `parsed_body` (the parsed form
 body without the credential-bearing OAuth parameters `client_assertion`, `actor_token`, `subject_token`, `client_secret`, `refresh_token`, `code`, and `code_verifier`), the constant `type: "impersonation"`, and the resolved broker
-Agent as `context.agent {id, canonical_id?, external_id?}` (unset IDs omitted). The `agent` shape and
+Agent as `context.agent {id, canonical_id?, external_id?, labels}` (unset IDs omitted). `labels` is always an object copied from the loaded target snapshot, empty when unlabelled, with a separate copy per rule evaluation; annotations are excluded (ADR `20261208-173703-agent-label-opa-impersonation`). No extra lookup or cross-request label cache is added. The identity portion of the `agent` shape and
 the reserved members follow ExtProc's Grant Context (contract § 1.1). Raw credentials are excluded, but identity claims remain sensitive. `LogValue`, `String`,
 and `GoString` return only `[REDACTED]`; full data is used only for evaluation. Never persisted,
 logged, or exported. Shared broker/ExtProc vectors verify the common Envoy envelope semantics.

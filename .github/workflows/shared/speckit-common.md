@@ -103,6 +103,21 @@ steps:
     run: |
       if [ -d "$HOME/go/bin" ]; then cp -a "$HOME/go/bin/." "$GOBIN/"; fi
       just install-tools
+  # The agent runs the PostgreSQL-backed suites in the sandbox, and a test never downloads PostgreSQL.
+  # Restore only: the agent can write to $HOME, so this job must never save a cache that CI restores.
+  - name: Read the embedded PostgreSQL version
+    id: embedded-postgres
+    if: contains(fromJSON('["implement","remediate-review","apply-review"]'), inputs.phase)
+    run: echo "version=$(go list -m -f '{{.Version}}' github.com/fergusstrange/embedded-postgres/v2)" >> "$GITHUB_OUTPUT"
+  - name: Restore embedded PostgreSQL
+    if: contains(fromJSON('["implement","remediate-review","apply-review"]'), inputs.phase)
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ~/.cache/embedded-postgres
+      key: embedded-postgres-${{ runner.os }}-${{ runner.arch }}-${{ steps.embedded-postgres.outputs.version }}
+  - name: Prefetch embedded PostgreSQL
+    if: contains(fromJSON('["implement","remediate-review","apply-review"]'), inputs.phase)
+    run: just postgres-prefetch
   # Compiling the scanners' AI SDK dependencies exceeds the agent sandbox's memory, so
   # the scanners are built here. The agent runs this default-branch copy of the scan,
   # so a pull request's own scan script, pins or osv-scanner ignores do not apply.

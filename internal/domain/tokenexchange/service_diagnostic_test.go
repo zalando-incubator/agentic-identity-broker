@@ -15,6 +15,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -79,7 +80,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 			future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
 			grantRepo := &MockGrantRepository{grant: &storagedomain.UserGrant{
 				ID: id.NewGrantID(), AgentID: agentID, Principal: "user@example.com", ValidUntil: &future,
-				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{svcID}}},
+				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(psID, svcID)},
 			}}
 			if tc.name == "no grant" {
 				grantRepo.grant = nil
@@ -88,9 +89,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 				grantRepo.grant.ValidUntil = &past
 			}
 			psRepo := &MockPermissionSetRepository{psMap: map[id.PermissionSetID]*storagedomain.PermissionSet{psID: {
-				ID: psID, Name: "Test Permission Set", ServiceScopes: []storagedomain.ServiceScope{
-					{ServiceID: svcID, Scopes: []string{"repo"}, RequirementType: storagedomain.RequirementTypeOptional},
-				},
+				ID: psID, Name: "Test Permission Set", Capabilities: testCapabilities.Entries(psID, capabilitytest.ServiceScope{ServiceID: svcID, Scopes: []string{"repo"}, RequirementType: storagedomain.RequirementTypeOptional}),
 			}}}
 			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
 				ID: id.NewSessionID(), Principal: "user@example.com", ServiceID: svcID,
@@ -122,6 +121,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 			})
 			require.NoError(t, err)
 			svc := &TokenExchangeService{
+				capabilities: testCapabilities,
 				jwtValidator: jwtValidator, celEvaluator: celEvaluator, providerService: thirdpartyService,
 				oauth2SessionService: sessionService, agentRepository: agentRepo,
 				consentService:       consent.NewService(agentRepo, thirdpartyService, grantRepo, nil, nil, nil, slog.Default()),

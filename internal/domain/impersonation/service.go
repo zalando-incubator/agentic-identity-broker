@@ -319,7 +319,7 @@ func authorizationFailureDetail(err error) tokenexchange.FailureDetail {
 	}
 }
 
-func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz authorization, req *Request, request requestContext, agent *AgentContext, targetAgent *storage.Agent, validationCache *verifiedCredentialCache) *ruleResult {
+func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz authorization, req *Request, request requestContext, agent *policyAgent, targetAgent *storage.Agent, validationCache *verifiedCredentialCache) *ruleResult {
 	res := &ruleResult{ruleName: rule.name}
 
 	clientClaims, _, err := s.validateCredential(ctx, rule, ports.CredentialRoleClientAssertion, req.ClientAssertion, validationCache)
@@ -469,6 +469,8 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 			detail = tokenexchange.DetailGrantExpired
 		case ports.ConsentPermissionSetUndeclared:
 			detail = tokenexchange.DetailGrantPermissionSetUndeclared
+		case ports.ConsentCapabilityStale:
+			detail = tokenexchange.DetailGrantPermissionSetMissing
 		case ports.ConsentIncludedSessionMissing:
 			detail = tokenexchange.DetailConsentIncludedSessionMissing
 		case ports.ConsentIncludedSessionUnusable:
@@ -548,7 +550,7 @@ func (s *Service) checkServiceScopes(ctx context.Context, scopes []string, categ
 			return invalidScope(serviceScopeNotPermittedDescription)
 		}
 	}
-	if servicescope.UndeclaredPermissionSet(agent, selection) {
+	if servicescope.UndeclaredPermissionSet(agent, selection, nil) {
 		return invalidScope("grant references a permission set the agent no longer declares; interactive authorization required")
 	}
 	services, err := s.serviceScopes.Resolve(ctx, strings.Join(requested, " "), agent, nil)

@@ -9,7 +9,9 @@ The [justfile](justfile) defines the recipes in this guide and installs the test
 The frontend uses TypeScript 6.0.3 or a compatible 6.0.x release. Keep upgrades within
 the `typescript-eslint` peer range; TypeScript 7 is not yet supported. TypeScript
 path aliases use explicit `./src/` targets without the deprecated `baseUrl` option.
-Infrastructure-backed verification also needs Docker, as described in the [storage integration guide](tests/integration/storage/README.md).
+PostgreSQL-backed tests start embedded PostgreSQL and need no Docker. `just postgres-prefetch` downloads it once into the local cache, and the test recipes run it first.
+When you run tests as `root`, set `TEST_POSTGRES_RUN_AS` to a non-root account name. See the [storage integration guide](tests/integration/storage/README.md).
+The agentgateway and AWS emulator tests also need Docker.
 
 1. Clone the repository:
    ```bash
@@ -106,8 +108,11 @@ workflows and `justfile` aligned with the library version in `go.mod`.
 replacing cached binaries even when they have the correct release version.
 Put the Go tool installation directory (`GOBIN`, or `$(go env GOPATH)/bin` by default) first on `PATH`.
 `just lint` builds `bin/golangci-lint-custom` from `.custom-gcl.yml`, which adds the `telemetrylint`
-plugin (`tools/telemetrylint`). It rebuilds the binary only when the plugin or the Go version changes.
-Plain `golangci-lint run` cannot load `.golangci.yml`, because the configuration enables that plugin.
+plugin (`tools/telemetrylint`) for the coding standards and the `repolint` plugin (`tools/repolint`) for
+other repository rules. It rebuilds the binary only when `.custom-gcl.yml`, a plugin module, or the Go version changes.
+Plain `golangci-lint run` cannot load `.golangci.yml`, because the configuration enables these plugins.
+Each plugin is a separate Go module. `just lint-plugin-test` runs the analyzer tests of each plugin in `.custom-gcl.yml`.
+To add a plugin module, list it in `.custom-gcl.yml`, `.golangci.yml`, `.github/dependabot.yml`, and `scripts/security-scan.sh`.
 The configuration also enables code-quality linters: `bodyclose`, `errorlint`, `exhaustive`, `forcetypeassert`,
 `nilerr`, and `spancheck` for production code, and `testifylint` and `ginkgolinter` for test code.
 `nolintlint` rejects a `//nolint` directive that does not name its linter or does not give its reason on the same line.
@@ -264,8 +269,9 @@ Go package tests generally live next to their sources. Frontend test locations f
 - ExtProc unit tests with race detection: `just extproc-test`. These include checks that
   disabled local tracing neither creates child spans nor modifies inherited spans.
 - Self-contained integration suites: `just test-integration`
-- Infrastructure-backed integration suites: `just test-integration-infra`
-- Both integration layers: `just test-integration-all`
+- PostgreSQL-backed integration suites, without Docker: `just test-integration-postgres`
+- Integration suites that also need Docker for the AWS emulator: `just test-integration-infra`
+- All integration layers: `just test-integration-all`
 - All E2E suites: `just test-e2e`
 - Dedicated E2E performance measurement: `just test-e2e-performance` (manual; normal E2E commands exclude performance-labelled specs)
 - Full verification gate, including security scanning: `just verify`

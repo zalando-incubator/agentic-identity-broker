@@ -35,6 +35,10 @@ labels into CEL and OPA.
 - Q: How is a metadata-only change audited, given that Service Account updates are audited per changed aspect? → A: With a new `service.service_account.metadata_changed` event, last in precedence, whose `changes` list gains `metadata`. No record carries a metadata key or value.
 - Q: The Service Account request body is capped at 64 KiB, which cannot hold the largest valid annotation map. → A: Raise the cap to 512 KiB, as for Agent `PUT`. No new cap is introduced.
 
+### Amendment 2026-12-11 — Capability Groups
+
+- Q: Do the cross-resource validation scenarios cover the metadata that Admin API 4.1.0 adds to Capability Groups? → A: Yes. US2.1, US2.2, US2.4 and US2.5 also write a Capability Group with group metadata. Its write semantics and scenarios are specified in `specs/20261127-140720-capability-model` User Story 4.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Each numbered acceptance scenario requires one corresponding E2E scenario under `tests/e2e/`
@@ -81,7 +85,7 @@ neither the key nor the value.
 
 **Acceptance Scenarios**:
 
-1. **US2.1 — Invalid label keys and values**: **Given** an authorized caller, **When** the caller writes an Agent, Service, or Permission Set with a label key or value that violates FR-005 or FR-006, such as a value with trailing whitespace, a 64-character name, an uppercase prefix, or two `/` separators, **Then** the broker returns `400 validation failed` and stores nothing.
+1. **US2.1 — Invalid label keys and values**: **Given** an authorized caller, **When** the caller writes an Agent, Service, Permission Set, or Capability Group (Admin API 4.1.0, `specs/20261127-140720-capability-model` User Story 4) with a label key or value that violates FR-005 or FR-006, such as a value with trailing whitespace, a 64-character name, an uppercase prefix, or two `/` separators, **Then** the broker returns `400 validation failed` and stores nothing.
 2. **US2.2 — Reserved prefix**: **Given** an authorized caller, **When** the caller writes a label or annotation whose key prefix is `agenticidentitybroker.dev` or a subdomain of it, such as `policy.agenticidentitybroker.dev/tier`, **Then** the broker returns `400 validation failed` and stores nothing. The prefix `example.agenticidentitybroker.dev.evil.com/` is an ordinary, allowed prefix.
 3. **US2.3 — Size limits**: **Given** an authorized caller, **When** the caller writes an Agent by ID-addressed `PUT` or External-ID reconcile with 65 labels, or with annotations whose keys and values total 65,537 UTF-8 bytes, **Then** the broker returns `400 validation failed`. On both paths, 64 labels and annotations of exactly 65,536 bytes are accepted, even when every annotation value byte is sent as a `\u00XX` JSON escape.
 4. **US2.4 — No echo**: **Given** any rejected metadata write, **When** the caller reads the error response, **Then** the message names the failing map and rule category, for example `metadata.labels contains an invalid value`, and contains neither the submitted key nor the submitted value.

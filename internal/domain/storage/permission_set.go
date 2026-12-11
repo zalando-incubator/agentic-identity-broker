@@ -9,21 +9,14 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 )
 
-// ServiceScope pairs a ThirdpartyOAuth2Service reference with a list of OAuth2 scopes.
-type ServiceScope struct {
-	ServiceID       id.ServiceID    `json:"service_id"`
-	Scopes          []string        `json:"scopes"`
-	RequirementType RequirementType `json:"requirement_type"`
-}
-
-// PermissionSet is an admin-defined bundle of OAuth2 scopes spanning one or more third-party services.
+// PermissionSet is an admin-defined bundle of capabilities, each mandatory or optional.
 type PermissionSet struct {
 	ID               id.PermissionSetID   `json:"id" db:"id"`
 	CanonicalID      *string              `json:"canonical_id,omitempty" db:"canonical_id"`
 	ClearCanonicalID bool                 `json:"-" db:"-"`
 	Name             string               `json:"name" db:"name"`
 	Description      string               `json:"description" db:"description"`
-	ServiceScopes    []ServiceScope       `json:"service_scopes" db:"service_scopes"`
+	Capabilities     []CapabilityEntry    `json:"capabilities" db:"-"`
 	ObjectMetadata   model.ObjectMetadata `json:"-" db:"-"`
 	CreatedAt        time.Time            `json:"created_at" db:"created_at"`
 	UpdatedAt        time.Time            `json:"updated_at" db:"updated_at"`
@@ -48,38 +41,8 @@ func (ps *PermissionSet) validateCommon() error {
 		return errors.New("description is required")
 	}
 
-	if len(ps.ServiceScopes) == 0 {
-		return errors.New("at least one service scope is required")
-	}
-
-	for i, ss := range ps.ServiceScopes {
-		if ss.ServiceID.IsZero() {
-			return fmt.Errorf("service_scope[%d]: service_id is required", i)
-		}
-		scopeSet := make(map[string]bool)
-		for _, scope := range ss.Scopes {
-			if scope == "" {
-				return fmt.Errorf("service_scope[%d]: scope cannot be empty", i)
-			}
-			if scopeSet[scope] {
-				return fmt.Errorf("service_scope[%d]: duplicate scope '%s'", i, scope)
-			}
-			scopeSet[scope] = true
-		}
-
-		if ss.RequirementType == "" {
-			return fmt.Errorf("service_scope[%d]: requirement_type is required", i)
-		} else if !ss.RequirementType.Valid() {
-			return fmt.Errorf("service_scope[%d]: invalid requirement_type %q", i, ss.RequirementType)
-		}
-	}
-
-	seenServices := make(map[id.ServiceID]int)
-	for i, ss := range ps.ServiceScopes {
-		if prevIdx, exists := seenServices[ss.ServiceID]; exists {
-			return fmt.Errorf("duplicate service_id %q found at indices %d and %d", ss.ServiceID, prevIdx, i)
-		}
-		seenServices[ss.ServiceID] = i
+	if err := ValidateCapabilityEntries(ps.Capabilities); err != nil {
+		return err
 	}
 
 	return nil
@@ -119,17 +82,7 @@ func (ps *PermissionSet) Copy() *PermissionSet {
 		copy.CanonicalID = &canonicalID
 	}
 
-	// Deep copy service scopes
-	if ps.ServiceScopes != nil {
-		copy.ServiceScopes = make([]ServiceScope, len(ps.ServiceScopes))
-		for i, ss := range ps.ServiceScopes {
-			copy.ServiceScopes[i] = ServiceScope{
-				ServiceID:       ss.ServiceID,
-				Scopes:          append([]string(nil), ss.Scopes...),
-				RequirementType: ss.RequirementType,
-			}
-		}
-	}
+	copy.Capabilities = CopyCapabilityEntries(ps.Capabilities)
 
 	return copy
 }

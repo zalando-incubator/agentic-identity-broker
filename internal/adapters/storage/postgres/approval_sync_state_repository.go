@@ -2,7 +2,7 @@ package postgres
 
 import (
 	"context"
-	"strings"
+	"errors"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -43,7 +43,7 @@ func (r *ApprovalSyncStateRepository) GetVersion(ctx context.Context) (_ int64, 
 	).Scan(&version)
 
 	if err != nil {
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return 0, storage.NewStorageError(
 				"GetApprovalSyncVersion",
 				storage.ErrorKindTimeout,
@@ -97,7 +97,7 @@ func (r *ApprovalSyncStateRepository) IncrementVersion(ctx context.Context) (_ i
 	).Scan(&version)
 
 	if err != nil {
-		if strings.Contains(err.Error(), "context deadline exceeded") {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return 0, storage.NewStorageError(
 				"IncrementApprovalSyncVersion",
 				storage.ErrorKindTimeout,

@@ -71,18 +71,22 @@ func TestEvaluationSpan(t *testing.T) {
 	module := func(body string) map[string]string {
 		return map[string]string{"/p.rego": "package company.impersonation\n\nimport rego.v1\n\n" + body + "\n"}
 	}
-	input := ports.ImpersonationPolicyInput{"context": map[string]any{"subject_token": map[string]any{"sub": telemetryMarker}}}
+	input := ports.ImpersonationPolicyInput{"context": map[string]any{
+		"subject_token": map[string]any{"sub": telemetryMarker},
+		"agent":         map[string]any{"labels": map[string]any{telemetryMarker: telemetryMarker}},
+	}}
 	cases := map[string]struct {
 		body      string
 		ctx       func() context.Context
 		action    string
 		errorType string
 	}{
-		"allow":    {body: `result := {"action": "allow", "reasons": ["` + telemetryMarker + `"]}`, action: "allow"},
-		"deny":     {body: `result := {"action": "deny"}`, action: "deny"},
-		"invalid":  {body: `result := {"action": "approval_required"}`, action: "invalid", errorType: "opa_decision_invalid"},
-		"error":    {body: `result := {"action": "allow"} if to_number(input.context.subject_token.sub) > 0`, action: "error", errorType: "opa_evaluation_failed"},
-		"canceled": {body: `default result := {"action": "deny"}`, action: "canceled", ctx: func() context.Context { ctx, cancel := context.WithCancel(context.Background()); cancel(); return ctx }},
+		"allow":       {body: `result := {"action": "allow", "reasons": ["` + telemetryMarker + `"]}`, action: "allow"},
+		"deny":        {body: `result := {"action": "deny"}`, action: "deny"},
+		"invalid":     {body: `result := {"action": "approval_required"}`, action: "invalid", errorType: "opa_decision_invalid"},
+		"error":       {body: `result := {"action": "allow"} if to_number(input.context.subject_token.sub) > 0`, action: "error", errorType: "opa_evaluation_failed"},
+		"label error": {body: `result := {"action": "allow"} if to_number(input.context.agent.labels["` + telemetryMarker + `"]) > 0`, action: "error", errorType: "opa_evaluation_failed"},
+		"canceled":    {body: `default result := {"action": "deny"}`, action: "canceled", ctx: func() context.Context { ctx, cancel := context.WithCancel(context.Background()); cancel(); return ctx }},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -108,7 +112,9 @@ func TestEvaluationSpan(t *testing.T) {
 				assert.NotContains(t, attrs, "error.type")
 				assert.NotEqual(t, codes.Error, span.Status().Code)
 			}
-			for _, value := range attrs {
+			assert.NotContains(t, span.Status().Description, telemetryMarker)
+			for key, value := range attrs {
+				assert.NotContains(t, key, telemetryMarker)
 				assert.NotContains(t, value, telemetryMarker)
 				assert.NotContains(t, value, "local=")
 			}
@@ -133,6 +139,10 @@ func TestRevisionMetricsAndLogs(t *testing.T) {
 	server.set(func(s *bundleServer) { s.failing = true })
 	require.Eventually(t, func() bool { return strings.Contains(c.logs.String(), "bundle_download_failed") }, 10*time.Second, 50*time.Millisecond)
 
+	_, err = src.Current().Evaluate(context.Background(), "governed", ports.ImpersonationPolicyInput{
+		"context": map[string]any{"agent": map[string]any{"labels": map[string]any{telemetryMarker: telemetryMarker}}},
+	})
+	require.NoError(t, err)
 	metrics := c.metrics(t)
 	revisions := metrics["tokenexchange.impersonation_opa.revisions"].(metricdata.Sum[int64])
 	seen := map[string]bool{}

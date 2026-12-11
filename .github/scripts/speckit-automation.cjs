@@ -147,6 +147,10 @@ function validateResult(result) {
       result.repair < 1 || result.repair > maxRepairs)) {
     throw new Error("Invalid repair round");
   }
+  if (result.review !== undefined && (result.phase !== "remediate" || !Number.isSafeInteger(result.review) ||
+      result.review <= 0)) {
+    throw new Error("Invalid remediated review ID");
+  }
   if (result.next_step !== undefined &&
       (typeof result.next_step !== "string" || !result.next_step.trim() || result.next_step.length > 1500)) {
     throw new Error("Invalid next step");
@@ -502,9 +506,10 @@ async function routeRepair(github, repo, payload) {
 async function routeIssue(github, repo, issue, comment) {
   if (issue.state !== "open") return { action: "noop" };
   const branch = `speckit/issue-${issue.number}`;
-  const existing = await github.paginate(github.rest.pulls.list, {
+  // A PR someone else opened on the branch and closed without merging is not the pipeline's and cannot be deleted.
+  const existing = (await github.paginate(github.rest.pulls.list, {
     ...repo, state: "all", head: `${repo.owner}:${branch}`, per_page: 100,
-  });
+  })).filter((pr) => pr.state !== "closed" || pr.merged_at || pipelineBot(pr.user));
   if (existing.length) {
     const managed = existing.find((pr) => managedPR(pr, repo) === issue.number);
     if (managed) {
@@ -1072,7 +1077,7 @@ async function planReviewContext(github, context, pr) {
   const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: pr.number, per_page: 100 });
   const entry = latestReview(comments, pr.head.sha);
   if (!entry || entry.review.run.split("/")[0] !== String(context.runId)) return undefined;
-  return { url: entry.comment.html_url, recommendation: entry.review.recommendation, items: entry.review.items };
+  return { id: entry.comment.id, url: entry.comment.html_url, recommendation: entry.review.recommendation, items: entry.review.items };
 }
 
 // Remediation changes code, so it needs a completed implementation, remediation, or apply phase on the PR.
@@ -1084,7 +1089,9 @@ async function remediable({ github, context, pr }) {
 
 // The proposal lists what the latest review leaves to the maintainer; a later review replaces it.
 // Before implementation there is nothing to apply yet, so the review's findings wait for the next review.
-async function publishProposals({ github, context, review, remediable = true }) {
+// In a planning run, remediation applies the plan review and may push on top of the reviewed commit (or leave
+// the head unchanged when no edits are needed); its findings are applied, and it proposes nothing.
+async function publishProposals({ github, context, review, remediable = true, remediation = null }) {
   retryReads(github);
   const { repo } = context;
   if (!Number.isSafeInteger(Number(review)) || Number(review) <= 0) throw new Error("Worker did not publish a review comment");
@@ -1093,14 +1100,35 @@ async function publishProposals({ github, context, review, remediable = true }) 
   if (!state || state.run.split("/")[0] !== String(context.runId)) throw new Error("Review provenance does not match this run");
   const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: state.pr });
   if (!managedPR(pr, repo)) throw new Error("Review is not on a managed draft PR");
-  if (pr.head.sha !== state.head) throw new Error("The pull request changed while it was reviewed");
+  let expectedHead = state.head;
+  if (remediation) {
+    const id = Number(remediation.comment);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Remediation did not publish a result comment");
+    const { data: comment } = await github.rest.issues.getComment({ ...repo, comment_id: id });
+    const applied = parseResult(comment);
+    if (!applied || applied.phase !== "remediate" || runOf(applied) !== String(context.runId) ||
+        Number(comment.issue_url.split("/").pop()) !== state.pr) {
+      throw new Error("Remediation provenance does not match this run");
+    }
+    if (applied.review !== posted.id) throw new Error("The pull request changed while it was reviewed");
+    if (remediation.commit) {
+      if (typeof remediation.commit !== "string" || !/^[0-9a-f]{40}$/.test(remediation.commit)) {
+        throw new Error("Invalid remediation commit");
+      }
+      expectedHead = remediation.commit;
+    }
+  }
+  if (pr.head.sha !== expectedHead) throw new Error("The pull request changed while it was reviewed");
   for (const stale of await botComments(github, repo, pr.number, (body) => proposalMarker.test(body))) {
     await github.rest.issues.deleteComment({ ...repo, comment_id: stale.id });
   }
   const actionable = state.items.filter((item) => ["auto", "proposed"].includes(item.bucket));
   const questions = state.items.filter((item) => item.bucket === "question");
-  const result = { comment_id: "", recommendation: state.recommendation, questions: questions.length, remediable: Boolean(remediable) };
-  if (!remediable || (!actionable.length && !questions.length)) return result;
+  const result = {
+    comment_id: "", recommendation: state.recommendation, questions: questions.length,
+    remediable: Boolean(remediable) && !remediation,
+  };
+  if (!result.remediable || (!actionable.length && !questions.length)) return result;
   const items = {};
   const lines = actionable.map((item, index) => {
     const id = `P${index + 1}`;
@@ -1659,6 +1687,7 @@ function writeResult() {
     status: draft.status, findings: draft.findings, questions: draft.questions,
     answer_id: context.answer?.id || context.previous?.answer_id || 0,
     summary: draft.summary.trim(),
+    ...(context.phase === "remediate" && context.review?.id ? { review: context.review.id } : {}),
     ...(context.validation ? { repair: context.validation.round } : {}),
     ...(analysis ? { approvals } : {}),
     ...(context.phase === "clarify" ? { clarifications } : {}),

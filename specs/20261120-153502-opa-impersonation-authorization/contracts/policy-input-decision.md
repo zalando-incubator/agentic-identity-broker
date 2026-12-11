@@ -57,7 +57,8 @@ and the reserved members.
     "agent": {
       "id": "550e8400-e29b-41d4-a716-446655440000",
       "canonical_id": "inventory-assistant",
-      "external_id": "inventory-agent"
+      "external_id": "inventory-agent",
+      "labels": {"application": "inventory-api"}
     },
     "request": {
       "resource": "",
@@ -91,6 +92,8 @@ and the reserved members.
 | `context.agent.canonical_id` | Resolved broker Agent | Canonical ID; **omitted** when unset, never `null` or `""`. Same member and meaning as ExtProc `input.context.agent.canonical_id` |
 | `context.agent.external_id` | Resolved broker Agent | Literal External ID; **omitted** when unset, never `null` or `""`; broker-owned UUID mapping, never caller- or bundle-supplied; no UUID or Canonical ID fallback. Not yet in ExtProc's Grant Context (§ 1.1) |
 
+`context.agent.labels` is always an object copied from the current request's audience-resolved Agent snapshot, `{}` when unlabelled. Keys and values remain literal strings, including empty values and stored reserved prefixes. Annotations are absent. Caller credentials, headers, forms and bundle data cannot overwrite labels. Each evaluation gets its own copy; no extra fetch or cross-request label cache is used. Admin Agent writers are trusted to influence configured label-based authorization. Label keys and values never enter telemetry, errors or decision-log exports (ADR `20261208-173703-agent-label-opa-impersonation`). Impersonation CEL remains unchanged.
+
 Absent optional claims stay absent. Strings, numbers, booleans, arrays, and nested objects keep their
 JSON types. Empty claim maps are `{}`. The input has no other members: no
 `attributes.request.http.body`, `raw_body`,
@@ -114,6 +117,7 @@ meaning MUST NOT be reused with another meaning here.
 | --- | --- | --- | --- |
 | `agent.id`, `agent.canonical_id` | Permit agent | Resolved target Agent, same shape and omission rule | One agent object across engines |
 | `agent.external_id` | Absent | Resolved target Agent | Governance key (F1). Adding it to the AuthZEN permit and ExtProc is a separate change to ADR `048-authzen-delegation-pip` |
+| `agent.labels` | Absent | Current target Agent label map, always an object | Impersonation-only extension under `20261208-173703-agent-label-opa-impersonation`; no AuthZEN/ExtProc change |
 | `principal` | Permit `subject.id`, backed by an active UserGrant | **Absent** | OPA runs before human delegation; the extracted principal may be unsigned. Policies read `subject_token` and `subject_unverified` instead |
 | `resource`, `grant`, `permission_sets` | Permit members | **Absent** | No Grant Context exists before delegation, and impersonation has no protected resource |
 | `granted_permission_sets`, `granted_permission_sets_available` | Compatibility members | **Absent** | Same as above. An absent member makes ExtProc-style checks undefined, so they fail closed |

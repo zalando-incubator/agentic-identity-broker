@@ -36,9 +36,8 @@ var _ = Describe("Domain event ledger SC-004 performance", Label("performance"),
 		postgres, db = nil, nil
 		stores = [2]*storageadapter.Adapter{}
 		servers = [2]*bootstrap.TestServer{}
-		Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "SC-004 requires Docker")
 		var err error
-		postgres, err = bootstrap.NewPostgresFixture(context.Background())
+		postgres, err = bootstrap.NewDedicatedPostgresFixture()
 		Expect(err).NotTo(HaveOccurred())
 		db, err = sql.Open("pgx", postgres.ConnectionURL)
 		Expect(err).NotTo(HaveOccurred())

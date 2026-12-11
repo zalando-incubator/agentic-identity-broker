@@ -26,7 +26,7 @@ func externalIDAdminServer(st *storageadapter.Adapter) *bootstrap.TestServer {
 	Expect(err).To(Succeed())
 	canonical := "github-read"
 	permission.CanonicalID = &canonical
-	Expect(st.PermissionSets().Update(ctx, permission)).To(Succeed())
+	Expect(fixtures.UpdatePermissionSet(ctx, st, permission)).To(Succeed())
 	logger := bootstrap.TestLogger(slog.LevelWarn)
 	application, err := bootstrap.NewServerFactory(fixtures.LocalConfig(), logger).BuildApp(st)
 	Expect(err).To(Succeed())

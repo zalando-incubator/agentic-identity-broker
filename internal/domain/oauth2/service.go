@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/oidcscope"
@@ -73,6 +74,15 @@ type AuthorizationService struct {
 	logger              *slog.Logger
 	requestedServices   *servicescope.Resolver
 	serviceEvaluator    *servicescope.Evaluator
+	capabilities        capability.Resolver
+	permissionSets      servicescope.PermissionSetLookup
+}
+
+// WithCapabilities sets the capability resolver and permission-set lookup for the consent check.
+func (s *AuthorizationService) WithCapabilities(capabilities capability.Resolver, permissionSets servicescope.PermissionSetLookup) *AuthorizationService {
+	s.capabilities = capabilities
+	s.permissionSets = permissionSets
+	return s
 }
 
 // WithRequestedServices enables Virtual Service Scopes: each requested service is required for
@@ -236,7 +246,7 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 		}
 	}
 
-	consentStatus, err := consent.CheckConsent(ctx, s.grantRepo, s.sessionRepo, principal, agent)
+	consentStatus, err := consent.CheckConsent(ctx, s.grantRepo, s.sessionRepo, s.permissionSets, s.capabilities, principal, agent)
 	if err != nil {
 		if s.logger != nil {
 			if consentStatus.ServiceID.IsZero() {
@@ -255,7 +265,7 @@ func (s *AuthorizationService) HandleAuthorization(ctx context.Context, req *por
 
 	switch consentStatus.Reason {
 	case ports.ConsentReady:
-	case ports.ConsentGrantMissing, ports.ConsentGrantExpired, ports.ConsentPermissionSetUndeclared:
+	case ports.ConsentGrantMissing, ports.ConsentGrantExpired, ports.ConsentPermissionSetUndeclared, ports.ConsentCapabilityStale:
 	case ports.ConsentIncludedSessionMissing, ports.ConsentIncludedSessionUnusable:
 		if s.logger != nil {
 			reason := "session_missing"
