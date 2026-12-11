@@ -1,0 +1,110 @@
+# End-User API delta for OPA token-exchange authorization
+# Feature: specs/20261211-123753-opa-token-exchange | Sign-off: plan.md API-EVAL-DENY, API-EVAL-FAULT, API-TOKEN-DOC
+# Research: R6, R7 | Target: api/enduser/openapi.yaml, info.version 2.3.0 -> 2.4.0
+#
+# Only the members shown change. Every other path, status, header and schema is unchanged.
+# Both new responses appear only when token_exchange.authorization.type is "opa".
+
+info:
+  version: 2.4.0
+
+paths:
+  /access/v1/evaluation:
+    post:
+      description: |
+        (Appended to the existing description.)
+        When `token_exchange.authorization.type` is `opa`, the caller policy is the token-exchange
+        OPA decision instead of the CEL expression. It runs once, after the resource, agent and
+        delegation are resolved, on `input.type: "token_exchange"`; its `input.context` equals that
+        of a token exchange without `scope` for the same credentials and resource. A policy
+        denial is returned as `decision: false` with `reason_admin.code: client_policy_denied` and
+        no `reason_user`, and hides any agent, grant or coverage failure. An invalid decision or a
+        failed, timed-out or canceled evaluation returns 503 and never a decision. With `cel`,
+        caller denial stays the 403 below.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AccessEvaluationPermit"
+                  - $ref: "#/components/schemas/AccessEvaluationDenial"
+                  - $ref: "#/components/schemas/AccessEvaluationPolicyDenial"
+              examples:
+                denyClientPolicy:
+                  summary: The OPA caller policy denied the gateway or agent (OPA only)
+                  value:
+                    decision: false
+                    context:
+                      reason_admin:
+                        code: client_policy_denied
+        "403":
+          description: The token-exchange CEL caller policy rejects the gateway or resource (`type: cel` only).
+        "503":
+          description: |
+            The OPA caller policy produced no valid decision (`opa_decision_invalid`) or its
+            evaluation failed, timed out or was canceled (`opa_evaluation_failed`). OPA only.
+            Never a decision; no consent URL or permit.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/AuthZENNoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/AuthZENRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                policyUnavailable:
+                  value:
+                    error: server_error
+                    message: access evaluation failed
+
+  /oauth2/token:
+    post:
+      description: |
+        (Appended to the third-party token exchange part of the existing description; no wire change.)
+        With `token_exchange.authorization.type: opa`, an unregistered `resource` returns
+        `invalid_target` before the policy. The policy then runs once after the agent and
+        delegation are resolved. A deny returns `403 access_denied` ("privileged client
+        authorization failed") without `error_uri`, whatever the grant state; only an allowed
+        caller receives the agent, grant or coverage error, including its `error_uri`. An invalid
+        decision or a failed, timed-out or canceled evaluation returns `500 server_error`.
+
+components:
+  securitySchemes:
+    ClientAssertion:
+      description: |
+        Gateway client assertion validated with the token-exchange client-assertion trust anchor
+        and authorized by the token-exchange caller policy: the CEL expression, or with
+        `token_exchange.authorization.type: opa` the OPA decision (`input.type` `token_exchange`
+        for AuthZEN Access Evaluation, `approval` for the machine-facing approval endpoints).
+  schemas:
+    AccessEvaluationPolicyDenial:
+      type: object
+      description: |
+        OPA caller-policy denial. Carries no consent URL and no delegation information.
+        Returned only when `token_exchange.authorization.type` is `opa`. `Cache-Control: no-store`.
+      required: [decision, context]
+      additionalProperties: false
+      properties:
+        decision:
+          type: boolean
+          enum: [false]
+        context:
+          type: object
+          required: [reason_admin]
+          additionalProperties: false
+          properties:
+            reason_admin:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  enum: [client_policy_denied]
+
+# Approval endpoints (/approvals and approval sync): no wire change. Under OPA a policy deny keeps
+# the existing 401 `unauthorized` ("client assertion not authorized") and a fault keeps the existing
+# 503 approval error; only the ClientAssertion scheme description above changes.

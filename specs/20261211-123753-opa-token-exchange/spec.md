@@ -8,6 +8,17 @@
 
 **Input**: Issue #458, “Add Open Policy Agent as policy engine in token exchange authorization”. The feature description is the issue title, a blank line, and the complete issue body supplied for this run. Issue comments are not requirement sources.
 
+## Clarifications
+
+### Session 2026-12-11 (planning)
+
+Planning resolved these requirement gaps; each Proposed item is registered in `plan.md` § Approval Items and needs the maintainer's sign-off before implementation.
+
+- Q: Which caller policy authorizes the approval endpoints, which today reuse the token-exchange CEL expression, when `type: opa` forbids a CEL block? → A, pending sign-off as approval item D-APPROVAL: The same token-exchange OPA decision, with `input.type: "approval"`, the approval request's envelope and a `context` of client-assertion claims, subject-token claims (`{}` for sync) and the existing CEL request map; deny keeps the existing 401, faults keep the existing 503. Added Scenario 2.5, Journey 2 Step 5 and FR-014. Reason: without it, approvals would lose their caller policy under OPA (Principle I). Alternatives: a separate CEL predicate for approvals; trust-anchor-only approvals; refusing OPA while approvals are mounted (`research.md` R7).
+- Q: Which body, headers and version does the AuthZEN 503 fault use (API-003)? → A, pending sign-off as approval item API-EVAL-FAULT: The existing `ErrorResponse` `{"error":"server_error","message":"access evaluation failed"}`, `Cache-Control: no-store`, echoed `X-Request-ID`, no `Retry-After`; End-User API `2.4.0`. The policy denial is a new response variant without `reason_user` (approval item API-EVAL-DENY), so the existing denial schema is unchanged (`research.md` R6).
+- Q: Which environment variables and CLI flags carry the new keys? → A: None. The impersonation engine keys have none; configuration is file and Helm only (`research.md` R2).
+- Q: How do OPA signals stay distinguishable per consumer? → A, pending sign-off as approval item API-DIAG: Impersonation names are unchanged; token exchange gets its own span, metrics and log events (`contracts/observability.md`).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Apply organizational policy to exchanges (Priority: P1)
@@ -41,6 +52,7 @@ As a gateway operator, I can use the AuthZEN delegation check and token exchange
 2. **Given** a denying context-only policy, **When** equivalent requests use either a present or missing grant, **Then** exchange returns policy denial and evaluation returns HTTP 200 `decision: false` with `context.reason_admin.code: client_policy_denied`, no `context.reason_user.consent_url`, and no permit context.
 3. **Given** an allowing policy but no grant, **When** evaluation is requested, **Then** the existing grant denial and consent URL are returned, not a permit.
 4. **Given** an otherwise allowing policy additionally requiring `parsed_path == ["oauth2", "token"]`, **When** equivalent requests reach both endpoints, **Then** exchange can succeed but evaluation is denied because its envelope describes `/access/v1/evaluation`; no gateway request can proceed on this divergence alone.
+5. **Given** OPA is selected with a policy that allows the trusted gateway for `input.type == "approval"`, **When** the gateway creates an approval with a valid subject token and then long-polls approval sync, **Then** both requests are authorized by that decision; **and when** the policy denies `approval` input, **Then** both return the existing `401 unauthorized` and no approval is created.
 
 ### User Story 3 - Fail closed on policy faults (Priority: P1)
 
@@ -240,7 +252,7 @@ Pragma: no-cache
 
 **Observable result**: Only a policy-authorized caller can see the existing consent recovery. Unknown resources fail earlier with `invalid_target`; agent and grant/coverage failures after service resolution follow the same deny-before-disclosure rule.
 
-### Journey 2 — Check delegation with the same policy (Story 2, Scenarios 2.1–2.4)
+### Journey 2 — Check delegation with the same policy (Story 2, Scenarios 2.1–2.5)
 
 **Step 1 — Use Journey 1's approved bundle and restored grant.** The gateway sends the same synthetic tokens and resource with empty effective requested scope:
 
@@ -288,6 +300,24 @@ Cache-Control: no-store
 ```
 
 **Step 4 — Avoid endpoint-specific authorization.** A policy requiring the token endpoint's `parsed_path` denies this evaluation request, even if it allows exchange. Documentation must tell authors to decide on `context`, treating the envelope as informational. Divergence fails closed because the gateway needs both the permit and the exchange.
+
+**Step 5 — Authorize approval calls with the same decision (Scenario 2.5).** The approval endpoints evaluate the token-exchange decision with `input.type: "approval"`. Their `context` holds only `client_assertion`, `subject_token` (empty for sync) and `request` (`grant_type` `approval_create` or `approval_sync`); there is no service, agent or delegation member. The example policy therefore needs an explicit branch:
+
+```rego
+result := {"action": "allow"} if {
+    input.type == "approval"
+    trusted_gateway
+}
+```
+
+Without it, the default deny returns the existing approval response:
+
+```http
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+
+{"error":"unauthorized","message":"client assertion not authorized"}
+```
 
 ### Journey 3 — Diagnose a policy fault without fallback (Story 3, Scenarios 3.1–3.4)
 
@@ -358,6 +388,7 @@ The token-exchange bootstrap points to its governance service; the impersonation
 - **FR-011**: End-user `/ready` MUST wait for all configured engines. A managed token-exchange engine MUST admit a complete revision and reach readiness within its startup timeout or startup MUST fail, while liveness can serve during initialization. Local mode MUST read and admit once during startup before serving; an invalid local bundle fails startup and edits require restart, preserving the existing local-mode lifecycle.
 - **FR-012**: External governance data MUST enter only through bundles; freshness follows polling configuration. The restricted bootstrap subset, contained file access, rotating `aib_bearer_token_file` behavior, disabled decision logs and restricted built-ins MUST match impersonation. `http.send` and other prohibited nondeterministic built-ins remain disabled; existing `time.now_ns` and `io.jwt.decode_verify` exceptions are unchanged. No request-time external-data lookup or new revision-age policy is introduced.
 - **FR-013**: User documentation MUST cover every configuration key/default/range, rejected legacy placeholders, the complete closed input with an example, a default-deny policy using `data.<bundle>` governance data, managed polling versus local restart freshness, and the context-only parity guidance and envelope-divergence warning. Existing valid CEL behavior and all mandatory non-policy controls MUST be preserved.
+- **FR-014**: With `type: opa`, the approval endpoints' caller authorization MUST evaluate the token-exchange OPA decision with `input.type: "approval"` and no CEL fallback. Their `context` MUST contain only `client_assertion`, `subject_token` (`{}` when the endpoint has no subject token) and the existing CEL `request` map. Deny MUST keep the existing 401 and faults the existing 503. With `type: cel`, approval authorization is unchanged.
 
 ### Domain Model *(document before API or database design)*
 
@@ -416,7 +447,7 @@ All new keys are below `token_exchange.authorization`; configuration MUST use th
 
 - **API-001**: Keep the existing `POST /oauth2/token` and `POST /access/v1/evaluation` request formats and verification boundaries. No new endpoint, Admin API operation, permit metadata field, exchange response extension or database migration is required.
 - **API-002**: Update `api/enduser/openapi.yaml` and rendered end-user API guidance before implementing the OPA denial/fault responses. The policy-denial example in Journey 2 deliberately extends the current denial enum and permits absence of consent recovery; it is not the existing CEL caller-denial 403 behavior.
-- **API-003**: The requested OPA AuthZEN 503 fault mapping is an explicit contract addition: the current broker OpenAPI describes dependency/configuration errors as 500, while the existing gateway resolution failure is 503. Confirm the broker 503 response body/headers and versioning impact during planning, preserving non-OPA behavior. Journey 3 proposes retaining the existing generic failure body with the requested status; it is not an approval to change the API.
+- **API-003**: The requested OPA AuthZEN 503 fault mapping is an explicit contract addition: the current broker OpenAPI describes dependency/configuration errors as 500, while the existing gateway resolution failure is 503. Planning proposes the existing generic `ErrorResponse` body with status 503, `no-store`, the echoed `X-Request-ID` and End-User API `2.4.0`, preserving non-OPA behavior (`contracts/openapi-enduser-delta.yaml`, Approval Item API-EVAL-FAULT).
 - **API-004**: Preserve existing permit shapes, grant-denial reasons, cache-control freshness and error behavior outside the OPA-specific changes. AuthZEN policy denial and faults MUST be `no-store`. No policy output other than the allowed action influences public responses.
 - **API-005**: Consequential API/ADR changes require the pipeline's later maintainer approval before implementation. This specification records requested behavior, not an approval.
 
@@ -454,5 +485,5 @@ All new keys are below `token_exchange.authorization`; configuration MUST use th
 - Agent-category exchange, agent grants/binding, and `context.service_account` belong to #473/#713 and are excluded. This feature supplies every listed input member that exists without those extensions; `subject_category` remains `human`.
 - Broker-wide engine configuration, request-time CMDB access, remote decision services, ExtProc implementation changes, approval actions, new consent UI, new persistence, automatic token revocation on label updates and maximum bundle age enforcement are out of scope.
 - Existing CEL-only ordering remains compatible; the service-first, held-failure policy input behavior is required for the new OPA path. Context parity assumes equivalent extracted identities, empty requested scope and unchanged underlying data, not a cross-request atomic snapshot guarantee.
-- The issue requests architectural changes beyond current accepted decisions. Later planning must propose a superseding ADR covering the token-exchange CEL-only restriction in `009-cel-for-authorization-policies` and `20261121-061324-opa-impersonation-authorization`, caller-policy ordering/response changes in `048-authzen-delegation-pip`, and the service/agent label runtime exclusions in `20261127-130441-object-labels-annotations` and `20261208-173703-agent-label-opa-impersonation`. Existing impersonation exceptions and unrelated consumers remain unchanged. No ADR is created or accepted in this phase.
+- The issue requests architectural changes beyond current accepted decisions. Later planning must propose a superseding ADR covering the token-exchange CEL-only restriction in `009-cel-for-authorization-policies` and `20261121-061324-opa-impersonation-authorization`, caller-policy ordering/response changes in `048-authzen-delegation-pip`, and the service/agent label runtime exclusions in `20261127-130441-object-labels-annotations` and `20261208-173703-agent-label-opa-impersonation`. Existing impersonation exceptions and unrelated consumers remain unchanged. Planning drafted this ADR as `adrs/20261211-131810-opa-token-exchange-authorization.md` in the feature directory; the maintainer's sign-off is required before implementation moves it to `adrs/`.
 - Precise API error-body design, versioning and consumer-neutral code names are planning work constrained by the requirements above, not new product questions or permission to implement without approval.
