@@ -362,14 +362,17 @@ test("phase jobs wait for announce, and the container tests wait for the re-revi
   const file = path.join(__dirname, "../workflows/speckit-assisted.yml");
   if (!fs.existsSync(file)) return t.skip("the route job checks out only .github/scripts");
   const jobs = {};
+  const blocks = {};
   let name;
   for (const line of fs.readFileSync(file, "utf8").split("\n")) {
     const header = line.match(/^  ([a-z]+):$/);
     if (header) {
       name = header[1];
       jobs[name] = { needs: [], phase: false };
+      blocks[name] = [];
       continue;
     }
+    if (name) blocks[name].push(line);
     const needs = name && line.match(/^    needs: (?:\[(.*)\]|(\S+))$/);
     if (needs) jobs[name].needs = (needs[1] ?? needs[2]).split(",").map((entry) => entry.trim());
     if (name && /^    uses: \.\/\.github\/workflows\/speckit-[a-z-]+\.lock\.yml$/.test(line)) jobs[name].phase = true;
@@ -380,8 +383,15 @@ test("phase jobs wait for announce, and the container tests wait for the re-revi
   for (const job of phaseJobs) assert.ok(waits(job), `${job} must wait for announce`);
   // Passing container tests can mark the PR ready, after which the re-review's proposal could not be published.
   assert.ok(jobs.tests.needs.includes("rereview"), "tests must wait for rereview");
-  // In a planning run, the proposals job accepts the commit remediation pushed only after remediation finished.
+  // In a planning run, proposals verifies remediation's result and pushed commit (if any) only after remediation finished.
   assert.ok(jobs.proposals.needs.includes("remediate"), "proposals must wait for remediate");
+  const proposalsBlock = blocks.proposals.join("\n");
+  assert.match(proposalsBlock,
+    /REVIEW_REMEDIATED:\s*>-\s*\n\s*\$\{\{\s*needs\.rereview\.result != 'success' && needs\.planreview\.result == 'success' && needs\.remediate\.result == 'success'\s*\}\}/);
+  assert.match(proposalsBlock, /REMEDIATE_COMMENT:\s*\$\{\{\s*needs\.remediate\.outputs\.comment_id\s*\}\}/);
+  assert.match(proposalsBlock, /REMEDIATE_COMMIT:\s*\$\{\{\s*needs\.remediate\.outputs\.push_commit_sha\s*\}\}/);
+  assert.match(proposalsBlock,
+    /process\.env\.REVIEW_REMEDIATED === 'true'[\s\S]*?remediation:\s*\{\s*comment:\s*process\.env\.REMEDIATE_COMMENT,\s*commit:\s*process\.env\.REMEDIATE_COMMIT\s*\}/);
 });
 
 test("only Specify-created PRs are managed, whatever their body claims", async (t) => {
@@ -2069,34 +2079,118 @@ test("remediation applies the plan review of the same run alongside the analysis
     inputs: { phase: "remediate", pr: 42 },
   });
   assert.deepEqual((await prepared(architectureReview(items, { id: 22 }))).review,
-    { url: link(22), recommendation: "DISCUSS", items });
+    { id: 22, url: link(22), recommendation: "DISCUSS", items });
   assert.equal((await prepared(architectureReview(items, { id: 22, run: "99/1" }))).review, undefined);
   assert.equal((await prepared(architectureReview(items, { id: 22, head: "b".repeat(40) }))).review, undefined);
   assert.equal((await prepared()).review, undefined);
+
+  const source = fs.readFileSync(require.resolve("./speckit-automation.cjs"), "utf8");
+  const writeRemediate = (context) => {
+    const saved = [];
+    const local = {
+      "/tmp/gh-aw/speckit/context.json": { phase: "remediate", run: "100/1", feature: spec, ...context },
+      "/tmp/gh-aw/speckit/result.json": { status: "complete", summary: "Applied findings", report: "Remediation report", findings: [], questions: [] },
+      ".specify/feature.json": { feature_directory: spec },
+    };
+    const io = {
+      readFileSync: (name) => {
+        name = name.replace(/^\/workspace\//, "");
+        return Object.hasOwn(local, name) ? JSON.stringify(local[name]) : files[name];
+      },
+      existsSync: (name) => Object.hasOwn(files, name),
+      lstatSync: () => ({ isSymbolicLink: () => false }),
+      writeFileSync: (name, body) => saved.push({ name, body }),
+    };
+    const module = { exports: {} };
+    const load = (name) => name === "node:fs" ? io : require(name);
+    load.main = module;
+    vm.runInNewContext(source, {
+      module, require: load, process: { argv: ["node", "automation.cjs", "result"], cwd: () => "/workspace" },
+    });
+    return parseResult({
+      ...comment(result("remediate")),
+      body: `${saved[0].body}\n<!-- gh-aw-workflow-call-id: example/broker/speckit-phase -->`,
+    });
+  };
+  assert.equal(writeRemediate({ review: { id: 22, url: link(22) } }).review, 22);
+  assert.equal(writeRemediate({}).review, undefined);
+  assert.equal(parseResult(comment(result("remediate", { review: 0 }))), null);
+  assert.equal(parseResult(comment(result("analyze", { review: 22 }))), null);
 });
 
-test("a planning run accepts the commit remediation pushed after its plan review; other reviews fail closed", async () => {
+test("a planning run accepts only the verified remediation commit after its plan review; other moves fail closed", async () => {
   const items = [item("F1", { bucket: "auto" }), item("F2"), item("F3", { bucket: "question", question: "Why?" })];
-  const remediatedHead = { head: { ref: "speckit/issue-7", sha: "b".repeat(40), repo: { full_name: "example/broker" } } };
-  const moved = (event, extra = []) => fixture("issue_comment", commandEvent(command(event)),
-    { comments: [architectureReview(items), ...extra], pr: remediatedHead });
+  const remediatedSha = "b".repeat(40);
+  const laterSha = "c".repeat(40);
+  const prAt = (sha, extra = {}) => ({ head: { ref: "speckit/issue-7", sha, repo: { full_name: "example/broker" } }, ...extra });
+  const remediatedComment = (overrides = {}, commentOverrides = {}) =>
+    comment(result("remediate", { review: 22, ...overrides }), { id: 16, ...commentOverrides });
+  const moved = (event, extra = [], sha = remediatedSha) => fixture("issue_comment", commandEvent(command(event)),
+    { comments: [architectureReview(items), ...extra], pr: prAt(sha) });
+  const remediation = { comment: "16", commit: remediatedSha };
 
-  const planning = moved("/speckit-plan", [proposalComment({}, { id: 30 })]);
-  assert.deepEqual(await publishProposals({ ...planning, review: "22", remediable: false, remediated: true }),
+  const planning = moved("/speckit-plan", [remediatedComment(), proposalComment({}, { id: 30 })]);
+  assert.deepEqual(await publishProposals({ ...planning, review: "22", remediable: false, remediation }),
     { comment_id: "", recommendation: "DISCUSS", questions: 1, remediable: false });
   assert.deepEqual(planning.deleted, [30]);
   assert.equal(planning.created.length, 0);
 
-  const forced = moved("/speckit-plan");
-  assert.equal((await publishProposals({ ...forced, review: "22", remediable: true, remediated: true })).remediable, false);
+  // A no-op remediation pushes no commit and leaves the PR head at the reviewed commit.
+  const noop = fixture("issue_comment", commandEvent(command("/speckit-plan")),
+    { comments: [architectureReview(items), remediatedComment(), proposalComment({}, { id: 30 })] });
+  assert.deepEqual(await publishProposals({ ...noop, review: "22", remediable: false, remediation: { comment: "16", commit: "" } }),
+    { comment_id: "", recommendation: "DISCUSS", questions: 1, remediable: false });
+  assert.deepEqual(noop.deleted, [30]);
+  assert.equal(noop.created.length, 0);
+
+  const forced = moved("/speckit-plan", [remediatedComment()]);
+  assert.equal((await publishProposals({ ...forced, review: "22", remediable: true, remediation })).remediable, false);
   assert.equal(forced.created.length, 0);
 
+  // Concurrent push before remediate caused planReviewContext to drop the review (no review ID recorded).
+  const droppedReview = moved("/speckit-plan", [remediatedComment({ review: undefined }), proposalComment({}, { id: 30 })]);
+  await assert.rejects(publishProposals({ ...droppedReview, review: "22", remediable: false, remediation }),
+    /changed while it was reviewed/);
+  assert.deepEqual(droppedReview.deleted, []);
+
+  // Remediation consumed a different review comment.
+  const wrongReview = moved("/speckit-plan", [remediatedComment({ review: 21 }), proposalComment({}, { id: 30 })]);
+  await assert.rejects(publishProposals({ ...wrongReview, review: "22", remediable: false, remediation }),
+    /changed while it was reviewed/);
+  assert.deepEqual(wrongReview.deleted, []);
+
+  // Concurrent push after remediate moved PR head past the commit remediation pushed.
+  const pushedAfter = moved("/speckit-plan", [remediatedComment(), proposalComment({}, { id: 30 })], laterSha);
+  await assert.rejects(publishProposals({ ...pushedAfter, review: "22", remediable: false, remediation }),
+    /changed while it was reviewed/);
+  assert.deepEqual(pushedAfter.deleted, []);
+
+  // Concurrent push after a no-op remediation moved PR head past the reviewed commit.
+  const pushedAfterNoop = moved("/speckit-plan", [remediatedComment(), proposalComment({}, { id: 30 })]);
+  await assert.rejects(publishProposals({ ...pushedAfterNoop, review: "22", remediable: false, remediation: { comment: "16", commit: "" } }),
+    /changed while it was reviewed/);
+  assert.deepEqual(pushedAfterNoop.deleted, []);
+
+  // Invalid remediation provenance or commit SHA fails closed.
+  const missingRemediate = moved("/speckit-plan", [remediatedComment()]);
+  await assert.rejects(publishProposals({ ...missingRemediate, review: "22", remediable: false, remediation: { comment: "", commit: remediatedSha } }),
+    /did not publish a result comment/);
+  const wrongRun = moved("/speckit-plan", [remediatedComment({ run: "99/1" })]);
+  await assert.rejects(publishProposals({ ...wrongRun, review: "22", remediable: false, remediation }), /Remediation provenance/);
+  const wrongPhase = moved("/speckit-plan", [comment(result("analyze"), { id: 16 })]);
+  await assert.rejects(publishProposals({ ...wrongPhase, review: "22", remediable: false, remediation }), /Remediation provenance/);
+  const wrongPR = moved("/speckit-plan", [remediatedComment({}, { issue_url: "https://api.github.com/repos/example/broker/issues/99" })]);
+  await assert.rejects(publishProposals({ ...wrongPR, review: "22", remediable: false, remediation }), /Remediation provenance/);
+  const badSha = moved("/speckit-plan", [remediatedComment()]);
+  await assert.rejects(publishProposals({ ...badSha, review: "22", remediable: false, remediation: { comment: "16", commit: "not-a-sha" } }),
+    /Invalid remediation commit/);
+
   const foreign = fixture("issue_comment", commandEvent(command("/speckit-plan")),
-    { comments: [architectureReview(items, { run: "99/1" })], pr: remediatedHead });
-  await assert.rejects(publishProposals({ ...foreign, review: "22", remediable: false, remediated: true }), /provenance/);
+    { comments: [architectureReview(items, { run: "99/1" }), remediatedComment()], pr: prAt(remediatedSha) });
+  await assert.rejects(publishProposals({ ...foreign, review: "22", remediable: false, remediation }), /provenance/);
   const unmanaged = fixture("issue_comment", commandEvent(command("/speckit-plan")),
-    { comments: [architectureReview(items)], pr: { ...remediatedHead, draft: false } });
-  await assert.rejects(publishProposals({ ...unmanaged, review: "22", remediable: false, remediated: true }), /managed draft PR/);
+    { comments: [architectureReview(items), remediatedComment()], pr: prAt(remediatedSha, { draft: false }) });
+  await assert.rejects(publishProposals({ ...unmanaged, review: "22", remediable: false, remediation }), /managed draft PR/);
 
   for (const [event, remediable] of [["/architecture-review", false], ["/architecture-review", true], ["/speckit-implement", true]]) {
     const f = moved(event, [proposalComment({}, { id: 30 })]);
